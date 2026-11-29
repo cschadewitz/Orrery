@@ -427,8 +427,12 @@ try {
 } catch {
   # 1: the rule could not be kept, and sshd is stopped (or not there). 3: it could not be stopped.
   try { Stop-Service -Name "__SERVICE__" -Force -ErrorAction Stop } catch { }
-  $left = Get-Service -Name "__SERVICE__" -ErrorAction SilentlyContinue
-  if ($left -and [string]$left.Status -ne "Stopped") { exit 3 }
+  # 1 only when stopped or confirmed absent: a state that cannot be read is a failure to stop.
+  try { $left = Get-Service -Name "__SERVICE__" -ErrorAction Stop } catch {
+    if ($_.CategoryInfo.Category -eq "ObjectNotFound") { exit 1 }
+    exit 3
+  }
+  if ([string]$left.Status -ne "Stopped") { exit 3 }
   exit 1
 }
 exit 0
