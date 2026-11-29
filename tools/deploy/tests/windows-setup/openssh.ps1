@@ -79,7 +79,7 @@ try {
     Assert (-not (Get-OrcaActiveRules @{ Name = $name }).Count) "the test's block rule is still there"
 
     Check "the adapter rule, made on this machine for its adapters as the bootstrap makes it, reads back as covering them"
-    $adapters = Get-OrcaOtherAdapters
+    $adapters = @(Get-OrcaOtherAdapters)
     Microsoft.PowerShell.Utility\Write-Host "      adapters: $($adapters -join ', ')"
     Assert ($adapters.Count -gt 0) "no network adapters found"
     $name = "ORCA-test-edge-$([guid]::NewGuid().ToString('N'))"

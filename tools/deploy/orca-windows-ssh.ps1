@@ -165,7 +165,7 @@ function Read-OrcaFirewall {
     Ours = @(Read-OrcaFirewallRules (Get-OrcaActiveRules @{ Name = $RuleName }))
     Block = @(Read-OrcaFirewallRules (Get-OrcaActiveRules @{ Name = $BlockName }))
     Edge = @(Read-OrcaFirewallRules (Get-OrcaActiveRules @{ Name = $EdgeName }))
-    Adapters = Get-OrcaOtherAdapters
+    Adapters = @(Get-OrcaOtherAdapters)
     Profiles = $profiles
   }
 }
@@ -517,7 +517,7 @@ function Set-OrcaSshFirewall {
       -Description "Added by orca-windows-ssh.ps1 (ORCA #1238): SSH only over the Tailscale adapter."
   }
   if (-not (Get-NetFirewallRule -Name $BlockName -PolicyStore PersistentStore -ErrorAction SilentlyContinue)) { New-OrcaBlockRule $BlockName }
-  $adapters = Get-OrcaOtherAdapters
+  $adapters = @(Get-OrcaOtherAdapters)
   if ($adapters.Count) {
     if (Get-NetFirewallRule -Name $EdgeName -PolicyStore PersistentStore -ErrorAction SilentlyContinue) {
       # Its own rule, brought up to the adapters there are now.
