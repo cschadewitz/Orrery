@@ -388,7 +388,10 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
 - Adapters come and go (a new VPN, say), so it also adds the scheduled task `\ORCA\orca-ssh-guard`,
   which runs as SYSTEM at startup, whenever a network connects and every minute. It brings the
   adapter rule up to the adapters there are, and stops `sshd` when it cannot. The task carries its
-  script itself, so there is no file anyone else could change. Nothing in it needs maintaining.
+  script itself, so there is no file anyone else could change, and nothing in it needs maintaining.
+  It is a repair, not a guarantee: between an adapter appearing and the task's next run (usually
+  within a minute, though Windows does not promise when), only the address rule applies to that
+  adapter, and `sshd`, which starts by itself at boot, does not wait for the task.
 - It refuses, changing nothing, outside an administrator session, without the Tailscale
   adapter, on a Windows too old to have the feature (before Windows 10 1809 or Windows Server
   2019), or when the block would not hold: a firewall profile that is off or does not block

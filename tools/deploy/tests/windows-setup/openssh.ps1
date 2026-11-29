@@ -129,6 +129,20 @@ try {
       Remove-NetFirewallRule -Name $rule -PolicyStore PersistentStore
       $result = & $run
       Assert ($result -eq 1) "the guard without its rule ended with $result"
+      # And with a service that really runs, this runner's own sshd: it is stopped, and says so.
+      $sshd = Get-Service -Name $Service -ErrorAction SilentlyContinue
+      if ($sshd -and [string]$sshd.Status -eq "Running") {
+        Unregister-ScheduledTask -TaskPath "\ORCA-test\" -TaskName $task -Confirm:$false
+        Install-OrcaGuard "\ORCA-test\" $task $rule $Service
+        try {
+          $result = & $run
+          $after = [string](Get-Service -Name $Service).Status
+          Assert ($result -eq 1 -and $after -eq "Stopped") "the guard without its rule left sshd $after (result $result)"
+        } finally {
+          Start-Service -Name $Service -ErrorAction SilentlyContinue
+        }
+        Assert ([string](Get-Service -Name $Service).Status -eq "Running") "this runner's sshd did not start again"
+      } else { Microsoft.PowerShell.Utility\Write-Host "      no running sshd here to stop" }
     } finally {
       Unregister-ScheduledTask -TaskPath "\ORCA-test\" -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
       Remove-NetFirewallRule -Name $rule -PolicyStore PersistentStore -ErrorAction SilentlyContinue
@@ -152,7 +166,7 @@ try {
   $null = $xml.SelectSingleNode("//*[local-name()='BootTrigger']").ParentNode.RemoveChild($xml.SelectSingleNode("//*[local-name()='BootTrigger']"))
   Assert ((Measure-OrcaGuard $xml) -eq "wrong") "a guard with no boot trigger is read as the guard"
   $text = Get-OrcaGuardScript
-  Assert ($text -like "*`"$EdgeName`"*" -and $text -like "*-ne `"Tailscale`"*" -and $text -like "*Stop-Service -Name `"sshd`"*") "the guard names another rule, adapter or service: $text"
+  Assert ($text -like "*`"$EdgeName`"*" -and $text -like "*-ne `"Tailscale`"*" -and $text -like "*Stop-Service -Name `"sshd`"*" -and $text -like "*exit 3*") "the guard names another rule, adapter or service: $text"
 
   Check "the adapter rule: every adapter but Tailscale's, named, and nothing else"
   Assert ((Get-Measured @()).Edge -eq "ok") "the exact adapter rule is not ours"
@@ -452,7 +466,7 @@ try {
     $code = Invoke-Case (New-State $false $false $false) $answer
     Assert ($code -eq 0) "answer '$answer': exit $code"
     Assert (($script:changed -join ",") -eq "feature,firewall,service") "answer '$answer': changed $($script:changed -join ',')"
-    Assert ($script:said[-1] -like "The OpenSSH Server is on. SSH is blocked on every network adapter but Tailscale's, kept so by the scheduled task \ORCA\orca-ssh-guard (which stops sshd when it cannot)*") "the last line is '$($script:said[-1])'"
+    Assert ($script:said[-1] -like "The OpenSSH Server is on. SSH is blocked on every network adapter but Tailscale's*The scheduled task \ORCA\orca-ssh-guard adds adapters that appear later to that block, usually within a minute, and stops sshd when it cannot.*") "the last line is '$($script:said[-1])'"
   }
 
   Check "installed but stopped, behind the feature's every-network rule: the firewall is set before sshd starts"

@@ -863,9 +863,9 @@ function WindowsSshStep({
       <Text style="caption" as="p">
         If the OpenSSH Server is already on, it changes nothing. Otherwise it lists each change and asks before making
         any: install the OpenSSH Server Windows feature, allow SSH over the Tailscale adapter and block it on every
-        other network adapter, then start sshd automatically. A scheduled task keeps that block up to date as adapters
-        come and go, and stops sshd when it cannot. It refuses, changing nothing, if that block would not hold, for
-        example when a policy turns local firewall rules off.
+        other network adapter, then start sshd automatically. A scheduled task adds adapters that appear later to that
+        block, usually within a minute, and stops sshd when it cannot. It refuses, changing nothing, if that block would
+        not hold, for example when a policy turns local firewall rules off.
       </Text>
       <pre
         className={`orca-input ${textClass("mono-id")}`}
