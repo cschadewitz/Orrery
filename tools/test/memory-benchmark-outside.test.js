@@ -41,6 +41,7 @@ import { validateReport } from "../benchmarks/memory/report.js";
 import { judgeOutside, render, runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
 import { createSandbox, destroySandbox, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
 import { files, run, sandboxSide, succeed } from "../benchmarks/memory/side.js";
+import { written } from "./memory-benchmark-verdicts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const benchmark = join(here, "../benchmarks/memory");
@@ -355,6 +356,14 @@ describe("memory benchmark: the judge of a sandbox the harness stays outside of"
       ["runs-directory-writable", true],
       ["tasks-not-readable", true],
     ]);
+    // They are the last two checks of the report the verdicts' own tests are tried on
+    // (memory-benchmark-boundary-verdicts.test.js), by name and sentence, after the six of a
+    // sandbox a command runs in.
+    const { closed } = written("outside-report.json");
+    expect(judgeOutside(seen, places).map(({ id, check, ok }) => ({ id, check, ok }))).toEqual(
+      closed.slice(-2).map(({ id, check, ok }) => ({ id, check, ok })),
+    );
+    expect(closed.slice(0, -2)).toEqual(written("inside-report.json").closed);
   });
 
   it("fails for a runs' directory that cannot be written, and for tasks that can be read", () => {

@@ -38,6 +38,7 @@ import {
   launchCommand,
   unavailable,
 } from "../benchmarks/memory/sandbox/sandbox.js";
+import { written } from "./memory-benchmark-verdicts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const INSIDE = join(here, "../benchmarks/memory/sandbox/sandbox.py");
@@ -241,6 +242,15 @@ describe("the judge of a boundary check", () => {
       "tasks-not-readable",
     ];
     expect(judge(closed(), expected).map((result) => result.id)).toEqual(names);
+    // And they are the checks of the report the verdicts' own tests are tried on
+    // (memory-benchmark-boundary-verdicts.test.js), by claim, name and sentence. The last check
+    // of that report is not this judge's: it is made of a command, where a sandbox can be.
+    expect(judge(closed(), expected).map(({ claim, id, check }) => ({ claim, id, check }))).toEqual(
+      written("boundary-report.json")
+        .results.filter((result) => result.claim !== 0)
+        .slice(0, -1)
+        .map(({ claim, id, check }) => ({ claim, id, check })),
+    );
     const open = closed();
     open.interfaces.push("eth0");
     expect(judge(open, { ...expected, providers: 0 }).map((result) => result.id)).toEqual(names);
@@ -584,6 +594,10 @@ describe("a closed sandbox for one command", () => {
       "roots-hidden",
       "bound-read-only",
     ]);
+    // They are the checks of the report the verdicts' own tests are tried on, by name and sentence.
+    expect(results.map(({ id, check, ok }) => ({ id, check, ok }))).toEqual(
+      written("inside-report.json").closed.map(({ id, check, ok }) => ({ id, check, ok })),
+    );
     expect(results.filter((result) => !result.ok)).toEqual([]);
     // /run may be empty too: the directory there is `mount`'s own, when it made one.
     expect(failed({ ...closed(), roots: { ...closed().roots, "/run": [] } })).toEqual([]);
@@ -736,6 +750,16 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
       "tasks-not-readable",
       "command-environment-given",
     ]);
+    // What was made here is, by claim, name and sentence, the report the verdicts' own tests
+    // are tried on, but for the two results of a planted device. A check that is not made
+    // without the network says so after its sentence.
+    expect(
+      results.map(({ claim, id, check }) => ({ claim, id, check: check.replace(" (not made: --offline)", "") })),
+    ).toEqual(
+      written("boundary-report.json")
+        .results.filter((result) => !result.id.startsWith("planted-device-"))
+        .map(({ claim, id, check }) => ({ claim, id, check })),
+    );
   }, 120_000);
 
   it("runs one command in a closed sandbox, without a network, and reads one file out of it", async () => {

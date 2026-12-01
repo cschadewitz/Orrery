@@ -671,6 +671,24 @@ taken for this run's. The verdict on `boundary.json` and `grading.json` is made 
 the same files of `jq` the job's own steps use, from the rows: a `status` or an `ok` in a file
 is not taken for it.
 
+A verdict says which rows have to be there by name, and not by how many there are. Every
+result a check writes has an `id` that does not change, beside the sentence that says the same
+to a person, and each file of `jq` requires the ids it expects, each once and in the order the
+check makes them (`boundary-holds.jq` and `control-caught.jq` through `boundary-ids.jq`,
+`inside-ran.jq` and `outside-ran.jq` through `closed-ids.jq`, `grading-holds.jq` in itself).
+A file with the right number of rows in which one is missing, is there twice or has another
+name does not hold. The ids of the boundary check are those of the job's own way of making it,
+with one planted device: the check names that control once for each device it is given, so a
+report made with two devices, or with none, is not one the verdict holds for. A result says
+whether it held as `true` or `false` and nothing else: the control counts as caught only when
+the one check it is there for says `false` and every other result says `true`, so a result
+that says nothing, or says it another way, is not taken for either. A report of a command run
+in or beside a sandbox that names an error does not hold, whatever the command's status: what
+went wrong after the command ran is written beside what was found out by then. And a verdict
+judges one report, which has to be all it is given (`alone.jq`): `jq` goes by the last value
+it read, so a file that holds a report after another value does not hold either. The verdicts are tried on reports written out as data, by
+a workflow of their own that installs `jq` (`memory-benchmark-verdicts.yml`).
+
 What it writes is the qualified report: `report.json` with the reasons it found, and with the
 job and the SHA-256 digest of each file above (`evidence`). Where the rows of
 `boundary.json`, `outside.json`, `install.json` and `report.json` hold, and every file holds
