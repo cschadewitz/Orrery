@@ -554,6 +554,51 @@ describe("agents.list and agents.ping", () => {
     expect(list.agents.find((a) => a.id === "gone")!.state).toBe("unknown");
   });
 
+  it("says what each agent is: name, kind, command and default model, never its arguments or environment (#1369)", async () => {
+    const h = harness();
+    h.agents
+      .addAgent(
+        AgentSpecSchema.parse({
+          id: "named",
+          name: "Claude Code",
+          command: "/opt/acp/claude-agent-acp",
+          args: ["--secret-flag-1369"],
+          env: { TOKEN_1369: "value-1369" },
+          defaultModel: "opus",
+          models: [{ id: "opus", name: "Opus" }],
+          hostId: "local",
+        }),
+      )
+      .addAgent(AgentSpecSchema.parse({ id: "own", command: "./bin/agent", hostId: "local" }))
+      .addAgent(
+        AgentSpecSchema.parse({
+          id: "delegate",
+          type: "orca-daemon",
+          profile: "far",
+          workflow: "build",
+          hostId: "local",
+        }),
+      );
+    const result = (await call(h.ctx, "agents.list")).result;
+    const list = AgentsListResultSchema.parse(result);
+    const agent = (id: string) => list.agents.find((a) => a.id === id)!;
+    expect(agent("named")).toMatchObject({
+      name: "Claude Code",
+      kind: "claude",
+      command: "/opt/acp/claude-agent-acp",
+      defaultModel: "opus",
+    });
+    expect(agent("own")).toMatchObject({ kind: "custom", command: "./bin/agent" });
+    expect(agent("own").name).toBeUndefined();
+    expect(agent("own").defaultModel).toBeUndefined();
+    expect(agent("delegate").kind).toBe("orca-daemon");
+    expect(agent("delegate").command).toBeUndefined();
+    const wire = JSON.stringify(result);
+    expect(wire).not.toContain("--secret-flag-1369");
+    expect(wire).not.toContain("TOKEN_1369");
+    expect(wire).not.toContain("value-1369");
+  });
+
   it("leaves a command it could not look at unknown rather than missing (#1200)", async () => {
     // A symlink loop: stat fails with ELOOP, not ENOENT, so nothing is certain about it.
     const dir = await mkdtemp(join(tmpdir(), "orca-1200-"));

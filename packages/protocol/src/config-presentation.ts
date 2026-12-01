@@ -1,7 +1,7 @@
 /**
  * How a client presents each configuration key (#1362, #1367): a person's label, a group, a
  * tier and a line of help, keyed by schema spelling. One description shared by every client:
- * the daemon sends it on the form schema (`ConfigFieldMetadata.presentation`, protocol 2.18),
+ * the daemon sends it on the form schema (`ConfigFieldMetadata.presentation`, protocol 2.19),
  * and a client reading an older daemon falls back to this same table.
  *
  * The spelling is the document path with every array index written `[]`, every record key `*`

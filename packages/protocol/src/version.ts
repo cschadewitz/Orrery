@@ -274,15 +274,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * strips the fields.
  */
 /**
- * 2.18 (#1367) adds an optional `presentation` on each node of `config.get`'s `formSchema`: a
+ * 2.18 (#1369) adds optional `name`, `kind`, `command` and `defaultModel` to `AgentView`, so an
+ * agent card can say what the agent is. `command` is the configured executable only; no
+ * argument or environment value joins the view. Optional fields joining an existing view: a
+ * 2.17 client strips them, and a 2.18 client shows the id alone when an older daemon sends none.
+ */
+/**
+ * 2.19 (#1367) adds an optional `presentation` on each node of `config.get`'s `formSchema`: a
  * key's label, tier, group and help (`CONFIG_PRESENTATION`), so no client keeps its own table.
  * And `flatSchema` on `ConfigGetParams`: `false` leaves the flat `schema` out of the result,
- * which only a client older than the form schema reads. Additions by this file's rule: a 2.17
+ * which only a client older than the form schema reads. Additions by this file's rule: a 2.18
  * client strips `presentation` and never sends `flatSchema`, so it gets `schema` as before; a
- * 2.17 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
+ * 2.18 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
  * for that reason, and the flat describer stays in the daemon until the next major.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 18 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 19 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

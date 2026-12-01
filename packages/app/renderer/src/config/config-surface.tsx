@@ -8,6 +8,7 @@ import type { JSX, ReactNode } from "react";
 import type { ConnectionState } from "@orca/design";
 import type { ConfigDocument } from "@orca/protocol";
 import { ConfigurationStudioSurface } from "./configuration-studio-surface.js";
+import { useAgentEntryLanding } from "./agent-entry-landing.js";
 
 export interface ConfigSurfaceProps {
   /** Whether the daemon is answering. A screen nobody is updating says so rather than lying. */
@@ -33,6 +34,8 @@ export interface ConfigSurfaceProps {
   onCloseLaunch?: () => void;
   /** "Connect an agent" (#1371), beside the agents list's add action in the form. */
   onConnectAgent?: () => void;
+  /** `orca://config/agents/<id>` (#1369): the form, landed on that agent's entry. */
+  agentEntry?: { agentId: string } | undefined;
 }
 
 export function ConfigSurface({
@@ -45,7 +48,9 @@ export function ConfigSurface({
   onLaunch,
   onCloseLaunch,
   onConnectAgent,
+  agentEntry,
 }: ConfigSurfaceProps): JSX.Element {
+  useAgentEntryLanding(agentEntry);
   return (
     <ConfigurationStudioSurface
       connection={connection}
@@ -57,6 +62,7 @@ export function ConfigSurface({
       {...(openRequest ? { openRequest } : {})}
       {...(openForm ? { openForm } : {})}
       {...(onOpen ? { onOpen } : {})}
+      {...(agentEntry ? { showForm: agentEntry } : {})}
     />
   );
 }
