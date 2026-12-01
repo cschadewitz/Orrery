@@ -100,9 +100,11 @@ row's inspector, "Risk" for a selected risk's status, held items and journal ent
 "Relationships" for the graph's inspector (blocked by, blocks, waive). Config is `orca.config.yaml` as a reviewed form over the schema the daemon describes, beside
 the raw file, with the permission sidecar as its second document. As of 0.7.0 it is the
 configuration studio: Save is reviewed and Apply is separate. Its header also opens **Launch
-work** and **Templates**, and the first-run setup and local diagnostics sections sit at its
+work**, and the first-run setup and local diagnostics sections sit at its
 top (`60-implementation.md`, `90-setup-launch-and-maintenance.md`). The workflow viewer
-(#177), where `orca://workflow/…` lands, moved to the Workflows surface with the editor.
+(#177), where `orca://workflow/…` lands, moved to the Workflows surface with the editor. The
+Workflows surface has two tabs, **Workflows** and **Prompts** (#1380): prompt templates live
+beside the workflows whose steps use them, no longer behind a Config header button.
 
 The glyph column is `semantics.json`'s `surface` map, bundled in the symbol face like every
 other glyph the app draws — it is never the OS's. It sits beside the label in the sidebar and
@@ -188,6 +190,8 @@ orca://config/permissions              Config, the permission sidecar focused
 orca://workflow/ai-sdlc                workflow viewer, no run overlaid
 orca://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
 orca://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
+orca://prompts                         the Prompts tab of Workflows (#1380)
+orca://prompts/sdlc/review             the Prompts tab, that prompt template selected
 orca://agent/claude-local              agents, that agent's card
 ```
 

@@ -1,5 +1,5 @@
 /** Independent template catalog/editor composed from the app's existing primitives. */
-import { useEffect, useState, useSyncExternalStore, type JSX } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from "react";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
 import { Button, ConfigField, Text, counted, textClass } from "../ui/index.js";
@@ -15,6 +15,12 @@ export interface TemplateAuthoringEditorProps {
   saveLabel?: string;
   /** Config owns scrolling when embedding this editor in its bounded body. */
   embedded?: boolean;
+  /**
+   * The selected asset key, when a list outside the editor chooses it (the Prompts tab, #1380).
+   * Controlled, the editor draws no template picker of its own.
+   */
+  selection?: string;
+  onSelect?: (key: string) => void;
 }
 
 function parseFixtures(text: string): FixtureInputs | undefined {
@@ -46,9 +52,16 @@ export function TemplateAuthoringEditor({
   onExport,
   saveLabel = "Publish revision",
   embedded = false,
+  selection: controlled,
+  onSelect,
 }: TemplateAuthoringEditorProps): JSX.Element {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const [selection, setSelected] = useState(state.base.assets[0]?.key ?? "");
+  const [own, setOwn] = useState(state.base.assets[0]?.key ?? "");
+  const selection = controlled ?? own;
+  const setSelected = (key: string): void => {
+    setOwn(key);
+    if (key !== selection) onSelect?.(key);
+  };
   const [pack, setPack] = useState("");
   const [fixtureText, setFixtureText] = useState('{"values":{},"artifacts":{}}');
   const [importText, setImportText] = useState("");
@@ -57,12 +70,18 @@ export function TemplateAuthoringEditor({
     state.base.assets.some((entry) => entry.key === selection) || created.some((entry) => entry.key === selection)
       ? selection
       : (state.base.assets[0]?.key ?? created[0]?.key ?? "");
+  // A selection that names nothing falls back to the first asset; a list that owns the
+  // selection (#1380) passes only keys it has, so the fallback never moves its route.
   useEffect(() => {
-    if (selection !== selected) {
-      controller.invalidatePreview();
-      setSelected(selected);
-    }
-  }, [controller, selected, selection]);
+    if (own !== selected) setOwn(selected);
+  }, [own, selected]);
+  // Whatever moves the selection, a click here or the list outside, invalidates the preview.
+  const shown = useRef(selected);
+  useEffect(() => {
+    if (shown.current === selected) return;
+    shown.current = selected;
+    controller.invalidatePreview();
+  }, [controller, selected]);
   const asset = state.base.assets.find((entry) => entry.key === selected);
   const previewId = asset?.id ?? state.variants?.find((entry) => entry.key === selected)?.id;
   const source = controller.exportSource(selected);
@@ -124,29 +143,24 @@ export function TemplateAuthoringEditor({
         An instruction template is separate from an agent role. Version metadata alone does not provide immutable
         lookup.
       </Text>
-      <ConfigField label="Template" path="template.id">
-        {(control) => (
-          <select
-            {...control}
-            value={selected}
-            onChange={(event) => {
-              controller.invalidatePreview();
-              setSelected(event.target.value);
-            }}
-          >
-            {state.base.assets.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.id}
-              </option>
-            ))}
-            {created.map((entry) => (
-              <option key={entry.key} value={entry.key}>
-                {entry.key} (draft variant)
-              </option>
-            ))}
-          </select>
-        )}
-      </ConfigField>
+      {controlled === undefined && (
+        <ConfigField label="Template" path="template.id">
+          {(control) => (
+            <select {...control} value={selected} onChange={(event) => setSelected(event.target.value)}>
+              {state.base.assets.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.id}
+                </option>
+              ))}
+              {created.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.key} (draft variant)
+                </option>
+              ))}
+            </select>
+          )}
+        </ConfigField>
+      )}
       {asset && (
         <Text style="caption">
           Version: {asset.version}. Required context: {asset.requires.join(", ") || "None declared"}. Used by:{" "}
