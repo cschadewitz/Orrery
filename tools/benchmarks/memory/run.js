@@ -5,7 +5,8 @@
  *   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory
  *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
  *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE]
- *     [--proxy provider=SOCKET,STATE]... [--summary] [--verbose]
+ *     [--proxy provider=SOCKET,STATE]... [--sandbox STATE --sandbox-account ACCOUNT]
+ *     [--summary] [--verbose]
  *
  * `--task`, `--configuration` and `--arm` take comma-separated lists; every combination runs,
  * for every seed, one after another. The JSON report goes to --output (refusing to overwrite) or
@@ -21,6 +22,12 @@
  * request's cost is what the proxy spent while it ran. This command starts no proxy and is
  * given no key: whoever starts the proxy holds it. Without `--proxy` every agent is answered by
  * the stand-in model and no run has a cost.
+ *
+ * `--sandbox` puts the agents' side of every run in a sandbox that is already there: the
+ * directory its handle is kept in (sandbox/sandbox.js), with `--sandbox-account` the account
+ * the agents run as and `--scratch` a directory of that account that is writable inside. This
+ * command then has to run outside that sandbox and in its network (sandbox/run-outside.js
+ * starts it so). Without `--sandbox` the agents' side is this command's own account.
  *
  * Each run has its own directory under --scratch (the OS temp directory by default) for its
  * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
@@ -38,6 +45,7 @@ import { ARMS } from "./arms.js";
 import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
 import { runBenchmark } from "./harness.js";
 import { PROVIDERS } from "./provider-proxy.js";
+import { sandboxSide } from "./side.js";
 import { validateReport } from "./report.js";
 import { summarize } from "./summarize.js";
 
@@ -47,7 +55,7 @@ function usage(message) {
   process.stderr.write(
     `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
       `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] ` +
-      `[--proxy provider=SOCKET,STATE] [--summary] [--verbose]\n`,
+      `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT] [--summary] [--verbose]\n`,
   );
   process.exit(2);
 }
@@ -63,7 +71,9 @@ try {
       model: { type: "string", multiple: true, default: [] },
       definitions: { type: "string", multiple: true, default: [] },
       agents: { type: "string" },
-      scratch: { type: "string", default: tmpdir() },
+      scratch: { type: "string" },
+      sandbox: { type: "string" },
+      "sandbox-account": { type: "string" },
       keep: { type: "boolean", default: false },
       "request-timeout-ms": { type: "string" },
       "orca-cli": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
@@ -110,6 +120,19 @@ for (const entry of args.proxy) {
   if (Object.hasOwn(proxies, provider)) usage(`--proxy names ${provider} twice`);
   proxies[provider] = { socketPath, stateFile };
 }
+let side;
+if (args.sandbox !== undefined || args["sandbox-account"] !== undefined) {
+  if (!args.sandbox || !args["sandbox-account"]) usage("--sandbox and --sandbox-account are given together");
+  // The runs' directories are made inside, so where they go has to be said: the default is
+  // this account's own temporary directory, which is not there.
+  if (!args.scratch) usage("--sandbox needs --scratch, a directory of the sandbox's account that is writable inside");
+  if (!isAbsolute(args.sandbox) || !isAbsolute(args.scratch)) usage("--sandbox and its --scratch take absolute paths");
+  try {
+    side = sandboxSide({ stateDir: args.sandbox, account: args["sandbox-account"], base: resolve(args.scratch) });
+  } catch (error) {
+    usage(error.message);
+  }
+}
 const requestTimeoutMs = args["request-timeout-ms"] === undefined ? undefined : Number(args["request-timeout-ms"]);
 if (requestTimeoutMs !== undefined && !(Number.isInteger(requestTimeoutMs) && requestTimeoutMs > 0))
   usage("--request-timeout-ms takes a positive whole number");
@@ -135,7 +158,8 @@ const report = await runBenchmark({
   models,
   proxies,
   ...(args.agents === undefined ? {} : { agentsDir: resolve(args.agents) }),
-  scratch: resolve(args.scratch),
+  scratch: resolve(args.scratch ?? tmpdir()),
+  ...(side ? { side } : {}),
   keep: args.keep,
   verbose: args.verbose,
   ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }),

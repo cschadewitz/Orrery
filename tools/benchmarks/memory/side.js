@@ -6,21 +6,36 @@
  * ORCA daemon, running `git` and the ORCA CLI, asking an agent for its version, and every file
  * the harness makes, changes, lists or removes in the run's directory. A side is
  *
- *   { kind, path, spawn(command, { cwd, env, stdio, lasting }) }
+ *   { kind, path, spawn(command, { cwd, env, stdio, lasting, timeoutMs }), view(dir, options), sweep() }
  *
  * `spawn` starts a process there and returns it as a child process; `env` is the whole
  * environment of that process, and `path` is the `PATH` to give it. `lasting` says that the
  * caller will stop the process itself (`kill`), as it does a daemon. For any other command,
  * ending it is the side's to do: the child's `kill` ends the command and as much of what it
- * started as the side can contain.
+ * started as the side can contain, and `timeoutMs` is how long it may run, for a side that
+ * has to end it itself. `view` gives the harness a directory of that side to read, as
+ * `{ dir, left, release() }`: `dir` is where to read it, `left` what of it is not there to be
+ * read, and `release` ends the reading. `sweep` ends every process still running there when a
+ * run is over.
  *
- * This file ships one side, `sameAccount`: the agents' side is the harness's own account and
- * machine. A command there leads a process group of its own and `kill` signals the group, so
- * it contains what stayed in the group and not a process that left it. That is every run made
- * today, and it is why every report is diagnostic. The side that puts those processes in the
- * sandbox, as another account, is the next part of step 3. Nothing else in the harness has to
- * know which side it is on: it never touches the run's directory with its own hands, so the
- * same steps run on either.
+ * Two sides ship here.
+ *
+ * `sameAccount`: the agents' side is the harness's own account and machine. A command there
+ * leads a process group of its own and `kill` signals the group, so it contains what stayed
+ * in the group and not a process that left it. A directory is read where it is, and nothing
+ * is swept. Every report made this way is diagnostic.
+ *
+ * `sandboxSide`: the agents' side is a sandbox that is already there (sandbox/sandbox.js) and
+ * an account of its own, and the harness is outside both. A process is put inside by the
+ * launcher (sandbox/launch.js), which only root can run, so a harness that is not root asks
+ * `sudo` for it; a caller that is not root cannot signal such a process, so the launcher ends
+ * it: at its time limit, or, for a lasting one, when its standard input is closed. A directory
+ * is read from a copy made outside by a program that follows no link (sandbox/copy-out.py),
+ * because in place every name, link and mode in it is the agents' account's. `sweep` ends
+ * every process of the account inside.
+ *
+ * Nothing else in the harness has to know which side it is on: it never touches the run's
+ * directory with its own hands, so the same steps run on either.
  *
  * `run` is one command there, with its output kept up to a limit. `files` is the run's file
  * work: a list of operations handed to a small program on that side (side-files.js), which
@@ -28,12 +43,25 @@
  * side, however it got there, and is read as data: sizes are limited and shapes are checked
  * here.
  */
-import { spawn } from "node:child_process";
-import { dirname, join } from "node:path";
+import { execFile, spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const FILES = join(dirname(fileURLToPath(import.meta.url)), "side-files.js");
+import { accountIds } from "./sandbox/sandbox.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FILES = join(HERE, "side-files.js");
+const LAUNCH = join(HERE, "sandbox", "launch.js");
+const COPY_OUT = join(HERE, "sandbox", "copy-out.py");
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** How much of a directory a view copies: names, and bytes of content. */
+const VIEW_ENTRIES = 200_000;
+const VIEW_BYTES = 1 << 30;
+/** How long a view's copy may take, in seconds. The copier ends itself when they are over. */
+const VIEW_SECONDS = 120;
+const ROOT_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 /** The agents' side as the harness's own account: a process there is a child of this one. */
 export function sameAccount() {
@@ -56,7 +84,115 @@ export function sameAccount() {
       };
       return child;
     },
+    view: async (dir) => ({ dir, left: [], release: async () => {} }),
+    sweep: async () => {},
   };
+}
+
+/**
+ * The agents' side as a sandbox and an account of its own. `stateDir` is where the sandbox's
+ * handle is kept (sandbox.js `createSandbox`), `account` the agents' account, and `base` a
+ * directory of that side that the account cannot rename or replace, with the runs' directories
+ * in it: a view is opened from there, one name at a time.
+ */
+export function sandboxSide({ stateDir, account, base, node = process.execPath, viewSeconds = VIEW_SECONDS }) {
+  // A name, or `uid:gid`, as the launcher takes it.
+  if (typeof account !== "string" || !/^(\d+:\d+|[a-z_][a-z0-9_-]*)$/.test(account))
+    throw new Error(`not an account: ${JSON.stringify(account)}`);
+  for (const [what, path] of Object.entries({ "state directory": stateDir, base }))
+    if (typeof path !== "string" || resolve(path) !== path)
+      throw new Error(`the sandbox's ${what} needs an absolute path`);
+  // What only root can do is asked of `sudo`, with no prompt, by a harness that is not root.
+  const asRoot = process.getuid() === 0 ? [] : ["sudo", "-n"];
+  const root = (command, options) =>
+    new Promise((done) => {
+      execFile(
+        [...asRoot, ...command][0],
+        [...asRoot, ...command].slice(1),
+        { env: { PATH: ROOT_PATH }, maxBuffer: 1 << 20, ...options },
+        (error, stdout) => done({ error, stdout: String(stdout) }),
+      );
+    });
+  /** The agents' account by number, asked of the system once, when it is first needed. */
+  let ids;
+  const agents = () => (ids ??= accountIds(account));
+  const side = {
+    kind: "sandbox",
+    path: `${dirname(node)}:/usr/bin:/bin`,
+    spawn(command, { cwd = "/", env = {}, stdio = ["ignore", "pipe", "pipe"], lasting = false, timeoutMs } = {}) {
+      const spec = JSON.stringify({ cwd, env, lasting, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+      const [program, ...args] = [...asRoot, node, LAUNCH, stateDir, account, spec, "--", ...command];
+      // A lasting process is stopped by closing the launcher's standard input.
+      const child = spawn(program, args, {
+        stdio: lasting ? ["pipe", stdio[1], stdio[2]] : stdio,
+        env: { PATH: ROOT_PATH },
+      });
+      if (lasting) child.stdin.on("error", () => {});
+      // This process cannot signal one that `sudo` started. The launcher ends the command.
+      child.kill = () => {
+        if (lasting) child.stdin.end();
+        return true;
+      };
+      return child;
+    },
+    async view(dir, { skip = [] } = {}) {
+      const within = relative(base, dir);
+      if (!within || isAbsolute(within) || within.split(sep).includes(".."))
+        throw new Error("a directory to read is not under the sandbox side's base");
+      const { uid } = agents();
+      const copy = await mkdtemp(join(tmpdir(), "orca-memory-bench-view-"));
+      const release = () => rm(copy, { recursive: true, force: true });
+      // The copier ends itself at its time, whatever it is doing, and this waits for its end:
+      // when the answer is read here, no process of the copy is left. Should it not have ended
+      // well after that time, it is ended from here where this process can do that (as root),
+      // and the copy fails either way.
+      const { error, stdout } = await root(
+        [
+          "python3",
+          "-I",
+          COPY_OUT,
+          base,
+          within,
+          copy,
+          String(process.getuid()),
+          String(process.getgid()),
+          String(uid),
+          String(VIEW_ENTRIES),
+          String(VIEW_BYTES),
+          String(viewSeconds),
+          ...skip,
+        ],
+        { timeout: (viewSeconds + 10) * 1000, killSignal: "SIGKILL" },
+      );
+      let answer;
+      try {
+        answer = JSON.parse(stdout);
+      } catch {
+        answer = null;
+      }
+      // An answer counts only from a copier that ended by itself and well: a copy that was cut
+      // short, by its limits or its time, is not read, whatever is in it.
+      if (error || answer?.ok !== true || !Array.isArray(answer.left)) {
+        await release().catch(() => {});
+        const why =
+          typeof answer?.error === "string"
+            ? answer.error
+            : error?.signal === "SIGALRM"
+              ? `the copy did not finish within ${viewSeconds} seconds`
+              : error?.killed || error?.code === "EPERM"
+                ? `the copier had not ended ${viewSeconds + 10} seconds after it was started`
+                : "the copier gave no answer";
+        throw new Error(`the directory could not be copied out to be read: ${why}`);
+      }
+      return { dir: copy, left: answer.left, release };
+    },
+    async sweep() {
+      // Every process of the account in the sandbox, but the one that asks: the next run finds none.
+      // Where there is no other, the signal reaches nothing, which is not a failure.
+      await succeed(side, ["/bin/sh", "-c", "kill -KILL -1 2>/dev/null; true"], { timeoutMs: 10_000 });
+    },
+  };
+  return side;
 }
 
 /** The environment of a process on `side`: its `PATH`, a fixed locale, and `extra`. */
@@ -75,7 +211,14 @@ export const environment = (side, extra = {}) => ({ PATH: side.path, LANG: "C.UT
  */
 export function run(side, command, { cwd = "/", env = {}, input = "", timeoutMs = 30_000, maxBytes = 8 << 20 } = {}) {
   return new Promise((resolve, reject) => {
-    const child = side.spawn(command, { cwd, env: environment(side, env), stdio: ["pipe", "pipe", "pipe"] });
+    const child = side.spawn(command, {
+      cwd,
+      env: environment(side, env),
+      stdio: ["pipe", "pipe", "pipe"],
+      // A side that cannot be signalled from here ends the command itself, a moment after
+      // this has given up on it.
+      timeoutMs: timeoutMs + 1000,
+    });
     const out = { stdout: [], stderr: [] };
     let bytes = 0;
     let ended = null;
@@ -84,6 +227,8 @@ export function run(side, command, { cwd = "/", env = {}, input = "", timeoutMs 
       ended = why;
       clearTimeout(limit);
       child.kill("SIGKILL");
+      // Not waited for: on a side this process cannot signal, the command is ended by that
+      // side, and nothing more it writes is read.
       for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
       reject(new Error(`${command[0]} ${ended}`));
     };

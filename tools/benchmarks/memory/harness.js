@@ -21,11 +21,14 @@
  * visible to the next one.
  *
  * That directory is on the agents' side (side.js), and so is every process a run starts but
- * the gateway. The harness makes, changes and removes what is in it through the side, and
- * starts the daemon, `git` and the ORCA CLI there. What it still does with its own hands: the
- * checks and the leak detector open the workspace's files themselves, and a `command` check
- * starts its grader as a process of the harness's own account (grading.js says what that makes
- * of a grade).
+ * the gateway. The harness makes, changes and removes what is in it through the side, starts
+ * the daemon, `git` and the ORCA CLI there, and reads a workspace for its checks and the leak
+ * detector from where the side lets it be read (`view`): in place when the side is the
+ * harness's own account, and from a copy made outside when the agents are in a sandbox. A
+ * path of a workspace that is a link, or leads through one, is not in such a copy, and a
+ * check on it finds no file. A `command` check starts its grader as a process of the
+ * harness's own account (grading.js says what that makes of a grade), so a task that has one
+ * is run only where that account is the agents' as well.
  *
  * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
  * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed
@@ -218,18 +221,7 @@ async function issueCredential(side, orca, orcaDir, person, home) {
  * One request through ORCA: submit it, play the person at the gate until the run ends, and
  * return what happened. Throws a `RunFailure` when the ORCA run itself failed or ran out of time.
  */
-async function runRequest({
-  daemon,
-  call,
-  workflowId,
-  request,
-  index,
-  workspace,
-  places,
-  maxCorrections,
-  timeoutMs,
-  log,
-}) {
+async function runRequest({ daemon, call, workflowId, request, index, judge, maxCorrections, timeoutMs, log }) {
   const deadline = performance.now() + timeoutMs;
   const left = () => Math.max(1, Math.round(deadline - performance.now()));
   const admitted = await call("requests.submit", {
@@ -294,7 +286,7 @@ async function runRequest({
       // A replayed correction is sent whatever the work looks like: it is what a reviewer said back
       // then, and it is not counted as a correction, because every arm gets the same ones.
       const replay = replayed < request.replay.length;
-      const results = replay ? [] : await evaluateChecks(workspace, request.checks, places);
+      const results = replay ? [] : await judge(request.checks);
       if (!replay) staleErrors ??= staleIn(results);
       const decision = replay
         ? { action: "changes", text: request.replay[replayed] }
@@ -339,7 +331,7 @@ async function runRequest({
     );
   }
   try {
-    const checks = await evaluateChecks(workspace, request.checks, places);
+    const checks = await judge(request.checks);
     const success = !rejected && checks.every((check) => check.passed);
     let turns = 0;
     await eachEventPage(call, runId, ["agent.turn.completed"], (events) => (turns += events.length));
@@ -461,6 +453,18 @@ export async function runOne({
   /** One entry per repository of the task; empty until the run's directory is made. */
   const sites = new Map();
   const places = { task: task.dir };
+  /**
+   * Read a directory of the agents' side: `use` is given where to read it. The repository's own
+   * `.git` is not part of what is read (the leak detector takes commits from `git`).
+   */
+  const reading = async (dir, use) => {
+    const view = await side.view(dir, { skip: [".git"] });
+    try {
+      return await use(view.dir);
+    } finally {
+      await view.release();
+    }
+  };
   /** The leak watch of the request that is running, shown every model call by the gateway. */
   let watch = null;
   let gateway;
@@ -504,6 +508,14 @@ export async function runOne({
       home,
       agentHome,
     };
+    // A grader is started by the harness, as the harness. That is only done where the work it
+    // loads could do nothing as the harness that it could not do as itself.
+    const runsWork = task.requests.flatMap((request) => request.checks).filter((check) => check.kind === "command");
+    if (side.kind !== "same-account" && runsWork.length)
+      throw new RunFailure(
+        "setup",
+        `task ${task.id} has ${runsWork.length} checks that run the work, and they are not run with the agents on another side than the harness's (#1392, step 4)`,
+      );
     await files(side, [
       { op: "mkdir", path: daemonHome },
       ...agentIds.map((id) => ({ op: "mkdir", path: agentHome(id) })),
@@ -655,7 +667,7 @@ export async function runOne({
       if (before)
         for (const each of sites.values())
           before.set(each, {
-            tree: await snapshotTree(each.workspace),
+            tree: await reading(each.workspace, (dir) => snapshotTree(dir)),
             commits: await commitsOf(each.workspace, daemonHome, side),
           });
       gateway.setRequest(index);
@@ -669,8 +681,7 @@ export async function runOne({
           workflowId: configuration.workflow,
           request,
           index,
-          workspace: site.workspace,
-          places,
+          judge: (checks) => reading(site.workspace, (dir) => evaluateChecks(dir, checks, places)),
           maxCorrections: task.maxCorrections ?? DEFAULT_MAX_CORRECTIONS,
           timeoutMs: requestTimeoutMs,
           log,
@@ -693,7 +704,7 @@ export async function runOne({
         // every repository of the task, and ORCA's record of the request's run.
         for (const [each, was] of before)
           try {
-            await seeChanges(watch, each.workspace, daemonHome, was, side);
+            await reading(each.workspace, (dir) => seeChanges(watch, each.workspace, daemonHome, was, side, dir));
           } catch (error) {
             notLookedAt(`the changes in ${each.name} could not be read: ${error.message}`);
           }
@@ -778,6 +789,9 @@ export async function runOne({
       await cleanup(sites.size > 1 ? `stopping the ORCA daemon of ${site.name}` : "stopping the ORCA daemon", () =>
         site.daemon?.close(),
       );
+    // Whatever the daemons left running is ended with them: the next run starts on a side
+    // with no process of this one.
+    if (root !== undefined) await cleanup("ending what was left running on the agents' side", () => side.sweep());
     await cleanup("closing the model gateway", () => gateway?.close());
     // With the agents gone, every call this run made is over. Each proxy has to have seen
     // exactly the calls this run's backend handed to it since the run began.

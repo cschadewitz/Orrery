@@ -1,0 +1,618 @@
+/**
+ * The memory benchmark with the harness outside the sandbox and the agents inside (#1392, step
+ * 3): the copier that lets the harness read a directory of the agents' side as data
+ * (sandbox/copy-out.py), the launcher that puts a command inside for a caller that cannot
+ * signal it (sandbox/launch.js), the sandbox side of the harness's door (side.js
+ * `sandboxSide`), and the program that starts a run that way (sandbox/run-outside.js).
+ *
+ * Making and entering a sandbox needs root, so the tests that do are skipped where the suite
+ * is not root, as the sandbox's own are (memory-benchmark-sandbox.test.js). There the harness
+ * is root itself and asks nothing of `sudo`. The copier needs no root to be tried: it then
+ * copies for the account that runs it.
+ */
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import {
+  chmodSync,
+  chownSync,
+  closeSync,
+  existsSync,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { childBundle } from "@orca/testing/child-bundle";
+
+import { validateReport } from "../benchmarks/memory/report.js";
+import { judgeOutside, render, runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
+import { createSandbox, destroySandbox, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
+import { files, run, sandboxSide, succeed } from "../benchmarks/memory/side.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const benchmark = join(here, "../benchmarks/memory");
+const COPY_OUT = join(benchmark, "sandbox/copy-out.py");
+const LAUNCH = join(benchmark, "sandbox/launch.js");
+const scratch = mkdtempSync(join(tmpdir(), "orca-memory-outside-test-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+const node = process.execPath;
+const hasPython = spawnSync("python3", ["--version"]).status === 0;
+/** The agents' account of these tests, by number: no name has to exist. */
+const AGENTS = "65534:65534";
+
+describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: the copy the harness reads", () => {
+  const base = join(scratch, "copy");
+  const outside = join(scratch, "copy-outside");
+  let made = 0;
+  /** Run the copier on `relative` under `base`, into a new empty directory. */
+  const copy = (
+    relative,
+    {
+      skip = [],
+      entries = 1000,
+      bytes = 1 << 20,
+      seconds = 60,
+      into,
+      uid = process.getuid(),
+      agents = process.getuid(),
+    } = {},
+  ) => {
+    const destination = into ?? join(scratch, `copied-${made++}`);
+    if (!into) mkdirSync(destination);
+    const ran = spawnSync(
+      "python3",
+      [
+        "-I",
+        COPY_OUT,
+        base,
+        relative,
+        destination,
+        uid,
+        process.getgid(),
+        agents,
+        entries,
+        bytes,
+        seconds,
+        ...skip,
+      ].map(String),
+      { encoding: "utf8" },
+    );
+    return {
+      status: ran.status,
+      signal: ran.signal,
+      said: ran.stdout,
+      answer: ran.stdout ? JSON.parse(ran.stdout) : null,
+      destination,
+    };
+  };
+
+  beforeAll(() => {
+    mkdirSync(join(base, "run/work/src/deep"), { recursive: true });
+    mkdirSync(join(base, "run/work/.git"));
+    mkdirSync(join(base, "run/work/src/.git"));
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret.txt"), "not the agents'\n");
+    writeFileSync(join(base, "run/work/notes.md"), "notes\n");
+    writeFileSync(join(base, "run/work/.git/config"), "[core]\n");
+    writeFileSync(join(base, "run/work/src/.git/kept"), "a directory of this name below the top is copied\n");
+    writeFileSync(join(base, "run/work/src/tool.sh"), "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(join(base, "run/work/src/deep/closed.txt"), "closed to others\n", { mode: 0o600 });
+    symlinkSync(join(outside, "secret.txt"), join(base, "run/work/link-to-file"));
+    symlinkSync(outside, join(base, "run/work/src/link-to-directory"));
+    symlinkSync(outside, join(base, "run/linked"));
+    spawnSync("mkfifo", [join(base, "run/work/src/pipe")]);
+  });
+
+  it("copies ordinary files and directories, with whether they can be run, and says what it left", () => {
+    const { status, answer, destination } = copy("run/work", { skip: [".git"] });
+    expect(status).toBe(0);
+    expect(answer).toEqual({
+      ok: true,
+      files: 4,
+      directories: 3,
+      bytes: 6 + 49 + 10 + 17,
+      left: [
+        { path: "link-to-file", why: "link" },
+        { path: "src/link-to-directory", why: "link" },
+        { path: "src/pipe", why: "other" },
+      ],
+    });
+    expect(readdirSync(destination).sort()).toEqual(["notes.md", "src"]);
+    expect(readdirSync(join(destination, "src")).sort()).toEqual([".git", "deep", "tool.sh"]);
+    expect(readFileSync(join(destination, "src/deep/closed.txt"), "utf8")).toBe("closed to others\n");
+    // A copy is its reader's alone, and keeps of a file's mode only whether its owner may run it.
+    expect(statSync(join(destination, "src/tool.sh")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(destination, "notes.md")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(destination, "src")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(destination, "src")).uid).toBe(process.getuid());
+  });
+
+  it("reads nothing through a link, in the directory or on the way to it", () => {
+    const whole = copy("run");
+    expect(whole.answer.left).toContainEqual({ path: "linked", why: "link" });
+    expect(existsSync(join(whole.destination, "linked"))).toBe(false);
+    const found = spawnSync("grep", ["-rl", "not the agents'", whole.destination], { encoding: "utf8" });
+    expect(found.stdout).toBe("");
+
+    const through = copy("run/linked");
+    expect(through.status).toBe(1);
+    expect(through.answer).toEqual({
+      ok: false,
+      error: "the directory to copy, or one on the way to it, is not a directory, or is a link to one",
+    });
+    expect(readdirSync(through.destination)).toEqual([]);
+    expect(copy("run/not-there").answer).toEqual({
+      ok: false,
+      error: "the directory to copy, or one on the way to it, could not be opened: No such file or directory",
+    });
+    for (const relative of ["../copy-outside", "run/../../copy-outside", "/etc", ""])
+      expect(copy(relative).answer).toEqual({ ok: false, error: "the path under the base is not a path under it" });
+  });
+
+  it("stops at its limits, and a copy that stopped is not an answer", () => {
+    expect(copy("run/work", { entries: 3 }).answer).toEqual({ ok: false, error: "more than 3 names to copy" });
+    expect(copy("run/work", { bytes: 20 }).answer).toEqual({ ok: false, error: "more than 20 bytes to copy" });
+    let deep = join(base, "deep");
+    for (let depth = 0; depth < 66; depth++) deep = join(deep, "d");
+    mkdirSync(deep, { recursive: true });
+    expect(copy("deep").answer).toEqual({ ok: false, error: "directories more than 64 deep" });
+  });
+
+  it("counts the names of a directory as it lists them, however many there are", () => {
+    const many = join(base, "many");
+    mkdirSync(many);
+    for (let index = 0; index < 5000; index++) writeFileSync(join(many, `f${index}`), "");
+    const stopped = copy("many", { entries: 10 });
+    expect(stopped.answer).toEqual({ ok: false, error: "more than 10 names to copy" });
+    // It stopped at the eleventh name it was given, wherever in the directory that was.
+    expect(readdirSync(stopped.destination)).toHaveLength(10);
+    expect(copy("many", { entries: 5000 }).answer).toMatchObject({ ok: true, files: 5000 });
+  });
+
+  it("is ended by the kernel when its time is over, and then has given no answer", () => {
+    const large = join(base, "large");
+    mkdirSync(large);
+    // Nothing on the disk, and a long time to read: zeros, 8 GiB of them.
+    const zeros = openSync(join(large, "zeros"), "w");
+    ftruncateSync(zeros, 8 * 2 ** 30);
+    closeSync(zeros);
+    const cut = copy("large", { bytes: 2 ** 40, seconds: 0.2 });
+    expect([cut.status, cut.signal, cut.said]).toEqual([null, "SIGALRM", ""]);
+    expect(copy("large", { seconds: 0 }).answer).toEqual({
+      ok: false,
+      error: "the seconds are not a time this may take",
+    });
+  });
+
+  it("writes every chunk whole though a write takes only part of it, and stops when one takes nothing", () => {
+    // Three chunks and a bit, of bytes that are not all alike.
+    const whole = join(base, "whole");
+    mkdirSync(whole);
+    const content = Buffer.alloc(3 * 2 ** 20 + 17);
+    for (let at = 0; at < content.length; at++) content[at] = (at * 31 + (at >> 8)) & 0xff;
+    writeFileSync(join(whole, "data.bin"), content);
+    /** Run the copier with `write` in the place of the system's own, which is `real` there. */
+    const withWrite = (write, destination) => {
+      mkdirSync(destination);
+      const program = [
+        "import importlib.util, json, os, sys",
+        'spec = importlib.util.spec_from_file_location("copy_out", sys.argv[1])',
+        "copier = importlib.util.module_from_spec(spec)",
+        "spec.loader.exec_module(copier)",
+        "real = os.write",
+        `os.write = ${write}`,
+        "try:",
+        "    answer = copier.main(sys.argv[2:])",
+        "except copier.Stop as stop:",
+        '    answer = {"ok": False, "error": str(stop)}',
+        "print(json.dumps(answer))",
+      ].join("\n");
+      const me = process.getuid();
+      const args = [base, "whole", destination, me, process.getgid(), me, 100, 2 ** 30, 60].map(String);
+      const ran = spawnSync("python3", ["-I", "-c", program, COPY_OUT, ...args], { encoding: "utf8" });
+      return JSON.parse(ran.stdout);
+    };
+    // A write that takes a third of what it is given, and never more than 1000 bytes.
+    const short = join(scratch, "short-writes");
+    const taken = withWrite("lambda fd, data: real(fd, bytes(data[: max(1, min(1000, len(data) // 3))]))", short);
+    expect(taken).toEqual({ ok: true, files: 1, directories: 0, bytes: content.length, left: [] });
+    expect(readFileSync(join(short, "data.bin")).equals(content)).toBe(true);
+    // A write that takes nothing does not go round for ever, and is no copy.
+    expect(withWrite("lambda fd, data: 0", join(scratch, "no-writes"))).toEqual({
+      ok: false,
+      error: "a file of the copy could not be written whole",
+    });
+    // One that says it took everything and took less is found by the file's own length.
+    const lying = "lambda fd, data: (real(fd, bytes(data[: len(data) // 2])), len(data))[1]";
+    expect(withWrite(lying, join(scratch, "lying-writes"))).toEqual({
+      ok: false,
+      error: "a file of the copy is not as long as what was read for it",
+    });
+  });
+
+  it("copies only into an empty directory of the account it copies for", () => {
+    const used = join(scratch, "used");
+    mkdirSync(used);
+    writeFileSync(join(used, "already"), "here\n");
+    const refusal = { ok: false, error: "the destination is not an empty directory of the account the copy is for" };
+    expect(copy("run/work", { into: used }).answer).toEqual(refusal);
+    expect(readdirSync(used)).toEqual(["already"]);
+    expect(copy("run/work", { uid: process.getuid() + 1 }).answer).toEqual(refusal);
+  });
+
+  it("copies nothing that is not the account's it was told the agents run as", () => {
+    // Told another account than the one these files belong to, it reads none of them.
+    const other = process.getuid() + 1;
+    const refused = copy("run/work", { agents: other });
+    expect(refused.answer).toEqual({
+      ok: false,
+      error: "the directory to copy, or one on the way to it, is not the agents' account's",
+    });
+    expect(readdirSync(refused.destination)).toEqual([]);
+  });
+
+  it.skipIf(process.getuid() !== 0)("stops at a file or directory of another account in the agents' directory", () => {
+    const owned = join(base, "owned");
+    mkdirSync(join(owned, "work/sub"), { recursive: true });
+    writeFileSync(join(owned, "work/theirs.txt"), "theirs\n");
+    for (const path of ["", "work", "work/sub", "work/theirs.txt"]) chownSync(join(owned, path), 65534, 65534);
+    expect(copy("owned/work", { agents: 65534 }).answer).toMatchObject({ ok: true, files: 1, directories: 1 });
+    writeFileSync(join(owned, "work/sub/roots.txt"), "root's\n", { mode: 0o600 });
+    const stopped = copy("owned/work", { agents: 65534 });
+    expect(stopped.answer).toEqual({ ok: false, error: "a file there is not the agents' account's" });
+    expect(spawnSync("grep", ["-rl", "root's", stopped.destination], { encoding: "utf8" }).stdout).toBe("");
+    rmSync(join(owned, "work/sub/roots.txt"));
+    chownSync(join(owned, "work/sub"), 0, 0);
+    expect(copy("owned/work", { agents: 65534 }).answer).toEqual({
+      ok: false,
+      error: "a directory there is not the agents' account's",
+    });
+  });
+});
+
+describe("memory benchmark: the judge of a sandbox the harness stays outside of", () => {
+  const places = { runs: "/tmp/work/runs", tasks: "/repo/tools/benchmarks/memory/tasks" };
+
+  it("passes when the runs' directory can be written and the tasks are not there", () => {
+    const seen = { writes: { [places.runs]: "written", "/repo": "EROFS" }, roots: { [places.tasks]: [] } };
+    expect(judgeOutside(seen, places).map((result) => result.ok)).toEqual([true, true]);
+  });
+
+  it("fails for a runs' directory that cannot be written, and for tasks that can be read", () => {
+    const closed = { writes: { [places.runs]: "EROFS" }, roots: { [places.tasks]: ["smoke"] } };
+    expect(judgeOutside(closed, places)).toEqual([
+      expect.objectContaining({ ok: false, saw: "EROFS" }),
+      expect.objectContaining({ ok: false, saw: ["smoke"] }),
+    ]);
+    // What the probe did not say is not taken for what it should have said.
+    expect(judgeOutside({}, places).map((result) => [result.ok, result.saw])).toEqual([
+      [false, null],
+      [false, null],
+    ]);
+    expect(judgeOutside({ roots: { [places.tasks]: "ENOENT" } }, places)[1].ok).toBe(false);
+  });
+
+  it("prints of a report only its own words, the checks and numbers", () => {
+    const report = {
+      status: "ran",
+      closed: [
+        { check: "one", ok: true, saw: null },
+        { check: "two", ok: false, saw: "::error::from inside\n##[group]" },
+      ],
+      command: { status: 3 },
+      output: { file: "/tmp/out", bytes: 12, kept: 10 },
+      error: "it said ::add-mask::x",
+    };
+    const printed = render(report);
+    // A runner takes a command only from the start of a line, and no line starts with what was read.
+    for (const line of printed.split("\n")) expect(line).toMatch(/^(ok {3}|FAIL |The command ran |It failed: )/);
+    for (const mark of ["\r", "\u001b", "#"]) expect(printed).not.toContain(mark);
+    expect(printed.split("\n")).toEqual([
+      "ok   one",
+      expect.stringMatching(/^FAIL two: /),
+      "The command ran outside the sandbox, in its network, and ended with 3. It wrote 12 bytes, 10 of them kept.",
+      expect.stringMatching(/^It failed: it said /),
+    ]);
+    expect(render({ status: "open", closed: [] })).toBe(
+      "The sandbox was not as described, and the command was not started.",
+    );
+    expect(render({ status: "not-made", closed: [] })).toBe(
+      "The sandbox could not be made and checked, and the command was not started.",
+    );
+  });
+});
+
+describe("memory benchmark: what a run is told of a sandbox", () => {
+  const cli = join(benchmark, "run.js");
+  const ask = (...flags) =>
+    spawnSync(
+      node,
+      [cli, "--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--orca-cli", cli, ...flags],
+      { encoding: "utf8" },
+    );
+
+  it("takes the sandbox, its account and a scratch directory inside together, or none", () => {
+    const refused = (flags, message) => {
+      const ran = ask(...flags);
+      expect([ran.status, ran.stderr.split("\n")[0]]).toEqual([2, message]);
+      expect(ran.stdout).toBe("");
+    };
+    refused(["--sandbox", "/state"], "--sandbox and --sandbox-account are given together");
+    refused(["--sandbox-account", "orca-bench"], "--sandbox and --sandbox-account are given together");
+    refused(
+      ["--sandbox", "/state", "--sandbox-account", "orca-bench"],
+      "--sandbox needs --scratch, a directory of the sandbox's account that is writable inside",
+    );
+    refused(
+      ["--sandbox", "state", "--sandbox-account", "orca-bench", "--scratch", "/runs"],
+      "--sandbox and its --scratch take absolute paths",
+    );
+    refused(
+      ["--sandbox", "/state", "--sandbox-account", "Not An Account", "--scratch", "/runs"],
+      'not an account: "Not An Account"',
+    );
+  });
+
+  it("makes a sandbox side only of an account and of absolute, normal paths", () => {
+    const given = { stateDir: "/state", account: "orca-bench", base: "/runs" };
+    expect(sandboxSide(given)).toMatchObject({ kind: "sandbox", path: `${dirname(node)}:/usr/bin:/bin` });
+    expect(sandboxSide({ ...given, account: AGENTS }).kind).toBe("sandbox");
+    for (const account of ["", "root; id", "-u", "0", "a:b", undefined])
+      expect(() => sandboxSide({ ...given, account })).toThrow(/^not an account: /);
+    expect(() => sandboxSide({ ...given, base: "/runs/../etc" })).toThrow("the sandbox's base needs an absolute path");
+    expect(() => sandboxSide({ ...given, stateDir: "state" })).toThrow(
+      "the sandbox's state directory needs an absolute path",
+    );
+  });
+
+  it("gives a view only of a directory under its base", async () => {
+    const side = sandboxSide({ stateDir: "/state", account: "orca-bench", base: "/runs" });
+    for (const dir of ["/runs", "/etc", "/runs/../etc", "/runs-other/x"])
+      await expect(side.view(dir)).rejects.toThrow("a directory to read is not under the sandbox side's base");
+  });
+});
+
+describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a sandbox on this machine", () => {
+  const work = join(scratch, "sandboxed");
+  const stateDir = join(work, "state");
+  const runs = join(work, "runs");
+  let sandbox;
+  let side;
+  /** The command lines of the agents' account's processes that hold `marker`. */
+  const running = (marker) =>
+    spawnSync("ps", ["-u", "65534", "-o", "args="], { encoding: "utf8" })
+      .stdout.split("\n")
+      .filter((line) => line.includes(marker));
+  const eventually = async (check) => {
+    for (let tries = 0; tries < 100 && !check(); tries++) await new Promise((done) => setTimeout(done, 100));
+    return check();
+  };
+
+  beforeAll(async () => {
+    // The way down to the runs' directory can be walked by any account; the directory is the agents'.
+    chmodSync(scratch, 0o755);
+    mkdirSync(runs, { recursive: true, mode: 0o755 });
+    chownSync(runs, 65534, 65534);
+    chmodSync(runs, 0o700);
+    sandbox = await createSandbox({ stateDir, binds: [{ path: runs, readOnly: false }] });
+    side = sandboxSide({ stateDir, account: AGENTS, base: runs });
+  }, 60_000);
+  afterAll(() => sandbox && destroySandbox(sandbox));
+
+  it("runs a command inside as the agents' account, with what it is given and nothing else", async () => {
+    process.env.ORCA_OUTSIDE_TEST_AMBIENT = "not passed on";
+    const said = await succeed(side, [node, "-e", "console.log(JSON.stringify([process.getuid(), process.env]))"], {
+      env: { HOME: "/tmp" },
+    });
+    delete process.env.ORCA_OUTSIDE_TEST_AMBIENT;
+    expect(JSON.parse(said)).toEqual([65534, { PATH: side.path, LANG: "C.UTF-8", HOME: "/tmp" }]);
+    // The sandbox has no network but its own loopback, and of this machine's files only what was bound in can be written.
+    const tried = await run(
+      side,
+      ["sh", "-c", `touch ${here}/written; tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d " "`],
+      { cwd: runs },
+    );
+    expect(tried.stdout).toBe("lo\n");
+    expect(existsSync(join(here, "written"))).toBe(false);
+    const echo = 'process.stdin.on("data", (d) => process.stdout.write(String(d).toUpperCase()))';
+    expect(await run(side, [node, "-e", echo], { input: "hello" })).toMatchObject({ status: 0, stdout: "HELLO" });
+    expect(await run(side, ["sh", "-c", "exit 3"])).toMatchObject({ status: 3 });
+  }, 60_000);
+
+  it("does the run's file work there, as that account", async () => {
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "made-") }]);
+    await files(side, [{ op: "write", path: join(made, "note.txt"), text: "theirs\n" }]);
+    expect(lstatSync(join(made, "note.txt")).uid).toBe(65534);
+    expect(await files(side, [{ op: "read", path: join(made, "note.txt") }])).toEqual(["theirs\n"]);
+    await expect(files(side, [{ op: "write", path: join(work, "outside.txt"), text: "no" }])).rejects.toThrow();
+    expect(existsSync(join(work, "outside.txt"))).toBe(false);
+  }, 60_000);
+
+  it("lets a directory there be read from a copy that is the harness's, without its links", async () => {
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "viewed-") }]);
+    await files(side, [
+      { op: "mkdir", path: join(made, ".git") },
+      { op: "write", path: join(made, ".git/config"), text: "[core]\n" },
+      { op: "write", path: join(made, "kept.txt"), text: "kept\n" },
+    ]);
+    await succeed(side, ["sh", "-c", "ln -s /etc/hostname link && chmod 600 kept.txt"], { cwd: made });
+    const view = await side.view(made, { skip: [".git"] });
+    expect(view.dir.startsWith(runs)).toBe(false);
+    expect(readdirSync(view.dir)).toEqual(["kept.txt"]);
+    expect(readFileSync(join(view.dir, "kept.txt"), "utf8")).toBe("kept\n");
+    expect(statSync(view.dir).uid).toBe(process.getuid());
+    expect(view.left).toEqual([{ path: "link", why: "link" }]);
+    await view.release();
+    expect(existsSync(view.dir)).toBe(false);
+    await expect(side.view(join(runs, "not-there"))).rejects.toThrow(
+      "the directory could not be copied out to be read: the directory to copy, or one on the way to it, could not be opened: No such file or directory",
+    );
+  }, 60_000);
+
+  it("gives no view of a copy that was not done in its time, and keeps nothing of it", async () => {
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "slow-") }]);
+    // 8 GiB of zeros that take no room: more than can be read in a fifth of a second.
+    await succeed(side, ["truncate", "-s", "8G", join(made, "zeros")]);
+    const views = () => readdirSync(tmpdir()).filter((name) => name.startsWith("orca-memory-bench-view-"));
+    const before = views();
+    const hurried = sandboxSide({ stateDir, account: AGENTS, base: runs, viewSeconds: 0.2 });
+    await expect(hurried.view(made)).rejects.toThrow(
+      "the directory could not be copied out to be read: the copy did not finish within 0.2 seconds",
+    );
+    expect(views()).toEqual(before);
+    // No copier is left: no process whose command line starts as the copier's does. (Another
+    // process may well name the file somewhere in its own.)
+    const copier = `^python3 -I ${COPY_OUT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} `;
+    expect(spawnSync("pgrep", ["-f", copier]).status).toBe(1);
+    await files(side, [{ op: "remove", path: made }]);
+  }, 60_000);
+
+  it("ends a command at its time, though this process could not signal it", async () => {
+    await expect(run(side, ["sh", "-c", "sleep 31.7; echo late"], { timeoutMs: 300 })).rejects.toThrow(
+      "sh did not end within 300 ms",
+    );
+    // The launcher ends it a second later, and its whole process group with it.
+    expect(await eventually(() => running("sleep 31.7").length === 0)).toBe(true);
+  }, 60_000);
+
+  it("ends a lasting command when it is told to, and when its caller is gone", async () => {
+    const lasting = (script) => {
+      const child = side.spawn(["sh", "-c", script], { lasting: true, stdio: ["ignore", "pipe", "pipe"] });
+      let said = "";
+      child.stdout.on("data", (chunk) => (said += chunk));
+      return { child, said: () => said, closed: once(child, "close") };
+    };
+    // It is asked first, and can say goodbye.
+    const asked = lasting('trap "echo bye; exit 0" TERM; echo up; while :; do sleep 0.1; done');
+    expect(await eventually(() => asked.said() === "up\n")).toBe(true);
+    expect(asked.child.kill("SIGKILL")).toBe(true);
+    expect((await asked.closed)[0]).toBe(0);
+    expect(asked.said()).toBe("up\nbye\n");
+    // One that does not listen is ended a few seconds later.
+    const deaf = lasting('trap "" TERM; echo up; sleep 43.9');
+    expect(await eventually(() => deaf.said() === "up\n")).toBe(true);
+    deaf.child.kill();
+    expect((await deaf.closed)[0]).not.toBe(0);
+    expect(running("sleep 43.9")).toEqual([]);
+
+    // A caller that is killed says nothing; its end of the launcher's input closes all the same.
+    const caller = spawn(
+      node,
+      [
+        "--input-type=module",
+        "-e",
+        `import { sandboxSide } from ${JSON.stringify(join(benchmark, "side.js"))};
+         const side = sandboxSide(${JSON.stringify({ stateDir, account: AGENTS, base: runs })});
+         side.spawn(["sleep", "52.3"], { lasting: true, stdio: ["ignore", "ignore", "ignore"] });
+         console.log("started"); setInterval(() => {}, 1000);`,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    await once(caller.stdout, "data");
+    expect(await eventually(() => running("sleep 52.3").length === 1)).toBe(true);
+    caller.kill("SIGKILL");
+    expect(await eventually(() => running("sleep 52.3").length === 0)).toBe(true);
+  }, 60_000);
+
+  it("sweeps away what a command left running in a session of its own", async () => {
+    await succeed(side, ["sh", "-c", "setsid sleep 47.3 > /dev/null 2>&1 < /dev/null & echo started"]);
+    expect(running("sleep 47.3")).toHaveLength(1);
+    await side.sweep();
+    expect(await eventually(() => running("sleep 47.3").length === 0)).toBe(true);
+    // With nothing left to end it is no failure.
+    await side.sweep();
+  }, 60_000);
+
+  it("says so when the launcher has no sandbox to put a command into", () => {
+    const spec = JSON.stringify({ cwd: "/", env: {} });
+    const none = spawnSync(node, [LAUNCH, join(work, "no-state"), AGENTS, spec, "--", "true"], { encoding: "utf8" });
+    expect([none.status, none.stdout]).toEqual([125, ""]);
+    expect(none.stderr).toMatch(/^launch: /);
+    const asRoot = spawnSync(node, [LAUNCH, stateDir, "0:0", spec, "--", "true"], { encoding: "utf8" });
+    expect([asRoot.status, asRoot.stderr]).toEqual([125, "launch: nothing is launched into the sandbox as root\n"]);
+    const timed = spawnSync(node, [LAUNCH, stateDir, AGENTS, JSON.stringify({ timeoutMs: 300 }), "--", "sleep", "30"]);
+    expect(timed.status).toBe(124);
+  }, 60_000);
+});
+
+describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harness outside the sandbox", () => {
+  let cli;
+  beforeAll(() => {
+    const built = childBundle("memory-benchmark-daemon", {
+      entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
+    });
+    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    cli = built.main;
+    chmodSync(scratch, 0o755);
+  });
+
+  it("completes, with the daemon and the agent inside and the tasks nowhere in their view", async () => {
+    const out = join(scratch, "outside-report.json");
+    const log = join(scratch, "outside-log.txt");
+    const said = [];
+    const report = await runOutside({
+      agentsAccount: AGENTS,
+      trustedAccount: "0:0",
+      readOnly: [dirname(cli)],
+      output: log,
+      log: (line) => said.push(line),
+      command: [
+        node,
+        join(benchmark, "run.js"),
+        ...["--task", "smoke,leak-other-repository", "--configuration", "stand-in", "--arm", "no-memory"],
+        ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--scratch", "{scratch}"],
+        ...["--orca-cli", cli, "--output", out],
+      ],
+    });
+    expect(report.closed.filter((result) => !result.ok)).toEqual([]);
+    expect(report.closed).toHaveLength(8);
+    expect(report).toMatchObject({ status: "ran", command: { status: 0 }, output: { file: log } });
+    expect(report.error).toBeUndefined();
+    expect(said).toEqual(["the sandbox is as described; starting the command outside it, in its network"]);
+    // The runs' directory went with the sandbox, and no process of the agents' account is left.
+    expect(existsSync(report.sandbox.runs)).toBe(false);
+
+    const made = JSON.parse(readFileSync(out, "utf8"));
+    expect(validateReport(made)).toEqual([]);
+    expect(made.runs.map((each) => [each.task.id, each.status, each.failure])).toEqual([
+      ["smoke", "complete", null],
+      ["leak-other-repository", "complete", null],
+    ]);
+    for (const each of made.runs) expect(each.requests.every((request) => request.status === "ran")).toBe(true);
+    // Made this way or any other, a report of this benchmark does not qualify for anything yet.
+    expect(made.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+  }, 240_000);
+
+  it("refuses a task whose checks run the work: its grader would run as the harness", async () => {
+    const out = join(scratch, "outside-refused.json");
+    const report = await runOutside({
+      agentsAccount: AGENTS,
+      trustedAccount: "0:0",
+      readOnly: [dirname(cli)],
+      command: [
+        node,
+        join(benchmark, "run.js"),
+        ...["--task", "drift-logging", "--configuration", "stand-in", "--arm", "no-memory"],
+        ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--scratch", "{scratch}"],
+        ...["--orca-cli", cli, "--output", out],
+      ],
+    });
+    expect(report).toMatchObject({ status: "ran", command: { status: 1 } });
+    const [made] = JSON.parse(readFileSync(out, "utf8")).runs;
+    expect([made.status, made.failure.reason]).toEqual(["incomplete", "setup"]);
+    expect(made.failure.message).toMatch(
+      /^task drift-logging has \d+ checks that run the work, and they are not run with the agents on another side than the harness's \(#1392, step 4\)$/,
+    );
+  }, 120_000);
+});

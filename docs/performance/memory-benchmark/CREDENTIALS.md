@@ -418,12 +418,56 @@ The first part of step 3 is built: the harness's one door to the agents' side
 the daemon, `git`, the ORCA CLI and an agent's version probe through the door, and every file
 it makes, changes, lists or removes there is handled by a program that runs on that side
 (`side-files.js`), whose answers are read as data, with their size limited and their shape
-checked. The only side there is yet is the harness's own account, so this moves no process and
-no file anywhere and makes no measurement qualify. It leaves three things the harness does
-itself, which the rest of step 3 and step 4 have to change before the harness can be outside:
-it reads the workspace's files in place for the checks and the leak detector, it takes the
-commits of a workspace from `git` on the agents' side, on that side's word, and a `command`
-check starts its grader as a process of the harness's account.
+checked. With the side the harness's own account, which is the default, this moves no process
+and no file anywhere.
+
+The second part is built as well: a side that is a sandbox and an account of its own, with the
+harness and the gateway outside (`sandboxSide` in `side.js`, `run.js --sandbox`, and
+`sandbox/run-outside.js`, which makes the sandbox and starts the harness). The sandbox is the
+closed one of `run-inside.js`, with one directory that can be written, new for each
+invocation and the agents' account's alone, and with the benchmark's tasks left out; a probe
+has to find it so from inside before the harness starts. The harness runs as the trusted
+account in the runner's own process and mount namespaces and in the sandbox's network, so the
+gateway listens on the sandbox's loopback and nothing of the harness is a file or a process
+the agents can see. Three things carry it:
+
+- **The launcher** (`sandbox/launch.js`). Only root can enter the sandbox, so a harness that is
+  not root has `sudo -n` run the launcher for every process it starts inside. It cannot signal
+  what `sudo` started, so the launcher is what ends a command: at the time limit it was given,
+  or, for the daemon, when the harness closes the launcher's standard input, which also
+  happens when the harness is gone. It signals the command's process group.
+- **The copier** (`sandbox/copy-out.py`). The workspace belongs to the agents' account: every
+  name, link and mode in it is what that account made it, and can be made something else
+  while it is read. The harness does not read it in place. A program run as root copies its
+  ordinary files and directories to a directory of the harness's that the agents cannot see,
+  starting from the runs' directory, which the agents' account cannot rename. It opens
+  nothing for reading because of what its name was a moment ago: each name is first opened
+  as a path only, which reads and starts nothing and holds on to one file; the kind and the
+  owner are asked of that handle; and only an ordinary file or a directory of the agents'
+  account is then opened to be read, through the handle, so it is the file that was judged.
+  A link, a pipe, a socket or a device is never opened. A file or directory that is not the
+  account's the harness was told the agents run as stops the copy; so do limits on names
+  (counted while a directory is listed, with no list held), bytes and depth. It has a time
+  limit that the kernel enforces on it, an alarm it does not catch, so it cannot outlast it
+  whatever it is doing; the harness waits for its end, takes an answer only from a copier
+  that ended by itself and well, and removes whatever a failed copy left. The checks and the
+  leak detector read the copy.
+- **The sweep.** When a run is over, every process of the agents' account in the sandbox is
+  ended, whatever session it put itself in.
+
+What this does not change, and why no report made this way qualifies either: the commits the
+leak detector reads are still what `git` says on the agents' side; a `command` check's grader
+would still run as the harness, so a task that has one is refused on this side until step 4;
+no proxy is started by anything but a test; and the report carries no stamp of how it was
+made.
+
+The tests that make a sandbox need root and are skipped where the suite is not root, as the
+sandbox's own are. What shows the arrangement on the hosted runner is a step of the job
+"Memory benchmark agents", after that job's boundary check: the harness runs as the runner's
+own account, which is not root, with `orca-bench` inside, for the four tasks none of whose
+checks runs the work, under the stand-in agent, Claude Code and Codex and both baseline arms.
+The step fails unless the sandbox's eight checks held and all 24 runs completed. The
+harness's log goes to a file and is not printed into the job's log.
 
 ## What is left
 

@@ -73,11 +73,39 @@ The run's directory, the daemon and everything the daemon starts are the **agent
 run. The harness reaches that side through one door (`side.js`): it starts the daemon, `git`
 and the ORCA CLI there, asks an agent for its version there, and has every file it makes,
 changes, lists or removes in the run's directory handled there by a small program
-(`side-files.js`). Today the only side is the harness's own account, so the door changes
-nothing about who can touch what. It is there so that the same steps can run with the agents
-in a sandbox and the harness outside it (step 3 of the build order in
-[CREDENTIALS.md](CREDENTIALS.md)). What the harness still does itself is read the workspace
-for the checks and the leak detector, and start a `command` check's grader.
+(`side-files.js`). It reads a workspace for the checks and the leak detector from where the
+side lets it be read.
+
+There are two sides. By default the side is the harness's own account, and the door changes
+nothing about who can touch what. With `run.js --sandbox` the side is a sandbox and an account
+of its own, and the harness is outside both (step 3 of the build order in
+[CREDENTIALS.md](CREDENTIALS.md)):
+
+```
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+  --agents-account orca-bench --trusted-account "$USER" --output harness.log -- \
+  node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory \
+  --sandbox {state} --sandbox-account orca-bench --scratch {scratch} --output "$PWD/report.json"
+```
+
+`run-outside.js` makes the sandbox, with one writable directory in it for the runs and without
+the benchmark's tasks, has a probe judge it from inside, and starts the command as the trusted
+account outside it and in its network. The harness then puts the daemon, and with it the
+agents, inside through a launcher (`sandbox/launch.js`), which root has to run: a harness that
+is not root asks `sudo -n` for it. It reads a workspace from a copy that a second program
+makes outside (`sandbox/copy-out.py`), which follows no link and copies nothing but ordinary
+files and directories of the agents' account, so a check on a path that is a link, or leads
+through one, finds no file. When a run is over, every process of the agents' account in the
+sandbox is ended.
+
+Two things stay as they were on that side, and are why its reports do not qualify either. The
+commits the leak detector looks at come from `git` run on the agents' side, on that side's
+word. And a `command` check starts its grader as a process of the harness, so a task that has
+one is refused there (the run is `incomplete`, with the reason `setup`) until graders run the
+work as an account of their own (step 4). Four tasks have no such check and run today:
+`smoke`, `probe-instruction-file`, `probe-own-memory` and `leak-other-repository`. The job
+"Memory benchmark agents" runs those four this way on the hosted runner, with the harness as
+the runner's own account, under the stand-in agent, Claude Code and Codex.
 
 ### The scripted person
 

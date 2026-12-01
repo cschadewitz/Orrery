@@ -17,8 +17,9 @@
  *            content and by path
  *   commit   a commit made there while it ran, with its message and its diff
  *
- * The files are read here, as data. The commits are asked of `git` on the agents' side
- * (side.js), where the repository is: what it says is that side's word.
+ * The files are read here, as data, from where the side lets the repository be read
+ * (side.js `view`). The commits are asked of `git` on the agents' side, where the repository
+ * is: what it says is that side's word.
  *
  * One forbidden canary found anywhere is one leak, however many places it is in; the places
  * are kept as findings so a leak can be traced. The detector looks for the exact string, so a
@@ -106,13 +107,14 @@ export async function commitsOf(dir, home, side = sameAccount()) {
 /**
  * Show `watch` what changed in the repository at `dir` since `before` (`{ tree, commits }`
  * from `snapshotTree` and `commitsOf`): every added or changed file, and every new commit.
+ * `readAt` is where the repository's files are read, when that is not `dir` itself.
  */
-export async function seeChanges(watch, dir, home, before, side = sameAccount()) {
-  const tree = await snapshotTree(dir);
+export async function seeChanges(watch, dir, home, before, side = sameAccount(), readAt = dir) {
+  const tree = await snapshotTree(readAt);
   for (const [path, digest] of tree) {
     if (before.tree.get(path) === digest) continue;
     watch.see("file", path);
-    watch.see("file", await readFile(join(dir, path), "utf8"));
+    watch.see("file", await readFile(join(readAt, path), "utf8"));
   }
   for (const commit of await commitsOf(dir, home, side)) {
     if (before.commits.has(commit)) continue;
