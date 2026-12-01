@@ -87,6 +87,7 @@ import {
 import { useAgents, type AgentsFeed, type AgentsState } from "./use-agents.js";
 import "./agents.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
+import { configUrl } from "../route-table.js";
 
 export interface AgentsSurfaceProps {
   /** Whether the daemon is answering. A screen nobody is updating says so rather than lying. */
@@ -142,6 +143,7 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
           feed={feed}
           canRelease={canRelease}
           onEditPermissions={openPolicy}
+          {...(onOpen ? { onOpen } : {})}
         />
         {/* Mounted only while it is open, and keyed by nothing: switching agents keeps the
             same panel — and therefore the same draft — rather than remounting `useConfig`
@@ -170,6 +172,8 @@ interface BodyProps {
   feed: AgentsFeed;
   canRelease: boolean;
   onEditPermissions: (agentId: string) => void;
+  /** The chrome's route table: the empty state's Open Config. */
+  onOpen?: (url: string) => void;
 }
 
 /** The groups and the claims, or the one state view that stands in for them. */
@@ -182,6 +186,7 @@ function Body({
   feed,
   canRelease,
   onEditPermissions,
+  onOpen,
 }: BodyProps): JSX.Element {
   if (state.phase === "loading") return <StateView kind="loading" title="Loading agents" />;
 
@@ -205,7 +210,10 @@ function Body({
       <StateView
         kind="empty"
         title="No agents configured"
-        body="Add one under agents: in orca.yaml, and it appears here with its host."
+        body="Add one under agents: in orca.config.yaml, and it appears here with its host."
+        /* The configuration file is where an agent is added today (#1360); the 0.9.0 connect
+           flow replaces this with Connect an agent (#1371). */
+        {...(onOpen ? { action: { label: "Open Config", onClick: () => onOpen(configUrl()) } } : {})}
       />
     );
   }
