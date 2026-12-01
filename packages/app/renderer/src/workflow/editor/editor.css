@@ -16,8 +16,14 @@
 /* The draft bar is one line inside its column (RULES.md rule 15). Its name and the two long
    "Add … to the configuration" actions give way, cut at their end and whole in their title;
    in a narrow column Undo, Redo, Tidy layout and Dry run move into More. Anything still
-   wider than the column scrolls inside the bar rather than running under a docked panel. */
-.orca-draftbar {
+   wider than the column scrolls inside the action strip rather than running under a docked
+   panel. Only the strip scrolls: More stays outside it, so its list is never clipped. */
+.orca-draftbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
   overflow-x: auto;
 }
 .orca-draftbar__name {
@@ -25,17 +31,15 @@
   min-width: 4em;
 }
 .orca-draftbar__long {
-  flex: 0 1 auto;
   min-width: 6em;
   max-width: 18em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.orca-draftbar > .orca-btn,
-.orca-draftbar > .orca-draftbar__more {
+.orca-draftbar__actions > .orca-btn {
   flex-shrink: 0;
 }
-.orca-draftbar > .orca-draftbar__long {
+.orca-draftbar__actions > .orca-draftbar__long {
   flex-shrink: 1;
 }
 .orca-draftbar__more {
