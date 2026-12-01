@@ -2,7 +2,8 @@
  * The model gateway's backend for a hosted model (#1392), held to a stand-in proxy and a
  * stand-in provider on loopback: what of an agent's call is sent on and what stays behind,
  * how an answer comes back and is metered, what the proxy's own refusals look like to an
- * agent, and how the backend's counts are held against the proxy's. The last test runs a whole
+ * agent, what a call does that is not answered, not answered whole or cancelled, and how the
+ * backend's counts are held against the proxy's. The last test runs a whole
  * benchmark run through the chain an agent's call will take: gateway, backend, proxy, provider.
  *
  * No test here has a real key or calls a real provider. Every proxy is a stand-in proxy, which
@@ -14,7 +15,7 @@ import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 
 import { startGateway } from "../benchmarks/memory/gateway.js";
@@ -58,8 +59,9 @@ afterEach(async () => {
 });
 
 /**
- * A stand-in provider on loopback. `answer(request)` returns `{ status?, body }` (JSON) or
- * `{ stream: [events] }`. `seen` is every request that reached it.
+ * A stand-in provider on loopback. `answer(request)` returns `{ status?, body }` (JSON),
+ * `{ stream: [events] }`, or `{ cut: text }` for a stream that sends `text` and then loses its
+ * connection. `seen` is every request that reached it.
  */
 async function provider(answer) {
   const seen = [];
@@ -69,6 +71,11 @@ async function provider(answer) {
     const received = { url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString() };
     seen.push(received);
     const given = await answer(received);
+    if (given.cut !== undefined) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(given.cut);
+      return setTimeout(() => res.destroy(), 20);
+    }
     if (given.stream) {
       res.writeHead(200, { "content-type": "text/event-stream" });
       return res.end(sse(given.stream));
@@ -110,17 +117,46 @@ async function proxyFor(upstream, { name = "anthropic", prices = PRICES, ceiling
   return proxy;
 }
 
+/**
+ * Something that listens on a socket file of its own and is no proxy. `answer(req, res)` is all
+ * it does with a call; `calls` is one `{ closed }` per call that reached it, `closed` once the
+ * caller's connection is gone.
+ */
+async function listener(answer) {
+  const dir = join(scratch, `listener-${sockets++}`);
+  await mkdir(dir);
+  const calls = [];
+  const server = createServer((req, res) => {
+    const call = { closed: false };
+    calls.push(call);
+    req.socket.on("close", () => (call.closed = true));
+    req.resume();
+    answer(req, res);
+  });
+  server.listen(join(dir, "s"));
+  await once(server, "listening");
+  open.push({
+    close: async () => {
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+    },
+  });
+  return { socketPath: join(dir, "s"), calls };
+}
+
 /** A gateway whose one agent, `worker`, is answered by `backend`; `ask` calls it as that agent. */
 async function gatewayFor(backend) {
   const gateway = await startGateway({ backends: { worker: backend } });
   open.push(gateway);
   gateway.setRequest(0);
   const token = gateway.tokenFor("worker");
-  const ask = async (body, { path = "/v1/messages", headers = {} } = {}) => {
+  const ask = async (body, { path = "/v1/messages", headers = {}, signal } = {}) => {
     const answer = await fetch(`${gateway.urlFor("worker")}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": token, ...headers },
       body: JSON.stringify(body),
+      signal,
     });
     const text = await answer.text();
     return { status: answer.status, type: answer.headers.get("content-type"), text };
@@ -242,8 +278,8 @@ describe("the gateway's backend for a hosted model", () => {
     expect(elsewhere.status).toBe(404);
     expect(upstream.seen).toEqual([]);
     expect(gateway.usage(0)).toEqual({ modelCalls: 0, tokens: { input: 0, output: 0 } });
-    // Both were counted by the proxy, as refused, and by the backend, as answered.
-    expect(backend.counts()).toEqual({ sent: 2, answered: 2 });
+    // Both were counted by the proxy, as refused, and by the backend, as answered whole.
+    expect(backend.counts()).toEqual({ sent: 2, started: 2, complete: 2 });
     expect(countProblems({ proxy: proxy.state(), backend: backend.counts() })).toEqual([]);
   });
 
@@ -308,7 +344,7 @@ describe("the gateway's backend for a hosted model", () => {
       "the hosted anthropic backend failed: the anthropic proxy could not be reached on its socket (ENOENT)",
     );
     expect(gateway.usage(0)).toEqual({ modelCalls: 0, tokens: { input: 0, output: 0 } });
-    expect(backend.counts()).toEqual({ sent: 1, answered: 0 });
+    expect(backend.counts()).toEqual({ sent: 1, started: 0, complete: 0 });
     expect(
       countProblems({ proxy: { provider: "anthropic", forwarded: 0, refused: {} }, backend: backend.counts() }),
     ).toEqual(["1 of the 1 calls handed to the anthropic proxy got no answer"]);
@@ -342,14 +378,181 @@ describe("the gateway's backend for a hosted model", () => {
     answered.resume();
     await once(answered, "end");
     expect(countProblems({ proxy: proxy.state(), backend: backend.counts() })).toEqual([
-      "the anthropic proxy counted 3 calls (2 forwarded, 1 refused) and the gateway's backend 2",
+      "the anthropic proxy counted 3 calls (2 forwarded, 1 refused) and the gateway's backend handed it 2, of which 2 were answered",
     ]);
   });
 
-  it("is made only for a known provider and an absolute socket path", () => {
+  it("gives up a call that a silent socket does not begin to answer, and does not make it again", async () => {
+    const silent = await listener(() => {});
+    const backend = hostedBackend({ provider: "anthropic", socketPath: silent.socketPath, answerTimeoutMs: 200 });
+    const { gateway, ask } = await gatewayFor(backend);
+
+    const answer = await ask(CALL);
+    expect(answer.status).toBe(502);
+    expect(JSON.parse(answer.text).error.message).toBe(
+      "the hosted anthropic backend failed: the anthropic proxy did not begin an answer within 200 ms",
+    );
+    // The backend closed its own connection, and the call reached the socket once.
+    await vi.waitFor(() => expect(silent.calls).toEqual([{ closed: true }]));
+    expect(gateway.usage(0)).toEqual({ modelCalls: 0, tokens: { input: 0, output: 0 } });
+    expect(backend.counts()).toEqual({ sent: 1, started: 0, complete: 0 });
+    // Whatever was at the other end may have counted the call or not: one that got no answer is named either way.
+    for (const forwarded of [0, 1])
+      expect(
+        countProblems({ proxy: { provider: "anthropic", forwarded, refused: {} }, backend: backend.counts() }),
+      ).toEqual(["1 of the 1 calls handed to the anthropic proxy got no answer"]);
+  });
+
+  it("gives up an answer that begins and does not arrive whole in time", async () => {
+    const stalls = await listener((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write('{"type":"mess');
+    });
+    const backend = hostedBackend({ provider: "anthropic", socketPath: stalls.socketPath, bodyTimeoutMs: 200 });
+    const { gateway, ask } = await gatewayFor(backend);
+
+    const answer = await ask(CALL);
+    expect(answer.status).toBe(502);
+    expect(JSON.parse(answer.text).error.message).toBe(
+      "the hosted anthropic backend failed: the anthropic proxy's answer had not arrived whole within 200 ms",
+    );
+    await vi.waitFor(() => expect(stalls.calls).toEqual([{ closed: true }]));
+    expect(gateway.usage(0)).toEqual({ modelCalls: 0, tokens: { input: 0, output: 0 } });
+    // An answer that began is not an answer that arrived.
+    expect(backend.counts()).toEqual({ sent: 1, started: 1, complete: 0 });
+    expect(
+      countProblems({ proxy: { provider: "anthropic", forwarded: 1, refused: {} }, backend: backend.counts() }),
+    ).toEqual(["1 of the 1 answers the anthropic proxy began did not arrive whole"]);
+  });
+
+  it("names an answer that is cut off before its end, whatever had arrived of it", async () => {
+    // By something on the socket that loses the connection in the middle of a body with a length,
+    const cuts = await listener((req, res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-length": 500 });
+      res.write(JSON.stringify(message("model-a")));
+      setTimeout(() => res.destroy(), 20);
+    });
+    const direct = hostedBackend({ provider: "anthropic", socketPath: cuts.socketPath });
+    const first = await gatewayFor(direct);
+    const cut = await first.ask(CALL);
+    expect(cut.status).toBe(502);
+    expect(JSON.parse(cut.text).error.message).toBe(
+      "the hosted anthropic backend failed: the anthropic proxy's answer broke off before its end",
+    );
+    expect(direct.counts()).toEqual({ sent: 1, started: 1, complete: 0 });
+
+    // and by a proxy whose provider loses it in the middle of a stream.
+    const start = { type: "message_start", message: { id: "msg_1", model: "model-a", usage: USAGE } };
+    const upstream = await provider(() => ({ cut: sse([start]) }));
+    const proxy = await proxyFor(upstream);
+    const backend = hostedBackend({ provider: "anthropic", socketPath: proxy.socketPath });
+    const { gateway, ask } = await gatewayFor(backend);
+    const answer = await ask({ ...CALL, stream: true });
+    expect(answer.status).toBe(502);
+    expect(JSON.parse(answer.text).error.message).toBe(
+      "the hosted anthropic backend failed: the anthropic proxy's answer broke off before its end",
+    );
+    // Nothing of it is metered or given to the agent as an answer, and the call is not made again.
+    expect(gateway.usage(0)).toEqual({ modelCalls: 0, tokens: { input: 0, output: 0 } });
+    expect(upstream.seen).toHaveLength(1);
+    expect(backend.counts()).toEqual({ sent: 1, started: 1, complete: 0 });
+    // The proxy counted the call, so the two counts agree, and the answer that did not arrive is named.
+    await vi.waitFor(() => expect(proxy.state().stopped).toMatch(/broke off/));
+    expect(countProblems({ proxy: proxy.state(), backend: backend.counts() })).toEqual([
+      "1 of the 1 answers the anthropic proxy began did not arrive whole",
+    ]);
+  });
+
+  it("leaves what the proxy reserved to the proxy when it gives a call up", async () => {
+    let answerNow;
+    const waited = new Promise((resolve) => (answerNow = resolve));
+    const upstream = await provider(async () => {
+      await waited;
+      return { body: message("model-a") };
+    });
+    const proxy = await proxyFor(upstream);
+    const backend = hostedBackend({ provider: "anthropic", socketPath: proxy.socketPath, answerTimeoutMs: 300 });
+    const { ask } = await gatewayFor(backend);
+
+    const answer = await ask(CALL);
+    expect(answer.status).toBe(502);
+    expect(JSON.parse(answer.text).error.message).toMatch(/did not begin an answer within 300 ms$/);
+    // The proxy forwarded the call and still holds all it reserved for it; nothing was given back or spent.
+    const held = proxy.state();
+    expect(held).toMatchObject({ forwarded: 1, answered: 0, spentMicroUsd: 0, stopped: null });
+    expect(held.reservedMicroUsd).toBeGreaterThan(0);
+    expect(backend.counts()).toEqual({ sent: 1, started: 0, complete: 0 });
+
+    // The provider answers after the caller is gone: the proxy settles the call by what it used.
+    answerNow();
+    await vi.waitFor(() => expect(proxy.state().reservedMicroUsd).toBe(0));
+    expect(proxy.state()).toMatchObject({ forwarded: 1, answered: 1, spentMicroUsd: 6510, stopped: null });
+    expect(held.reservedMicroUsd).toBeGreaterThan(6510);
+    expect(upstream.seen).toHaveLength(1);
+    expect(countProblems({ proxy: proxy.state(), backend: backend.counts() })).toEqual([
+      "1 of the 1 calls handed to the anthropic proxy got no answer",
+    ]);
+  });
+
+  it("can be cancelled: by its signal, by an agent that goes away, and by the gateway closing", async () => {
+    const silent = await listener(() => {});
+    const backend = hostedBackend({ provider: "anthropic", socketPath: silent.socketPath });
+
+    const stop = new AbortController();
+    const call = backend.handle({ path: "/v1/messages", headers: {}, body: CALL, signal: stop.signal });
+    await vi.waitFor(() => expect(silent.calls).toHaveLength(1));
+    stop.abort();
+    await expect(call).rejects.toThrow("a call to the anthropic proxy was cancelled before its answer began");
+    // One that is cancelled before it starts is not handed over at all.
+    await expect(
+      backend.handle({ path: "/v1/messages", headers: {}, body: CALL, signal: stop.signal }),
+    ).rejects.toThrow("a call was cancelled before it was handed to the anthropic proxy");
+    expect(backend.counts()).toEqual({ sent: 1, started: 0, complete: 0 });
+
+    const { gateway, ask } = await gatewayFor(backend);
+    const leaves = new AbortController();
+    const left = ask(CALL, { signal: leaves.signal }).catch((error) => error.name);
+    await vi.waitFor(() => expect(silent.calls).toHaveLength(2));
+    leaves.abort();
+    expect(await left).toBe("AbortError");
+    await vi.waitFor(() => expect(silent.calls[1].closed).toBe(true));
+
+    const waiting = ask(CALL).catch(() => "closed");
+    await vi.waitFor(() => expect(silent.calls).toHaveLength(3));
+    await gateway.close();
+    expect(await waiting).toBe("closed");
+    await vi.waitFor(() => expect(silent.calls.map((each) => each.closed)).toEqual([true, true, true]));
+    expect(backend.counts()).toEqual({ sent: 3, started: 0, complete: 0 });
+
+    // An answer that has begun is cancelled the same way.
+    const stalls = await listener((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write("{");
+    });
+    const second = hostedBackend({ provider: "anthropic", socketPath: stalls.socketPath });
+    const late = new AbortController();
+    const begun = second.handle({ path: "/v1/messages", headers: {}, body: CALL, signal: late.signal });
+    await vi.waitFor(() => expect(second.counts().started).toBe(1));
+    late.abort();
+    await expect(begun).rejects.toThrow(
+      "a call to the anthropic proxy was cancelled before its answer had arrived whole",
+    );
+    expect(second.counts()).toEqual({ sent: 1, started: 1, complete: 0 });
+  });
+
+  it("is made only for a known provider, an absolute socket path and limits that are whole milliseconds", () => {
     expect(() => hostedBackend({ provider: "elsewhere", socketPath: "/tmp/s" })).toThrow('no provider "elsewhere"');
     expect(() => hostedBackend({ provider: "constructor", socketPath: "/tmp/s" })).toThrow(/no provider/);
     expect(() => hostedBackend({ provider: "anthropic", socketPath: "s" })).toThrow(/absolute path/);
+    // A limit a timer cannot hold would be no limit.
+    for (const limit of [0, -1, 1.5, "1000", Infinity, 2 ** 31]) {
+      expect(() => hostedBackend({ provider: "anthropic", socketPath: "/tmp/s", answerTimeoutMs: limit })).toThrow(
+        "answerTimeoutMs needs a positive whole number of milliseconds that a timer can hold",
+      );
+      expect(() => hostedBackend({ provider: "anthropic", socketPath: "/tmp/s", bodyTimeoutMs: limit })).toThrow(
+        "bodyTimeoutMs needs a positive whole number of milliseconds that a timer can hold",
+      );
+    }
   });
 });
 

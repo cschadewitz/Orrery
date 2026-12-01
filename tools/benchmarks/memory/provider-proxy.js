@@ -75,7 +75,8 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
-const UPSTREAM_IDLE_MS = 15 * 60 * 1000;
+/** How long a provider may be silent, before its answer begins or between two parts of it. */
+export const UPSTREAM_IDLE_MS = 15 * 60 * 1000;
 
 /** The price fields of a model, in whole millionths of a dollar per million tokens. */
 const PRICE_FIELDS = ["input", "output", "cacheRead", "cacheWrite5m", "cacheWrite1h"];

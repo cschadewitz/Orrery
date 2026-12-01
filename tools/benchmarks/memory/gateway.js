@@ -17,10 +17,12 @@
  * one account, so an agent that goes looking can read another's. Nothing here should be given a
  * secret on the strength of these tokens.
  *
- * Each agent has a backend, `{ name, handle({ agentId, requestIndex, path, headers, body }) }`
+ * Each agent has a backend, `{ name, handle({ agentId, requestIndex, path, headers, body, signal }) }`
  * returning `{ status, body, model?, usage?: { input, output } }`, or, for an agent that reads
  * its answers as a stream, `{ status, events: [{ event, data }], model?, usage? }`, which is sent
- * as server-sent events in that order. This file ships none, and none of the ones there are
+ * as server-sent events in that order. `signal` is aborted when the caller's connection is gone
+ * before its answer was sent, which is also what closing the gateway does to every call that is
+ * still open; a backend that waits on something else gives the wait up then. This file ships none, and none of the ones there are
  * holds a credential: the stand-in model and its two faces for real agents (stand-in/), and
  * the backend for a hosted model (hosted-backend.js), which hands a call to a provider proxy's
  * socket file. The key is the proxy's, in another process; nothing gives a run a proxy's
@@ -93,6 +95,12 @@ export async function startGateway({ backends, observe = () => {} }) {
         const agentId = match[1];
         const at = requestIndex;
         observe({ requestIndex: at, agentId, place: "prompt", text: sent });
+        const gone = new AbortController();
+        const left = () => {
+          if (!res.writableFinished) gone.abort();
+        };
+        res.on("close", left);
+        if (res.destroyed) left();
         try {
           const answer = await backend.handle({
             agentId,
@@ -100,6 +108,7 @@ export async function startGateway({ backends, observe = () => {} }) {
             path: match[2],
             headers: req.headers,
             body,
+            signal: gone.signal,
           });
           calls.push({
             agentId,
@@ -114,7 +123,7 @@ export async function startGateway({ backends, observe = () => {} }) {
           else send(answer.status, answer.body);
         } catch (error) {
           calls.push({ agentId, requestIndex: at, status: 502, model: null, input: 0, output: 0 });
-          refuse(502, `the ${backend.name} backend failed: ${error.message}`);
+          if (!res.destroyed) refuse(502, `the ${backend.name} backend failed: ${error.message}`);
         }
       })();
     });

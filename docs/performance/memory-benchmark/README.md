@@ -149,8 +149,9 @@ A proxy listens on a socket file, forwards a fixed list of calls to one provider
 models in the price file, reserves the worst case of a call before it forwards it, and stops
 for good when an answer is not what it reserved for. Its tests run it against a stand-in
 provider. The gateway's backend for a hosted model is built as well (`hosted-backend.js`): it
-hands an agent's call to a proxy's socket file, gives the answer back, and holds no key. Its
-tests run a whole benchmark run through gateway, backend, proxy and a stand-in provider.
+hands an agent's call to a proxy's socket file, gives the answer back, and holds no key. A
+call that the proxy does not answer whole within the backend's limits, or that the gateway
+cancels, fails for the agent and is not made again. Its tests run a whole benchmark run through gateway, backend, proxy and a stand-in provider.
 Nothing starts a proxy for a run yet, so every run still uses the backends below.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
