@@ -74,6 +74,10 @@ describe("the option as config sees it", () => {
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", codexExecGate: "experimental" })).toEqual([
       "driver: driver: codex-app-server does not take codexExecGate yet (#1171); an agent takes one of them",
     ]);
+    // Claude Code's own settings would be dropped on this route, so they are refused.
+    expect(
+      issuesOf({ id: "c", command: "codex", driver: "codex-app-server", claudeCode: { settingSources: [] } }),
+    ).toEqual(["claudeCode: claudeCode applies only to the Claude ACP adapter, not to driver: codex-app-server"]);
     // The hook and gate settings that mean "off" stay compatible.
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", nativeToolHook: "off" })).toEqual([]);
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", codexExecGate: "off" })).toEqual([]);

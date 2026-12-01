@@ -90,9 +90,13 @@ even dark code, or the change breaks the store format or protocol and cannot be 
 - **Unattended merging needs the ruleset.** The workflow merges only when the repository
   variable `FEATURE_SYNC_AUTO_MERGE` is `true` and, read before every merge, one active ruleset
   on the feature branch requires a pull request and `check (node 24)` from GitHub Actions
-  (app 15368) under the strict policy, with no bypass actors. The bypass list is visible only to
-  a token that can administer rulesets; if the release App's token cannot read it, the ruleset
-  counts as unverified and sync pull requests wait for a person. Right before merging it also
+  (app 15368) under the strict policy, and no credential that merges can bypass it. GitHub
+  shows the bypass list only to a token that can administer rulesets. When the list is visible
+  it must be empty. When GitHub hides it (the release App's case), GitHub's own answer for the
+  merging token, `current_user_can_bypass`, must be exactly `never`; the sync then knows it
+  cannot bypass the rules itself, but does not verify other actors, so keep the ruleset's
+  bypass list empty by hand. A missing or malformed answer counts as unverified and the sync
+  pull request waits for a person. The run log names which of these held. Right before merging it also
   reads the feature branch again and skips the merge if it moved since the check; between that
   read and the merge, the strict, unbypassable rule is what makes GitHub refuse a merge onto a
   moved branch. Set the variable only after that ruleset exists.
