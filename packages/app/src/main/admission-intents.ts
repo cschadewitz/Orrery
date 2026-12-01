@@ -345,6 +345,36 @@ export class AdmissionIntents {
     this.writeNewWork([...records, record]);
     return structuredClone(record);
   }
+  /**
+   * The retained guided intent a launch of `raw` would be refused for (#1019): the one for its workflow in this
+   * scope whose command is not this review's. `undefined` when there is none, or when the held one is this very
+   * command (that one is reused) or belongs to another scope (that one is never touched from here).
+   */
+  heldOtherGuided(scope: IntentScope, raw: LaunchReview): IntentRecord | undefined {
+    const review = parseGuidedReview(raw);
+    const held = this.read().find((r) => r.workflowId === review.workflowId && r.state === "retained");
+    if (!held?.guided || !sameScope(held, scope)) return undefined;
+    if (canonicalGuidedValue(held.guided.review) === canonicalGuidedValue(review)) return undefined;
+    return structuredClone(held);
+  }
+  /**
+   * Release a retained guided intent whose work the daemon confirmed has ended (#1019): its admission resolved to
+   * an accepted run, and that run is terminal. It is dropped like an abandoned one, since nothing can create its
+   * work again. Only the very record that was confirmed: if it changed since (a receipt recorded, abandoned or
+   * replaced), nothing is released.
+   */
+  settleGuided(scope: IntentScope, confirmed: IntentRecord): void {
+    const records = this.read();
+    const record = records.find((r) => r.id === confirmed.id && sameScope(r, scope));
+    if (
+      !record?.guided ||
+      record.state !== "retained" ||
+      canonicalGuidedValue(record) !== canonicalGuidedValue(confirmed)
+    )
+      throw new Error("The retained intent changed. Refresh before starting new work.");
+    record.state = "abandoned";
+    this.write(records);
+  }
   guided(scope: IntentScope, id: string): IntentRecord {
     const record = this.read().find((r) => sameScope(r, scope) && r.id === id && r.state === "retained" && r.guided);
     if (!record) throw new Error("The retained guided intent is unavailable in this authenticated scope.");

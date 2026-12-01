@@ -70,6 +70,7 @@ function fixture(mode: "direct" | "request" = "direct") {
         },
   );
   const verifyRecovery = vi.fn(async () => {});
+  const settled = vi.fn<GuidedIntentConnection["settled"]>(async () => false);
   const connection: GuidedIntentConnection = {
     scope,
     target,
@@ -77,13 +78,14 @@ function fixture(mode: "direct" | "request" = "direct") {
     verifyReview: vi.fn(async () => {}),
     verifyRecovery,
     send,
+    settled,
     recover: vi.fn<GuidedIntentConnection["recover"]>(async () => ({
       kind: "retry",
       receipt: { state: "in-progress", operationId: "operation", recovery: "inspect-or-retry" },
     })),
   };
   const controller = new GuidedLaunchController(journal, async () => connection);
-  return { path, encryption, journal, target, scope, review, send, connection, controller, verifyRecovery };
+  return { path, encryption, journal, target, scope, review, send, settled, connection, controller, verifyRecovery };
 }
 describe("protected guided intent recovery", () => {
   it.each(["direct", "request"] as const)(
@@ -165,6 +167,79 @@ describe("protected guided intent recovery", () => {
     changed.command.params.vars = { task: "changed" };
     await expect(f.controller.submit(changed)).rejects.toThrow("retained command changed");
     expect(f.send).toHaveBeenCalledTimes(1);
+  });
+  describe("release of a launch whose run ended (#1019)", () => {
+    const next = (review: LaunchReview): LaunchReview => ({ ...review, draftSequence: review.draftSequence + 1 });
+
+    it("asks the daemon about the held launch, and sends new work only once it confirms the run ended", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("retained command changed");
+      const asked = f.settled.mock.calls[0]![0];
+      expect(asked.id).toBe(first.intent.intentId);
+      expect(asked.guided!.operationId).toBe("operation");
+      f.settled.mockResolvedValueOnce(true);
+      const second = await f.controller.submit(next(f.review));
+      expect(second.intent.intentId).not.toBe(first.intent.intentId);
+      expect(f.send).toHaveBeenCalledTimes(2);
+      expect(f.send.mock.calls[1]![0].idempotencyKey).not.toBe(f.send.mock.calls[0]![0].idempotencyKey);
+      expect(f.journal.guidedList(f.scope).map((r) => r.intentId)).toEqual([second.intent.intentId]);
+    });
+
+    it("never asks about the same command: that launch is reused, not released", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      f.settled.mockResolvedValue(true);
+      expect((await f.controller.submit(f.review)).intent.intentId).toBe(first.intent.intentId);
+      expect(f.settled).not.toHaveBeenCalled();
+    });
+
+    it("releases nothing when the held launch changed while the daemon was asked", async () => {
+      const f = fixture();
+      await f.controller.submit(f.review);
+      f.settled.mockImplementationOnce(async (held) => {
+        // A recovery elsewhere recorded another receipt meanwhile.
+        f.journal.recordGuidedReceipt(f.scope, held.id, { admissionId: "admission" });
+        const records = JSON.parse(f.encryption.decryptString(readFileSync(f.path))) as IntentRecord[];
+        records[0]!.guided!.operationId = "operation-2";
+        writeFileSync(f.path, f.encryption.encryptString(JSON.stringify(records)));
+        return true;
+      });
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("retained intent changed");
+      expect(f.journal.guidedList(f.scope)).toHaveLength(1);
+      expect(f.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses to abandon the held launch while its end is being confirmed", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      let answer!: (settled: boolean) => void;
+      f.settled.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+      const relaunch = f.controller.submit(next(f.review));
+      await vi.waitFor(() => expect(f.settled).toHaveBeenCalled());
+      const confirm = vi.fn(async () => true);
+      await expect(f.controller.abandon(first.intent.intentId, confirm)).rejects.toThrow("pending original intent");
+      expect(confirm).not.toHaveBeenCalled();
+      answer(false);
+      await expect(relaunch).rejects.toThrow("retained command changed");
+      expect(f.journal.guidedList(f.scope).map((r) => r.intentId)).toEqual([first.intent.intentId]);
+    });
+
+    it("does not ask about a launch whose send is still pending here", async () => {
+      const f = fixture();
+      let release!: (value: LaunchResponse) => void;
+      f.send.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+      const first = f.controller.submit(f.review);
+      await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(1));
+      f.settled.mockResolvedValue(true);
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("retained command changed");
+      expect(f.settled).not.toHaveBeenCalled();
+      release({
+        kind: "direct",
+        receipt: { state: "accepted", operationId: "operation", admissionId: "admission", runId: "run" },
+      });
+      await first;
+    });
   });
   it.each(["unavailable", "basic_text"])("refuses %s storage before networking", async (backend) => {
     const f = fixture();

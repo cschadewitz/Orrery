@@ -18,6 +18,12 @@ export interface GuidedIntentConnection {
   /** Explicit original-target recovery review, using current authority; never recapture new guards. */
   verifyRecovery(record: IntentRecord): Promise<void>;
   send(record: IntentRecord): Promise<LaunchResponse>;
+  /**
+   * Whether the daemon confirms, now, that a retained launch's work has ended (#1019): its admission resolved to an
+   * accepted run and that run is in a terminal state. Anything it cannot prove is `false`. It only reads: it never
+   * sends, retries or reconciles the launch.
+   */
+  settled(record: IntentRecord): Promise<boolean>;
   recover(record: IntentRecord, action: "inspect" | "reconcile"): Promise<LaunchResponse>;
 }
 function sameTarget(a: EditorTarget, b: EditorTarget): boolean {
@@ -52,6 +58,8 @@ function afterSend<T>(work: () => T): T {
 export class GuidedLaunchController {
   private generation = 0;
   private readonly recovering = new Set<string>();
+  /** Retained launches whose end is being confirmed with the daemon (#1019). */
+  private readonly settling = new Set<string>();
   private readonly pending = new Map<string, Promise<{ intent: RetainedLaunch; response: LaunchResponse }>>();
   constructor(
     private readonly journal: AdmissionIntents,
@@ -67,6 +75,7 @@ export class GuidedLaunchController {
     await connection.verifyReview(review);
     connection.assertCurrent();
     if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
+    await this.releaseSettled(connection, review);
     const record = this.journal.retainGuided(connection.scope, review);
     const existing = this.pending.get(record.id);
     if (existing) return existing;
@@ -93,6 +102,29 @@ export class GuidedLaunchController {
       };
     });
   }
+  /**
+   * A retained launch of the same workflow stands in the way of new work only while its work may still be created
+   * or running (#1019). Once the daemon confirms its run is terminal it is released, so a relaunch is new work and
+   * needs no abandon. A launch that is pending here, being recovered, or not proven ended is kept, and the launch
+   * is refused as before.
+   */
+  private async releaseSettled(connection: GuidedIntentConnection, review: LaunchReview): Promise<void> {
+    const held = this.journal.heldOtherGuided(connection.scope, review);
+    if (!held || this.pending.has(held.id) || this.recovering.has(held.id)) return;
+    const generation = this.generation;
+    if (this.settling.has(held.id)) return;
+    // Marked while the daemon is read, so it cannot be abandoned or released twice meanwhile.
+    this.settling.add(held.id);
+    try {
+      if (!(await connection.settled(held))) return;
+      connection.assertCurrent();
+      if (generation !== this.generation || this.pending.has(held.id)) return;
+      this.journal.settleGuided(connection.scope, held);
+      this.generation += 1;
+    } finally {
+      this.settling.delete(held.id);
+    }
+  }
   async retained(): Promise<readonly RetainedLaunch[]> {
     const connection = await this.connect();
     connection.assertCurrent();
@@ -116,7 +148,7 @@ export class GuidedLaunchController {
     }
   }
   async abandon(id: string, confirm: () => Promise<boolean>): Promise<{ abandoned: boolean }> {
-    if (this.pending.has(id) || this.recovering.has(id))
+    if (this.pending.has(id) || this.recovering.has(id) || this.settling.has(id))
       throw new Error("Inspect the pending original intent before abandoning it.");
     const connection = await this.connect();
     connection.assertCurrent();
@@ -132,7 +164,7 @@ export class GuidedLaunchController {
       current.scope.workspaceId !== connection.scope.workspaceId
     )
       throw new Error("Authenticated intent scope changed during confirmation.");
-    if (this.pending.has(id) || this.recovering.has(id))
+    if (this.pending.has(id) || this.recovering.has(id) || this.settling.has(id))
       throw new Error("The original intent is pending; inspect it first.");
     this.journal.abandon(connection.scope, id);
     this.generation += 1;

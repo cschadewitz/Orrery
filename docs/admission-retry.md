@@ -174,8 +174,8 @@ input vars and Request text included. Electron safeStorage encrypts the journal;
 unavailable keychains, Linux `basic_text`, corruption and decryption errors refuse
 admission, with no plaintext or in-memory fallback. No key is auto-expired or silently
 replaced. An explicitly abandoned intent is dropped at the next write, since nothing
-reads it again; at 1,000 retained intents the journal refuses further allocation, and
-says so, until one is recovered or abandoned. Full app-data plus matching OS keychain
+reads it again, and so is a released guided intent (below); at 1,000 retained intents the
+journal refuses further allocation, and says so, until one is recovered or abandoned. Full app-data plus matching OS keychain
 recovery is required if lost.
 
 “Start or recover a run” always reuses a retained intent, including after an accepted
@@ -186,6 +186,21 @@ Cancelling preserves the old intent. Confirmation rechecks current authenticatio
 scope; generation fencing prevents a previously queued retry from becoming new work
 after abandonment or a late result navigating away from a newer intent. The journal
 is owned by the single-instance Electron main process, never renderer localStorage.
+
+A guided launch is released without an abandon only when its work has visibly ended
+(#1019). When Launch work is asked to send a different command for a workflow that holds
+a retained guided intent in the same scope, main first asks the daemon about the held
+one: `operator.admission` for its recorded operation must have resolved to an accepted
+direct admission (the recorded admission id, when there is one), and `operator.page` for
+that run must return exactly that run, for that workflow, in a terminal status
+(`succeeded`, `completed`, `failed` or `cancelled`). Only then is the held intent dropped,
+and only if the journal still holds it exactly as it was read; the new command then gets
+a fresh intent and key. Anything else keeps the held intent and refuses as before: a run
+that is still running, waiting, blocked or stale, a status the daemon does not report, a
+failed or refused read, a recoverable failure, a Request (its work is not one run), a send
+or recovery still pending in this process, or a moved connection. Nothing is sent,
+retried or reconciled by the check, and an abandon is refused while it runs. A launch of
+the same command still reuses its retained intent.
 
 Headless Linux without a secure keyring and macOS with an unavailable keychain have a
 tested blocked state; no runner image/security settings are changed. Electron end-to-end

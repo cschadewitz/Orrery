@@ -7,6 +7,7 @@ import {
   WorkflowsListResultSchema,
   OperatorPreflightResultSchema,
   OperatorPageResultSchema,
+  RunsAdmitResultSchema,
 } from "@orca/protocol";
 import type { AdmissionRetryResult, OperatorRow } from "@orca/protocol";
 import type { DaemonClient } from "../client/daemon-client.js";
@@ -34,6 +35,12 @@ export interface GuidedConnectionCapture {
   workspace: WorkspaceSnapshot;
   assertCurrent(): void;
 }
+/**
+ * Run statuses an operator `runs` row carries once the run can do nothing more (#1019): the display statuses, and
+ * `completed` for a daemon that reports the stored status (no lease-derived display). Every other status, and a
+ * missing one, is not proof that the run ended.
+ */
+const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set(["succeeded", "completed", "failed", "cancelled"]);
 const refuse = (): never => {
   throw new Error("Guided launch cannot verify the current authorized target, checkout or exact retained command.");
 };
@@ -373,6 +380,65 @@ export class GuidedLaunchAdapter {
         captured.assertCurrent();
       },
       send,
+      settled: async (record) => {
+        const guided = record.guided;
+        // Only a direct launch names its run in the admission; a Request's work is not one run.
+        if (!guided?.operationId || guided.review.command.mode !== "direct") return false;
+        if (
+          record.principalId !== found.principalId ||
+          record.workspaceId !== found.target.workspaceId ||
+          record.target !== scope.target ||
+          !found.operations.includes("operator.admission") ||
+          !found.collections.includes("runs")
+        )
+          return false;
+        try {
+          const contract = OperatorMutationContracts["operator.admission"];
+          const receipt = await captured.client.call(
+            "operator.admission",
+            { target: found.target, operationId: guided.operationId },
+            contract.result,
+            false,
+          );
+          captured.assertCurrent();
+          if (receipt.state !== "resolved" || receipt.operationId !== guided.operationId) return false;
+          const admitted = RunsAdmitResultSchema.safeParse({
+            ...Object(receipt.result),
+            operationId: receipt.operationId,
+          });
+          if (!admitted.success || admitted.data.state !== "accepted") return false;
+          if (guided.admissionId !== undefined && admitted.data.admissionId !== guided.admissionId) return false;
+          const runId = admitted.data.runId;
+          const page = await captured.client.call(
+            "operator.page",
+            { target: found.target, collection: "runs", runId, limit: 1 },
+            OperatorPageResultSchema,
+            false,
+          );
+          captured.assertCurrent();
+          if (
+            page.target.workspaceId !== found.target.workspaceId ||
+            page.target.instanceId !== found.target.instanceId ||
+            page.restartRequired ||
+            page.truncated ||
+            page.nextCursor !== undefined ||
+            page.items.length !== 1
+          )
+            return false;
+          const [row] = page.items;
+          return (
+            row!.kind === "run" &&
+            row!.id === runId &&
+            row!.runId === runId &&
+            row!.workflowId === record.workflowId &&
+            TERMINAL_RUN_STATUSES.has(row!.status ?? "")
+          );
+        } catch {
+          // A failed read proves nothing: the launch stays retained. A moved connection still refuses.
+          captured.assertCurrent();
+          return false;
+        }
+      },
       recover: async (record, action) => {
         if (!record.guided?.operationId) {
           if (action === "inspect") return refuse();

@@ -81,6 +81,7 @@ function fixture(storage: { available: boolean; backend?: string }) {
     verifyReview: vi.fn(async () => {}),
     verifyRecovery: vi.fn(async () => {}),
     send,
+    settled: vi.fn(async () => false),
     recover: vi.fn(),
   };
   const controller = new GuidedLaunchController(journal, async () => connection);

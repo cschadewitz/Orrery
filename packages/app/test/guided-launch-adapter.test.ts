@@ -21,7 +21,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-function fixture(options: { workflowId?: string; workflowRevision?: string; choices?: boolean } = {}) {
+function fixture(options: { workflowId?: string; workflowRevision?: string; choices?: boolean; runs?: boolean } = {}) {
   const workflowId = options.workflowId ?? "safe-fixture";
   const workflowRevision = options.workflowRevision ?? "digest-1";
   const vars =
@@ -68,6 +68,9 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     rotateOnConfigRead = false;
   let choiceGeneration = "generation-1";
   let admittedMode: "direct" | "request" = "direct";
+  /** The status the daemon's `runs` page reports for run-1 (#1019); `undefined` leaves it out. */
+  let runStatus: string | undefined = "running";
+  let runPageFails = false;
   const calls: { method: string; params: Record<string, unknown>; token: string }[] = [];
   const operationId = "retry_33333333-3333-4333-8333-333333333333";
   const config: ConfigGetResult = {
@@ -106,7 +109,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
           "operator.admission",
           "operator.reconcileAdmission",
         ],
-        collections: options.choices === false ? [] : ["choices"],
+        collections: [...(options.choices === false ? [] : ["choices"]), ...(options.runs ? ["runs"] : [])],
         asOf: "2026-10-08T00:00:00Z",
       };
     else if (request.method === "operator.config") {
@@ -147,7 +150,29 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
         },
         asOf: "2026-10-08T00:00:00Z",
       };
-    else if (request.method === "operator.page")
+    else if (request.method === "operator.page" && request.params.collection === "runs") {
+      if (runPageFails) throw new Error("private run page needle");
+      result = {
+        target: identity,
+        revision: "runs-revision",
+        restartRequired: false,
+        truncated: false,
+        items:
+          request.params.runId === "run-1"
+            ? [
+                {
+                  id: "run-1",
+                  kind: "run",
+                  runId: "run-1",
+                  workflowId,
+                  workflowVersion: "1",
+                  ...(runStatus === undefined ? {} : { status: runStatus }),
+                },
+              ]
+            : [],
+        asOf: "2026-10-08T00:00:00Z",
+      };
+    } else if (request.method === "operator.page")
       result = {
         target: identity,
         revision: choiceGeneration,
@@ -333,6 +358,12 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     lose: () => {
       lose = true;
     },
+    runStatus: (next: string | undefined) => {
+      runStatus = next;
+    },
+    runPageFails: () => {
+      runPageFails = true;
+    },
     fail: () => {
       failure = true;
     },
@@ -474,6 +505,86 @@ describe("production guided launch composition", () => {
     expect(sends[1]?.params.command).toEqual(original.params.command);
     expect(sends[1]?.params.retry).toEqual(original.params.retry);
     expect(readFileSync(f.journalPath).toString()).not.toContain("private body needle");
+  });
+  describe("a relaunch after the retained launch's run ended (#1019)", () => {
+    /** A new review of the same command, as Launch work makes for a second launch: only its review fields differ. */
+    const relaunch = async (f: ReturnType<typeof fixture>, review: LaunchReview): Promise<LaunchReview> => {
+      const again = await f.review(review.command.mode);
+      expect(again.command).toEqual(review.command);
+      return { ...again, draftSequence: review.draftSequence + 1 };
+    };
+    const scopeOf = (f: ReturnType<typeof fixture>, review: LaunchReview) => ({
+      target: `bundled:${f.dir}`,
+      principalId: "alice",
+      workspaceId: review.target.workspaceId,
+    });
+
+    it.each(["succeeded", "completed", "failed", "cancelled"])(
+      "releases the retained launch once the daemon reports its run %s, and sends the relaunch as new work",
+      async (status) => {
+        const f = fixture({ runs: true });
+        const review = await f.review();
+        const first = await f.adapter.controller.submit(review);
+        f.runStatus(status);
+        const again = await relaunch(f, review);
+        const second = await f.adapter.controller.submit(again);
+        expect(second.intent.intentId).not.toBe(first.intent.intentId);
+        const sends = f.calls.filter((call) => call.method === "operator.admitRun");
+        expect(sends).toHaveLength(2);
+        expect(sends[1]!.params.retry).not.toEqual(sends[0]!.params.retry);
+        // The daemon was asked about the original launch by its own operation and run, and nothing was reconciled.
+        expect(f.calls.find((call) => call.method === "operator.admission")?.params.operationId).toBe(
+          first.intent.operationId,
+        );
+        expect(f.calls.find((call) => call.params.collection === "runs")?.params.runId).toBe("run-1");
+        expect(f.calls.some((call) => call.method === "operator.reconcileAdmission")).toBe(false);
+        expect(f.journal.guidedList(scopeOf(f, review)).map((r) => r.intentId)).toEqual([second.intent.intentId]);
+      },
+    );
+
+    it.each(["running", "waiting", "stale", "blocked", "missing"])(
+      "keeps the retained launch and refuses the relaunch while its run is %s",
+      async (status) => {
+        const f = fixture({ runs: true });
+        const review = await f.review();
+        const first = await f.adapter.controller.submit(review);
+        f.runStatus(status === "missing" ? undefined : status);
+        await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow(
+          "retained command changed",
+        );
+        expect(f.calls.filter((call) => call.method === "operator.admitRun")).toHaveLength(1);
+        expect(f.journal.guidedList(scopeOf(f, review)).map((r) => r.intentId)).toEqual([first.intent.intentId]);
+      },
+    );
+
+    it.each(["fails", "is not offered"])("keeps the retained launch when the daemon's run read %s", async (how) => {
+      const f = fixture({ runs: how === "fails" });
+      f.runStatus("succeeded");
+      if (how === "fails") f.runPageFails();
+      const review = await f.review();
+      await f.adapter.controller.submit(review);
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      expect(f.calls.filter((call) => call.method === "operator.admitRun")).toHaveLength(1);
+    });
+
+    it("keeps a launch whose admission did not end in an accepted run", async () => {
+      const f = fixture({ runs: true });
+      f.runStatus("succeeded");
+      f.fail();
+      const review = await f.review();
+      await f.adapter.controller.submit(review);
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      expect(f.calls.some((call) => call.params.collection === "runs")).toBe(false);
+    });
+
+    it("keeps a retained Request: its work is not one run", async () => {
+      const f = fixture({ runs: true });
+      f.runStatus("succeeded");
+      const review = await f.review("request");
+      await f.adapter.controller.submit(review);
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      expect(f.calls.some((call) => call.method === "operator.admission")).toBe(false);
+    });
   });
   it("refuses a preview made for another verified principal before retaining or sending", async () => {
     const f = fixture();
