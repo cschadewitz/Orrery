@@ -636,10 +636,24 @@ export class WorkflowDraftService {
       (record.templates ?? []).map(async (template) => {
         const kept = rows.find((row) => row.id === template.id)?.kept !== false;
         if (!kept) return [template.id, template.path, "write", sha256(template.text ?? "")];
-        const there = await readBounded(resolve(this.options.baseDir, ...template.path.split("/"))).catch(
-          (error: unknown) => (error instanceof OrcaError ? "unreadable" : missingAsUndefined(error)),
-        );
-        return [template.id, template.path, "keep", there === undefined ? "registered" : sha256(there)];
+        // A kept template's bytes are read only once its path has passed the same containment
+        // as a written one, and bytes that cannot be verified refuse the review outright.
+        const path = resolve(this.options.baseDir, ...template.path.split("/"));
+        await this.contained(path, `The template '${template.id}'`);
+        const there = await readBounded(path).catch((error: unknown) => {
+          if (error instanceof OrcaError)
+            invalid(
+              `The template '${template.id}' at ${template.path} cannot be verified: it is not a bounded regular file.`,
+            );
+          return missingAsUndefined(error);
+        });
+        if (there !== undefined) return [template.id, template.path, "keep", sha256(there)];
+        // No file at its path: kept because the active catalog registers that id elsewhere.
+        // The catalog's own revision is its generation, which changes whenever it does.
+        const generation = (await this.options.readConfig()).generation?.activeGeneration;
+        if (generation === undefined)
+          invalid(`The template '${template.id}' cannot be verified: there is no active configuration generation.`);
+        return [template.id, template.path, "keep", `registered@${generation}`];
       }),
     );
   }

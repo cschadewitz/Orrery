@@ -555,6 +555,34 @@ describe("a workflow from a starter (#1377)", () => {
     expect(await exists(join(f.dir, "workflows", "my-sdlc.yaml"))).toBe(false);
   });
 
+  it("refuses review of a kept template reached through a symlink, before reading it", async () => {
+    const f = await fixture({ config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
+    const service = f.service as unknown as { options: { validationContext: () => unknown } };
+    service.options.validationContext = () => ({ hasTemplate: () => false, hasAgent: () => true });
+    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    dirs.push(outside);
+    await writeFile(join(outside, "plan.md"), "---\nid: sdlc/plan\n---\nOutside.\n");
+    await mkdir(join(f.dir, "templates"));
+    await symlink(outside, join(f.dir, "templates", "sdlc"));
+    const draft = await f.service.create({ workflowId: "my-sdlc", name: "My SDLC", from: await starter() }, casey);
+    await expect(f.service.review({ workflowId: "my-sdlc", expectedRevision: draft.revision }, casey)).rejects.toThrow(
+      /template 'sdlc\/plan' must live inside the configuration directory, reached without a symlink/,
+    );
+  });
+
+  it("refuses review when a kept template's bytes cannot be verified", async () => {
+    const f = await fixture({ config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
+    const service = f.service as unknown as { options: { validationContext: () => unknown } };
+    service.options.validationContext = () => ({ hasTemplate: () => false, hasAgent: () => true });
+    // A folder where the template file would be: there is something, but no bytes to bind.
+    await mkdir(join(f.dir, "templates", "sdlc", "plan.md"), { recursive: true });
+    const draft = await f.service.create({ workflowId: "my-sdlc", name: "My SDLC", from: await starter() }, casey);
+    expect(draft.created?.templates).toContainEqual(expect.objectContaining({ id: "sdlc/plan", kept: true }));
+    await expect(f.service.review({ workflowId: "my-sdlc", expectedRevision: draft.revision }, casey)).rejects.toThrow(
+      /'sdlc\/plan' at templates\/sdlc\/plan\.md cannot be verified/,
+    );
+  });
+
   it("stops, and undoes its own writes, when a template appears between its checks and its write", async () => {
     const f = await starterFixture();
     let writes = 0;
