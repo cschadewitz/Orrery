@@ -702,7 +702,10 @@ to a person, and each file of `jq` requires the ids it expects, each once and in
 check makes them (`boundary-holds.jq` and `control-caught.jq` through `boundary-ids.jq`,
 `inside-ran.jq` and `outside-ran.jq` through `closed-ids.jq`, `grading-holds.jq` in itself).
 A file with the right number of rows in which one is missing, is there twice or has another
-name does not hold. And a verdict judges one report, which has to be all it is given
+name does not hold. The ids of the boundary check are those of the job's own way of making it,
+with one planted device: the check names that control once for each device it is given, so a
+report made with two devices, or with none, is not one the verdict holds for. And a verdict
+judges one report, which has to be all it is given
 (`alone.jq`): `jq` goes by the last value it read, so a file that holds a report after
 another value does not hold either. The verdicts are tried on reports written out as data, by
 a workflow of their own that installs `jq` (`memory-benchmark-verdicts.yml`).
