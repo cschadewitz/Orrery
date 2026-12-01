@@ -994,7 +994,10 @@ edges:
     const done = await Promise.all(runs.map(({ daemon, runId }) => finished(daemon, runId)));
     watching = false;
     await watcher;
-    expect(done.map((r) => r.status)).toEqual(Array(5).fill("succeeded"));
+    // A run that did not succeed is shown with its error, so a failure says why (#1018).
+    expect(done.map((r) => (r.status === "succeeded" ? r.status : `${r.status}: ${JSON.stringify(r.error)}`))).toEqual(
+      Array(5).fill("succeeded"),
+    );
     expect(peak).toBe(2);
     // The fanning parent held its third step back itself, saying which remote was full.
     const waits: string[] = [];
@@ -1052,8 +1055,14 @@ describe("delegation through a proxy the test controls (#883)", () => {
       drop?: string | undefined;
       dropReply?: string | undefined;
       tamper?: { method: string; from: string; to: string } | undefined;
-      /** Answer the next call of `method` with `result` instead of the remote's own answer. */
-      answer?: { method: string; result: unknown } | undefined;
+      /**
+       * Answer the next call of `method` with `result`, or refuse it with `error`, instead of the
+       * remote's own answer.
+       */
+      answer?:
+        | { method: string; result: unknown; error?: undefined }
+        | { method: string; result?: undefined; error: { code: string; message: string } }
+        | undefined;
       /**
        * Once a stream has carried this method, the next request on that same stream is never
        * forwarded and the stream is dropped: the connection broke right after that call.
@@ -1129,11 +1138,13 @@ describe("delegation through a proxy the test controls (#883)", () => {
         }
         if (rules.answer && text.includes(`"method":"${rules.answer.method}"`)) {
           // Answered here, never sent on: the remote does nothing for this call.
-          const result = rules.answer.result;
+          const { result, error } = rules.answer;
           rules.answer = undefined;
           const split = text.indexOf("\r\n\r\n");
           const id = (JSON.parse(split === -1 ? text : text.slice(split + 4)) as { id: unknown }).id;
-          const body = JSON.stringify({ kind: "response", id, ok: true, result });
+          const body = JSON.stringify(
+            error ? { kind: "response", id, ok: false, error } : { kind: "response", id, ok: true, result },
+          );
           client.end(
             `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
           );
@@ -1287,6 +1298,32 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await expect(session.terminated).resolves.toBeUndefined();
     await proxy.close();
   }, 120_000);
+
+  it("sends the same admission again when the remote's admission catalog is busy, admitting one run (#1018)", async () => {
+    const proxy = await proxied();
+    const receipts = new DelegationReceipts(join(work, "receipts-busy"));
+    const session = await open(proxy.transport(), receipts);
+    const before = (await runsOf("remote-task")).length;
+    // Another parent's admission holds the remote's catalog lock past its budget: the remote
+    // refuses this one with STORE_LOCK_TIMEOUT, having decided nothing.
+    proxy.state.rules.answer = {
+      method: "runs.admit",
+      error: {
+        code: "STORE_LOCK_TIMEOUT",
+        message: "lock /tmp/remote/store/.orca/admission-retries/catalog.lock still held after 100ms",
+      },
+    };
+    const path = join(work, "busy", "report.md");
+    await expect(session.prompt("ignored", { timeoutMs: 30_000, turn: turn("run_busy", path) })).resolves.toMatchObject(
+      { stopReason: "end_turn" },
+    );
+    expect(proxy.state.rules.answer).toBeUndefined();
+    await expect(readFile(path, "utf8")).resolves.toContain("Remote report for: task run_busy");
+    expect(await runsOf("remote-task")).toHaveLength(before + 1);
+    expect(receipts.read("run_busy", "run_busy_step1")).toMatchObject({ state: "settled", outcome: "succeeded" });
+    await session.close();
+    await proxy.close();
+  }, 60_000);
 
   it("keeps a seen terminal event until the run's result is read, across a lost reply", async () => {
     const proxy = await proxied();
