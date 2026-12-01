@@ -10,7 +10,12 @@
  * says for each candidate arm how many of the latest runs in a row it passed. A run counts for
  * an arm only when everything holds; anything else (a missing configuration, an incomplete
  * run, a figure that was not measured, another gate file) is not a pass and ends the streak.
- * Three in a row must also share their pins: the same tasks, seeds, agent versions and models.
+ *
+ * A comparison is between rows, not between sets. Within a report, a configuration's two arms
+ * must each have exactly one run per task and seed, and the two runs of a task and seed must be
+ * pinned alike: the same task revision and digest, the same agents, adapters and models. Three
+ * in a row must also share their pins, row by row: what each configuration, arm, task and seed
+ * was pinned to.
  *
  * Success is compared in whole requests (cross-multiplied), and cost in whole millionths of a
  * dollar, so no threshold depends on rounding.
@@ -102,7 +107,18 @@ export function loadGate(file = GATE_FILE) {
 }
 
 const pairKey = (run) => `${run.key.task}\n${run.key.seed}`;
-const sorted = (values) => [...new Set(values)].sort();
+const named = (run) => `task ${run.key.task}, seed ${run.key.seed}`;
+
+/** What one run's task was: its id, its revision and the digest of its files. */
+const taskPin = (run) => JSON.stringify([run.task.id, run.task.revision, run.task.digest]);
+
+/** What answered in one run: each agent's version, its adapter's and the models that answered it. */
+const agentsPin = (run) =>
+  JSON.stringify(
+    run.agents
+      .map((agent) => [agent.id, agent.versions.agent, agent.versions.adapter, [...agent.model.observed].sort()])
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
 
 /** The sum of one total over `runs`, or null when any run did not measure it. */
 function sumOf(runs, pick) {
@@ -143,10 +159,42 @@ function compare(gate, report, configuration, rule, arm) {
     const incomplete = runs.filter((run) => run.status !== "complete").length;
     if (incomplete) reasons.push(`${incomplete} of ${runs.length} runs of ${id} are incomplete`);
   }
-  const pairs = (runs) => sorted(runs.map(pairKey)).join("\n\n");
-  if (pairs(mine) !== pairs(base) || mine.length !== base.length)
+  // One row per task and seed in each arm: a repeated row would count one seed as several, and
+  // weigh its requests more than once in the totals.
+  const rowsOf = (runs) => {
+    const rows = new Map();
+    const repeats = [];
+    for (const run of runs) {
+      if (rows.has(pairKey(run))) repeats.push(run);
+      else rows.set(pairKey(run), run);
+    }
+    return { rows, repeats };
+  };
+  const [my, their] = [rowsOf(mine), rowsOf(base)];
+  for (const [id, { repeats }] of [
+    [arm, my],
+    [gate.arms.baseline, their],
+  ])
+    if (repeats.length)
+      reasons.push(
+        `${repeats.length} of ${id}'s rows repeat a task and seed that already has a row (the first is ${named(repeats[0])})`,
+      );
+  if (my.rows.size !== their.rows.size || [...my.rows.keys()].some((key) => !their.rows.has(key)))
     reasons.push(`${arm} and ${gate.arms.baseline} did not run the same tasks and seeds`);
-  if (reasons.length) return done();
+  // The two runs of a task and seed are one comparison only when they were pinned alike.
+  const both = [...my.rows].filter(([key]) => their.rows.has(key)).map(([key, run]) => [run, their.rows.get(key)]);
+  for (const [pin, what] of [
+    [taskPin, "on different revisions of the task"],
+    [agentsPin, "with different agent, adapter or model versions"],
+  ]) {
+    const apart = both.filter(([run, other]) => pin(run) !== pin(other));
+    if (apart.length)
+      reasons.push(
+        `${apart.length} of ${both.length} tasks and seeds compare ${arm} and ${gate.arms.baseline} ${what} (the first is ${named(apart[0][0])})`,
+      );
+  }
+  // Any reason so far means the two arms cannot be compared, so their figures are not.
+  const comparable = reasons.length === 0;
 
   const kinds = new Map(mine.map((run) => [run.key.task, run.task.kind]));
   for (const kind of gate.suite.kinds) {
@@ -155,10 +203,13 @@ function compare(gate, report, configuration, rule, arm) {
       reasons.push(`${tasks} ${kind} tasks ran, and the suite needs ${gate.suite.minTasksPerKind}`);
   }
   for (const task of kinds.keys()) {
-    const seeds = mine.filter((run) => run.key.task === task).length;
+    const seeds = new Set(mine.filter((run) => run.key.task === task).map((run) => run.key.seed)).size;
     if (seeds < gate.suite.minSeedsPerTask)
-      reasons.push(`task ${task} ran with ${seeds} seeds, and the gate needs ${gate.suite.minSeedsPerTask}`);
+      reasons.push(
+        `task ${task} ran with ${seeds} seed${seeds === 1 ? "" : "s"}, and the gate needs ${gate.suite.minSeedsPerTask}`,
+      );
   }
+  if (!comparable) return done();
 
   const a = figures.arm;
   const b = figures.baseline;
@@ -190,27 +241,25 @@ function compare(gate, report, configuration, rule, arm) {
 }
 
 /**
- * What the three runs in a row must have in common for `arm`: the tasks (by digest), the seeds,
- * and every agent's version, adapter version and answering model, in the gate's configurations.
+ * What the three runs in a row must have in common for `arm`: the rows compared in the gate's
+ * configurations, each with what it was pinned to. A row is a configuration, an arm (this one or
+ * the baseline), a task and a seed; its pins are the task's revision and digest and every agent's
+ * version, adapter version and answering models. Two reports with the same tasks, seeds and
+ * versions overall, held by other rows, are not the same comparison and do not share this.
  * ORCA's own commit is not a pin: it is what the scheduled runs follow.
  */
 function pinsOf(gate, report, arm) {
   const configurations = [...gate.configurations.mustPass, ...gate.configurations.noRegression];
-  const runs = report.runs.filter(
-    (run) => configurations.includes(run.key.configuration) && [arm, gate.arms.baseline].includes(run.key.arm),
+  return JSON.stringify(
+    report.runs
+      .filter(
+        (run) => configurations.includes(run.key.configuration) && [arm, gate.arms.baseline].includes(run.key.arm),
+      )
+      .map((run) =>
+        JSON.stringify([run.key.configuration, run.key.arm, run.key.task, run.key.seed, taskPin(run), agentsPin(run)]),
+      )
+      .sort(),
   );
-  return JSON.stringify({
-    tasks: sorted(runs.map((run) => `${run.task.id}@${run.task.revision}@${run.task.digest}`)),
-    seeds: sorted(runs.map((run) => run.seed)),
-    agents: sorted(
-      runs.flatMap((run) =>
-        run.agents.map(
-          (agent) =>
-            `${run.key.configuration}/${agent.id}@${agent.versions.agent}@${agent.versions.adapter}@${agent.model.observed.join("+")}`,
-        ),
-      ),
-    ),
-  });
 }
 
 /** One scheduled run against the gate: for each candidate arm, whether it passed and why not. */

@@ -53,7 +53,13 @@ not do worse than agent memory on task success, and must not leak.
 
 **Pooling.** Within one configuration and one arm, a scheduled run's figures are the totals
 over every task and seed. The two arms being compared must have run exactly the same tasks and
-seeds, all of them to completion.
+seeds, all of them to completion, and each arm must have exactly one run per task and seed: a
+task and seed that appears twice would be weighed twice, and would count one seed as two.
+
+**Pairing.** The comparison is made run against run. The two arms' runs of one task and seed
+must be pinned alike: the same task revision and digest, and for every agent the same version,
+adapter version and answering models. A report in which one arm met a newer model, or an
+edited task, than the other is not a comparison, whatever its totals say.
 
 **Task success** is the share of graded requests that succeeded: approved by the scripted
 person with every check passing. "Points" are percentage points of that share. The comparison
@@ -82,8 +88,8 @@ gated: they are not ORCA's.
 
 **The suite.** A scheduled run counts only if, in each configuration, the arm ran at least
 `suite.minTasksPerKind` (3) tasks of each kind in `suite.kinds` and at least
-`suite.minSeedsPerTask` (3) seeds of each task. A smaller run is not the benchmark this gate
-is about.
+`suite.minSeedsPerTask` (3) different seeds of each task. A smaller run is not the benchmark
+this gate is about.
 
 ## Three runs in a row
 
@@ -93,12 +99,16 @@ run that did not pass. **Anything that is not a pass ends the count**: a thresho
 configuration that did not run (a missing provider key, say), an incomplete run, a figure
 that was not measured. A run cannot be left out of the count for being inconvenient.
 
-The three runs must also be the same comparison. They have to share
+The three runs must also be the same comparison. They have to share the gate file, by the
+digest every report is stamped with, and the same rows. A row is one configuration, one arm
+(the ORCA arm or the baseline), one task and one seed, and with it
 
-- the gate file, by the digest every report is stamped with;
-- the tasks, by revision and by the digest of their files;
-- the seeds;
-- each agent's version, its adapter's version and the model id that answered it.
+- the task's revision and the digest of its files;
+- each agent's version, its adapter's version and the model ids that answered it.
+
+The rows are compared one by one, not as lists of what appeared somewhere in the run. Two
+runs with the same tasks, seeds and versions overall, where a seed belongs to another task or a
+model answered other rows, are not the same comparison.
 
 ORCA's own commit is not in that list. The scheduled runs follow `main`, and passing three
 times as the code moves is what the count is for.
@@ -126,7 +136,7 @@ run, as a change to the gate:
 1. **Which agents must pass:** each single-agent configuration separately, not pooled; the
    hand-off configuration under the lower bar above.
 2. **Which ORCA arm:** either, and the same arm for all three runs.
-3. **What the three runs share:** the pins listed above, and not ORCA's commit.
+3. **What the three runs share:** the rows and their pins, as above, and not ORCA's commit.
 4. **How many seeds:** at least 3 per task. This is final only once #1389 has measured the
    spread at that count; if 3 seeds cannot tell 5 points from noise, the count goes up.
 5. **What cost is:** billed cost from provider-reported usage at pinned prices, not a count of

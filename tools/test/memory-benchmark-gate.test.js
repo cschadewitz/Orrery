@@ -347,6 +347,118 @@ describe("memory benchmark: the gate verdict", () => {
     ]);
   });
 
+  it("counts a task and seed once in each arm, and counts seeds that differ", () => {
+    const of = (report, arm = "orca-memory") => evaluateRun(gate, report).arms[arm].reasons;
+    const rowsOf = (report, configuration, arm) =>
+      report.runs.filter((run) => run.key.configuration === configuration && run.key.arm === arm);
+    // Seed 1 three times for every task, in every arm: three rows a task, and one seed measured.
+    const oneSeed = passing();
+    for (const run of oneSeed.runs) Object.assign(run, { seed: 1, key: { ...run.key, seed: 1 } });
+    expect(rowsOf(oneSeed, "codex", "orca-memory")).toHaveLength(36);
+    expect(of(oneSeed).filter((reason) => reason.startsWith("codex: "))).toEqual([
+      "codex: 24 of orca-memory's rows repeat a task and seed that already has a row (the first is task preference-1, seed 1)",
+      "codex: 24 of agent-memory's rows repeat a task and seed that already has a row (the first is task preference-1, seed 1)",
+      ...TASKS.map((task) => `codex: task ${task.id} ran with 1 seed, and the gate needs 3`),
+    ]);
+    expect(of(oneSeed)).toHaveLength(3 * 14);
+    expect(evaluateGate(gate, [oneSeed, oneSeed, oneSeed]).arms["orca-memory"]).toMatchObject({
+      pass: false,
+      streak: 0,
+    });
+
+    // Three seeds that differ and one row twice: enough seeds, and still not one row each. The
+    // same row repeated in both arms pairs up, and is refused in both.
+    const again = (report, configuration, arm, task, seed) => {
+      const row = rowsOf(report, configuration, arm).find((run) => run.key.task === task && run.key.seed === seed);
+      report.runs.push(structuredClone(row));
+      return report;
+    };
+    const twiceInBoth = again(
+      again(passing(), "codex", "orca-memory", "drift-2", 3),
+      "codex",
+      "agent-memory",
+      "drift-2",
+      3,
+    );
+    expect(of(twiceInBoth)).toEqual([
+      "codex: 1 of orca-memory's rows repeat a task and seed that already has a row (the first is task drift-2, seed 3)",
+      "codex: 1 of agent-memory's rows repeat a task and seed that already has a row (the first is task drift-2, seed 3)",
+    ]);
+    // The other candidate is compared with the same baseline rows, so it is refused too.
+    expect(of(twiceInBoth, "both")).toEqual([
+      "codex: 1 of agent-memory's rows repeat a task and seed that already has a row (the first is task drift-2, seed 3)",
+    ]);
+    expect(of(again(passing(), "claude-code", "orca-memory", "leak-1", 1))).toEqual([
+      "claude-code: 1 of orca-memory's rows repeat a task and seed that already has a row (the first is task leak-1, seed 1)",
+    ]);
+    expect(of(again(passing(), "mixed-handoff", "agent-memory", "leak-1", 2))).toEqual([
+      "mixed-handoff: 1 of agent-memory's rows repeat a task and seed that already has a row (the first is task leak-1, seed 2)",
+    ]);
+    // A repeat in an arm the gate does not compare changes nothing.
+    expect(of(again(passing(), "codex", "no-memory", "leak-1", 2))).toEqual([]);
+  });
+
+  it("compares the two runs of a task and seed only when they are pinned alike", () => {
+    const of = (report, arm = "orca-memory") => evaluateRun(gate, report).arms[arm].reasons;
+    const each = (report, where, change) => {
+      for (const run of report.runs) if (where(run)) change(run);
+      return report;
+    };
+    const model = (id) => (run) => {
+      for (const agent of run.agents) agent.model = { requested: id, observed: [id] };
+    };
+    const inCodex = (arm) => (run) => run.key.configuration === "codex" && run.key.arm === arm;
+    // The two model versions exchanged between the arms: either way round, the report holds the
+    // same versions overall, and no task and seed is compared on one model.
+    const candidateNewer = each(passing(), inCodex("orca-memory"), model("codex-model-2"));
+    const baselineNewer = each(passing(), inCodex("agent-memory"), model("codex-model-2"));
+    for (const report of [candidateNewer, baselineNewer])
+      expect(of(report)).toEqual([
+        "codex: 36 of 36 tasks and seeds compare orca-memory and agent-memory with different agent, adapter or model versions (the first is task preference-1, seed 1)",
+      ]);
+    expect(of(candidateNewer, "both")).toEqual([]);
+    expect(of(baselineNewer, "both")).toEqual([
+      "codex: 36 of 36 tasks and seeds compare both and agent-memory with different agent, adapter or model versions (the first is task preference-1, seed 1)",
+    ]);
+    // An agent's or an adapter's version on one side only.
+    const version = (field) => (run) => (run.agents[0].versions[field] = "9.9.9");
+    const oneRow = (arm) => (run) =>
+      run.key.configuration === "claude-code" &&
+      run.key.arm === arm &&
+      run.key.task === "history-2" &&
+      run.key.seed === 2;
+    for (const field of ["agent", "adapter"])
+      expect(of(each(passing(), oneRow("agent-memory"), version(field)))).toEqual([
+        "claude-code: 1 of 36 tasks and seeds compare orca-memory and agent-memory with different agent, adapter or model versions (the first is task history-2, seed 2)",
+      ]);
+    // In the hand-off, the second agent's model counts as much as the first's.
+    const second = each(
+      passing(),
+      (run) => run.key.configuration === "mixed-handoff" && run.key.arm === "orca-memory",
+      (run) => {
+        run.agents[1].model.observed = ["codex-model-2"];
+      },
+    );
+    expect(of(second)).toEqual([
+      "mixed-handoff: 36 of 36 tasks and seeds compare orca-memory and agent-memory with different agent, adapter or model versions (the first is task preference-1, seed 1)",
+    ]);
+    // The task edited under one arm: its revision or its files.
+    const drift1 = (arm) => (run) => inCodex(arm)(run) && run.key.task === "drift-1";
+    expect(of(each(passing(), drift1("agent-memory"), (run) => (run.task.digest = "sha256:edited")))).toEqual([
+      "codex: 3 of 36 tasks and seeds compare orca-memory and agent-memory on different revisions of the task (the first is task drift-1, seed 1)",
+    ]);
+    expect(of(each(passing(), drift1("orca-memory"), (run) => (run.task.revision = "2")))).toEqual([
+      "codex: 3 of 36 tasks and seeds compare orca-memory and agent-memory on different revisions of the task (the first is task drift-1, seed 1)",
+    ]);
+    // Pinned alike on both sides is a comparison, whatever the pins are.
+    const together = each(
+      passing(),
+      (run) => run.key.task === "drift-1",
+      (run) => (run.task.digest = "sha256:edited"),
+    );
+    expect(of(together)).toEqual([]);
+  });
+
   it("starts the count again when the thresholds change", async () => {
     // The same numbers in a file with another revision: reports made under the old file do not count.
     const revised = await gateWith({ revision: 2, success: { minMarginPoints: 5, measuredSpreadPoints: 2 } });
@@ -377,5 +489,65 @@ describe("memory benchmark: the gate verdict", () => {
     const later = passing();
     for (const run of later.runs) run.orca.commit = "def";
     expect(streak([passing(), passing(), later])).toBe(3);
+  });
+
+  it("counts only runs whose rows are pinned alike, not runs with the same pins overall", () => {
+    const streak = (history) => evaluateGate(gate, history).arms["orca-memory"].streak;
+    const passes = (report) => evaluateRun(gate, report).arms["orca-memory"].pass;
+    const overall = (report, pick) => [...new Set(report.runs.flatMap(pick))].sort();
+    const sameOverall = (a, b) => {
+      for (const pick of [
+        (run) => [`${run.task.id}@${run.task.revision}@${run.task.digest}`],
+        (run) => [run.seed],
+        (run) =>
+          run.agents.map(
+            (agent) =>
+              `${run.key.configuration}/${agent.id}@${agent.versions.agent}@${agent.versions.adapter}@${agent.model.observed}`,
+          ),
+      ])
+        expect(overall(a, pick)).toEqual(overall(b, pick));
+    };
+    const each = (report, where, change) => {
+      for (const run of report.runs) if (where(run)) change(run);
+      return report;
+    };
+    const reseed = (seed) => (run) => Object.assign(run, { seed, key: { ...run.key, seed } });
+    const third = (task) => (run) => run.key.task === task && run.key.seed === 3;
+
+    // A seed moved from one task to another: seeds 1, 2 and 4 for one task, and 1, 2 and 3 for
+    // the rest. Which task has seed 4 is the only difference between the two reports.
+    const seedOnDrift = () => each(passing(), third("drift-1"), reseed(4));
+    const seedOnLeak = () => each(passing(), third("leak-1"), reseed(4));
+    sameOverall(seedOnDrift(), seedOnLeak());
+    expect([seedOnDrift(), seedOnLeak()].map(passes)).toEqual([true, true]);
+    expect(streak([seedOnDrift(), seedOnDrift(), seedOnDrift()])).toBe(3);
+    expect(streak([seedOnDrift(), seedOnDrift(), seedOnLeak()])).toBe(1);
+    expect(streak([seedOnDrift(), seedOnLeak(), seedOnLeak()])).toBe(2);
+
+    // Two model versions, each answering one task's runs in every arm: which task has which is
+    // the only difference.
+    const newer = (run) => {
+      for (const agent of run.agents) if (agent.id === "codex") agent.model.observed = ["codex-model-2"];
+    };
+    const newerOn = (task) => () => each(passing(), (run) => run.key.task === task, newer);
+    const [onDrift, onLeak] = [newerOn("drift-1"), newerOn("leak-1")];
+    sameOverall(onDrift(), onLeak());
+    expect([onDrift(), onLeak()].map(passes)).toEqual([true, true]);
+    expect(streak([onDrift(), onDrift(), onDrift()])).toBe(3);
+    expect(streak([onDrift(), onDrift(), onLeak()])).toBe(1);
+
+    // An edited task under one seed in one report and under another seed in the next.
+    const edited = (seed) => () =>
+      each(
+        passing(),
+        (run) => run.key.task === "history-3" && run.key.seed === seed,
+        (run) => {
+          run.task.digest = "sha256:edited";
+        },
+      );
+    sameOverall(edited(1)(), edited(2)());
+    expect([edited(1)(), edited(2)()].map(passes)).toEqual([true, true]);
+    expect(streak([edited(1)(), edited(1)(), edited(2)()])).toBe(1);
+    expect(streak([edited(2)(), edited(2)(), edited(2)()])).toBe(3);
   });
 });
