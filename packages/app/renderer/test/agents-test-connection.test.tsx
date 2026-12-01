@@ -139,6 +139,47 @@ describe("Test connection on an agent card", () => {
     expect(card("codex").textContent).toContain("DAEMON_UNAVAILABLE");
   });
 
+  it("drops a ping that settles after the screen has re-read for a new connection generation", async () => {
+    renderAgents(withPing());
+    await screen.findByText("4 agents on 2 hosts");
+
+    const release = fake.hold("agents.ping");
+    fireEvent.click(testButton("codex"));
+    await waitFor(() => expect(testButton("codex").getAttribute("aria-busy")).toBe("true"));
+
+    // Another daemon (or the same one after a reattach): the list is read again, and the old
+    // ping's in-flight state goes with the read it belonged to.
+    const reads = fake.calls.filter((c) => c.method === "agents.list").length;
+    fake.connect({ ...withPing(), generation: 2 });
+    await waitFor(() => expect(fake.calls.filter((c) => c.method === "agents.list").length).toBe(reads + 1));
+    await screen.findByText("4 agents on 2 hosts");
+    expect(testButton("codex").getAttribute("aria-busy")).toBeNull();
+    expect(testButton("codex").textContent).toBe("Test connection");
+
+    // The stale answer (ok, from the old daemon) arrives and changes nothing on this card.
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => expect(fake.calls.filter((c) => c.method === "agents.ping").length).toBe(1));
+    const after = card("codex");
+    expect(after.getAttribute("aria-label")).toMatch(/^unknown, codex/i);
+    expect(after.textContent).toContain("Not contacted since the daemon started.");
+    expect(after.textContent).not.toContain("Connected in");
+    expect(testButton("codex").getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("reports a rejected ping as a failure on the card and clears the in-progress state", async () => {
+    renderAgents(withPing());
+    await screen.findByText("4 agents on 2 hosts");
+    fake.script({ "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orca:agents.ping'")) });
+
+    fireEvent.click(testButton("codex"));
+    await waitFor(() => expect(card("codex").textContent).toContain("APP_IPC"));
+    expect(card("codex").textContent).toContain("The app could not get an answer from the daemon. Try again.");
+    expect(card("codex").textContent).not.toContain("Error invoking remote method");
+    expect(testButton("codex").textContent).toBe("Test connection");
+    expect(testButton("codex").getAttribute("aria-busy")).toBeNull();
+  });
+
   it("is disabled with the reason when the app is not connected live", async () => {
     renderAgents(withPing("disconnected"), "disconnected");
     await screen.findByText("4 agents on 2 hosts");

@@ -116,15 +116,26 @@ export function useAgents(): AgentsFeed {
   const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
   const [tests, setTests] = useState<ReadonlyMap<string, TestReport>>(new Map());
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  /* Which read the screen is on: bumped with every fresh `agents.list` (a reload or a new
+     subscription generation, which may be another daemon) and on unmount. A ping is owned by
+     the read it started under, and its answer is dropped once that read has been replaced. */
+  const epoch = useRef(0);
+  /* The newest ping per agent, by token, so an older ping that settles late cannot clear or
+     overwrite a newer one's in-flight state or report. */
+  const inFlight = useRef(new Map<string, number>());
+  const nextToken = useRef(0);
   /* The claims as last read, for naming the one a release was about once it lands. */
   const held = useRef(state);
   held.current = state;
 
   useEffect(() => {
     let live = true;
+    epoch.current += 1;
     pending.current.clear();
+    inFlight.current.clear();
     setState({ phase: "loading" });
     setTests(new Map());
+    setTesting(new Set());
     void window.orca.agents.list().then((result) => {
       if (!live) return;
       setState(
@@ -140,6 +151,7 @@ export function useAgents(): AgentsFeed {
     });
     return () => {
       live = false;
+      epoch.current += 1;
     };
   }, [attempt, generation]);
 
@@ -200,16 +212,24 @@ export function useAgents(): AgentsFeed {
   const testAgent = useCallback(
     (agentId: string) => {
       const ping = window.orca.agents.ping;
-      if (ping === undefined || testing.has(agentId)) return;
+      if (ping === undefined || inFlight.current.has(agentId)) return;
+      const token = ++nextToken.current;
+      const startedIn = epoch.current;
+      inFlight.current.set(agentId, token);
       setTesting((current) => new Set([...current, agentId]));
-      const report = (next: TestReport): void => setTests((current) => new Map(current).set(agentId, next));
+      /* Still this agent's newest ping, on the read it started under. Anything else is a stale
+         answer — another daemon's, or one a reload has already replaced — and says nothing
+         about the card now on screen. */
+      const current = (): boolean => epoch.current === startedIn && inFlight.current.get(agentId) === token;
+      const report = (next: TestReport): void => setTests((was) => new Map(was).set(agentId, next));
+      const failed = (error: ViewError): void => {
+        report({ outcome: "failed", error });
+        announce(`${agentId}: connection test failed. ${error.message}`);
+      };
       void ping({ agentId })
         .then((answer) => {
-          if (!answer.ok) {
-            report({ outcome: "failed", error: answer.error });
-            announce(`${agentId}: connection test failed. ${answer.error.message}`);
-            return;
-          }
+          if (!current()) return;
+          if (!answer.ok) return failed(answer.error);
           const result = answer.result;
           if (secretRefusal(result)) {
             report({ outcome: "not-started" });
@@ -224,20 +244,27 @@ export function useAgents(): AgentsFeed {
             report({ outcome: "ok", ...(result.roundTripMs === undefined ? {} : { roundTripMs: result.roundTripMs }) });
             announce(`${agentId} connected.`);
           } else {
-            const error = result.error ?? { code: "AGENT_FAILED", message: "The handshake did not complete." };
-            report({ outcome: "failed", error });
-            announce(`${agentId}: connection test failed. ${error.message}`);
+            failed(result.error ?? { code: "AGENT_FAILED", message: "The handshake did not complete." });
           }
         })
-        .finally(() =>
-          setTesting((current) => {
-            const next = new Set(current);
+        /* The preload's `invoke` can reject before there is a `BridgeResult` — the main process
+           went away mid-call. Its text is another process's stack, so the card says what it
+           means instead. */
+        .catch(() => {
+          if (!current()) return;
+          failed({ code: "APP_IPC", message: "The app could not get an answer from the daemon. Try again." });
+        })
+        .finally(() => {
+          if (!current()) return;
+          inFlight.current.delete(agentId);
+          setTesting((was) => {
+            const next = new Set(was);
             next.delete(agentId);
             return next;
-          }),
-        );
+          });
+        });
     },
-    [announce, testing],
+    [announce],
   );
 
   return { state, reload, releasing, release, releaseClaim, testing, tests, testAgent };
