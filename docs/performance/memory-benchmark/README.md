@@ -136,7 +136,9 @@ directory are bound back in; all of it is read-only. `/tmp`, `/run` and `/dev` a
 sandbox's own, the environment is the one the command is given, and the only network is the
 sandbox's own loopback. A probe in that same sandbox has to find all of this so before the
 command is started, and what the command writes is gone with the sandbox but for the files
-named with `--collect`. The harness, the daemons, the agents and the stand-in model are all
+named with `--collect`. What comes out is data: the command's output goes to the `--output`
+file, up to 8 MiB, and is never printed, because a job's log is read for commands by the
+runner that keeps it. The harness, the daemons, the agents and the stand-in model are all
 processes of that command, so the sandbox confines the agents and is not yet the boundary
 between the agents and a key: any other benchmark run is still the processes of one account
 described above.

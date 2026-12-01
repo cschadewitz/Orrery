@@ -23,7 +23,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { boundaryCheck, controlVerdict, judge, verdict } from "../benchmarks/memory/sandbox/boundary-check.js";
-import { closedSpec, expectedRoots, judgeClosed, runInside } from "../benchmarks/memory/sandbox/run-inside.js";
+import {
+  closedSpec,
+  expectedRoots,
+  judgeClosed,
+  render,
+  runInside,
+  safe,
+} from "../benchmarks/memory/sandbox/run-inside.js";
 import {
   createSandbox,
   destroySandbox,
@@ -714,6 +721,74 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
     });
     expect(ran.status).toBe(125);
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", command: null });
-    expect(ran.stderr).toMatch(/The sandbox could not be made, and the command was not started: /);
+    expect(ran.stderr).toMatch(
+      /The sandbox could not be made and checked, and the command was not started\.\nIt failed: /,
+    );
+  });
+
+  it("passes nothing the command writes on to its own output: a file gets it, up to a limit", async () => {
+    // What a runner would take for commands, on both streams, and more than the limit after it.
+    const lines = ["::add-mask::from-inside", "##[error]from-inside", "::set-output name=a::from-inside"];
+    const script = `${lines.map((line) => `echo '${line}'`).join("; ")}; echo '::error::on-stderr' >&2; exit 4`;
+    const out = join(scratch, "inside-output.json");
+    const file = join(scratch, "inside-output.txt");
+    writeFileSync(file, "left by another run\n");
+    const cli = join(here, "../benchmarks/memory/sandbox/run-inside.js");
+    const ran = spawnSync(
+      process.execPath,
+      [cli, "--account", "65534:65534", "--output", file, "--report", out, "--", "sh", "-c", script],
+      { encoding: "utf8" },
+    );
+    expect(ran.status).toBe(4);
+    expect(ran.stdout).toBe("");
+    expect(ran.stderr).not.toMatch(/from-inside|on-stderr|::|##\[/);
+    const kept = readFileSync(file, "utf8");
+    expect(kept.split("\n").filter(Boolean).sort()).toEqual([...lines, "::error::on-stderr"].sort());
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({
+      status: "ran",
+      command: { status: 4 },
+      output: { file, bytes: kept.length, kept: kept.length },
+    });
+
+    // With no file named it goes nowhere, and with a limit only the start of it is kept.
+    const dropped = await runInside({ account: "65534:65534", command: ["sh", "-c", "echo ::error::x"] });
+    expect(dropped).toMatchObject({
+      status: "ran",
+      command: { status: 0 },
+      output: { file: null, bytes: 11, kept: 0 },
+    });
+    const cut = await runInside({
+      account: "65534:65534",
+      command: ["sh", "-c", "head -c 100000 /dev/zero; echo late >&2"],
+      output: file,
+      outputLimit: 1000,
+    });
+    expect(cut).toMatchObject({ status: "ran", output: { file, bytes: 100005, kept: 1000 } });
+    expect(readFileSync(file)).toEqual(Buffer.alloc(1000));
+  }, 120_000);
+});
+
+describe("what is printed of a sandbox's report", () => {
+  it("cannot be a command to a runner, whatever the probe saw", () => {
+    const hostile = "\n::add-mask::x\r##[error]y `z` <img> \u001b[31m";
+    expect(safe(hostile)).toBe("?::add-mask::x???[error]y ?z? ?img? ?[31m");
+    const report = {
+      status: "open",
+      closed: [
+        { check: "its only network interface is lo", ok: false, saw: ["lo", hostile] },
+        { check: "nothing bound in can be written", ok: true, saw: { [hostile]: "EROFS" } },
+      ],
+      command: null,
+      error: hostile,
+    };
+    const lines = render(report).split("\n");
+    expect(lines).toHaveLength(4);
+    // Every line starts with this file's own words, and none holds a line break or a `#`.
+    expect(lines.map((line) => line.slice(0, 4))).toEqual(["FAIL", "ok  ", "The ", "It f"]);
+    for (const mark of ["#", "`", "<", ">", "\r", "\u001b"]) expect(lines.join("")).not.toContain(mark);
+    expect(lines[1]).toBe("ok   nothing bound in can be written");
+    expect(render({ status: "ran", closed: [], command: { status: 0 }, output: { bytes: 12, kept: 12 } })).toBe(
+      "The command ran inside and ended with 0. It wrote 12 bytes, 12 of them kept.",
+    );
   });
 });

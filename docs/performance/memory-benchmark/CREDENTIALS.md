@@ -312,7 +312,9 @@ then runs the whole suite as `orca-bench` inside a sandbox with less in view tha
 only the system's directories, the checkout, `node` and the installed agents, read-only. A
 probe in that sandbox has to find it closed (the account, the environment, `lo` as the only
 interface, no route to the metadata addresses or a public one, nothing in the hidden
-directories, nothing bound in writable) before the suite starts. It is not step 3 of the
+directories, nothing bound in writable) before the suite starts. What the suite writes
+leaves the sandbox as two files with a size limit, its output and its result, and is not
+printed into the job's log, where the runner would read it for commands. It is not step 3 of the
 build order: the harness and the gateway are inside with the agents there, which is right for
 a run that holds no key and would be wrong for one that does.
 

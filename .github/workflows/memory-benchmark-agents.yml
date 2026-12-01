@@ -11,7 +11,8 @@
 # directories, this checkout and the installed agents, all read-only. The network is there
 # only for the steps before that: the checkout and the two installs. The boundary check runs
 # on the same runner first, and the sandbox the agents run in is judged closed before they
-# start. No secret is named in this file, and the results are diagnostic.
+# start. What the suite writes is kept as files and never printed into the job's log. No
+# secret is named in this file, and the results are diagnostic.
 #
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
@@ -93,27 +94,34 @@ jobs:
           jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
 
       # Everything the suite starts is a process of this one command: the harness, the daemons,
-      # the agents and the stand-in model. Nothing of it runs outside the sandbox. The suite's
-      # result is the one file read out of the sandbox when the command has ended.
+      # the agents and the stand-in model. Nothing of it runs outside the sandbox.
+      #
+      # What comes out of the sandbox is data. This log is read for commands by the runner, so
+      # nothing the suite writes is printed here: its output goes to one file and its result to
+      # another, both with a size limit, and both are kept with the reports below. The step
+      # prints only its own words and numbers it has checked to be numbers.
       - name: Run the baselines on the real agents, inside a closed sandbox
         shell: bash
         run: |
           set -euo pipefail
+          ran=0
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js \
             --account orca-bench --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
             --env "ORCA_MEMORY_BENCH_AGENTS=$ORCA_MEMORY_BENCH_AGENTS" --env CI=true \
+            --output "$RUNNER_TEMP/agents-output.txt" \
             --collect "/tmp/agents.json=$RUNNER_TEMP/agents.json" --report "$RUNNER_TEMP/inside.json" \
             -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js \
-            --configLoader runner --reporter=default --reporter=json --outputFile=/tmp/agents.json
-          # The command ran, in a sandbox every check of which held.
+            --configLoader runner --reporter=default --reporter=json --outputFile=/tmp/agents.json || ran=$?
+          echo "run-inside.js ended with $ran; the suite's output is in the artifact (agents-output.txt)"
+          # The command ran and succeeded, in a sandbox every check of which held.
           jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 6 and all(.ok))' \
-            "$RUNNER_TEMP/inside.json" > /dev/null
-          # The suite is skipped without the agents; here every test has to have run.
-          node -e '
-            const r = require(process.argv[1]);
-            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
-              throw new Error(`expected every test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
-          ' "$RUNNER_TEMP/agents.json"
+            "$RUNNER_TEMP/inside.json" > /dev/null 2>&1 || { echo "the suite did not run and pass inside a closed sandbox"; exit 1; }
+          # The suite is skipped without the agents; here every test has to have run and passed.
+          counts='[.numTotalTests, .numPassedTests, .numPendingTests]'
+          jq --exit-status "($counts | all(type == \"number\")) and .numTotalTests > 0 and .numPendingTests == 0 and .numPassedTests == .numTotalTests" \
+            "$RUNNER_TEMP/agents.json" > /dev/null 2>&1 || { echo "not every test ran and passed"; exit 1; }
+          jq --raw-output "$counts | \"\(.[1]) of \(.[0]) tests passed, \(.[2]) skipped\"" "$RUNNER_TEMP/agents.json"
+          exit "$ran"
 
       - name: Summarize
         if: always()
@@ -144,5 +152,6 @@ jobs:
             ${{ runner.temp }}/boundary.json
             ${{ runner.temp }}/inside.json
             ${{ runner.temp }}/agents.json
+            ${{ runner.temp }}/agents-output.txt
           if-no-files-found: ignore
           retention-days: 90
