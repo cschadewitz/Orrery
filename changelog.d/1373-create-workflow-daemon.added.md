@@ -1,0 +1,1 @@
+- **protocol, daemon:** `workflowDrafts.create` and `workflowDrafts.listNew` (protocol 2.14): a draft of a workflow that does not exist yet, blank or copied from a registered one, which publish creates as `v1` with an exclusive create that never overwrites a file.
