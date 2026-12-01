@@ -262,10 +262,25 @@ definitions that pin one package to different versions are an error. `<dir>` has
 directory that script made, or one that is empty or not there yet; any other is refused and
 left as it was.
 
-Only the packages a definition names are pinned: what they depend on is resolved when the
-script runs. That is enough for runs with the stand-in model and no key. Before a run holds a
-provider key, or its report is to qualify for the gate, the whole dependency graph has to be
-installed from a lock committed with the definitions; that is not built.
+Only the packages a definition names are pinned by it: what they depend on is resolved when
+the script runs. That is enough on a developer's machine, with the stand-in model and no key.
+
+`install-agents.js <dir> --locked` installs the whole dependency graph instead, from the lock
+committed beside the definitions (`agents-lock/`: the manifest npm is given, and npm's lock of
+every package of the graph, each at one version, with the registry's archive and its SHA-512
+digest). npm checks an archive against its digest before it unpacks it, and installs what the
+lock holds or nothing (`npm ci`). A locked install is made only into a directory it makes
+itself: `<dir>` must not be there, and a directory that is, one of this script's own among
+them, is refused and left as it was. The lock is of the benchmark's own definitions: when they
+name other packages or versions than it holds, the script installs nothing and says so, and a
+test of the suite fails. `install-agents.js --update-lock` writes the lock again after a
+definition has moved to another version; it asks the registry and installs nothing. The hosted
+job installs from the lock, and so does every run that holds a provider key or whose report is
+to qualify for the gate.
+
+The two files are not named `package.json` and `package-lock.json` where they are committed:
+they are not a package of this repository, and what they list are the agents' dependencies,
+not ORCA's. Nothing that reads a repository's manifests for its dependencies reads them there.
 
 A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
 another field of a manifest than `version` (`"field"`). A run whose agent is any other version,
