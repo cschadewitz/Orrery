@@ -533,13 +533,15 @@ export class AdmissionIntentController {
       throw new Error("Run intent changed while connecting. Choose Start again for new work.");
     // An abandon confirmed while this start waited for the journal must not have its intent
     // reused or replaced by a new one: checked in the journal's queue and again after it.
+    // The connection is checked there too, so nothing is written for one that changed while
+    // the keyring was asked.
     const fence = () => {
       if (generation !== this.generation)
         throw new Error("Run intent changed while connecting. Choose Start again for new work.");
+      connection.assertCurrent();
     };
     const intent = await this.journal.retain(connection.scope, workflowId, fence);
     fence();
-    connection.assertCurrent();
     const result = await connection.admit({
       workflowId: intent.workflowId,
       idempotencyKey: intent.idempotencyKey,

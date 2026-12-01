@@ -406,5 +406,44 @@ describe("protected guided intent recovery", () => {
       expect(f.verifyRecovery).not.toHaveBeenCalled();
       expect(f.recover).not.toHaveBeenCalled();
     });
+
+    it("an abandon waits for every overlapping recovery of the intent, not just the first to finish", async () => {
+      const f = fixture("direct", true);
+      const original = await retainedAfterLostAnswer(f);
+      const answers: ((value: LaunchResponse) => void)[] = [];
+      f.recover.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+      const first = f.controller.recover(original.id, "inspect");
+      const second = f.controller.recover(original.id, "inspect");
+      await settle();
+      expect(answers).toHaveLength(2);
+      const inProgress: LaunchResponse = {
+        kind: "retry",
+        receipt: { state: "in-progress", operationId: "operation", recovery: "inspect-or-retry" },
+      };
+      answers[0]!(inProgress);
+      await first;
+      // One recovery is still in flight, so the abandon is refused.
+      await expect(f.controller.abandon(original.id, async () => true)).rejects.toThrow("pending original intent");
+      answers[1]!(inProgress);
+      await second;
+      await expect(f.controller.abandon(original.id, async () => true)).resolves.toEqual({ abandoned: true });
+    });
+
+    it("a submit whose connection changed while the journal asked the keyring retains nothing", async () => {
+      const f = fixture("direct", true);
+      let stale = false;
+      f.connection.assertCurrent = () => {
+        if (stale) throw new Error("stale target");
+      };
+      await f.journal.retain(f.scope, "other");
+      f.gate.close();
+      const submitting = f.controller.submit(f.review);
+      await settle();
+      stale = true;
+      f.gate.open();
+      await expect(submitting).rejects.toThrow("stale target");
+      expect(f.send).not.toHaveBeenCalled();
+      expect(await f.journal.guidedList(f.scope)).toEqual([]);
+    });
   });
 });

@@ -51,7 +51,8 @@ async function afterSend<T>(work: () => Promise<T>): Promise<T> {
 }
 export class GuidedLaunchController {
   private generation = 0;
-  private readonly recovering = new Set<string>();
+  /** How many recoveries of each intent are in flight; an abandon waits for none of them to be. */
+  private readonly recovering = new Map<string, number>();
   /** Intents whose confirmed abandon is waiting for the journal. */
   private readonly abandoning = new Set<string>();
   private readonly pending = new Map<string, Promise<{ intent: RetainedLaunch; response: LaunchResponse }>>();
@@ -72,13 +73,14 @@ export class GuidedLaunchController {
     // before its own journal write, so this fence (in the journal's queue, then again here,
     // before `pending` is set) stops this submit from sending an intent being abandoned, or
     // from retaining a new one in its place. The abandon in turn refuses once `pending` is set.
+    // The connection is checked there too: nothing is written for one that changed meanwhile.
     const fence = () => {
       if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
+      connection.assertCurrent();
     };
     fence();
     const record = await this.journal.retainGuided(connection.scope, review, fence);
     fence();
-    connection.assertCurrent();
     const existing = this.pending.get(record.id);
     if (existing) return existing;
     const work = this.send(connection, record);
@@ -114,7 +116,7 @@ export class GuidedLaunchController {
     connection.assertCurrent();
     if (this.abandoning.has(id)) throw new Error("The retained intent is being abandoned.");
     // Held before the journal lookup awaits, so an abandon confirmed meanwhile sees it and refuses.
-    this.recovering.add(id);
+    this.recovering.set(id, (this.recovering.get(id) ?? 0) + 1);
     try {
       const record = await this.journal.guided(connection.scope, id);
       connection.assertCurrent();
@@ -127,7 +129,9 @@ export class GuidedLaunchController {
       await afterSend(() => this.retainReceipt(connection, record, result));
       return result;
     } finally {
-      this.recovering.delete(id);
+      const left = (this.recovering.get(id) ?? 1) - 1;
+      if (left > 0) this.recovering.set(id, left);
+      else this.recovering.delete(id);
     }
   }
   async abandon(id: string, confirm: () => Promise<boolean>): Promise<{ abandoned: boolean }> {
