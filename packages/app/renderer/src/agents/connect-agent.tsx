@@ -4,8 +4,9 @@
  * 1. **Choose** a documented agent (`src/agent-presets.ts`, tied to `docs/agents/connect.md` by a
  *    test), or another command.
  * 2. **Install and sign in.** The command is looked for on this computer, without running it; the
- *    install and sign-in commands are the agent's own, shown to copy. The app installs nothing and
- *    signs in to nothing.
+ *    install and sign-in commands are the agent's own, shown to copy. The app installs nothing.
+ *    Where the agent offers a device-code sign-in (Codex, Copilot CLI), the app can run it here
+ *    (#1372): it shows the code and opens the agent's page, and the agent keeps the credential.
  * 3. **Roles and model.**
  * 4. **Save and test.** One button writes the entry through Config's validate, save and apply
  *    (`connect-agent-model.ts`), restarts the daemon when the change needs it (#1368), and runs
@@ -370,7 +371,26 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   )}
                 </ConfigField>
               ))}
-              {preset.signIn && <CommandLine label="Then sign in yourself" text={preset.signIn(command, values)} />}
+              {preset.deviceSignIn && window.orca.agentConnect?.signIn && (
+                /* Keyed by what it signs in: changing the agent, the command or a field ends a
+                   sign-in started for the old ones. */
+                <DeviceSignIn
+                  key={`${kind} ${command} ${JSON.stringify(values)}`}
+                  preset={preset}
+                  command={command}
+                  values={values}
+                />
+              )}
+              {preset.signIn && (
+                <CommandLine
+                  label={
+                    preset.deviceSignIn && window.orca.agentConnect?.signIn
+                      ? "Or sign in yourself"
+                      : "Then sign in yourself"
+                  }
+                  text={preset.signIn(command, values)}
+                />
+              )}
             </div>
           )}
 
@@ -617,6 +637,177 @@ function LookupLine({ lookup, onRecheck }: { lookup: Lookup | undefined; onReche
       <Button size="sm" tone="ghost" disabled={lookup === "checking"} onClick={onRecheck}>
         {lookup === undefined ? "Look for it" : "Recheck"}
       </Button>
+    </div>
+  );
+}
+
+type SignIn =
+  | { phase: "idle" }
+  | { phase: "waiting"; attempt?: string; host?: string; code?: string }
+  | { phase: "done" }
+  | { phase: "failed"; message: string };
+
+/**
+ * The agent's own device-code sign-in, run by the app (#1372): its code to enter, its page to
+ * open, and Cancel, which stops the agent's process. Leaving the step, or changing what it signs
+ * in, cancels it as well. Nothing about it is kept once it ends.
+ */
+function DeviceSignIn({
+  preset,
+  command,
+  values,
+}: {
+  preset: AgentPreset;
+  command: string;
+  values: Readonly<Record<string, string>>;
+}): JSX.Element | null {
+  const bridge = window.orca.agentConnect;
+  const [state, setState] = useState<SignIn>({ phase: "idle" });
+  /* The newest start: a sign-in cancelled or replaced answers too, and is not shown. */
+  const run = useRef(0);
+  const waiting = useRef(false);
+  const { kind, label } = preset;
+  useEffect(
+    () =>
+      bridge?.onSignInPrompt?.((prompt) => {
+        if (prompt.agent !== kind) return;
+        setState((was) =>
+          was.phase === "waiting"
+            ? {
+                phase: "waiting",
+                attempt: prompt.attempt,
+                ...(prompt.host ? { host: prompt.host } : {}),
+                ...(prompt.code ? { code: prompt.code } : {}),
+              }
+            : was,
+        );
+      }),
+    [bridge, kind],
+  );
+  useEffect(
+    () => () => {
+      run.current++;
+      if (waiting.current) void bridge?.cancelSignIn?.(kind);
+    },
+    [bridge, kind],
+  );
+  if (!bridge?.signIn) return null;
+  // The same checks main makes before it starts anything.
+  const problems = agentChoiceProblems(preset, { id: preset.agentId, command, values, roles: [] }, []);
+
+  const start = async () => {
+    const mine = ++run.current;
+    waiting.current = true;
+    setState({ phase: "waiting" });
+    let next: SignIn;
+    try {
+      const result = await bridge.signIn!({ kind, command: command.trim(), values });
+      next = result.ok ? { phase: "done" } : { phase: "failed", message: result.error.message };
+    } catch {
+      next = { phase: "failed", message: `${label} was not signed in. Try again.` };
+    }
+    if (mine !== run.current) return;
+    waiting.current = false;
+    setState(next);
+  };
+  const cancel = () => {
+    run.current++;
+    waiting.current = false;
+    void bridge.cancelSignIn?.(kind);
+    setState({ phase: "idle" });
+  };
+  const open = async (attempt: string) => {
+    const result = await bridge.openSignIn?.(kind, attempt);
+    if (result && !result.ok) setState({ phase: "failed", message: result.error.message });
+  };
+
+  return (
+    <div className="orca-connect__command" role="group" aria-label={`Sign in to ${label}`}>
+      {state.phase === "waiting" ? (
+        <>
+          <div className="orca-connect__row">
+            <Text style="label-strong">Sign in to {label}</Text>
+            <span className="orca-spacer" />
+            <Button size="sm" tone="ghost" onClick={cancel}>
+              Cancel sign-in
+            </Button>
+          </div>
+          {state.code ? (
+            <>
+              <Text style="caption" as="p" className="orca-connect__note">
+                Enter this code on the sign-in page:
+              </Text>
+              <div className="orca-connect__row">
+                <Text style="mono-body" className="orca-connect__code" aria-label="Sign-in code">
+                  {state.code}
+                </Text>
+                <Button
+                  size="sm"
+                  tone="ghost"
+                  onClick={() => void navigator.clipboard?.writeText(state.code!)}
+                  aria-label="Copy the sign-in code"
+                >
+                  Copy
+                </Button>
+              </div>
+            </>
+          ) : (
+            <Text style="caption" as="p" className="orca-connect__note" role="status">
+              Starting {label}&apos;s sign-in…
+            </Text>
+          )}
+          {state.attempt && state.host && (
+            <div className="orca-connect__row">
+              <Button size="sm" onClick={() => void open(state.attempt!)}>
+                Open sign-in page
+              </Button>
+              <Text style="caption" className="orca-connect__note">
+                {state.host}
+              </Text>
+            </div>
+          )}
+          {state.code && (
+            <Text style="caption" as="p" className="orca-connect__note" role="status">
+              Waiting for you to approve it in your browser.
+            </Text>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="orca-connect__row">
+            <Text style="label-strong">Sign in from here</Text>
+            <span className="orca-spacer" />
+            <Button
+              size="sm"
+              disabled={problems.length > 0}
+              {...(problems.length ? { title: problems.join(" ") } : {})}
+              onClick={() => void start()}
+            >
+              {state.phase === "done"
+                ? "Sign in again"
+                : state.phase === "failed"
+                  ? "Try again"
+                  : `Sign in to ${label}`}
+            </Button>
+          </div>
+          {state.phase === "done" && (
+            <Text style="caption" as="p" className="orca-connect__ok" role="status">
+              {label} is signed in. Save and test checks the connection.
+            </Text>
+          )}
+          {state.phase === "failed" && (
+            <Text style="caption" as="p" className="orca-connect__caution" role="status">
+              {state.message}
+            </Text>
+          )}
+          {state.phase === "idle" && (
+            <Text style="caption" as="p" className="orca-connect__note">
+              Runs {label}&apos;s own sign-in on this computer and shows its code. {label} keeps what it signs in with;
+              the app stores none of it.
+            </Text>
+          )}
+        </>
+      )}
     </div>
   );
 }

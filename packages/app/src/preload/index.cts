@@ -207,6 +207,17 @@ const bridge: OrcaBridge = {
   },
   agentConnect: {
     detect: (params) => call("orca:agentConnect.detect", params),
+    signIn: (params) => ipcRenderer.invoke("orca:agentConnect.signIn", params) as Promise<BridgeResult<null>>,
+    cancelSignIn: (kind) => ipcRenderer.invoke("orca:agentConnect.cancelSignIn", kind) as Promise<BridgeResult<null>>,
+    openSignIn: (kind, attempt) =>
+      ipcRenderer.invoke("orca:agentConnect.openSignIn", kind, attempt) as Promise<BridgeResult<null>>,
+    onSignInPrompt: (listener) => {
+      const forward = (_event: unknown, prompt: AgentSignInView) => listener(prompt);
+      ipcRenderer.on("orca:agentConnect.signInPrompt", forward);
+      return () => {
+        ipcRenderer.off("orca:agentConnect.signInPrompt", forward);
+      };
+    },
   },
   guidedLaunch: {
     snapshot: () => call("orca:guidedLaunch.snapshot"),

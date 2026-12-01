@@ -100,7 +100,8 @@ import { DeepLinkQueue, ORCA_SCHEME, protocolClientArgs, urlFromArgv } from "./d
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
 import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
-import type { AgentCommandLookup } from "../agent-presets.js";
+import { AGENT_PRESETS, type AgentCommandLookup } from "../agent-presets.js";
+import { signInLocalAgent } from "./local-agent-sign-in.js";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "./store-switch.js";
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
@@ -225,6 +226,10 @@ const preferences = new PreferencesFile(join(app.getPath("userData"), "preferenc
 const loginApprovals = new Map<string, string>();
 /** Agent sign-ins on managed servers (#1236), each bound to the window that started it. */
 const agentSignIns = new AgentSignIns();
+/** Local agents' sign-ins from "Connect an agent" (#1372), on a channel of their own. */
+const LOCAL_SIGN_IN_CHANNEL = "orca:agentConnect.signInPrompt";
+const LOCAL_SIGN_IN_PROFILE = "local";
+const localSignIns = new AgentSignIns(LOCAL_SIGN_IN_CHANNEL);
 const remoteProfiles = new RemoteProfiles({
   dir: join(app.getPath("userData"), "remote-daemons"),
   cipher: safeStorage,
@@ -1888,6 +1893,67 @@ ipcMain.handle(
     };
   },
 );
+/** A preset that offers the app's sign-in, named by the renderer; anything else is refused. */
+function deviceSignInPreset(kind: unknown) {
+  const preset = AGENT_PRESETS.find((candidate) => candidate.kind === kind);
+  return preset?.deviceSignIn ? preset : undefined;
+}
+const signInRefused = (message: string): BridgeResult<null> => ({
+  ok: false,
+  error: { code: "AGENT_SIGN_IN", message },
+});
+/** A field value or command from the renderer: a bounded string with no NUL. */
+const plainText = (value: unknown): value is string =>
+  typeof value === "string" && value.length <= 4096 && !value.includes("\0");
+ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promise<BridgeResult<null>> => {
+  const { kind, command, values } = (params ?? {}) as { kind?: unknown; command?: unknown; values?: unknown };
+  const preset = deviceSignInPreset(kind);
+  if (event.senderFrame !== event.sender.mainFrame || !preset || !plainText(command))
+    return signInRefused("This agent cannot be signed in from the app.");
+  // Only the preset's own fields, as strings: nothing else reaches the sign-in's environment.
+  const given = values && typeof values === "object" ? (values as Record<string, unknown>) : {};
+  const fields: Record<string, string> = {};
+  for (const field of preset.fields) {
+    const value = Object.hasOwn(given, field.key) ? given[field.key] : undefined;
+    if (value === undefined) continue;
+    if (!plainText(value)) return signInRefused(`${field.label} is not a usable value.`);
+    fields[field.key] = value;
+  }
+  try {
+    // The prompt goes only to this window; the page stays here and opens only on its click.
+    await localSignIns.run(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind, (onPrompt, signal) =>
+      signInLocalAgent({ preset, command, values: fields }, onPrompt, signal),
+    );
+    return { ok: true, result: null };
+  } catch (error) {
+    return signInRefused(
+      error instanceof ConnectionRefusal ? error.message : `${preset.label} was not signed in. Try again.`,
+    );
+  }
+});
+ipcMain.handle("orca:agentConnect.cancelSignIn", (event, kind: unknown): BridgeResult<null> => {
+  const preset = deviceSignInPreset(kind);
+  if (preset && event.senderFrame === event.sender.mainFrame)
+    localSignIns.cancel(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind);
+  return { ok: true, result: null };
+});
+ipcMain.handle(
+  "orca:agentConnect.openSignIn",
+  async (event, kind: unknown, attempt: unknown): Promise<BridgeResult<null>> => {
+    const preset = deviceSignInPreset(kind);
+    const id = z.uuid().safeParse(attempt);
+    if (!preset || !id.success || event.senderFrame !== event.sender.mainFrame)
+      return signInRefused("That sign-in is not waiting for you.");
+    try {
+      await shell.openExternal(localSignIns.url(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind, id.data));
+      return { ok: true, result: null };
+    } catch (error) {
+      return signInRefused(
+        error instanceof ConnectionRefusal ? error.message : "The sign-in page could not be opened.",
+      );
+    }
+  },
+);
 ipcMain.on("orca:update.read", (event) => {
   event.returnValue = updates.state;
 });
@@ -2367,6 +2433,7 @@ app.on("will-quit", (event) => {
   );
   // Tunnels close after the workspace has let go of its client; nothing waits on them.
   agentSignIns.close();
+  localSignIns.close();
   tailnetPresence.close();
   void Promise.allSettled([workspaceClosed, fleet.close()]).finally(() =>
     remoteProfiles.close().catch(() => undefined),

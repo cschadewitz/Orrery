@@ -32,6 +32,28 @@ export interface AgentLaunch {
   permissions?: { rules: { match: Record<string, string>; decision: "allow" | "deny" | "ask" }[] };
 }
 
+/**
+ * The agent's own device-code sign-in, which the app can run for the person (#1372): the
+ * executable, its arguments and the environment that names the agent's profile, and the origins
+ * its sign-in page may be on. The agent creates and keeps the credential; the app only shows the
+ * page's host and the code, and opens the page on request.
+ */
+export interface AgentDeviceSignIn {
+  /** The executable to run, from the command the entry launches (Codex signs in with `codex`). */
+  program(command: string): string;
+  args: readonly string[];
+  /** The profile variables the sign-in needs, the same the launch sets. */
+  env(values: Readonly<Record<string, string>>): Record<string, string>;
+  /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
+  origins: readonly string[];
+}
+
+/** The executable called `name` beside `command` when that is a path, else `name` on PATH. */
+function beside(command: string, name: string): string {
+  const cut = Math.max(command.lastIndexOf("/"), command.lastIndexOf("\\"));
+  return cut < 0 ? name : `${command.slice(0, cut + 1)}${name}`;
+}
+
 export type AgentPresetKind = "claude" | "codex" | "gemini" | "copilot" | "cline" | "opencode" | "pi" | "custom";
 
 export interface AgentPreset {
@@ -58,6 +80,8 @@ export interface AgentPreset {
   fields: readonly AgentPresetField[];
   /** The agent's own sign-in, for the person to run, given the command and the field values. */
   signIn?: (command: string, values: Readonly<Record<string, string>>) => string;
+  /** Where the app can run that sign-in itself (#1372); `signIn` stays the command to copy. */
+  deviceSignIn?: AgentDeviceSignIn;
   /** Roles suggested for it. */
   roles: readonly string[];
   /** A limit the person should know before connecting it. */
@@ -132,6 +156,13 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     install: "npm install -g @agentclientprotocol/codex-acp@2.9.0 @openai/codex@0.171.0",
     fields: [],
     signIn: () => "codex login",
+    // `codex` is installed beside `codex-acp` and keeps the sign-in the adapter reads.
+    deviceSignIn: {
+      program: (command) => beside(command, "codex"),
+      args: ["login", "--device-auth"],
+      env: () => ({}),
+      origins: ["https://auth.openai.com"],
+    },
     roles: ["builder", "reviewer"],
     launch: (command) => ({ command, args: [], env: {} }),
   },
@@ -195,6 +226,12 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     ],
     signIn: (command, values) =>
       `COPILOT_HOME=${word(values, "COPILOT_HOME", "<Copilot profile>")} ${commandWord(command)} login`,
+    deviceSignIn: {
+      program: (command) => command,
+      args: ["login", "--device-code"],
+      env: (values) => ({ COPILOT_HOME: values.COPILOT_HOME ?? "" }),
+      origins: ["https://github.com"],
+    },
     roles: ["builder", "reviewer"],
     caution: "Copilot's ACP server is a public preview. Linux x64 and macOS arm64 only.",
     launch: (command, values) => ({
