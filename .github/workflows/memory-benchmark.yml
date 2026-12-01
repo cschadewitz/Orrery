@@ -1,0 +1,207 @@
+# The memory benchmark's scheduled run (#1392, step 5 of the build order in
+# docs/performance/memory-benchmark/CREDENTIALS.md): the baselines on the real agents against
+# hosted models, on a GitHub-hosted runner, with a report that is qualified from the job's own
+# files and kept, with those files, as the artifact the gate's history reads.
+#
+# Two provider keys are the only secrets, and CREDENTIALS.md is how they are kept. In this file:
+#
+# - One step names them: "Start a proxy for each provider whose key is set". No other step, no
+#   action this job uses and no program it runs is given a secret or reads one. A proxy takes
+#   its key from its own environment, which names that key and not the other, and sends it to
+#   its provider's host and nowhere else (tools/benchmarks/memory/provider-proxy.js).
+# - The keys are secrets of the environment `memory-benchmark`, whose deployment branches are
+#   `main` only, and the job runs on `refs/heads/main` only. A pull request is never given them:
+#   the job that takes this job's path on a pull request (memory-benchmark-agents.yml, "as
+#   scheduled") has no environment, names no secret, and has a stand-in for the provider.
+# - Everything that is not trusted runs in the benchmark's sandbox, as accounts of its own:
+#   the ORCA daemon and the agents as `orca-bench`, the work that is run to be graded as
+#   `orca-work`. The proxies listen on socket files in a directory of this job's account that
+#   is not in the sandbox. The job shows that the sandbox is a boundary on this runner, and
+#   that the grading holds, before a proxy is started: a check that fails ends the job first.
+# - A proxy forwards a call only while its worst case fits under the spend ceiling, which is
+#   the environment's variable `ORCA_MEMORY_BENCH_CEILING_MICRO_USD`, in millionths of a
+#   dollar, for each provider and each run of this job. Without it no proxy is started.
+#
+# A configuration runs only when a proxy was started for each of its agents' providers and
+# the price file has each agent's model (tools/benchmarks/memory/plan.js). Every other one is
+# NOT RUN, by name and with the reason, in the job's summary and in `plan.json`. With no key
+# set the whole job is NOT RUN. That is not a failure of the job and not a pass of anything:
+# it uploads no report, and a run without a report counts for nothing in the gate's history.
+#
+# The environment has to be made, with its rule, before this file is on `main`: GitHub makes
+# an environment that a job names and that is not there, and makes it with no rule
+# (CREDENTIALS.md, "One-time setup").
+#
+# The steps before the run, the run and the steps after it are local actions, shared with the
+# job that takes this path without a key (.github/actions/memory-benchmark-prepare, -run and
+# -finish). None of them names a secret.
+name: Memory benchmark
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, and none is cancelled for another: a run that has spent is let finish.
+concurrency:
+  group: memory-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: memory benchmark (linux)
+    # `main` only. The environment's deployment branches say the same, so a run started by
+    # hand on another branch would be given no secret even without this line.
+    if: github.ref == 'refs/heads/main'
+    environment: memory-benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    steps:
+      # The boundary was shown on GitHub's own runners, which run one job on a machine and
+      # discard it. Anywhere else the job does not start.
+      - name: This is a GitHub-hosted runner
+        shell: bash
+        run: |
+          [[ "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]] || { echo "this job runs on a GitHub-hosted runner and nowhere else"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # The agents' packages are not among this repository's own dependencies, so nothing
+      # else scans them. The registry is asked what it knows against the lock's whole graph,
+      # and one known vulnerability, of whatever severity, ends the job before anything is
+      # installed and before a proxy is started. So does an audit that could not be made.
+      - name: The registry knows of no vulnerability in the agents' locked packages
+        shell: bash
+        run: node tools/benchmarks/memory/install-agents.js --audit
+
+      - uses: ./.github/actions/memory-benchmark-prepare
+
+      # A key is handed to a proxy only where a configuration could be run with it: this asks
+      # the committed definitions, prices and gate file which providers those are, before any
+      # key is looked at. A provider none of whose models has a price is not among them.
+      - name: Which providers a configuration could be run with
+        id: could
+        shell: bash
+        run: |
+          set -euo pipefail
+          could="$(node tools/benchmarks/memory/plan.js --every-provider | jq --raw-output '.providers | join(" ")')"
+          echo "a configuration could be run with: ${could:-no provider}"
+          echo "providers=$could" >> "$GITHUB_OUTPUT"
+
+      # The only step with secrets. Each proxy is started with its own key in its environment
+      # and without the other's, reads the key from there and from nowhere else, and is given
+      # no option that names a host. A key is never an argument and is never written to a
+      # file. What a proxy prints goes to no log and no file: it prints counts and totals, and
+      # the step's own words say whether it started. `started` lists the providers a proxy
+      # was started for, and is all a later step is told of this one.
+      - name: Start a proxy for each provider whose key is set
+        shell: bash
+        env:
+          ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: ${{ secrets.ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY }}
+          ORCA_MEMORY_BENCH_OPENAI_API_KEY: ${{ secrets.ORCA_MEMORY_BENCH_OPENAI_API_KEY }}
+          CEILING_MICRO_USD: ${{ vars.ORCA_MEMORY_BENCH_CEILING_MICRO_USD }}
+          COULD: ${{ steps.could.outputs.providers }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/proxies"
+          mkdir -m 700 "$d"
+          started=()
+          start() {
+            local provider="$1" own="$2" other="$3"
+            if [[ " $COULD " != *" $provider "* ]]; then
+              echo "$provider: no configuration could be run with it, so no proxy is started for it"
+              return 0
+            fi
+            if [[ -z "${!own:-}" ]]; then
+              echo "$provider: its key is not set, so no proxy is started for it"
+              return 0
+            fi
+            env --unset="$other" nohup node tools/benchmarks/memory/provider-proxy.js --provider "$provider" \
+              --prices tools/benchmarks/memory/prices.json --ceiling-micro-usd "$CEILING_MICRO_USD" \
+              --socket "$d/$provider.sock" --state-file "$d/proxy-$provider.json" \
+              --job "$RUNNER_TEMP/job.json" > /dev/null 2>&1 < /dev/null &
+            echo $! > "$d/$provider.pid"
+            for _ in $(seq 100); do [[ -S "$d/$provider.sock" ]] && break; sleep 0.1; done
+            [[ -S "$d/$provider.sock" ]] || { echo "$provider: its proxy did not start"; exit 1; }
+            started+=("$provider")
+            echo "$provider: its proxy is running"
+          }
+          if [[ "$CEILING_MICRO_USD" =~ ^[1-9][0-9]{0,11}$ ]]; then
+            start anthropic ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY ORCA_MEMORY_BENCH_OPENAI_API_KEY
+            start openai ORCA_MEMORY_BENCH_OPENAI_API_KEY ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY
+          else
+            echo "no spend ceiling is set (ORCA_MEMORY_BENCH_CEILING_MICRO_USD), so no proxy is started"
+          fi
+          (IFS=,; echo "${started[*]:-}") > "$d/started"
+
+      # What runs, from what was started and from the committed definitions, prices and gate
+      # file. It is given the names of the providers and nothing of a key.
+      - name: Which configurations run, and which are NOT RUN
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/benchmarks/memory/plan.js --providers "$(cat "$RUNNER_TEMP/proxies/started")" \
+            --out "$RUNNER_TEMP/plan.json" | tee "$RUNNER_TEMP/plan.txt"
+          {
+            echo "### What this job runs"
+            echo '```'
+            cat "$RUNNER_TEMP/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "configurations=$(jq --raw-output '.run | join(",")' "$RUNNER_TEMP/plan.json")"
+            echo "tasks=$(jq --raw-output '.tasks | join(",")' "$RUNNER_TEMP/plan.json")"
+            echo "arms=$(jq --raw-output '.arms | join(",")' "$RUNNER_TEMP/plan.json")"
+            echo "seeds=$(jq --raw-output '.seeds | join(",")' "$RUNNER_TEMP/plan.json")"
+            echo "providers=$(jq --raw-output '.providers | join(" ")' "$RUNNER_TEMP/plan.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      # The run has a limit of its own, under the job's: a run that is cut off has failed and
+      # left no report, and the steps after it still stop the proxies and keep the job's files.
+      - uses: ./.github/actions/memory-benchmark-run
+        if: steps.plan.outputs.configurations != ''
+        timeout-minutes: 300
+        with:
+          tasks: ${{ steps.plan.outputs.tasks }}
+          configurations: ${{ steps.plan.outputs.configurations }}
+          arms: ${{ steps.plan.outputs.arms }}
+          seeds: ${{ steps.plan.outputs.seeds }}
+          providers: ${{ steps.plan.outputs.providers }}
+
+      # Whatever came of the run: the proxies are stopped, and what there is of the job's
+      # files is qualified and kept.
+      - uses: ./.github/actions/memory-benchmark-finish
+        if: always()
+
+      # The artifact the gate's history reads (tools/benchmarks/memory/history.js): the job's
+      # evidence files under `evidence/` and the qualified report beside them. The rest is for
+      # a person. What the harness wrote to its output holds what the agents' side said and
+      # is kept as a file; no proxy's output is kept, and no file here holds a key.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: memory-benchmark
+          path: |
+            ${{ runner.temp }}/plan.json
+            ${{ runner.temp }}/grading-outside.json
+            ${{ runner.temp }}/grading-output.txt
+            ${{ runner.temp }}/run-output.txt
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/qualified.json
+            ${{ runner.temp }}/qualified.txt
+          if-no-files-found: ignore
+          retention-days: 90

@@ -216,11 +216,14 @@ qualified report is made from. A proxy's state also says whether it is a stand-i
 which holds no key and whose calls no provider billed. `run.js` starts no proxy and is given
 no key.
 
-No workflow starts a proxy that holds a key. One job starts a stand-in proxy: "as scheduled",
-in the workflow `memory-benchmark-agents.yml`, takes the path the scheduled job is to take, by
-the same steps (`.github/actions/memory-benchmark-prepare`, `-run` and `-finish`), with a
-random canary for the key and a **stand-in provider** for the provider's host
-(`stand-in/provider.js`). That is a process of its own on the runner's loopback, which answers
+No workflow has started a proxy that holds a key: the scheduled workflow
+(`memory-benchmark.yml`) starts one for each provider whose key is set, and no key is set
+([CREDENTIALS.md](CREDENTIALS.md), "One-time setup"). `plan.js --providers <names>` says which
+configurations such a job runs and which are NOT RUN, with the reason for each. One job starts
+a stand-in proxy: "as scheduled", in the workflow `memory-benchmark-agents.yml`, takes the
+path the scheduled job takes, by the same steps (`.github/actions/memory-benchmark-prepare`,
+`-run` and `-finish`), with a random canary for the key and a **stand-in provider** for the
+provider's host (`stand-in/provider.js`). That is a process of its own on the runner's loopback, which answers
 the calls a proxy forwards as the stand-in model below does for a task with no request: under
 the model that was asked for, writing the files a step is asked to deliver and nothing of any
 task. It counts what reached it and how many calls carried the canary where a key goes. The
@@ -298,7 +301,9 @@ name other packages or versions than it holds, the script installs nothing and s
 test of the suite fails. `install-agents.js --update-lock` writes the lock again after a
 definition has moved to another version; it asks the registry and installs nothing. The hosted
 job installs from the lock, and so does every run that holds a provider key or whose report is
-to qualify for the gate.
+to qualify for the gate. `install-agents.js --audit` asks the registry what it knows against
+every package of the lock and installs nothing: it exits with 0 only when the registry
+answered and knows of no vulnerability. The scheduled job makes it before it installs.
 
 The two files are not named `package.json` and `package-lock.json` where they are committed:
 they are not a package of this repository, and what they list are the agents' dependencies,
@@ -529,8 +534,8 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     counts can be the gateway's, but what it priced was never billed, and the report says so.
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
-  give the same report, byte for byte. No report counts for the gate today: no job starts a
-  proxy that holds a key yet, and there is no scheduled workflow for a report to be the job of.
+  give the same report, byte for byte. No report counts for the gate today: no key is set, so
+  no job has started a proxy that holds one, and the scheduled workflow has not run.
 
   A qualified report is not taken at its word either. A run uploads the files, in `evidence/`,
   and the qualified report beside them, `qualified.json`, as one artifact.
@@ -580,6 +585,6 @@ listed: the same repository, workflow file, run id, attempt, commit, branch and 
 without such an artifact is in the history as one that passed for no arm, with the reason,
 and a failed or cancelled run is a run like any other. `history.js --run <id> --artifact
 <name>` says the same of one run of any workflow; the job "Memory benchmark agents" reads its
-own artifact back that way. The scheduled workflow is not built (#1392), so there is no run to
-list yet, and what this rests on and does not cover is in [CREDENTIALS.md](CREDENTIALS.md),
+own artifact back that way. The scheduled workflow has not run on `main` (#1392), so there is
+no run to list yet, and what this rests on and does not cover is in [CREDENTIALS.md](CREDENTIALS.md),
 "The job's evidence".

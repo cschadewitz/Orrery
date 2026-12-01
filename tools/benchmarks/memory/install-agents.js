@@ -42,11 +42,19 @@
  * writes that lock again from the definitions, after one of them has moved to another version.
  * It asks the registry what the graph is today and installs nothing.
  *
+ *   node tools/benchmarks/memory/install-agents.js --audit
+ *
+ * asks the registry what is known today against the packages of the lock (`npm audit`, on the
+ * committed manifest and lock in a directory of their own) and installs nothing. It exits
+ * with 0 only when the registry answered and knows of no vulnerability in any of them, of
+ * whatever severity. A job that is to hold a provider's key makes this audit first: the two
+ * files are outside what scans this repository's own dependencies, for the reason below.
+ *
  * The lock's two files are not named `package.json` and `package-lock.json` where they are
  * committed, because they are not a package of this repository and what they list are not
  * dependencies of ORCA. They are given those names in the directory they are installed in.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -224,6 +232,53 @@ function updateLock(packages) {
   }
 }
 
+const SEVERITIES = ["info", "low", "moderate", "high", "critical"];
+/** A package's name as the registry allows one, so that one can be printed as it is. */
+const PACKAGE_NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
+
+/**
+ * What `npm audit --json` found, from its output: `{ total, bySeverity, packages }`, with
+ * `packages` the names it found something against. Throws where the output is not an audit's:
+ * an answer that cannot be read is not an answer of "nothing found".
+ */
+export function auditFindings(output) {
+  let report;
+  try {
+    report = JSON.parse(output);
+  } catch {
+    throw new Error("npm audit did not answer in JSON");
+  }
+  const counts = report?.metadata?.vulnerabilities;
+  const isCount = (value) => Number.isInteger(value) && value >= 0;
+  if (!counts || ![...SEVERITIES, "total"].every((name) => isCount(counts[name])))
+    throw new Error("npm audit's answer has no count of vulnerabilities");
+  const packages = Object.keys(report.vulnerabilities ?? {});
+  const bySeverity = Object.fromEntries(SEVERITIES.map((name) => [name, counts[name]]));
+  // The total is the registry's own; it is not taken where it is less than what it lists.
+  const total = Math.max(counts.total, packages.length, ...Object.values(bySeverity));
+  return { total, bySeverity, packages: packages.filter((name) => PACKAGE_NAME.test(name)).sort() };
+}
+
+/** What the registry knows today against the packages of `lock`. Nothing is installed. */
+function audit(lock) {
+  const work = mkdtempSync(join(tmpdir(), "orca-memory-benchmark-audit-"));
+  try {
+    writeFileSync(join(work, "package.json"), lock.text.manifest);
+    writeFileSync(join(work, "package-lock.json"), lock.text.lock);
+    // `npm audit` ends with 1 when it found something, and its answer is on its output either way.
+    const ran = spawnSync("npm", ["audit", "--package-lock-only", "--json", `--registry=${REGISTRY}`], {
+      cwd: work,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      shell: process.platform === "win32",
+    });
+    if (ran.error) throw new Error(`npm audit could not be run: ${ran.error.message}`);
+    return auditFindings(ran.stdout);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 /** What a locked install says of itself (`--record`): the lock it installed from, and the job. */
 export const installRecord = ({ lock, packages, job = null }) => ({
   schemaVersion: 1,
@@ -234,7 +289,7 @@ export const installRecord = ({ lock, packages, job = null }) => ({
 });
 
 const USAGE =
-  "usage: install-agents.js <dir> [--definitions DIR]... | install-agents.js <dir> --locked [--record FILE [--job FILE]] | install-agents.js --update-lock\n";
+  "usage: install-agents.js <dir> [--definitions DIR]... | install-agents.js <dir> --locked [--record FILE [--job FILE]] | install-agents.js --update-lock | install-agents.js --audit\n";
 
 function main() {
   let args;
@@ -245,6 +300,7 @@ function main() {
         definitions: { type: "string", multiple: true, default: [] },
         locked: { type: "boolean", default: false },
         "update-lock": { type: "boolean", default: false },
+        audit: { type: "boolean", default: false },
         record: { type: "string" },
         job: { type: "string" },
       },
@@ -253,12 +309,16 @@ function main() {
     process.stderr.write(`${error.message}\n${USAGE}`);
     process.exit(2);
   }
-  const { locked, "update-lock": update, definitions, record } = args.values;
+  const { locked, "update-lock": update, audit: audited, definitions, record } = args.values;
   // The lock is of the benchmark's own definitions: no other directory of them goes with it.
-  const ours = (locked || update) && definitions.length === 0 && !(locked && update);
+  const ours = definitions.length === 0 && [locked, update, audited].filter(Boolean).length === 1;
   // Only a locked install has something to write down, and a job is named in what is written.
   const recorded = (record === undefined || locked) && (args.values.job === undefined || record !== undefined);
-  if (args.positionals.length !== (update ? 0 : 1) || ((locked || update) && !ours) || !recorded) {
+  if (
+    args.positionals.length !== (update || audited ? 0 : 1) ||
+    ((locked || update || audited) && !ours) ||
+    !recorded
+  ) {
     process.stderr.write(USAGE);
     process.exit(2);
   }
@@ -276,18 +336,39 @@ function main() {
     process.stdout.write(`Wrote the lock of ${count} packages in ${LOCK_DIR}.\n`);
     return;
   }
-  const dir = resolve(args.positionals[0]);
   let lock;
-  if (locked) {
+  if (locked || audited) {
     lock = readLock();
     const problems = lockProblems(packages, lock);
     if (problems.length > 0) {
       process.stderr.write(
-        `The committed lock is not the lock of the agents' definitions, and nothing was installed:\n  ${problems.join("\n  ")}\nWrite it again with --update-lock.\n`,
+        `The committed lock is not the lock of the agents' definitions, and nothing was ${audited ? "audited" : "installed"}:\n  ${problems.join("\n  ")}\nWrite it again with --update-lock.\n`,
       );
       process.exit(1);
     }
   }
+  if (audited) {
+    const count = Object.keys(lock.lock.packages).length - 1;
+    let found;
+    try {
+      found = audit(lock);
+    } catch (error) {
+      process.stderr.write(`The lock's packages were not audited: ${error.message}\n`);
+      process.exit(1);
+    }
+    if (found.total === 0) {
+      process.stdout.write(`The registry knows of no vulnerability in the lock's ${count} packages.\n`);
+      return;
+    }
+    const counts = Object.entries(found.bySeverity)
+      .filter(([, n]) => n > 0)
+      .map(([severity, n]) => `${n} ${severity}`);
+    process.stderr.write(
+      `The registry knows of vulnerabilities in the lock's ${count} packages (${counts.join(", ")}): ${found.packages.join(", ")}\n`,
+    );
+    process.exit(1);
+  }
+  const dir = resolve(args.positionals[0]);
   if (record !== undefined && lstatSync(record, { throwIfNoEntry: false })) {
     process.stderr.write(`${record} is there already: a record is not written over, and nothing was installed\n`);
     process.exit(2);

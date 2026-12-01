@@ -2,8 +2,10 @@
 
 **Status: a design, built in the steps of [Build order](#build-order). Steps 1 and 2 are partly
 built, with a canary and a stand-in provider in place of a key and a provider; "How each claim
-is checked" says which parts. No provider key is added to any workflow, environment or file
-until this is approved, built and shown to hold on the runner the scheduled runs use.**
+is checked" says which parts. The scheduled workflow is written (step 5) and names the two
+keys' secrets in one step; neither secret is set and its environment is not made. No provider
+key is added to any workflow, environment or file until this is approved, built and shown to
+hold on the runner the scheduled runs use.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
 provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the
@@ -400,9 +402,9 @@ today:
 - `no-boundary-check`. The harness does not know what its job's boundary checks and
   acceptance check found, and does not give its word for them. The second half of the stamp
   is another program's, `qualify.js`, which takes the reason off from the files of the job:
-  [The job's evidence](#the-jobs-evidence). It is built but for the scheduled workflow itself:
-  no job starts a proxy that holds a key yet, so no cost qualifies and no report counts for
-  the gate.
+  [The job's evidence](#the-jobs-evidence). It is built, and so is the scheduled workflow. No
+  key is set, so no job has started a proxy that holds one, no cost qualifies and no report
+  counts for the gate.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
@@ -523,8 +525,8 @@ proxy's state cannot be read, or when a proxy counted other calls than the run's
 handed to it. A run's report says what its backend counted for each proxy (`calls`), and a
 proxy names the job it was started in and writes a last state when it is closed, so that the
 comparison above can be made again from files over the whole job
-([The job's evidence](#the-jobs-evidence)). What is not built: no job starts a proxy that
-holds a key, so no report's cost qualifies (`qualifies.cost` stays `false`).
+([The job's evidence](#the-jobs-evidence)). No key is set anywhere, so no job has started a
+proxy that holds one and no report's cost qualifies (`qualifies.cost` stays `false`).
 
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
@@ -611,9 +613,11 @@ in the gate's history for a run that has no report to count (`gate.js`, `uncount
 `history.js`, which asks GitHub which run an artifact is of and gives the gate its history.
 The hosted job reads its own artifact back through the API that way. The steps of the
 scheduled job are built too, as local actions, and a job of the pull request workflow takes
-them with a stand-in provider and a canary ("as scheduled"). Not built: the scheduled
-workflow itself, with the one step that has the secrets. So no job starts a proxy that holds
-a key, no report has a cost that qualifies, and `history.js` has no run to list yet.**
+them with a stand-in provider and a canary ("as scheduled"). The scheduled workflow is
+written as well (`.github/workflows/memory-benchmark.yml`), with the one step that names the
+secrets. It has not run with a key: neither secret is set, its environment is not made, and
+that is not done before the workflow's own review. So no job has started a proxy that holds a
+key, no report has a cost that qualifies, and `history.js` has no run to list yet.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -700,6 +704,41 @@ evidence, its counts are the gateway's, and every call it forwarded reached the 
 the canary where a key goes. Its report qualifies for nothing and says why, by two reasons
 that are true of it: it is not the scheduled job's, and its proxy was a stand-in
 (`no-provider-proxy`).
+
+**The scheduled workflow** (`.github/workflows/memory-benchmark.yml`) is those three actions
+and four steps of its own around them:
+
+- Before anything is installed, the registry is asked what it knows against every package of
+  the agents' lock (`install-agents.js --audit`). Those packages are not among the
+  repository's own dependencies, so nothing else scans them. One known vulnerability, of
+  whatever severity, ends the job, and so does an audit that could not be made or read.
+- After the checks of the first action have passed, the step with the secrets starts a proxy
+  for each provider whose key is set. A proxy is started with its own key in its environment
+  and without the other's. A key is not an argument and is not written to a file, nothing a
+  proxy prints is kept, and the step tells the rest of the job only the names of the
+  providers a proxy was started for. Without a spend ceiling no proxy is started, and none is
+  started for a provider no configuration could be run with (`plan.js --every-provider`, asked
+  in a step before, of the committed files): a key that could answer nothing is handed to no
+  process.
+- From those names, `plan.js` says which configurations run: the ones the gate file names of
+  which every agent has a proxy for its provider and a price for its model. Every other one
+  is NOT RUN, by name and with the reason, in the job's summary and in `plan.json`. It reads
+  the committed definitions, prices and gate file, and nothing of a key. The run is given the
+  proxies of the providers its configurations' agents are answered by.
+- After the last action, the job's files are uploaded as the artifact the gate's history
+  reads.
+
+A job in which nothing could run has no report. Its last action then makes no qualified
+report and says so, the job does not fail, and its run is in the gate's history as one with
+no report that counts. A run that was started and left no report has failed in its run.
+
+Where a secret is named is a test of the files (`tools/test/memory-benchmark-workflow.test.js`):
+one step of the scheduled workflow names the two keys and no other secret, no local action
+and no other workflow names either key or the environment, the job is on `main` and on a
+GitHub-hosted runner only, nothing before the proxies goes on after a failure, and the proxies
+are stopped whatever came of the run. The test reads the files. What the keyed step does with
+a key set has not run anywhere: the pull request's job shows the same steps around it, and
+the first run with a key is the first proof of that one step.
 
 **The gate does not take the qualified report's word either.** Qualifying is a function of the
 files: the same files give the same report, byte for byte. The gate is given a run's whole
@@ -788,7 +827,10 @@ Each step is its own pull request, and none before the fifth has a secret.
 
 ## One-time setup, when this is built
 
-Environment `memory-benchmark`: deployment branches `main` only, no required reviewers.
+Environment `memory-benchmark`: deployment branches `main` only, no required reviewers. It is
+made, with that rule, before the scheduled workflow is on `main`: GitHub makes an environment
+that a job names and that is not there, and makes it with no rule. The job runs on `main` only
+by its own condition as well.
 Secrets `ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORCA_MEMORY_BENCH_OPENAI_API_KEY`, each a key
 made for this benchmark alone: for Anthropic, in a workspace of its own with a spend limit set.
 That workspace has to allow global inference: the proxy asks for it in every call, and "If a
@@ -796,6 +838,20 @@ request specifies an `inference_geo` not in this list, the API returns a 400 err
 (platform.claude.com/docs/en/build-with-claude/data-residency, read 2026-12-01).
 With one set, that provider's configuration runs and the others are NOT RUN by name; with none,
 the whole run is NOT RUN, which is not a pass.
+
+Variable `ORCA_MEMORY_BENCH_CEILING_MICRO_USD` of the same environment: the spend ceiling, in
+millionths of a dollar, for each provider and each run of the job ("The spend bound"). It is
+a variable and not a secret, so a run's log and summary can say it. Without it no proxy is
+started and the whole run is NOT RUN. It has to be more than the worst case of one call of the
+most expensive model an agent asks for, or a proxy forwards nothing.
+
+What a full run takes is not known before the first one: the plan is every task of the suite,
+for each configuration that runs, in the two baseline arms, at the gate's number of seeds (72
+runs today for one configuration). The run has 300 minutes; one that is cut off has failed
+and left no report. The schedule in the workflow file is a placeholder, once a week.
+
+The price file has no OpenAI model, so `codex` and `mixed-handoff` are NOT RUN whatever keys
+are set, and no proxy is started for OpenAI, until its prices are added and reviewed.
 
 ## Review
 

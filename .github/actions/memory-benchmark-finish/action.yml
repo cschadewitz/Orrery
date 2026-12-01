@@ -7,7 +7,8 @@
 # It is one list of steps for the scheduled job and for the job that takes its path on a pull
 # request with a stand-in provider. It names no secret and is given none. A job uses it with
 # `if: always()`: a proxy is stopped however the run ended, and a file that is not there is a
-# row that does not hold, which the report then says.
+# row that does not hold, which the report then says. Where the report itself is not there,
+# no qualified report is made.
 #
 # What it leaves in the runner's temporary directory: `evidence/` (the files, each under its
 # name), `qualified.json` and `qualified.txt`. The job uploads them.
@@ -61,10 +62,23 @@ runs:
     # out as the job's artifact is: the report is made again from the archive and has to come
     # out the same, byte for byte (qualify.js --again). It is how a run's artifact is read
     # before a gate counts it.
+    #
+    # A job that ran nothing has no report (the scheduled job, where no configuration could
+    # run). There is nothing to qualify then, and this step says so and makes nothing: a job
+    # without a qualified report counts for nothing wherever reports are counted. A job whose
+    # run was started and left no report has failed in its run already.
     - name: Qualify the report from the job's files
       shell: bash
       run: |
         set -euo pipefail
+        if [[ ! -f "$RUNNER_TEMP/evidence/report.json" ]]; then
+          echo "the job has no report, so there is nothing to qualify"
+          {
+            echo "### No report"
+            echo "The job has no report, so nothing was qualified, and this run counts for nothing."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
         node tools/benchmarks/memory/qualify.js --evidence "$RUNNER_TEMP/evidence" --out "$RUNNER_TEMP/qualified.json" \
           | tee "$RUNNER_TEMP/qualified.txt"
         (cd "$RUNNER_TEMP" && zip -q artifact-check.zip qualified.json evidence/*.json)

@@ -39,6 +39,7 @@ import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import {
   AGENTS_PACKAGE,
+  auditFindings,
   lockProblems,
   manifestOf,
   packagesOf,
@@ -1048,6 +1049,34 @@ describe("memory benchmark: definitions", () => {
       "the lock does not hold runtime at 0.9.0",
     ]);
     expect(lockProblems(packages, {})).toContain("the lock is not an npm lock of version 3");
+  });
+
+  it("reads an audit of the lock's packages, and takes no answer it cannot read for a clean one", () => {
+    const none = { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 };
+    const answer = (counts, vulnerabilities = {}) =>
+      JSON.stringify({ auditReportVersion: 2, vulnerabilities, metadata: { vulnerabilities: counts } });
+    expect(auditFindings(answer(none))).toEqual({
+      total: 0,
+      bySeverity: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 },
+      packages: [],
+    });
+    const found = auditFindings(
+      answer({ ...none, moderate: 1, high: 2, total: 3 }, { runtime: {}, "@scope/adapter": {}, third: {} }),
+    );
+    expect(found.total).toBe(3);
+    expect(found.bySeverity).toMatchObject({ moderate: 1, high: 2, critical: 0 });
+    expect(found.packages).toEqual(["@scope/adapter", "runtime", "third"]);
+    // A total that says less than what the answer lists is not believed.
+    expect(auditFindings(answer(none, { runtime: {} })).total).toBe(1);
+    expect(auditFindings(answer({ ...none, low: 2 })).total).toBe(2);
+    // A name that is no package's is counted and not handed on to be printed.
+    const odd = auditFindings(answer({ ...none, low: 1, total: 1 }, { "::error::not a name": {} }));
+    expect([odd.total, odd.packages]).toEqual([1, []]);
+    // What is not an audit's answer is an error: the registry's refusal, npm's own error, nothing.
+    for (const output of ["", "npm error code E503", "{}", JSON.stringify({ error: { code: "ENOLOCK" } })])
+      expect(() => auditFindings(output)).toThrow(/npm audit/);
+    for (const counts of [{ ...none, total: undefined }, { ...none, high: -1 }, { ...none, low: "0" }, { total: 0 }])
+      expect(() => auditFindings(answer(counts))).toThrow("npm audit's answer has no count of vulnerabilities");
   });
 });
 
