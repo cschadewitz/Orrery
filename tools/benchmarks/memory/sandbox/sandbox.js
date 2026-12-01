@@ -23,6 +23,10 @@
  * namespace and nothing else, so a process started with it listens on the sandbox's loopback
  * while it stays, as a process and as files, where the sandbox cannot see it.
  *
+ * A sandbox outlives the process that made it, until `destroySandbox`, unless it was made
+ * `tied`: then the kernel ends its first process, and with it every process inside, when the
+ * process that made it is gone, however it went.
+ *
  * Creating a sandbox and entering one need root. This file asks for nothing: it is run with
  * `sudo` by the job, and refuses to start as anyone else. It uses `unshare`, `nsenter` and
  * `setpriv` from util-linux and `python3`, all on the GitHub-hosted Ubuntu runner.
@@ -72,8 +76,12 @@ export function accountIds(account) {
  * absolute. `hide` is applied before `binds` are put back, so a bound directory may lie inside
  * a hidden one (the checkout inside the runner's home). `empty` is applied last, so it may lie
  * inside a bound one (the benchmark's tasks inside the checkout).
+ *
+ * `tied` is for a sandbox that must not outlive its maker: `unshare` is started with a
+ * parent-death signal and gives its child one (`--kill-child`), so when this process ends,
+ * killed or not, the kernel kills `unshare` and then the sandbox's first process.
  */
-export async function createSandbox({ stateDir, binds = [], hide = [], empty = [] }) {
+export async function createSandbox({ stateDir, binds = [], hide = [], empty = [], tied = false }) {
   mustBeAvailable();
   for (const path of [...binds.map((bind) => bind.path), ...hide, ...empty]) {
     if (resolve(path) !== path) throw new Error(`not an absolute, normal path: ${JSON.stringify(path)}`);
@@ -83,23 +91,23 @@ export async function createSandbox({ stateDir, binds = [], hide = [], empty = [
   writeFileSync(spec, JSON.stringify({ binds, hide, empty }), { mode: 0o600 });
 
   // The first process starts from an empty environment: it holds nothing worth reading.
-  const outer = spawn(
+  const [program, ...args] = [
+    ...(tied ? ["setpriv", "--pdeathsig", "KILL", "--"] : []),
     "env",
-    [
-      "-i",
-      "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
-      "unshare",
-      ...NAMESPACES,
-      "--fork",
-      "--mount-proc",
-      "python3",
-      "-I",
-      INSIDE,
-      "init",
-      spec,
-    ],
-    { stdio: ["ignore", "pipe", "inherit"], detached: true },
-  );
+    "-i",
+    "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+    "unshare",
+    ...NAMESPACES,
+    "--fork",
+    ...(tied ? ["--kill-child=KILL"] : []),
+    "--mount-proc",
+    "python3",
+    "-I",
+    INSIDE,
+    "init",
+    spec,
+  ];
+  const outer = spawn(program, args, { stdio: ["ignore", "pipe", "inherit"], detached: true });
   const writable = await new Promise((done, failed) => {
     let said = "";
     outer.stdout.on("data", (chunk) => {
@@ -128,8 +136,15 @@ export function sandboxAt(stateDir) {
 /**
  * The command line that runs `command` inside `sandbox` as `account`. `env` is the whole
  * environment of the command: nothing of the caller's is added to it.
+ *
+ * The last step before the command is a part of sandbox.py, which a sandbox usually has in
+ * view with the checkout. `inline` is for one that has not: the step is handed to `python3` as
+ * text, read here, and nothing of this directory has to be there. `telling` is for a caller
+ * that has to know whether the command was started from something the command cannot write:
+ * the step is given a fourth open file by the caller, and what it says on it is `STARTED`
+ * exactly when the command was started (sandbox.py, `enter-telling`).
  */
-export function launchCommand(sandbox, { account, command, cwd = "/", env = {} }) {
+export function launchCommand(sandbox, { account, command, cwd = "/", env = {}, inline = false, telling = false }) {
   const { uid, gid } = accountIds(account);
   if (uid === 0 || gid === 0) throw new Error("nothing is launched into the sandbox as root");
   for (const [name, value] of Object.entries(env)) {
@@ -155,8 +170,8 @@ export function launchCommand(sandbox, { account, command, cwd = "/", env = {} }
     "--",
     "python3",
     "-I",
-    INSIDE,
-    "enter",
+    ...(inline ? ["-c", readFileSync(INSIDE, "utf8")] : [INSIDE]),
+    telling ? "enter-telling" : "enter",
     cwd,
     String(entries.length),
     ...entries,
@@ -164,10 +179,13 @@ export function launchCommand(sandbox, { account, command, cwd = "/", env = {} }
   ];
 }
 
+/** What the last step of a `telling` launch has said when the command was started. */
+export const STARTED = "exec\n";
+
 /** Start `command` inside `sandbox` as `account`. Returns the child process. */
-export function launch(sandbox, { account, command, cwd, env, stdio = ["ignore", "pipe", "pipe"] }) {
+export function launch(sandbox, { account, command, cwd, env, inline, telling, stdio = ["ignore", "pipe", "pipe"] }) {
   mustBeAvailable();
-  const [file, ...args] = launchCommand(sandbox, { account, command, cwd, env });
+  const [file, ...args] = launchCommand(sandbox, { account, command, cwd, env, inline, telling });
   // The launcher's own steps run with a fixed environment; the command gets `env` and no more.
   return spawn(file, args, { stdio, env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin" } });
 }
