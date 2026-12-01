@@ -137,7 +137,7 @@ export function NewWorkflowSheet({
             New workflow
           </h2>
           <Text style="body" as="p">
-            {`Created a draft of ${name.trim()}. These templates were already in the workspace and are kept as they are:`}
+            {`Created a draft of ${name.trim()}. These prompt templates were already in the workspace and are kept as they are:`}
           </Text>
           <ul className="orca-newwf__kept">
             {kept.map((template) => (

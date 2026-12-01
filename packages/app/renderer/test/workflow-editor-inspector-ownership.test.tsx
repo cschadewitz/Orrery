@@ -69,10 +69,10 @@ const nodeFields = [
   ["Prompt", "Only A", "Same prompt"],
   ["Display name", "Only A", ""],
   ["Description", "Only A", ""],
-  ["Template", "Only A", ""],
+  ["Prompt template", "Only A", ""],
   ["Agent", "only-a", "builder"],
   ["Attempts", "7", "2"],
-  ["Inputs", "- only-a", ""],
+  ["Step inputs", "- only-a", ""],
   ["custom", "a: 7", "a: 1"],
 ] as const;
 
@@ -167,13 +167,13 @@ describe("inspector field ownership", () => {
 
   it("clears a local YAML parse error when selecting an equal-valued field", () => {
     const m = mount();
-    fireEvent.change(field("Inputs"), { target: { value: "key: [unclosed" } });
-    fireEvent.blur(field("Inputs"));
+    fireEvent.change(field("Step inputs"), { target: { value: "key: [unclosed" } });
+    fireEvent.blur(field("Step inputs"));
     expect(screen.getByText(/^This is not valid YAML/)).toBeTruthy();
     m.update({ selection: { kind: "node", id: "b" } });
     expect(screen.queryByText(/^This is not valid YAML/)).toBeNull();
-    expect(field("Inputs").value).toBe("");
-    fireEvent.blur(field("Inputs"));
+    expect(field("Step inputs").value).toBe("");
+    fireEvent.blur(field("Step inputs"));
     expect(m.onApply).not.toHaveBeenCalled();
   });
 

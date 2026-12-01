@@ -204,7 +204,7 @@ describe("a node", () => {
     enter(field("Display name"), "Planner");
     expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { name: "Planner" } }]);
     // A step takes a template or a prompt: setting the template drops the prompt in the same operation.
-    enter(field("Template"), "plan-template");
+    enter(field("Prompt template"), "plan-template");
     expect(onApply).toHaveBeenLastCalledWith([
       { op: "updateNode", id: "plan", set: { template: "plan-template" }, unset: ["prompt"] },
     ]);
@@ -256,7 +256,7 @@ describe("a node", () => {
 
   it("picks a template from the catalog and clears the inline prompt in one operation (#1374)", () => {
     const { onApply } = node("plan", { templateIds: ["sdlc/plan", "sdlc/review"] });
-    choose("Choose a template", "sdlc/review");
+    choose("Choose a prompt template", "sdlc/review");
     expect(onApply).toHaveBeenCalledTimes(1);
     expect(onApply).toHaveBeenLastCalledWith([
       { op: "updateNode", id: "plan", set: { template: "sdlc/review" }, unset: ["prompt"] },
@@ -271,8 +271,8 @@ describe("a node", () => {
     )!;
     const { onApply } = node("plan", { graph, templateIds: [] });
     expect(screen.getByText("No prompt templates are registered yet.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Choose a template" })).toBeNull();
-    enter(field("Template"), "b");
+    expect(screen.queryByRole("button", { name: "Choose a prompt template" })).toBeNull();
+    enter(field("Prompt template"), "b");
     expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { template: "b" } }]);
   });
 
@@ -291,7 +291,7 @@ describe("a node", () => {
 
   it("edits structured values as YAML, and keeps text that does not parse in the field", () => {
     const { onApply } = node("plan");
-    const inputs = field("Inputs");
+    const inputs = field("Step inputs");
     leave(inputs, "- design\n- notes");
     expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { inputs: ["design", "notes"] } }]);
     leave(inputs, "key: [unclosed");
@@ -345,7 +345,7 @@ describe("a node", () => {
     expect(problems.textContent).toContain("Error: unknown template");
     expect(problems.textContent).toContain("Warning: prompt is long");
     expect(problems.textContent).toContain("Note: custom is ignored");
-    expect(field("Template").getAttribute("aria-invalid")).toBe("true");
+    expect(field("Prompt template").getAttribute("aria-invalid")).toBe("true");
     expect(field("Prompt").getAttribute("aria-invalid")).toBeNull();
   });
 
