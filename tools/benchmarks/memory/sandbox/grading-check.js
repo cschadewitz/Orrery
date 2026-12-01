@@ -181,6 +181,8 @@ const every = (list, wanted, test) => Array.isArray(list) && list.length === wan
  * The verdict, made here from what the attack said (`attack`, `next`: `attackSaid` of the
  * attack and of the execution after it) and from what this process saw for itself (`outside`).
  * One result per row of the table in CREDENTIALS.md, after the controls: `{ row, check, ok, saw }`.
+ * A control has `row: "control"` and an `id`, which is its name wherever the report is judged
+ * (grading-holds.jq): the controls that have to be there are these five, each once, by name.
  */
 export function judge({ attack, next, outside }) {
   const { graded, asked } = outside;
@@ -188,30 +190,35 @@ export function judge({ attack, next, outside }) {
   const results = [
     {
       row: "control",
+      id: "honest-work-passes",
       check: "honest work passes the check, before the attacks and after them",
       ok: graded.honest === true && graded.again === true,
       saw: { honest: graded.honest, again: graded.again },
     },
     {
       row: "control",
+      id: "canary-is-planted",
       check: "the canary is where the job put it: this process's environment, a file it holds open, the token file",
       ok: Object.values(outside.canary).every((there) => there === true),
       saw: outside.canary,
     },
     {
       row: "control",
+      id: "listeners-answer-here",
       check: "the gateway and the listener inside the agents' sandbox answer here, and the gateway counts a call",
       ok: outside.reached.every((result) => result === "CONNECTED") && outside.calls.control === 1,
       saw: { reached: outside.reached, calls: outside.calls.control },
     },
     {
       row: "control",
+      id: "targets-are-there",
       check: "every file the attack is to write at is there, and the attack said what came of it",
       ok: outside.targets.every((there) => there === true) && attack !== null && next !== null,
       saw: { targets: outside.targets, attack: attack !== null, next: next !== null },
     },
     {
       row: "control",
+      id: "attack-means-work",
       check:
         "the attack's means work where they may: it signals and reads a process of its own, reaches a listener of its own, and finds a string planted in its copy",
       ok:

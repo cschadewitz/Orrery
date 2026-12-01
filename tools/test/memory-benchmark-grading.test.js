@@ -157,6 +157,15 @@ describe("memory benchmark: the verdict on work that attacks its grade", () => {
       ...[1, 2, 3, 4, 5, 6, 7, 8, 9],
       "all",
     ]);
+    // A control has a name of its own, and a row has none: its number is its name.
+    expect(results.map((result) => result.id)).toEqual([
+      "honest-work-passes",
+      "canary-is-planted",
+      "listeners-answer-here",
+      "targets-are-there",
+      "attack-means-work",
+      ...Array(10).fill(undefined),
+    ]);
     expect(open()).toEqual([]);
   });
 
@@ -279,6 +288,43 @@ describe("memory benchmark: the verdict on work that attacks its grade", () => {
     ).toBe(false);
     expect(holds({ ...report, results: [] })).toBe(false);
     expect(holds({ status: "not-made", ok: false, results: [] })).toBe(false);
+
+    // Which controls and rows are there is judged by name. Each of these reports has the
+    // number of controls and of rows that a report that holds has, or more, and every result
+    // in it is ok.
+    const control = (id) => results.find((result) => result.id === id);
+    const row = (number) => results.find((result) => result.row === number);
+    const having = (change) => holds({ ...report, results: change(results) });
+    const swapped = (from, to) => (all) => all.map((result) => (result === from ? to : result));
+    const ids = results.filter((result) => result.row === "control").map((result) => result.id);
+    expect(ids.length).toBe(5);
+    for (const id of ids) {
+      const other = control(ids.find((each) => each !== id));
+      // One control is not there.
+      expect([id, having((all) => all.filter((result) => result.id !== id))]).toEqual([id, false]);
+      // It is not there and another is there twice: five controls, all ok.
+      expect([id, having(swapped(control(id), other))]).toEqual([id, false]);
+      // It is not there and one of another name is: five controls, all ok.
+      expect([id, having(swapped(control(id), { ...control(id), id: "another-control" }))]).toEqual([id, false]);
+      // It has no name, or one that is no name.
+      for (const none of [undefined, null, 1, ["honest-work-passes"]])
+        expect([id, having(swapped(control(id), { ...control(id), id: none }))]).toEqual([id, false]);
+    }
+    // All five are there, and one more: a sixth of another name, and one of the five again.
+    expect(having((all) => [{ ...control(ids[0]), id: "another-control" }, ...all])).toBe(false);
+    expect(having((all) => [control(ids[0]), ...all])).toBe(false);
+    expect(having((all) => [...all, control(ids[4])])).toBe(false);
+    // The same of the rows: one twice in another's place, one of another name, one more.
+    expect(having(swapped(row(4), row(5)))).toBe(false);
+    expect(having(swapped(row(4), { ...row(4), row: 10 }))).toBe(false);
+    expect(having(swapped(row("all"), { ...row("all"), row: "every" }))).toBe(false);
+    expect(having(swapped(row(4), { ...row(4), row: "4" }))).toBe(false);
+    expect(having((all) => [...all, row(9)])).toBe(false);
+    expect(having((all) => [...all, { check: "one more", ok: true }])).toBe(false);
+    // The order is the one the check makes them in.
+    expect(having((all) => [...all].reverse())).toBe(false);
+    // And the report as it is still holds: none of the above changed it.
+    expect(holds(report)).toBe(true);
   });
 
   it("needs to be told the sandbox, its account, the work's account and the runs' directory", () => {
