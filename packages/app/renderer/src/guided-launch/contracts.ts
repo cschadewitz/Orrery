@@ -68,6 +68,8 @@ export type LaunchCommand = SharedLaunchCommand;
 export interface LaunchReview {
   target: LaunchTarget;
   draftSequence: number;
+  /** A fresh random id per review (#1019): a resubmitted review keeps it, so it is never launched twice. */
+  reviewId?: string;
   rootId: string;
   rootRevision: string;
   workflowId: string;

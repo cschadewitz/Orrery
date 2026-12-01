@@ -2,7 +2,8 @@
  * Main-process-only durable run intents, encrypted with OS safeStorage. A palette record holds
  * scope, workflow id and retry key; a guided record also holds its reviewed command, every input
  * var (sensitive ones too) and Request text included. No daemon credential is stored. Abandoned
- * records are dropped on write, so the journal holds only retained (unresolved) intents.
+ * records are dropped on write, so the journal holds retained (unresolved) intents and, bounded, the guided
+ * launches settled once their run ended (#1019).
  */
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -20,7 +21,11 @@ export interface IntentRecord extends IntentScope {
   id: string;
   workflowId: string;
   idempotencyKey: string;
-  state: "retained" | "abandoned";
+  /**
+   * `settled`: a guided launch released once the daemon confirmed its run ended (#1019). Kept, bounded, so the
+   * review it was made from is refused rather than launched again; nothing else reads it.
+   */
+  state: "retained" | "abandoned" | "settled";
   /** Versioned protected submitted command. Palette v1 records deliberately omit it. */
   guided?: { version: 1; review: LaunchReview; operationId?: string; admissionId?: string };
 }
@@ -117,6 +122,23 @@ const receiptMismatch = () =>
   );
 /** The most retained intents, and so the most rows any journal file holds: no write keeps an abandoned one. */
 const RETAINED_LIMIT = 1000;
+/**
+ * The most settled guided launches the journal remembers (#1019), newest kept. A review whose settled launch has
+ * been forgotten past this many later releases is no longer recognised as already launched.
+ */
+const SETTLED_LIMIT = 100;
+const alreadyLaunched = () =>
+  new Error(
+    "This review was already launched and its run has ended. Review the launch again to start new work. No run was submitted.",
+  );
+/** Whether `review` is the review a settled launch was made from: the same review id, or the same command. */
+function launchedFrom(settled: IntentRecord, review: LaunchReview): boolean {
+  const before = settled.guided!.review;
+  return (
+    (review.reviewId !== undefined && before.reviewId === review.reviewId) ||
+    canonicalGuidedValue(before) === canonicalGuidedValue(review)
+  );
+}
 const full = () =>
   new Error(
     `Too many retained run intents (${RETAINED_LIMIT}). No run was submitted; recover or explicitly abandon earlier intents, on the connection that started each, before starting new work.`,
@@ -232,7 +254,7 @@ export class ProtectedJournal<T extends { state: string }> {
 }
 
 function admissionRows(data: unknown): IntentRecord[] {
-  if (!Array.isArray(data) || data.length > RETAINED_LIMIT) throw invalid();
+  if (!Array.isArray(data) || data.length > RETAINED_LIMIT + SETTLED_LIMIT) throw invalid();
   const ids = new Set<string>();
   for (const row of data) {
     if (
@@ -245,7 +267,8 @@ function admissionRows(data: unknown): IntentRecord[] {
       ![row.id, row.idempotencyKey, row.principalId, row.target, row.workflowId, row.workspaceId].every(
         (v) => typeof v === "string" && v.length > 0,
       ) ||
-      !["retained", "abandoned"].includes(row.state) ||
+      !["retained", "abandoned", "settled"].includes(row.state) ||
+      (row.state === "settled" && !Object.hasOwn(row, "guided")) ||
       ids.has(row.id)
     )
       throw invalid();
@@ -325,6 +348,13 @@ export class AdmissionIntents {
     if (scope.workspaceId !== review.target.workspaceId || !scope.target || !scope.principalId)
       throw new Error("Verified run-intent scope is unavailable. No run was submitted.");
     const records = this.read();
+    if (
+      records.some(
+        (r) =>
+          r.state === "settled" && sameScope(r, scope) && r.workflowId === review.workflowId && launchedFrom(r, review),
+      )
+    )
+      throw alreadyLaunched();
     const held = records.find((r) => r.workflowId === review.workflowId && r.state === "retained");
     if (held) {
       if (!sameScope(held, scope))
@@ -352,16 +382,27 @@ export class AdmissionIntents {
    */
   heldOtherGuided(scope: IntentScope, raw: LaunchReview): IntentRecord | undefined {
     const review = parseGuidedReview(raw);
-    const held = this.read().find((r) => r.workflowId === review.workflowId && r.state === "retained");
+    // Only a fresh review can be new work: one without an id, or one a settled launch was made from, releases
+    // nothing (and `retainGuided` refuses it).
+    if (review.reviewId === undefined) return undefined;
+    const records = this.read();
+    if (
+      records.some(
+        (r) =>
+          r.state === "settled" && sameScope(r, scope) && r.workflowId === review.workflowId && launchedFrom(r, review),
+      )
+    )
+      return undefined;
+    const held = records.find((r) => r.workflowId === review.workflowId && r.state === "retained");
     if (!held?.guided || !sameScope(held, scope)) return undefined;
     if (canonicalGuidedValue(held.guided.review) === canonicalGuidedValue(review)) return undefined;
     return structuredClone(held);
   }
   /**
    * Release a retained guided intent whose work the daemon confirmed has ended (#1019): its admission resolved to
-   * an accepted run, and that run is terminal. It is dropped like an abandoned one, since nothing can create its
-   * work again. Only the very record that was confirmed: if it changed since (a receipt recorded, abandoned or
-   * replaced), nothing is released.
+   * an accepted run, and that run is terminal. It stops being retained, and is kept as `settled` so its review is
+   * refused if it comes back (the newest SETTLED_LIMIT are kept). Only the very record that was confirmed: if it
+   * changed since (a receipt recorded, abandoned or replaced), nothing is released.
    */
   settleGuided(scope: IntentScope, confirmed: IntentRecord): void {
     const records = this.read();
@@ -372,8 +413,12 @@ export class AdmissionIntents {
       canonicalGuidedValue(record) !== canonicalGuidedValue(confirmed)
     )
       throw new Error("The retained intent changed. Refresh before starting new work.");
-    record.state = "abandoned";
-    this.write(records);
+    record.state = "settled";
+    // Newest last; past the bound, the oldest settled launches are forgotten (dropped on write).
+    const rest = records.filter((r) => r !== record);
+    const settled = rest.filter((r) => r.state === "settled");
+    for (const old of settled.slice(0, Math.max(0, settled.length + 1 - SETTLED_LIMIT))) old.state = "abandoned";
+    this.write([...rest, record]);
   }
   guided(scope: IntentScope, id: string): IntentRecord {
     const record = this.read().find((r) => sameScope(r, scope) && r.id === id && r.state === "retained" && r.guided);

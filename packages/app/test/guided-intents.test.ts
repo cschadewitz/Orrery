@@ -48,6 +48,7 @@ function fixture(mode: "direct" | "request" = "direct") {
   const review: LaunchReview = {
     target,
     draftSequence: 1,
+    reviewId: randomUUID(),
     workflowId: "sample",
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",
@@ -169,7 +170,12 @@ describe("protected guided intent recovery", () => {
     expect(f.send).toHaveBeenCalledTimes(1);
   });
   describe("release of a launch whose run ended (#1019)", () => {
-    const next = (review: LaunchReview): LaunchReview => ({ ...review, draftSequence: review.draftSequence + 1 });
+    /** A fresh review of the same command: a new id and sequence, as Launch work makes one. */
+    const next = (review: LaunchReview): LaunchReview => ({
+      ...review,
+      draftSequence: review.draftSequence + 1,
+      reviewId: randomUUID(),
+    });
 
     it("asks the daemon about the held launch, and sends new work only once it confirms the run ended", async () => {
       const f = fixture();
@@ -259,6 +265,50 @@ describe("protected guided intent recovery", () => {
       await expect(f.controller.submit(next(f.review))).rejects.toThrow("changed while review was pending");
       expect(f.journal.guidedList(f.scope).map((r) => r.intentId)).toEqual([first.intent.intentId]);
       expect(f.send).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses a review whose launch was settled, by its id or its command, across a restart", async () => {
+      const f = fixture();
+      await f.controller.submit(f.review);
+      f.settled.mockResolvedValue(true);
+      const second = next(f.review);
+      await f.controller.submit(second);
+      const restarted = new GuidedLaunchController(
+        new AdmissionIntents(f.path, f.encryption),
+        async () => f.connection,
+      );
+      await expect(restarted.submit(f.review)).rejects.toThrow("already launched");
+      // The same review id with anything changed is the same review, not new work.
+      await expect(restarted.submit({ ...f.review, draftSequence: 7 })).rejects.toThrow("already launched");
+      expect(f.send).toHaveBeenCalledTimes(2);
+    });
+
+    it("releases nothing for a review without a fresh-review id", async () => {
+      const f = fixture();
+      await f.controller.submit(f.review);
+      f.settled.mockResolvedValue(true);
+      const { reviewId: _, ...unidentified } = next(f.review);
+      await expect(f.controller.submit(unidentified as LaunchReview)).rejects.toThrow("retained command changed");
+      expect(f.settled).not.toHaveBeenCalled();
+      expect(f.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("remembers the newest 100 settled launches and forgets older ones", async () => {
+      const f = fixture();
+      f.settled.mockResolvedValue(true);
+      const reviews = [f.review];
+      await f.controller.submit(f.review);
+      for (let i = 0; i < 101; i++) {
+        const review = next(reviews.at(-1)!);
+        reviews.push(review);
+        await f.controller.submit(review);
+      }
+      // 102 launches: the last is retained, the 100 before it settled and remembered, the first forgotten.
+      const rows = JSON.parse(f.encryption.decryptString(readFileSync(f.path))) as IntentRecord[];
+      expect(rows.filter((r) => r.state === "retained")).toHaveLength(1);
+      expect(rows.filter((r) => r.state === "settled")).toHaveLength(100);
+      await expect(f.controller.submit(reviews[1]!)).rejects.toThrow("already launched");
+      expect(f.journal.heldOtherGuided(f.scope, reviews[0]!)).toBeDefined();
     });
 
     it("does not ask about a launch whose send is still pending here", async () => {

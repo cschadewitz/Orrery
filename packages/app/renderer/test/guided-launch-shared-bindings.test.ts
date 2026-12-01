@@ -56,6 +56,15 @@ describe("shared guided-launch declaration bindings", () => {
     await expect(launch(controller.read().review!)).rejects.toThrow();
     expect(submit).not.toHaveBeenCalled();
   });
+  it("gives each review a fresh review id and carries it to main (#1019)", async () => {
+    const controller = new GuidedLaunchController(launchContext(), launchDraft(), launchPorts());
+    await controller.preview();
+    const first = controller.read().review!;
+    expect(first.reviewId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sharedLaunchReview(first, checkout()).reviewId).toBe(first.reviewId);
+    await controller.preview();
+    expect(controller.read().review!.reviewId).not.toBe(first.reviewId);
+  });
   it("uses canonical review names and excludes client retry/scope fields", async () => {
     const controller = new GuidedLaunchController(launchContext(), launchDraft(), launchPorts());
     await controller.preview();

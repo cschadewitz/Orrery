@@ -47,6 +47,7 @@ export function sharedLaunchReview(review: LaunchReview, checkout: CheckoutEvide
   return {
     target,
     draftSequence: review.draftSequence,
+    ...(review.reviewId === undefined ? {} : { reviewId: review.reviewId }),
     command: structuredClone(review.command),
     workflowId: review.workflowId,
     workflowVersion: review.workflowVersion,

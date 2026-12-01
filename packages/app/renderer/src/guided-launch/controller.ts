@@ -278,6 +278,7 @@ export class GuidedLaunchController {
       const review: LaunchReview = {
         target: draftTarget,
         draftSequence: sequence,
+        reviewId: globalThis.crypto.randomUUID(),
         rootId: root.id,
         rootRevision: root.evidence.revision,
         workflowId: workflow.id,

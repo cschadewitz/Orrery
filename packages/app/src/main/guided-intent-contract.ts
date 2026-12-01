@@ -34,6 +34,7 @@ const checkout = z.union([
 const reviewSchema = z.strictObject({
   target,
   draftSequence: z.number().int().nonnegative(),
+  reviewId: z.uuid().optional(),
   command: z.discriminatedUnion("mode", [
     z.strictObject({
       mode: z.literal("direct"),

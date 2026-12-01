@@ -1,5 +1,5 @@
 /** Real client/schema/journal composition over synthetic HTTP and a temporary prepared Git checkout. */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,7 +75,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
   const operationId = "retry_33333333-3333-4333-8333-333333333333";
   /** Retry keys in the order the daemon first admitted them; admission n has run-n. */
   const admissions: string[] = [];
-  const operationIds = () => admissions.map((_, i) => (i === 0 ? operationId : `${operationId}-${i + 1}`));
+  const operationIds = () => admissions.map((_, i) => `${operationId.slice(0, -2)}${String(33 + i).padStart(2, "0")}`);
   const config: ConfigGetResult = {
     ...structuredClone(CONFIG_GET),
     config: {
@@ -335,6 +335,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     return {
       target: { ...target.identity!, epoch: target.epoch },
       draftSequence: 1,
+      reviewId: randomUUID(),
       workflowId: params.workflowId,
       workflowVersion: params.workflowVersion,
       expectedWorkflowRevision: params.expectedWorkflowRevision,
@@ -582,9 +583,18 @@ describe("production guided launch composition", () => {
         // Retrying the fresh review, even after its run ended too, replays its own key: still no third run.
         await f.adapter.controller.submit(fresh);
         expect(f.runs()).toEqual(["run-1", "run-2"]);
+        // The first review, retried after the second run ended (a stale screen, or after a restart), is refused:
+        // its launch was made and settled, so it never becomes new work again.
+        await expect(f.adapter.controller.submit(original)).rejects.toThrow("already launched");
+        await expect(f.make().controller.submit(original)).rejects.toThrow("already launched");
+        expect(f.runs()).toEqual(["run-1", "run-2"]);
         const sends = f.calls.filter((call) => call.method === "operator.admitRun");
         expect(new Set(sends.map((call) => JSON.stringify(call.params.retry))).size).toBe(2);
         expect(f.journal.guidedList(scopeOf(f, original)).map((r) => r.intentId)).toEqual([second.intent.intentId]);
+        // A third fresh review is new work again.
+        const third = await f.adapter.controller.submit(await relaunch(f, fresh));
+        expect(third.response).toMatchObject({ receipt: { result: { runId: "run-3" } } });
+        expect(f.runs()).toEqual(["run-1", "run-2", "run-3"]);
       },
     );
 

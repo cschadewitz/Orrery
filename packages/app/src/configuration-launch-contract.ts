@@ -140,6 +140,12 @@ export type CheckoutEvidence =
 export interface LaunchReview {
   readonly target: EditorTarget;
   readonly draftSequence: number;
+  /**
+   * A fresh random id for each review the person makes (#1019). It is what makes a review new work: a resubmitted
+   * review keeps its id, so a launch already made from it is never made again. Reviews saved before it existed
+   * have none, and never release a finished launch.
+   */
+  readonly reviewId?: string | undefined;
   /** User input material: private to editor/main storage, never a public summary. */
   readonly command: LaunchCommand;
   readonly workflowId: string;
