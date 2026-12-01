@@ -95,6 +95,10 @@ function templateBridge() {
       connection = { state: "live", methods, authority };
       connections.forEach((listener) => listener());
     },
+    down() {
+      connection = { state: "reconnecting", methods: [], authority: connection.authority };
+      connections.forEach((listener) => listener());
+    },
     retarget(workspaceId: string, epoch: number) {
       target = { identity: { workspaceId, instanceId: `inst-${workspaceId}` }, epoch };
       targets.forEach((listener) => listener());
@@ -135,6 +139,30 @@ describe("the template list (#1413 review)", () => {
     expect(hook.result.current).toEqual(["a"]);
     act(() => fake.live(1, []));
     expect(hook.result.current).toBeUndefined();
+  });
+
+  it("shows nothing after the method is withdrawn and restored at the same target, until the fresh read answers", async () => {
+    const { fake, hook } = mount();
+    act(() => fake.live());
+    await act(async () => fake.pending[0]!.resolve(["before"]));
+    expect(hook.result.current).toEqual(["before"]);
+    act(() => fake.live(1, []));
+    act(() => fake.live());
+    expect(hook.result.current).toBeUndefined();
+    expect(fake.pending).toHaveLength(2);
+    await act(async () => fake.pending[1]!.resolve(["after"]));
+    expect(hook.result.current).toEqual(["after"]);
+  });
+
+  it("shows nothing after the same daemon drops and reattaches, until the fresh read answers", async () => {
+    const { fake, hook } = mount();
+    act(() => fake.live());
+    await act(async () => fake.pending[0]!.resolve(["before"]));
+    act(() => fake.down());
+    act(() => fake.live());
+    expect(hook.result.current).toBeUndefined();
+    await act(async () => fake.pending[1]!.resolve(["after"]));
+    expect(hook.result.current).toEqual(["after"]);
   });
 
   it("clears the old target's ids on a target change and discards its late answer", async () => {

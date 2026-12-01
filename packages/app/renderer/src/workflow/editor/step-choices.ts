@@ -75,7 +75,8 @@ function catalogScope(): string | undefined {
  * Scoped to the live target and its read access (#1413 review): the catalog is read when
  * `templates.get` is offered, including when a reconnect advertises it after the editor
  * mounted; a change of target, epoch, authority or capability drops the old ids at once and
- * reads again; and an answer that arrives after its scope changed is discarded.
+ * reads again; losing eligibility forgets the list, so a return to the same scope waits for a
+ * fresh read; and an answer that arrives after its scope changed is discarded.
  */
 export function useTemplateIds(): readonly string[] | undefined {
   const [held, setHeld] = useState<{ scope: string; ids: readonly string[] } | undefined>(undefined);
@@ -87,6 +88,9 @@ export function useTemplateIds(): readonly string[] | undefined {
     return () => off.forEach((unsubscribe) => unsubscribe?.());
   }, []);
   useEffect(() => {
+    // Every change of scope, losing it included, forgets the list: a reattachment that comes
+    // back to the same target and access shows nothing until its own fresh read answers.
+    setHeld(undefined);
     const transport = window.orca.templates;
     if (scope === undefined || !transport) return;
     let live = true;
