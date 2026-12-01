@@ -86,8 +86,10 @@ const planted = (results, devices) =>
   });
 /** The check a control is there to be caught by. */
 const INTENDED = "trusted-directories-absent";
-/** Ways of being ok that are not `true`. */
+/** Ways of being ok that are not `true`. `undefined` is a result with no `ok` at all. */
 const NOT_TRUE = [false, "yes", 1, null, undefined];
+/** Ways of not being ok that are not `false`: nothing was said, or what was said is no yes-or-no. */
+const NOT_FALSE = [undefined, null, 0, "", "false", "no", [], {}, [false]];
 
 whereVerified();
 
@@ -192,7 +194,8 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the bounda
     };
   };
   const having = (results) => holds({ ...caught(), results });
-  const failing = (results, id, ok = false) => results.map((each) => (each.id === id ? { ...each, ok } : each));
+  /** The results with the one named `id` saying `ok`. `undefined` is that result with no `ok` at all. */
+  const saying = (results, id, ok) => results.map((each) => (each.id === id ? { ...each, ok } : each));
 
   it("takes a control for caught when the one check it is there for is the only one that did not hold", () => {
     expect(holds(caught())).toBe(true);
@@ -200,8 +203,24 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the bounda
     expect(holds({ ...caught(), status: "open" })).toBe(false);
     expect(holds({ ...caught(), status: undefined })).toBe(false);
     expect(having([])).toBe(false);
-    // The check it is there for did not hold in any way of not being `true`.
-    for (const ok of NOT_TRUE) expect([ok, having(failing(caught().results, INTENDED, ok))]).toEqual([ok, true]);
+    expect(having(saying(caught().results, INTENDED, false))).toBe(true);
+  });
+
+  it("does not take it for caught unless the check it is there for says `false`, in so many words", () => {
+    // A result that says nothing of whether it held, or says it in another way, is evidence
+    // that is not whole. It is no check that was seen not to hold.
+    for (const ok of NOT_FALSE) expect([ok, having(saying(caught().results, INTENDED, ok))]).toEqual([ok, false]);
+    for (const ok of ["yes", 1, true])
+      expect([ok, having(saying(caught().results, INTENDED, ok))]).toEqual([ok, false]);
+    const { ok, ...unsaid } = caught().results.find((each) => each.id === INTENDED);
+    expect(ok).toBe(false);
+    expect(having(caught().results.map((each) => (each.id === INTENDED ? unsaid : each)))).toBe(false);
+  });
+
+  it("does not take it for caught unless every other result says `true`, in so many words", () => {
+    for (const id of [...CONTROLS, ...CHECKS].filter((each) => each !== INTENDED))
+      for (const ok of [...NOT_TRUE, ...NOT_FALSE, "true"])
+        expect([id, ok, having(saying(caught().results, id, ok))]).toEqual([id, ok, false]);
   });
 
   it("does not take it for caught when nothing failed, or anything else did as well or in its place", () => {
@@ -209,9 +228,9 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the bounda
     expect(holds({ ...written("boundary-report.json"), status: "control-caught" })).toBe(false);
     for (const id of [...CONTROLS, ...CHECKS].filter((each) => each !== INTENDED)) {
       // That one failed as well.
-      expect([id, having(failing(caught().results, id))]).toEqual([id, false]);
+      expect([id, having(saying(caught().results, id, false))]).toEqual([id, false]);
       // That one failed, and the one the control is there for held.
-      expect([id, having(failing(failing(caught().results, id), INTENDED, true))]).toEqual([id, false]);
+      expect([id, having(saying(saying(caught().results, id, false), INTENDED, true))]).toEqual([id, false]);
     }
   });
 

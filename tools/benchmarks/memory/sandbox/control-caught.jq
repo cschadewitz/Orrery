@@ -4,12 +4,16 @@
 #
 # Which results have to be there is said by name (boundary-ids.jq), as in boundary-holds.jq,
 # and the report has to be all there is to judge (alone.jq).
+#
+# Each result has to say whether it held, as `true` or `false` and nothing else. The one check
+# says `false`: a result of that name with no `ok`, or with `null` or any other value, is
+# evidence that is not whole, and is not a check that was seen not to hold. Every other result
+# says `true`.
 include "alone" {search: "./"};
 include "boundary-ids" {search: "./"};
 alone(
   .status == "control-caught"
   and ([.results[] | select(.claim == 0) | .id] == controls)
-  and ([.results[] | select(.claim == 0)] | all(.ok == true))
   and ([.results[] | select(.claim != 0) | .id] == checks)
-  and ([.results[] | select(.ok != true) | .id] == ["trusted-directories-absent"])
+  and (.results | all(if .id == "trusted-directories-absent" then .ok == false else .ok == true end))
 )
