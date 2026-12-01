@@ -181,6 +181,14 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // Workflow drafts (#180) edit workflow files under the configuration directory: reading one
   // is a configuration read, and opening, editing and publishing one are configuration writes.
   "workflowDrafts.get": { permission: "config.read", resource: "none" },
+  // A new workflow (#1373): listing the never-published drafts is a read; creating one writes a draft.
+  "workflowDrafts.listNew": { permission: "config.read", resource: "none" },
+  "workflowDrafts.create": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
   "workflowDrafts.open": {
     permission: "config.write",
     additionalPermissions: ["config.read"],
