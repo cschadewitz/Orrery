@@ -46,7 +46,7 @@ YAML by hand. The editor keeps both protections:
 | Delete with its connections | Inspector | `⇧Delete` | The node and every edge into or out of it |
 | Delete an edge | Inspector's **Delete edge** | `⌫` or `Delete` with the edge selected | The edge goes; the selection moves to the node it left from |
 | Change type | Inspector's **Type** | — | Fields the new type does not use are kept in the draft and flagged, not dropped |
-| Choose an agent | Inspector's **Agent**, then **Choose** | — | Lists the configured roles, then the agent ids; a typed role or id still works. With no agent configured the field says so |
+| Choose an agent | Inspector's **Agent**, then **Choose** | — | Lists the configured roles, then the agent ids; a typed role or id still works. With no agent configured the field says so, and **Open Config** goes to where one is added; the draft stays on the daemon |
 | Choose a template | Inspector's **Template**, then **Choose** | — | Lists the template catalog. Setting a template, chosen or typed, removes the inline prompt in the same operation, so the step never holds both; one undo brings the prompt back |
 | Open a container | Double-click a `loop` or `parallel` | `Enter` | The canvas shows the inline graph; the trail above it leads back out |
 | Undo, redo | Draft bar | `⌘Z`, `⌘⇧Z` | One step per batch of operations, kept in the draft so it survives closing the app |

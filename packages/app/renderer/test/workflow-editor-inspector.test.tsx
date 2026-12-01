@@ -67,6 +67,7 @@ function mount(
     capabilityChoices?: { mcpServers: string[]; skills: string[] };
     agentChoices?: { roles: string[]; agents: string[] };
     templateIds?: string[];
+    onOpenConfig?: () => void;
     workflowScope?: boolean;
   } = {},
 ) {
@@ -100,6 +101,7 @@ function mount(
         {...(options.workflowScope === undefined ? {} : { workflowScope: options.workflowScope })}
         {...(options.agentChoices ? { agentChoices: options.agentChoices } : {})}
         {...(options.templateIds ? { templateIds: options.templateIds } : {})}
+        {...(options.onOpenConfig ? { onOpenConfig: options.onOpenConfig } : {})}
         onApply={onApply}
         onSelect={onSelect}
         onOpenNested={onOpenNested}
@@ -233,10 +235,19 @@ describe("a node", () => {
     ]);
   });
 
-  it("says when no agent is configured, and offers no list without the configuration", () => {
-    node("plan", { agentChoices: { roles: [], agents: [] } });
+  it("says when no agent is configured, opens Config to add one, and offers no list without the configuration", () => {
+    const onOpenConfig = vi.fn();
+    const { onApply } = node("plan", { agentChoices: { roles: [], agents: [] }, onOpenConfig });
     expect(screen.getByText(/^No agents are configured yet/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Choose an agent" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Config" }));
+    expect(onOpenConfig).toHaveBeenCalledTimes(1);
+    // Leaving for Config changes nothing in the draft, which the daemon keeps.
+    expect(onApply).not.toHaveBeenCalled();
+    cleanup();
+    // Where the editor cannot navigate, the sentence stands alone.
+    node("plan", { agentChoices: { roles: [], agents: [] } });
+    expect(screen.queryByRole("button", { name: "Open Config" })).toBeNull();
     cleanup();
     node("plan");
     expect(screen.queryByText(/^No agents are configured yet/)).toBeNull();

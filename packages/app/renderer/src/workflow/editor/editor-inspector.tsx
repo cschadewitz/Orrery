@@ -58,6 +58,11 @@ export interface EditorInspectorProps {
   agentChoices?: AgentChoices | undefined;
   /** Registered template ids, for an agent step's Template (#1374); absent until the catalog is read. */
   templateIds?: readonly string[] | undefined;
+  /**
+   * Opens Config, where an agent is connected today, from an agent step when none is configured
+   * (#1374). The draft lives on the daemon, so leaving the editor keeps it. Absent, no action.
+   */
+  onOpenConfig?: (() => void) | undefined;
   /** Whether the daemon takes a workflow-level capability scope (protocol 2.10). */
   workflowScope?: boolean;
   /** Registered workflow ids, for a subworkflow's target. */
@@ -240,6 +245,7 @@ function NodeInspector({
   capabilityChoices,
   agentChoices,
   templateIds,
+  onOpenConfig,
   onApply,
   onSelect,
   onDelete,
@@ -361,6 +367,7 @@ function NodeInspector({
             capabilityChoices={capabilityChoices}
             agentChoices={agentChoices}
             templateIds={templateIds}
+            onOpenConfig={onOpenConfig}
             owner={node.id}
             issue={nodeIssues.find(
               (issue) => issue.path.endsWith(`.${spec.key}`) || issue.path.includes(`.${spec.key}.`),
@@ -664,6 +671,7 @@ function FieldEditor({
   capabilityChoices,
   agentChoices,
   templateIds,
+  onOpenConfig,
   owner,
   issue,
   onCommit,
@@ -676,6 +684,7 @@ function FieldEditor({
   capabilityChoices?: CapabilityChoices | undefined;
   agentChoices?: AgentChoices | undefined;
   templateIds?: readonly string[] | undefined;
+  onOpenConfig?: (() => void) | undefined;
   /** The node id, naming this field's controls. */
   owner?: string;
   issue: DraftIssue | undefined;
@@ -736,6 +745,7 @@ function FieldEditor({
                 value={value}
                 readOnly={readOnly}
                 choices={agentChoices}
+                onOpenConfig={onOpenConfig}
                 onCommit={onCommit}
               />
             );
@@ -839,12 +849,14 @@ function AgentControl({
   value,
   readOnly,
   choices,
+  onOpenConfig,
   onCommit,
 }: {
   control: ConfigFieldControl;
   value: unknown;
   readOnly: boolean;
   choices?: AgentChoices | undefined;
+  onOpenConfig?: (() => void) | undefined;
   onCommit: (value: unknown) => void;
 }): JSX.Element {
   const selector = readSelector(value);
@@ -896,9 +908,10 @@ function AgentControl({
         )}
       </span>
       {choices !== undefined && offered.length === 0 && (
-        <Text style="caption">
-          No agents are configured yet. Connect one on the Agents surface, then choose it here.
-        </Text>
+        <>
+          <Text style="caption">No agents are configured yet. Add one in Config, then choose it here.</Text>
+          {onOpenConfig !== undefined && <Button onClick={onOpenConfig}>Open Config</Button>}
+        </>
       )}
     </>
   );

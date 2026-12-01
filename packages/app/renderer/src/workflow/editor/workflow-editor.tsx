@@ -33,6 +33,7 @@ import { PaneSplitter } from "../../chrome/pane-splitter.js";
 import { useConnection, useWritability } from "../../chrome/use-connection.js";
 import { useOptionalConfig } from "../../config/config-context.js";
 import { agentChoices, defaultSelector, useTemplateIds } from "./step-choices.js";
+import { configUrl } from "../../route-table.js";
 import { catalogChoices, workflowScopeSupported } from "./capability-scope.js";
 import { Button, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
 import { changeCount, editorGraph, freshId, issuesAt, nestedSteps, newNode, type EditorGraph } from "./draft-model.js";
@@ -683,6 +684,7 @@ function Editor({
             capabilityChoices={capabilityChoices}
             agentChoices={stepChoices}
             templateIds={templateIds}
+            onOpenConfig={onOpen ? () => onOpen(configUrl()) : undefined}
             workflowScope={workflowScopeSupported(daemonProtocol)}
             onApply={apply}
             onSelect={setSelection}
