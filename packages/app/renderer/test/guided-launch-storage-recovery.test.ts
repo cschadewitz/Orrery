@@ -177,7 +177,10 @@ it("accepted send, refused receipt, Recover while locked, unlock, Recover: one a
 it("a refused read of an existing journal at submit stays unconfirmed; verified absence makes it launchable", async () => {
   const { ui, journal, keyring, send, recover, admissions, target } = wire(false);
   // An earlier palette intent for another workflow: the journal exists, nothing retained for this review.
-  journal.retain({ target: "bundled:/workspace", workspaceId: target.workspaceId, principalId: "local" }, "other");
+  await journal.retain(
+    { target: "bundled:/workspace", workspaceId: target.workspaceId, principalId: "local" },
+    "other",
+  );
   keyring.unlocked = false;
   await ui.preview();
   await ui.submit();

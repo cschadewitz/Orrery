@@ -41,9 +41,9 @@ function response(raw: LaunchResponse, mode: "direct" | "request"): LaunchRespon
   return { kind: "retry", receipt };
 }
 /** After a send, a storage refusal must not say "no run was submitted": recovery is the next step. */
-function afterSend<T>(work: () => T): T {
+async function afterSend<T>(work: () => Promise<T>): Promise<T> {
   try {
-    return work();
+    return await work();
   } catch (error) {
     if (isProtectedStorageRefusal(error)) throw error.at("after-send");
     throw error;
@@ -51,7 +51,10 @@ function afterSend<T>(work: () => T): T {
 }
 export class GuidedLaunchController {
   private generation = 0;
-  private readonly recovering = new Set<string>();
+  /** How many recoveries of each intent are in flight; an abandon waits for none of them to be. */
+  private readonly recovering = new Map<string, number>();
+  /** Intents whose confirmed abandon is waiting for the journal. */
+  private readonly abandoning = new Set<string>();
   private readonly pending = new Map<string, Promise<{ intent: RetainedLaunch; response: LaunchResponse }>>();
   constructor(
     private readonly journal: AdmissionIntents,
@@ -66,8 +69,18 @@ export class GuidedLaunchController {
       throw new Error("The reviewed target changed. Review the original target before submitting.");
     await connection.verifyReview(review);
     connection.assertCurrent();
-    if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
-    const record = this.journal.retainGuided(connection.scope, review);
+    // The journal call awaits, so an abandon can be confirmed meanwhile. It bumps the generation
+    // before its own journal write, so this fence (in the journal's queue, then again here,
+    // before `pending` is set) stops this submit from sending an intent being abandoned, or
+    // from retaining a new one in its place. The abandon in turn refuses once `pending` is set.
+    // The connection is checked there too: nothing is written for one that changed meanwhile.
+    const fence = () => {
+      if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
+      connection.assertCurrent();
+    };
+    fence();
+    const record = await this.journal.retainGuided(connection.scope, review, fence);
+    fence();
     const existing = this.pending.get(record.id);
     if (existing) return existing;
     const work = this.send(connection, record);
@@ -85,10 +98,10 @@ export class GuidedLaunchController {
     connection.assertCurrent();
     const result = response(await connection.send(record), record.guided!.review.command.mode);
     connection.assertCurrent();
-    return afterSend(() => {
-      this.retainReceipt(connection, record, result);
+    return afterSend(async () => {
+      await this.retainReceipt(connection, record, result);
       return {
-        intent: this.journal.guidedList(connection.scope).find((r) => r.intentId === record.id)!,
+        intent: (await this.journal.guidedList(connection.scope)).find((r) => r.intentId === record.id)!,
         response: result,
       };
     });
@@ -96,23 +109,29 @@ export class GuidedLaunchController {
   async retained(): Promise<readonly RetainedLaunch[]> {
     const connection = await this.connect();
     connection.assertCurrent();
-    return this.journal.guidedList(connection.scope);
+    return await this.journal.guidedList(connection.scope);
   }
   async recover(id: string, action: "inspect" | "reconcile"): Promise<LaunchResponse> {
     const connection = await this.connect();
     connection.assertCurrent();
-    const record = this.journal.guided(connection.scope, id);
-    this.recovering.add(id);
+    if (this.abandoning.has(id)) throw new Error("The retained intent is being abandoned.");
+    // Held before the journal lookup awaits, so an abandon confirmed meanwhile sees it and refuses.
+    this.recovering.set(id, (this.recovering.get(id) ?? 0) + 1);
     try {
+      const record = await this.journal.guided(connection.scope, id);
+      connection.assertCurrent();
       await connection.verifyRecovery(record);
       connection.assertCurrent();
-      this.journal.guided(connection.scope, id);
+      await this.journal.guided(connection.scope, id);
+      connection.assertCurrent();
       const result = response(await connection.recover(record, action), record.guided!.review.command.mode);
       connection.assertCurrent();
-      afterSend(() => this.retainReceipt(connection, record, result));
+      await afterSend(() => this.retainReceipt(connection, record, result));
       return result;
     } finally {
-      this.recovering.delete(id);
+      const left = (this.recovering.get(id) ?? 1) - 1;
+      if (left > 0) this.recovering.set(id, left);
+      else this.recovering.delete(id);
     }
   }
   async abandon(id: string, confirm: () => Promise<boolean>): Promise<{ abandoned: boolean }> {
@@ -120,7 +139,7 @@ export class GuidedLaunchController {
       throw new Error("Inspect the pending original intent before abandoning it.");
     const connection = await this.connect();
     connection.assertCurrent();
-    this.journal.guided(connection.scope, id);
+    await this.journal.guided(connection.scope, id);
     if (!(await confirm())) return { abandoned: false };
     connection.assertCurrent();
     const current = await this.connect();
@@ -134,11 +153,23 @@ export class GuidedLaunchController {
       throw new Error("Authenticated intent scope changed during confirmation.");
     if (this.pending.has(id) || this.recovering.has(id))
       throw new Error("The original intent is pending; inspect it first.");
-    this.journal.abandon(connection.scope, id);
+    // From here no submit may send this intent and no recovery may start on it: the generation
+    // fences submits still waiting for the journal, `abandoning` refuses new recoveries, and the
+    // journal write is queued behind every lookup already waiting.
     this.generation += 1;
+    this.abandoning.add(id);
+    try {
+      await this.journal.abandon(connection.scope, id);
+    } finally {
+      this.abandoning.delete(id);
+    }
     return { abandoned: true };
   }
-  private retainReceipt(connection: GuidedIntentConnection, record: IntentRecord, result: LaunchResponse): void {
+  private async retainReceipt(
+    connection: GuidedIntentConnection,
+    record: IntentRecord,
+    result: LaunchResponse,
+  ): Promise<void> {
     let operationId: string | undefined, admissionId: string | undefined;
     if (result.kind === "retry") {
       operationId = result.receipt.operationId;
@@ -148,7 +179,7 @@ export class GuidedLaunchController {
       admissionId = result.receipt.admissionId;
       if (result.kind === "direct") operationId = result.receipt.operationId;
     }
-    this.journal.recordGuidedReceipt(connection.scope, record.id, {
+    await this.journal.recordGuidedReceipt(connection.scope, record.id, {
       ...(operationId ? { operationId } : {}),
       ...(admissionId ? { admissionId } : {}),
     });
