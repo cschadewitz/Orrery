@@ -6,6 +6,8 @@ import {
   ProtocolFault,
   OperatorPageParamsSchema,
   OPERATOR_MAX_RESULT_BYTES,
+  OPERATOR_ANSWER_CHARS,
+  OPERATOR_QUESTION_IN_APP,
   HOST_RESOURCE_LIMITS,
   type OperatorDiscovery,
   type OperatorCollection,
@@ -101,8 +103,7 @@ export const OPERATOR_TOOLS: readonly ToolEntry[] = [
   {
     name: "respond_to_approval",
     operation: "answer",
-    description:
-      'Only apply the user\'s explicit answer to this exact pending input. Durable answers record with resume:false. Live answers require every owner/session/turn/invocation field. An agent\'s question (an input with a form) is answered live with optionId set to the JSON {"action":"accept","content":{...}} fitting its form, or {"action":"decline"}; never invent its content. No standing grants. Notes are rationale, not workflow revisions.',
+    description: `Only apply the user's explicit answer to this exact pending input. Durable answers record with resume:false. Live answers require every owner/session/turn/invocation field. An agent's question (an input with a form) is answered live with optionId set to the JSON {"action":"accept","content":{...}} fitting its form, or {"action":"decline"}; never invent its content. A question whose row is omitted as ${OPERATOR_QUESTION_IN_APP}, or an answer over ${OPERATOR_ANSWER_CHARS} characters, is answered in the ORCA app instead. No standing grants. Notes are rationale, not workflow revisions.`,
   },
   {
     name: "continue_run",
@@ -133,6 +134,11 @@ const allowed = (tool: ToolEntry, discovery: OperatorDiscovery) =>
   (!tool.collection || discovery.collections.includes(tool.collection));
 const inputSchema = (tool: ToolEntry) =>
   tool.collection ? OperatorPageParamsSchema.omit({ collection: true }) : MCP_OPERATIONS[tool.operation].input;
+
+const answerTooLong = (raw: unknown) => {
+  const optionId = (raw as { decision?: { optionId?: unknown } } | null)?.decision?.optionId;
+  return typeof optionId === "string" && optionId.length > OPERATOR_ANSWER_CHARS;
+};
 
 /** Low-level SDK handlers deliberately authorize before validating tool arguments. */
 export function createOperatorServer(backend: AuthenticatedOperatorBackend): Server {
@@ -187,6 +193,12 @@ export function createOperatorServer(backend: AuthenticatedOperatorBackend): Ser
       const tool = OPERATOR_TOOLS.find((t) => t.name === request.params.name && allowed(t, discovery));
       if (!tool) return errorResult("NOT_SUPPORTED", "Tool is unavailable for the current caller and deployment");
       const raw = request.params.arguments ?? {};
+      // An agent question's answer can be longer than an operator answer; say where it goes (#1133).
+      if (tool.operation === "answer" && answerTooLong(raw))
+        return errorResult(
+          "NOT_SUPPORTED",
+          `The answer is over ${OPERATOR_ANSWER_CHARS} characters, more than this surface takes. Answer the question in the ORCA app; it stays open there while the agent's turn waits.`,
+        );
       if (Buffer.byteLength(JSON.stringify(raw)) > 64 * 1024)
         return errorResult("PROTOCOL_MESSAGE", "Command exceeds 64 KiB");
       const parsed = inputSchema(tool).safeParse(raw);

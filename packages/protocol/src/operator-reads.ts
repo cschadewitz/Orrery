@@ -8,6 +8,13 @@ export const OPERATOR_PAGE_SIZE = 50;
 export const OPERATOR_MAX_PAGE_SIZE = 100;
 export const OPERATOR_MAX_RESULT_BYTES = 256 * 1024;
 export const OPERATOR_CONTENT_BYTES = 16 * 1024;
+/** Bytes in one operator row; a larger row is replaced by its identity and `omitted`. */
+export const OPERATOR_ROW_BYTES = 12 * 1024;
+/**
+ * Marks an agent question (#1133) whose row is over `OPERATOR_ROW_BYTES`: its form and live
+ * target are left out, so it cannot be answered here and is answered in the app.
+ */
+export const OPERATOR_QUESTION_IN_APP = "question-answer-in-app";
 export const OperatorIdSchema = z.string().min(1).max(512);
 export const OperatorTargetSchema = z.strictObject({ workspaceId: z.uuid(), instanceId: z.uuid() });
 export const OperatorScopeSchema = z.object({

@@ -441,6 +441,57 @@ it("shows a live agent question's form, and never a question with no live turn (
   expect(JSON.stringify(page)).not.toContain("PRIVATE-TOOL");
 });
 
+it("marks a live question too large for an operator row as one to answer in the app (#1133)", async () => {
+  const { operatorEventCollections } = await import("../src/operator-read-model.js");
+  const { OPERATOR_QUESTION_IN_APP, OPERATOR_ROW_BYTES } = await import("@orca/protocol");
+  const events = new InMemoryEventStore();
+  await events.append({
+    type: "run.created",
+    runId: "run",
+    payload: { workflowId: "wf", workflowVersion: "1", vars: {}, workspace: { hostId: "local", cwd: "/private" } },
+  });
+  // A valid form (within ELICITATION_LIMITS) whose row is over the operator row limit.
+  const form = {
+    message: "Which database?",
+    fields: [
+      {
+        key: "db",
+        kind: "choice",
+        required: true,
+        options: Array.from({ length: 10 }, (_, i) => ({ value: `v${i}`, label: `${i}`.padEnd(1500, "x") })),
+      },
+    ],
+  };
+  expect(Buffer.byteLength(JSON.stringify(form))).toBeGreaterThan(OPERATOR_ROW_BYTES);
+  await events.append({
+    type: "human.requested",
+    runId: "run",
+    payload: {
+      requestId: "asked",
+      stepRunId: "step",
+      kind: "question",
+      question: form.message,
+      options: [],
+      context: { elicitation: form },
+      liveDecision: { instanceId: "boot", sessionId: "s", turnId: "t", invocationId: "i" },
+    },
+  });
+  const f = fixture([], {
+    collections: operatorEventCollections({
+      events,
+      allowsRun: async () => true,
+      liveState: () => "pending",
+      liveRevision: () => "1",
+    }),
+  });
+  f.principal({ ...owner(), permissions: new Set(["runs.read"]) });
+  const page = await f.model.page(params({ collection: "inputs" }));
+  // Listed, so it is not left pending unseen, but with no form or live target to answer it with.
+  expect(page.items).toEqual([
+    { id: "asked", kind: "question", runId: "run", omitted: ["oversized-item", OPERATOR_QUESTION_IN_APP] },
+  ]);
+});
+
 it("requires run-read as well as artifact-read before advertising or opening artifact pages", async () => {
   const open = vi.fn();
   const f = fixture([], { collections: { artifacts: open } });

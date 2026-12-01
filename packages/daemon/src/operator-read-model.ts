@@ -23,7 +23,13 @@ import {
   type ConfigurationGenerations,
   type GenerationStatus,
 } from "@orca/engine";
-import { ProtocolFault, displayStatusForRun, type ArtifactsGetResult } from "@orca/protocol";
+import {
+  OPERATOR_QUESTION_IN_APP,
+  OPERATOR_ROW_BYTES,
+  ProtocolFault,
+  displayStatusForRun,
+  type ArtifactsGetResult,
+} from "@orca/protocol";
 import {
   OperatorArtifactParamsSchema,
   OperatorConfigSchema,
@@ -254,7 +260,7 @@ export class OperatorReadModel {
     return parsed.data.after;
   }
   private boundRow(row: OperatorBoundaryRow): OperatorBoundaryRow {
-    if (Buffer.byteLength(JSON.stringify(row)) <= 12 * 1024) return row;
+    if (Buffer.byteLength(JSON.stringify(row)) <= OPERATOR_ROW_BYTES) return row;
     return { id: row.id, kind: row.kind, ...(row.runId ? { runId: row.runId } : {}), omitted: ["oversized-item"] };
   }
   private async project(p: Principal, input: OperatorRow): Promise<OperatorRow | undefined> {
@@ -282,8 +288,15 @@ export class OperatorReadModel {
     if (!holds(p, "artifacts.read")) {
       if (row.kind === "artifact.recorded" || row.artifactId) return undefined;
     }
-    if (Buffer.byteLength(JSON.stringify(row)) > 12 * 1024)
-      return { id: row.id, kind: row.kind, ...(row.runId ? { runId: row.runId } : {}), omitted: ["oversized-item"] };
+    if (Buffer.byteLength(JSON.stringify(row)) > OPERATOR_ROW_BYTES)
+      return {
+        id: row.id,
+        kind: row.kind,
+        ...(row.runId ? { runId: row.runId } : {}),
+        // An agent question loses its form and live target here, so it is answered in the app,
+        // and says so, rather than reading as a question the operator could answer (#1133).
+        omitted: row.form ? ["oversized-item", OPERATOR_QUESTION_IN_APP] : ["oversized-item"],
+      };
     return row;
   }
   async config(target: OperatorTarget) {

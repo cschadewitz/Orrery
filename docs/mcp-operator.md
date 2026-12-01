@@ -230,7 +230,11 @@ flag. Neither form accepts `always`; standing permission writes are outside this
 The current one-time option ID and optional note pass through unchanged. An agent's question
 (#1133) is a live input whose `inputs` row carries its `form`; its answer is a live decision whose
 `optionId` is the JSON `{"action":"accept","content":{...}}` that fits the form, or
-`{"action":"decline"}`, and only the person's own answer may be sent. The note is rationale,
+`{"action":"decline"}`, and only the person's own answer may be sent. The operator surface keeps
+its response budgets, so it answers a question only within them: a question whose row is over the
+12 KiB row limit is listed with `omitted: ["oversized-item", "question-answer-in-app"]` and no
+form or live target, and an answer over 16,384 characters is refused as `NOT_SUPPORTED`. Both
+are answered in the app, where the question stays open while the agent's turn waits. The note is rationale,
 not revision content. The shared service must reject duplicate/stale/mismatched answers under
 its existing fencing. Live callback delivery must reauthorize its original owner context; a
 restart, expired owner or revoked initiator never turns it into a durable decision.
