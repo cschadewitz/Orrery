@@ -33,6 +33,10 @@
  *   into a file whose keys change, and the palette's config rows name documents.
  *   `orca://config/settings` (#1365) is the same YAML shown as the settings form, and
  *   `orca://agent/<id>/permissions` opens that agent's permissions, where they are edited.
+ * - **`orca://config/agents/<id>`** (#1369) is the one exception: the Config form on one
+ *   agent's entry, scrolled to its command. An agent id is the key a workflow and a role name
+ *   it by, so it is stable where a field path is not. It is where an agent card's "Check its
+ *   command" goes.
  */
 import type { ConfigDocument } from "@orca/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
@@ -72,7 +76,9 @@ export type Route =
   /** `orca://connect` (#1371): the Agents surface with "Connect an agent" open. */
   | { kind: "connect"; surface: "agents" }
   /** `orca://config/settings` (#1365) is the settings form rather than the YAML. */
-  | { kind: "config"; surface: "config"; document: ConfigDocument; form?: boolean };
+  | { kind: "config"; surface: "config"; document: ConfigDocument; form?: boolean }
+  /** `orca://config/agents/<id>` (#1369): the Config form on that agent's entry. */
+  | { kind: "agent-settings"; surface: "config"; agentId: string };
 
 /** `build.2` — the node, and the attempt when one is named. */
 function parseStep(segment: string): StepAddress {
@@ -191,6 +197,10 @@ export function resolveRoute(url: string): Route | undefined {
       // The settings form (#1365): where a link that means "change this setting" lands.
       if (first === "settings" && second === undefined)
         return { kind: "config", surface: "config", document: "config", form: true };
+      if (first === "agents")
+        return second === undefined || third !== undefined
+          ? undefined
+          : { kind: "agent-settings", surface: "config", agentId: second };
       return first === "permissions" || first === "config"
         ? { kind: "config", surface: "config", document: first }
         : undefined;
@@ -246,6 +256,8 @@ export const agentPermissionsUrl = (agentId: string): string => `${agentUrl(agen
 
 /** The settings form on Config, rather than the YAML the bare config URL opens (#1365). */
 export const settingsUrl = (): string => "orca://config/settings";
+/** The Config form on one agent's entry (#1369). */
+export const agentSettingsUrl = (agentId: string): string => `orca://config/agents/${encodeURIComponent(agentId)}`;
 
 /** The Config surface. The YAML is the bare URL; the ADR 0009 sidecar names itself. */
 export const configUrl = (document: ConfigDocument = "config"): string =>
@@ -370,6 +382,8 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "launch", id: route.workflowId ?? "guided launch" };
     case "connect":
       return { type: "agent", id: "connect an agent" };
+    case "agent-settings":
+      return { type: "agent settings", id: route.agentId };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orca.permissions.json" }

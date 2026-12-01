@@ -60,6 +60,7 @@ import { useConfig } from "./config-context.js";
 import { ConfigDiagnostics } from "../diagnostics/diagnostics-section.js";
 import "./config.css";
 import { ConfigurationStudioSurface } from "./configuration-studio-surface.js";
+import { useAgentEntryLanding } from "./agent-entry-landing.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 
 export interface ConfigSurfaceProps {
@@ -86,6 +87,8 @@ export interface ConfigSurfaceProps {
   onCloseLaunch?: () => void;
   /** "Connect an agent" (#1371), beside the agents list's add action in the form. */
   onConnectAgent?: () => void;
+  /** `orca://config/agents/<id>` (#1369): the form, landed on that agent's entry. */
+  agentEntry?: { agentId: string } | undefined;
 }
 
 type View = "form" | "raw";
@@ -100,8 +103,10 @@ export function ConfigSurface({
   onLaunch,
   onCloseLaunch,
   onConnectAgent,
+  agentEntry,
 }: ConfigSurfaceProps): JSX.Element {
   const feed = useConfig();
+  useAgentEntryLanding(agentEntry);
   if (window.orca.daemonConnection || (feed.state.phase === "ready" && feed.state.data.formSchema !== undefined))
     return (
       <ConfigurationStudioSurface
@@ -114,6 +119,7 @@ export function ConfigSurface({
         {...(openRequest ? { openRequest } : {})}
         {...(openForm ? { openForm } : {})}
         {...(onOpen ? { onOpen } : {})}
+        {...(agentEntry ? { showForm: agentEntry } : {})}
       />
     );
   return <LegacyConfigSurface connection={connection} {...(open && !openForm ? { open } : {})} />;

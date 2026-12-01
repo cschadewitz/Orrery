@@ -52,6 +52,7 @@ export function ConfigurationStudioSurface({
   onLaunch,
   onCloseLaunch,
   onConnectAgent,
+  showForm,
 }: {
   connection: ConnectionState;
   /** Open an `orca://` URL: an agent's permissions, which are edited on Agents (#1365). */
@@ -67,6 +68,8 @@ export function ConfigurationStudioSurface({
   onCloseLaunch?: () => void;
   /** "Connect an agent" (#1371), offered beside the agents list's add action. */
   onConnectAgent?: () => void;
+  /** A link into the form (`orca://config/agents/<id>`, #1369): a new value each navigation. */
+  showForm?: object;
 }): JSX.Element {
   useSurfaceDensity();
   const narrow = useSidebarCollapsed();
@@ -92,6 +95,9 @@ export function ConfigurationStudioSurface({
     if (open === "config") switchMode(openForm ? "form" : "raw");
     // A repeated identical link is a new request: it lands again.
   }, [open, openForm, openRequest, switchMode]);
+  useEffect(() => {
+    if (showForm !== undefined) switchMode("form");
+  }, [showForm, switchMode]);
   const save = useRef(() => {
     void studio?.save(policyConfirmed);
   });
