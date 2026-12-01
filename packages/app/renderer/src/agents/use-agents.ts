@@ -27,9 +27,15 @@
  * none either. So `releaseClaim` below does the one thing that can be done honestly: it
  * calls, and on success re-reads `claims.list` and replaces the claims with what came back.
  * That is one read per release and not a poll.
+ *
+ * **Test connection (#1361) is `agents.ping`, one call per agent.** The daemon spawns the agent,
+ * completes the handshake, closes it and pushes `agent.changed`, so the card moves through the
+ * same fold as any other change. The answer carries the same `AgentView`, and it is folded too:
+ * a push that arrived first is the same view again, and one that never arrives (a subscription
+ * between reconnects) cannot leave the card behind the answer the person is looking at.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentView, ClaimView, ProtocolError } from "@orca/protocol";
+import type { AgentView, AgentsPingResult, ClaimView, ProtocolError, ViewError } from "@orca/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
@@ -54,6 +60,23 @@ export interface ReleaseReport {
   failed: boolean;
 }
 
+/**
+ * What the last Test connection on one agent said. `ok` and `failed` are the handshake's own
+ * answer; `not-started` is the daemon declining to start an agent that uses secret references,
+ * because a ping cannot deliver them (#336), and is not a failure of the agent.
+ */
+export type TestReport =
+  { outcome: "ok"; roundTripMs?: number } | { outcome: "failed"; error: ViewError } | { outcome: "not-started" };
+
+/**
+ * Whether a failed ping is the daemon refusing to start an agent with secret references
+ * (`AgentModel.ping`). The daemon says so only in its message, under `CONFIG_INVALID`, and it
+ * leaves the agent's health untouched, so this is how the card tells "not tested" from "down".
+ */
+export function secretRefusal(result: Pick<AgentsPingResult, "ok" | "error">): boolean {
+  return !result.ok && result.error?.code === "CONFIG_INVALID" && /\bsecret references\b/.test(result.error.message);
+}
+
 export interface AgentsFeed {
   state: AgentsState;
   /** Re-read the list: the error state's retry, and what a person reaches for after a blip. */
@@ -73,6 +96,12 @@ export interface AgentsFeed {
    * (`releaseRefusal`).
    */
   releaseClaim: (workItemId: string) => void;
+  /** Agent ids with a Test connection in flight: one call per agent, never two. */
+  testing: ReadonlySet<string>;
+  /** The last Test connection's answer, per agent, until the list is read again. */
+  tests: ReadonlyMap<string, TestReport>;
+  /** Test one agent's connection (`agents.ping`). A no-op where the bridge has no `ping`. */
+  testAgent: (agentId: string) => void;
 }
 
 export function useAgents(): AgentsFeed {
@@ -84,6 +113,8 @@ export function useAgents(): AgentsFeed {
   const [state, setState] = useState<AgentsState>({ phase: "loading" });
   const [releasing, setReleasing] = useState<ReadonlySet<string>>(new Set());
   const [release, setRelease] = useState<ReleaseReport | undefined>(undefined);
+  const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
+  const [tests, setTests] = useState<ReadonlyMap<string, TestReport>>(new Map());
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   /* The claims as last read, for naming the one a release was about once it lands. */
   const held = useRef(state);
@@ -93,6 +124,7 @@ export function useAgents(): AgentsFeed {
     let live = true;
     pending.current.clear();
     setState({ phase: "loading" });
+    setTests(new Map());
     void window.orca.agents.list().then((result) => {
       if (!live) return;
       setState(
@@ -165,5 +197,48 @@ export function useAgents(): AgentsFeed {
     [announce, releasing],
   );
 
-  return { state, reload, releasing, release, releaseClaim };
+  const testAgent = useCallback(
+    (agentId: string) => {
+      const ping = window.orca.agents.ping;
+      if (ping === undefined || testing.has(agentId)) return;
+      setTesting((current) => new Set([...current, agentId]));
+      const report = (next: TestReport): void => setTests((current) => new Map(current).set(agentId, next));
+      void ping({ agentId })
+        .then((answer) => {
+          if (!answer.ok) {
+            report({ outcome: "failed", error: answer.error });
+            announce(`${agentId}: connection test failed. ${answer.error.message}`);
+            return;
+          }
+          const result = answer.result;
+          if (secretRefusal(result)) {
+            report({ outcome: "not-started" });
+            announce(`${agentId} was not tested: it uses secret references.`);
+            return;
+          }
+          pending.current.set(result.agent.id, result.agent);
+          setState((prev) =>
+            prev.phase === "ready" ? { ...prev, agents: applyAgentChanged(prev.agents, result.agent) } : prev,
+          );
+          if (result.ok) {
+            report({ outcome: "ok", ...(result.roundTripMs === undefined ? {} : { roundTripMs: result.roundTripMs }) });
+            announce(`${agentId} connected.`);
+          } else {
+            const error = result.error ?? { code: "AGENT_FAILED", message: "The handshake did not complete." };
+            report({ outcome: "failed", error });
+            announce(`${agentId}: connection test failed. ${error.message}`);
+          }
+        })
+        .finally(() =>
+          setTesting((current) => {
+            const next = new Set(current);
+            next.delete(agentId);
+            return next;
+          }),
+        );
+    },
+    [announce, testing],
+  );
+
+  return { state, reload, releasing, release, releaseClaim, testing, tests, testAgent };
 }

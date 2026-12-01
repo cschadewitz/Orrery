@@ -23,12 +23,19 @@
  *   it and no agent, and an `AgentView` names no run, so `agents.list` cannot say what this
  *   agent is on. The surface renders the claims as their own region instead of guessing
  *   (RULES.md rule 12).
+ * - **Test connection is the card's first action (#1361).** It is `agents.ping`: the daemon
+ *   starts the agent, shakes hands, closes it and records the health, so a never-contacted
+ *   agent can be told from a broken one without starting a run. The card moves through the
+ *   ordinary `agent.changed` fold; what the card adds is the in-progress label, the round trip
+ *   on success, and a plain sentence when the daemon declines to start an agent that uses
+ *   secret references, which is not a failure of the agent.
  */
 import type { JSX } from "react";
 import { AGENT_HEALTH_PRESENTATION } from "@orca/design";
 import type { AgentView } from "@orca/protocol";
 import { Button, Chip, Text, Time, textClass } from "../ui/index.js";
 import { transportLabel } from "./agent-groups.js";
+import type { TestReport } from "./use-agents.js";
 
 export interface AgentCardProps {
   agent: AgentView;
@@ -43,12 +50,34 @@ export interface AgentCardProps {
    * to put it in, and a button that did nothing would be worse than no button.
    */
   onEditPermissions?: () => void;
+  /**
+   * Test this agent's connection (#1361). Absent where the daemon or the bridge has no
+   * `agents.ping`: the control is absent rather than disabled, like every other.
+   */
+  onTest?: () => void;
+  /** A test is in flight for this agent. */
+  testing?: boolean;
+  /** Why Test connection cannot be pressed right now, in `disabledReason` words. */
+  testBlocked?: string;
+  /** What the last test said, until the list is read again. */
+  test?: TestReport;
 }
 
-export function AgentCard({ agent, live, onEditPermissions }: AgentCardProps): JSX.Element {
+export function AgentCard({
+  agent,
+  live,
+  onEditPermissions,
+  onTest,
+  testing = false,
+  testBlocked,
+  test,
+}: AgentCardProps): JSX.Element {
   const { word, glyph } = AGENT_HEALTH_PRESENTATION[agent.state];
   const transport = transportLabel(agent.hostType);
   const show = live ? "both" : "absolute";
+  /* A failed test usually lands on the agent itself as `lastError`; one the daemon could not
+     record there (the call itself failed) is shown in the same place. */
+  const error = agent.lastError ?? (test?.outcome === "failed" ? test.error : undefined);
 
   return (
     <article
@@ -87,20 +116,31 @@ export function AgentCard({ agent, live, onEditPermissions }: AgentCardProps): J
       )}
 
       <div className="orca-agents__meta">
-        {agent.state === "unknown" && agent.commandMissing ? (
+        {agent.commandMissing ? (
           /* The daemon looked for the command on its own host and it is not there (#1200), so
-             this agent cannot start, which is not the same as nobody having asked it yet. */
+             this agent cannot start, which is not the same as nobody having asked it yet. It
+             stays beside the failure a Test connection records (#1361), because it is the
+             half of the answer that says what to change. */
           <Text style="caption" className="orca-agents__unknown">
             Command not found on this host. Check the agent&apos;s command in Config.
           </Text>
-        ) : agent.state === "unknown" ? (
+        ) : agent.state === "unknown" && test?.outcome !== "not-started" ? (
           /* Not a placeholder and not an error: nothing has asked this agent anything since
              the daemon started, and there is nothing older to fall back on because health
              does not survive a restart (#222). */
           <Text style="caption" className="orca-agents__unknown">
             Not contacted since the daemon started.
           </Text>
-        ) : (
+        ) : null}
+        {test?.outcome === "not-started" && (
+          /* The daemon declined, and learned nothing about the agent, so its health is as it
+             was. Said as what happened rather than as a failure (#1361). */
+          <Text style="caption" className="orca-agents__unknown">
+            Not tested: this agent uses secret references, which a connection test does not pass to it. Its first run
+            contacts it.
+          </Text>
+        )}
+        {agent.state !== "unknown" && (
           <>
             {agent.lastHandshakeAt !== undefined && (
               <Metric label="Handshake">
@@ -126,26 +166,46 @@ export function AgentCard({ agent, live, onEditPermissions }: AgentCardProps): J
             )}
           </>
         )}
+        {test?.outcome === "ok" && test.roundTripMs !== undefined && (
+          <Text style="caption" className="orca-agents__unknown">
+            {`Connected in ${test.roundTripMs} ms.`}
+          </Text>
+        )}
       </div>
 
       {/* Only a down agent has one — the tracker keeps it exactly while the state holds —
           and it is the whole of why the card is red, so it is on the card and not in a
           tooltip. Mono: the daemon produced it (rule 8). */}
-      {agent.lastError !== undefined && (
+      {error !== undefined && (
         <div className={`orca-agents__error ${textClass("mono-log")}`}>
-          <span className="orca-agents__error-code">{agent.lastError.code}</span>
-          <span>{agent.lastError.message}</span>
+          <span className="orca-agents__error-code">{error.code}</span>
+          <span>{error.message}</span>
         </div>
       )}
 
-      {/* The one action on the card. It names the agent so that the accessible name is
+      {/* The card's actions. Each names the agent so that the accessible name is
           unambiguous with four cards on screen, and so the palette's keyless entry and this
           button read as the same command. */}
-      {onEditPermissions !== undefined && (
+      {(onTest !== undefined || onEditPermissions !== undefined) && (
         <div className="orca-agents__actions">
-          <Button size="sm" tone="ghost" onClick={onEditPermissions} aria-label={`Permissions for ${agent.id}`}>
-            Permissions
-          </Button>
+          {onTest !== undefined && (
+            <Button
+              size="sm"
+              tone="ghost"
+              onClick={onTest}
+              aria-label={`Test connection to ${agent.id}`}
+              aria-busy={testing || undefined}
+              disabled={testing || testBlocked !== undefined}
+              {...(testBlocked === undefined ? {} : { disabledReason: testBlocked })}
+            >
+              {testing ? "Testing\u2026" : "Test connection"}
+            </Button>
+          )}
+          {onEditPermissions !== undefined && (
+            <Button size="sm" tone="ghost" onClick={onEditPermissions} aria-label={`Permissions for ${agent.id}`}>
+              Permissions
+            </Button>
+          )}
         </div>
       )}
     </article>
