@@ -84,7 +84,7 @@ export function SaveAsTemplateDialog({
     if (busy || idProblem !== undefined || nameProblem !== undefined) return;
     setBusy(true);
     setError(undefined);
-    const outcome = await saveAsTemplate(studio, id, name.trim(), prompt);
+    const outcome = await saveAsTemplate(studio, id, name.trim(), prompt, () => onSaved(id));
     if (!live.current) return;
     setBusy(false);
     if (!outcome.ok) {
@@ -92,7 +92,6 @@ export function SaveAsTemplateDialog({
       return;
     }
     announce(`Saved the prompt as ${id}; the step now uses it.`);
-    onSaved(id);
   };
 
   return (

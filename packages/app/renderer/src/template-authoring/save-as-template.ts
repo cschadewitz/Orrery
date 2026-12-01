@@ -4,12 +4,14 @@
  *
  * 1. `templates.create` derives the new template's front matter (nothing written);
  * 2. its body becomes the step's prompt, byte for byte, and the daemon validates it;
- * 3. the reviewed Save creates the file, never overwriting one;
- * 4. the saved catalog is reviewed and applied, because a workflow draft validates a step's
- *    template against the active catalog, so the step stays valid and the draft publishable.
+ * 3. the reviewed Save creates the file, never overwriting one, and returns its receipt: the
+ *    catalog it acknowledged;
+ * 4. that exact catalog is reviewed and applied (#1465's receipt-bound path), because a workflow
+ *    draft validates a step's template against the active catalog. If another catalog arrived
+ *    after the save, nothing is applied and the result says saved but not applied.
  *
- * Only after all four does the caller switch the step to the template (dropping the prompt in
- * the same operation). A failure at any step says which, and leaves the step as it was; a
+ * Only after all four does `switchStep` switch the step to the template (dropping the prompt in
+ * the same operation). A failure at any step says which and leaves the step with its prompt; a
  * template already saved by then stays saved and is named, so nothing is lost or repeated.
  */
 import type { TemplateStudio } from "./context.js";
@@ -23,12 +25,15 @@ export async function saveAsTemplate(
   id: string,
   name: string,
   prompt: string,
+  /** Switches the step to the template; called only after Apply succeeded, never before. */
+  switchStep: () => void | Promise<void>,
 ): Promise<SaveAsTemplateOutcome> {
   const { controller, adapter } = studio;
   const made = await controller.createTemplate(id, name);
   if (!made.ok) return made;
   const front = FRONT_MATTER.exec(controller.exportSource(made.key) ?? "")?.[0];
-  if (front === undefined || !controller.edit(made.key, front + prompt.replace(/\s*$/, "\n"))) {
+  // The prompt is the body byte for byte, after the front matter's closing line.
+  if (front === undefined || !controller.edit(made.key, front + prompt)) {
     controller.discard();
     return { ok: false, message: "The new template could not take the prompt. Nothing was saved." };
   }
@@ -39,25 +44,32 @@ export async function saveAsTemplate(
     controller.discard();
     return { ok: false, message: `The prompt is not a valid template: ${reason} Nothing was saved.` };
   }
-  await controller.publish();
-  const saved = controller.getSnapshot();
-  if (saved.blocked !== undefined || saved.edits.length > 0)
-    return { ok: false, message: `${id} was not saved: ${saved.blocked ?? "the save was not acknowledged."}` };
-  try {
-    await adapter.reviewPublication();
-    const result = await adapter.applyPublication();
-    if (result.outcome !== "applied" && result.outcome !== "unchanged")
-      return {
-        ok: false,
-        message: `${id} was saved, but the prompt templates were not applied (${result.outcome}). Apply them on the Prompts tab, then choose ${id} for this step.`,
-      };
-  } catch {
+  // The save's own receipt: the catalog it acknowledged, with this source saved whole.
+  const receipt = await controller.publish();
+  if (receipt === undefined)
     return {
       ok: false,
-      message: `${id} was saved, but the prompt templates were not applied. Apply them on the Prompts tab, then choose ${id} for this step.`,
+      message: `${id} was not saved: ${controller.getSnapshot().blocked ?? "the save was not acknowledged."} The step keeps its prompt.`,
     };
+  const unapplied = (why: string): SaveAsTemplateOutcome => ({
+    ok: false,
+    message: `${id} was saved, but not applied: ${why} The step keeps its prompt; apply the saved templates on the Prompts tab, then choose ${id} for this step.`,
+  });
+  try {
+    // Refuses, sending nothing, unless the catalog held now is exactly the one the save acknowledged.
+    await adapter.reviewPublication(receipt);
+    const result = await adapter.applyPublication();
+    if (result.outcome !== "applied" && result.outcome !== "unchanged")
+      return unapplied(
+        result.outcome === "restart-required"
+          ? "it applies once the daemon restarts."
+          : `the outcome was ${result.outcome}.`,
+      );
+  } catch (error) {
+    return unapplied(error instanceof Error && error.message ? error.message : "Apply was refused.");
   } finally {
     await studio.refresh();
   }
+  await switchStep();
   return { ok: true };
 }

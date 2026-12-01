@@ -254,11 +254,9 @@ describe("a new prompt template (#1379)", () => {
     fireEvent.change(source, { target: { value: source.value + "Check for secrets.\n" } });
     fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save reviewed source" }).getAttribute("aria-disabled")).not.toBe(
-        "true",
-      ),
+      expect(screen.getByRole("button", { name: "Save and apply" }).getAttribute("aria-disabled")).not.toBe("true"),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save reviewed source" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
     await waitFor(() => expect(f.calls.some((call) => call.method === "templates.save")).toBe(true));
     expect(f.calls.find((call) => call.method === "templates.save")?.params).toMatchObject({
       candidate: {

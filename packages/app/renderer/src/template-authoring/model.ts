@@ -21,6 +21,8 @@ export interface AuthoringSnapshot {
   readonly revision: string;
   readonly generation: string;
   readonly contextRevision?: string;
+  /** The configuration revision the catalog was read under; Apply is fenced on it. */
+  readonly configRevision?: string;
   readonly assets: readonly TemplateAsset[];
   /** Current authoritative catalog diagnostics, including parser and workflow failures. */
   readonly errors?: readonly AuthoringError[];

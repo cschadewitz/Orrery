@@ -1122,11 +1122,11 @@ test("a new prompt template is created, saved and applied from the Prompts tab (
   await expect(source).toHaveValue(/id: "smoke-prompt"/);
   await source.fill((await source.inputValue()) + "Smoke instruction.\n");
   await page.getByRole("button", { name: "Validate and review" }).click();
-  await page.getByRole("button", { name: "Save reviewed source" }).click();
+  await page.getByRole("button", { name: "Save and apply" }).click();
   await expect(list.getByRole("button", { name: /smoke-prompt/ })).toContainText("unused");
-  await page.getByRole("button", { name: "Review saved catalog for Apply" }).click();
-  await page.getByRole("button", { name: "Apply reviewed template catalog" }).click();
-  await expect(page.getByText(/^Apply outcome: (applied|unchanged)\.$/)).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Saved\. Applied: future launches use it\./ }),
+  ).toBeVisible();
 });
 
 /* After the two above (#1373's workflow, #1379's templates path): an agent step's inline prompt
