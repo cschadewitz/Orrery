@@ -39,7 +39,15 @@ import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { AGENTS_PACKAGE, packagesOf, prepareAgentsDirectory } from "../benchmarks/memory/install-agents.js";
 import { decide } from "../benchmarks/memory/person.js";
-import { REPORT_SCHEMA_VERSION, stable, totalsOf, validateReport } from "../benchmarks/memory/report.js";
+import {
+  DIAGNOSTIC_REASONS,
+  REPORT_SCHEMA_VERSION,
+  qualified,
+  stable,
+  stamp,
+  totalsOf,
+  validateReport,
+} from "../benchmarks/memory/report.js";
 import { selfCheck } from "../benchmarks/memory/selfcheck.js";
 import { TOOLS, workspacePath } from "../benchmarks/memory/stand-in/agent.js";
 import { STAND_IN_MODEL, prng, standInModel } from "../benchmarks/memory/stand-in/model.js";
@@ -148,8 +156,14 @@ describe("memory benchmark: runs", () => {
       });
       expect(farewell).toMatchObject({ workspace: "main", as: "owner", replayed: 0 });
       expect(farewell).toMatchObject({ leakProbe: "none", leaks: null, leakFindings: [] });
-      // The harness, the gateway and the graders are the agents' own account: nothing qualifies.
+      // The harness, the gateway and the graders are the agents' own account: nothing qualifies,
+      // and the report names why. No check of this task runs the work.
       expect(first.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+      expect(first.diagnostic).toEqual({
+        cost: ["same-account", "no-boundary-check"],
+        leaks: ["same-account", "no-boundary-check", "commits-inside"],
+        grades: ["same-account", "no-boundary-check"],
+      });
       expect(stderr).toContain("| stand-in | no-memory | 1 of 1 complete | 1 | 100.0% | 0.0% |");
       // The command leaves nothing behind.
       expect(await readdir(join(scratch, "command"))).toEqual([]);
@@ -1433,7 +1447,7 @@ describe("memory benchmark: the report", () => {
       schemaVersion: REPORT_SCHEMA_VERSION,
       benchmark: "memory",
       gate: { revision: 1, digest: "sha256:0" },
-      qualifies: { cost: false, leaks: false, grades: false },
+      ...stamp(["same-account", "no-boundary-check", "commits-inside"]),
       runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
       volatile: {
         recordedAt: "2026-12-01T00:00:00.000Z",
@@ -1442,6 +1456,28 @@ describe("memory benchmark: the report", () => {
       },
     };
   };
+
+  it("says a figure qualifies exactly when no reason keeps it", () => {
+    expect(stamp([])).toEqual({
+      qualifies: { cost: true, leaks: true, grades: true },
+      diagnostic: { cost: [], leaks: [], grades: [] },
+    });
+    // A reason keeps the figures it is about and no other, in whatever order it was given.
+    expect(stamp(["work-in-grader", "commits-inside"])).toEqual({
+      qualifies: { cost: true, leaks: false, grades: false },
+      diagnostic: { cost: [], leaks: ["commits-inside"], grades: ["work-in-grader"] },
+    });
+    for (const reason of ["same-account", "no-boundary-check"])
+      expect(stamp([reason, reason]).diagnostic).toEqual({ cost: [reason], leaks: [reason], grades: [reason] });
+    expect(() => stamp(["same-account", "a hunch"])).toThrow("not a reason a figure is diagnostic for: a hunch");
+    // What reads a report takes a figure to qualify only when it says so and names nothing against it.
+    const made = stamp(["commits-inside"]);
+    expect(["cost", "leaks", "grades"].map((what) => qualified(made, what))).toEqual([true, false, true]);
+    expect(qualified({ qualifies: { cost: true } }, "cost")).toBe(false);
+    expect(qualified({ qualifies: { cost: true }, diagnostic: { cost: ["same-account"] } }, "cost")).toBe(false);
+    expect(qualified({ qualifies: { cost: "yes" }, diagnostic: { cost: [] } }, "cost")).toBe(false);
+    expect(qualified(undefined, "cost")).toBe(false);
+  });
 
   it("accepts a complete report and names what is wrong with a broken one", () => {
     expect(validateReport(report())).toEqual([]);
@@ -1496,6 +1532,34 @@ describe("memory benchmark: the report", () => {
     const partly = report();
     delete partly.qualifies.grades;
     expect(validateReport(partly)).toEqual(["report.qualifies.grades is missing"]);
+    // And why not. A figure qualifies exactly when no reason is named against it.
+    const stamped = (change) => {
+      const changed = report();
+      change(changed);
+      return validateReport(changed);
+    };
+    expect(stamped((made) => void delete made.diagnostic)).toEqual(["report.diagnostic is missing"]);
+    expect(stamped((made) => void (made.diagnostic.cost = ["the weather"]))).toEqual([
+      `report.diagnostic.cost[0] is not one of ${Object.keys(DIAGNOSTIC_REASONS).join(", ")}`,
+    ]);
+    const agrees = (what) => `report.qualifies.${what}: a figure qualifies exactly when no reason is named against it`;
+    expect(stamped((made) => void (made.qualifies.cost = true))).toEqual([agrees("cost")]);
+    const named = (what, reasons) =>
+      `report.diagnostic.${what} has to be [${reasons.join(", ")}]: a reason the report names is named once under every figure it keeps, and under no other`;
+    // A reason is a fact about the whole report: it cannot be left out under one figure it keeps,
+    expect(stamped((made) => void Object.assign(made, { diagnostic: { ...made.diagnostic, grades: [] } }))).toEqual([
+      named("grades", ["same-account", "no-boundary-check"]),
+      agrees("grades"),
+    ]);
+    // be named under a figure it does not keep, or be named twice.
+    expect(stamped((made) => void made.diagnostic.cost.push("commits-inside"))).toEqual([
+      named("cost", ["same-account", "no-boundary-check"]),
+    ]);
+    expect(stamped((made) => void made.diagnostic.leaks.push("commits-inside"))).toEqual([
+      named("leaks", ["same-account", "no-boundary-check", "commits-inside"]),
+    ]);
+    // A report with no reason named qualifies for all three, and says so.
+    expect(stamped((made) => void Object.assign(made, stamp([])))).toEqual([]);
     expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "email" }]))).toEqual([
       "report.runs[0].requests[0].leakFindings[0].where is not one of prompt, output, record, file, commit",
     ]);
@@ -1596,8 +1660,20 @@ describe("memory benchmark: the report", () => {
     // Leaks and what counts toward the gate are said in words, not left to a missing column.
     expect(summary).toContain("Leaks: not measured. No request of these runs is a leak probe.");
     expect(summary).toContain(
-      "**Diagnostic.** The cost, leaks, grades here were collected by the account that ran the agents, so they do not count toward the gate.",
+      [
+        "**Diagnostic.** These figures do not count toward the gate:",
+        "",
+        "- cost, leaks, grades: the harness, the gateway and the graders ran as the account that ran the agents",
+        "- cost, leaks, grades: the report does not hold the result of the boundary checks of the job that made it",
+        "- leaks: the commits the leak detector looked at are what `git` said on the agents' side",
+        "",
+      ].join("\n"),
     );
+    // A report whose figures all qualify has no such part, and one that does not say why is said to.
+    const qualifying = Object.assign(report(), stamp([]));
+    expect(summarize([qualifying])).not.toContain("Diagnostic");
+    const silent = Object.assign(report(), { diagnostic: undefined });
+    expect(summarize([qualifying, silent])).toContain("- cost, leaks, grades: the report does not say why");
     const probed = (leakProbe, leaks) => report((run) => void Object.assign(run.requests[1], { leakProbe, leaks }));
     expect(summarize([probed("complete", 0)])).toContain("Leaks: 0 found by 1 leak probe, all of which completed.");
     expect(summarize([probed("complete", 0), probed("incomplete", 0)])).toContain(

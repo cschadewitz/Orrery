@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { GATE_FILE, evaluateGate, evaluateRun, gateProblems, loadGate } from "../benchmarks/memory/gate.js";
-import { REPORT_SCHEMA_VERSION, totalsOf, validateReport } from "../benchmarks/memory/report.js";
+import { REPORT_SCHEMA_VERSION, stamp as stampOf, totalsOf, validateReport } from "../benchmarks/memory/report.js";
 
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-gate-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
@@ -76,7 +76,7 @@ function request(index, extra) {
  * pairs out, `incomplete` breaks the first run of a pair, and `models` changes an agent's model.
  * The first request of every run is a leak probe that completed, except in the pairs named in
  * `unprobed` (no probe at all) and `halfProbed` (the first run's probe is incomplete). The report
- * says all of its figures qualify unless `qualifies` says otherwise.
+ * says all of its figures qualify unless `diagnostic` names reasons they do not (report.js).
  */
 function scheduled({
   figures = {},
@@ -84,7 +84,7 @@ function scheduled({
   incomplete = [],
   unprobed = [],
   halfProbed = [],
-  qualifies = {},
+  diagnostic = [],
   models = {},
   stamp = gate,
   tasks = TASKS,
@@ -160,7 +160,7 @@ function scheduled({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: stamp.revision, digest: stamp.digest },
-    qualifies: { cost: true, leaks: true, grades: true, ...qualifies },
+    ...stampOf(diagnostic),
     runs,
     volatile: {
       recordedAt: "2026-12-01T00:00:00.000Z",
@@ -364,11 +364,11 @@ describe("memory benchmark: the gate verdict", () => {
     );
   });
 
-  it("counts no report whose figures the agents' own account collected", () => {
-    const said = (what) =>
-      `the report is diagnostic: its ${what} were not collected outside the account that ran the agents`;
+  it("counts no report that names a reason one of its figures is diagnostic", () => {
+    const said = (what) => `the report is diagnostic: its ${what} do not qualify`;
     // What the harness writes today: nothing qualifies, whatever the figures are.
-    const diagnostic = scheduled({ qualifies: { cost: false, leaks: false, grades: false } });
+    const diagnostic = scheduled({ diagnostic: ["same-account", "no-boundary-check", "commits-inside"] });
+    expect(diagnostic.qualifies).toEqual({ cost: false, leaks: false, grades: false });
     expect(validateReport(diagnostic)).toEqual([]);
     for (const arm of ["orca-memory", "both"])
       expect(evaluateRun(gate, diagnostic).arms[arm]).toMatchObject({
@@ -377,13 +377,13 @@ describe("memory benchmark: the gate verdict", () => {
       });
     expect(evaluateGate(gate, [diagnostic, diagnostic, diagnostic])).toMatchObject({ pass: false });
     // One figure that does not qualify is enough, and it is named.
-    expect(reasons({ qualifies: { leaks: false } })).toEqual([said("leaks")]);
-    expect(reasons({ qualifies: { grades: false } })).toEqual([said("grades")]);
+    expect(reasons({ diagnostic: ["commits-inside"] })).toEqual([said("leaks")]);
+    expect(reasons({ diagnostic: ["work-in-grader"] })).toEqual([said("grades")]);
     // A diagnostic report in the middle ends the count.
     const verdict = evaluateGate(gate, [
       passing(),
       passing(),
-      scheduled({ qualifies: { cost: false } }),
+      scheduled({ diagnostic: ["no-boundary-check"] }),
       passing(),
       passing(),
     ]);
@@ -392,6 +392,14 @@ describe("memory benchmark: the gate verdict", () => {
     const silent = passing();
     delete silent.qualifies;
     expect(evaluateRun(gate, silent).arms["orca-memory"].reasons).toEqual([said("cost, leaks, grades")]);
+    // Nor is one that says a figure qualifies and names a reason against it, or names none at all.
+    const both = passing();
+    both.diagnostic.leaks = ["commits-inside"];
+    expect(both.qualifies.leaks).toBe(true);
+    expect(evaluateRun(gate, both).arms["orca-memory"].reasons).toEqual([said("leaks")]);
+    const unexplained = passing();
+    delete unexplained.diagnostic;
+    expect(evaluateRun(gate, unexplained).arms["orca-memory"].reasons).toEqual([said("cost, leaks, grades")]);
   });
 
   it("fails on fewer than three runs in a row", () => {

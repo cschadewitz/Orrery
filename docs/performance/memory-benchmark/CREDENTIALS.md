@@ -230,6 +230,7 @@ it is one:
 | --- | --- | --- |
 | Cost, model calls, tokens | the proxies, from the providers' own usage | the key boundary is built and its checks pass |
 | Leaks: a planted canary in what reached a model, or came back | the gateway, which sees every prompt and answer, and is the only way to a model | the gateway runs outside the sandbox |
+| Leaks: a planted canary in a file or a commit of a task's repository | the harness, reading its copy of the workspace as data; for the commits, `git` run as `orca-work` on that copy | the harness runs outside the sandbox and, for the commits, they are read that way (step 4) |
 | Task success and corrections, from checks on files | the harness, reading its copy of the workspace as data, never following a link out of it | the harness runs outside the sandbox |
 | Task success and corrections, from checks that run the work | a grader outside the sandbox, which has the launcher run the work inside as `orca-work` | the work is run as "Running the work to grade it" says, and the acceptance check there has passed in the same job |
 | What the daemon says of a run (status, turns, ids) | the daemon, inside | never. It decides when the harness looks, not what the verdict is |
@@ -303,8 +304,26 @@ does: one grade from work that was loaded or started by a trusted process makes 
 grades diagnostic.
 A report from a pull request, a developer's machine or a job where a check did not run says
 that none did. The gate's history is the scheduled workflow's reports only, and a report counts
-toward the three in a row only when all three qualified. That is a change to the gate's file
-and code, made in its own pull request before any ORCA arm is compared.
+toward the three in a row only when all three qualified.
+
+The first half of the stamp is built. A report names, under each of the three, every reason it
+is diagnostic (`diagnostic`, with the reasons in `report.js`), and says a measurement
+qualifies exactly when no reason is named for it. The gate counts a report only when it says
+all three qualify and names no reason against any. The harness names the reasons from what it
+knows of how it made the report: that it ran as the agents' account (`same-account`), that a
+check ran the work in a grader of its own account (`work-in-grader`), and two that it names in
+every report today:
+
+- `no-boundary-check`. The second half is not built: nothing tells the harness which job it
+  runs in or what that job's boundary checks and acceptance check found, so no report holds
+  those results, and none can qualify for anything. That is for the scheduled workflow
+  (step 5) to supply, and what it supplies is reviewed with it.
+- `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
+  two itself (what was sent to a model, what came back) and the files are read from the copy.
+  The commits are asked of `git` on the agents' side, so a count of none is that side's word
+  for them. They are to be read from the copy, by `git` run as `orca-work` the way work is
+  run to be graded (step 4). The fifth place, ORCA's own record of the run, is the daemon's
+  word and stays so: it can add a finding, and a count of none does not rest on it.
 
 ## How each claim is checked
 
@@ -458,8 +477,9 @@ the agents can see. Three things carry it:
 What this does not change, and why no report made this way qualifies either: the commits the
 leak detector reads are still what `git` says on the agents' side; a `command` check's grader
 would still run as the harness, so a task that has one is refused on this side until step 4;
-no proxy is started by anything but a test; and the report carries no stamp of how it was
-made.
+no proxy is started by anything but a test; and the report holds no result of its job's
+boundary checks. A report says the first and the last of these itself (`commits-inside`,
+`no-boundary-check`: "How the gate is kept to it").
 
 The tests that make a sandbox need root and are skipped where the suite is not root, as the
 sandbox's own are. What shows the arrangement on the hosted runner is a step of the job
@@ -507,8 +527,9 @@ Each step is its own pull request, and none before the fifth has a secret.
 2. The proxy with reservations and socket files, the price file with limits, the gateway's
    hosted backends. Cost qualifies from here.
 3. The harness and the gateway outside the sandbox; the report's stamp; the gate counting only
-   reports that qualify. Leaks qualify from here. Checks on files are collected outside from
-   here, but a report's grades qualify only when all of its checks do.
+   reports that qualify. Leaks qualify from here, but for the commits, which wait for step 4.
+   Checks on files are collected outside from here, but a report's grades qualify only when
+   all of its checks do.
 4. Graders outside the sandbox that have the launcher run the work as `orca-work`; probes; the
    grading acceptance check on the hosted runner. Grades qualify from here, and not before.
 5. The scheduled workflow and the keys. It needs steps 1 and 2. Its reports stay diagnostic,

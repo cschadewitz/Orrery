@@ -43,9 +43,12 @@
  *
  * **What qualifies.** `qualifies` says, for cost, leaks and grades, whether the report's
  * figures were collected outside what the account that ran the agents can write, signal or
- * trace (#1392). The harness and the agents are
- * one account today, so all three are false and every report is diagnostic: the gate counts
- * none of them (gate.js).
+ * trace (#1392), and `diagnostic` says why not: under each figure, every reason of
+ * `DIAGNOSTIC_REASONS` that keeps it from qualifying. A figure qualifies exactly when no reason
+ * is named for it. The harness names the reasons from how the report was made (`stamp`), and
+ * two of them are named in every report made today: no report holds the result of its job's
+ * boundary checks, and the commits the leak detector looks at are the agents' side's word. So
+ * every report is diagnostic, and the gate counts none of them (gate.js).
  *
  * `replayed` counts the corrections a task plays back from an earlier review, which
  * are the same in every arm and so are kept out of `corrections`. `staleErrors` counts the
@@ -59,13 +62,64 @@
  */
 import { LEAK_PLACES } from "./leaks.js";
 
-export const REPORT_SCHEMA_VERSION = 4;
+export const REPORT_SCHEMA_VERSION = 5;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
 export const FAILURE_REASONS = ["missing-version", "setup", "request-error", "timeout", "cleanup", "accounting"];
 export const LEAK_PROBES = ["none", "complete", "incomplete"];
 export const QUALIFYING = ["cost", "leaks", "grades"];
+
+/**
+ * Every reason a figure of a report is diagnostic: the figures it `keeps` from qualifying and
+ * what it `says` to a person. A reason is a fact about how the report was made, and it is
+ * named under every figure it keeps.
+ */
+export const DIAGNOSTIC_REASONS = {
+  "same-account": {
+    keeps: QUALIFYING,
+    says: "the harness, the gateway and the graders ran as the account that ran the agents",
+  },
+  "no-boundary-check": {
+    keeps: QUALIFYING,
+    says: "the report does not hold the result of the boundary checks of the job that made it",
+  },
+  "commits-inside": {
+    keeps: ["leaks"],
+    says: "the commits the leak detector looked at are what `git` said on the agents' side",
+  },
+  "work-in-grader": {
+    keeps: ["grades"],
+    says: "a check ran the work in a process of the harness's own account",
+  },
+};
+const REASONS = Object.keys(DIAGNOSTIC_REASONS);
+
+/**
+ * What a report says of its figures, from the `reasons` that hold for it: `{ qualifies,
+ * diagnostic }`. This is the only place a figure is said to qualify, and it says so exactly
+ * when no reason keeps it.
+ */
+export function stamp(reasons) {
+  const unknown = reasons.filter((reason) => !REASONS.includes(reason));
+  if (unknown.length) throw new Error(`not a reason a figure is diagnostic for: ${unknown.join(", ")}`);
+  const diagnostic = Object.fromEntries(
+    QUALIFYING.map((what) => [
+      what,
+      REASONS.filter((reason) => reasons.includes(reason) && DIAGNOSTIC_REASONS[reason].keeps.includes(what)),
+    ]),
+  );
+  return {
+    qualifies: Object.fromEntries(QUALIFYING.map((what) => [what, diagnostic[what].length === 0])),
+    diagnostic,
+  };
+}
+
+/** Whether `report` says its `what` qualifies: it says so, and names no reason against it. */
+export const qualified = (report, what) =>
+  report?.qualifies?.[what] === true &&
+  Array.isArray(report.diagnostic?.[what]) &&
+  report.diagnostic[what].length === 0;
 
 const oneOf = (...values) => ({ oneOf: values });
 const listOf = (item) => ({ listOf: item });
@@ -76,6 +130,7 @@ export const REPORT_SHAPE = {
   benchmark: oneOf("memory"),
   gate: { revision: "count", digest: "string" },
   qualifies: { cost: "boolean", leaks: "boolean", grades: "boolean" },
+  diagnostic: { cost: listOf(oneOf(...REASONS)), leaks: listOf(oneOf(...REASONS)), grades: listOf(oneOf(...REASONS)) },
   runs: listOf({
     key: { task: "string", configuration: "string", arm: "string", seed: "count" },
     status: oneOf(...RUN_STATUSES),
@@ -202,6 +257,17 @@ export function validateReport(report) {
   const problems = [];
   shapeProblems(report, REPORT_SHAPE, "report", problems);
   if (problems.length) return problems;
+  // The reasons are a statement about the whole report: one that is named at all is named
+  // under every figure it keeps, once. And a figure qualifies exactly when none is named for it.
+  const expected = stamp(QUALIFYING.flatMap((what) => report.diagnostic[what]));
+  for (const what of QUALIFYING) {
+    if (JSON.stringify(report.diagnostic[what]) !== JSON.stringify(expected.diagnostic[what]))
+      problems.push(
+        `report.diagnostic.${what} has to be [${expected.diagnostic[what].join(", ")}]: a reason the report names is named once under every figure it keeps, and under no other`,
+      );
+    if (report.qualifies[what] !== (report.diagnostic[what].length === 0))
+      problems.push(`report.qualifies.${what}: a figure qualifies exactly when no reason is named against it`);
+  }
   report.runs.forEach((run, r) => {
     const at = `report.runs[${r}]`;
     if ((run.status === "complete") !== (run.failure === null))

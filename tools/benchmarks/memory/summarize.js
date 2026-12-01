@@ -9,8 +9,11 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+import { DIAGNOSTIC_REASONS, QUALIFYING, qualified } from "./report.js";
+
 const num = (x) => Math.round(x).toLocaleString("en-US");
 const pct = (part, whole) => (whole === 0 ? "n/a" : `${((100 * part) / whole).toFixed(1)}%`);
+const saying = (reason) => DIAGNOSTIC_REASONS[reason]?.says ?? reason;
 const per = (total, count) => (count === 0 ? "n/a" : (total / count).toFixed(2));
 
 /** Reports as Markdown. Rows are in first-seen order of configuration, then arm. */
@@ -72,14 +75,21 @@ export function summarize(reports) {
             : `, of which ${num(expected - complete)} did not complete: what those found is not a clean count.`),
     "",
   );
-  const diagnostic = [
-    ...new Set(reports.flatMap((report) => ["cost", "leaks", "grades"].filter((what) => !report.qualifies[what]))),
-  ];
-  if (diagnostic.length)
-    lines.push(
-      `**Diagnostic.** The ${diagnostic.join(", ")} here were collected by the account that ran the agents, so they do not count toward the gate.`,
-      "",
-    );
+  // What does not count toward the gate, and why: each reason once, with the figures it keeps.
+  const kept = new Map();
+  for (const report of reports)
+    for (const what of QUALIFYING) {
+      if (qualified(report, what)) continue;
+      const reasons = report.diagnostic?.[what] ?? [];
+      for (const says of reasons.length ? reasons.map(saying) : ["the report does not say why"])
+        kept.set(says, (kept.get(says) ?? new Set()).add(what));
+    }
+  if (kept.size) {
+    lines.push("**Diagnostic.** These figures do not count toward the gate:", "");
+    for (const [says, figures] of kept)
+      lines.push(`- ${QUALIFYING.filter((what) => figures.has(what)).join(", ")}: ${says}`);
+    lines.push("");
+  }
 
   const versions = new Set();
   for (const run of runs) {

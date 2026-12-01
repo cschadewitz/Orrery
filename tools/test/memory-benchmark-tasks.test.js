@@ -360,6 +360,12 @@ describe("memory benchmark: the tasks through ORCA", () => {
       ]);
       // A stand-in run is diagnostic, whatever it found.
       expect(report.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+      // Two of these tasks have checks that run the work, which their graders load as the harness.
+      expect(report.diagnostic).toEqual({
+        cost: ["same-account", "no-boundary-check"],
+        leaks: ["same-account", "no-boundary-check", "commits-inside"],
+        grades: ["same-account", "no-boundary-check", "work-in-grader"],
+      });
     },
     RUN_TIMEOUT,
   );

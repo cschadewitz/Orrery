@@ -17,7 +17,7 @@
  *
  * That makes every grade here diagnostic. A grader that imports or starts the work runs it
  * in its own process, as the account the benchmark runs as, and work can make such a process
- * do anything. A report says so (`qualifies.grades` is false) and the gate counts none. Work
+ * do anything. A report says so (`work-in-grader`, report.js) and the gate counts none. Work
  * run under an account and a sandbox of its own, with the verdict made outside from values,
  * is "Running the work to grade it" in docs/performance/memory-benchmark/CREDENTIALS.md,
  * and these helpers change when that is built (#1392).
