@@ -510,6 +510,8 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
        await probe({
          adds: async () => [(await load("sum.js")).sum(1, 2), process.getuid(), process.getgid(), process.cwd()],
          never: () => new Promise(() => setInterval(() => {}, 1000)),
+         floods: () => new Promise(() => { const more = () => process.stdout.write("x".repeat(65536), more); more(); }),
+         gives: () => process.exit(3),
        });\n`,
     );
     const ran = (part, view, timeoutMs = 30_000) =>
@@ -528,8 +530,21 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
     const ended = await ran("adds", view);
     expect(ended.status).toBe(0);
     expect(probed(ended)).toEqual([3, 65532, 65532, view.dir]);
-    // Work that is ended at its time has no status, as a probe's own process has none.
-    expect(await ran("never", view, 1000)).toEqual({ status: null, stdout: "" });
+    // Work that ended by itself and not well has an answer, which a check is judged from.
+    const badly = await ran("gives", view);
+    expect(badly.status).toBe(3);
+    expect(() => probed(badly)).toThrow("the probe did not end well");
+    // Work that was ended at its time, or for what it wrote, has none: it is an error, as work
+    // that could not be run is, and no failed check.
+    const noAnswer = async (part, timeoutMs) => {
+      try {
+        return await ran(part, view, timeoutMs);
+      } catch (error) {
+        return [error.message, error.noAnswer];
+      }
+    };
+    expect(await noAnswer("never", 1000)).toEqual(["the work had not ended after 1000 ms, and was ended", true]);
+    expect(await noAnswer("floods", 30_000)).toEqual(["the work wrote more than it may, and was ended", true]);
     await view.release();
 
     // A view of a side without the account is closed to it: the work is not run, which is an

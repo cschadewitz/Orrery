@@ -112,8 +112,9 @@ no such check: `smoke`, `probe-instruction-file`, `probe-own-memory` and
 hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
 Code and Codex, and the other eleven with `--work-account`, under the stand-in agent. The same
 job then makes the grading acceptance check (`sandbox/grading-check.js`): work written to
-attack its own grade is graded this way, and nothing may come of it but a failed check
-([CREDENTIALS.md](CREDENTIALS.md), "Running the work to grade it").
+attack its own grade is graded this way, and nothing may come of it but a failed check, or no
+verdict at all where it was cut off ([CREDENTIALS.md](CREDENTIALS.md), "Running the work to
+grade it").
 
 A report made on that side does not qualify either, and says why (`diagnostic`, under
 [The report](#the-report)): nothing in it says the boundary checks held in the job that made
@@ -379,9 +380,12 @@ part loads nothing of the work, so what it prints is what the files hold. A part
 the work prints the work's word, so a fact about the files is never asked of one.
 
 So whatever the work makes its probe print, the only line that passes is the one correct work
-returns for those inputs. A probe that does not end with 0, is cut off at its limit of time
-(`timeoutMs`, a minute when not said) or output (1 MiB), or whose last line is not such a
-value, fails its check. No check runs a command of the task's choosing.
+returns for those inputs. A probe that does not end with 0, or whose last line is not such a
+value, fails its check. One that is cut off at its limit of time (`timeoutMs`, a minute when
+not said) or output (1 MiB) fails its check where the harness runs it itself. Where it is run
+as the work's account in a sandbox of its own (`--work-account`), it has no answer: its run
+fails and does not complete, and no check passes or fails for it. No check runs a command of
+the task's choosing.
 
 What runs the probe depends on where the harness runs. By default it is a child process of
 the harness with the harness's account, which is no boundary, and a report names that
