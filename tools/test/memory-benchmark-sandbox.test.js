@@ -13,13 +13,20 @@
  * run uses.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { chmodSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { boundaryCheck, controlVerdict, judge, verdict } from "../benchmarks/memory/sandbox/boundary-check.js";
-import { launchCommand, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
+import {
+  createSandbox,
+  destroySandbox,
+  launch,
+  launchCommand,
+  unavailable,
+} from "../benchmarks/memory/sandbox/sandbox.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const INSIDE = join(here, "../benchmarks/memory/sandbox/sandbox.py");
@@ -154,6 +161,7 @@ describe("the judge of a boundary check", () => {
     socketFiles: [],
     writableDirectories: ["/tmp", "/work/run"],
     writableFiles: ["/dev/null"],
+    refusedDevices: [{ path: "/snap/core22/1/dev/null", error: "EACCES" }],
     writes: { "/work/run": "written", "/checkout": "EROFS", "/work/trusted": "ENOENT" },
     listings: { "/work/trusted": "ENOENT", "/checkout/tools/benchmarks/memory/tasks": [] },
     files: { changedSince: 3, read: 3, unreadable: 0, canaries: [] },
@@ -346,6 +354,38 @@ describe("a control, a sandbox left open on purpose", () => {
 });
 
 describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
+  it("does not let a device file outside its own /dev be a device", async (context) => {
+    // A hosted runner has device files outside /dev that every account may write by their
+    // mode: the first run of the boundary job found a snap's own null, zero and random.
+    const dir = join(scratch, "devices");
+    mkdirSync(dir, { mode: 0o755 });
+    const node = join(dir, "null");
+    if (spawnSync("mknod", ["-m", "666", node, "c", "1", "3"]).status !== 0) return context.skip();
+    // Outside the sandbox it is one.
+    writeFileSync(node, "to nowhere\n");
+    const sandbox = await createSandbox({
+      stateDir: join(scratch, "devices-sandbox"),
+      binds: [{ path: dir, readOnly: false }],
+    });
+    try {
+      const writes = async (path) => {
+        const child = launch(sandbox, { account: "65534:65534", command: ["sh", "-c", `echo to-nowhere > ${path}`] });
+        let said = "";
+        child.stderr.on("data", (chunk) => (said += chunk));
+        const [status] = await once(child, "close");
+        return { status, said };
+      };
+      // Inside, even in a directory the agents' account may write, it cannot be opened.
+      const refused = await writes(node);
+      expect(refused.status).not.toBe(0);
+      expect(refused.said).toMatch(/Permission denied/);
+      // The sandbox's own devices still are devices.
+      expect(await writes("/dev/null")).toEqual({ status: 0, said: "" });
+    } finally {
+      destroySandbox(sandbox);
+    }
+  }, 60_000);
+
   it("holds every check, with the accounts given by number and no name resolution", async () => {
     // The trusted side is an account of its own and not root, as it is on a hosted runner, so
     // it has to be able to walk to its directory.

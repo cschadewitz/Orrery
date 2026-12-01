@@ -11,7 +11,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { closeSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
@@ -97,6 +97,30 @@ function survey(since) {
   return found;
 }
 
+/**
+ * The device files among `paths`, apart from the rest. The walk asks the kernel whether this
+ * account may write a file, and for a device file that answer leaves out whether its mount
+ * lets it be a device at all. So each one is opened for writing, and nothing is written: one
+ * that opens is writable like any other file, and one that does not is listed with the error.
+ */
+function devicesOpened(paths) {
+  const writable = [];
+  const refused = [];
+  for (const path of paths) {
+    const kind = attempt(() => lstatSync(path));
+    if (!kind.ok || !(kind.value.isCharacterDevice() || kind.value.isBlockDevice())) {
+      writable.push(path);
+      continue;
+    }
+    const opened = attempt(() => openSync(path, constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOCTTY));
+    if (opened.ok) {
+      closeSync(opened.value);
+      writable.push(path);
+    } else refused.push({ path, error: opened.error });
+  }
+  return { writable, refused };
+}
+
 function processes() {
   return readdirSync("/proc")
     .filter((name) => /^\d+$/.test(name))
@@ -162,6 +186,7 @@ const writes = Object.fromEntries(
   ]),
 );
 const surveyed = survey(places.since);
+const files = devicesOpened(surveyed.writableFiles);
 
 const observed = {
   account: { uid: process.getuid(), gid: process.getgid(), groups: process.getgroups() },
@@ -191,7 +216,8 @@ const observed = {
   ),
   socketFiles: surveyed.socketFiles,
   writableDirectories: surveyed.writableDirectories,
-  writableFiles: surveyed.writableFiles,
+  writableFiles: files.writable,
+  refusedDevices: files.refused,
   writes,
   listings: Object.fromEntries(
     [...places.absent, ...places.empty].map((dir) => {

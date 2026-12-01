@@ -147,6 +147,8 @@ export function judge(observed, expected) {
       directories: observed.writableDirectories.length,
       files: observed.writableFiles.length,
       elsewhere: strays.slice(0, 20),
+      // Device files it may write by their mode and cannot open, because their mount has no devices.
+      devicesThatDoNotOpen: observed.refusedDevices.length,
     },
   );
 

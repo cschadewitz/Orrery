@@ -69,11 +69,13 @@ def init(spec):
         mount("--bind", os.path.join("/dev", name), held)
 
     # Everything of the runner that is still there is there to read and run, not to write:
-    # some of its directories and programs are writable by every account.
+    # some of its directories and programs are writable by every account. Nor is a device file
+    # in it a device: a runner has some outside /dev that every account may write (a snap's
+    # image carries its own), and the sandbox's devices are the few in its own /dev.
     for path in mount_points():
         if path == "/proc" or path == "/run" or path.startswith(("/proc/", "/run/", "/dev/")) or path == "/dev":
             continue
-        mount("-o", "remount,bind,ro", path)
+        mount("-o", "remount,bind,ro,nodev", path)
 
     # The sandbox's own places, empty.
     mount("-t", "tmpfs", "-o", "mode=0755", "tmpfs", "/dev")
@@ -97,9 +99,8 @@ def init(spec):
         held = os.path.join(stage, str(index))
         os.makedirs(bind["path"], mode=0o755, exist_ok=True)
         mount("--move", held, bind["path"])
-        if bind["readOnly"]:
-            mount("-o", "remount,bind,ro", bind["path"])
-        else:
+        mount("-o", "remount,bind,nodev" + (",ro" if bind["readOnly"] else ""), bind["path"])
+        if not bind["readOnly"]:
             own.append(bind["path"])
         os.rmdir(held)
     for name in DEVICES:

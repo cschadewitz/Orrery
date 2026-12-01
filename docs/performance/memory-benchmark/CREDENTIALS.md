@@ -92,7 +92,8 @@ namespace in which `/run` and `/tmp` are empty, the runner's home and work direc
 mounted, and the checkout, the agents' install and one run directory are bound in (the first
 two read-only). Every other mount of the runner is read-only there, because a hosted runner has
 directories and programs that every account may write, and `/dev` is the sandbox's own, with
-six devices and its own terminals.
+six devices and its own terminals. No other mount carries devices there: a runner also has
+device files outside `/dev` that every account may write.
 The checkout is bound in without the benchmark's tasks: the graders and the values they expect
 stay outside. Processes enter it through one launcher, which sets the account (`orca-bench`, or
 `orca-work` for work that is run to be graded; each with no supplementary groups and no sudoers
@@ -300,9 +301,15 @@ the agents' sandbox, and of claim 8 that the trusted side's directories and the 
 there. They run as the job "Memory benchmark boundary" on the hosted runner (`ubuntu-24.04`),
 with the agents' side as `orca-bench` and the trusted side as the runner's own account, which
 is not root. The job first makes a control: a sandbox whose trusted directory is left in view
-has to be caught, and by the check that is there to catch it. On the pull request that added
-the job the control was caught and every check held. That says the mechanism works on that
-runner image with a canary; it does not say anything about a key, and no key is in that job.
+has to be caught, by the check that is there to catch it and by no other.
+
+The job found two things on that runner that a Linux machine had not shown. A trusted account
+that is not root has to be able to walk to its own directory, which the check's setup had not
+allowed. And in one run of two, a snap's image was mounted with device files of its own that
+every account may write, which is why no mount of the runner carries devices in the sandbox.
+With both fixed, the control is caught and every check holds on the pull request that added
+the job. That says the mechanism works on that runner image with a canary; it does not say
+anything about a key, and no key is in that job.
 
 Running work to grade it was tried the same way. A script was started from outside into
 namespaces of its own within such a sandbox, as a third account, behind a wrapper that closes
