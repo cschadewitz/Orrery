@@ -9,6 +9,8 @@ import { StructuredForm } from "../src/config/structured-form/structured-form.js
 import { projectEdits } from "../src/config/structured-form/collection-model.js";
 import type { EditIntent, FieldError, FieldShape } from "../src/config/structured-form/contracts.js";
 import { PRESENTATION, shapeSpellings } from "../src/config/structured-form/presentation.js";
+import { configurationReferenceChoices } from "../src/config/reference-choices.js";
+import { capabilityState, withCapabilityState } from "../src/config/structured-form/capability-checklist.js";
 import { harness, type Harness } from "./harness.js";
 
 const shape = ConfigFormSchemaSchema.parse(describeConfigFormSchema()).root as FieldShape;
@@ -47,6 +49,7 @@ function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
           setValue(current);
         }}
         onShowRaw={onShowRaw}
+        referenceChoices={(path) => configurationReferenceChoices(value, undefined, path)}
         presentation={PRESENTATION}
         spelling=""
       />
@@ -192,5 +195,100 @@ describe("the short settings view (#1362)", () => {
     fireEvent.click(kind);
     expect(screen.getByRole("menuitem", { name: "A worktree per work item" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Kepler task" })).toBeNull();
+  });
+});
+
+describe("one place per concept in the settings form (#1365)", () => {
+  const CATALOG = {
+    ...FIRST_RUN,
+    capabilities: {
+      mcpServers: { github: { command: "gh-mcp" }, files: { command: "fs-mcp" } },
+      skills: { review: { path: "skills/review" } },
+      workspace: { mcpServers: { enable: ["github"] } },
+    },
+  };
+
+  it("reads and writes a scope's selection the way the resolver reads it", () => {
+    expect(capabilityState({ enable: ["a"] }, "a")).toBe("on");
+    expect(capabilityState({ disable: ["a"] }, "a")).toBe("off");
+    expect(capabilityState({ replace: ["b"] }, "a")).toBe("off");
+    expect(capabilityState({ available: ["a"] }, "a")).toBe("available");
+    expect(capabilityState(undefined, "a")).toBe("inherit");
+    expect(withCapabilityState(undefined, "a", "on")).toEqual({ enable: ["a"] });
+    expect(withCapabilityState({ enable: ["a"] }, "a", "off")).toEqual({ disable: ["a"] });
+    expect(withCapabilityState({ enable: ["a"] }, "a", "inherit")).toBeUndefined();
+    expect(withCapabilityState({ replace: ["a", "b"] }, "a", "off")).toEqual({ replace: ["b"] });
+    expect(withCapabilityState({ replace: ["a"] }, "a", "off")).toEqual({ replace: [] });
+    expect(withCapabilityState({ enable: ["b"], disable: [] }, "a", "available")).toEqual({
+      enable: ["b"],
+      disable: [],
+      available: ["a"],
+    });
+  });
+
+  it("draws one checklist per scope in place of its eight lists, writing the same keys", () => {
+    const form = renderShort(CATALOG);
+    fireEvent.click(screen.getByRole("button", { name: "Tools and skills" }));
+    const scope = screen.getByRole("group", { name: "Every agent starts with" });
+    expect(within(scope).queryByText(/only these|turn on$|turn off$/)).toBeNull();
+    const github = within(scope).getByRole("button", { name: "MCP server github" });
+    expect(github.textContent).toBe("On");
+    expect(within(scope).getByRole("button", { name: "Skill review" }).textContent).toBe("As inherited");
+    fireEvent.click(within(scope).getByRole("button", { name: "MCP server files" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Workflows may turn on" }));
+    expect(form.onEdit).toHaveBeenLastCalledWith([
+      {
+        kind: "set",
+        path: ["capabilities", "workspace", "mcpServers"],
+        value: { enable: ["github"], available: ["files"] },
+      },
+    ]);
+  });
+
+  it("keeps a file nobody edited exactly as it was", () => {
+    const form = renderShort(CATALOG);
+    for (const name of ["Tools and skills", "Concurrency limits", "Role overrides", "More agent settings"])
+      fireEvent.click(screen.getByRole("button", { name }));
+    expect(form.onEdit).not.toHaveBeenCalled();
+    expect(form.current()).toBe(CATALOG);
+  });
+
+  it("holds every session cap under Concurrency limits, and none in an agent's own settings", () => {
+    const form = renderShort({
+      ...FIRST_RUN,
+      agents: [{ ...FIRST_RUN.agents[0], maxSessions: 2 }],
+      hosts: [{ id: "box", type: "ssh", host: "box.example", maxSessions: 4 }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "More agent settings" }));
+    expect(screen.queryByLabelText(/^Sessions at once/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Concurrency limits" }));
+    expect(
+      screen.getByLabelText<HTMLInputElement>(/^Agent claude: sessions at once/, { selector: "input" }).value,
+    ).toBe("2");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Host box: sessions at once/, { selector: "input" }).value).toBe(
+      "4",
+    );
+    expect(screen.getByText(/under Planning policy/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Agent claude: sessions at once/, { selector: "input" }), {
+      target: { value: "3" },
+    });
+    expect(form.onEdit).toHaveBeenLastCalledWith([{ kind: "set", path: ["agents", 0, "maxSessions"], value: 3 }]);
+  });
+
+  it("chooses which agent fills each role beside the roles agents list", () => {
+    const form = renderShort({
+      ...FIRST_RUN,
+      agents: [FIRST_RUN.agents[0], { id: "codex", command: "codex-acp", roles: ["builder", "reviewer"] }],
+      roles: { planner: "codex" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Role overrides" }));
+    const builder = screen.getByLabelText<HTMLSelectElement>(/^builder/);
+    expect(builder.value).toBe("");
+    expect(builder.options[0]?.textContent).toBe("First listing it (claude)");
+    expect(screen.getByLabelText<HTMLSelectElement>(/^planner/).value).toBe("codex");
+    fireEvent.change(builder, { target: { value: "codex" } });
+    expect(form.onEdit).toHaveBeenLastCalledWith([{ kind: "set", path: ["roles", "builder"], value: "codex" }]);
+    fireEvent.change(screen.getByLabelText(/^planner/), { target: { value: "" } });
+    expect(form.onEdit).toHaveBeenLastCalledWith([{ kind: "remove", path: ["roles", "planner"] }]);
   });
 });
