@@ -42,7 +42,7 @@ import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
 import { PaletteConnectAgent } from "./agents/palette-connect.js";
 import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
-import { PalettePrompts } from "./template-authoring/palette-prompts.js";
+import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
 import {
@@ -390,7 +390,11 @@ export function App(): JSX.Element {
             ) : route?.kind === "prompts" ? (
               /* The Prompts tab (#1380): prompt templates beside the workflows that use them. */
               <WorkflowsHome tab="prompts" onOpen={navigate}>
-                <PromptsSurface templateId={route.templateId} onOpen={navigate} />
+                <PromptsSurface
+                  templateId={route.templateId}
+                  createRequest={route.create ? route : undefined}
+                  onOpen={navigate}
+                />
               </WorkflowsHome>
             ) : (
               <WorkflowsHome tab="workflows" onOpen={navigate}>
@@ -458,6 +462,7 @@ export function App(): JSX.Element {
       <PaletteConnectAgent onOpen={navigate} />
       <PaletteNewWorkflow onOpen={navigate} />
       <PalettePrompts onOpen={navigate} />
+      <PaletteNewPrompt onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one

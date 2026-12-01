@@ -62,7 +62,7 @@ export type Route =
   /** `orca://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
   | { kind: "workflows"; surface: "workflows"; create?: boolean }
   /** `orca://prompts[/<template id>]` (#1380): the Prompts tab of Workflows, a template selected. */
-  | { kind: "prompts"; surface: "workflows"; templateId?: string }
+  | { kind: "prompts"; surface: "workflows"; templateId?: string; create?: boolean }
   | { kind: "agent"; surface: "agents"; agentId: string }
   /** `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. */
   | { kind: "launch"; surface: "config"; workflowId?: string }
@@ -165,7 +165,13 @@ export function resolveRoute(url: string): Route | undefined {
     case "prompts": {
       // A template id may hold a slash (`sdlc/review`, a pack variant `team/review`).
       const templateId = segments.map(decodeURIComponent).join("/");
-      return { kind: "prompts", surface: "workflows", ...(templateId !== "" ? { templateId } : {}) };
+      return {
+        kind: "prompts",
+        surface: "workflows",
+        ...(templateId !== "" ? { templateId } : {}),
+        // `orca://prompts?new` opens the New template sheet (#1379).
+        ...(templateId === "" && parsed.searchParams.has("new") ? { create: true } : {}),
+      };
     }
     case "launch": {
       if (first !== undefined) return undefined;
@@ -200,6 +206,9 @@ export const launchUrl = (workflowId?: string): string =>
 
 /** The Workflows list; `create` opens the New workflow sheet on it (#1373). */
 export const workflowsUrl = (create = false): string => (create ? "orca://workflows?new" : "orca://workflows");
+
+/** The Prompts tab of Workflows with its New template sheet open (#1379). */
+export const newPromptUrl = (): string => "orca://prompts?new";
 
 /** The Prompts tab of Workflows (#1380), on one prompt template when `templateId` is given. */
 export const promptsUrl = (templateId?: string): string =>
@@ -348,7 +357,7 @@ export function describeRoute(route: Route): { type: string; id: string } {
     case "workflows":
       return { type: "workflows", id: route.create ? "new workflow" : "list" };
     case "prompts":
-      return { type: "prompt template", id: route.templateId ?? "list" };
+      return { type: "prompt template", id: route.templateId ?? (route.create ? "new prompt template" : "list") };
     case "launch":
       return { type: "launch", id: route.workflowId ?? "guided launch" };
     case "connect":

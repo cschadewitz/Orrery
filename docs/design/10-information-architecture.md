@@ -198,6 +198,7 @@ orca://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
 orca://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
 orca://prompts                         the Prompts tab of Workflows (#1380)
 orca://prompts/sdlc/review             the Prompts tab, that prompt template selected
+orca://prompts?new                     the Prompts tab with the New template sheet open (#1379)
 orca://agent/claude-local              agents, that agent's card
 ```
 

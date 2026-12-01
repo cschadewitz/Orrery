@@ -1101,3 +1101,52 @@ test("a new workflow is created, published as v1 and offered to Launch work (#13
   // Chosen once the launch context lists the workflow the publish registered.
   await expect(workspace).toContainText("Smoke created (1)");
 });
+
+/* Also last, because it adds a prompt template to the fixture daemon (#1379): on the Prompts
+   tab a person creates a template, saves it and applies the catalog, with no file edited by
+   hand. Collisions and the exclusive create are the daemon's own tests. */
+test("a new prompt template is created, saved and applied from the Prompts tab (#1379)", async () => {
+  const pane = await gotoSurface("workflows");
+  await pane.getByRole("group", { name: "Workflows view" }).getByRole("button", { name: "Prompts" }).click();
+  await page.getByRole("button", { name: "New template" }).first().click();
+  const sheet = page.getByRole("dialog", { name: "New prompt template" });
+  await sheet.getByRole("textbox", { name: /Name/ }).fill("Smoke prompt");
+  await expect(sheet.getByRole("textbox", { name: /Id/ })).toHaveValue("smoke-prompt");
+  await expect(sheet).toContainText("Saved as smoke-templates/smoke-prompt.md");
+  await sheet.getByRole("button", { name: "Create template" }).click();
+  await expect(sheet).toBeHidden();
+
+  const list = page.getByRole("navigation", { name: "Prompt templates" });
+  await expect(list.getByRole("button", { name: /smoke-prompt/ })).toContainText("draft");
+  const source = page.getByRole("textbox", { name: /^Template source/ });
+  await expect(source).toHaveValue(/id: "smoke-prompt"/);
+  await source.fill((await source.inputValue()) + "Smoke instruction.\n");
+  await page.getByRole("button", { name: "Validate and review" }).click();
+  await page.getByRole("button", { name: "Save reviewed source" }).click();
+  await expect(list.getByRole("button", { name: /smoke-prompt/ })).toContainText("unused");
+  await page.getByRole("button", { name: "Review saved catalog for Apply" }).click();
+  await page.getByRole("button", { name: "Apply reviewed template catalog" }).click();
+  await expect(page.getByText(/^Apply outcome: (applied|unchanged)\.$/)).toBeVisible();
+});
+
+/* After the two above (#1373's workflow, #1379's templates path): an agent step's inline prompt
+   becomes a template the step then names, and the draft still publishes. */
+test("an agent step's prompt is saved as a template and the step uses it (#1379)", async () => {
+  const pane = await gotoSurface("workflows");
+  await pane.getByRole("group", { name: "Workflows view" }).getByRole("button", { name: "Workflows" }).click();
+  const row = page.locator(".orca-wflist__table tbody tr", { hasText: "smoke-created" });
+  await row.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("list", { name: "Nodes, in file order" }).getByRole("button", { name: /work/ }).click();
+  await page.getByRole("button", { name: "Save as template…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save prompt as template" });
+  await dialog.getByRole("textbox", { name: /Name/ }).fill("Smoke step prompt");
+  await expect(dialog).toContainText("Saved as smoke-templates/smoke-step-prompt.md");
+  await dialog.getByRole("button", { name: "Save as template" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("textbox", { name: /^Template/ })).toHaveValue("smoke-step-prompt");
+
+  const bar = page.getByRole("group", { name: "Workflow draft" });
+  await bar.getByRole("button", { name: "Review and publish" }).click();
+  await page.locator(".orca-wfedit__review-head").getByRole("button", { name: "Publish v2" }).click();
+  await expect(page.getByText("smoke-created v2")).toBeVisible();
+});

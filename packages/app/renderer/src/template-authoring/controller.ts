@@ -1,5 +1,6 @@
 /** Revision- and target-fenced source drafts over explicitly injected authoring ports. */
 import {
+  CreateRefused,
   exportSource,
   sameTarget,
   type AuthoringCandidate,
@@ -24,8 +25,12 @@ export interface AuthoringState {
   readonly review?: AuthoringReview;
   readonly preview?: PromptPreview;
   readonly errors?: readonly AuthoringError[];
-  readonly variants?: readonly { readonly key: string; readonly id: string }[];
+  /** Sources created here and not saved yet: pack variants, and new templates (#1379) with `path`. */
+  readonly variants?: readonly { readonly key: string; readonly id: string; readonly path?: string }[];
 }
+
+export type CreateOutcome =
+  { readonly ok: true; readonly key: string } | { readonly ok: false; readonly message: string };
 
 /** In-memory draft. Refusals and refreshes never rebase or discard a person's source. */
 export class TemplateAuthoringController {
@@ -33,6 +38,8 @@ export class TemplateAuthoringController {
   private listeners = new Set<() => void>();
   private operation = 0;
   private created = new Map<string, string>();
+  /** New templates (#1379): no origin to read, so readable as long as they are pending here. */
+  private fresh = new Set<string>();
   private readable: Set<string>;
   private pendingPreview: number | undefined;
 
@@ -73,7 +80,7 @@ export class TemplateAuthoringController {
       this.state.blocked ||
       this.state.base.writeReason ||
       !this.canRead(key) ||
-      (asset?.source.state !== "available" && !this.created.has(key))
+      (asset?.source.state !== "available" && !this.created.has(key) && !this.fresh.has(key))
     )
       return false;
     this.replaceEdit(key, asset?.source.state === "available" && text === asset.source.text ? undefined : text);
@@ -96,13 +103,14 @@ export class TemplateAuthoringController {
     if (!this.canRead(key)) return undefined;
     const asset = this.state.base.assets.find((entry) => entry.key === key);
     return asset === undefined
-      ? this.created.has(key)
+      ? this.created.has(key) || this.fresh.has(key)
         ? this.state.edits.find((edit) => edit.key === key)?.text
         : undefined
       : exportSource(asset, this.state.edits);
   }
 
   private canRead(key: string): boolean {
+    if (this.fresh.has(key)) return true;
     return this.readable.has(this.created.get(key) ?? key);
   }
 
@@ -121,6 +129,7 @@ export class TemplateAuthoringController {
   discard(): void {
     if (this.state.busy) return;
     this.created.clear();
+    this.fresh.clear();
     const {
       review: _review,
       preview: _preview,
@@ -201,6 +210,7 @@ export class TemplateAuthoringController {
     this.operation++;
     this.pendingPreview = undefined;
     this.created.clear();
+    this.fresh.clear();
     this.readable = new Set(
       snapshot.assets.filter((asset) => asset.source.state === "available").map((asset) => asset.key),
     );
@@ -304,6 +314,41 @@ export class TemplateAuthoringController {
     }
   }
 
+  /**
+   * A new template (#1379): the daemon derives its source, which becomes this session's one
+   * draft, listed with the prompt templates until it is saved. Like a variant, it needs every
+   * other source saved first, so Save writes one source.
+   */
+  async createTemplate(id: string, name: string, from?: string): Promise<CreateOutcome> {
+    const origin = from === undefined ? undefined : this.state.base.assets.find((entry) => entry.key === from);
+    if (!this.ports.create) return { ok: false, message: "This daemon does not offer new prompt templates." };
+    if (from !== undefined && origin?.source.state !== "available")
+      return { ok: false, message: "The template to copy is not available to read." };
+    if (this.state.edits.length > 0)
+      return { ok: false, message: "Save or discard the open draft first; one source is saved at a time." };
+    const request = this.begin();
+    if (!request) return { ok: false, message: this.state.blocked ?? this.state.base.writeReason ?? "Busy." };
+    try {
+      const made = await this.ports.create(id, name, origin);
+      if (!this.current(request.ticket, request.candidate))
+        return { ok: false, message: "The prompt templates changed while this was open. Try again." };
+      this.fresh.add(made.key);
+      this.update({
+        ...this.state,
+        variants: [...(this.state.variants ?? []), { key: made.key, id, path: made.path }],
+      });
+      this.replaceEdit(made.key, made.text);
+      return { ok: true, key: made.key };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof CreateRefused ? error.message : "The new template was not created. Try again.",
+      };
+    } finally {
+      this.finish(request.ticket);
+    }
+  }
+
   publicationReason(): string | undefined {
     if (!this.ports.publish)
       return "Template publication is unavailable until the local revision-checked adapter is connected.";
@@ -354,6 +399,7 @@ export class TemplateAuthoringController {
       }
       if (this.current(request.ticket, request.candidate)) {
         this.created.clear();
+        this.fresh.clear();
         this.readable = new Set(
           result.snapshot.assets.filter((asset) => asset.source.state === "available").map((asset) => asset.key),
         );

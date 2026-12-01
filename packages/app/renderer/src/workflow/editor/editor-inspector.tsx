@@ -32,6 +32,7 @@ import type { EditorSelection } from "./editor-canvas.js";
 import { CapabilityScopeEditor } from "./capability-scope-editor.js";
 import { readScope, type CapabilityChoices } from "./capability-scope.js";
 import { readSelector, type AgentChoices } from "./step-choices.js";
+import { SaveAsTemplateDialog, useSaveAsTemplateReason } from "./save-as-template-dialog.js";
 
 export interface InspectorHandle {
   /** F2: put the cursor in the selected node's name. */
@@ -281,6 +282,14 @@ function NodeInspector({
       ? set("template", value)
       : onApply([{ op: "updateNode", id: node.id, set: { template: value }, unset: ["prompt"] }]);
 
+  /* "Save as template…" (#1379): an inline prompt becomes a template this step then names. */
+  const saveAsReason = useSaveAsTemplateReason();
+  const [savingAs, setSavingAs] = useState(false);
+  const inlinePrompt =
+    node.type === "agent" && typeof node.raw.prompt === "string" && node.raw.prompt.trim() !== ""
+      ? node.raw.prompt
+      : undefined;
+
   const targets: MenuItem[] = graph.nodes
     .filter((n) => n.id !== node.id && n.id !== graph.start && n.state !== "removed")
     .map((n) => ({ id: n.id, label: n.id, hint: n.type }));
@@ -375,6 +384,29 @@ function NodeInspector({
             onCommit={(value) => void (spec.key === "template" ? setTemplate(value) : set(spec.key, value))}
           />
         ))}
+        {inlinePrompt !== undefined && !locked && saveAsReason !== null && (
+          <div className="orca-wfedit__row">
+            <Button
+              size="sm"
+              onClick={() => setSavingAs(true)}
+              disabled={saveAsReason !== undefined}
+              {...(saveAsReason !== undefined ? { disabledReason: saveAsReason } : {})}
+            >
+              Save as template…
+            </Button>
+          </div>
+        )}
+        {savingAs && inlinePrompt !== undefined && (
+          <SaveAsTemplateDialog
+            stepName={typeof node.raw.name === "string" && node.raw.name.trim() !== "" ? node.raw.name : node.id}
+            prompt={inlinePrompt}
+            onClose={() => setSavingAs(false)}
+            onSaved={(templateId) => {
+              setSavingAs(false);
+              void onApply([{ op: "updateNode", id: node.id, set: { template: templateId }, unset: ["prompt"] }]);
+            }}
+          />
+        )}
         {others.map((key) => (
           <FieldEditor
             key={JSON.stringify([node.id, key])}

@@ -12,12 +12,13 @@
  * Its own split layout: the list column and the editor column each scroll (AGENTS.md, "Say
  * where your screen scrolls").
  */
-import { useSyncExternalStore, type JSX } from "react";
-import { StateView, Text, textClass } from "../ui/index.js";
+import { useEffect, useState, useSyncExternalStore, type JSX } from "react";
+import { Button, StateView, Text, textClass } from "../ui/index.js";
 import { promptsUrl } from "../route-table.js";
 import { useTemplateStudio, type TemplateStudio } from "./context.js";
 import { promptGroups, type PromptRow } from "./prompt-groups.js";
 import { TemplateStudioSurface } from "./surface.js";
+import { NewTemplateSheet } from "./new-template-sheet.js";
 import "./prompts.css";
 
 export interface PromptsSurfaceProps {
@@ -25,9 +26,11 @@ export interface PromptsSurfaceProps {
   templateId?: string | undefined;
   /** The route table's opener. */
   onOpen: (url: string) => void;
+  /** A new identity each time the route asks for the New template sheet (#1379). */
+  createRequest?: object | undefined;
 }
 
-export function PromptsSurface({ templateId, onOpen }: PromptsSurfaceProps): JSX.Element {
+export function PromptsSurface({ templateId, onOpen, createRequest }: PromptsSurfaceProps): JSX.Element {
   const { studio, error } = useTemplateStudio();
   if (!studio)
     return (
@@ -37,20 +40,75 @@ export function PromptsSurface({ templateId, onOpen }: PromptsSurfaceProps): JSX
         body={error ?? "This daemon does not offer prompt template editing, or its catalog has not been read yet."}
       />
     );
-  return <Prompts studio={studio} templateId={templateId} onOpen={onOpen} />;
+  return <Prompts studio={studio} templateId={templateId} onOpen={onOpen} createRequest={createRequest} />;
 }
 
-function Prompts({ studio, templateId, onOpen }: { studio: TemplateStudio } & PromptsSurfaceProps): JSX.Element {
+function Prompts({
+  studio,
+  templateId,
+  onOpen,
+  createRequest,
+}: { studio: TemplateStudio } & PromptsSurfaceProps): JSX.Element {
   const state = useSyncExternalStore(studio.controller.subscribe, studio.controller.getSnapshot);
   const groups = promptGroups(state.base.assets, state.variants ?? []);
   const rows = [...groups.templates, ...groups.partials, ...groups.variants];
+  /** The New template sheet (#1379): open, and from which asset it copies. */
+  const [sheet, setSheet] = useState<{ from?: string } | undefined>(undefined);
+  // Why New template is unavailable here, or undefined when it can be offered.
+  const createReason =
+    studio.controller.ports.create === undefined || state.base.createTarget === undefined
+      ? (state.base.createRefused ?? "This daemon does not offer new prompt templates.")
+      : (state.blocked ??
+        state.base.writeReason ??
+        (state.edits.length > 0 ? "Save or discard the open draft first; one source is saved at a time." : undefined));
+  const creatable = studio.controller.ports.create !== undefined && state.base.createTarget !== undefined;
+  useEffect(() => {
+    if (createRequest !== undefined && creatable) setSheet({});
+  }, [createRequest, creatable]);
+  const sheetView =
+    sheet !== undefined ? (
+      <NewTemplateSheet
+        studio={studio}
+        from={sheet.from}
+        onClose={() => {
+          setSheet(undefined);
+          if (createRequest !== undefined) onOpen(promptsUrl());
+        }}
+        onCreated={(id) => {
+          setSheet(undefined);
+          onOpen(promptsUrl(id));
+        }}
+      />
+    ) : null;
+  const newButton = creatable ? (
+    <Button
+      size="sm"
+      onClick={() => setSheet({})}
+      disabled={createReason !== undefined}
+      {...(createReason !== undefined ? { disabledReason: createReason } : {})}
+    >
+      New template
+    </Button>
+  ) : null;
+  // The sheet keeps its place whichever body shows, so creating the first template, which
+  // swaps the empty state for the list, does not remount it mid-create.
   if (rows.length === 0)
     return (
-      <StateView
-        kind="empty"
-        title="No prompt templates yet"
-        body="A prompt template is a Markdown file with front matter, under the paths the configuration's templates setting names (templates/ by default). Add one there, then restart the daemon."
-      />
+      <>
+        <StateView
+          kind="empty"
+          title="No prompt templates yet"
+          body={
+            creatable
+              ? "A prompt template is the instruction an agent step sends, written once and used by any step that names it. Create the first one here; it is saved as a Markdown file with front matter in this workspace."
+              : "A prompt template is a Markdown file with front matter, under the paths the configuration's templates setting names (templates/ by default). Add one there, then restart the daemon."
+          }
+          {...(creatable && createReason === undefined
+            ? { action: { label: "New template", onClick: () => setSheet({}) } }
+            : {})}
+        />
+        {sheetView}
+      </>
     );
   const selected = templateId === undefined ? rows[0] : rows.find((row) => row.id === templateId);
   const choose = (row: PromptRow) => {
@@ -58,43 +116,47 @@ function Prompts({ studio, templateId, onOpen }: { studio: TemplateStudio } & Pr
     if (row.key !== selected?.key) onOpen(promptsUrl(row.id));
   };
   return (
-    <div className="orca-prompts">
-      <nav className="orca-prompts__list" aria-label="Prompt templates">
-        <Group title="Prompt templates" rows={groups.templates} selected={selected?.key} onChoose={choose} />
-        <Group
-          title="Partials"
-          note="Included by exact id inside other templates."
-          rows={groups.partials}
-          selected={selected?.key}
-          onChoose={choose}
-        />
-        <Group
-          title="Pack variants"
-          note="pack/id replaces id for a run that names the pack."
-          rows={groups.variants}
-          selected={selected?.key}
-          onChoose={choose}
-        />
-      </nav>
-      <div className="orca-prompts__editor">
-        {selected === undefined ? (
-          <StateView
-            kind="empty"
-            title={`No prompt template ${templateId ?? ""}`}
-            body="This link names a prompt template the catalog does not have. It may have been renamed or removed. Choose one from the list."
-            action={{ label: "Show all prompt templates", onClick: () => onOpen(promptsUrl()) }}
+    <>
+      <div className="orca-prompts">
+        <nav className="orca-prompts__list" aria-label="Prompt templates">
+          {newButton !== null && <div className="orca-prompts__actions">{newButton}</div>}
+          <Group title="Prompt templates" rows={groups.templates} selected={selected?.key} onChoose={choose} />
+          <Group
+            title="Partials"
+            note="Included by exact id inside other templates."
+            rows={groups.partials}
+            selected={selected?.key}
+            onChoose={choose}
           />
-        ) : (
-          <TemplateStudioSurface
-            selection={selected.key}
-            onSelect={(key) => {
-              const row = rows.find((entry) => entry.key === key);
-              if (row) choose(row);
-            }}
+          <Group
+            title="Pack variants"
+            note="pack/id replaces id for a run that names the pack."
+            rows={groups.variants}
+            selected={selected?.key}
+            onChoose={choose}
           />
-        )}
+        </nav>
+        <div className="orca-prompts__editor">
+          {selected === undefined ? (
+            <StateView
+              kind="empty"
+              title={`No prompt template ${templateId ?? ""}`}
+              body="This link names a prompt template the catalog does not have. It may have been renamed or removed. Choose one from the list."
+              action={{ label: "Show all prompt templates", onClick: () => onOpen(promptsUrl()) }}
+            />
+          ) : (
+            <TemplateStudioSurface
+              selection={selected.key}
+              onSelect={(key) => {
+                const row = rows.find((entry) => entry.key === key);
+                if (row) choose(row);
+              }}
+            />
+          )}
+        </div>
       </div>
-    </div>
+      {sheetView}
+    </>
   );
 }
 
