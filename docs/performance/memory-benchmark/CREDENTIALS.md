@@ -396,9 +396,15 @@ today:
   not a branch still leads to it. The store is the `objects` of the `.git` the copy holds,
   named to `git` outright: a copy whose `.git` is not a directory with its objects in it, as
   that of a repository that keeps its store somewhere else is not, is not asked about, and
-  that is an error. The harness then checks every object it was given against its name,
-  which is the digest of its type, its size and its bytes, so what it searches is the object
-  named or nothing. An object `git` cannot give, bytes that are not the object, a `git` that
+  that is an error. The copy of the store also has to be whole. The copier does not make a
+  link again and copies no device, so it can end well with names left out, and `git` lists
+  what it is given and cannot say what it was not. The copier counts every name it left of
+  the repository's own `.git`, however many, apart from what it left of the rest of the
+  workspace, and the list of what it left, which is cut short, decides nothing. A count other
+  than none, or a copy that gives no count, is an error before `git` is run. A link beside
+  the workspace's files does not make it one. The harness then checks every object it was
+  given against its name, which is the digest of its type, its size and its bytes, so what it
+  searches is the object named or nothing. An object `git` cannot give, bytes that are not the object, a `git` that
   did not end well or was cut off at a limit: each leaves the leak probe incomplete, and its
   request is an error, not a count of none.
 
