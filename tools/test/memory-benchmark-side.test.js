@@ -359,7 +359,9 @@ describe("memory benchmark: a run through the door", () => {
             ? "agent --version"
             : command[0];
     const kinds = new Set(spawned.map(what));
-    expect([...kinds].sort()).toEqual(["agent --version", "files", "git", "orca serve"]);
+    // `env` is `git` too, asked about a repository's store and no other (leaks.js).
+    expect([...kinds].sort()).toEqual(["agent --version", "env", "files", "git", "orca serve"]);
+    expect(spawned.filter((each) => what(each) === "env").every((each) => each.command[2] === "git")).toBe(true);
     // Two repositories, so two daemons; and every process got the side's PATH and no other.
     const daemons = spawned.filter((each) => what(each) === "orca serve");
     expect(daemons).toHaveLength(2);
