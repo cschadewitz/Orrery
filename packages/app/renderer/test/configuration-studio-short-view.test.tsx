@@ -10,7 +10,12 @@ import { projectEdits } from "../src/config/structured-form/collection-model.js"
 import type { EditIntent, FieldError, FieldShape } from "../src/config/structured-form/contracts.js";
 import { PRESENTATION, shapeSpellings } from "../src/config/structured-form/presentation.js";
 import { configurationReferenceChoices } from "../src/config/reference-choices.js";
-import { capabilityState, withCapabilityState } from "../src/config/structured-form/capability-checklist.js";
+import {
+  activeAfter,
+  capabilitySetting,
+  withAvailable,
+  withCapabilityState,
+} from "../src/config/structured-form/capability-checklist.js";
 import { harness, type Harness } from "./harness.js";
 
 const shape = ConfigFormSchemaSchema.parse(describeConfigFormSchema()).root as FieldShape;
@@ -211,20 +216,70 @@ describe("one place per concept in the settings form (#1365)", () => {
   };
 
   it("reads and writes a scope's selection the way the resolver reads it", () => {
-    expect(capabilityState({ enable: ["a"] }, "a")).toBe("on");
-    expect(capabilityState({ disable: ["a"] }, "a")).toBe("off");
-    expect(capabilityState({ replace: ["b"] }, "a")).toBe("off");
-    expect(capabilityState({ available: ["a"] }, "a")).toBe("available");
-    expect(capabilityState(undefined, "a")).toBe("inherit");
+    expect(capabilitySetting({ enable: ["a"] }, "a")).toEqual({ state: "on", available: false });
+    expect(capabilitySetting({ disable: ["a"] }, "a")).toEqual({ state: "off", available: false });
+    expect(capabilitySetting({ replace: ["b"] }, "a")).toEqual({ state: "off", available: false });
+    expect(capabilitySetting({ available: ["a"] }, "a")).toEqual({ state: "inherit", available: true });
+    expect(capabilitySetting(undefined, "a")).toEqual({ state: "inherit", available: false });
+    // On and open to workflows are separate: a valid selection may hold both.
+    expect(capabilitySetting({ enable: ["a"], available: ["a"] }, "a")).toEqual({ state: "on", available: true });
     expect(withCapabilityState(undefined, "a", "on")).toEqual({ enable: ["a"] });
     expect(withCapabilityState({ enable: ["a"] }, "a", "off")).toEqual({ disable: ["a"] });
     expect(withCapabilityState({ enable: ["a"] }, "a", "inherit")).toBeUndefined();
     expect(withCapabilityState({ replace: ["a", "b"] }, "a", "off")).toEqual({ replace: ["b"] });
     expect(withCapabilityState({ replace: ["a"] }, "a", "off")).toEqual({ replace: [] });
-    expect(withCapabilityState({ enable: ["b"], disable: [] }, "a", "available")).toEqual({
+    // Changing on/off keeps the workflow permission, except Off, which the resolver refuses beside it.
+    expect(withCapabilityState({ available: ["a"] }, "a", "on")).toEqual({ available: ["a"], enable: ["a"] });
+    expect(withCapabilityState({ enable: ["a"], available: ["a"] }, "a", "off")).toEqual({ disable: ["a"] });
+    expect(withCapabilityState({ replace: ["a"], available: ["a"] }, "a", "off")).toEqual({
+      replace: [],
+      available: ["a"],
+    });
+    expect(withAvailable({ enable: ["b"], disable: [] }, "a", true)).toEqual({
       enable: ["b"],
       disable: [],
       available: ["a"],
+    });
+    expect(withAvailable({ disable: ["a"] }, "a", true)).toEqual({ available: ["a"] });
+    expect(withAvailable({ enable: ["a"], available: ["a"] }, "a", false)).toEqual({ enable: ["a"] });
+    // An agent's `available` leaves an entry the workspace turned on still on.
+    expect(activeAfter({ available: ["a"] }, "a", true)).toBe(true);
+  });
+
+  it("shows a workspace-enabled tool as on for an agent whose scope only makes it available", () => {
+    renderShort({
+      ...CATALOG,
+      agents: [{ ...FIRST_RUN.agents[0], capabilities: { mcpServers: { available: ["github"] } } }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "More agent settings" }));
+    const scope = screen.getByRole("group", { name: "Tools and skills for this agent" });
+    expect(within(scope).getByRole("button", { name: "MCP server github" }).textContent).toBe("As inherited (On)");
+    expect(within(scope).getByRole("checkbox", { name: "Workflows may turn on MCP server github" })).toHaveProperty(
+      "checked",
+      true,
+    );
+    expect(within(scope).getByRole("button", { name: "MCP server files" }).textContent).toBe("As inherited (Off)");
+  });
+
+  it("shows an entry both on and open to workflows as both, and keeps both through an edit", () => {
+    const form = renderShort({
+      ...CATALOG,
+      capabilities: {
+        ...CATALOG.capabilities,
+        workspace: { mcpServers: { enable: ["github"], available: ["github"] } },
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Tools and skills" }));
+    const scope = screen.getByRole("group", { name: "Every agent starts with" });
+    expect(within(scope).getByRole("button", { name: "MCP server github" }).textContent).toBe("On");
+    const open = within(scope).getByRole("checkbox", { name: "Workflows may turn on MCP server github" });
+    expect(open).toHaveProperty("checked", true);
+    fireEvent.click(within(scope).getByRole("checkbox", { name: "Workflows may turn on skill review" }));
+    expect(form.onEdit).toHaveBeenLastCalledWith([
+      { kind: "set", path: ["capabilities", "workspace", "skills"], value: { available: ["review"] } },
+    ]);
+    expect(form.current()).toMatchObject({
+      capabilities: { workspace: { mcpServers: { enable: ["github"], available: ["github"] } } },
     });
   });
 
@@ -235,9 +290,8 @@ describe("one place per concept in the settings form (#1365)", () => {
     expect(within(scope).queryByText(/only these|turn on$|turn off$/)).toBeNull();
     const github = within(scope).getByRole("button", { name: "MCP server github" });
     expect(github.textContent).toBe("On");
-    expect(within(scope).getByRole("button", { name: "Skill review" }).textContent).toBe("As inherited");
-    fireEvent.click(within(scope).getByRole("button", { name: "MCP server files" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Workflows may turn on" }));
+    expect(within(scope).getByRole("button", { name: "Skill review" }).textContent).toBe("As inherited (Off)");
+    fireEvent.click(within(scope).getByRole("checkbox", { name: "Workflows may turn on MCP server files" }));
     expect(form.onEdit).toHaveBeenLastCalledWith([
       {
         kind: "set",
