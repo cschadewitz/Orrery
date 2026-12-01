@@ -1569,6 +1569,7 @@ workflowDrafts.publish  { workflowId; expectedRevision; reviewToken } → { work
 workflowDrafts.discard  { workflowId; expectedRevision }            → { discarded: true }
 workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.14
 workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.14
+                        // 2.15: from may be { kind: "starter"; starterId; text; templates }
 ```
 
 **Editing never touches the live file.** A draft is the workflow's YAML, comments and all,
@@ -1602,6 +1603,18 @@ overwrites one, removes it again if activation refuses it, and is refused while 
 not covered (`publishBlocked` names the pattern to add). `listNew` answers where a new
 workflow would go (`target: { folder; covered; pattern? }`, absent with a `reason` for a
 managed release) and every never-published draft, for the Workflows list.
+
+**Starters (protocol 2.15, #1377).** `from` may also be
+`{ kind: "starter", starterId, text, templates: [{ id, text }] }`: a standard workflow the
+client ships, sent whole with the prompt templates it uses (at most 64), so a daemon that does
+not ship the file can still take it. The workflow is renamed to the new id and name; each
+template id must be a path of plain names. A template already registered, or whose file is
+already in the workspace, is kept as it is and never replaced. The view's
+`created.templates` lists each as `{ id; path; kept; covered }`, with `templatePattern` when
+no configured `templates` pattern covers the ones to write. Validation counts the pending
+templates as present; `publish` writes the new ones together with the workflow file, each with
+an exclusive create, removes the ones it wrote if activation refuses them, and is refused
+while a template it would write is not covered.
 
 ## Remaining capability and acceptance work
 

@@ -394,9 +394,9 @@ function Editor({
   };
 
   const [registering, setRegistering] = useState(false);
-  const registerFolder = async (pattern: string) => {
+  const registerFolder = async (pattern: string, key: "workflows" | "templates" = "workflows") => {
     setRegistering(true);
-    const outcome = await registerWorkflowFolder(pattern);
+    const outcome = await registerWorkflowFolder(pattern, key);
     setRegistering(false);
     announce(outcome.message);
     await controller.reload();
@@ -569,6 +569,16 @@ function Editor({
             {draft.created && !draft.created.covered && draft.created.pattern !== undefined && (
               <Button size="sm" onClick={() => void registerFolder(draft.created!.pattern!)} disabled={registering}>
                 {`Add ${draft.created.pattern} to the configuration`}
+              </Button>
+            )}
+            {/* A starter's templates (#1377) need a templates path that covers them, too. */}
+            {draft.created?.templatePattern !== undefined && (
+              <Button
+                size="sm"
+                onClick={() => void registerFolder(draft.created!.templatePattern!, "templates")}
+                disabled={registering}
+              >
+                {`Add ${draft.created.templatePattern} to the configuration`}
               </Button>
             )}
             <Button

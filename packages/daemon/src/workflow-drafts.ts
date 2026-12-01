@@ -47,6 +47,7 @@ import {
   expandPatterns,
   OrcaError,
   parseOrcaConfig,
+  parsePromptTemplate,
   parseWorkflow,
   type WorkflowDefinition,
   sha256,
@@ -143,6 +144,11 @@ const DraftRecordSchema = z.object({
   future: z.array(SnapshotSchema),
   /** A workflow that does not exist yet (#1373): where publish creates it, relative to the configuration directory. */
   created: z.object({ path: z.string() }).optional(),
+  /**
+   * A starter's prompt templates (#1377), relative paths. `text` is absent on one that was
+   * already in the workspace when the draft was made: it is kept, never written.
+   */
+  templates: z.array(z.object({ id: z.string(), path: z.string(), text: z.string().optional() })).optional(),
 });
 type DraftRecord = z.infer<typeof DraftRecordSchema>;
 type Snapshot = z.infer<typeof SnapshotSchema>;
@@ -155,7 +161,14 @@ interface WorkflowSource {
   revision: string;
   version: string;
   /** A workflow that does not exist yet (#1373). */
-  created?: { path: string; covered: boolean; pattern?: string };
+  created?: {
+    path: string;
+    covered: boolean;
+    pattern?: string;
+    /** A starter's templates (#1377), with whether each is kept and covered as of now. */
+    templates?: { id: string; path: string; kept: boolean; covered: boolean }[];
+    templatePattern?: string;
+  };
 }
 
 /** A registered workflow file, as the registry would load it. */
@@ -288,7 +301,9 @@ export class WorkflowDraftService {
     await caller.write();
     const source = await this.editable(params.workflowId);
     const record = await this.locked(source, params.workflowId, () => this.ownDraft(source, params, caller));
-    const errors = this.issues(record.text, record.workflowId).filter((issue) => issue.severity === "error").length;
+    const errors = this.issues(record.text, record.workflowId, pendingTemplates(record)).filter(
+      (issue) => issue.severity === "error",
+    ).length;
     if (errors) invalid(`${plural(errors, "validation error")} to fix before a dry run.`);
     const definition = parseWorkflow(record.text, `${params.workflowId} (draft revision ${record.revision})`);
     if (definition.id !== params.workflowId) invalid("The draft's id is not the workflow's.");
@@ -320,18 +335,29 @@ export class WorkflowDraftService {
         const review = this.prepareReview(record, source);
         if (review.reviewToken !== params.reviewToken)
           refuse("The draft or the workflow changed after review. Review the new diff before publishing.");
-        const errors = this.issues(review.text, params.workflowId).filter((issue) => issue.severity === "error");
+        const errors = this.issues(review.text, params.workflowId, pendingTemplates(record)).filter(
+          (issue) => issue.severity === "error",
+        );
         if (errors.length) invalid(`Fix ${plural(errors.length, "validation error")} before publishing.`);
         const config = await this.options.readConfig();
         if (!config.generation) throw new OrcaError("NOT_SUPPORTED", "Publishing needs configuration generations.");
         const created = source.created;
         if (created && !created.covered) invalid(uncovered(created.path, created.pattern));
-        // Every path publish writes, the workflow file and its `.layout` sidecar, may not exist
-        // yet: each is verified to be inside the configuration directory, reached without a
-        // symlink, before anything is created, so a refusal changes nothing.
+        if (created && uncoveredTemplate(created)) invalid(uncoveredTemplate(created)!);
+        /* A starter's templates still to write (#1377): every one not kept, and not since
+           appeared - a template already in the workspace is never overwritten. */
+        const toWrite = (record.templates ?? []).filter(
+          (template) =>
+            template.text !== undefined && created?.templates?.find((t) => t.id === template.id)?.kept === false,
+        );
+        const templatePaths = toWrite.map((template) => resolve(this.options.baseDir, ...template.path.split("/")));
+        // Every path publish writes, the workflow file, its `.layout` sidecar and a starter's
+        // templates, may not exist yet: each is verified to be inside the configuration
+        // directory, reached without a symlink, before anything is created, so a refusal changes nothing.
         const layoutPath = this.layoutPath(source.path, params.workflowId);
         await this.contained(source.path, "The workflow");
         await this.contained(layoutPath, "The workflow's layout file");
+        for (const path of templatePaths) await this.contained(path, "A starter's template");
         if (created) await mkdir(dirname(source.path), { recursive: true });
         await this.writable(source.path);
         await caller.write();
@@ -344,6 +370,7 @@ export class WorkflowDraftService {
            failed publish can be retried from it. */
         let wroteFile = false;
         let wroteLayout = false;
+        const wroteTemplates: { path: string; text: string }[] = [];
         const owned = async (path: string, text: string) =>
           (await readBounded(path).catch(missingAsUndefined)) === text;
         /* Undo one write. A step that cannot be undone is not swallowed: the refusal says which
@@ -359,6 +386,7 @@ export class WorkflowDraftService {
           }
         };
         const restore = async (cause: unknown): Promise<never> => {
+          for (const template of wroteTemplates) await undo(template.path, template.text, undefined);
           if (wroteFile) await undo(source.path, review.text, created ? undefined : source.text);
           if (wroteLayout) await undo(layoutPath, layoutText, previousLayout);
           if (left.length)
@@ -376,6 +404,20 @@ export class WorkflowDraftService {
             throw error;
           });
           wroteFile = true;
+          for (const [index, template] of toWrite.entries()) {
+            const path = templatePaths[index]!;
+            await mkdir(dirname(path), { recursive: true });
+            await this.writable(path);
+            // Exclusive: one that appeared since the check is somebody's, and is kept.
+            const wrote = await atomicSource(path, template.text!, true).then(
+              () => true,
+              (error: unknown) => {
+                if ((error as { code?: string }).code === "EEXIST") return false;
+                throw error;
+              },
+            );
+            if (wrote) wroteTemplates.push({ path, text: template.text! });
+          }
           await mkdir(dirname(layoutPath), { recursive: true });
           await atomicSource(layoutPath, layoutText, previousLayout === undefined);
           wroteLayout = true;
@@ -442,7 +484,12 @@ export class WorkflowDraftService {
       invalid(`A workflow with the id '${workflowId}' already exists. Choose another id.`);
     const from = params.from ?? { kind: "blank" as const };
     let text: string, layout: DraftLayout;
-    if (from.kind === "workflow") {
+    let templates: DraftRecord["templates"];
+    if (from.kind === "starter") {
+      text = copyWorkflow(from.text, workflowId, params.name);
+      layout = emptyLayout();
+      templates = await this.starterTemplates(from.templates, config.templates);
+    } else if (from.kind === "workflow") {
       const copied = await this.locate(from.workflowId);
       if (!copied.source || copied.source.created) invalid(`There is no workflow '${from.workflowId}' to copy.`);
       text = copyWorkflow(copied.source.text, workflowId, params.name);
@@ -452,7 +499,12 @@ export class WorkflowDraftService {
       layout = emptyLayout();
     }
     if (text.length > MAX_TEXT) invalid("The workflow would exceed the editing bound.");
-    const source = await this.newSource(posix.join(target.folder, `${workflowId}.yaml`), config.workflows);
+    const source = await this.newSource(
+      posix.join(target.folder, `${workflowId}.yaml`),
+      config.workflows,
+      templates,
+      config.templates,
+    );
     if (source.revision !== NEW_BASE_REVISION) invalid(fileExists(source.created!.path));
     return this.locked(source, workflowId, async () => {
       const existing = await this.findDraft(source, workflowId);
@@ -476,6 +528,7 @@ export class WorkflowDraftService {
         past: [],
         future: [],
         created: { path: source.created!.path },
+        ...(templates ? { templates } : {}),
       };
       await caller.write();
       await this.writeDraft(source, record, true);
@@ -585,7 +638,7 @@ export class WorkflowDraftService {
   }
 
   private view(record: DraftRecord, source: WorkflowSource, principalId: string): WorkflowDraftView {
-    const issues = this.issues(record.text, record.workflowId);
+    const issues = this.issues(record.text, record.workflowId, pendingTemplates(record));
     const current = source.revision === record.base.revision;
     const dirty = record.text !== record.base.text || !isDeepStrictEqual(record.layout, record.base.layout);
     const errors = issues.filter((issue) => issue.severity === "error").length;
@@ -599,11 +652,13 @@ export class WorkflowDraftService {
           : "The workflow file changed since this draft was taken. Discard the draft and start again."
         : created && !created.covered
           ? uncovered(created.path, created.pattern)
-          : !dirty
-            ? "Nothing has changed yet."
-            : errors
-              ? `${plural(errors, "validation error")} to fix before publishing.`
-              : undefined;
+          : created && uncoveredTemplate(created)
+            ? uncoveredTemplate(created)
+            : !dirty
+              ? "Nothing has changed yet."
+              : errors
+                ? `${plural(errors, "validation error")} to fix before publishing.`
+                : undefined;
     const document = toDocument(record.text);
     return {
       workflowId: record.workflowId,
@@ -636,9 +691,15 @@ export class WorkflowDraftService {
    * findings still show, and one whole-workflow error says why the draft is not validated,
    * which keeps it from publishing.
    */
-  private issues(text: string, workflowId: string): DraftIssue[] {
+  private issues(text: string, workflowId: string, pending: readonly string[] = []): DraftIssue[] {
     const context = this.options.validationContext();
-    const issues = validateDraft(text, workflowId, context ?? {});
+    // A starter's templates (#1377) are written when the draft publishes: until then they
+    // count as present, or the draft could never validate and so never publish.
+    const withPending =
+      context && pending.length
+        ? { ...context, hasTemplate: (id: string) => pending.includes(id) || (context.hasTemplate?.(id) ?? true) }
+        : context;
+    const issues = validateDraft(text, workflowId, withPending ?? {});
     if (context) return issues;
     return [{ severity: "error", message: UNVALIDATED, path: "", graph: [] }, ...issues];
   }
@@ -656,7 +717,7 @@ export class WorkflowDraftService {
       if (file.id === workflowId)
         found = { path: file.path, text: file.text, revision: sha256(file.text), version: file.version };
     if (!found) {
-      const created = await this.locateNew(workflowId, config.workflows);
+      const created = await this.locateNew(workflowId, config.workflows, config.templates);
       if (created) return { source: created };
       throw new OrcaError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' is not configured`);
     }
@@ -692,29 +753,93 @@ export class WorkflowDraftService {
   }
 
   /** A never-published draft's pseudo-source: no file yet, an empty base. */
-  private async locateNew(workflowId: string, patterns: string[]): Promise<WorkflowSource | undefined> {
+  private async locateNew(
+    workflowId: string,
+    patterns: string[],
+    templatePatterns: string[],
+  ): Promise<WorkflowSource | undefined> {
     const record = await this.findDraft(this.newHome(), workflowId);
     if (!record?.created) return undefined;
-    return this.newSource(record.created.path, patterns);
+    return this.newSource(record.created.path, patterns, record.templates, templatePatterns);
   }
 
-  private async newSource(rel: string, patterns: string[]): Promise<WorkflowSource> {
+  private async newSource(
+    rel: string,
+    patterns: string[],
+    templates: DraftRecord["templates"] = undefined,
+    templatePatterns: string[] = [],
+  ): Promise<WorkflowSource> {
     const path = resolve(this.options.baseDir, ...rel.split("/"));
-    const exists = await lstat(path).then(
-      () => true,
-      (error: unknown) => {
-        if ((error as { code?: string }).code === "ENOENT") return false;
-        throw error;
-      },
-    );
+    const exists = await this.present(rel);
     const covered = coveredBy(patterns, rel, this.options.baseDir);
+    let starter: Pick<NonNullable<WorkflowSource["created"]>, "templates" | "templatePattern"> = {};
+    if (templates) {
+      const rows = await Promise.all(
+        templates.map(async (template) => ({
+          id: template.id,
+          path: template.path,
+          // Kept when it was there at creation, or appeared since: a template is never overwritten.
+          kept: template.text === undefined || (await this.present(template.path)),
+          covered: coveredBy(templatePatterns, template.path, this.options.baseDir),
+        })),
+      );
+      const uncovered = rows.find((row) => !row.kept && !row.covered);
+      starter = {
+        templates: rows,
+        ...(uncovered ? { templatePattern: `${uncovered.path.split("/")[0]}/**/*.md` } : {}),
+      };
+    }
     return {
       path,
       text: "",
       revision: exists ? "exists" : NEW_BASE_REVISION,
       version: NEW_BASE_VERSION,
-      created: { path: rel, covered, ...(covered ? {} : { pattern: `${posix.dirname(rel)}/*.yaml` }) },
+      created: { path: rel, covered, ...(covered ? {} : { pattern: `${posix.dirname(rel)}/*.yaml` }), ...starter },
     };
+  }
+
+  /** Whether anything is at a path relative to the configuration directory. */
+  private async present(rel: string): Promise<boolean> {
+    return lstat(resolve(this.options.baseDir, ...rel.split("/"))).then(
+      () => true,
+      (error: unknown) => {
+        const code = (error as { code?: string }).code;
+        if (code === "ENOENT" || code === "ENOTDIR") return false;
+        throw error;
+      },
+    );
+  }
+
+  /**
+   * A starter's templates (#1377), each checked to parse with the id it is sent under, placed
+   * in the templates folder, and marked kept - no text - when the workspace already has it,
+   * as a file at that path or a registered template with that id.
+   */
+  private async starterTemplates(
+    sent: readonly { id: string; text: string }[],
+    templatePatterns: string[],
+  ): Promise<NonNullable<DraftRecord["templates"]>> {
+    const target = createTarget(templatePatterns, this.options.baseDir, TEMPLATE_KIND);
+    if ("reason" in target) invalid("Templates from a managed release are read-only here.");
+    const registered = this.options.validationContext()?.hasTemplate;
+    const seen = new Set<string>();
+    const out: NonNullable<DraftRecord["templates"]> = [];
+    for (const template of sent) {
+      if (seen.has(template.id)) invalid(`The starter sends the template '${template.id}' twice.`);
+      seen.add(template.id);
+      let parsed;
+      try {
+        parsed = parsePromptTemplate(template.text, template.id);
+      } catch {
+        invalid(`The starter's template '${template.id}' does not parse.`);
+      }
+      if (parsed.id !== template.id) invalid(`The starter's template '${template.id}' names itself '${parsed.id}'.`);
+      if (template.text.length > MAX_TEXT) invalid(`The starter's template '${template.id}' is too large.`);
+      const path = posix.join(target.folder, `${template.id}.md`);
+      const kept = registered?.(template.id) === true || (await this.present(path));
+      out.push(kept ? { id: template.id, path } : { id: template.id, path, text: template.text });
+    }
+    return out;
   }
 
   /** Where the never-published drafts live; a pseudo-source so the draft helpers take it. */
@@ -1475,6 +1600,18 @@ function plural(count: number, noun: string): string {
 
 /* ---------- new workflows (#1373) ---------- */
 
+/** The starter templates a draft still brings, which validation counts as present (#1377). */
+function pendingTemplates(record: DraftRecord): string[] {
+  return (record.templates ?? []).filter((template) => template.text !== undefined).map((template) => template.id);
+}
+
+/** Why a starter's template to write cannot be, when no configured `templates` pattern covers it. */
+function uncoveredTemplate(created: NonNullable<WorkflowSource["created"]>): string | undefined {
+  const row = created.templates?.find((template) => !template.kept && !template.covered);
+  if (!row) return undefined;
+  return `${row.path} is not in the configuration's templates paths${created.templatePattern ? `: add ${created.templatePattern} to the configuration` : ""} before publishing.`;
+}
+
 /** The published layout record's bytes. */
 function layoutFileText(workflowId: string, layout: DraftLayout): string {
   return JSON.stringify({ v: 1, workflowId, graphs: layout.graphs }, null, 2) + "\n";
@@ -1511,7 +1648,28 @@ export function coveredBy(patterns: readonly string[], path: string, baseDir: st
  * The folder a new workflow is saved in: the literal folder of the first configured pattern
  * that takes a new `.yaml` file there, or `workflows` with the pattern to add when none does.
  */
-export function createTarget(patterns: readonly string[], baseDir: string): WorkflowCreateTarget | { reason: string } {
+interface TargetKind {
+  probe: string;
+  folder: string;
+  pattern: string;
+}
+const WORKFLOW_KIND: TargetKind = {
+  probe: "new-workflow.yaml",
+  folder: DEFAULT_NEW_FOLDER,
+  pattern: "workflows/*.yaml",
+};
+/** Templates (#1377): ids are nested paths, so the probe is nested and the pattern recursive. */
+const TEMPLATE_KIND: TargetKind = {
+  probe: "starter/new-template.md",
+  folder: "templates",
+  pattern: "templates/**/*.md",
+};
+
+export function createTarget(
+  patterns: readonly string[],
+  baseDir: string,
+  kind: TargetKind = WORKFLOW_KIND,
+): WorkflowCreateTarget | { reason: string } {
   if (managed(patterns)) return { reason: "Workflows from a managed release are read-only here." };
   for (const pattern of patterns) {
     const rel = relativePattern(pattern, baseDir);
@@ -1522,12 +1680,12 @@ export function createTarget(patterns: readonly string[], baseDir: string): Work
       literal.push(segment);
     }
     const folder = literal.join("/") || ".";
-    if (posix.matchesGlob(posix.join(folder, "new-workflow.yaml"), rel)) return { folder, covered: true };
+    if (posix.matchesGlob(posix.join(folder, kind.probe), rel)) return { folder, covered: true };
   }
-  const probe = `${DEFAULT_NEW_FOLDER}/new-workflow.yaml`;
+  const probe = `${kind.folder}/${kind.probe}`;
   return coveredBy(patterns, probe, baseDir)
-    ? { folder: DEFAULT_NEW_FOLDER, covered: true }
-    : { folder: DEFAULT_NEW_FOLDER, covered: false, pattern: `${DEFAULT_NEW_FOLDER}/*.yaml` };
+    ? { folder: kind.folder, covered: true }
+    : { folder: kind.folder, covered: false, pattern: kind.pattern };
 }
 
 /** A blank workflow: start, one agent step, end. The agent is the first configured one, else a role validation names. */

@@ -52,6 +52,7 @@ import type { DaemonRestartState } from "../daemon-restart-contract.js";
 import type { DiagnosticsResult, DiagnosticsStatus } from "../diagnostics-contract.js";
 import type { Preferences } from "../preferences/schema.js";
 import type { NotificationMessage } from "@orca/protocol";
+import type { WorkflowStarter } from "../workflow-starters.js";
 
 const { contextBridge, ipcRenderer } = electron;
 
@@ -447,6 +448,7 @@ const bridge: OrcaBridge = {
   },
   workflowDrafts: {
     call: (method, params) => call("orca:workflowDrafts", { method, params }),
+    starters: () => ipcRenderer.invoke("orca:workflowStarters") as Promise<readonly WorkflowStarter[]>,
   },
   config: {
     get: (params = {}) => call("orca:config.get", params),
