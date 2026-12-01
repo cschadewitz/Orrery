@@ -4,13 +4,23 @@ import { mkdir, mkdtemp, readFile, rm, writeFile, readdir, lstat } from "node:fs
 import { createServer, type Server } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { fsyncSync } from "node:fs";
 import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orca/protocol/update-window";
 import { bootstrapLocalOwner, openAuthDirectory } from "@orca/daemon";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../app/src/client/auth.js";
 import { randomUUID } from "node:crypto";
 import { fenceBoot, fenceDirectory, fenceHash, fenceWrite, acquireFirstRunFence } from "@orca/protocol/first-run-fence";
+import { fencePorts, selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
+
+// Only the bulk provisioning test turns flushes off: its 128 fixtures make about 1,150 synchronous
+// fsyncs, so on a runner with slow disk flushes its wall time tracked disk latency (#1224).
+let skipFsync = false;
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, fsyncSync: vi.fn((fd: number) => (skipFsync ? undefined : fs.fsyncSync(fd))) };
+});
 
 const roots: string[] = [],
   children: ChildProcess[] = [],
@@ -37,6 +47,11 @@ async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void
       control = join(base, "recovery");
     await mkdir(workspace, { mode: 0o700 });
     await mkdir(control, { mode: 0o700 });
+    // Fenced roots get identities whose slots lie outside kernel autobind (#807, #819, #1084),
+    // so only the contention a test injects can refuse them. The workspace also holds the
+    // first-run fence's port (#1088).
+    await selectFenceDirectory(workspace, [], { updateWindow: true, firstRun: true });
+    await selectFenceDirectory(control);
     await mkdir(join(workspace, ".orca"), { mode: 0o700 });
     await writeFile(join(workspace, "orca.config.yaml"), "storeDir: .orca\n", { mode: 0o600 });
     const layout = { base, workspace, control };
@@ -56,17 +71,7 @@ async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void
   }
 }
 /** Only for real contention injection: the cross-process fence itself keeps its fixed ports. */
-function fixtureSlots(root: string): number[] {
-  const start =
-    20000 +
-    (Number.parseInt(
-      fenceHash(JSON.stringify(["orca-update-window-v1", fenceBoot().kernelDomain, fenceDirectory(root)])).slice(0, 8),
-      16,
-    ) %
-      5000) *
-      8;
-  return Array.from({ length: 8 }, (_, slot) => start + slot);
-}
+const fixtureSlots = (root: string): number[] => fencePorts(fenceDirectory(root));
 async function occupy(port: number) {
   const server = createServer();
   listeners.push(server);
@@ -139,15 +144,23 @@ it("does not resample a CLI fixture when a writer blocks capture after provision
 });
 
 it("provisions 128 CLI fixtures with at most eight concurrent allocations", async () => {
-  await Promise.all(
-    Array.from({ length: 8 }, async () => {
-      for (let trial = 0; trial < 16; trial++) {
-        const f = await fixture();
-        expect(f.owner.snapshot.phase).toBe("open");
-        expect(f.owner.snapshot.roots.map((root) => root.path)).toEqual([f.workspace]);
-      }
-    }),
-  );
+  skipFsync = true;
+  vi.mocked(fsyncSync).mockClear();
+  try {
+    await Promise.all(
+      Array.from({ length: 8 }, async () => {
+        for (let trial = 0; trial < 16; trial++) {
+          const f = await fixture();
+          expect(f.owner.snapshot.phase).toBe("open");
+          expect(f.owner.snapshot.roots.map((root) => root.path)).toEqual([f.workspace]);
+        }
+      }),
+    );
+  } finally {
+    skipFsync = false;
+  }
+  // Provisioning still reached every flush; only disk latency is off the timed path.
+  expect(vi.mocked(fsyncSync).mock.calls.length).toBeGreaterThanOrEqual(128 * 9);
 });
 
 const cli = resolve("packages/cli/src/main.ts");

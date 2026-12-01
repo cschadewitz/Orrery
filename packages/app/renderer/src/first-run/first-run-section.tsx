@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { CHROME_GLYPHS } from "@orca/design";
-import type { OrcaBridge } from "../../../src/bridge.js";
+import type { OrcaBridge, WorkspaceSnapshot } from "../../../src/bridge.js";
 import type { FirstRunBridge, FirstRunStatus } from "../../../src/first-run-contract.js";
 import { AgentPreflightReview } from "./agent-preflight-review.js";
 import { useAnnounce } from "../a11y/announce-context.js";
@@ -38,8 +38,27 @@ const PRESERVED = "Existing files were preserved.";
 const OWNERSHIP =
   "Review same-boot recovery, then reconcile when the owned writer has exited. Preserve all ownership evidence, work and credentials.";
 
-export function FirstRunSection(): JSX.Element | null {
+/**
+ * Whether setup has nothing left to ask (#1356): the workspace it prepared verifies, or the app
+ * is attached to a daemon somebody else started. A fresh install, an unbound save (#1192) and a
+ * recovery are not done.
+ */
+export function setupDone(state: FirstRunStatus | undefined, source: WorkspaceSnapshot["source"]): boolean {
+  return state?.state === "prepared" || (source === "env" && state?.state === "selection-required");
+}
+
+/**
+ * `collapsed`: setup is done and Config reads a configuration, so setup sits after the settings
+ * form as its heading and a Show control (#1356). It opens by itself while a step, a recovery or
+ * the last action's outcome wants the person. `onDone` tells Config where to put it.
+ */
+export function FirstRunSection({
+  collapsed = false,
+  onDone,
+}: { collapsed?: boolean; onDone?: (done: boolean) => void } = {}): JSX.Element | null {
   const bridge = firstRunBridge(window.orca);
+  const [expanded, setExpanded] = useState(false);
+  const bodyId = useId();
   const announce = useAnnounce();
   const [state, setState] = useState<FirstRunStatus>();
   const [busy, setBusy] = useState(false);
@@ -92,6 +111,10 @@ export function FirstRunSection(): JSX.Element | null {
       unsubscribe();
     };
   }, [bridge]);
+  const done = bridge !== undefined && setupDone(state, window.orca.workspace.read().source);
+  useEffect(() => {
+    onDone?.(done);
+  }, [done, onDone]);
   if (!bridge) return null;
   const recovery = state?.state === "recovery" ? state.recovery : undefined;
   const previousBoot = recovery?.state === "previous-boot" ? recovery : undefined;
@@ -148,6 +171,9 @@ export function FirstRunSection(): JSX.Element | null {
   );
   const selected = state?.state === "review" || state?.state === "prepared";
   const reviewing = state?.state === "configuration-review";
+  // A step in progress, a recovery or an outcome is never folded away under a heading.
+  const wanted = state?.state === "review" || reviewing || recovery !== undefined || outcome !== undefined || busy;
+  const open = !collapsed || expanded || wanted;
   return (
     /* Focusable from script and never a Tab stop: where focus goes when the control holding it leaves. */
     <section
@@ -160,252 +186,267 @@ export function FirstRunSection(): JSX.Element | null {
         <Text style="heading" as="h2">
           Dedicated project setup
         </Text>
-        <Text style="caption" as="p">
-          Choose a Git project your account owns, then a separate empty folder for the app workspace. Setup shows both
-          for review before it writes anything, and it never changes the project checkout.
-        </Text>
+        {collapsed && !wanted && (
+          <Button
+            tone="ghost"
+            size="sm"
+            className="orca-first-run__toggle"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => setExpanded((was) => !was)}
+          >
+            {open ? "Hide project setup" : "Show project setup"}
+          </Button>
+        )}
+        {open && (
+          <Text style="caption" as="p">
+            Choose a Git project your account owns, then a separate empty folder for the app workspace. Setup shows both
+            for review before it writes anything, and it never changes the project checkout.
+          </Text>
+        )}
       </header>
-
-      {state?.state === "selection-required" && (
-        <Text style="body" as="p">
-          {state.reason}
-        </Text>
-      )}
-
-      {state?.state === "review" && (
-        <Step title="Review before setup writes files">
-          <Facts
-            label="Selected directories"
-            rows={[
-              ["Project", state.review.project],
-              ["App workspace", state.review.workspace],
-              ...(state.review.creation ? ([["Selected parent", state.review.creation.parent]] as const) : []),
-              ["Prepared branch", state.review.branch],
-              ["Base commit", state.review.baseCommit],
-              [
-                "Sample",
-                `${state.review.sample.id} / ${state.review.sample.version} / ${state.review.sample.revision}`,
-              ],
-            ]}
-          />
-          <Text style="caption" as="p">
-            {state.review.creation
-              ? "Create the displayed new private folder and sample files. Existing parent and project permissions stay unchanged."
-              : "Setup writes a new local configuration and sample assets in the app workspace."}
+      <div id={bodyId} className="orca-first-run__body" hidden={!open}>
+        {state?.state === "selection-required" && (
+          <Text style="body" as="p">
+            {state.reason}
           </Text>
-          <Actions>
-            <Button
-              tone="primary"
-              disabled={busy}
-              onClick={() =>
-                void perform(
-                  () => bridge.prepare(state.review.id),
-                  "Sample files prepared. Connect the selected local workspace when ready.",
-                )
-              }
-            >
+        )}
+
+        {state?.state === "review" && (
+          <Step title="Review before setup writes files">
+            <Facts
+              label="Selected directories"
+              rows={[
+                ["Project", state.review.project],
+                ["App workspace", state.review.workspace],
+                ...(state.review.creation ? ([["Selected parent", state.review.creation.parent]] as const) : []),
+                ["Prepared branch", state.review.branch],
+                ["Base commit", state.review.baseCommit],
+                [
+                  "Sample",
+                  `${state.review.sample.id} / ${state.review.sample.version} / ${state.review.sample.revision}`,
+                ],
+              ]}
+            />
+            <Text style="caption" as="p">
               {state.review.creation
-                ? "Create reviewed private workspace and sample files"
-                : "Create reviewed sample files"}
-            </Button>
-            {choose(false)}
-          </Actions>
-        </Step>
-      )}
+                ? "Create the displayed new private folder and sample files. Existing parent and project permissions stay unchanged."
+                : "Setup writes a new local configuration and sample assets in the app workspace."}
+            </Text>
+            <Actions>
+              <Button
+                tone="primary"
+                disabled={busy}
+                onClick={() =>
+                  void perform(
+                    () => bridge.prepare(state.review.id),
+                    "Sample files prepared. Connect the selected local workspace when ready.",
+                  )
+                }
+              >
+                {state.review.creation
+                  ? "Create reviewed private workspace and sample files"
+                  : "Create reviewed sample files"}
+              </Button>
+              {choose(false)}
+            </Actions>
+          </Step>
+        )}
 
-      {state?.state === "prepared" && (
-        <Step title="Workspace prepared">
-          <Facts
-            label="Prepared directories"
-            rows={[
-              ["Project", state.project],
-              ["App workspace", state.workspace],
-            ]}
-          />
+        {state?.state === "prepared" && (
+          <Step title="Workspace prepared">
+            <Facts
+              label="Prepared directories"
+              rows={[
+                ["Project", state.project],
+                ["App workspace", state.workspace],
+              ]}
+            />
+            <Actions>
+              <Button
+                tone="primary"
+                disabled={busy}
+                onClick={() =>
+                  void perform(
+                    () => bridge.connect(),
+                    "Selected workspace connected. Open Launch work and choose the harmless sample; review permissions before launching.",
+                  )
+                }
+              >
+                Connect selected local workspace
+              </Button>
+              {choose(false)}
+            </Actions>
+          </Step>
+        )}
+
+        {!selected && (
           <Actions>
-            <Button
-              tone="primary"
-              disabled={busy}
-              onClick={() =>
+            {choose(!reviewing && !previousBoot && !request)}
+            <Text style="caption">Cancelling a directory picker keeps the previous selection.</Text>
+          </Actions>
+        )}
+
+        {outcome && <OutcomeNote outcome={outcome} />}
+
+        {previousBoot && bridge.endPreviousSession && (
+          <Step title="Previous session">
+            <Text style="body" as="p">
+              The last session ended without closing cleanly, before this computer restarted.
+            </Text>
+            <Text style="caption" as="p">
+              A restart ends every process from that session, but the app never settles it on its own. Mark it ended so
+              this workspace can be connected again. Its work, journal and credentials stay as they are; nothing is
+              resumed, and unfinished runs wait for you to inspect and continue them.
+            </Text>
+            <PreviousSessionAsk
+              busy={busy}
+              onLeaveHoldingFocus={onLeaveHoldingFocus}
+              onConfirm={() =>
                 void perform(
-                  () => bridge.connect(),
-                  "Selected workspace connected. Open Launch work and choose the harmless sample; review permissions before launching.",
+                  () => bridge.endPreviousSession!(previousBoot.attemptId),
+                  "Previous session marked ended. Connect the selected workspace, then inspect retained work before continuing it.",
+                  "The previous session was not marked ended. Another process may still hold this workspace, or its evidence changed. Nothing was changed. Close other app windows for this workspace, read setup again, then retry.",
                 )
               }
-            >
-              Connect selected local workspace
-            </Button>
-            {choose(false)}
-          </Actions>
-        </Step>
-      )}
+            />
+          </Step>
+        )}
 
-      {!selected && (
-        <Actions>
-          {choose(!reviewing && !previousBoot && !request)}
-          <Text style="caption">Cancelling a directory picker keeps the previous selection.</Text>
-        </Actions>
-      )}
+        {request && bridge.reconcileRecovery && (
+          <Step title="Same-boot recovery">
+            <Text style="body" as="p">
+              {request.state === "surviving-owned-daemon"
+                ? "The exact owned daemon is still running. No process was adopted or stopped."
+                : request.state === "unknown-writer"
+                  ? "Writer ownership is unknown. Preserve the workspace for operator review."
+                  : "Recovery is ready for verification."}
+            </Text>
+            <Text style="caption" as="p">
+              Recovery checks exclusive ownership before releasing this reservation. A surviving owned daemon stays
+              preserved; an unknown writer requires operator review. Existing work and credentials stay preserved.
+              Reconciliation starts no daemon and resumes no work.
+            </Text>
+            <Actions>
+              <Button
+                tone="primary"
+                disabled={busy}
+                onClick={() =>
+                  void perform(
+                    () => bridge.reconcileRecovery!(request.requestId),
+                    "Ownership reconciled. Connect explicitly, then inspect retained work before continuing it.",
+                  )
+                }
+              >
+                Reconcile same-boot ownership
+              </Button>
+            </Actions>
+          </Step>
+        )}
 
-      {outcome && <OutcomeNote outcome={outcome} />}
+        {reviewing && bridge.bindConfiguration && (
+          <Step title="Saved configuration review">
+            <Text style="caption" as="p">
+              Bind this saved configuration for reopening the selected workspace. Project, store and sample bindings
+              stay fixed. This starts no agent and grants no permissions.
+            </Text>
+            <Facts label="Saved configuration" rows={[["Saved revision", state.review.revision]]} />
+            <AgentPreflightReview checks={state.review.checks} />
+            <Actions>
+              <Button
+                tone="primary"
+                disabled={busy}
+                onClick={() =>
+                  void perform(
+                    () => bridge.bindConfiguration!(state.review.id),
+                    "Saved configuration bound for reopening. ACP and real-agent acceptance remain separate.",
+                    "Configuration binding could not be confirmed. Read setup again, then review the saved Config before retrying so any recorded binding can be reconciled. Keep the existing workspace and ownership evidence. No provider check was run.",
+                  )
+                }
+              >
+                Bind reviewed saved configuration
+              </Button>
+              {bridge.cancelConfigurationReview && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(
+                      () => bridge.cancelConfigurationReview!(),
+                      "Configuration review cancelled. Saved configuration and selected directories were preserved.",
+                    )
+                  }
+                >
+                  Cancel configuration review
+                </Button>
+              )}
+            </Actions>
+          </Step>
+        )}
 
-      {previousBoot && bridge.endPreviousSession && (
-        <Step title="Previous session">
-          <Text style="body" as="p">
-            The last session ended without closing cleanly, before this computer restarted.
-          </Text>
-          <Text style="caption" as="p">
-            A restart ends every process from that session, but the app never settles it on its own. Mark it ended so
-            this workspace can be connected again. Its work, journal and credentials stay as they are; nothing is
-            resumed, and unfinished runs wait for you to inspect and continue them.
-          </Text>
-          <PreviousSessionAsk
-            busy={busy}
-            onLeaveHoldingFocus={onLeaveHoldingFocus}
-            onConfirm={() =>
-              void perform(
-                () => bridge.endPreviousSession!(previousBoot.attemptId),
-                "Previous session marked ended. Connect the selected workspace, then inspect retained work before continuing it.",
-                "The previous session was not marked ended. Another process may still hold this workspace, or its evidence changed. Nothing was changed. Close other app windows for this workspace, read setup again, then retry.",
-              )
-            }
-          />
-        </Step>
-      )}
-
-      {request && bridge.reconcileRecovery && (
-        <Step title="Same-boot recovery">
-          <Text style="body" as="p">
-            {request.state === "surviving-owned-daemon"
-              ? "The exact owned daemon is still running. No process was adopted or stopped."
-              : request.state === "unknown-writer"
-                ? "Writer ownership is unknown. Preserve the workspace for operator review."
-                : "Recovery is ready for verification."}
-          </Text>
-          <Text style="caption" as="p">
-            Recovery checks exclusive ownership before releasing this reservation. A surviving owned daemon stays
-            preserved; an unknown writer requires operator review. Existing work and credentials stay preserved.
-            Reconciliation starts no daemon and resumes no work.
-          </Text>
+        <Step title="Reopening and recovery">
           <Actions>
-            <Button
-              tone="primary"
-              disabled={busy}
-              onClick={() =>
-                void perform(
-                  () => bridge.reconcileRecovery!(request.requestId),
-                  "Ownership reconciled. Connect explicitly, then inspect retained work before continuing it.",
-                )
-              }
-            >
-              Reconcile same-boot ownership
-            </Button>
-          </Actions>
-        </Step>
-      )}
-
-      {reviewing && bridge.bindConfiguration && (
-        <Step title="Saved configuration review">
-          <Text style="caption" as="p">
-            Bind this saved configuration for reopening the selected workspace. Project, store and sample bindings stay
-            fixed. This starts no agent and grants no permissions.
-          </Text>
-          <Facts label="Saved configuration" rows={[["Saved revision", state.review.revision]]} />
-          <AgentPreflightReview checks={state.review.checks} />
-          <Actions>
-            <Button
-              tone="primary"
-              disabled={busy}
-              onClick={() =>
-                void perform(
-                  () => bridge.bindConfiguration!(state.review.id),
-                  "Saved configuration bound for reopening. ACP and real-agent acceptance remain separate.",
-                  "Configuration binding could not be confirmed. Read setup again, then review the saved Config before retrying so any recorded binding can be reconciled. Keep the existing workspace and ownership evidence. No provider check was run.",
-                )
-              }
-            >
-              Bind reviewed saved configuration
-            </Button>
-            {bridge.cancelConfigurationReview && (
+            {bridge.reviewConfiguration && (
               <Button
                 disabled={busy}
                 onClick={() =>
                   void perform(
-                    () => bridge.cancelConfigurationReview!(),
-                    "Configuration review cancelled. Saved configuration and selected directories were preserved.",
+                    () => bridge.reviewConfiguration!(),
+                    "Review saved configuration and local executable checks before binding it.",
+                    "Configuration review could not complete. Check that Config is saved for the selected local workspace, then retry this review. Reconnect the selected daemon if disconnected, or use offline saved-config review. No provider check was run.",
                   )
                 }
               >
-                Cancel configuration review
+                Review saved configuration for reopening
               </Button>
             )}
+            {state?.state === "prepared" && bridge.prepareRecovery && (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  void perform(
+                    () => bridge.prepareRecovery!(),
+                    "Recovery prepared. Reconcile to check writer quiescence.",
+                  )
+                }
+              >
+                Review same-boot recovery
+              </Button>
+            )}
+            <Button
+              disabled={busy}
+              onClick={() =>
+                void perform(
+                  () =>
+                    state?.state === "configuration-review" && bridge.cancelConfigurationReview
+                      ? bridge.cancelConfigurationReview()
+                      : bridge.status(),
+                  "Project setup read again.",
+                )
+              }
+            >
+              Read setup again
+            </Button>
           </Actions>
-        </Step>
-      )}
-
-      <Step title="Reopening and recovery">
-        <Actions>
-          {bridge.reviewConfiguration && (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void perform(
-                  () => bridge.reviewConfiguration!(),
-                  "Review saved configuration and local executable checks before binding it.",
-                  "Configuration review could not complete. Check that Config is saved for the selected local workspace, then retry this review. Reconnect the selected daemon if disconnected, or use offline saved-config review. No provider check was run.",
-                )
-              }
-            >
-              Review saved configuration for reopening
-            </Button>
-          )}
           {state?.state === "prepared" && bridge.prepareRecovery && (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void perform(
-                  () => bridge.prepareRecovery!(),
-                  "Recovery prepared. Reconcile to check writer quiescence.",
-                )
-              }
-            >
-              Review same-boot recovery
-            </Button>
+            <Text style="caption" as="p">
+              If app loss blocked this store, review recovery and verify exclusive writer ownership before
+              reconciliation. It preserves the journal, work and credentials. It does not stop a live daemon.
+            </Text>
           )}
-          <Button
-            disabled={busy}
-            onClick={() =>
-              void perform(
-                () =>
-                  state?.state === "configuration-review" && bridge.cancelConfigurationReview
-                    ? bridge.cancelConfigurationReview()
-                    : bridge.status(),
-                "Project setup read again.",
-              )
-            }
-          >
-            Read setup again
-          </Button>
-        </Actions>
-        {state?.state === "prepared" && bridge.prepareRecovery && (
-          <Text style="caption" as="p">
-            If app loss blocked this store, review recovery and verify exclusive writer ownership before reconciliation.
-            It preserves the journal, work and credentials. It does not stop a live daemon.
-          </Text>
-        )}
-      </Step>
+        </Step>
 
-      <footer className="orca-first-run__notes">
-        <Text style="caption" as="p">
-          On Windows, setup creates a new private child folder inside the folder you choose, after review. Open a store
-          stays read-only.
-        </Text>
-        <Text style="caption" as="p">
-          The harmless sample has no agent or provider credentials. Its completion verifies local launch only. The #420
-          coding task and a real local-agent run require separate tool, sign-in, cost, transmission, permission and
-          stop-limit review in Config. No real agent starts from setup.
-        </Text>
-      </footer>
+        <footer className="orca-first-run__notes">
+          <Text style="caption" as="p">
+            On Windows, setup creates a new private child folder inside the folder you choose, after review. Open a
+            store stays read-only.
+          </Text>
+          <Text style="caption" as="p">
+            The harmless sample has no agent or provider credentials. Its completion verifies local launch only. The
+            beta-first-job-v1 coding task and a real local-agent run require separate tool, sign-in, cost, transmission,
+            permission and stop-limit review in Config. No real agent starts from setup.
+          </Text>
+        </footer>
+      </div>
     </section>
   );
 }

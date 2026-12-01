@@ -14,6 +14,10 @@
  *    exists the screen says an earlier launch may still exist, offers Recover and not
  *    Launch, and nothing new is admitted.
  *
+ * 5. Lock it again, reopen, and leave the unlock prompt open for a while (#1293): the main
+ *    process keeps answering and the window keeps taking clicks the whole time, then Unlock
+ *    lets Launch work read the journal, still with exactly one run.
+ *
  * Every launch also has to show its window and every quit has to leave no process behind,
  * which is the #858 check repeated across the flow, as Cal asked for in that retest.
  */
@@ -51,6 +55,13 @@ test.beforeAll(async () => {
 
 test.afterEach(async () => {
   const info = test.info();
+  if (info.status !== info.expectedStatus) {
+    // Which prompts came up, when each was answered, how often and how long it stayed (#1177).
+    await info.attach("keyring-prompts", {
+      body: JSON.stringify(session.prompts, null, 2),
+      contentType: "application/json",
+    });
+  }
   if (open && info.status !== info.expectedStatus) {
     const shot = await open.page.screenshot().catch(() => undefined);
     if (shot) await info.attach("orca-window", { body: shot, contentType: "image/png" });
@@ -73,7 +84,8 @@ test("fresh install, cancel the keyring prompt: refused before send, no run", as
   await openLaunchWork(page);
 
   const launch = page.getByRole("region", { name: "Guided launch" });
-  // Opening Launch work reads the (absent) journal, which asks the keyring.
+  // Opening Launch work reads the (absent) journal, which asks the keyring. The watcher cancels
+  // each prompt: one since #1293, two in a row on this fresh keyring with the synchronous calls.
   await expect(page.getByText(/Secure run-intent storage is unavailable\. No run was submitted\./).first()).toBeVisible(
     {
       timeout: 30_000,
@@ -149,4 +161,50 @@ test("locked again with a journal on disk, cancel: recovery only, nothing new ad
   expect(list).toHaveLength(1);
   expect(list[0]).toMatchObject({ workflowId: SAMPLE, status: "succeeded" });
   await test.info().attach("cancelled-unconfirmed", { body: await page.screenshot(), contentType: "image/png" });
+});
+
+test("locked again, the prompt held open: ORCA keeps answering, then Unlock reads the journal", async () => {
+  await session.lockedKeyring();
+  // Leave every prompt up for 8 s before unlocking, long enough to look at ORCA meanwhile.
+  session.answerPrompts("unlock", { holdMs: 8_000 });
+  const before = session.prompts.length;
+  open = await launchInstalled(session, profile);
+  const { app, page } = open;
+  await connected(page);
+  // Opening Launch work reads the journal, which asks the keyring. Not awaited: before #1293
+  // the main process was inside the synchronous keyring call until the prompt was answered,
+  // and Playwright, which reaches the window through it, would have waited right here.
+  const opening = openLaunchWork(page);
+  const prompt = await session.promptShown();
+
+  // While the prompt is open the main process answers at once.
+  const answers: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const started = Date.now();
+    await app.evaluate(() => process.uptime());
+    answers.push(Date.now() - started);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  await test
+    .info()
+    .attach("main-process-answers-ms", { body: JSON.stringify(answers), contentType: "application/json" });
+  expect(Math.max(...answers)).toBeLessThan(1_000);
+  // The window takes input and repaints: Launch work opened, then back to the configuration
+  // form, then Launch work again.
+  await opening;
+  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Form" }).click();
+  await expect(page.getByRole("region", { name: "Guided launch" })).toHaveCount(0);
+  await openLaunchWork(page);
+  await test.info().attach("window-while-prompt-open", { body: await page.screenshot(), contentType: "image/png" });
+  // All of that happened while the same prompt was still waiting for an answer.
+  expect(await session.promptOpen(prompt)).toBe(true);
+
+  // Then Unlock: the journal is read, nothing is refused and nothing new is admitted.
+  await expect.poll(() => session.prompts.length, { timeout: 30_000 }).toBeGreaterThan(before);
+  expect(session.prompts.at(-1)?.action).toBe("unlock");
+  await expect(page.getByText(/Secure run-intent storage is unavailable/)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(KEYRING_TITLE)).toHaveCount(0);
+  const list = await runs(page);
+  expect(list).toHaveLength(1);
+  expect(list[0]).toMatchObject({ workflowId: SAMPLE, status: "succeeded" });
 });

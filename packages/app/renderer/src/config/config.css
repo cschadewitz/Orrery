@@ -42,6 +42,11 @@
   gap: var(--space-2);
 }
 
+/* A show/hide control under a section's heading is as wide as its words (rule 15). */
+.orca-config__disclosure {
+  align-self: flex-start;
+}
+
 /* Reuse the chrome's token-owned narrow layout threshold. Fixed label columns
    must not force Config beyond its pane at zoom or small window sizes. */
 .orca-config[data-config-layout="stacked"] .orca-field {
@@ -255,4 +260,56 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* One agent in the review's capability preview: its id, then its notes and list, one per line
+   (#1200). */
+.orca-config__capability {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* Remote daemons (#1206): one block per configured remote, not a row, because it holds a
+   sentence on where its enrollment stands and, while open, the enrollment form itself. */
+.orca-config__remotes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orca-config__remote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+
+.orca-config__remote-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+.orca-config__remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* type: body */
+.orca-config__remote-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* type: caption */
+.orca-config__remote-error {
+  color: var(--status-failed);
 }

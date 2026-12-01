@@ -4,6 +4,7 @@
  * fake. The key lives in this object and goes into the Authorization header and nowhere
  * else - not into errors, not into logs, not into anything the executor records.
  */
+import { withoutTrailingSlashes } from "@orca/protocol";
 import { JevProviderError, type JevProvider, type JevRequest } from "./types.js";
 
 export const DEFAULT_JEV_BASE_URL = "https://api.typesafe.ai";
@@ -25,7 +26,7 @@ export class JevHttpProvider implements JevProvider {
 
   constructor(options: JevHttpProviderOptions) {
     this.apiKey = options.apiKey;
-    this.endpoint = `${(options.baseUrl ?? DEFAULT_JEV_BASE_URL).replace(/\/+$/, "")}/v1/systemone`;
+    this.endpoint = `${withoutTrailingSlashes(options.baseUrl ?? DEFAULT_JEV_BASE_URL)}/v1/systemone`;
     this.fetchImpl = options.fetch ?? fetch;
   }
 

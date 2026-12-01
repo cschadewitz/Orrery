@@ -59,7 +59,12 @@ it("on GitHub-hosted Linux, grants user namespaces to the launched Electron only
 
 it("keeps release-call inputs, exact test checkouts and both native hosted legs", () => {
   expect(Object.keys(workflow.on.workflow_dispatch.inputs)).toEqual(["ref"]);
-  expect(Object.keys(workflow.on.workflow_call.inputs)).toEqual(["ref", "hosted_only", "upgrade_launch_required"]);
+  expect(Object.keys(workflow.on.workflow_call.inputs)).toEqual([
+    "ref",
+    "hosted_only",
+    "caches",
+    "upgrade_launch_required",
+  ]);
   expect(workflow.on.workflow_call.inputs.hosted_only).toMatchObject({ type: "boolean", default: false });
   expect(workflow.on.workflow_call.inputs.upgrade_launch_required).toMatchObject({ type: "boolean", default: true });
   expect(matrix.map(({ os }) => os)).toEqual(["ubuntu-latest", "macos-latest", "windows-latest"]);
@@ -90,4 +95,26 @@ it("retains Linux prerequisite refusals, smoke/type proof and native restart acc
     "pnpm run app:revision-workflow",
   ])
     expect(proof.steps.some(({ run }) => run === command)).toBe(true);
+});
+
+it("runs the layout check on a GitHub-hosted runner only, so its installs never touch a persistent host", () => {
+  const layout = workflow.jobs.layout;
+  expect(layout["runs-on"]).toBe("ubuntu-24.04");
+  expect(layout.needs).toBeUndefined();
+  const run = layout.steps.find(({ name }) => name === "Layout check").run;
+  expect(run).toContain("sudo apt-get install");
+  expect(run).toContain("pnpm run app:layout");
+  // The Chromium sandbox stays on: a scoped userns exception, never --no-sandbox.
+  expect(layout.steps.some(({ name }) => name === "Prepare a GitHub-hosted Linux runner")).toBe(true);
+  expect(JSON.stringify(layout)).not.toContain("ORCA_SMOKE_NO_SANDBOX");
+  // And nothing in the self-hosted-capable smoke job runs it or installs for it.
+  expect(JSON.stringify(workflow.jobs.smoke)).not.toContain("app:layout");
+});
+
+it("runs the Windows layout check on a fresh GitHub-hosted Windows VM, never a persistent host (#1112)", () => {
+  const layout = workflow.jobs["layout-windows"];
+  expect(layout["runs-on"]).toBe("windows-latest");
+  expect(layout.needs).toBeUndefined();
+  expect(layout.steps.find(({ name }) => name === "Layout check").run).toContain("pnpm run app:layout");
+  expect(JSON.stringify(layout)).not.toContain("ORCA_SMOKE_NO_SANDBOX");
 });

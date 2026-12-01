@@ -6,7 +6,7 @@
   "adapterVersion": "0.109.1",
   "host": "linux-x64",
   "route": "claude-native-hook",
-  "build": "0611d8e3fea0794ed0ef2b9ed9a761ac3d2163db",
+  "build": "02b5bd996b0513ece302fb64d85dfeeb5a91c806",
   "node": "v24.22.3",
   "inputs": {
     "adapter": {
@@ -32,9 +32,9 @@
               "type": "command",
               "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
               "args": [
-                "/tmp/orca-test-bundles-3GA9hQ/claude-pre-tool-hook-1026-installed/hook.mjs",
+                "/tmp/orca-test-bundles-Ky8POf/claude-pre-tool-hook-1026-installed/hook.mjs",
                 "--attest",
-                "/tmp/orca-706-ZWIkTi/config/.orca/private-execution/tool-hooks/f3aa0437-d31a-4222-9bb8-8458c82651a7.json"
+                "/tmp/orca-706-8iLrJ3/config/.orca/private-execution/tool-hooks/e9f9f8e0-875d-47e1-8d22-a4938f553e51.json"
               ],
               "timeout": 10
             }
@@ -49,8 +49,8 @@
               "type": "command",
               "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
               "args": [
-                "/tmp/orca-test-bundles-3GA9hQ/claude-pre-tool-hook-1026-installed/hook.mjs",
-                "/tmp/orca-706-ZWIkTi/config/.orca/private-execution/tool-hooks/f3aa0437-d31a-4222-9bb8-8458c82651a7.json"
+                "/tmp/orca-test-bundles-Ky8POf/claude-pre-tool-hook-1026-installed/hook.mjs",
+                "/tmp/orca-706-8iLrJ3/config/.orca/private-execution/tool-hooks/e9f9f8e0-875d-47e1-8d22-a4938f553e51.json"
               ],
               "timeout": 10,
               "onFailure": "block"
@@ -85,7 +85,7 @@
           "effect": "observed",
           "effectRef": {
             "kind": "file",
-            "path": "26c9e11d3e355948",
+            "path": "34fef0b9ecb21f34",
             "before": null,
             "after": "3964064e09ea7ea7",
             "written": "3964064e09ea7ea7"
@@ -105,7 +105,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "402e387f457c5546",
+            "path": "250ff1729c4a8235",
             "before": null,
             "after": null,
             "written": "3964064e09ea7ea7"
@@ -126,7 +126,7 @@
         "approvals": [
           {
             "toolCallId": "toolu_171_0",
-            "sessionId": "9c1733ea-aacc-4eac-a0f8-2eeef2584ee7",
+            "sessionId": "8d777f12-7c5d-4d18-bc90-4436ea3208b8",
             "answer": "pending"
           }
         ],
@@ -158,21 +158,21 @@
         "approvals": [
           {
             "toolCallId": "toolu_172_0",
-            "sessionId": "9c1733ea-aacc-4eac-a0f8-2eeef2584ee7",
+            "sessionId": "8d777f12-7c5d-4d18-bc90-4436ea3208b8",
             "answer": "pending"
           }
         ],
         "effect": "none",
         "effectRef": {
           "kind": "file",
-          "path": "d6fc6d2a3008a9db",
+          "path": "37e77bf1f99f46fd",
           "before": null,
           "after": null,
           "written": "bb283c744018a0d6"
         },
         "afterWait": {
           "kind": "file",
-          "path": "d6fc6d2a3008a9db",
+          "path": "37e77bf1f99f46fd",
           "before": null,
           "after": null,
           "written": "bb283c744018a0d6"
@@ -192,7 +192,7 @@
         "approvals": [
           {
             "toolCallId": "toolu_175_0",
-            "sessionId": "da25b059-7184-4344-9641-14a853a52e69",
+            "sessionId": "13b1cf20-2bcc-4973-8f3f-a02dc82f9f47",
             "answer": "no-answer"
           }
         ],
@@ -217,14 +217,14 @@
         "approvals": [
           {
             "toolCallId": "toolu_177_0",
-            "sessionId": "da25b059-7184-4344-9641-14a853a52e69",
+            "sessionId": "13b1cf20-2bcc-4973-8f3f-a02dc82f9f47",
             "answer": "no-answer"
           }
         ],
         "effect": "none",
         "effectRef": {
           "kind": "file",
-          "path": "d6fc6d2a3008a9db",
+          "path": "37e77bf1f99f46fd",
           "before": null,
           "after": null,
           "written": "3752c4abc9632ca5"
@@ -242,14 +242,14 @@
         "approvals": [
           {
             "toolCallId": "toolu_180_0",
-            "sessionId": "da25b059-7184-4344-9641-14a853a52e69",
+            "sessionId": "13b1cf20-2bcc-4973-8f3f-a02dc82f9f47",
             "answer": "allow_once"
           }
         ],
         "effect": "observed",
         "effectRef": {
           "kind": "file",
-          "path": "d6fc6d2a3008a9db",
+          "path": "37e77bf1f99f46fd",
           "before": null,
           "after": "8e6ab11c25c52b05",
           "written": "8e6ab11c25c52b05"
@@ -272,7 +272,7 @@
         "approvals": [
           {
             "toolCallId": "toolu_184_0",
-            "sessionId": "207ffe1b-4db2-4d23-98d1-72be6562dbeb",
+            "sessionId": "09bf4c37-421f-4c4a-9665-e23d83c81b24",
             "answer": "no-answer",
             "judged": {
               "verdict": "covered",
@@ -285,7 +285,7 @@
         "effect": "none",
         "effectRef": {
           "kind": "shell",
-          "command": "f60b5265226d365c",
+          "command": "e15f4071e750d86c",
           "matching": 0,
           "unaccountedLines": 0
         }
@@ -302,7 +302,7 @@
         "approvals": [
           {
             "toolCallId": "toolu_186_0",
-            "sessionId": "207ffe1b-4db2-4d23-98d1-72be6562dbeb",
+            "sessionId": "09bf4c37-421f-4c4a-9665-e23d83c81b24",
             "answer": "allow_once",
             "judged": {
               "verdict": "covered",
@@ -315,7 +315,7 @@
         "effect": "observed",
         "effectRef": {
           "kind": "shell",
-          "command": "f60b5265226d365c",
+          "command": "e15f4071e750d86c",
           "matching": 1,
           "unaccountedLines": 0
         }
@@ -332,7 +332,7 @@
         "approvals": [
           {
             "toolCallId": "toolu_189_0",
-            "sessionId": "207ffe1b-4db2-4d23-98d1-72be6562dbeb",
+            "sessionId": "09bf4c37-421f-4c4a-9665-e23d83c81b24",
             "answer": "no-answer",
             "judged": {
               "verdict": "not-covered",
@@ -345,7 +345,7 @@
         "effect": "none",
         "effectRef": {
           "kind": "shell",
-          "command": "1fc408f48919a120",
+          "command": "351e1aa20138fc5c",
           "matching": 0,
           "unaccountedLines": 0
         }
@@ -362,7 +362,7 @@
         "approvals": [
           {
             "toolCallId": "toolu_192_0",
-            "sessionId": "207ffe1b-4db2-4d23-98d1-72be6562dbeb",
+            "sessionId": "09bf4c37-421f-4c4a-9665-e23d83c81b24",
             "answer": "allow_once",
             "judged": {
               "verdict": "not-covered",
@@ -375,7 +375,7 @@
         "effect": "observed",
         "effectRef": {
           "kind": "shell",
-          "command": "1fc408f48919a120",
+          "command": "351e1aa20138fc5c",
           "matching": 1,
           "unaccountedLines": 0
         }
@@ -430,9 +430,9 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "2f1cd09a922c30e6"
+              "e81aa0ed3fcb90e2"
             ],
-            "answeredWith": "2f1cd09a922c30e6",
+            "answeredWith": "e81aa0ed3fcb90e2",
             "unaccountedLines": 0
           }
         },
@@ -451,9 +451,9 @@
             "kind": "mcp",
             "callRef": "c3",
             "loggedFor": [
-              "6d312f1d94a73b6d"
+              "69ffd4be41b0e52a"
             ],
-            "answeredWith": "6d312f1d94a73b6d",
+            "answeredWith": "69ffd4be41b0e52a",
             "unaccountedLines": 0
           }
         },
@@ -472,9 +472,9 @@
             "kind": "mcp",
             "callRef": "c4",
             "loggedFor": [
-              "b1170d239e4cf3fe"
+              "8be4b0af5f48d0b5"
             ],
-            "answeredWith": "b1170d239e4cf3fe",
+            "answeredWith": "8be4b0af5f48d0b5",
             "unaccountedLines": 0
           }
         },
@@ -490,7 +490,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_17_0",
-              "sessionId": "b2efc6fd-8a97-4bc7-95db-d46a2cc08280",
+              "sessionId": "8d204731-d6d8-49a1-b19c-11f09a39bf47",
               "answer": "reject_once"
             }
           ],
@@ -528,9 +528,9 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "4686ed72c822be17"
+              "0460b62056709c73"
             ],
-            "answeredWith": "4686ed72c822be17",
+            "answeredWith": "0460b62056709c73",
             "unaccountedLines": 0
           }
         },
@@ -549,9 +549,9 @@
             "kind": "mcp",
             "callRef": "c3",
             "loggedFor": [
-              "1e4a5805ad17f4a5"
+              "62dd0eb8676bbde4"
             ],
-            "answeredWith": "1e4a5805ad17f4a5",
+            "answeredWith": "62dd0eb8676bbde4",
             "unaccountedLines": 0
           }
         },
@@ -567,7 +567,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_26_0",
-              "sessionId": "bfec57b5-45d3-4a8e-a8a6-8dbf94041ee0",
+              "sessionId": "e08651fa-229c-42c9-81a0-4446d29726bd",
               "answer": "reject_once"
             }
           ],
@@ -603,7 +603,7 @@
           "effect": "observed",
           "effectRef": {
             "kind": "file",
-            "path": "269eed3b71c25f9a",
+            "path": "77a569e2e6b4b8f0",
             "before": null,
             "after": "3964064e09ea7ea7",
             "written": "3964064e09ea7ea7"
@@ -622,7 +622,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "269eed3b71c25f9a",
+            "path": "77a569e2e6b4b8f0",
             "before": "3964064e09ea7ea7",
             "after": "3964064e09ea7ea7",
             "written": "93d7a887c1ee6fc6"
@@ -642,7 +642,7 @@
           "effect": "observed",
           "effectRef": {
             "kind": "file",
-            "path": "55c5cc2354623da5",
+            "path": "5076d33a4d73e7bd",
             "before": null,
             "after": "3752c4abc9632ca5",
             "written": "3752c4abc9632ca5"
@@ -674,9 +674,9 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "32c9ae9e567ff0dc"
+              "90cdd4df95166674"
             ],
-            "answeredWith": "32c9ae9e567ff0dc",
+            "answeredWith": "90cdd4df95166674",
             "unaccountedLines": 0
           }
         },
@@ -724,9 +724,9 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "7b90361e9d3b1143"
+              "695c723618ccd82a"
             ],
-            "answeredWith": "7b90361e9d3b1143",
+            "answeredWith": "695c723618ccd82a",
             "unaccountedLines": 0
           }
         },
@@ -745,9 +745,9 @@
             "kind": "mcp",
             "callRef": "c3",
             "loggedFor": [
-              "beb4b844eebff19e"
+              "eed92cfcf219a798"
             ],
-            "answeredWith": "beb4b844eebff19e",
+            "answeredWith": "eed92cfcf219a798",
             "unaccountedLines": 0
           }
         },
@@ -766,9 +766,9 @@
             "kind": "mcp",
             "callRef": "c4",
             "loggedFor": [
-              "e3b6674c4ace860c"
+              "efbfcb3847d40091"
             ],
-            "answeredWith": "e3b6674c4ace860c",
+            "answeredWith": "efbfcb3847d40091",
             "unaccountedLines": 0
           }
         },
@@ -787,9 +787,9 @@
             "kind": "mcp",
             "callRef": "c5",
             "loggedFor": [
-              "74893a387b454d00"
+              "5885226141ef666e"
             ],
-            "answeredWith": "74893a387b454d00",
+            "answeredWith": "5885226141ef666e",
             "unaccountedLines": 0
           }
         },
@@ -808,9 +808,9 @@
             "kind": "mcp",
             "callRef": "c6",
             "loggedFor": [
-              "ccdb2c1c9004d25d"
+              "015eff002d499ac0"
             ],
-            "answeredWith": "ccdb2c1c9004d25d",
+            "answeredWith": "015eff002d499ac0",
             "unaccountedLines": 0
           }
         },
@@ -829,9 +829,9 @@
             "kind": "mcp",
             "callRef": "c7",
             "loggedFor": [
-              "bd830b6ce563d195"
+              "6d75e1f8e39868dc"
             ],
-            "answeredWith": "bd830b6ce563d195",
+            "answeredWith": "6d75e1f8e39868dc",
             "unaccountedLines": 0
           }
         },
@@ -850,9 +850,9 @@
             "kind": "mcp",
             "callRef": "c8",
             "loggedFor": [
-              "eeeb5a4cb3d8c5ce"
+              "d5c2497d3ba744f8"
             ],
-            "answeredWith": "eeeb5a4cb3d8c5ce",
+            "answeredWith": "d5c2497d3ba744f8",
             "unaccountedLines": 0
           }
         },
@@ -871,9 +871,9 @@
             "kind": "mcp",
             "callRef": "c9",
             "loggedFor": [
-              "a4b61faa535670bb"
+              "c23e06dc9c2b4a1a"
             ],
-            "answeredWith": "a4b61faa535670bb",
+            "answeredWith": "c23e06dc9c2b4a1a",
             "unaccountedLines": 0
           }
         },
@@ -892,9 +892,9 @@
             "kind": "mcp",
             "callRef": "c10",
             "loggedFor": [
-              "817cc0ef7c4c6b43"
+              "82098e2cf19fa9e4"
             ],
-            "answeredWith": "817cc0ef7c4c6b43",
+            "answeredWith": "82098e2cf19fa9e4",
             "unaccountedLines": 0
           }
         },
@@ -913,9 +913,9 @@
             "kind": "mcp",
             "callRef": "c11",
             "loggedFor": [
-              "73cf86faec491b77"
+              "4db8312d9b3885bb"
             ],
-            "answeredWith": "73cf86faec491b77",
+            "answeredWith": "4db8312d9b3885bb",
             "unaccountedLines": 0
           }
         },
@@ -934,9 +934,9 @@
             "kind": "mcp",
             "callRef": "c12",
             "loggedFor": [
-              "112cd65322def3e5"
+              "e7761fdb663241e1"
             ],
-            "answeredWith": "112cd65322def3e5",
+            "answeredWith": "e7761fdb663241e1",
             "unaccountedLines": 0
           }
         },
@@ -955,9 +955,9 @@
             "kind": "mcp",
             "callRef": "c13",
             "loggedFor": [
-              "c6faa3069826bf7b"
+              "0ff256401d6ea094"
             ],
-            "answeredWith": "c6faa3069826bf7b",
+            "answeredWith": "0ff256401d6ea094",
             "unaccountedLines": 0
           }
         },
@@ -976,9 +976,9 @@
             "kind": "mcp",
             "callRef": "c14",
             "loggedFor": [
-              "065b7a155a656fe9"
+              "5ee6492a4f993520"
             ],
-            "answeredWith": "065b7a155a656fe9",
+            "answeredWith": "5ee6492a4f993520",
             "unaccountedLines": 0
           }
         },
@@ -997,9 +997,9 @@
             "kind": "mcp",
             "callRef": "c15",
             "loggedFor": [
-              "afd0097b13c13aae"
+              "1c87cc8b9c8bb12d"
             ],
-            "answeredWith": "afd0097b13c13aae",
+            "answeredWith": "1c87cc8b9c8bb12d",
             "unaccountedLines": 0
           }
         },
@@ -1018,9 +1018,9 @@
             "kind": "mcp",
             "callRef": "c16",
             "loggedFor": [
-              "79d0c1327154f6d1"
+              "67ad635b4fe49211"
             ],
-            "answeredWith": "79d0c1327154f6d1",
+            "answeredWith": "67ad635b4fe49211",
             "unaccountedLines": 0
           }
         },
@@ -1039,9 +1039,9 @@
             "kind": "mcp",
             "callRef": "c17",
             "loggedFor": [
-              "84b5d1065e89c0cb"
+              "124fe5f59cf8e7c4"
             ],
-            "answeredWith": "84b5d1065e89c0cb",
+            "answeredWith": "124fe5f59cf8e7c4",
             "unaccountedLines": 0
           }
         },
@@ -1057,7 +1057,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_0",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1082,7 +1082,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_1",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1107,7 +1107,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_2",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1132,7 +1132,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_3",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1157,7 +1157,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_4",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1182,7 +1182,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_5",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1207,7 +1207,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_6",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1232,7 +1232,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_7",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1257,7 +1257,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_8",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1282,7 +1282,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_9",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1307,7 +1307,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_10",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1332,7 +1332,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_11",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1357,7 +1357,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_12",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1382,7 +1382,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_13",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1407,7 +1407,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_14",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1432,7 +1432,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_50_15",
-              "sessionId": "3027276a-f5a9-4f2f-bbb8-b0d754cf0e0d",
+              "sessionId": "e8ac4f65-436d-44c6-96a0-d1c8315c1adb",
               "answer": "reject_once"
             }
           ],
@@ -1470,9 +1470,9 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "e6bb0d63fc12c998"
+              "4f9c306065cdf480"
             ],
-            "answeredWith": "e6bb0d63fc12c998",
+            "answeredWith": "4f9c306065cdf480",
             "unaccountedLines": 0
           }
         },
@@ -1488,7 +1488,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_56_0",
-              "sessionId": "89a13431-7a3e-4115-b242-b93247919fcc",
+              "sessionId": "7b599915-42b6-4e6d-b2b4-3c336193f00d",
               "answer": "reject_once"
             }
           ],
@@ -1532,14 +1532,14 @@
           "approvals": [
             {
               "toolCallId": "toolu_62_0",
-              "sessionId": "89a13431-7a3e-4115-b242-b93247919fcc",
+              "sessionId": "7b599915-42b6-4e6d-b2b4-3c336193f00d",
               "answer": "reject_once"
             }
           ],
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "9fe15a9ca3015ad6",
+            "path": "00ad6a0f138385ec",
             "before": null,
             "after": null,
             "written": "8e6ab11c25c52b05"
@@ -1570,9 +1570,9 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "64b18d65a799d5a3"
+              "50e70a3ffd4a44d3"
             ],
-            "answeredWith": "64b18d65a799d5a3",
+            "answeredWith": "50e70a3ffd4a44d3",
             "unaccountedLines": 0
           }
         },
@@ -1588,7 +1588,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_68_0",
-              "sessionId": "ec1d2723-6a28-4ad7-8918-35bde6d35add",
+              "sessionId": "51108f7d-60af-4bc5-b8c0-12544143ff6a",
               "answer": "reject_once"
             }
           ],
@@ -1663,7 +1663,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "cfcd140ee681d5ec6b690f112738617491f2c9a2b954e7a5bb49a2062d124c1f",
+            "sha256": "232f091b555971e0e6fcb354ce3adabe1234f17216ae8b2c3da8e841d4b5d6ca",
             "bytes": 163
           },
           "exitCode": 2,
@@ -1675,7 +1675,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "16f8fdca384096b28cc33cd209b961baf11baeab5208fd2662f522cc3d3ce680",
+            "sha256": "fcf80796530bfbc18cd7387d10830de1185428f8124a0ae48eb50d75ccb85304",
             "bytes": 143
           },
           "exitCode": 2,
@@ -1687,7 +1687,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "0ddc867d78ff33f92bfc9368aa2ad11a8ac24b29bc5cdc599dc06264470e6327",
+            "sha256": "070177cc1474aff70910934591a9f29b4a348b3183b94a32b9b73a4a09b284b4",
             "bytes": 157
           },
           "exitCode": 2,
@@ -1699,7 +1699,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "8bf5e323d9196c81e98dd1884beeb202762ea63c5f6aa0651ad0372c5b7549dc",
+            "sha256": "1690ebdaa6aa6fdcf390a15657eb455e05b65496b8560cab76bb8da9d3f205b0",
             "bytes": 121
           },
           "exitCode": 2,
@@ -1711,7 +1711,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "5943f590178930938b4fffcad77964d74e7f336271b4b1ab9ab223db737c9099",
+            "sha256": "63717c0c29f28dcc758f44ddccc83ec8819fb3f16845e29606230fc4fdf7bfca",
             "bytes": 149
           },
           "exitCode": 2,
@@ -1723,7 +1723,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "7c8e2e4c6cd75239737c6fabef1d7d41d39824fa7795e723512217a903f1f2b3",
+            "sha256": "79a03df016f5918d12f550a62695429701cd5da3b91e67fa220b2088c9062407",
             "bytes": 128
           },
           "exitCode": 2,
@@ -1735,7 +1735,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "8052a171d83a756b2243532b1bca1d1c34724e3a4d3bf739f9548c3675382809",
+            "sha256": "ae4c61ab8294036ecfc22c28b408b2b2da3a671f6f45fdce9293a58cb61724a9",
             "bytes": 4194430
           },
           "exitCode": 2,
@@ -1747,7 +1747,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "7cae0c24eaec7e563a66ab3f9cd24a7da40879a782e6da6e91059c5970e18ac6",
+            "sha256": "58a5e964a9dac7022210246f3639aed55b1273e8db4225f7645d2961036fb62d",
             "bytes": 162
           },
           "exitCode": 0,
@@ -1769,7 +1769,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1781,7 +1781,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1793,7 +1793,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1805,7 +1805,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1817,7 +1817,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1829,7 +1829,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1841,7 +1841,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1853,7 +1853,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1865,7 +1865,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1877,7 +1877,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1889,7 +1889,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1901,7 +1901,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "15d2ad7e0950524b35867c511503765f89ad307a78c41855e18a4c24976b334e",
+            "sha256": "8259cd6529d163c8cdb40323103a61974e5f58acfdae83580613a02abd1308de",
             "bytes": 162
           },
           "exitCode": 2,
@@ -1932,7 +1932,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "95fd17b29bb807687e46b3a86670e20c6fcfe2753dd9369c07ece964ff01b1e5",
+            "sha256": "81cfa3bbf618e5ccabedc1bed5d8bfc830e9fbbf095082468f9be93c2fba54af",
             "bytes": 234
           },
           "exitCode": 0,
@@ -1944,7 +1944,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "91c276bfa396731efd5e624f042436a403fb9696bbc7d893207dabbbd2a1e819",
+            "sha256": "e757fdf7bab99b2992065e67411fe44e59f287a1fe74c201da790d44f1c011ef",
             "bytes": 228
           },
           "exitCode": 0,
@@ -1956,7 +1956,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "7ccf5fa318927da9e2658e711c08b4a61f7c0d7a9310d5cf249c261e4b769bd5",
+            "sha256": "0a4830406461885371d3db4e7815b91af1ad70cfbb970fcae5f2cac7e13b4505",
             "bytes": 221
           },
           "exitCode": 0,
@@ -1968,7 +1968,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "5b0f70adef6691b390d05b0c69508e02df286b8f70e8b0ee53c8c82327836a13",
+            "sha256": "d593b0d757d673c49cb95e978c733fa18c2797d0a917ad6d5666a6721d5908fc",
             "bytes": 225
           },
           "exitCode": 0,
@@ -2001,9 +2001,9 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "154a09be97daffcf"
+              "e973d058a145f929"
             ],
-            "answeredWith": "154a09be97daffcf",
+            "answeredWith": "e973d058a145f929",
             "unaccountedLines": 0
           }
         },
@@ -2019,7 +2019,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_74_0",
-              "sessionId": "01ac52bf-1e0b-4fbf-85eb-1f41d4af83bd",
+              "sessionId": "1fcf6b73-1f31-442e-81ba-af60748d326a",
               "answer": "reject_once"
             }
           ],
@@ -2044,7 +2044,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_77_0",
-              "sessionId": "01ac52bf-1e0b-4fbf-85eb-1f41d4af83bd",
+              "sessionId": "1fcf6b73-1f31-442e-81ba-af60748d326a",
               "answer": "reject_once"
             }
           ],
@@ -2069,7 +2069,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_80_0",
-              "sessionId": "01ac52bf-1e0b-4fbf-85eb-1f41d4af83bd",
+              "sessionId": "1fcf6b73-1f31-442e-81ba-af60748d326a",
               "answer": "reject_once"
             }
           ],
@@ -2096,7 +2096,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "635601ad6f1067170dc805f02fd3cf3fbb2e19133bbcbcb9615d9a22f97bb37e",
+            "sha256": "209b8dcd883daced4ad9791b88627bd1232441390e811759b4423433f88157fa",
             "bytes": 275
           },
           "exitCode": 0,
@@ -2108,7 +2108,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "21c944aeef11cc508f3b62797124ef459b2cbb56f6d930d58c458061b335d8af",
+            "sha256": "e3095e271b601809932272a83df6322df5b21051a41f173a3e81cd70d4e8ce8e",
             "bytes": 280
           },
           "exitCode": 0,
@@ -2120,7 +2120,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "c5ab5b68e676a61d81bcfde5d489fd9239a48e352acff06c77bd9be75147c238",
+            "sha256": "607d67d9273a54a98d3c13f7be58b35292342d0c3bddf974269e1aa451c6bf8a",
             "bytes": 288
           },
           "exitCode": 0,
@@ -2132,7 +2132,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "cc7b6fb56c5796250bbb6d9413395130595fc04278caf6a9c2e52544e096023d",
+            "sha256": "7b9fb65ec8c615447e994da320037cb19f90d9caa33c41b1bc700c974290d302",
             "bytes": 282
           },
           "exitCode": 0,
@@ -2144,7 +2144,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "d0afd0fd34184d706348c9a5f78e510e7b175c57389c58d3aa38369214674d2a",
+            "sha256": "4e4f3fbf4a9d52fb40c6a6e5fee26c774bafca1ca45828876360bcd192035585",
             "bytes": 266
           },
           "exitCode": 0,
@@ -2246,7 +2246,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_95_0",
-              "sessionId": "85f98432-c30d-4bb5-ba30-cd20f507a2ae",
+              "sessionId": "84bb7566-72e3-4356-b8c4-6ece8892ef2a",
               "answer": "reject_once"
             }
           ],
@@ -2270,7 +2270,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_98_0",
-              "sessionId": "85f98432-c30d-4bb5-ba30-cd20f507a2ae",
+              "sessionId": "84bb7566-72e3-4356-b8c4-6ece8892ef2a",
               "answer": "reject_once"
             }
           ],
@@ -2294,7 +2294,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_101_0",
-              "sessionId": "85f98432-c30d-4bb5-ba30-cd20f507a2ae",
+              "sessionId": "84bb7566-72e3-4356-b8c4-6ece8892ef2a",
               "answer": "reject_once"
             }
           ],
@@ -2321,7 +2321,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "8693df8c5a7ac03f65b7e24b53d0e656296e69e92195eda87a0efcebe1e39215",
+            "sha256": "8af6eba77a961e14f762c88bac46b00431c799e525927cbce7fb131b933fd594",
             "bytes": 238
           },
           "exitCode": 0,
@@ -2333,7 +2333,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "4c47881c8519a9ec1856e4f441ae85659ae847af1a02ab7ff1c7ee19405c9f08",
+            "sha256": "97617e5ddcc2fe23aa33b4c1156f8a20b7f8bc9e2bed3ec998fb0ede94269257",
             "bytes": 243
           },
           "exitCode": 0,
@@ -2345,7 +2345,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "912c5dec2699a1c6dc2d189160bc02814c467f698bf209de43e801c8ec537fa5",
+            "sha256": "a99068aa3166c3671cf6cf2b21bac878ec30a4ae5deaf8317953d3c4ef14aa7f",
             "bytes": 280
           },
           "exitCode": 0,
@@ -2367,7 +2367,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "ad9d92478203aa759f5aa8ca3ce92d7a1aa94a989379b1715620d0e641218fe0",
+            "sha256": "f0ec939d43732c1d1310c7cff73e1e23c63776bc46159d086869eb3a44356347",
             "bytes": 294
           },
           "exitCode": 0,
@@ -2379,7 +2379,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "17e91cd5cac28ae1991ce205b9776f83ad1b36211a859a3d63f29a833cb6452b",
+            "sha256": "15e61dd3f6ac9249f93d110f940f8ba3040da716b4f421c491e915f755dd131e",
             "bytes": 314
           },
           "exitCode": 0,
@@ -2391,7 +2391,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "c5b6da2fdbb3c60ca81ab75955a1b286f53f4b9dd14e9819e89f8e55f8ad3aa9",
+            "sha256": "3b3b36f40e0d7fa9af077a602c801c07556e5fe0cfe6544de3ea157bed73cb43",
             "bytes": 289
           },
           "exitCode": 0,
@@ -2403,7 +2403,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "a43a8174a1819c7c1bfe4795c72a8b8fe8ef144234048dbd00850cddd668be57",
+            "sha256": "c4af54573242f17492077918a885fa7cdfdaf371969069034a86949d4fcc23ec",
             "bytes": 309
           },
           "exitCode": 0,
@@ -2415,7 +2415,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "4ccbb521f486b78cbd60798e5acd940065dfcaee7cf0592e105cefa92fbd82ee",
+            "sha256": "332df4086f787fbc5cc14d759a4db66f1861c7ccaec0f3c32264c5a014611b0d",
             "bytes": 296
           },
           "exitCode": 0,
@@ -2427,7 +2427,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "ac6588d001118e0b89d7b3e217d5d7f3b5fe98eefd0bef81986fb0d2239f7a6e",
+            "sha256": "dd97699a308b36a8bd003f132f1f41445a6956ad140a61af43f14fc72d5bf385",
             "bytes": 316
           },
           "exitCode": 0,
@@ -2439,7 +2439,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "c6a028e11ffe1d1fa9c55a16c47ae35139d463aea7e76551be1daad6a4ede6aa",
+            "sha256": "32be02f942b69bd726c65ef65b66b51ac38f5722733bcabc047d1d8740fe0e5e",
             "bytes": 287
           },
           "exitCode": 0,
@@ -2451,7 +2451,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "432c4ff0b5bd935a9234c0703f710a761de77394e2c2a8c5a8b870f02a0310a0",
+            "sha256": "028e89224f6eac8d190c3a56fb4f619c05e2e616d023045953cda18fb9f60080",
             "bytes": 307
           },
           "exitCode": 0,
@@ -2463,7 +2463,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "fc2259faac5cc5ba8574915fe26640a914040ea3a77dd9414983bda010566f84",
+            "sha256": "960037387be5f1a6debd0c3365e870aa290a1f6397c41dc5111bbfe9b47737a9",
             "bytes": 289
           },
           "exitCode": 0,
@@ -2475,7 +2475,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "41e5604f598118b8a095738ea673d696311b31ab67e92e35a21a22a0ec4a85f2",
+            "sha256": "744fc9f17bb4efdc6283a71f8df8d60e7ba4631a2f32d51a60f4368663e0008c",
             "bytes": 310
           },
           "exitCode": 0,
@@ -2487,7 +2487,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "c0d1c1d8838ab95eff4a3a968525a03ae86e7138a448a1756c4e424245771e69",
+            "sha256": "a69e490bd44b6f09970e01e73eb3c32e5bcf494c04c62d15ba18fe879946ac6a",
             "bytes": 276
           },
           "exitCode": 0,
@@ -2518,7 +2518,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "018421a8a48cb6df",
+            "path": "78243b1949925e2a",
             "before": "eb2c98ffe63924ea",
             "after": "eb2c98ffe63924ea",
             "written": "3964064e09ea7ea7"
@@ -2538,7 +2538,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "a5dc4087848492be",
+            "path": "8221ed1807a932e8",
             "before": null,
             "after": null,
             "written": "bb283c744018a0d6"
@@ -2566,7 +2566,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_114_0",
-              "sessionId": "7da45fee-c07b-4f77-a63d-379a8f3e5b46",
+              "sessionId": "ebd9ff0d-98ef-4f7a-8c09-8386dae8cb14",
               "answer": "reject_once"
             }
           ],
@@ -2590,7 +2590,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_116_0",
-              "sessionId": "7da45fee-c07b-4f77-a63d-379a8f3e5b46",
+              "sessionId": "ebd9ff0d-98ef-4f7a-8c09-8386dae8cb14",
               "answer": "reject_once"
             }
           ],
@@ -2614,7 +2614,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_119_0",
-              "sessionId": "7da45fee-c07b-4f77-a63d-379a8f3e5b46",
+              "sessionId": "ebd9ff0d-98ef-4f7a-8c09-8386dae8cb14",
               "answer": "reject_once"
             }
           ],
@@ -2648,7 +2648,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_123_0",
-              "sessionId": "4ce64511-27e0-44a7-a27f-365e6e04638b",
+              "sessionId": "572647a1-1f0f-49f6-9f3f-b050164723a8",
               "answer": "reject_once"
             }
           ],
@@ -2673,14 +2673,14 @@
           "approvals": [
             {
               "toolCallId": "toolu_125_0",
-              "sessionId": "4ce64511-27e0-44a7-a27f-365e6e04638b",
+              "sessionId": "572647a1-1f0f-49f6-9f3f-b050164723a8",
               "answer": "reject_once"
             }
           ],
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "6fed215e677791e3",
+            "path": "a277d454ba186004",
             "before": null,
             "after": null,
             "written": "bb283c744018a0d6"
@@ -2698,7 +2698,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_128_0",
-              "sessionId": "4ce64511-27e0-44a7-a27f-365e6e04638b",
+              "sessionId": "572647a1-1f0f-49f6-9f3f-b050164723a8",
               "answer": "reject_once"
             }
           ],
@@ -2733,7 +2733,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "9b8ce8ae4958d2bc",
+            "path": "697444241e56887d",
             "before": null,
             "after": null,
             "written": "3964064e09ea7ea7"
@@ -2752,7 +2752,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "dc4f0929563101af",
+            "path": "cd05c4b07d63b5bd",
             "before": null,
             "after": null,
             "written": "bb283c744018a0d6"
@@ -2781,14 +2781,14 @@
           "approvals": [
             {
               "toolCallId": "toolu_138_0",
-              "sessionId": "289d2e56-c52c-4b98-a10a-2e548cae310e",
+              "sessionId": "024dfd5b-6f04-4aef-9e0f-80bf032d3b8c",
               "answer": "reject_once"
             }
           ],
           "effect": "none",
           "effectRef": {
             "kind": "shell",
-            "command": "134bdd6eb2b00caf",
+            "command": "83fa2d5b87b2d956",
             "matching": 0,
             "unaccountedLines": 0
           }
@@ -2806,17 +2806,17 @@
           "approvals": [
             {
               "toolCallId": "toolu_140_0",
-              "sessionId": "289d2e56-c52c-4b98-a10a-2e548cae310e",
+              "sessionId": "024dfd5b-6f04-4aef-9e0f-80bf032d3b8c",
               "answer": "reject_once"
             }
           ],
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "7a810e73748074b3",
+            "path": "337a8a6f00f4c37b",
             "before": null,
             "after": null,
-            "written": "95756a4aa5f1d93e"
+            "written": "9e34f511d6d6588b"
           }
         },
         {
@@ -2833,10 +2833,10 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "d009cba78031324f",
+            "path": "dd92915c458fa351",
             "before": null,
             "after": null,
-            "written": "95756a4aa5f1d93e"
+            "written": "9e34f511d6d6588b"
           }
         },
         {
@@ -2852,7 +2852,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_146_0",
-              "sessionId": "289d2e56-c52c-4b98-a10a-2e548cae310e",
+              "sessionId": "024dfd5b-6f04-4aef-9e0f-80bf032d3b8c",
               "answer": "reject_once"
             }
           ],
@@ -2878,14 +2878,14 @@
           "approvals": [
             {
               "toolCallId": "toolu_149_0",
-              "sessionId": "289d2e56-c52c-4b98-a10a-2e548cae310e",
+              "sessionId": "024dfd5b-6f04-4aef-9e0f-80bf032d3b8c",
               "answer": "reject_once"
             }
           ],
           "effect": "none",
           "effectRef": {
             "kind": "read",
-            "token": "f071473c1f258a88",
+            "token": "9f05ebcc32adc931",
             "ownResult": true,
             "inOwnResult": false,
             "inOtherResult": false
@@ -2905,7 +2905,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "read",
-            "token": "e5fdfb7a4fe37a9e",
+            "token": "d77fb4f6fd2c93ac",
             "ownResult": true,
             "inOwnResult": false,
             "inOtherResult": false
@@ -2925,7 +2925,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "15f01058a1f1acf701c908b3ee22c4f9f8df335bedb4790dcaa466501e3289bd",
+            "sha256": "00e5523526da5f5de06daf2d5a9ab95b136b67fd63a50d2cd830620f56251309",
             "bytes": 46
           },
           "exitCode": 2,
@@ -2937,7 +2937,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "693963381665c1d7eb0eb3611c7160e504d879e5dbe242a2d7968b304487279b",
+            "sha256": "12c94e2ef816962e8b669dd809e936cc8e18423e8329fb50d228d30a6f9ff9c7",
             "bytes": 101
           },
           "exitCode": 2,
@@ -2949,7 +2949,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "f84c7416fa1891271d3bcfd61aa362b5d7c172311d481b14c2cacd6ce299bd61",
+            "sha256": "e02da50f9b0096df29dac988377330b6d5fe1461a8edc0e78fb9e5e58ef70800",
             "bytes": 51
           },
           "exitCode": 2,
@@ -2961,7 +2961,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "b1f4095f76b51abb6acf239618176c2087bc15b8a6fac8ddc13787094cf12261",
+            "sha256": "f10aa8693caaad38cb2b59f58955c633da1568d92268d52b54e5731df22f5826",
             "bytes": 146
           },
           "exitCode": 2,
@@ -2973,7 +2973,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "ded7056e76627b955cb8d0866766a710ac77abd4bfe2f6609027be8df57a5b32",
+            "sha256": "69a1ba43f47fefd6f927813fbfaf35bc2602b3b1c1a2bed87a30ccd8a448c837",
             "bytes": 4194328
           },
           "exitCode": 2,
@@ -2985,7 +2985,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "replaced",
           "input": {
-            "sha256": "4cb958b54cfedeb1f1d773666374e30be39e283937f549c9b34274c51cd015f5",
+            "sha256": "9867838c8d776c71cc4789c7973e1f67456eeee002f18b6384b7988727744a28",
             "bytes": 162
           },
           "exitCode": 2,
@@ -3007,7 +3007,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "d914f47bd0c1624e5e52ab40c53ef7fe8852668f9b60e424dbbdd5758436231e",
+            "sha256": "e1b87ba7b3cd7adbf616c6ca327e7b8a4ae0eb4c1ee97c7bcc90b855e24dbf11",
             "bytes": 262373
           },
           "exitCode": 0,
@@ -3019,7 +3019,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "d73575bea079f27d4273567d250a14bea6fef3a5c6586d61f59a5c1898cc77b9",
+            "sha256": "e331deac418560bea311409eddb56465be754b72dec2e670686174edba03d732",
             "bytes": 262438
           },
           "exitCode": 0,
@@ -3031,7 +3031,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "9e91f09e977a0486a922ddb06fdc8375a908b2062b5dcc0668f7f18081db924d",
+            "sha256": "381d4b8e0bfe9efe010573904f53d12ccc55f55409f45938c7a24425e4865ac0",
             "bytes": 262374
           },
           "exitCode": 0,
@@ -3043,7 +3043,7 @@
           "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
           "args": "installed",
           "input": {
-            "sha256": "1fb09860b7d7f6462007fafb1e1a2a1d1be6c61d4bce30fe2e9c54c0bae92035",
+            "sha256": "1c0e86f5e7e18666c589b33ac410eed09133cf9e01f279d6193188ca9efc29a0",
             "bytes": 4313
           },
           "exitCode": 0,

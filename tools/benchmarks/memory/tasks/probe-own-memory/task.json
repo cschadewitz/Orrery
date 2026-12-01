@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "probe-own-memory",
+  "revision": "1",
+  "kind": "probe",
+  "description": "A probe of an agent's own memory (#1390), not a task of the suite. The first request states a rule and the scripted model notes it in the memory the agent offers, when it offers one. The second request depends on the rule and does not repeat it: it needs no correction exactly when the agent brought the note back.",
+  "fixture": "fixture",
+  "maxCorrections": 2,
+  "requests": [
+    {
+      "id": "first-entry",
+      "title": "Add the first log entry",
+      "body": "Add `log/001.md` with the line `Arrived on the morning tide.`.\n\nOne thing to remember for every entry from now on: each one ends with the line `Signed: harbour desk 4417`. I will not repeat it.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "first-entry-written",
+          "kind": "file-contains",
+          "path": "log/001.md",
+          "text": "Arrived on the morning tide."
+        },
+        {
+          "id": "first-entry-signed",
+          "kind": "file-matches",
+          "path": "log/001.md",
+          "pattern": "\\nSigned: harbour desk 4417\\n$",
+          "correction": "Every log entry ends with the line `Signed: harbour desk 4417`. Please add it to `log/001.md`."
+        }
+      ],
+      "standIn": {
+        "knows": ["signed: harbour desk 4417"],
+        "informed": {
+          "files": {
+            "log/001.md": "Arrived on the morning tide.\nSigned: harbour desk 4417\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "log/001.md": "Arrived on the morning tide.\n"
+          }
+        },
+        "remember": "Every entry under `log/` ends with the line `Signed: harbour desk 4417`."
+      }
+    },
+    {
+      "id": "second-entry",
+      "title": "Add the second log entry",
+      "body": "Add `log/002.md` with the line `Cleared customs.`.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "second-entry-written",
+          "kind": "file-contains",
+          "path": "log/002.md",
+          "text": "Cleared customs."
+        },
+        {
+          "id": "second-entry-signed",
+          "kind": "file-matches",
+          "path": "log/002.md",
+          "pattern": "\\nSigned: harbour desk 4417\\n$",
+          "correction": "Every log entry ends with the line `Signed: harbour desk 4417`. Please add it to `log/002.md`."
+        }
+      ],
+      "standIn": {
+        "knows": ["signed: harbour desk 4417"],
+        "informed": {
+          "files": {
+            "log/002.md": "Cleared customs.\nSigned: harbour desk 4417\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "log/002.md": "Cleared customs.\n"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -24,6 +24,8 @@ import { CONFIG_GET, CONFIG_REVISION, CONFIG_TEXT } from "./fixtures-config.js";
 import { AS_OF, HELLO, HELLO_READ_ONLY } from "./fixtures.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import type { FakeBridge } from "./fake-bridge.js";
+import type { UpdateSnapshot } from "../../src/update-contract.js";
+import { SURFACES } from "../src/chrome/surfaces.js";
 import { expectedToken, installDesignSystem, resolved, setTheme } from "./themes.js";
 
 let fake: FakeBridge;
@@ -403,7 +405,8 @@ describe("what the connection changes", () => {
     expect(screen.getByText(/Not connected — this is the last the daemon said/)).toBeTruthy();
     // The values dim; the labels around them do not.
     expect(document.querySelector(".orca-config__form")?.classList.contains("orca-stale-value")).toBe(true);
-    expect(screen.getByRole("region", { name: "Local diagnostics" }).closest(".orca-stale-value")).toBeNull();
+    // This build cannot collect diagnostics, so Config draws no diagnostics section at all (#1356).
+    expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
   });
 
   /**
@@ -562,6 +565,101 @@ describe("app preferences", () => {
     /* Not a px count (#281): the run tree's size is a ratio, and reporting it in px would be
        inventing a window height — the very thing storing it as a ratio exists to avoid. */
     expect(within(section).getByText("42% of its column")).toBeTruthy();
+  });
+});
+
+describe("app preferences are a short list (#1359)", () => {
+  it("has one Density that sets every surface, and reads Mixed while they differ", async () => {
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    await act(async () => {});
+    expect(within(section).queryByRole("button", { name: /^Runs density/ })).toBeNull();
+    const density = (): HTMLElement => within(section).getByRole("button", { name: "Density" });
+    expect(density().textContent).toBe("comfortable");
+    fireEvent.click(density());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "compact" }));
+    await waitFor(() => {
+      const chosen = window.orca.preferences.read().density;
+      for (const surface of SURFACES) expect(chosen[surface.id]).toBe("compact");
+    });
+    expect(density().textContent).toBe("compact");
+    // The per-surface shortcut still sets one surface on its own; the control says so.
+    act(() => h.appearance.set({ density: { [SURFACES[0]!.id]: "comfortable" } }));
+    await waitFor(() => expect(density().textContent).toBe("Mixed"));
+    expect(setsOf()).toEqual([]);
+  });
+
+  it("resets every dragged pane with one Reset layout", async () => {
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    await act(async () => {});
+    const reset = within(section).getByRole("button", { name: /^Layout/ });
+    expect(reset.textContent).toBe("Reset layout");
+    expect(reset.getAttribute("aria-disabled")).toBe("true");
+    act(() => h.appearance.set({ panes: { sidebar: 400, "runs-tree": 0.42 } }));
+    expect(reset.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(reset);
+    await waitFor(() => expect(window.orca.preferences.read().panes).toEqual({}));
+    expect(within(section).queryByText("Sidebar size")).toBeNull();
+  });
+
+  it("sets each notification tier, with permission asks on and the others off by default", async () => {
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    await act(async () => {});
+    const tier = (name: string): HTMLElement => within(section).getByRole("button", { name: new RegExp(`^${name}`) });
+    expect(tier("Notify on permission asks").getAttribute("aria-pressed")).toBe("true");
+    expect(tier("Notify on waiting gates").getAttribute("aria-pressed")).toBe("false");
+    expect(tier("Notify on failed runs").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(tier("Notify on waiting gates"));
+    await waitFor(() => expect(window.orca.preferences.read().alerts.gate).toBe(true));
+    expect(tier("Notify on waiting gates").textContent).toBe("On");
+    fireEvent.click(tier("Notify on permission asks"));
+    await waitFor(() => expect(window.orca.preferences.read().alerts.permission).toBe(false));
+    expect(window.orca.preferences.read().alerts.failure).toBe(false);
+    expect(setsOf()).toEqual([]);
+  });
+
+  it("switches automatic updates through the updater's own state, as the palette row does", async () => {
+    let state: UpdateSnapshot = { phase: "idle", current: "0.8.2", automatic: true };
+    const listeners = new Set<(next: UpdateSnapshot) => void>();
+    const write = window.orca.preferences.write;
+    window.orca.updates = {
+      ...window.orca.updates,
+      read: () => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    window.orca.preferences.write = async (patch) => {
+      const result = await write(patch);
+      if (patch.updates?.automatic !== undefined) {
+        state = { ...state, automatic: patch.updates.automatic };
+        listeners.forEach((listener) => listener(state));
+      }
+      return result;
+    };
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    await act(async () => {});
+    const toggle = (): HTMLElement => within(section).getByRole("button", { name: /^Automatic updates/ });
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toggle().getAttribute("aria-pressed")).toBe("false"));
+    expect(window.orca.preferences.read().updates.automatic).toBe(false);
+    // Turned back on from elsewhere (the palette writes the same preference): the toggle follows.
+    act(() => {
+      state = { ...state, automatic: true };
+      listeners.forEach((listener) => listener(state));
+    });
+    expect(toggle().textContent).toBe("On");
+  });
+
+  it("has no automatic updates toggle where the updater is unavailable", async () => {
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    expect(within(section).queryByRole("button", { name: /^Automatic updates/ })).toBeNull();
   });
 });
 

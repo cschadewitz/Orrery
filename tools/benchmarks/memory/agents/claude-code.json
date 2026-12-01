@@ -1,0 +1,44 @@
+{
+  "id": "claude-code",
+  "name": "Claude Code",
+  "description": "Claude Code, driven over ACP by its adapter. Both are installed from npm at the versions below (install-agents.js).",
+  "provider": "anthropic",
+  "command": "{node}",
+  "args": ["{agents}/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"],
+  "env": {
+    "ANTHROPIC_BASE_URL": "{gatewayUrl}",
+    "ANTHROPIC_API_KEY": "{gatewayToken}",
+    "ANTHROPIC_MODEL": "{model}",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+  },
+  "permissions": {
+    "default": "allow"
+  },
+  "model": "claude-opus-5-5",
+  "packages": ["@agentclientprotocol/claude-agent-acp@0.109.1"],
+  "versions": {
+    "agent": {
+      "packageJson": "{agents}/node_modules/@anthropic-ai/claude-agent-sdk/package.json",
+      "field": "claudeCodeVersion",
+      "expect": "2.1.330"
+    },
+    "adapter": {
+      "packageJson": "{agents}/node_modules/@agentclientprotocol/claude-agent-acp/package.json",
+      "expect": "0.109.1"
+    }
+  },
+  "memory": {
+    "off": {
+      "summary": "Auto memory is switched off (CLAUDE_CODE_DISABLE_AUTO_MEMORY) and instruction files are not loaded (CLAUDE_CODE_DISABLE_CLAUDE_MDS).",
+      "env": {
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"
+      }
+    },
+    "on": {
+      "summary": "Claude Code as it ships: auto memory on, kept per project under the home directory with its MEMORY.md loaded into every new session, and instruction files (CLAUDE.md) loaded.",
+      "features": ["auto-memory", "instruction-files"],
+      "files": [".claude/projects/*/memory"]
+    }
+  }
+}
