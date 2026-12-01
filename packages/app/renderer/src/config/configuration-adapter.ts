@@ -174,7 +174,7 @@ export class ConfigurationAdapter implements ConfigurationPorts {
         throw new Error("Configuration read unavailable.");
     };
     assertRead();
-    const response = await this.bridge.config.get();
+    const response = await this.bridge.config.get({ flatSchema: false });
     assertRead();
     if (!response.ok) throw new Error("Configuration read refused.");
     const { formSchema, ...rest } = ConfigGetResultSchema.parse(response.result);

@@ -1,6 +1,7 @@
 /** Provisional app-local seams for isolated #333 controls; no new RPC or flattened schema adapter. */
 import type {
   ConfigFieldDescription,
+  ConfigFieldWirePresentation,
   ConfigSetParams,
   ConfigSetResult,
   ConfigApplyParams,
@@ -31,6 +32,8 @@ export interface FieldMetadata {
     | { readonly state: "available"; readonly value: unknown }
     | { readonly state: "withheld" }
     | { readonly state: "metadata-unavailable" };
+  /** How the daemon says to present this key (#1367, protocol 2.18). Absent from an older daemon. */
+  readonly presentation?: ConfigFieldWirePresentation | undefined;
 }
 export type FieldShape = FieldMetadata &
   (

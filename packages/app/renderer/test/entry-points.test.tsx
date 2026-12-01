@@ -19,7 +19,7 @@ import type { FakeBridge } from "./fake-bridge.js";
 const teardown: (() => void)[] = [];
 
 function mount(options: Parameters<typeof installBridge>[0] = {}): { h: Harness; fake: FakeBridge } {
-  const fake = installBridge(options);
+  const fake = installBridge({ daemonTarget: true, ...options });
   const h = harness();
   teardown.push(h.dispose);
   renderChrome(h);

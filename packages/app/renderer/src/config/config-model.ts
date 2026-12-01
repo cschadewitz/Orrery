@@ -1,38 +1,16 @@
 /**
- * The Config surface's arithmetic: a flat schema description and a parsed document in, the
- * form's sections and fields out — plus the draft-to-patch diff and where a validation
- * error belongs.
+ * The Config surface's arithmetic that outlived the flat form (#1367): document paths, the
+ * draft-to-patch diff the permission grants' draft model still uses, and the effective
+ * permission policy per agent in the daemon's evaluation order.
  *
- * It is a plain module with a plain test, for the reason `card-model.ts` and
- * `announcements.ts` are: what is most likely to be wrong on this screen is not the markup
- * but the mapping between three different spellings of the same place — a schema path
- * (`agents[].id`, written once for the element type), a document path (`agents[0].id`, one
- * per element), and whatever notation the daemon used when it reported an error against it.
- *
- * Four decisions worth knowing before changing anything here:
- *
- * - **The schema describes the type, the document supplies the repetition.** `agents[]` is
- *   written once; the form repeats its fields for each element the document holds, and a
- *   document with no `agents:` key draws the section with no cards rather than one empty
- *   one. Nothing is invented for a key that is not there (RULES.md rule 12).
  * - **A draft is the edited paths and nothing else.** Not a copy of the document: a copy
  *   would have to decide what every untouched key is, which is exactly the decision that
  *   materialises schema defaults into a file nobody asked to rewrite. `patchFrom` drops an
- *   edit that is back to the document's own value, so typing a character and deleting it
- *   leaves "0 changes".
- * - **An edit to `undefined` deletes the key.** That is `ConfigPatchEntry`'s contract — a
- *   cleared optional field wants the key gone so the default comes back, and writing `null`
- *   would be a value the schema has to reject.
- * - **A node the schema cannot describe is shown, read-only, as its JSON.** `unknown` is an
- *   honest answer from the daemon's schema walker, and a form that guessed a control for it
- *   would be a form that wrote a value it could not type-check. The raw view is where those
- *   are edited.
+ *   edit that is back to the document's own value.
+ * - **An edit to `undefined` deletes the key.** That is `ConfigPatchEntry`'s contract.
  */
 import type {
-  ConfigFieldDescription,
   ConfigPatchEntry,
-  ConfigSchemaDescription,
-  ConfigValidationError,
   EffectiveAgentPolicy,
   EffectiveJudgedRule,
   EffectivePermissionRule,
@@ -86,7 +64,7 @@ export function valueAt(root: unknown, path: string): unknown {
   return current;
 }
 
-/** The last named segment — what a field is labelled by. */
+/** The last named segment of a path: the key the raw view looks for. */
 export function lastSegment(path: string): string {
   const segments = segmentsOf(path);
   for (let i = segments.length - 1; i >= 0; i -= 1) {
@@ -94,259 +72,6 @@ export function lastSegment(path: string): string {
     if (typeof segment === "string") return segment;
   }
   return path;
-}
-
-/**
- * A key as a label: sentence case, the spec's everywhere-rule (RULES.md rule 13).
- * `storeDir` reads "Store dir", `humanInput` reads "Human input". The key itself is still
- * on the field in mono, so nothing is lost by making the label a phrase.
- */
-export function sentenceCase(key: string): string {
-  const words = key
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .toLowerCase()
-    .split(/\s+/);
-  const [first = "", ...rest] = words;
-  return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(" ");
-}
-
-/* ----------------------------------------------------------------- form -- */
-
-/** The controls the form draws. `unknown` is not one of them — it is a `RawNode`. */
-export type FieldKind = "text" | "number" | "toggle" | "enum";
-
-export interface FieldNode {
-  node: "field";
-  kind: FieldKind;
-  /** The document path, with indices: `agents[0].id`. This is what a patch names. */
-  path: string;
-  /** The schema path, with the element type written once: `agents[].id`. */
-  schemaPath: string;
-  label: string;
-  required: boolean;
-  help?: string;
-  choices?: readonly string[];
-  /** The document's value. Absent means the key is not in the file. */
-  value?: unknown;
-  /** The schema's default, shown as the placeholder rather than written into the file. */
-  default?: unknown;
-}
-
-/** An array element or a nested object: a heading and the fields under it. */
-export interface GroupNode {
-  node: "group";
-  path: string;
-  label: string;
-  /** True for an array element, which is drawn as a `Card` rather than as a sub-heading. */
-  card: boolean;
-  children: readonly FormNode[];
-}
-
-/** Something the schema does not describe, shown as its JSON and edited in the raw view. */
-export interface RawNode {
-  node: "raw";
-  path: string;
-  label: string;
-  json: string;
-  /** Why it is read-only here, in words, because a disabled thing with no reason reads as broken. */
-  reason: string;
-}
-
-export type FormNode = FieldNode | GroupNode | RawNode;
-
-export interface FormSection {
-  /** The top-level key, or `general` for the scalars that have no section of their own. */
-  id: string;
-  title: string;
-  nodes: readonly FormNode[];
-}
-
-/** The section the top-level scalars land in; a heading each would be seven headings of one row. */
-export const GENERAL_SECTION = "general";
-
-const SCALAR_KINDS: Partial<Record<ConfigFieldDescription["type"], FieldKind>> = {
-  string: "text",
-  number: "number",
-  boolean: "toggle",
-  enum: "enum",
-};
-
-/** The schema entries directly under `prefix` — one level, not the whole subtree. */
-function childrenOf(schema: ConfigSchemaDescription, prefix: string): readonly ConfigFieldDescription[] {
-  const head = prefix === "" ? "" : `${prefix}.`;
-  return schema.filter((description) => {
-    if (!description.path.startsWith(head)) return false;
-    const rest = description.path.slice(head.length);
-    return rest !== "" && !rest.includes(".") && !rest.includes("[");
-  });
-}
-
-const jsonOf = (value: unknown): string => JSON.stringify(value ?? null, null, 2);
-
-const raw = (path: string, label: string, value: unknown, reason: string): RawNode => ({
-  node: "raw",
-  path,
-  label,
-  json: jsonOf(value),
-  reason,
-});
-
-/**
- * One schema node as the form draws it, against the value the document has there.
- *
- * `documentPath` and `description.path` diverge exactly at an array: the description is of
- * the element type and is written once, the document path carries the index.
- */
-function buildNode(
-  schema: ConfigSchemaDescription,
-  description: ConfigFieldDescription,
-  documentPath: string,
-  value: unknown,
-  label: string,
-): FormNode {
-  const scalar = SCALAR_KINDS[description.type];
-  if (scalar) {
-    return {
-      node: "field",
-      kind: scalar,
-      path: documentPath,
-      schemaPath: description.path,
-      label,
-      required: description.required,
-      ...(description.help === undefined ? {} : { help: description.help }),
-      ...(description.enum === undefined ? {} : { choices: description.enum }),
-      ...(value === undefined ? {} : { value }),
-      ...(description.default === undefined ? {} : { default: description.default }),
-    };
-  }
-
-  if (description.type === "object") {
-    const children = childrenOf(schema, description.path);
-    if (children.length === 0) {
-      return raw(documentPath, label, value, "the schema does not describe the keys of this object");
-    }
-    return {
-      node: "group",
-      path: documentPath,
-      label,
-      card: false,
-      children: children.map((child) =>
-        buildNode(
-          schema,
-          child,
-          `${documentPath}.${lastSegment(child.path)}`,
-          valueAt(value, lastSegment(child.path)),
-          sentenceCase(lastSegment(child.path)),
-        ),
-      ),
-    };
-  }
-
-  if (description.type === "array") {
-    const element = schema.find((d) => d.path === `${description.path}[]`);
-    if (!element || element.type === "unknown") {
-      return raw(documentPath, label, value, "the schema does not describe what this array holds");
-    }
-    const elements = Array.isArray(value) ? value : [];
-    return {
-      node: "group",
-      path: documentPath,
-      label,
-      card: false,
-      children: elements.map((item, index) =>
-        buildNode(schema, element, `${documentPath}[${index}]`, item, elementLabel(item, index)),
-      ),
-    };
-  }
-
-  if (description.type === "record") {
-    const keys = value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
-    return {
-      node: "group",
-      path: documentPath,
-      label,
-      card: false,
-      children: keys.map((key) => {
-        const entry = (value as Record<string, unknown>)[key];
-        return typeof entry === "string" || typeof entry === "number" || typeof entry === "boolean"
-          ? ({
-              node: "field",
-              kind: typeof entry === "number" ? "number" : typeof entry === "boolean" ? "toggle" : "text",
-              path: `${documentPath}.${key}`,
-              schemaPath: `${description.path}.<key>`,
-              label: key,
-              required: false,
-              value: entry,
-            } satisfies FieldNode)
-          : raw(`${documentPath}.${key}`, key, entry, "the schema does not describe this entry");
-      }),
-    };
-  }
-
-  return raw(documentPath, label, value, "the schema cannot describe this key");
-}
-
-/** An array element's heading: its own id or name when it has one, its position when it does not. */
-function elementLabel(item: unknown, index: number): string {
-  if (item && typeof item === "object" && !Array.isArray(item)) {
-    const record = item as Record<string, unknown>;
-    for (const key of ["id", "name"]) {
-      const candidate = record[key];
-      if (typeof candidate === "string" && candidate !== "") return candidate;
-    }
-  }
-  return `#${index + 1}`;
-}
-
-/**
- * The form: one section per top-level key of the schema, in the schema's order, with the
- * top-level scalars gathered into a `General` section in front of them.
- *
- * The order is the schema's and not a list written here, so a config that grows a key gets
- * a section without this file being edited — and a key this app has never heard of is
- * drawn rather than dropped.
- */
-export function buildSections(schema: ConfigSchemaDescription, parsed: unknown): readonly FormSection[] {
-  const general: FormNode[] = [];
-  const sections: FormSection[] = [];
-
-  for (const description of childrenOf(schema, "")) {
-    const key = description.path;
-    const node = buildNode(schema, description, key, valueAt(parsed, key), sentenceCase(key));
-    if (node.node === "field") {
-      general.push(node);
-      continue;
-    }
-    sections.push({
-      id: key,
-      title: sentenceCase(key),
-      // A group's own heading would repeat the section's, so the section takes its children.
-      nodes: node.node === "group" ? node.children : [node],
-    });
-  }
-
-  return general.length === 0 ? sections : [{ id: GENERAL_SECTION, title: "General", nodes: general }, ...sections];
-}
-
-/**
- * Every path the form has a *field* at, so an error can be told whether it has one.
- *
- * A read-only JSON well is deliberately not one: it has no place to put an error message
- * and no control to mark invalid, so an error against it belongs in the list above the form
- * where it can be read, rather than attached to something that would not show it.
- */
-export function fieldPaths(sections: readonly FormSection[]): ReadonlySet<string> {
-  const paths = new Set<string>();
-  const walk = (nodes: readonly FormNode[]): void => {
-    for (const node of nodes) {
-      if (node.node === "group") walk(node.children);
-      else if (node.node === "field") paths.add(node.path);
-    }
-  };
-  walk(sections.flatMap((section) => [...section.nodes]));
-  return paths;
 }
 
 /* ---------------------------------------------------------------- draft -- */
@@ -375,32 +100,6 @@ export function patchFrom(draft: Draft, parsed: unknown): ConfigPatchEntry[] {
 /** "N changes", or "1 change". Sentence case, and a count that is a fact. */
 export function changeLabel(count: number): string {
   return counted(count, "change");
-}
-
-/* ----------------------------------------------------------- validation -- */
-
-export interface PlacedErrors {
-  /** By normalised document path — the form looks its field up here. */
-  byPath: ReadonlyMap<string, string>;
-  /** Errors naming a path no field draws. Listed at the top rather than swallowed. */
-  unplaced: readonly ConfigValidationError[];
-}
-
-/**
- * Where the daemon's errors go. An error against a path the form does not draw — a key the
- * schema walker could not describe, a document-level failure with an empty path — is not
- * dropped: it is listed above the form, because an invalid file with no visible reason is
- * the worst state this screen can be in.
- */
-export function placeErrors(errors: readonly ConfigValidationError[], drawn: ReadonlySet<string>): PlacedErrors {
-  const byPath = new Map<string, string>();
-  const unplaced: ConfigValidationError[] = [];
-  for (const error of errors) {
-    const path = normalizePath(error.path);
-    if (path !== "" && drawn.has(path)) byPath.set(path, error.message);
-    else unplaced.push(error);
-  }
-  return { byPath, unplaced };
 }
 
 /* ---------------------------------------------------------- permissions -- */

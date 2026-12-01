@@ -3,12 +3,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type Rea
 import { Button, Card, ConfigField, Menu, Text, textClass } from "../../ui/index.js";
 import type { DocumentPath, EditAccess, EditIntent, FieldError, FieldShape } from "./contracts.js";
 import {
-  PRESENTATION_GROUPS,
   childSpelling,
   emptyGroup,
+  groupLabel,
   msToSeconds,
   presentationFor,
   secondsToMs,
+  withWirePresentation,
   spellingOf,
   type FieldPresentation,
   type PresentationGroup,
@@ -199,12 +200,17 @@ function UnavailableField({ form }: { form: StructuredFormProps }): JSX.Element 
 
 /** This node's presentation, when the form draws the short view (#1362). */
 function presented(form: StructuredFormProps): FieldPresentation | undefined {
-  return form.presentation === undefined ? undefined : presentationFor(form.spelling ?? "", form.presentation);
+  if (form.presentation === undefined) return undefined;
+  // What the daemon sent for this key wins over the shared table (#1367).
+  const own = withWirePresentation(form.presentation[form.spelling ?? ""], form.shape);
+  if (form.shape.presentation !== undefined) return own;
+  return presentationFor(form.spelling ?? "", form.presentation);
 }
 
-/** The entry this exact key has in the table, without inheriting its container's. */
+/** The entry this exact key has, from the daemon or the table, without inheriting its container's. */
 function ownPresentation(form: StructuredFormProps): FieldPresentation | undefined {
-  return form.presentation?.[form.spelling ?? ""];
+  if (form.presentation === undefined) return undefined;
+  return withWirePresentation(form.presentation[form.spelling ?? ""], form.shape);
 }
 
 /** The short view draws a default key, and the root, without file captions or per-field raw buttons. */
@@ -420,7 +426,8 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
   const fileOnly: { entry: ChildEntry; label: string; group: PresentationGroup | undefined }[] = [];
   const emptied: PresentationGroup[] = [];
   for (const entry of entries) {
-    const presentation = presentationFor(entry.spelling, table);
+    const presentation =
+      withWirePresentation(table[entry.spelling], entry.shape) ?? presentationFor(entry.spelling, table);
     // Drawn with the rest of its group at another level (#1365).
     if (presentation?.drawnIn !== undefined && presentation.drawnIn !== form.group) continue;
     const withheldDefault =
@@ -443,7 +450,9 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
   }
   const notesFor = (group: PresentationGroup | undefined): string[] =>
     fileOnly
-      .filter((item) => (groups.has(item.group as PresentationGroup) ? item.group === group : group === undefined))
+      .filter((item) =>
+        item.group !== undefined && groups.has(item.group) ? item.group === group : group === undefined,
+      )
       .map((item) => item.label);
   const root = form.spelling === "";
   // Concurrency limits hold every cap in one place: the daemon's, then each agent's and host's (#1365).
@@ -485,8 +494,7 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
           {disclosures}
           {emptied.length > 0 && (
             <Text style="caption">
-              {emptied.map((group) => PRESENTATION_GROUPS[group].label).join(" and ")} are added in Edit YAML until one
-              is set.
+              {emptied.map(groupLabel).join(" and ")} are added in Edit YAML until one is set.
             </Text>
           )}
           {form.onShowRaw && <Button onClick={() => form.onShowRaw?.(form.path)}>Edit YAML</Button>}
@@ -520,11 +528,13 @@ function perEntryCaps(form: StructuredFormProps): { entry: ChildEntry; label: st
       const cap = itemShape?.kind === "object" ? itemShape.fields.maxSessions : undefined;
       if (cap === undefined) return;
       const id = typeof item.id === "string" ? item.id : `${index + 1}`;
+      const label = `${noun} ${id}: sessions at once`;
       out.push({
-        label: `${noun} ${id}: sessions at once`,
+        label,
         entry: {
           key: `${list}.${index}.maxSessions`,
-          shape: cap,
+          // The daemon's label names the key; here it names the agent or host it caps.
+          shape: cap.presentation === undefined ? cap : { ...cap, presentation: { ...cap.presentation, label } },
           value: item.maxSessions,
           path: [list, index, "maxSessions"],
           spelling: `${list}[].maxSessions`,
@@ -570,7 +580,7 @@ function Disclosure({
   useEffect(() => {
     if (failing) setOpen(true);
   }, [failing]);
-  const { label } = PRESENTATION_GROUPS[group];
+  const label = groupLabel(group);
   return (
     <div className="orca-config__group" data-group={group}>
       <Button
@@ -617,8 +627,8 @@ function FileOnlyErrors({ form }: { form: StructuredFormProps }): JSX.Element | 
   const undrawn = form.errors.flatMap((error) => {
     const spelling = spellingOf(form.shape, error.path);
     if (spelling === undefined) return [];
-    const presentation = presentationFor(spelling, table);
     const node = shapeAt(form.shape, error.path);
+    const presentation = (node && withWirePresentation(table[spelling], node)) ?? presentationFor(spelling, table);
     const hidden = presentation?.tier === "hidden";
     const withheld = presentation?.tier === "default" && node !== undefined && node.visibility === "withheld";
     return hidden || withheld

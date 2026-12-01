@@ -187,53 +187,33 @@ describe("Config draws diagnostics only in a build that can collect them (#1356)
 });
 
 describe("persistent diagnostics choice", () => {
-  it.each(["legacy", "studio"])(
-    "remains available while %s configuration is pending and preserves its preview when that read completes",
-    async (route) => {
-      const f = fakeBridge({ enabled: true, productionEnabled: true, code: "ready" });
-      const daemon = installBridge();
-      Object.assign(daemon.bridge, { diagnostics: f.bridge });
-      if (route === "studio")
-        daemon.bridge.daemonConnection = {
-          read: () => ({
-            epoch: 1,
-            url: "http://localhost:7331",
-            source: "bundled",
-            environmentOverride: false,
-            identity: { workspaceId: "workspace", instanceId: "daemon" },
-          }),
-          subscribe: () => () => {},
-          show: () => {},
-          onShow: () => () => {},
-          connect: async () => ({ ok: true }),
-          cancel: () => {},
-          activate: () => {},
-        };
-      disposals.push(daemon.install());
-      const release = daemon.hold("config.get");
-      const h = harness("darwin");
-      disposals.push(h.dispose);
-      const { Providers } = h;
-      render(
-        <Providers>
-          <ConfigProvider>
-            <ConfigSurface connection="live" />
-          </ConfigProvider>
-        </Providers>,
-      );
-      await screen.findByText("Local diagnostics: On");
-      expect(screen.getByText(route === "studio" ? "Read configuration" : "Loading the configuration")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Export current diagnostics" }));
-      const report = await screen.findByRole("region", { name: "Diagnostic export" });
-      await act(async () => release());
-      if (route === "studio") await screen.findByText("Structured metadata unavailable");
-      else await screen.findByRole("region", { name: "Agents" });
-      expect(screen.getByRole("region", { name: "Diagnostic export" })).toBe(report);
-      expect(report.textContent).not.toContain(exact);
-      expect(f.bridge.subscribe).toHaveBeenCalledTimes(1);
-      expect(f.bridge.cancelExport).not.toHaveBeenCalled();
-    },
-  );
+  it("remains available while the configuration is pending and preserves its preview when that read completes", async () => {
+    const f = fakeBridge({ enabled: true, productionEnabled: true, code: "ready" });
+    const daemon = installBridge({ daemonTarget: true });
+    Object.assign(daemon.bridge, { diagnostics: f.bridge });
+    disposals.push(daemon.install());
+    const release = daemon.hold("config.get");
+    const h = harness("darwin");
+    disposals.push(h.dispose);
+    const { Providers } = h;
+    render(
+      <Providers>
+        <ConfigProvider>
+          <ConfigSurface connection="live" />
+        </ConfigProvider>
+      </Providers>,
+    );
+    await screen.findByText("Local diagnostics: On");
+    expect(screen.getByText("Read configuration")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Export current diagnostics" }));
+    const report = await screen.findByRole("region", { name: "Diagnostic export" });
+    await act(async () => release());
+    await screen.findByText("Structured metadata unavailable");
+    expect(screen.getByRole("region", { name: "Diagnostic export" })).toBe(report);
+    expect(report.textContent).not.toContain(exact);
+    expect(f.bridge.subscribe).toHaveBeenCalledTimes(1);
+    expect(f.bridge.cancelExport).not.toHaveBeenCalled();
+  });
   it("starts off with five minutes and no automatic consent, preview, picker or save", async () => {
     const f = fakeBridge();
     mount(f.bridge);
