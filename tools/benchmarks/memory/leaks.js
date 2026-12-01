@@ -115,17 +115,16 @@ export const gitThere =
 /**
  * `git` on a copy of a repository at `dir`, run by `work` (side.js: a side's way of running a
  * command on a copy as the work's account). The copy belongs to another account than the one
- * `git` runs as, which `git` is told is as it should be. A `git` that did not end with 0, or
- * was ended at a limit of time or output, has said nothing, and that is an error.
+ * `git` runs as, which `git` is told is as it should be. A `git` that did not end with 0 has
+ * said nothing, and that is an error. One that was ended at a limit of time or output has no
+ * answer from the side (side.js, `workAnswer`), which is an error as it comes.
  */
 export const gitOnCopy =
   (work, dir) =>
   async (...args) => {
     const { status, stdout } = await work(["git", "-c", "safe.directory=*", ...args], { cwd: dir, timeoutMs: GIT_MS });
     if (status !== 0)
-      throw new Error(
-        `git ${args[0]} on the copy ${status === null ? "was ended at a limit" : `ended with ${status}`}`,
-      );
+      throw new Error(`git ${args[0]} on the copy ended with ${status === null ? "no status" : status}`);
     return stdout;
   };
 
