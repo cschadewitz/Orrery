@@ -306,8 +306,8 @@ The conditions use these words:
 | `inputs.revise`, `inputs.replaceRevision` | `inputs.answer` and `runs.control` | writable, token, identity, the revision services |
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
 | `templates.variant`, `templates.save`, `templates.assign`, `templates.publish` | `config.write` and `config.read` | writable, generations, identity |
-| `workflowDrafts.get` | `config.read` | generations, identity |
-| `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard` | `config.write` and `config.read` | writable, generations, identity |
+| `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
+| `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard` | `config.write` and `config.read` | writable, generations, identity |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -1567,6 +1567,8 @@ workflowDrafts.review   { workflowId; expectedRevision }            → { revisi
 workflowDrafts.publish  { workflowId; expectedRevision; reviewToken } → { workflowId; version;
                                                                           apply: ConfigApplyResult }
 workflowDrafts.discard  { workflowId; expectedRevision }            → { discarded: true }
+workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.14
+workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.14
 ```
 
 **Editing never touches the live file.** A draft is the workflow's YAML, comments and all,
@@ -1586,6 +1588,20 @@ that token, writes the file under the configuration writer lock, bumps its versi
 applies a configuration generation, restoring the previous file if activation is refused.
 Runs already started keep the version they began on. See
 [workflow editing](../../docs/design/70-workflow-editing.md#drafts).
+
+**A new workflow (protocol 2.14, #1373).** `create` makes a draft of a workflow that does not
+exist yet, `from` a blank graph (start, one agent step, end; the agent is the first configured
+one) or `{ kind: "workflow", workflowId }`, a copy under the new id and name. Its base is
+empty, at version `0`, so the first publish is `v1`, and its view carries
+`created: { path; covered; pattern? }`: where the file will be written, relative to the
+configuration directory, and whether a configured `workflows` pattern registers it. The
+draft lives in `.drafts/new/` under the configuration directory until it is published or
+discarded. `create` is `CONFIG_INVALID` when the id is registered, already drafted or a file
+is at the target path, naming which; `publish` creates the file exclusively and never
+overwrites one, removes it again if activation refuses it, and is refused while the path is
+not covered (`publishBlocked` names the pattern to add). `listNew` answers where a new
+workflow would go (`target: { folder; covered; pattern? }`, absent with a `reason` for a
+managed release) and every never-published draft, for the Workflows list.
 
 ## Remaining capability and acceptance work
 

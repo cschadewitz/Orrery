@@ -206,6 +206,20 @@ export const WorkflowDraftViewSchema = z.object({
   canRedo: z.boolean(),
   /** Why publish is refused right now, in a sentence; absent when it is allowed. */
   publishBlocked: z.string().optional(),
+  /**
+   * Protocol 2.14 (#1373): present on a draft of a workflow that has never been published,
+   * made by `workflowDrafts.create`. Its base is empty, and publish creates the file.
+   */
+  created: z
+    .object({
+      /** Where publish will write the file, relative to the configuration directory. */
+      path: z.string(),
+      /** A configured `workflows` pattern matches the path, so a publish registers it. */
+      covered: z.boolean(),
+      /** The pattern to add to `workflows` when it is not covered. */
+      pattern: z.string().optional(),
+    })
+    .optional(),
 });
 export type WorkflowDraftView = z.infer<typeof WorkflowDraftViewSchema>;
 
@@ -242,6 +256,54 @@ export const WorkflowDraftPublishResultSchema = z.object({
 });
 export type WorkflowDraftPublishResult = z.infer<typeof WorkflowDraftPublishResultSchema>;
 
+/**
+ * Where a new workflow's file goes (#1373): the folder of the first configured `workflows`
+ * pattern that takes a new `.yaml` file, or `workflows` when none does - in which case
+ * `pattern` is what to add to the configuration so a publish there is registered.
+ */
+export const WorkflowCreateTargetSchema = z.object({
+  /** The folder, relative to the configuration directory, `/`-separated. */
+  folder: z.string(),
+  covered: z.boolean(),
+  pattern: z.string().optional(),
+});
+export type WorkflowCreateTarget = z.infer<typeof WorkflowCreateTargetSchema>;
+
+/** Where a new workflow starts from: a blank graph, or a copy of a registered workflow. */
+export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("blank") }),
+  z.strictObject({ kind: z.literal("workflow"), workflowId }),
+]);
+export type WorkflowCreateSource = z.infer<typeof WorkflowCreateSourceSchema>;
+
+export const WorkflowDraftCreateParamsSchema = z.strictObject({
+  workflowId,
+  name: z.string().trim().min(1).max(256),
+  /** Absent is blank. */
+  from: WorkflowCreateSourceSchema.optional(),
+});
+export type WorkflowDraftCreateParams = z.infer<typeof WorkflowDraftCreateParamsSchema>;
+
+/** One never-published draft, for the Workflows list's "Draft, not published" row. */
+export const NewWorkflowDraftSummarySchema = z.object({
+  workflowId: z.string(),
+  name: z.string(),
+  path: z.string(),
+  covered: z.boolean(),
+  owner: z.object({ principalId: z.string(), you: z.boolean() }),
+  updatedAt: z.iso.datetime(),
+});
+export type NewWorkflowDraftSummary = z.infer<typeof NewWorkflowDraftSummarySchema>;
+
+export const WorkflowDraftListNewResultSchema = z.object({
+  /** Absent when new workflows cannot be created here (a managed release). */
+  target: WorkflowCreateTargetSchema.optional(),
+  /** Why creating is refused here, in a sentence, when `target` is absent. */
+  reason: z.string().optional(),
+  drafts: z.array(NewWorkflowDraftSummarySchema),
+});
+export type WorkflowDraftListNewResult = z.infer<typeof WorkflowDraftListNewResultSchema>;
+
 export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
   "workflowDrafts.get": { params: target, result: WorkflowDraftGetResultSchema },
   "workflowDrafts.open": { params: target, result: WorkflowDraftViewSchema },
@@ -260,9 +322,19 @@ export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
     params: mutation,
     result: z.object({ discarded: z.literal(true) }),
   },
+  /**
+   * Protocol 2.14 (#1373): a draft of a workflow that does not exist yet. Refused when the id
+   * is taken - by a registered workflow, another new draft or a file at the target path.
+   */
+  "workflowDrafts.create": { params: WorkflowDraftCreateParamsSchema, result: WorkflowDraftViewSchema },
+  /** Protocol 2.14 (#1373): where a new workflow goes, and the never-published drafts. */
+  "workflowDrafts.listNew": { params: z.strictObject({}), result: WorkflowDraftListNewResultSchema },
   /** Protocol 2.8 (#183): simulate this revision of the caller's draft; see dry-run.ts. */
   "workflowDrafts.dryRun": { params: WorkflowDraftDryRunParamsSchema, result: WorkflowDraftDryRunResultSchema },
 } as const;
 export type WorkflowDraftMethod = keyof typeof WORKFLOW_DRAFT_METHOD_CONTRACTS;
 /** The draft reads; every other method in the table writes. */
-export const WORKFLOW_DRAFT_READ_METHODS: readonly WorkflowDraftMethod[] = ["workflowDrafts.get"];
+export const WORKFLOW_DRAFT_READ_METHODS: readonly WorkflowDraftMethod[] = [
+  "workflowDrafts.get",
+  "workflowDrafts.listNew",
+];

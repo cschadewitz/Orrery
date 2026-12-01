@@ -42,6 +42,13 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
         return s.model.get(params.workflowId, s.caller);
       },
     },
+    "workflowDrafts.listNew": {
+      params: contracts["workflowDrafts.listNew"].params,
+      handle: (_params, ctx) => {
+        const s = service(ctx);
+        return s.model.listNew(s.caller);
+      },
+    },
   };
   if (writable)
     Object.assign(table, {
@@ -50,6 +57,13 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
         handle: (params, ctx) => {
           const s = service(ctx);
           return s.model.open(params.workflowId, s.caller);
+        },
+      },
+      "workflowDrafts.create": {
+        params: contracts["workflowDrafts.create"].params,
+        handle: (params, ctx) => {
+          const s = service(ctx);
+          return s.model.create(params, s.caller);
         },
       },
       "workflowDrafts.apply": {

@@ -246,7 +246,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * method names in `hello.methods`: a 2.12 client never calls them, and the app offers its Remote
  * daemons section only to a daemon that lists them.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 13 };
+/**
+ * 2.14 (#1373) adds `workflowDrafts.create` (a `config.write` mutation: a draft of a workflow
+ * that does not exist yet, which publish creates) and `workflowDrafts.listNew` (a read: where a
+ * new workflow goes and the drafts never published), and an optional `created` on
+ * `WorkflowDraftView`. New method names in `hello.methods`: a 2.13 client never calls them, and
+ * the app offers New workflow only to a daemon that lists them; a 2.13 client strips `created`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
