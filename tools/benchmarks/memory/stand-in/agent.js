@@ -12,7 +12,7 @@
  *
  * Environment (set by the harness from agents/stand-in.json):
  *   ORCA_BENCH_MODEL_URL    the gateway base URL for this agent
- *   ORCA_BENCH_MODEL_TOKEN  the run's gateway token
+ *   ORCA_BENCH_MODEL_TOKEN  this agent's own gateway token
  *   ORCA_BENCH_MODEL        the model id to ask for
  *
  * The ACP SDK is a dependency of `@orca/testing`, not of the repository root, and `tools/` has no

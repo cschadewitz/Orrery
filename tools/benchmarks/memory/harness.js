@@ -15,7 +15,8 @@
  *
  * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
  * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed
- * request named. A request that ran and did not meet its checks is a result, not a failure: the
+ * request named. Cleanup is part of that: every step is attempted, a step that fails is listed
+ * in `cleanupFailures` and makes the run `incomplete`, and it never replaces an earlier failure. A request that ran and did not meet its checks is a result, not a failure: the
  * sequence goes on, because the later requests are the ones memory is measured on.
  *
  * Linux and macOS only for now: agent homes are set through `HOME`.
@@ -232,6 +233,8 @@ async function runRequest({ daemon, workflowId, request, index, workspace, maxCo
  *   verbose       pass the daemon's own log lines to `log`
  *   hooks         for tests: `prepared(dirs)` before the daemon starts and `requestFinished(dirs, index)`
  *                 after each request, with `dirs` the run's `{ root, workspace, store, home, agentHome }`
+ *   armDefinitions, backends   the arms by id (arms.js) and the model backends by provider
+ *   start         for tests: `{ daemon, gateway }`, the functions that start the two (daemon.js, gateway.js)
  */
 export async function runOne({
   definitions,
@@ -244,16 +247,17 @@ export async function runOne({
   scratch = tmpdir(),
   keep = false,
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
-  arms = ARMS,
+  armDefinitions = ARMS,
   backends = BACKENDS,
   hooks = {},
+  start = { daemon: startDaemon, gateway: startGateway },
   verbose = false,
   log = () => {},
 }) {
   const started = performance.now();
   const task = definitions.tasks.get(taskId);
   const configuration = definitions.configurations.get(configurationId);
-  const arm = arms.get(armId);
+  const arm = armDefinitions.get(armId);
   if (!task) throw new Error(`unknown task ${taskId}`);
   if (!configuration) throw new Error(`unknown configuration ${configurationId}`);
   if (!arm) throw new Error(`unknown arm ${armId}`);
@@ -286,6 +290,7 @@ export async function runOne({
       model: { requested: models[id] ?? agents.get(id).model, observed: [] },
     })),
     requests: task.requests.map(emptyRequest),
+    cleanupFailures: [],
     totals: null,
     volatile: { wallMs: 0 },
   };
@@ -330,7 +335,7 @@ export async function runOne({
         throw new RunFailure("setup", `agent ${id} needs the ${provider} model backend, which is not available`);
       perAgent[id] = backends[provider]({ task, seed, agentId: id, root });
     }
-    gateway = await startGateway({ backends: perAgent });
+    gateway = await start.gateway({ backends: perAgent });
 
     const armed = await arm.prepare(armContext);
     prepared = true;
@@ -347,7 +352,7 @@ export async function runOne({
           home: agentHome(id),
           model: run.agents.find((entry) => entry.id === id).model.requested,
           gatewayUrl: gateway.urlFor(id),
-          gatewayToken: gateway.token,
+          gatewayToken: gateway.tokenFor(id),
         };
         const env = Object.fromEntries(
           Object.entries({ ...(definition.env ?? {}), ...(armed.agents[id]?.env ?? {}) }).map(([name, value]) => [
@@ -378,7 +383,7 @@ export async function runOne({
     await writeFile(join(orcaDir, "orca.config.yaml"), `${JSON.stringify(config, null, 2)}\n`);
     await hooks.prepared?.(dirs);
 
-    daemon = await startDaemon({
+    daemon = await start.daemon({
       command: orca.command,
       cwd: orcaDir,
       env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: join(home, "daemon") },
@@ -448,13 +453,24 @@ export async function runOne({
   } catch (error) {
     fail(error instanceof RunFailure ? error.reason : "setup", error.message);
   } finally {
-    await daemon?.close();
-    await gateway?.close();
-    if (prepared)
-      await arm.teardown(armContext).catch((error) => fail("setup", `the arm's teardown failed: ${error.message}`));
+    // Each step runs whatever the one before it did: a daemon that will not stop must not leave
+    // the gateway listening or the run's directory behind, and none of it may lose the report.
+    const cleanup = async (what, step) => {
+      try {
+        await step();
+      } catch (error) {
+        run.cleanupFailures.push(`${what}: ${error?.message ?? error}`);
+      }
+    };
+    await cleanup("stopping the ORCA daemon", () => daemon?.close());
+    await cleanup("closing the model gateway", () => gateway?.close());
+    if (prepared) await cleanup("the arm's teardown", () => arm.teardown(armContext));
     if (keep) log(`kept ${root}`);
-    else await rm(root, { recursive: true, force: true });
+    else await cleanup("removing the run's directory", () => rm(root, { recursive: true, force: true }));
   }
+  // A run that could not clean up is not complete, and what stopped it first stays the failure.
+  for (const problem of run.cleanupFailures) log(`cleanup failed: ${problem}`);
+  if (run.cleanupFailures.length) fail("cleanup", `cleanup failed: ${run.cleanupFailures.join("; ")}`);
 
   for (const entry of run.agents) entry.model.observed = gateway?.modelsOf(entry.id) ?? [];
   if (!run.failure) {

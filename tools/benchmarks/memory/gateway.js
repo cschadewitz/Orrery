@@ -3,8 +3,10 @@
  * through, so tokens and calls are counted the same way for every agent and every arm.
  *
  * Each agent of a run is given its own base URL, `http://127.0.0.1:<port>/agent/<agentId>`, and
- * the run's token. The gateway checks the token, hands the call to its backend and records what
- * the answer cost against the benchmark request that is running (`setRequest`). ORCA records no
+ * a token of its own that opens that route and no other. The gateway checks the token against
+ * the route, hands the call to that agent's backend and records what the answer cost against
+ * the benchmark request that is running (`setRequest`). So a call is attributed to the agent
+ * whose credential made it, and one agent cannot spend, or read through, another's backend. ORCA records no
  * token usage itself, and agents report theirs in different ways or not at all; the model's own
  * usage figures, read here, are the one measure they share.
  *
@@ -14,7 +16,8 @@
  * hosted model arrive with the real agents (#1390). A forwarding backend is where a provider key
  * is held, so no agent process is ever given one.
  *
- * It listens on loopback only, and refuses any call without the run's token.
+ * It listens on loopback only, and refuses any call that does not carry the token of the route
+ * it is made on, with the same answer whether the route exists or not.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
@@ -30,7 +33,8 @@ function sameToken(given, expected) {
 
 /** Start a gateway over `backends` (`{ <agentId>: backend }`). `close()` stops it; `calls` is every call it answered. */
 export async function startGateway({ backends }) {
-  const token = randomBytes(24).toString("hex");
+  /** One token per agent route. An agent is given its own and never sees another's. */
+  const tokens = new Map(Object.keys(backends).map((agentId) => [agentId, randomBytes(24).toString("hex")]));
   /** One entry per answered call: `{ agentId, requestIndex, model, input, output, status }`. */
   const calls = [];
   let requestIndex = -1;
@@ -44,9 +48,13 @@ export async function startGateway({ backends }) {
     const refuse = (status, message) => send(status, { type: "error", error: { type: "gateway", message } });
     const match = /^\/agent\/([A-Za-z0-9._-]+)(\/[^?]*)(?:\?.*)?$/.exec(req.url ?? "");
     const given = req.headers["x-api-key"] ?? /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
-    if (!sameToken(given, token)) return refuse(401, "missing or wrong gateway token");
-    const backend = match && Object.hasOwn(backends, match[1]) ? backends[match[1]] : undefined;
-    if (!backend || req.method !== "POST") return refuse(404, "not a gateway route");
+    // The token is the route's own. A route nobody has, and a token for another agent's route,
+    // get the same refusal, so a wrong caller learns nothing about which agents exist.
+    const expected = match ? tokens.get(match[1]) : undefined;
+    if (expected === undefined || !sameToken(given, expected))
+      return refuse(401, "missing or wrong gateway token for this route");
+    const backend = backends[match[1]];
+    if (req.method !== "POST") return refuse(404, "not a gateway route");
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
@@ -93,7 +101,12 @@ export async function startGateway({ backends }) {
   const { port } = server.address();
 
   return {
-    token,
+    /** The token that opens `agentId`'s route, and only that route. */
+    tokenFor(agentId) {
+      const token = tokens.get(agentId);
+      if (token === undefined) throw new Error(`the gateway has no route for agent ${agentId}`);
+      return token;
+    },
     calls,
     /** The base URL to give `agentId`. */
     urlFor: (agentId) => `http://127.0.0.1:${port}/agent/${agentId}`,

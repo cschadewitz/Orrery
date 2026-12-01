@@ -20,7 +20,7 @@ export const REPORT_SCHEMA_VERSION = 1;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
-export const FAILURE_REASONS = ["missing-version", "setup", "request-error", "timeout"];
+export const FAILURE_REASONS = ["missing-version", "setup", "request-error", "timeout", "cleanup"];
 
 const oneOf = (...values) => ({ oneOf: values });
 const listOf = (item) => ({ listOf: item });
@@ -59,6 +59,7 @@ export const REPORT_SHAPE = {
       briefBytes: "count",
       volatile: { wallMs: "number", "runId?": "string", "requestId?": "string" },
     }),
+    cleanupFailures: listOf("string"),
     totals: {
       requests: "count",
       ran: "count",
@@ -146,6 +147,7 @@ export function validateReport(report) {
     if ((run.status === "complete") !== (run.failure === null))
       problems.push(`${at}: a complete run has no failure and an incomplete one names it`);
     if (run.status === "complete") {
+      if (run.cleanupFailures.length) problems.push(`${at} is complete with a cleanup step that failed`);
       for (const [what, value] of runVersions(run)) if (!value) problems.push(`${at} is complete without ${what}`);
       if (run.requests.some((request) => request.status !== "ran"))
         problems.push(`${at} is complete with a request that did not run`);

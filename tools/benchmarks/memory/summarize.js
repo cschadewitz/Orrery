@@ -84,7 +84,11 @@ export function summarize(reports) {
     for (const run of incomplete)
       lines.push(
         `- ${run.key.task} / ${run.key.configuration} / ${run.key.arm} / seed ${run.key.seed}: ${run.failure.reason}` +
-          `${run.failure.request ? ` at request \`${run.failure.request}\`` : ""}: ${run.failure.message}`,
+          `${run.failure.request ? ` at request \`${run.failure.request}\`` : ""}: ${run.failure.message}` +
+          // A cleanup failure that came after another failure is not the reason, and is still said.
+          (run.failure.reason !== "cleanup" && run.cleanupFailures.length
+            ? ` (cleanup also failed: ${run.cleanupFailures.join("; ")})`
+            : ""),
       );
     lines.push("");
   }

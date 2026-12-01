@@ -9,6 +9,7 @@
  * - one command runs the two-request smoke task under `no-memory` and writes a valid report;
  * - the same task and seed twice gives the same report apart from what is marked volatile;
  * - a run that breaks mid-sequence still reports, names the failed request and marks the rest not run;
+ * - a cleanup step that fails skips none of the others and loses neither the report nor an earlier failure;
  * - nothing of one run is visible to the next, and an agent's home is new for every request;
  * - a run that cannot name a version is incomplete, before any model call is made;
  * - a configuration added as a definition file runs under every arm with no harness change.
@@ -25,6 +26,7 @@ import { childBundle } from "@orca/testing/child-bundle";
 import { ARMS } from "../benchmarks/memory/arms.js";
 import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
 import { BENCHMARK_DIR, digestDirectory, fill, loadDefinitions } from "../benchmarks/memory/definitions.js";
+import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { decide } from "../benchmarks/memory/person.js";
@@ -184,6 +186,100 @@ describe("memory benchmark: runs", () => {
     },
     RUN_TIMEOUT,
   );
+
+  it(
+    "finishes every cleanup step when one fails, and still returns the report",
+    async () => {
+      const dir = await definitions("untidy", {
+        "tasks/tidy/fixture/README.md": "# Tidy\n",
+        "tasks/tidy/task.json": task("tidy", [writes("a.txt")]),
+        "tasks/untidy/fixture/README.md": "# Untidy\n",
+        "tasks/untidy/task.json": task("untidy", [
+          { ...writes("a.txt"), standIn: { error: "the stand-in model was told to fail here" } },
+        ]),
+      });
+      // The real daemon and gateway, really closed, and then failing as a close that went wrong would.
+      const closed = [];
+      const failingClose = (what, real) => ({
+        ...real,
+        async close() {
+          await real.close();
+          closed.push(what);
+          throw new Error(`${what} would not close`);
+        },
+      });
+      const daemons = [];
+      const tornDown = [];
+      const options = {
+        definitionDirs: [BENCHMARK_DIR, dir],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: join(scratch, "untidy-runs"),
+        orca: orca(),
+        start: {
+          async daemon(given) {
+            const real = await startDaemon(given);
+            daemons.push(real);
+            return failingClose("the daemon", real);
+          },
+          gateway: async (given) => failingClose("the gateway", await startGateway(given)),
+        },
+      };
+      const armDefinitions = new Map([
+        ["no-memory", { ...ARMS.get("no-memory"), teardown: async (context) => void tornDown.push(context.root) }],
+      ]);
+      const report = await runBenchmark({ ...options, tasks: ["tidy", "untidy"], armDefinitions });
+      expect(validateReport(report)).toEqual([]);
+      const [tidy, untidy] = report.runs;
+      const both = [
+        "stopping the ORCA daemon: the daemon would not close",
+        "closing the model gateway: the gateway would not close",
+      ];
+      // Nothing else went wrong: the cleanup failure is the reason, and the request's result is kept.
+      expect(tidy.status).toBe("incomplete");
+      expect(tidy.failure).toEqual({ request: null, reason: "cleanup", message: `cleanup failed: ${both.join("; ")}` });
+      expect(tidy.cleanupFailures).toEqual(both);
+      expect(tidy.requests.map((request) => [request.status, request.success])).toEqual([["ran", true]]);
+      // Something had already gone wrong: that stays the failure, and the cleanup failures are listed beside it.
+      expect(untidy.failure).toMatchObject({ request: "a", reason: "request-error" });
+      expect(untidy.cleanupFailures).toEqual(both);
+      expect(summarize([report])).toContain(`(cleanup also failed: ${both.join("; ")})`);
+      // Every step after the failing one still ran, in both runs: the gateway was closed, the arm
+      // torn down, the daemons are gone and the runs' directories removed.
+      expect(closed).toEqual(["the daemon", "the gateway", "the daemon", "the gateway"]);
+      expect(tornDown).toHaveLength(2);
+      expect(daemons.map((daemon) => daemon.alive())).toEqual([false, false]);
+      expect(await readdir(join(scratch, "untidy-runs"))).toEqual([]);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it("stops a daemon that came up and then could not be used", async () => {
+    // A stand-in for `orca serve` that says it is listening, names a token file that is not
+    // there, and would stay up for ever.
+    const dir = join(scratch, "half-started");
+    await mkdir(dir, { recursive: true });
+    const fake = join(dir, "serve.js");
+    await writeFile(
+      fake,
+      [
+        "// Says what `orca serve` says once it is ready, then stays up.",
+        'const { writeFileSync } = require("node:fs");',
+        'writeFileSync("pid", String(process.pid));',
+        'console.log("orca daemon listening on http://127.0.0.1:1 (test)");',
+        'console.log("authentication: token; local token file: " + process.cwd() + "/no-such-token");',
+        "setInterval(() => {}, 1000);",
+        "",
+      ].join("\n"),
+    );
+    await expect(
+      startDaemon({ command: [process.execPath, fake], cwd: dir, env: { PATH: process.env.PATH ?? "" } }),
+    ).rejects.toThrow(/the ORCA daemon started, and its token file could not be read: ENOENT/);
+    const pid = Number(await readFile(join(dir, "pid"), "utf8"));
+    expect(pid).toBeGreaterThan(0);
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  });
 
   it(
     "keeps nothing of one run for the next, and gives an agent a new home for every request",
@@ -549,16 +645,20 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
           headers: { "x-api-key": token, "content-type": "application/json" },
           body: JSON.stringify(body),
         });
+      const [a, b] = [gateway.tokenFor("a"), gateway.tokenFor("b")];
+      expect(a).not.toBe(b);
+      expect(() => gateway.tokenFor("nobody")).toThrow(/no route for agent nobody/);
       expect((await post("a", "wrong")).status).toBe(401);
       expect((await post("a", "")).status).toBe(401);
-      expect((await post("nobody", gateway.token)).status).toBe(404);
-      expect((await post("__proto__", gateway.token)).status).toBe(404);
+      // A route nobody has is refused the same way, whatever token comes with it.
+      expect((await post("nobody", a)).status).toBe(401);
+      expect((await post("__proto__", a)).status).toBe(401);
       gateway.setRequest(0);
-      expect((await post("a", gateway.token)).status).toBe(200);
-      expect((await post("b", gateway.token)).status).toBe(200);
+      expect((await post("a", a)).status).toBe(200);
+      expect((await post("b", b)).status).toBe(200);
       gateway.setRequest(1);
-      expect((await post("a", gateway.token)).status).toBe(200);
-      const failed = await post("a", gateway.token, { fail: true });
+      expect((await post("a", a)).status).toBe(200);
+      const failed = await post("a", a, { fail: true });
       expect(failed.status).toBe(502);
       expect((await failed.json()).error.message).toBe("the fixed backend failed: upstream is down");
       expect(gateway.usage(0)).toEqual({ modelCalls: 2, tokens: { input: 20, output: 6 } });
@@ -567,6 +667,49 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
       expect(gateway.calls).toHaveLength(4);
       expect(gateway.modelsOf("a")).toEqual(["m-1"]);
       expect(gateway.modelsOf("nobody")).toEqual([]);
+    } finally {
+      await gateway.close();
+    }
+  });
+
+  it("opens an agent's route only to that agent's own token", async () => {
+    const asked = [];
+    const backendFor = (name) => ({
+      name,
+      handle({ agentId }) {
+        asked.push(`${name} for ${agentId}`);
+        return { status: 200, model: `${name}-model`, usage: { input: 5, output: 2 }, body: { from: name } };
+      },
+    });
+    const gateway = await startGateway({ backends: { worker: backendFor("first"), reviewer: backendFor("second") } });
+    try {
+      const post = (route, token, how = "x-api-key") =>
+        fetch(`${gateway.urlFor(route)}/v1/messages`, {
+          method: "POST",
+          headers: how === "bearer" ? { authorization: `Bearer ${token}` } : { "x-api-key": token },
+          body: "{}",
+        });
+      const [worker, reviewer] = [gateway.tokenFor("worker"), gateway.tokenFor("reviewer")];
+      gateway.setRequest(0);
+      // Each agent's token on the other's route: refused, in either header, and no backend is asked.
+      for (const how of ["x-api-key", "bearer"]) {
+        const crossed = [await post("reviewer", worker, how), await post("worker", reviewer, how)];
+        expect(crossed.map((response) => response.status)).toEqual([401, 401]);
+        expect((await crossed[0].json()).error.message).toBe("missing or wrong gateway token for this route");
+      }
+      expect(asked).toEqual([]);
+      expect(gateway.calls).toEqual([]);
+      expect(gateway.usage(0)).toEqual({ modelCalls: 0, tokens: { input: 0, output: 0 } });
+      // Each on its own route: answered by its own backend and counted against its own agent.
+      expect(await (await post("worker", worker)).json()).toEqual({ from: "first" });
+      expect(await (await post("reviewer", reviewer, "bearer")).json()).toEqual({ from: "second" });
+      expect(asked).toEqual(["first for worker", "second for reviewer"]);
+      expect(gateway.calls.map((call) => [call.agentId, call.model])).toEqual([
+        ["worker", "first-model"],
+        ["reviewer", "second-model"],
+      ]);
+      expect(gateway.modelsOf("worker")).toEqual(["first-model"]);
+      expect(gateway.modelsOf("reviewer")).toEqual(["second-model"]);
     } finally {
       await gateway.close();
     }
@@ -604,6 +747,7 @@ describe("memory benchmark: the report", () => {
         { id: "a", provider: "p", versions: { agent: "1", adapter: "2" }, model: { requested: "m", observed: ["m"] } },
       ],
       requests: [request(0), request(1)],
+      cleanupFailures: [],
       volatile: { wallMs: 2 },
     };
     const changed = change(run) ?? run;
@@ -646,6 +790,9 @@ describe("memory benchmark: the report", () => {
     expect(
       problems((run) => void (run.requests[1] = request(1, { status: "not-run", success: null, firstTry: null }))),
     ).toEqual(["report.runs[0] is complete with a request that did not run"]);
+    expect(problems((run) => void (run.cleanupFailures = ["removing the run's directory: EBUSY"]))).toEqual([
+      "report.runs[0] is complete with a cleanup step that failed",
+    ]);
     expect(problems((run) => void (run.totals = { ...totalsOf(run.requests), succeeded: 9 }))).toEqual([
       "report.runs[0].totals do not add up to its requests",
     ]);

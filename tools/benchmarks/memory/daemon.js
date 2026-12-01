@@ -95,6 +95,19 @@ export async function startDaemon({ command, cwd, env, log }) {
     for (let waited = 0; !exited && waited < STOP_MS; waited += 50) await delay(50);
     if (!exited) child.kill("SIGKILL");
     for (let waited = 0; !exited && waited < STOP_MS; waited += 50) await delay(50);
+    if (!exited) throw new Error(`the ORCA daemon (pid ${child.pid}) did not stop`);
+  };
+  /** Stop the child on the way out of a failed start, keeping the failure that caused it. */
+  const abandon = async (message) => {
+    const unstopped = await stop().then(
+      () => "",
+      (error) => `
+${error.message}`,
+    );
+    return new Error(
+      `${message}${unstopped}
+${output.slice(-4000).trim()}`.trim(),
+    );
   };
 
   let url;
@@ -105,17 +118,24 @@ export async function startDaemon({ command, cwd, env, log }) {
     tokenFile = /^authentication: token; local token file: (.+)$/m.exec(output)?.[1]?.trim();
     if (url && tokenFile) break;
     if (failure || exited || waited >= READY_MS) {
-      await stop();
       const why = failure
         ? failure.message
         : exited
           ? `it exited with ${exited.code ?? exited.signal}`
           : "it never listened";
-      throw new Error(`the ORCA daemon did not start: ${why}\n${output.slice(-4000).trim()}`);
+      throw await abandon(`the ORCA daemon did not start: ${why}`);
     }
     await delay(50);
   }
-  const token = (await readFile(tokenFile, "utf8")).trim();
+  // The process is up from here on. Whatever goes wrong before the handle is returned, nobody
+  // else could stop it, so it is stopped here.
+  let token;
+  try {
+    token = (await readFile(tokenFile, "utf8")).trim();
+    if (!token) throw new Error("the file is empty");
+  } catch (error) {
+    throw await abandon(`the ORCA daemon started, and its token file could not be read: ${error.message}`);
+  }
   return {
     url,
     /** Call a daemon method. `timeoutMs` bounds calls that answer only when a run parks or ends. */
@@ -123,6 +143,7 @@ export async function startDaemon({ command, cwd, env, log }) {
     /** Whether the process is still there. */
     alive: () => !exited && !failure,
     output: () => output,
+    /** Stop the process. Throws when it is still there after being killed. */
     close: stop,
   };
 }

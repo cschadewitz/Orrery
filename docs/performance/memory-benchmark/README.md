@@ -71,8 +71,9 @@ succeeds **first try** when that took no correction.
 ### The model gateway
 
 No agent talks to a model provider directly. Each agent is pointed at a loopback gateway
-(`gateway.js`) with a per-run token, at a path of its own (`/agent/<agent id>/...`). The
-gateway is what counts model calls and tokens per request, because ORCA's event log records
+(`gateway.js`), at a path of its own (`/agent/<agent id>/...`) and with a token of its own
+that opens that path and no other, so a call is attributed to the agent whose credential made
+it and one agent cannot use another's backend. The gateway is what counts model calls and tokens per request, because ORCA's event log records
 neither, and it records which model id actually answered. It is also where a provider key
 will live once hosted models are added (#1390, #1392): the key stays in the harness process
 and reaches only the calls of the agent it belongs to, never an agent's environment.
@@ -127,8 +128,10 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 
 - `runs[]`, one per task, configuration, arm and seed, each with its `key`, a `status` of
   `complete` or `incomplete`, and when incomplete a `failure` with a `reason`
-  (`missing-version`, `setup`, `request-error` or `timeout`), a message and the request it
-  happened at.
+  (`missing-version`, `setup`, `request-error`, `timeout` or `cleanup`), a message and the
+  request it happened at. `cleanupFailures` lists every cleanup step that failed (the daemon
+  would not stop, the run's directory could not be removed); any makes the run `incomplete`,
+  and none replaces a failure that came first.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's
   id and version, the arm and what it set for each agent, the seed, ORCA's commit (and whether
   the tree was dirty), version and protocol, and for each agent its own version, its adapter's
