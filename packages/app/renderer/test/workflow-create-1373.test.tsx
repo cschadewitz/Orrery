@@ -150,7 +150,9 @@ describe("the Workflows list", () => {
     let finish: (value: unknown) => void = () => {};
     const inner = call.getMockImplementation()!;
     call.mockImplementation(async (method: string, params: Record<string, unknown>) =>
-      method === "workflowDrafts.create" ? new Promise((resolve) => (finish = resolve)) : inner(method, params),
+      method === "workflowDrafts.create"
+        ? new Promise<never>((resolve) => (finish = resolve as (value: unknown) => void))
+        : inner(method, params),
     );
     fireEvent.click(await screen.findByRole("button", { name: "New workflow" }));
     const dialog = await screen.findByRole("dialog", { name: "New workflow" });
