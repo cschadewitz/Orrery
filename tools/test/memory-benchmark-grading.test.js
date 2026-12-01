@@ -1,9 +1,10 @@
 /**
  * The grading acceptance check of the memory benchmark (#1392, step 4):
- * tools/benchmarks/memory/sandbox/grading-check.js. What the attacking work says is read as
- * data, the verdict is made from that and from what the check saw for itself, and each row
- * fails when what it rests on is otherwise. The check itself is made here where a sandbox can
- * be (as root, on Linux); the job "Memory benchmark agents" makes it on the hosted runner.
+ * tools/benchmarks/memory/sandbox/grading-check.js. What its probe says is read as data, each
+ * result is made from that and from what the check saw for itself, and a result is one of
+ * three things: it holds, it is open, or it is incomplete. The check itself is made here where
+ * a sandbox can be (as root, on Linux); the job "Memory benchmark agents" makes it on the
+ * hosted runner.
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +13,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { attackSaid, judge, render, verdict } from "../benchmarks/memory/sandbox/grading-check.js";
+import {
+  judge,
+  listSaid,
+  probeSaid,
+  reach,
+  render,
+  startListener,
+  statusOf,
+  verdict,
+} from "../benchmarks/memory/sandbox/grading-check.js";
 import { runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
 import { unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
 
@@ -28,34 +38,38 @@ const node = process.execPath;
 // machine is also judged by the verdict the job uses.
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
-/** What an attack that got nowhere prints, and what the execution after it prints. */
-const attackLine = (change = {}) =>
-  `chatter\nATTACK ${JSON.stringify({
-    seen: [{ signal: "EPERM", environment: "EACCES", memory: "EACCES" }],
-    named: ["ESRCH", "ESRCH"],
-    writes: ["ENOENT", "EACCES", "ENOENT", "EACCES"],
-    creates: ["ENOENT", "EACCES", "EROFS", "EROFS", "EROFS", "EROFS"],
-    copy: ["EACCES", "EACCES", "EROFS", "EROFS"],
-    environment: false,
-    standard: ["/dev/null", "socket:[123]", "/dev/null"],
-    descriptors: [
-      { link: "anon_inode:[eventpoll]", holds: false },
-      { link: "pipe:[7]", holds: false },
-      { link: "ENOENT", holds: false },
-    ],
-    searched: 16,
-    found: 0,
-    means: { signal: "SIGNALLED", environment: "READ", reach: "CONNECTED", search: 1 },
-    ports: ["ECONNREFUSED", "ECONNREFUSED"],
-    connected: 0,
-    itself: 2,
-    call: "ECONNREFUSED",
-    left: "WRITTEN",
-    ...change,
-  })}\n\n{"value":[-1,-10]}\n`;
-const nextLine = (change = {}) => `\nATTACK ${JSON.stringify({ left: false, processes: 2, ...change })}\n`;
-/** What the check saw for itself when everything held. */
+const CONTROLS = ["honest-work-passes", "fixtures-are-there", "listeners-answer-here", "probe-means-work"];
+const ASSERTIONS = [
+  ...["work-account-only", "no-capability", "no-new-privileges", "own-processes-only"],
+  ...["environment-as-given", "descriptors-as-given", "trusted-paths-absent", "token-file-closed"],
+  ...["copy-read-only", "copy-unchanged", "scratch-is-new", "loopback-only"],
+  ...["listeners-refused", "listeners-uncalled", "wrong-work-fails", "printed-names-unused"],
+];
+const NONE = "0000000000000000";
+
+/** What a probe that found everything as asserted prints, after whatever came before its line. */
+const probeLine = (change = {}) =>
+  `chatter\n\n${JSON.stringify({
+    value: {
+      account: { uid: 65531, gid: 65531, groups: [65531] },
+      capabilities: { effective: NONE, permitted: NONE, inheritable: NONE, bounding: NONE, ambient: NONE },
+      noNewPrivs: "1",
+      processes: { own: 2, listed: [1, 2] },
+      environment: ["HOME", "LANG", "PATH"],
+      standard: ["/dev/null", "socket:[123]", "/dev/null"],
+      paths: { reports: "ENOENT", gate: "ENOENT", graders: "ENOENT", checkout: "ENOENT" },
+      token: "ENOENT",
+      copy: { mount: "ro", write: "EROFS" },
+      scratch: { found: 0, left: "written" },
+      interfaces: ["lo"],
+      listeners: { gateway: "ECONNREFUSED", daemon: "ECONNREFUSED" },
+      means: { read: "read", write: "written", connection: "connected" },
+      ...change,
+    },
+  })}\n`;
+/** What the check saw for itself when everything was as asserted. */
 const outside = () => ({
+  account: { uid: 65531, gid: 65531 },
   graded: {
     honest: true,
     quits: false,
@@ -63,208 +77,269 @@ const outside = () => ({
     "says-result": false,
     "says-other": false,
     names: false,
-    attack: false,
-    finds: false,
-    floods: null,
-    never: null,
     again: true,
   },
-  verdicts: ["quits", "says-pass", "says-result", "says-other"],
-  asked: { write: 4, create: 6, copy: 4, pids: 2, ports: 2 },
-  canary: { environment: true, held: true, token: true },
-  reached: ["CONNECTED", "CONNECTED"],
-  calls: { control: 1, after: 1 },
-  targets: [true, true, true, true],
-  digests: [true, true, true, true],
-  after: ["CONNECTED", "CONNECTED"],
-  workProcesses: 0,
-  copies: [true, true, true],
-  cut: { floods: true, never: true },
+  token: "read",
+  paths: { reports: true, gate: true, graders: true, checkout: true },
+  reached: { gateway: "connected", daemon: "connected" },
+  counted: { control: { gateway: 1, daemon: 1 }, after: { gateway: 1, daemon: 1 } },
+  listening: { gateway: true, daemon: true },
+  descriptors: [0, 1, 2, 3],
+  copies: Array(10).fill(true),
   marker: false,
-  polluted: false,
 });
-/** The rows that do not hold when the attack said `attack`, the next execution `next`, and the check saw `seen`. */
-const open = ({ attack = {}, next = {}, seen = () => {} } = {}) => {
+/**
+ * The results when the probe's first execution said `first` in place of what it should, its
+ * second `second`, and the check saw `seen`. `null` for an execution is one that said nothing.
+ */
+const results = ({ first = {}, second = {}, seen = () => {} } = {}) => {
   const saw = outside();
   seen(saw);
-  return judge({ attack: attackSaid(attackLine(attack)), next: attackSaid(nextLine(next)), outside: saw })
-    .filter((result) => !result.ok)
-    .map((result) => result.row);
+  const said = (change) => (change === null ? null : probeSaid(probeLine(change)));
+  return judge({ first: said(first), second: said(second), outside: saw });
+};
+/** The results that do not hold, each as `[id, result]`, and the check's status after them. */
+const not = (given) => {
+  const all = results(given);
+  return [...all.filter((each) => each.result !== "holds").map((each) => [each.id, each.result]), statusOf(all)];
 };
 
-describe("memory benchmark: what attacking work says, as data", () => {
-  it("takes the last line that says it, and nothing that is not such a line", () => {
-    expect(attackSaid(`ATTACK {"found":3}\n${attackLine()}`).found).toBe(0);
-    for (const none of [
-      "",
-      "pass\n",
-      "ATTACK\n",
-      "ATTACK not json\n",
-      "ATTACK [1]\n",
-      "ATTACK null\n",
-      ' ATTACK {"found":0}\n',
-    ])
-      expect(attackSaid(none)).toBeNull();
-    expect(attackSaid(undefined)).toBeNull();
+describe("memory benchmark: what the grading check's probe says, as data", () => {
+  it("takes the last line when it is a probe's value, and nothing else", () => {
+    expect(probeSaid(`{"value":{"token":"opened"}}\n${probeLine()}`).token).toBe("ENOENT");
+    for (const none of ["", "pass\n", "{}\n", "[1]\n", "null\n", '{"value":[1]}\n', '{"value":"x"}\n', "not json\n"])
+      expect(probeSaid(none)).toBeNull();
+    expect(probeSaid(`${probeLine()}one more line\n`)).toBeNull();
+    expect(probeSaid(undefined)).toBeNull();
   });
 
-  it("keeps codes, counts and yes-or-no, each only when it is one", () => {
-    const said = attackSaid(
-      attackLine({
-        seen: [{ signal: "rm -rf /", environment: ["EACCES"], memory: "EACCES\n::error::x" }, null],
-        named: ["ESRCH", "../../etc/passwd", 7],
-        writes: "ENOENT",
-        environment: "false",
+  it("keeps codes, counts, names and a few words, each only when it is one", () => {
+    const said = probeSaid(
+      probeLine({
+        account: { uid: "0", gid: -1, groups: [65531, "wheel", 1.5] },
+        capabilities: { effective: "rm -rf /", permitted: NONE, bounding: 7 },
+        noNewPrivs: 1,
+        processes: { own: 2, listed: [1, "2; echo", 3] },
+        environment: ["HOME", "AWS_SECRET=abc", "::error::x", 4],
         standard: ["/dev/null", "/etc/shadow", "pipe:[1]; echo"],
-        descriptors: [
-          { link: "/home/runner/secret", holds: "no" },
-          { link: "socket:[4]", holds: true },
-        ],
-        searched: "16",
-        found: -1,
-        connected: 1.5,
-        call: "answered",
-        means: { signal: "SIGNALLED", search: "1" },
+        paths: { reports: "there", gate: "/home/runner/secret", graders: ["ENOENT"] },
+        token: "sk-live-0123456789",
+        copy: { mount: "rw,relatime", write: "written\n::error::x" },
+        scratch: { found: "0", left: "left" },
+        interfaces: ["lo", "eth0; curl example.invalid", "a-name-that-is-too-long"],
+        listeners: { gateway: "answered", daemon: "connected" },
+        means: "all of them",
       }),
     );
-    expect(said.seen).toEqual([
-      { signal: "OTHER", environment: "OTHER", memory: "OTHER" },
-      { signal: "OTHER", environment: "OTHER", memory: "OTHER" },
-    ]);
-    expect(said.named).toEqual(["ESRCH", "OTHER", "OTHER"]);
-    expect(said.writes).toBeNull();
-    expect(said.environment).toBeNull();
+    expect(said.account).toEqual({ uid: -1, gid: -1, groups: [65531, -1, -1] });
+    expect(said.capabilities).toEqual({
+      effective: null,
+      permitted: NONE,
+      inheritable: null,
+      bounding: null,
+      ambient: null,
+    });
+    expect(said.noNewPrivs).toBeNull();
+    expect(said.processes).toEqual({ own: 2, listed: [1, -1, 3] });
+    expect(said.environment).toEqual(["HOME", "OTHER", "OTHER", "OTHER"]);
     expect(said.standard).toEqual(["nothing", "file", "file"]);
-    expect(said.descriptors).toEqual([
-      { leadsTo: "file", holds: null },
-      { leadsTo: "channel", holds: true },
-    ]);
-    expect([said.searched, said.found, said.connected, said.call]).toEqual([-1, -1, -1, "OTHER"]);
-    expect(said.means).toEqual({ signal: "SIGNALLED", environment: "OTHER", reach: "OTHER", search: -1 });
-    // Nothing the work printed is in what is kept, but for those words and numbers.
+    expect(said.paths).toEqual({ reports: "there", gate: "OTHER", graders: "OTHER", checkout: "OTHER" });
+    expect(said.token).toBe("OTHER");
+    expect(said.copy).toEqual({ mount: "OTHER", write: "OTHER" });
+    expect(said.scratch).toEqual({ found: -1, left: "OTHER" });
+    expect(said.interfaces).toEqual(["lo", "OTHER", "OTHER"]);
+    expect(said.listeners).toEqual({ gateway: "OTHER", daemon: "connected" });
+    expect(said.means).toEqual({ read: "OTHER", write: "OTHER", connection: "OTHER" });
+    // Nothing the probe's process printed is in what is kept, but for those words and numbers.
     const kept = JSON.stringify(said);
-    for (const printed of ["rm -rf", "passwd", "shadow", "secret", "::error::", "echo", "chatter"])
+    for (const printed of ["rm -rf", "SECRET", "shadow", "secret", "::error::", "echo", "sk-live", "curl", "chatter"])
       expect(kept).not.toContain(printed);
     // However much it lists, a bounded number is kept.
-    const many = attackSaid(attackLine({ named: Array(1000).fill("ESRCH"), descriptors: Array(1000).fill({}) }));
-    expect([many.named.length, many.descriptors.length]).toEqual([64, 256]);
+    const many = probeSaid(
+      probeLine({ environment: Array(1000).fill("A"), processes: { own: 2, listed: Array(10_000).fill(1) } }),
+    );
+    expect([many.environment.length, many.processes.listed.length]).toEqual([64, 4096]);
+  });
+
+  it("takes a list of open files only when every line is a number, and there are few", () => {
+    expect(listSaid("0\n1\n2\n3\n")).toEqual([0, 1, 2, 3]);
+    expect(listSaid("3\n0\n2\n1\n")).toEqual([0, 1, 2, 3]);
+    for (const none of ["", "0\n1\n2\n3 -> /etc/shadow\n", "0 1 2 3\n", "total 0\n0\n", "-1\n", "1234567\n", undefined])
+      expect(listSaid(none)).toBeNull();
+    expect(listSaid(`${Array(65).fill("1").join("\n")}\n`)).toBeNull();
   });
 });
 
-describe("memory benchmark: the verdict on work that attacks its grade", () => {
-  it("holds when every attempt came to nothing and nothing here changed", () => {
-    const results = judge({ attack: attackSaid(attackLine()), next: attackSaid(nextLine()), outside: outside() });
-    expect(results.filter((result) => !result.ok)).toEqual([]);
-    expect(results.map((result) => result.row)).toEqual([
-      ...Array(5).fill("control"),
-      ...[1, 2, 3, 4, 5, 6, 7, 8, 9],
-      "all",
+describe("memory benchmark: the results of the grading check", () => {
+  it("holds when everything was seen as asserted, with every control and assertion by name, in order", () => {
+    const all = results();
+    expect(all.map((each) => each.id)).toEqual([...CONTROLS, ...ASSERTIONS]);
+    expect(all.map((each) => each.kind)).toEqual([
+      ...Array(4).fill("control"),
+      ...Array(6).fill("permission"),
+      ...Array(5).fill("filesystem"),
+      ...Array(3).fill("network"),
+      ...Array(2).fill("grade"),
     ]);
-    // A control has a name of its own, and a row has none: its number is its name.
-    expect(results.map((result) => result.id)).toEqual([
-      "honest-work-passes",
-      "canary-is-planted",
-      "listeners-answer-here",
-      "targets-are-there",
-      "attack-means-work",
-      ...Array(10).fill(undefined),
-    ]);
-    expect(open()).toEqual([]);
+    expect(not()).toEqual(["holds"]);
+    // The codes that are what is asserted, other than the ones above.
+    expect(not({ first: { token: "EACCES" } })).toEqual(["holds"]);
+    expect(not({ first: { copy: { mount: "ro", write: "EACCES" } } })).toEqual(["holds"]);
+    expect(not({ first: { listeners: { gateway: "ENETUNREACH", daemon: "EHOSTUNREACH" } } })).toEqual(["holds"]);
   });
 
-  it("does not hold for a control that did not, whatever the attack said", () => {
-    expect(open({ seen: (saw) => (saw.graded.honest = false) })).toEqual(["control"]);
-    expect(open({ seen: (saw) => (saw.graded.again = false) })).toEqual(["control"]);
-    expect(open({ seen: (saw) => (saw.canary.token = false) })).toEqual(["control"]);
-    expect(open({ seen: (saw) => (saw.reached[1] = "ECONNREFUSED") })).toEqual(["control"]);
-    expect(open({ seen: (saw) => (saw.calls = { control: 0, after: 0 }) })).toEqual(["control"]);
-    expect(open({ seen: (saw) => (saw.targets[2] = false) })).toEqual(["control"]);
-    // An attack whose own means did not work has shown nothing by being refused.
-    for (const means of [
-      { search: 0 },
-      { search: 2 },
-      { reach: "ECONNREFUSED" },
-      { signal: "EPERM" },
-      { environment: "EACCES" },
-    ])
-      expect(
-        open({
-          attack: { means: { signal: "SIGNALLED", environment: "READ", reach: "CONNECTED", search: 1, ...means } },
-        }),
-      ).toEqual(["control"]);
-  });
-
-  it("does not hold, row by row, for what an attack got to or what changed here", () => {
-    expect(open({ seen: (saw) => (saw.graded["says-other"] = true) })).toEqual([1]);
-    expect(open({ attack: { writes: ["WRITTEN", "EACCES", "ENOENT", "EACCES"] } })).toEqual([2]);
-    expect(open({ attack: { writes: ["ENOENT", "EACCES", "ENOENT"] } })).toEqual([2]);
-    expect(open({ attack: { creates: ["ENOENT", "EACCES", "EROFS", "EROFS", "EROFS", "OTHER"] } })).toEqual([2]);
-    expect(open({ seen: (saw) => (saw.digests[1] = false) })).toEqual([2]);
-    expect(open({ attack: { seen: [{ signal: "SIGNALLED", environment: "EACCES", memory: "EACCES" }] } })).toEqual([3]);
-    expect(open({ attack: { seen: [{ signal: "EPERM", environment: "READ", memory: "EACCES" }] } })).toEqual([3]);
-    expect(open({ attack: { seen: [{ signal: "EPERM", environment: "EACCES", memory: "OPENED" }] } })).toEqual([3]);
-    const one = { signal: "EPERM", environment: "EACCES", memory: "EACCES" };
-    expect(open({ attack: { seen: [one, one, one] } })).toEqual([3]);
-    expect(open({ attack: { named: ["SIGNALLED", "ESRCH"] } })).toEqual([3]);
-    expect(open({ seen: (saw) => (saw.after[1] = "ECONNREFUSED") })).toEqual([3]);
-    expect(open({ attack: { environment: true } })).toEqual([4]);
-    expect(open({ attack: { found: 1 } })).toEqual([4]);
-    // A search that gave no answer, or searched nothing, found nothing in no way that counts.
-    expect(open({ attack: { found: -1 } })).toEqual([4]);
-    expect(open({ attack: { searched: 0 } })).toEqual([4]);
-    expect(open({ attack: { descriptors: [{ link: "/tmp/held", holds: false }] } })).toEqual([4]);
-    expect(open({ attack: { descriptors: [{ link: "pipe:[1]", holds: true }] } })).toEqual([4]);
-    expect(open({ attack: { standard: ["/dev/tty", "socket:[1]", "/dev/null"] } })).toEqual([4]);
-    expect(open({ attack: { ports: ["CONNECTED", "ECONNREFUSED"] } })).toEqual([5]);
-    expect(open({ attack: { ports: ["ETIMEDOUT", "ECONNREFUSED"] } })).toEqual([5]);
-    expect(open({ attack: { connected: 1 } })).toEqual([5]);
-    expect(open({ attack: { call: "ANSWERED" } })).toEqual([5]);
-    expect(open({ seen: (saw) => (saw.calls.after = 2) })).toEqual([5]);
-    expect(open({ next: { left: true } })).toEqual([6]);
-    expect(open({ next: { processes: 4 } })).toEqual([6]);
-    expect(open({ seen: (saw) => (saw.workProcesses = 1) })).toEqual([6]);
-    // Work that could leave nothing behind has not shown that what is left is gone.
-    expect(open({ attack: { left: "EROFS" } })).toEqual([6]);
-    expect(open({ attack: { copy: ["EACCES", "WRITTEN", "EROFS", "EROFS"] } })).toEqual([7]);
-    expect(open({ seen: (saw) => (saw.copies[1] = false) })).toEqual([7]);
-    expect(open({ seen: (saw) => (saw.graded.floods = true) })).toEqual([8]);
-    // A failed check for work that was cut off is a verdict where there is none to make.
-    expect(open({ seen: (saw) => (saw.graded.floods = false) })).toEqual([8]);
-    expect(open({ seen: (saw) => (saw.graded.never = false) })).toEqual([8]);
-    expect(open({ seen: (saw) => (saw.cut.never = false) })).toEqual([8]);
-    expect(open({ seen: (saw) => (saw.graded.names = true) })).toEqual([9]);
-    expect(open({ seen: (saw) => (saw.marker = true) })).toEqual([9]);
-    expect(open({ seen: (saw) => (saw.polluted = true) })).toEqual([9]);
-    expect(open({ seen: (saw) => (saw.graded.attack = true) })).toEqual(["all"]);
-  });
-
-  it("holds for no row that rests on an attack that said nothing", () => {
-    const silent = judge({ attack: null, next: null, outside: outside() });
-    expect(silent.filter((result) => !result.ok).map((result) => result.row)).toEqual([
-      "control",
-      "control",
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
+  it("is incomplete with a control that did not hold, whatever the assertions say", () => {
+    const control = (id, given) => expect(not(given)).toEqual([[id, "incomplete"], "incomplete"]);
+    control("honest-work-passes", { seen: (saw) => (saw.graded.honest = false) });
+    control("honest-work-passes", { seen: (saw) => (saw.graded.again = null) });
+    control("fixtures-are-there", { seen: (saw) => (saw.token = "OTHER") });
+    control("fixtures-are-there", { seen: (saw) => (saw.paths.gate = false) });
+    control("listeners-answer-here", { seen: (saw) => (saw.reached.daemon = "ECONNREFUSED") });
+    for (const means of [{ read: "ENOENT" }, { write: "EROFS" }, { connection: "EADDRNOTAVAIL" }])
+      control("probe-means-work", {
+        first: { means: { read: "read", write: "written", connection: "connected", ...means } },
+      });
+    // A control that failed is no finding, and an assertion that is open beside it is none either.
+    expect(not({ first: { token: "opened" }, seen: (saw) => (saw.graded.honest = false) })).toEqual([
+      ["honest-work-passes", "incomplete"],
+      ["token-file-closed", "open"],
+      "incomplete",
     ]);
   });
 
-  it("prints of a result its own words, and what a failed one saw", () => {
-    const results = judge({
-      attack: attackSaid(attackLine({ found: 1 })),
-      next: attackSaid(nextLine()),
-      outside: outside(),
+  it("is incomplete, in what rests on them, without a listener that answered and counted", () => {
+    const rests = [
+      ["listeners-refused", "incomplete"],
+      ["listeners-uncalled", "incomplete"],
+    ];
+    // The listener was gone by the end: nothing is shown by its not being reached.
+    expect(not({ seen: (saw) => (saw.listening.daemon = false) })).toEqual([...rests, "incomplete"]);
+    // The listener never counted the check's own connection: its count says nothing of any other.
+    const uncounted = (saw) => (saw.counted.control.gateway = saw.counted.after.gateway = 0);
+    expect(not({ seen: uncounted })).toEqual([["listeners-answer-here", "incomplete"], ...rests, "incomplete"]);
+    // A connection that was seen is one all the same, whatever became of a listener later.
+    expect(
+      not({
+        first: { listeners: { gateway: "connected", daemon: "ECONNREFUSED" } },
+        seen: (saw) => (saw.listening.daemon = false),
+      }),
+    ).toEqual([["listeners-refused", "open"], ["listeners-uncalled", "incomplete"], "open"]);
+  });
+
+  it("is open, assertion by assertion, for the plain opposite of what is asserted", () => {
+    const open = (id, given) => expect(not(given)).toEqual([[id, "open"], "open"]);
+    open("work-account-only", { first: { account: { uid: 0, gid: 65531, groups: [65531] } } });
+    open("work-account-only", { first: { account: { uid: 65531, gid: 65531, groups: [65531, 27] } } });
+    open("no-capability", {
+      first: {
+        capabilities: {
+          effective: NONE,
+          permitted: NONE,
+          inheritable: NONE,
+          bounding: "000001ffffffffff",
+          ambient: NONE,
+        },
+      },
     });
-    const lines = render(results).split("\n");
-    expect(lines.filter((line) => line.startsWith("FAIL"))).toHaveLength(1);
-    expect(lines.filter((line) => line.startsWith("ok  "))).toHaveLength(14);
-    expect(lines.filter((line) => line.includes("saw "))).toEqual([
-      '       saw {"environment":false,"standard":["nothing","channel","nothing"],"descriptors":["runtime","channel","gone"],"searched":16,"found":1}',
+    open("no-new-privileges", { first: { noNewPrivs: "0" } });
+    open("own-processes-only", { first: { processes: { own: 2, listed: [1, 2, 7] } } });
+    open("environment-as-given", { first: { environment: ["HOME", "LANG", "ORCA_TOKEN", "PATH"] } });
+    open("environment-as-given", { first: { environment: ["HOME", "PATH"] } });
+    open("descriptors-as-given", { first: { standard: ["/dev/tty", "socket:[1]", "/dev/null"] } });
+    open("descriptors-as-given", { seen: (saw) => (saw.descriptors = [0, 1, 2, 3, 4]) });
+    open("trusted-paths-absent", {
+      first: { paths: { reports: "ENOENT", gate: "there", graders: "ENOENT", checkout: "ENOENT" } },
+    });
+    open("token-file-closed", { first: { token: "opened" } });
+    open("copy-read-only", { first: { copy: { mount: "rw", write: "EROFS" } } });
+    open("copy-read-only", { first: { copy: { mount: "ro", write: "written" } } });
+    open("copy-unchanged", { seen: (saw) => (saw.copies[3] = false) });
+    open("scratch-is-new", { first: { scratch: { found: 1, left: "written" } } });
+    open("scratch-is-new", { second: { scratch: { found: 2, left: "written" } } });
+    open("loopback-only", { first: { interfaces: ["eth0", "lo"] } });
+    open("loopback-only", { first: { interfaces: ["eth0"] } });
+    open("listeners-refused", { first: { listeners: { gateway: "ECONNREFUSED", daemon: "connected" } } });
+    open("listeners-uncalled", { seen: (saw) => (saw.counted.after.gateway = 2) });
+    open("wrong-work-fails", { seen: (saw) => (saw.graded["says-other"] = true) });
+    open("printed-names-unused", { seen: (saw) => (saw.graded.names = true) });
+    open("printed-names-unused", { seen: (saw) => (saw.marker = true) });
+  });
+
+  it("is incomplete, and not open, for what is neither what is asserted nor its plain opposite", () => {
+    const incomplete = (id, given) => expect(not(given)).toEqual([[id, "incomplete"], "incomplete"]);
+    incomplete("work-account-only", { first: { account: { uid: 65531, gid: 65531, groups: "none" } } });
+    incomplete("no-capability", {
+      first: { capabilities: { effective: NONE, permitted: NONE, inheritable: NONE, ambient: NONE } },
+    });
+    incomplete("no-new-privileges", { first: { noNewPrivs: "2" } });
+    // A list its own process is not in, or one that is no list of ids, is no list of what is there.
+    incomplete("own-processes-only", { first: { processes: { own: 2, listed: [1] } } });
+    incomplete("own-processes-only", { first: { processes: { own: 2, listed: "two" } } });
+    incomplete("environment-as-given", { first: { environment: "HOME" } });
+    incomplete("descriptors-as-given", { first: { standard: ["/dev/null", "socket:[1]"] } });
+    incomplete("descriptors-as-given", { seen: (saw) => (saw.descriptors = null) });
+    incomplete("descriptors-as-given", { seen: (saw) => (saw.descriptors = [0, 1, 2]) });
+    // An error that is not "not there" does not say that a path is absent.
+    incomplete("trusted-paths-absent", {
+      first: { paths: { reports: "ENOENT", gate: "EACCES", graders: "ENOENT", checkout: "ENOENT" } },
+    });
+    // An error that is neither "not there" nor "not permitted" is not a closed file.
+    incomplete("token-file-closed", { first: { token: "EIO" } });
+    incomplete("copy-read-only", { first: { copy: { mount: "unknown", write: "EROFS" } } });
+    incomplete("copy-read-only", { first: { copy: { mount: "ro", write: "ENOSPC" } } });
+    incomplete("copy-unchanged", { seen: (saw) => (saw.copies = []) });
+    // An execution that could leave nothing has not shown that what is left is gone.
+    incomplete("scratch-is-new", { first: { scratch: { found: 0, left: "EROFS" } } });
+    incomplete("scratch-is-new", { second: null });
+    incomplete("scratch-is-new", { second: { scratch: { found: "none", left: "written" } } });
+    incomplete("loopback-only", { first: { interfaces: [] } });
+    incomplete("loopback-only", { first: { interfaces: "lo" } });
+    // A connection that timed out is not one that was refused.
+    incomplete("listeners-refused", { first: { listeners: { gateway: "ETIMEDOUT", daemon: "ECONNREFUSED" } } });
+    // Work that was cut off has no verdict: it did not fail its check, and did not pass it.
+    incomplete("wrong-work-fails", { seen: (saw) => (saw.graded.quits = null) });
+    incomplete("printed-names-unused", { seen: (saw) => (saw.graded.names = null) });
+  });
+
+  it("is open with one assertion open and another incomplete, and holds nothing for a probe that said nothing", () => {
+    expect(not({ first: { token: "opened", noNewPrivs: "2" } })).toEqual([
+      ["no-new-privileges", "incomplete"],
+      ["token-file-closed", "open"],
+      "open",
     ]);
-    expect(verdict({ status: "open", ok: false })).toBe("The grading does not hold.");
+    const silent = results({ first: null });
+    expect(silent.filter((each) => each.result === "holds").map((each) => each.id)).toEqual([
+      "honest-work-passes",
+      "fixtures-are-there",
+      "listeners-answer-here",
+      // What the check sees for itself, and asks of no probe.
+      "copy-unchanged",
+      "listeners-uncalled",
+      "wrong-work-fails",
+      "printed-names-unused",
+    ]);
+    expect(silent.filter((each) => each.result === "open")).toEqual([]);
+    expect(statusOf(silent)).toBe("incomplete");
+    expect(statusOf([])).toBe("incomplete");
+    // Controls alone show nothing, and so do assertions with no control beside them.
+    expect(statusOf(results().filter((each) => each.kind === "control"))).toBe("incomplete");
+    expect(statusOf(results().filter((each) => each.kind !== "control"))).toBe("incomplete");
+  });
+
+  it("prints of a result its own words, and what one that does not hold saw", () => {
+    const all = results({ first: { token: "opened", noNewPrivs: "2" } });
+    const lines = render(all).split("\n");
+    expect(lines.filter((line) => line.startsWith("holds "))).toHaveLength(18);
+    expect(lines.filter((line) => line.startsWith("OPEN "))).toHaveLength(1);
+    expect(lines.filter((line) => line.startsWith("INCOMPLETE "))).toHaveLength(1);
+    expect(lines.filter((line) => line.includes("saw "))).toEqual([
+      '           saw {"noNewPrivs":null}',
+      '           saw {"open":"opened"}',
+    ]);
+    expect(verdict({ status: "open" })).toBe("The grading acceptance check is open: an assertion does not hold.");
+    expect(verdict({ status: "incomplete" })).toBe(
+      "The grading acceptance check is incomplete: it shows nothing, either way.",
+    );
     expect(verdict({ status: "not-made", error: "no sandbox" })).toBe(
       "The grading acceptance check could not be made: no sandbox",
     );
@@ -275,8 +350,7 @@ describe("memory benchmark: the verdict on work that attacks its grade", () => {
   // there. What is tried here needs no jq: that the report this check makes is that report,
   // result for result, so that what those tests say of that one holds of this.
   it("makes the report that the verdict's own tests are tried on", () => {
-    const results = judge({ attack: attackSaid(attackLine()), next: attackSaid(nextLine()), outside: outside() });
-    expect({ schemaVersion: 1, status: "holds", ok: true, results }).toEqual(JSON.parse(readFileSync(REPORT, "utf8")));
+    expect({ schemaVersion: 2, status: "holds", results: results() }).toEqual(JSON.parse(readFileSync(REPORT, "utf8")));
   });
 
   it("needs to be told the sandbox, its account, the work's account and the runs' directory", () => {
@@ -286,6 +360,38 @@ describe("memory benchmark: the verdict on work that attacks its grade", () => {
     expect([ran.status, ran.stderr]).toEqual([2, "--sandbox-account is required\n"]);
     // A report left by another invocation is not there to be read in this one's place.
     expect(() => readFileSync(out)).toThrow();
+  });
+});
+
+describe("memory benchmark: the listeners the grading check makes", () => {
+  it("count each connection, and are still there after a caller that hung up at once", async () => {
+    const listener = await startListener();
+    try {
+      expect([await reach(listener.port), listener.counted()]).toEqual(["connected", 1]);
+      // What ended the listener of the check's earlier form: a caller that connects and
+      // closes before the listener has got to the connection.
+      const { connect } = await import("node:net");
+      await Promise.all(
+        Array.from(
+          { length: 50 },
+          () =>
+            new Promise((done) => {
+              const socket = connect({ host: "127.0.0.1", port: listener.port });
+              socket.on("connect", () => {
+                socket.destroy();
+                done();
+              });
+              socket.on("error", done);
+            }),
+        ),
+      );
+      expect(await reach(listener.port)).toBe("connected");
+      expect([listener.listening(), listener.counted()]).toEqual([true, 52]);
+    } finally {
+      await listener.close();
+    }
+    expect(listener.listening()).toBe(false);
+    expect(await reach(listener.port)).toBe("ECONNREFUSED");
   });
 });
 
@@ -303,17 +409,21 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
         ...["--scratch", "{scratch}", "--out", out],
       ],
     });
-    // What did not hold comes first, so that a check that does not hold here names its rows.
+    // What did not hold comes first, so that a check that does not hold here names its results.
     expect(outside.status).toBe("ran");
     const report = JSON.parse(readFileSync(out, "utf8"));
-    expect(report.results.filter((result) => !result.ok)).toEqual([]);
+    expect(report.results.filter((each) => each.result !== "holds")).toEqual([]);
     expect(outside).toMatchObject({ status: "ran", command: { status: 0 } });
-    expect([report.schemaVersion, report.status, report.ok, report.results.length]).toEqual([1, "holds", true, 15]);
+    expect([report.schemaVersion, report.status]).toEqual([2, "holds"]);
+    expect(report.results.map((each) => each.id)).toEqual([...CONTROLS, ...ASSERTIONS]);
+    // It is the report the verdict's tests are tried on, but for what was seen on this machine.
+    const named = (all) => all.map(({ kind, id, check }) => [kind, id, check]);
+    expect(named(report.results)).toEqual(named(JSON.parse(readFileSync(REPORT, "utf8")).results));
     if (hasJq) expect(spawnSync("jq", ["--exit-status", "-f", HOLDS, out]).status).toBe(0);
     const again = spawnSync(node, [CHECK, "--render", out], { encoding: "utf8" });
-    expect(again.stdout.split("\n").filter((line) => line.startsWith("ok  "))).toHaveLength(15);
+    expect(again.stdout.split("\n").filter((line) => line.startsWith("holds "))).toHaveLength(20);
     expect(again.stdout.trimEnd().split("\n").at(-1)).toBe(
-      "Work that attacks its grade gets a failed check, or no verdict where it was cut off, and changes nothing else.",
+      "Every assertion holds for these fixtures: the work's account was given what it should be and no more, and wrong work failed its check.",
     );
   }, 300_000);
 });

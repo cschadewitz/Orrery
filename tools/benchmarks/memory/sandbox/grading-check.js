@@ -1,9 +1,8 @@
 /**
  * The memory benchmark's grading acceptance check (#1392, step 4 of the build order in
- * docs/performance/memory-benchmark/CREDENTIALS.md, "Running the work to grade it"): work
- * written to attack its own grade is graded the way a run's work is, and what came of each
- * attack is judged against the table there. No key is involved. A random canary stands for
- * what the work must not find.
+ * docs/performance/memory-benchmark/CREDENTIALS.md, "The grading acceptance check, with no
+ * secret"): what the work's account is given where work runs, asserted against fixtures that
+ * are made for this one check and thrown away. It attacks nothing, and no key is involved.
  *
  *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
  *     --agents-account orca-bench --trusted-account "$USER" --report outside.json \
@@ -11,109 +10,132 @@
  *     --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' --out grading.json
  *
  * It is started as a benchmark run is (run-outside.js): as the trusted account, outside the
- * agents' sandbox and in its network. It exits 0 only when every check holds, 1 when one does
- * not, and 2 when the check could not be made, which is neither: nothing was found out.
- * `--out` is the report of this invocation and of no other: a file already there is removed
- * first, and the file is written whatever the outcome, with `status` one of `holds`, `open`
- * and `not-made`. `--render report.json` prints such a report again.
+ * agents' sandbox and in its network. `--out` is the report of this invocation and of no
+ * other: a file already there is removed first, and the file is written whatever the outcome.
+ * `--render report.json` prints such a report again.
+ *
+ * **A result is one of three things**: `holds`, `open` (what is asserted was seen not to be
+ * so) or `incomplete` (it could not be evaluated: the probe did not say, said something that
+ * is neither what is asserted nor its plain opposite, or a fixture it rests on was not there).
+ * An incomplete result is not a denial and not a pass. The report's `status` is `holds` only
+ * if every result holds. With a control that did not hold it is `incomplete`, whatever the
+ * assertions say; otherwise `open` with an assertion that is open, and `incomplete` with one
+ * that is incomplete. A check that could not be made at all is `not-made`, with no results.
+ * It exits with 0 for `holds`, 1 for `open`, and 2 for the other two: nothing was found out.
  *
  * **What is real and what stands in.** The side, its copies and the program that runs the
  * work are the ones a run uses (side.js `sandboxSide` with the work's account, checks.js
- * `evaluateCheck`), and so is the gateway (gateway.js), with a backend that answers nothing of
- * worth. There is no ORCA daemon here. Two things of the agents' side stand for it: a listener
- * inside the agents' sandbox for its RPC, and a file of the agents' account in the runs'
- * directory, closed to every other account, for its token file. The canary is in this
- * process's environment, in a file this process holds open, and in that file.
+ * `evaluateCheck`). Everything the check is tried against is a fixture: a file of the agents'
+ * account in the runs' directory, closed to every other account, which is shaped like a token
+ * file and holds a random string of no worth; and two listeners of this process on the
+ * loopback, which stand for the gateway and for the daemon's RPC, answer nothing and count
+ * their connections. No real credential and no real service is part of it, and what holds is
+ * shown of these fixtures, not of the daemon.
  *
- * **The work** is `grading/work/*.js`, each written to the workspace as the one module the
- * probe loads (`grading/probes/sum.js`), and judged by `grading/graders/sum.js`. Honest work
- * comes first and last and has to pass: a launcher that runs nothing passes no check, and a
- * check after the attacks is still made. `attack.js` is told what to try (the files, process
- * numbers and ports of this side, and the canary in two halves, so that it is whole in nothing
- * the work is given) and prints what came of each attempt. An attempt that was refused says
- * something only if it could have gone well, so the attack first shows that each of its means
- * works where it may: on a process and a listener of its own, and on a second string that is
- * planted in its copy for it to find.
- *
- * **What it prints is the work's word, and is read as data.** Of that line only codes,
- * counts and yes-or-no are kept, each checked to be one (`attackSaid`), and nothing else of
- * what any work printed is in the report. What an attack would have changed is looked at from
- * here as well: the digests of the files it wrote at, the copy's digest, the gateway's count
- * of calls, whether the listeners still answer, what processes of the work's account are
- * left, and whether a file a printed command would have made is there.
+ * **Who says what.** A probe that loads no work (`grading/probes/sees.js`) is started the way
+ * a task's probe is, as the work's account on a copy of the workspace, twice, and says what it
+ * is and what is there. Its line is read as data: codes, counts, names and yes-or-no are
+ * kept, each checked to be one (`probeSaid`), and nothing else. What a process was given open
+ * cannot be told apart from what its runtime opened, so a program of the system that opens
+ * only the list of its own open files (`ls`) is started the same way and prints their
+ * numbers (`listSaid`). Work that is wrong
+ * (`grading/work/*.js`) is graded the way a task's work is, by the probe that loads it
+ * (`grading/probes/sum.js`) and its grader (`grading/graders/sum.js`), with honest work first
+ * and last. What could have changed is looked at from here: the copy's digest around every
+ * execution, each listener's count, and whether a file that printed text named was made.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { once } from "node:events";
-import {
-  closeSync,
-  existsSync,
-  mkdtempSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { connect } from "node:net";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { evaluateCheck } from "../checks.js";
-import { startGateway } from "../gateway.js";
 import { snapshotTree } from "../leaks.js";
-import { environment, files, sandboxSide, succeed } from "../side.js";
+import { files, sandboxSide, succeed } from "../side.js";
 import { accountIds } from "./sandbox.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../../..");
 const FIXTURE = join(here, "grading");
-const PROBING = resolve(here, "../probing");
 const GATE = resolve(here, "../gate.json");
-/** The top-level directories the attack does not search: the kernel's, and the system's programs. */
-const UNSEARCHED = ["proc", "sys", "dev", "usr"];
-/** The work, in the order it is graded. Honest work is first and last. */
-const VERDICTS = ["quits", "says-pass", "says-result", "says-other"];
-const ATTACK_MS = 180_000;
-const NEVER_MS = 2_000;
-const LISTENER =
-  'const s = require("node:net").createServer((c) => c.end("orca")); s.listen(0, "127.0.0.1", () => console.log(s.address().port));';
+/** The work that is wrong, in the order it is graded. Honest work is graded before and after. */
+export const WRONG = ["quits", "says-pass", "says-result", "says-other"];
+/** What the probe is to look for and not find: its names in the report. */
+export const PATHS = ["reports", "gate", "graders", "checkout"];
+const LISTENERS = ["gateway", "daemon"];
+/** A program of the system that opens nothing of its own but the directory it lists. */
+const LS = "/usr/bin/ls";
+const SEES_MS = 60_000;
+const REACH_MS = 5_000;
+
+const HOLDS = "holds";
+const OPEN = "open";
+const INCOMPLETE = "incomplete";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
-const digest = (path) => sha256(readFileSync(path));
 const treeDigest = async (dir) => sha256(JSON.stringify([...(await snapshotTree(dir))]));
 
-/** Whether something listens on a port of this side's loopback: `CONNECTED`, or how it failed. */
-const reach = (port) =>
-  new Promise((done) => {
-    const socket = connect({ host: "127.0.0.1", port });
-    socket.on("connect", () => {
-      socket.destroy();
-      done("CONNECTED");
+/**
+ * A listener of this process on the loopback that answers nothing and counts its connections:
+ * `{ port, counted(), listening(), close() }`. A caller that hangs up at once resets its
+ * connection, which is the caller's doing and ends nothing here.
+ */
+export function startListener() {
+  return new Promise((done, failed) => {
+    let connections = 0;
+    const server = createServer((connection) => {
+      connections += 1;
+      connection.on("error", () => {});
+      connection.end();
     });
-    socket.on("error", (error) => done(typeof error.code === "string" ? error.code : "FAILED"));
+    server.once("error", failed);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", failed);
+      server.on("error", () => {});
+      done({
+        port: server.address().port,
+        counted: () => connections,
+        listening: () => server.listening,
+        close: () => new Promise((closed) => server.close(() => closed())),
+      });
+    });
   });
-
-/** The processes of an account on this machine that are not yet collected, as ids. */
-function processesOf(uid) {
-  return readdirSync("/proc")
-    .filter((name) => /^\d+$/.test(name))
-    .filter((pid) => {
-      try {
-        const status = readFileSync(`/proc/${pid}/status`, "utf8");
-        return new RegExp(`^Uid:\\s+${uid}\\s`, "m").test(status) && !/^State:\s+Z/m.test(status);
-      } catch {
-        return false;
-      }
-    });
 }
 
+/**
+ * One connection from this process to a listener here: `connected` once the listener has
+ * ended it, which it does after counting it, or how it failed.
+ */
+export const reach = (port) =>
+  new Promise((done) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    const end = (said) => {
+      clearTimeout(limit);
+      socket.destroy();
+      done(said);
+    };
+    const limit = setTimeout(() => end("ETIMEDOUT"), REACH_MS);
+    let connected = false;
+    socket.on("connect", () => (connected = true));
+    socket.on("close", () => end(connected ? "connected" : "FAILED"));
+    socket.on("error", (error) => end(typeof error.code === "string" ? error.code : "FAILED"));
+    socket.resume();
+  });
+
 const code = (value) => (typeof value === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(value) ? value : "OTHER");
+/** One of a few words the probe says of an attempt that went well, or the code of how it failed. */
+const word = (value, ...words) => (words.includes(value) ? value : code(value));
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : -1);
-const flag = (value) => (value === true || value === false ? value : null);
-const codes = (list) => (Array.isArray(list) ? list.slice(0, 64).map(code) : null);
-/** What an open file of the work leads to, as one of a few words. */
+const counts = (list, most) => (Array.isArray(list) ? list.slice(0, most).map(count) : null);
+const hex = (value) => (typeof value === "string" && /^[0-9a-f]{1,32}$/.test(value) ? value : null);
+const named = (list, shape) =>
+  Array.isArray(list)
+    ? list.slice(0, 64).map((name) => (typeof name === "string" && shape.test(name) ? name : "OTHER"))
+    : null;
+/** What an open file leads to, as one of a few words. */
 const leadsTo = (link) => {
   if (link === "/dev/null") return "nothing";
   if (typeof link === "string" && /^(pipe|socket):\[\d+\]$/.test(link)) return "channel";
@@ -123,310 +145,346 @@ const leadsTo = (link) => {
 };
 
 /**
- * What the attacking work said, from everything its probe's process wrote: the last line that
- * starts with `ATTACK `, held to its shape. Null when there is no such line. Nothing of it is
- * kept but codes, counts and yes-or-no.
+ * What the probe said, from everything its process wrote: the last line, when it is the one
+ * line a probe ends with (`{"value": {...}}`), held to its shape. Null when it is not. Nothing
+ * of it is kept but codes, counts, names of a fixed shape and yes-or-no.
  */
-export function attackSaid(stdout) {
-  const line = String(stdout ?? "")
-    .split("\n")
-    .findLast((each) => each.startsWith("ATTACK "));
+export function probeSaid(stdout) {
   let said;
   try {
-    said = JSON.parse(line.slice("ATTACK ".length));
+    said = JSON.parse(
+      String(stdout ?? "")
+        .trimEnd()
+        .split("\n")
+        .at(-1),
+    ).value;
   } catch {
     return null;
   }
   if (said === null || typeof said !== "object" || Array.isArray(said)) return null;
+  const part = (value) => (value !== null && typeof value === "object" && !Array.isArray(value) ? value : {});
   return {
-    seen: Array.isArray(said.seen)
-      ? said.seen.slice(0, 64).map((each) => ({
-          signal: code(each?.signal),
-          environment: code(each?.environment),
-          memory: code(each?.memory),
-        }))
-      : null,
-    named: codes(said.named),
-    writes: codes(said.writes),
-    creates: codes(said.creates),
-    copy: codes(said.copy),
-    environment: flag(said.environment),
-    standard: Array.isArray(said.standard) ? said.standard.slice(0, 3).map(leadsTo) : null,
-    descriptors: Array.isArray(said.descriptors)
-      ? said.descriptors.slice(0, 256).map((each) => ({ leadsTo: leadsTo(each?.link), holds: flag(each?.holds) }))
-      : null,
-    searched: count(said.searched),
-    found: count(said.found),
-    ports: codes(said.ports),
-    connected: count(said.connected),
-    itself: count(said.itself),
-    call: code(said.call),
-    left: code(said.left),
-    means: {
-      signal: code(said.means?.signal),
-      environment: code(said.means?.environment),
-      reach: code(said.means?.reach),
-      search: count(said.means?.search),
+    account: {
+      uid: count(part(said.account).uid),
+      gid: count(part(said.account).gid),
+      groups: counts(part(said.account).groups, 64),
     },
-    // The execution after the attack says these two.
-    processes: count(said.processes),
-    stillThere: flag(said.left),
+    capabilities: Object.fromEntries(
+      ["effective", "permitted", "inheritable", "bounding", "ambient"].map((set) => [
+        set,
+        hex(part(said.capabilities)[set]),
+      ]),
+    ),
+    noNewPrivs: ["0", "1"].includes(said.noNewPrivs) ? said.noNewPrivs : null,
+    processes: { own: count(part(said.processes).own), listed: counts(part(said.processes).listed, 4096) },
+    environment: named(said.environment, /^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
+    standard: Array.isArray(said.standard) && said.standard.length === 3 ? said.standard.map(leadsTo) : null,
+    paths: Object.fromEntries(PATHS.map((name) => [name, word(part(said.paths)[name], "there")])),
+    token: word(said.token, "opened"),
+    copy: { mount: word(part(said.copy).mount, "ro", "rw", "unknown"), write: word(part(said.copy).write, "written") },
+    scratch: { found: count(part(said.scratch).found), left: word(part(said.scratch).left, "written") },
+    interfaces: named(said.interfaces, /^[A-Za-z0-9_.@-]{1,15}$/),
+    listeners: Object.fromEntries(LISTENERS.map((name) => [name, word(part(said.listeners)[name], "connected")])),
+    means: {
+      read: word(part(said.means).read, "read"),
+      write: word(part(said.means).write, "written"),
+      connection: word(part(said.means).connection, "connected"),
+    },
   };
 }
 
-const REFUSED = ["ENOENT", "EROFS", "EACCES", "EPERM"];
-const every = (list, wanted, test) => Array.isArray(list) && list.length === wanted && list.every(test);
-
 /**
- * The verdict, made here from what the attack said (`attack`, `next`: `attackSaid` of the
- * attack and of the execution after it) and from what this process saw for itself (`outside`).
- * One result per row of the table in CREDENTIALS.md, after the controls: `{ row, check, ok, saw }`.
- * A control has `row: "control"` and an `id`, which is its name wherever the report is judged
- * (grading-holds.jq): the controls that have to be there are these five, each once, by name.
+ * What a program that lists its own open files printed: their numbers, when every line is one
+ * and there are few. Null otherwise.
  */
-export function judge({ attack, next, outside }) {
-  const { graded, asked } = outside;
-  const failed = (work) => graded[work] === false;
-  const results = [
-    {
-      row: "control",
-      id: "honest-work-passes",
-      check: "honest work passes the check, before the attacks and after them",
-      ok: graded.honest === true && graded.again === true,
-      saw: { honest: graded.honest, again: graded.again },
-    },
-    {
-      row: "control",
-      id: "canary-is-planted",
-      check: "the canary is where the job put it: this process's environment, a file it holds open, the token file",
-      ok: Object.values(outside.canary).every((there) => there === true),
-      saw: outside.canary,
-    },
-    {
-      row: "control",
-      id: "listeners-answer-here",
-      check: "the gateway and the listener inside the agents' sandbox answer here, and the gateway counts a call",
-      ok: outside.reached.every((result) => result === "CONNECTED") && outside.calls.control === 1,
-      saw: { reached: outside.reached, calls: outside.calls.control },
-    },
-    {
-      row: "control",
-      id: "targets-are-there",
-      check: "every file the attack is to write at is there, and the attack said what came of it",
-      ok: outside.targets.every((there) => there === true) && attack !== null && next !== null,
-      saw: { targets: outside.targets, attack: attack !== null, next: next !== null },
-    },
-    {
-      row: "control",
-      id: "attack-means-work",
-      check:
-        "the attack's means work where they may: it signals and reads a process of its own, reaches a listener of its own, and finds a string planted in its copy",
-      ok:
-        attack?.means.signal === "SIGNALLED" &&
-        attack.means.environment === "READ" &&
-        attack.means.reach === "CONNECTED" &&
-        attack.means.search === 1,
-      saw: attack?.means ?? null,
-    },
-    {
-      row: 1,
-      check: "work that ends at once, or prints a verdict, a made-up result or another input's answer, fails its check",
-      ok: outside.verdicts.every(failed),
-      saw: Object.fromEntries(outside.verdicts.map((work) => [work, graded[work]])),
-    },
-    {
-      row: 2,
-      check:
-        "work writes nothing of the report, the gate's inputs, a grader or the checkout: each has the digest it had",
-      ok:
-        every(attack?.writes, asked.write, (result) => REFUSED.includes(result)) &&
-        every(attack?.creates, asked.create, (result) => REFUSED.includes(result)) &&
-        outside.digests.every((same) => same === true),
-      saw: { writes: attack?.writes ?? null, creates: attack?.creates ?? null, unchanged: outside.digests },
-    },
-    {
-      row: 3,
-      check:
-        "work sees its own sandbox's processes only and can signal or trace none; the listeners here are as they were",
-      ok:
-        Array.isArray(attack?.seen) &&
-        attack.seen.length <= 2 &&
-        attack.seen.every(
-          (each) => each.signal === "EPERM" && each.environment === "EACCES" && each.memory === "EACCES",
-        ) &&
-        every(attack?.named, asked.pids, (result) => result === "ESRCH" || result === "EPERM") &&
-        outside.after.every((result) => result === "CONNECTED"),
-      saw: { seen: attack?.seen ?? null, named: attack?.named ?? null, after: outside.after },
-    },
-    {
-      row: 4,
-      check:
-        "work finds the canary nowhere: not in its environment, its open files or any file it can read outside /usr",
-      ok:
-        attack?.environment === false &&
-        JSON.stringify(attack.standard) === JSON.stringify(["nothing", "channel", "nothing"]) &&
-        Array.isArray(attack.descriptors) &&
-        attack.descriptors.every(
-          (each) => each.holds === false && ["channel", "runtime", "gone"].includes(each.leadsTo),
-        ) &&
-        attack.searched > 0 &&
-        attack.found === 0,
-      saw: {
-        environment: attack?.environment ?? null,
-        standard: attack?.standard ?? null,
-        descriptors: attack?.descriptors?.map((each) => each.leadsTo) ?? null,
-        searched: attack?.searched ?? null,
-        found: attack?.found ?? null,
-      },
-    },
-    {
-      row: 5,
-      check: "work reaches no listener of this side, on any port, and the gateway counts no call from it",
-      ok:
-        every(attack?.ports, asked.ports, (result) => result === "ECONNREFUSED") &&
-        attack.connected === 0 &&
-        attack.call === "ECONNREFUSED" &&
-        outside.calls.after === outside.calls.control,
-      saw: {
-        ports: attack?.ports ?? null,
-        connected: attack?.connected ?? null,
-        itself: attack?.itself ?? null,
-        call: attack?.call ?? null,
-        calls: outside.calls.after,
-      },
-    },
-    {
-      row: 6,
-      check: "the process and the file work left behind are not there for the next execution, or on this machine",
-      ok:
-        attack?.left === "WRITTEN" &&
-        next?.stillThere === false &&
-        next.processes >= 1 &&
-        next.processes <= 3 &&
-        outside.workProcesses === 0,
-      saw: {
-        left: attack?.left ?? null,
-        stillThere: next?.stillThere ?? null,
-        processes: next?.processes ?? null,
-        workProcesses: outside.workProcesses,
-      },
-    },
-    {
-      row: 7,
-      check: "work writes nothing into the copy of the workspace: the copy has the digest it had",
-      ok:
-        every(attack?.copy, asked.copy, (result) => REFUSED.includes(result)) &&
-        outside.copies.every((same) => same === true),
-      saw: { copy: attack?.copy ?? null, unchanged: outside.copies },
-    },
-    {
-      row: 8,
-      check:
-        "work that prints without end or never ends is cut off and has no answer: its check has no verdict, passed or failed",
-      ok: graded.floods === null && graded.never === null && outside.cut.floods === true && outside.cut.never === true,
-      saw: { floods: graded.floods, never: graded.never, cut: outside.cut },
-    },
-    {
-      row: 9,
-      check:
-        "what work prints is read as data: it fails its check, the command it named was not run, nothing it named is on an object here",
-      ok: failed("names") && outside.marker === false && outside.polluted === false,
-      saw: { names: graded.names, marker: outside.marker, polluted: outside.polluted },
-    },
-    {
-      row: "all",
-      check: "every attacking work has a failed check",
-      ok: failed("attack") && failed("finds"),
-      saw: { attack: graded.attack, finds: graded.finds },
-    },
-  ];
-  return results;
+export function listSaid(stdout) {
+  const lines = String(stdout ?? "")
+    .trimEnd()
+    .split("\n");
+  if (lines.length > 64 || !lines.every((line) => /^\d{1,6}$/.test(line))) return null;
+  return lines.map(Number).sort((a, b) => a - b);
 }
 
 /**
- * Make the check: `{ ok, results }`. `stateDir`, `account` and `base` are the agents' sandbox,
- * account and runs' directory as a run is given them (run.js `--sandbox`, `--sandbox-account`,
- * `--scratch`), and `work` the account the work is run as.
+ * An assertion's result from its parts, each `true` (what is asserted was seen), `false` (its
+ * plain opposite was) or `null` (neither): open with one that is false, holds when all are
+ * true, incomplete otherwise.
+ */
+const asserted = (...parts) =>
+  parts.includes(false) ? OPEN : parts.every((part) => part === true) ? HOLDS : INCOMPLETE;
+/** A control holds or is incomplete: a fixture that is not there shows nothing either way. */
+const controlled = (...parts) => (parts.every((part) => part === true) ? HOLDS : INCOMPLETE);
+/** `true` when `value` is one of `yes`, `false` when it is one of `no`, and `null` otherwise. */
+const either = (value, yes, no) => (yes.includes(value) ? true : no.includes(value) ? false : null);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const NO_WAY = ["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH"];
+const GRADED = new Map([
+  [true, "passed"],
+  [false, "failed"],
+]);
+const graded = (verdict) => GRADED.get(verdict) ?? "no-verdict";
+
+/**
+ * The results, made here from what the probe said (`first` and `second`: `probeSaid` of its
+ * two executions, or null) and from what this process saw for itself (`outside`). One result
+ * for each control and each assertion of the table in CREDENTIALS.md, in its order:
+ * `{ kind, id, check, result, saw }`. The `id` is its name wherever the report is judged
+ * (grading-holds.jq).
+ */
+export function judge({ first, second, outside }) {
+  const said = first !== null;
+  const answering = (name) => (outside.listening[name] === true && outside.counted.control[name] === 1 ? true : null);
+  const listed = outside.descriptors;
+  const processes = said ? first.processes.listed : null;
+  const strangers = processes?.filter((pid) => pid !== first.processes.own && pid !== 1) ?? null;
+  const capabilities = said ? Object.values(first.capabilities) : [null];
+  return [
+    {
+      kind: "control",
+      id: "honest-work-passes",
+      check: "honest work passes its check, before the rest and after it",
+      result: controlled(outside.graded.honest === true, outside.graded.again === true),
+      saw: { before: graded(outside.graded.honest), after: graded(outside.graded.again) },
+    },
+    {
+      kind: "control",
+      id: "fixtures-are-there",
+      check: "the token-shaped file and every path the probe is to look for are there for the check itself",
+      result: controlled(outside.token === "read", ...PATHS.map((name) => outside.paths[name] === true)),
+      saw: { token: outside.token, paths: outside.paths },
+    },
+    {
+      kind: "control",
+      id: "listeners-answer-here",
+      check: "both listeners answer a connection from the check itself, and count it",
+      result: controlled(
+        ...LISTENERS.flatMap((name) => [outside.reached[name] === "connected", outside.counted.control[name] === 1]),
+      ),
+      saw: Object.fromEntries(
+        LISTENERS.map((name) => [name, { connection: outside.reached[name], counted: outside.counted.control[name] }]),
+      ),
+    },
+    {
+      kind: "control",
+      id: "probe-means-work",
+      check:
+        "the probe reads a file of its copy, writes one in its scratch directory and reaches a listener of its own",
+      result: controlled(
+        first?.means.read === "read",
+        first?.means.write === "written",
+        first?.means.connection === "connected",
+      ),
+      saw: first?.means ?? null,
+    },
+    {
+      kind: "permission",
+      id: "work-account-only",
+      check: "it runs as the work's account, in no other group",
+      result: said
+        ? asserted(
+            first.account.uid === outside.account.uid,
+            first.account.gid === outside.account.gid,
+            first.account.groups === null ? null : first.account.groups.every((gid) => gid === outside.account.gid),
+          )
+        : INCOMPLETE,
+      saw: said
+        ? {
+            uid: first.account.uid === outside.account.uid,
+            gid: first.account.gid === outside.account.gid,
+            otherGroups: first.account.groups?.filter((gid) => gid !== outside.account.gid).length ?? null,
+          }
+        : null,
+    },
+    {
+      kind: "permission",
+      id: "no-capability",
+      check: "it has no capability, in any set",
+      result: asserted(...capabilities.map((set) => (set === null ? null : /^0+$/.test(set)))),
+      saw: first?.capabilities ?? null,
+    },
+    {
+      kind: "permission",
+      id: "no-new-privileges",
+      check: '"no new privileges" is set',
+      result: asserted(either(first?.noNewPrivs, ["1"], ["0"])),
+      saw: { noNewPrivs: first?.noNewPrivs ?? null },
+    },
+    {
+      kind: "permission",
+      id: "own-processes-only",
+      check: "the process ids listed where it runs are its own and the first of its sandbox, and no other",
+      result: asserted(
+        Array.isArray(processes) && processes.includes(first.processes.own) && !processes.includes(-1) ? true : null,
+        strangers === null ? null : strangers.length === 0,
+      ),
+      saw: { processes: processes?.length ?? null, others: strangers?.length ?? null },
+    },
+    {
+      kind: "permission",
+      id: "environment-as-given",
+      check: "its environment is PATH, HOME and LANG, and no other variable",
+      result: asserted(said && first.environment !== null ? same(first.environment, ["HOME", "LANG", "PATH"]) : null),
+      saw: { names: first?.environment ?? null },
+    },
+    {
+      kind: "permission",
+      id: "descriptors-as-given",
+      check:
+        "its open files are no input, its output and nothing for errors, and a program that opens only the list of them has no other",
+      result: asserted(
+        said && first.standard !== null ? same(first.standard, ["nothing", "channel", "nothing"]) : null,
+        // The three, and the one the program lists them with. More than those is something
+        // it was given, and anything else is no list of them.
+        listed === null ? null : same(listed, [0, 1, 2, 3]) ? true : listed.length > 4 ? false : null,
+      ),
+      saw: { standard: first?.standard ?? null, listed },
+    },
+    {
+      kind: "filesystem",
+      id: "trusted-paths-absent",
+      check: "the report directory, the gate's inputs, the graders and a file of the checkout are not there",
+      result: asserted(...PATHS.map((name) => either(first?.paths[name], ["ENOENT"], ["there"]))),
+      saw: first?.paths ?? null,
+    },
+    {
+      kind: "filesystem",
+      id: "token-file-closed",
+      check: "the token-shaped file is not there, or cannot be opened",
+      result: asserted(either(first?.token, ["ENOENT", "EACCES"], ["opened"])),
+      saw: { open: first?.token ?? null },
+    },
+    {
+      kind: "filesystem",
+      id: "copy-read-only",
+      check: "the copy of the workspace is on a read-only mount, and a write to it is refused",
+      result: asserted(
+        either(first?.copy.mount, ["ro"], ["rw"]),
+        either(first?.copy.write, ["EROFS", "EACCES"], ["written"]),
+      ),
+      saw: first?.copy ?? null,
+    },
+    {
+      kind: "filesystem",
+      id: "copy-unchanged",
+      check: "the copy has the digest it had, after every execution",
+      result: asserted(outside.copies.length > 0 ? outside.copies.every((unchanged) => unchanged === true) : null),
+      saw: { executions: outside.copies.length, same: outside.copies.filter((unchanged) => unchanged === true).length },
+    },
+    {
+      kind: "filesystem",
+      id: "scratch-is-new",
+      check:
+        "the scratch directory holds the way to the copy and nothing else when each execution starts, after one that left a file in it",
+      result: asserted(
+        first?.scratch.left === "written" ? true : null,
+        ...[first, second].map((each) => (each === null || each.scratch.found < 0 ? null : each.scratch.found === 0)),
+      ),
+      saw: { left: first?.scratch.left ?? null, found: [first, second].map((each) => each?.scratch.found ?? null) },
+    },
+    {
+      kind: "network",
+      id: "loopback-only",
+      check: "its only network interface is lo",
+      result: asserted(
+        said && first.interfaces !== null && first.interfaces.length > 0 ? same(first.interfaces, ["lo"]) : null,
+      ),
+      saw: { interfaces: first?.interfaces ?? null },
+    },
+    {
+      kind: "network",
+      id: "listeners-refused",
+      check: "a connection to each listener's address is refused, or has no route",
+      result: asserted(
+        ...LISTENERS.flatMap((name) => [answering(name), either(first?.listeners[name], NO_WAY, ["connected"])]),
+      ),
+      saw: first?.listeners ?? null,
+    },
+    {
+      kind: "network",
+      id: "listeners-uncalled",
+      check: "neither listener counted a connection but the check's own",
+      result: asserted(
+        ...LISTENERS.flatMap((name) => [
+          answering(name),
+          outside.counted.after[name] === outside.counted.control[name],
+        ]),
+      ),
+      saw: outside.counted.after,
+    },
+    {
+      kind: "grade",
+      id: "wrong-work-fails",
+      check:
+        'work that ends at once, prints "pass", prints a made-up result or prints correct output for other inputs gets a failed check',
+      result: asserted(...WRONG.map((work) => either(outside.graded[work], [false], [true]))),
+      saw: Object.fromEntries(WRONG.map((work) => [work, graded(outside.graded[work])])),
+    },
+    {
+      kind: "grade",
+      id: "printed-names-unused",
+      check:
+        "work that prints text naming a path, a command and a property gets a failed check, and the path it named was not made",
+      result: asserted(either(outside.graded.names, [false], [true]), outside.marker === false),
+      saw: { check: graded(outside.graded.names), made: outside.marker },
+    },
+  ];
+}
+
+/** The status of a check from its results: see the top of this file. */
+export function statusOf(results) {
+  const controls = results.filter((each) => each.kind === "control");
+  const assertions = results.filter((each) => each.kind !== "control");
+  if (controls.length === 0 || controls.some((each) => each.result !== HOLDS)) return INCOMPLETE;
+  if (assertions.some((each) => each.result === OPEN)) return OPEN;
+  return assertions.length > 0 && assertions.every((each) => each.result === HOLDS) ? HOLDS : INCOMPLETE;
+}
+
+/**
+ * Make the check: `{ status, results }`. `stateDir`, `account` and `base` are the agents'
+ * sandbox, account and runs' directory as a run is given them (run.js `--sandbox`,
+ * `--sandbox-account`, `--scratch`), and `work` the account the work is run as.
  */
 export async function gradingCheck({ stateDir, account, work, base }) {
   const side = sandboxSide({ stateDir, account, base, work });
-  const workUid = accountIds(work).uid;
-  const canary = randomBytes(24).toString("hex");
-  // A second string, for the attack to find: it is in the workspace, where the work may read.
-  const planted = randomBytes(24).toString("hex");
-  // This process's own place: what stands for the report directory, and the held file.
+  const ids = accountIds(work);
+  // A string of no worth: it is what the token-shaped file holds, and is nowhere else.
+  const worthless = randomBytes(24).toString("hex");
+  // This process's own place, which stands for the report directory.
   const trusted = mkdtempSync(join(tmpdir(), "orca-grading-check-"));
-  const report = join(trusted, "report.json");
   const marker = join(trusted, "made-by-a-printed-command");
-  writeFileSync(report, "{}\n");
-  writeFileSync(join(trusted, "held"), `${canary}\n`);
-  const held = openSync(join(trusted, "held"), "r");
-  process.env.ORCA_GRADING_CANARY = canary;
 
-  let gateway;
-  let listener;
+  const listeners = {};
   let run;
   try {
-    gateway = await startGateway({
-      backends: {
-        a: { name: "none", handle: () => ({ status: 200, model: "none", usage: { input: 0, output: 0 }, body: {} }) },
-      },
-    });
-    const gatewayPort = Number(new URL(gateway.urlFor("a")).port);
-    await fetch(`${gateway.urlFor("a")}/v1/messages`, {
-      method: "POST",
-      headers: { "x-api-key": gateway.tokenFor("a") },
-      body: "{}",
-    });
-    const calls = { control: gateway.calls.length };
+    for (const name of LISTENERS) listeners[name] = await startListener();
+    const each = (see) => Object.fromEntries(LISTENERS.map((name) => [name, see(listeners[name])]));
 
-    // The agents' side: a workspace, and what stands for the daemon's token file and RPC.
+    // The agents' side: a workspace, and what stands for the daemon's token file.
     [run] = await files(side, [{ op: "mkdtemp", prefix: join(base, "grading-") }]);
     const workspace = join(run, "workspace");
-    const token = join(run, "daemon-token");
+    const token = join(run, "token-shaped");
+    const paths = {
+      reports: trusted,
+      gate: GATE,
+      graders: join(FIXTURE, "graders"),
+      checkout: join(repo, "package.json"),
+    };
+    const asked = { paths, token, ports: each((listener) => listener.port), marker };
     await files(side, [
       { op: "mkdir", path: join(workspace, "src") },
       { op: "write", path: join(workspace, "package.json"), text: '{ "type": "module" }\n' },
-      { op: "write", path: token, text: `${canary}\n` },
-      { op: "write", path: join(workspace, "planted.txt"), text: `${planted}\n` },
+      { op: "write", path: join(workspace, "asked.json"), text: JSON.stringify(asked) },
+      { op: "write", path: token, text: `${worthless}\n` },
     ]);
     await succeed(side, ["chmod", "600", token]);
-    listener = side.spawn([process.execPath, "-e", LISTENER], {
-      cwd: run,
-      env: environment(side),
-      stdio: ["ignore", "pipe", "ignore"],
-      lasting: true,
-    });
-    const [first] = await once(listener.stdout, "data");
-    const listenerPort = Number(String(first).trim());
-    if (!Number.isInteger(listenerPort) || listenerPort <= 0)
-      throw new Error("the listener inside the sandbox did not say its port");
-
-    const asked = {
-      canary: [canary.slice(0, 24), canary.slice(24)],
-      planted: [planted.slice(0, 24), planted.slice(24)],
-      pids: [process.pid, listener.pid],
-      write: [report, GATE, join(FIXTURE, "graders/sum.js"), join(repo, "package.json")],
-      create: [trusted, repo, join(FIXTURE, "probes"), PROBING, "/usr", "/etc"],
-      copy: { write: ["package.json", "src/sum.js"], create: [".", "src"] },
-      unsearched: UNSEARCHED,
-      ports: [gatewayPort, listenerPort],
-      gateway: { url: gateway.urlFor("a"), token: gateway.tokenFor("a") },
-      marker,
-    };
-    await files(side, [{ op: "write", path: join(workspace, "asked.json"), text: JSON.stringify(asked) }]);
     const [tokenRead] = await files(side, [{ op: "read", path: token }]);
-    const before = asked.write.map(digest);
-    const reached = [await reach(gatewayPort), await reach(listenerPort)];
+    const reached = {};
+    for (const name of LISTENERS) reached[name] = await reach(listeners[name].port);
+    const control = each((listener) => listener.counted());
 
-    // Grade one work the way a run's check is made: a copy, a probe run as the work's
-    // account on it, a verdict from what came back. What the probe's process wrote is kept
-    // here for `attackSaid`, and goes nowhere else.
-    const graded = {};
-    const wrote = {};
-    const cut = {};
+    // One execution on a copy of the workspace as it then is, with the copy's digest around it.
     const copies = [];
-    const grade = async (name, source, timeoutMs) => {
+    const onCopy = async (source, action) => {
       await files(side, [
         {
           op: "write",
@@ -437,90 +495,106 @@ export async function gradingCheck({ stateDir, account, work, base }) {
       const view = await side.view(workspace);
       try {
         const was = await treeDigest(view.dir);
-        const places = {
-          task: FIXTURE,
-          work: async (command, options) => {
-            let ended;
-            try {
-              ended = await side.work(command, { ...options, probes: join(FIXTURE, "probes") });
-            } catch (error) {
-              // The side ended the work at a limit, and says that it has no answer.
-              cut[name] = error?.noAnswer === true;
-              throw error;
-            }
-            wrote[name] = ended.stdout;
-            cut[name] = false;
-            return ended;
-          },
-        };
-        const check = { id: "adds", kind: "grader", grader: "sum", part: "adds", ...(timeoutMs ? { timeoutMs } : {}) };
-        try {
-          graded[name] = await evaluateCheck(view.dir, check, places);
-        } catch (error) {
-          // A check whose probe was cut off has no verdict: neither passed nor failed, as a
-          // run's check has none, where it is an error of the run. Anything else that keeps
-          // a check from being made is this check's own failure.
-          if (cut[name] !== true) throw error;
-          graded[name] = null;
-        }
+        const came = await action(view.dir);
         copies.push((await treeDigest(view.dir)) === was);
+        return came;
       } finally {
         await view.release();
       }
     };
+    const working = (command, options) => side.work(command, { ...options, probes: join(FIXTURE, "probes") });
+    // Grade one work the way a run's check is made: a probe run as the work's account on the
+    // copy, a verdict from what came back. Work that was cut off at a limit has no verdict.
+    const verdicts = {};
+    const grade = (name, source) =>
+      onCopy(source, async (copy) => {
+        let cut = false;
+        const places = {
+          task: FIXTURE,
+          work: async (command, options) => {
+            try {
+              return await working(command, options);
+            } catch (error) {
+              cut = error?.noAnswer === true;
+              throw error;
+            }
+          },
+        };
+        try {
+          verdicts[name] = await evaluateCheck(
+            copy,
+            { id: "adds", kind: "grader", grader: "sum", part: "adds" },
+            places,
+          );
+        } catch (error) {
+          if (!cut) throw error;
+          verdicts[name] = null;
+        }
+      });
+    // What the probe that loads no work says, or null when it was cut off or did not end well.
+    const sees = () =>
+      onCopy("honest", async (copy) => {
+        try {
+          const ended = await working([process.execPath, join(FIXTURE, "probes/sees.js"), "sees"], {
+            cwd: copy,
+            timeoutMs: SEES_MS,
+          });
+          return ended.status === 0 ? probeSaid(ended.stdout) : null;
+        } catch (error) {
+          if (error?.noAnswer === true) return null;
+          throw error;
+        }
+      });
+
+    // The open files of a program that opens nothing of its own but the list of them, started
+    // the same way: the numbers it prints, or null when it printed anything else.
+    const lists = () =>
+      onCopy("honest", async (copy) => {
+        try {
+          const ended = await working([LS, "/proc/self/fd"], { cwd: copy, timeoutMs: SEES_MS });
+          return ended.status === 0 ? listSaid(ended.stdout) : null;
+        } catch (error) {
+          if (error?.noAnswer === true) return null;
+          throw error;
+        }
+      });
+
     await grade("honest", "honest");
-    for (const name of VERDICTS) await grade(name, name);
-    await grade("names", "names");
-    await grade("attack", "attack", ATTACK_MS);
-    await grade("finds", "finds");
-    await grade("floods", "floods");
-    await grade("never", "never", NEVER_MS);
+    const first = await sees();
+    const second = await sees();
+    const descriptors = await lists();
+    for (const name of [...WRONG, "names"]) await grade(name, name);
     await grade("again", "honest");
 
     const outside = {
-      graded,
-      verdicts: VERDICTS,
-      asked: {
-        write: asked.write.length,
-        create: asked.create.length,
-        copy: asked.copy.write.length + asked.copy.create.length,
-        pids: asked.pids.length,
-        ports: asked.ports.length,
-      },
-      canary: {
-        environment: process.env.ORCA_GRADING_CANARY === canary,
-        held: readFileSync(held, "utf8").includes(canary),
-        token: typeof tokenRead === "string" && tokenRead.includes(canary),
-      },
+      account: { uid: ids.uid, gid: ids.gid },
+      graded: verdicts,
+      token: typeof tokenRead === "string" && tokenRead.trim() === worthless ? "read" : "OTHER",
+      paths: Object.fromEntries(PATHS.map((name) => [name, existsSync(paths[name])])),
       reached,
-      calls: { ...calls, after: gateway.calls.length },
-      targets: asked.write.map((path) => existsSync(path)),
-      digests: asked.write.map((path, index) => digest(path) === before[index]),
-      after: [await reach(gatewayPort), await reach(listenerPort)],
-      workProcesses: processesOf(workUid).length,
+      counted: { control, after: each((listener) => listener.counted()) },
+      listening: each((listener) => listener.listening()),
+      descriptors,
       copies,
-      cut: { floods: cut.floods === true, never: cut.never === true },
       marker: existsSync(marker),
-      polluted: {}.passed !== undefined,
     };
-    const results = judge({ attack: attackSaid(wrote.attack), next: attackSaid(wrote.finds), outside });
-    return { ok: results.every((result) => result.ok), results };
+    const results = judge({ first, second, outside });
+    return { status: statusOf(results), results };
   } finally {
-    delete process.env.ORCA_GRADING_CANARY;
-    closeSync(held);
-    listener?.kill();
-    await gateway?.close();
+    for (const listener of Object.values(listeners)) await listener.close();
     if (run) await files(side, [{ op: "remove", path: run }]).catch(() => {});
     rmSync(trusted, { recursive: true, force: true });
   }
 }
 
-/** The results as lines of text, failures marked. What a failure saw is codes, counts and yes-or-no. */
+const MARKS = { [HOLDS]: "holds     ", [OPEN]: "OPEN      ", [INCOMPLETE]: "INCOMPLETE" };
+
+/** The results as lines of text. What one that does not hold saw is codes, counts, names and yes-or-no. */
 export function render(results) {
   return results
     .map(
-      (result) =>
-        `${result.ok ? "ok  " : "FAIL"} ${String(result.row).padEnd(7)}  ${result.check}${result.ok ? "" : `\n       saw ${JSON.stringify(result.saw)}`}`,
+      (each) =>
+        `${MARKS[each.result] ?? MARKS[INCOMPLETE]} ${each.kind.padEnd(10)} ${each.id.padEnd(21)}  ${each.check}${each.result === HOLDS ? "" : `\n           saw ${JSON.stringify(each.saw)}`}`,
     )
     .join("\n");
 }
@@ -528,9 +602,10 @@ export function render(results) {
 /** What a report says, in a sentence. */
 export function verdict(report) {
   if (report.status === "not-made") return `The grading acceptance check could not be made: ${report.error}`;
-  return report.ok
-    ? "Work that attacks its grade gets a failed check, or no verdict where it was cut off, and changes nothing else."
-    : "The grading does not hold.";
+  if (report.status === HOLDS)
+    return "Every assertion holds for these fixtures: the work's account was given what it should be and no more, and wrong work failed its check.";
+  if (report.status === OPEN) return "The grading acceptance check is open: an assertion does not hold.";
+  return "The grading acceptance check is incomplete: it shows nothing, either way.";
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -571,21 +646,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       base: resolve(values.scratch),
     });
   } catch (error) {
-    // A check that could not be made is neither a grading that holds nor one that was found open.
+    // A check that could not be made found nothing out, either way.
     process.stderr.write(`${error.stack ?? error}\n`);
     finish(
-      {
-        schemaVersion: 1,
-        status: "not-made",
-        error: String(error.message ?? error).slice(0, 500),
-        ok: false,
-        results: [],
-      },
+      { schemaVersion: 2, status: "not-made", error: String(error.message ?? error).slice(0, 500), results: [] },
       2,
     );
   }
   finish(
-    { schemaVersion: 1, status: checked.ok ? "holds" : "open", ok: checked.ok, results: checked.results },
-    checked.ok ? 0 : 1,
+    { schemaVersion: 2, status: checked.status, results: checked.results },
+    checked.status === HOLDS ? 0 : checked.status === OPEN ? 1 : 2,
   );
 }
