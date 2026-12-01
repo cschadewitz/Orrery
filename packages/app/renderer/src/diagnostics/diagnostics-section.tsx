@@ -1,6 +1,6 @@
 /** Explicit local consent, main-owned export and separate picker/Save controls. */
 import { type JSX } from "react";
-import type { DiagnosticsBridge } from "../../../src/diagnostics-contract.js";
+import { DIAGNOSTICS_PRODUCTION_ENABLED, type DiagnosticsBridge } from "../../../src/diagnostics-contract.js";
 import { Button, ConfigField, Menu, Text, counted } from "../ui/index.js";
 import {
   DIAGNOSTICS_MESSAGES,
@@ -10,6 +10,15 @@ import {
 } from "./diagnostics-model.js";
 import { useDiagnostics } from "./use-diagnostics.js";
 import "./diagnostics.css";
+
+/**
+ * Local diagnostics as Config shows it: not at all while this build cannot collect them
+ * (#1356). Two paragraphs and a switch for something that does nothing push every setting
+ * below the first window; the section returns with the build that turns capture on.
+ */
+export function ConfigDiagnostics(): JSX.Element | null {
+  return DIAGNOSTICS_PRODUCTION_ENABLED ? <DiagnosticsSection /> : null;
+}
 
 /** Local main-owned settings do not depend on daemon connection or execution writability. */
 export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsBridge }): JSX.Element {

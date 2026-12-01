@@ -1,6 +1,6 @@
 /** Actual Config route over the shared feed and merged #333 controls; Save and Apply stay separate. */
-import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import type { ConfigDocument } from "@orca/protocol";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
+import type { ConfigDocument, ConfigGenerationStatus } from "@orca/protocol";
 import type { ConnectionState } from "@orca/design";
 import { useSurfaceDensity } from "../appearance-context.js";
 import { useKeyboard } from "../keyboard-context.js";
@@ -14,6 +14,7 @@ import { useConfig } from "./config-context.js";
 import { sameEditorTarget } from "./configuration-adapter.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 import { StructuredForm } from "./structured-form/structured-form.js";
+import { PRESENTATION } from "./structured-form/presentation.js";
 import { pathLabel } from "./structured-form/collection-model.js";
 import { RawView } from "./raw-view.js";
 import { CapabilityPreview } from "./capability-preview-view.js";
@@ -26,15 +27,24 @@ import { StorageSection } from "./storage-section.js";
 import { DaemonRestartOffer } from "./daemon-restart-offer.js";
 import { JudgeSetup } from "./judge-setup.js";
 import { agentPolicies } from "./config-model.js";
-import { DiagnosticsSection } from "../diagnostics/diagnostics-section.js";
+import { ConfigDiagnostics } from "../diagnostics/diagnostics-section.js";
 import { FirstRunSection } from "../first-run/first-run-section.js";
 import type { ReopenBinding } from "../first-run/reopen-binding.js";
 import { useTemplateStudio } from "../template-authoring/context.js";
 import { configurationReferenceChoices } from "./reference-choices.js";
 
+/** The saved source's generation state in words: the protocol's names are not for people (#1358). */
+const GENERATION_STATE: Record<ConfigGenerationStatus["state"], string> = {
+  active: "active",
+  pending: "pending",
+  "restart-required": "waiting for a daemon restart",
+  invalid: "invalid",
+};
+
 export function ConfigurationStudioSurface({
   connection,
   open,
+  openRequest,
   launch,
   onLaunch,
   onCloseLaunch,
@@ -42,6 +52,8 @@ export function ConfigurationStudioSurface({
 }: {
   connection: ConnectionState;
   open?: ConfigDocument;
+  /** A new object per delivered link, so a repeated `orca://config/permissions` lands again. */
+  openRequest?: object;
   launch?: ReactNode;
   onLaunch?: () => void;
   /** Leaves Launch work for the configuration; the header's views call it first (#1112). */
@@ -71,7 +83,8 @@ export function ConfigurationStudioSurface({
   );
   useEffect(() => {
     if (open === "config") switchMode("raw");
-  }, [open, switchMode]);
+    // A repeated identical link is a new request: it lands again.
+  }, [open, openRequest, switchMode]);
   const save = useRef(() => {
     void studio?.save(policyConfirmed);
   });
@@ -102,6 +115,11 @@ export function ConfigurationStudioSurface({
   const state = studio?.state;
   const review = studio?.review;
   const generation = data?.generation;
+  // Form and Edit YAML are the configuration; Launch work shows only itself (#1356).
+  const settings = !launch;
+  // Setup done and a configuration to read: the form comes first and setup folds below it.
+  const [done, setDone] = useState(false);
+  const configured = done && data !== undefined;
   return (
     <div
       className="orca-config"
@@ -122,288 +140,343 @@ export function ConfigurationStudioSurface({
             {/* The views stay in the header while Launch work is open, so there is a way back
                 to the configuration from where a person looks for one (#1112). Choosing one
                 leaves Launch work first; none of them is pressed while it is open. */}
-            {(["form", "raw"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                className={`orca-seg__btn ${textClass("label")}`}
-                aria-pressed={!launch && (studio?.mode ?? "form") === mode}
-                onClick={() => {
-                  onCloseLaunch?.();
-                  switchMode(mode);
-                }}
-              >
-                {mode === "form" ? "Form" : "Raw"}
-              </button>
-            ))}
+            {/* Edit YAML is under the form's Advanced (#1362); Form is the way back from it. */}
+            <button
+              type="button"
+              className={`orca-seg__btn ${textClass("label")}`}
+              aria-pressed={!launch && (studio?.mode ?? "form") === "form"}
+              onClick={() => {
+                onCloseLaunch?.();
+                switchMode("form");
+              }}
+            >
+              Form
+            </button>
           </div>
         }
       />
       <div className="orca-config__body">
-        <FirstRunSection key="first-run" />
-        <DiagnosticsSection key="diagnostics" />
-        {launch ? (
-          launch
-        ) : !sourceAuthorized ? (
-          <StateView
-            kind="disconnected"
-            title="Configuration source withheld"
-            body="Source authority or daemon target changed. Retained edits remain private until access is restored and current state is reviewed."
-          />
-        ) : !data ? (
-          feed.state.phase === "error" ? (
+        {/* Keyed, so setup keeps its state as it moves below the form once a configuration is read (#1356). */}
+        {!configured && <FirstRunSection key="first-run" onDone={setDone} />}
+        {/* Not drawn while this build cannot collect diagnostics: a setting that does nothing is noise (#1356). */}
+        <ConfigDiagnostics key="diagnostics" />
+        <Fragment key="view">
+          {launch ? (
+            launch
+          ) : !sourceAuthorized ? (
             <StateView
-              kind="error"
-              title="Read configuration"
-              body="The daemon could not provide the configuration. Read current state before editing."
-              action={{ label: "Read current configuration", onClick: feed.reload }}
+              kind="disconnected"
+              title="Configuration source withheld"
+              body="Source authority or daemon target changed. Retained edits remain private until access is restored and current state is reviewed."
+            />
+          ) : !data ? (
+            feed.state.phase === "error" ? (
+              <StateView
+                kind="error"
+                title="Read configuration"
+                body="The daemon could not provide the configuration. Read current state before editing."
+                action={{ label: "Read current configuration", onClick: feed.reload }}
+              />
+            ) : (
+              <StateView kind="loading" title="Read configuration" />
+            )
+          ) : !studio ? (
+            <StateView
+              kind="disconnected"
+              title="Waiting for an authoritative daemon target"
+              body="Editor actions remain unavailable until workspace and instance identity are known."
             />
           ) : (
-            <StateView kind="loading" title="Read configuration" />
-          )
-        ) : !studio ? (
-          <StateView
-            kind="disconnected"
-            title="Waiting for an authoritative daemon target"
-            body="Editor actions remain unavailable until workspace and instance identity are known."
-          />
-        ) : (
-          <>
-            {replace && (
-              <section aria-label="Replace configuration draft">
-                <Text style="body">
-                  Switching to {replace === "raw" ? "Raw" : "Form"} replaces the unsaved draft. Keep editing or
-                  explicitly discard it.
-                </Text>
-                <Button
-                  disabled={studio.busy}
-                  onClick={() => {
-                    if (studio.switchMode(replace, true)) setReplace(undefined);
-                  }}
-                >
-                  Discard draft and switch
-                </Button>
-                <Button onClick={() => setReplace(undefined)}>Keep editing</Button>
-              </section>
-            )}
-            {connection !== "live" && (
-              <Text style="caption">Last-known configuration. Wait for the connection before sending changes.</Text>
-            )}
-            {studio.mode === "form" ? (
-              studio.shape ? (
-                <StructuredForm
-                  shape={studio.shape}
-                  value={studio.value}
-                  path={[]}
-                  label="Configuration"
-                  errors={state?.errors ?? []}
-                  access={(edits) => studio.editAccess(edits)}
-                  onEdit={(edits) => studio.edit(edits)}
-                  rowKey={studio.rowKey}
-                  referenceChoices={(path) =>
-                    configurationReferenceChoices(studio.value, templateStudio?.adapter.current, path)
-                  }
-                  onShowRaw={() => switchMode("raw")}
-                  {...(onConnectAgent
-                    ? {
-                        addAction: (path: DocumentPath) =>
-                          path.length === 1 && path[0] === "agents" ? (
-                            <Button onClick={onConnectAgent}>Connect an agent</Button>
-                          ) : null,
-                      }
-                    : {})}
-                />
-              ) : (
-                <StateView
-                  kind="empty"
-                  title="Structured metadata unavailable"
-                  body="Use the authorized raw editor; values are not inferred from the legacy schema."
-                />
-              )
-            ) : (
-              <RawView
-                path={data.config.path}
-                text={studio.raw}
-                label="orca.config.yaml"
-                autoFocus={open === "config"}
-                {...(!studio.reason("validate") ? { onChange: (text: string) => studio.editRaw(text) } : {})}
-              />
-            )}
-            {state && (
-              <section aria-label="Configuration review and activation" className="orca-config__section">
-                {studio.reopenBinding && <ReopenBindingNotice binding={studio.reopenBinding} />}
-                {state.message && (
+            <>
+              {replace && (
+                <section aria-label="Replace configuration draft">
                   <Text style="body">
-                    {state.message}
-                    {studio.reopenBinding?.state === "refused" && state.message.startsWith("Apply outcome:")
-                      ? " The saved configuration is not bound for reopening, so a restart will not open this workspace until it is."
-                      : ""}
+                    Switching to {replace === "raw" ? "Edit YAML" : "Form"} replaces the unsaved draft. Keep editing or
+                    explicitly discard it.
                   </Text>
-                )}
-                {state.errors.length > 0 && (
-                  <ul>
-                    {state.errors.map((error, index) => (
-                      <li key={index}>
-                        <Text style="caption">
-                          {error.path.length ? `${pathLabel(error.path)}: ` : ""}
-                          {error.message}
-                        </Text>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {review && (
-                  <>
-                    <Text style="heading" as="h2">
-                      Review configuration changes
+                  <Button
+                    disabled={studio.busy}
+                    onClick={() => {
+                      if (studio.switchMode(replace, true)) setReplace(undefined);
+                    }}
+                  >
+                    Discard draft and switch
+                  </Button>
+                  <Button onClick={() => setReplace(undefined)}>Keep editing</Button>
+                </section>
+              )}
+              {connection !== "live" && (
+                <Text style="caption">Last-known configuration. Wait for the connection before sending changes.</Text>
+              )}
+              {studio.mode === "form" ? (
+                studio.shape ? (
+                  <StructuredForm
+                    shape={studio.shape}
+                    value={studio.value}
+                    path={[]}
+                    label="Configuration"
+                    errors={state?.errors ?? []}
+                    access={(edits) => studio.editAccess(edits)}
+                    onEdit={(edits) => studio.edit(edits)}
+                    rowKey={studio.rowKey}
+                    referenceChoices={(path) =>
+                      configurationReferenceChoices(studio.value, templateStudio?.adapter.current, path)
+                    }
+                    onShowRaw={() => switchMode("raw")}
+                    presentation={PRESENTATION}
+                    spelling=""
+                    {...(onConnectAgent
+                      ? {
+                          addAction: (path: DocumentPath) =>
+                            path.length === 1 && path[0] === "agents" ? (
+                              <Button onClick={onConnectAgent}>Connect an agent</Button>
+                            ) : null,
+                        }
+                      : {})}
+                  />
+                ) : (
+                  <StateView
+                    kind="empty"
+                    title="Structured metadata unavailable"
+                    body="Use the authorized raw editor; values are not inferred from the legacy schema."
+                    action={{ label: "Edit YAML", onClick: () => switchMode("raw") }}
+                  />
+                )
+              ) : (
+                <RawView
+                  path={data.config.path}
+                  text={studio.raw}
+                  label="orca.config.yaml"
+                  autoFocus={open === "config"}
+                  {...(!studio.reason("validate") ? { onChange: (text: string) => studio.editRaw(text) } : {})}
+                />
+              )}
+              {state && (
+                <section aria-label="Configuration review and activation" className="orca-config__section">
+                  {studio.reopenBinding && <ReopenBindingNotice binding={studio.reopenBinding} />}
+                  {state.message && (
+                    <Text style="body">
+                      {state.message}
+                      {studio.reopenBinding?.state === "refused" &&
+                      state.applyOutcome !== undefined &&
+                      state.message === studio.applyMessage(state.applyOutcome)
+                        ? " The saved configuration is not bound for reopening, so a restart will not open this workspace until it is."
+                        : ""}
                     </Text>
-                    <Text style="caption">
-                      Values are withheld from this summary. Save uses these exact reviewed candidate bytes.
-                    </Text>
+                  )}
+                  {state.errors.length > 0 && (
                     <ul>
-                      {review.changes.map((change, index) => (
+                      {state.errors.map((error, index) => (
                         <li key={index}>
-                          <Text style="mono-id">{change.path.length ? pathLabel(change.path) : "Configuration"}</Text>{" "}
-                          <Text style="caption">{change.kind}</Text>
+                          <Text style="caption">
+                            {error.path.length ? `${pathLabel(error.path)}: ` : ""}
+                            {error.message}
+                          </Text>
                         </li>
                       ))}
                     </ul>
-                    {!review.changes.length && (
-                      <Text style="caption">Parsed values are unchanged; review the private source formatting.</Text>
-                    )}
-                    {review.capabilities && <CapabilityPreview agents={review.capabilities} />}
-                    <Button onClick={() => setPrivatePreview((current) => !current)}>Review private YAML</Button>
-                    {privatePreview && (
-                      <RawView
-                        path={data.config.path}
-                        text={studio.privateCandidate ?? ""}
-                        label="Reviewed configuration candidate"
-                      />
-                    )}
-                    {studio.policyChange() && (
-                      <label className={textClass("caption")}>
-                        <input
-                          type="checkbox"
-                          checked={policyConfirmed}
-                          onChange={(event) => setPolicyConfirmed(event.target.checked)}
+                  )}
+                  {review && (
+                    <>
+                      <Text style="heading" as="h2">
+                        Review configuration changes
+                      </Text>
+                      <Text style="caption">
+                        Values are withheld from this summary. Save uses these exact reviewed candidate bytes.
+                      </Text>
+                      <ul>
+                        {review.changes.map((change, index) => (
+                          <li key={index}>
+                            <Text style="mono-id">{change.path.length ? pathLabel(change.path) : "Configuration"}</Text>{" "}
+                            <Text style="caption">{change.kind}</Text>
+                          </li>
+                        ))}
+                      </ul>
+                      {!review.changes.length && (
+                        <Text style="caption">Parsed values are unchanged; review the private source formatting.</Text>
+                      )}
+                      {review.capabilities && <CapabilityPreview agents={review.capabilities} />}
+                      <Button onClick={() => setPrivatePreview((current) => !current)}>Review private YAML</Button>
+                      {privatePreview && (
+                        <RawView
+                          path={data.config.path}
+                          text={studio.privateCandidate ?? ""}
+                          label="Reviewed configuration candidate"
                         />
-                        Confirm the reviewed permission-policy changes
-                      </label>
-                    )}
-                  </>
-                )}
-                {studio.dirty && (
-                  <div
-                    className={`orca-draftbar ${textClass("caption")}`}
-                    role="group"
-                    aria-label="Unsaved configuration changes"
-                  >
-                    <Text style="caption">Draft retained in this window</Text>
+                      )}
+                      {studio.policyChange() && (
+                        <label className={textClass("caption")}>
+                          <input
+                            type="checkbox"
+                            checked={policyConfirmed}
+                            onChange={(event) => setPolicyConfirmed(event.target.checked)}
+                          />
+                          Confirm the reviewed permission-policy changes
+                        </label>
+                      )}
+                    </>
+                  )}
+                  {studio.dirty && (
+                    <div
+                      className={`orca-draftbar ${textClass("caption")}`}
+                      role="group"
+                      aria-label="Unsaved configuration changes"
+                    >
+                      <Text style="caption">Draft retained in this window</Text>
+                      <Button
+                        disabled={studio.busy || !!studio.reason("validate")}
+                        {...(studio.reason("validate") ? { disabledReason: studio.reason("validate")! } : {})}
+                        onClick={() => {
+                          void studio.validate();
+                        }}
+                      >
+                        Validate and review
+                      </Button>
+                      <Button
+                        tone="primary"
+                        disabled={!canSave || (!!review && studio.policyChange() && !policyConfirmed)}
+                        disabledReason={studio.reason("save") ?? "Validate and review this draft before saving."}
+                        onClick={() => {
+                          void studio.save(policyConfirmed);
+                        }}
+                      >
+                        Save reviewed changes
+                      </Button>
+                      <Button disabled={studio.busy} onClick={() => studio.discard()}>
+                        Discard draft
+                      </Button>
+                    </div>
+                  )}
+                  {state.phase === "saved" && (
                     <Button
-                      disabled={studio.busy || !!studio.reason("validate")}
-                      {...(studio.reason("validate") ? { disabledReason: studio.reason("validate")! } : {})}
+                      disabled={applyBlocked !== undefined}
+                      {...(applyBlocked ? { disabledReason: applyBlocked } : {})}
                       onClick={() => {
-                        void studio.validate();
+                        void studio.apply();
                       }}
                     >
-                      Validate and review
+                      Apply saved configuration
                     </Button>
-                    <Button
-                      tone="primary"
-                      disabled={!canSave || (!!review && studio.policyChange() && !policyConfirmed)}
-                      disabledReason={studio.reason("save") ?? "Validate and review this draft before saving."}
-                      onClick={() => {
-                        void studio.save(policyConfirmed);
-                      }}
-                    >
-                      Save reviewed changes
-                    </Button>
-                    <Button disabled={studio.busy} onClick={() => studio.discard()}>
-                      Discard draft
-                    </Button>
-                  </div>
-                )}
-                {state.phase === "saved" && (
+                  )}
                   <Button
-                    disabled={applyBlocked !== undefined}
-                    {...(applyBlocked ? { disabledReason: applyBlocked } : {})}
+                    disabled={studio.busy}
                     onClick={() => {
-                      void studio.apply();
+                      void studio.readCurrent();
                     }}
                   >
-                    Apply saved configuration
+                    Read current configuration
                   </Button>
-                )}
-                <Button
-                  disabled={studio.busy}
-                  onClick={() => {
-                    void studio.readCurrent();
-                  }}
-                >
-                  Read current configuration
-                </Button>
-                {studio.frozen && (
-                  <>
+                  {studio.frozen && (
+                    <>
+                      <Text style="caption">
+                        Overlapping edits and raw replacements stay retained. Reading reconciles independent form edits
+                        and requires a fresh review; it never retries a write.
+                      </Text>
+                      <Button
+                        disabled={studio.busy}
+                        onClick={() => {
+                          void studio.readCurrent(true);
+                        }}
+                      >
+                        Discard draft and load current revision
+                      </Button>
+                    </>
+                  )}
+                  {generation ? (
+                    <>
+                      <Text style="caption">
+                        Saved source state: {GENERATION_STATE[generation.state]}. Apply is separate from Save; existing
+                        runs retain admitted configuration.
+                      </Text>
+                      <Text style="mono-id">Saved revision: {generation.savedRevision}</Text>
+                      <Text style="mono-id">Active generation: {generation.activeGeneration}</Text>
+                    </>
+                  ) : (
                     <Text style="caption">
-                      Overlapping edits and raw replacements stay retained. Reading reconciles independent form edits
-                      and requires a fresh review; it never retries a write.
+                      Active generation status is unavailable. Saving never claims activation.
                     </Text>
-                    <Button
-                      disabled={studio.busy}
-                      onClick={() => {
-                        void studio.readCurrent(true);
-                      }}
-                    >
-                      Discard draft and load current revision
-                    </Button>
-                  </>
-                )}
-                {generation ? (
-                  <>
-                    <Text style="caption">
-                      Saved source state: {generation.state}. Apply is separate from Save; existing runs retain admitted
-                      configuration.
-                    </Text>
-                    <Text style="mono-id">Saved revision: {generation.savedRevision}</Text>
-                    <Text style="mono-id">Active generation: {generation.activeGeneration}</Text>
-                  </>
-                ) : (
-                  <Text style="caption">Active generation status is unavailable. Saving never claims activation.</Text>
-                )}
-              </section>
+                  )}
+                </section>
+              )}
+              {/* Restart daemon now, while an applied change waits for a restart (#1368). */}
+              <DaemonRestartOffer generation={generation} />
+            </>
+          )}
+        </Fragment>
+        {configured && settings && <FirstRunSection key="first-run" collapsed onDone={setDone} />}
+        {/* Everything below belongs to the configuration views, never to Launch work (#1356). */}
+        {settings && (
+          <Fragment key="settings">
+            {permissions && (
+              <>
+                <PermissionsView
+                  policies={agentPolicies(permissions.effective)}
+                  live={connection === "live"}
+                  path={permissions.permissions.path}
+                  exists={permissions.permissions.exists}
+                />
+                <PermissionsFile
+                  path={permissions.permissions.path}
+                  text={permissions.permissions.text}
+                  open={open === "permissions"}
+                  request={openRequest}
+                />
+              </>
             )}
-            {/* Restart daemon now, while an applied change waits for a restart (#1368). */}
-            <DaemonRestartOffer generation={generation} />
-          </>
+            {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
+            <JudgeSetup />
+            {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
+            <RemotesSection />
+            {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
+            <HostAgentsSection />
+            {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
+            <HostRepositoriesSection />
+            <StorageSection />
+            <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
+          </Fragment>
         )}
-        {permissions && (
-          <>
-            <PermissionsView
-              policies={agentPolicies(permissions.effective)}
-              live={connection === "live"}
-              path={permissions.permissions.path}
-              exists={permissions.permissions.exists}
-            />
-            <RawView
-              path={permissions.permissions.path}
-              text={permissions.permissions.text}
-              label="orca.permissions.json"
-              autoFocus={open === "permissions"}
-            />
-          </>
-        )}
-        {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
-        <JudgeSetup />
-        {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
-        <RemotesSection />
-        {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
-        <HostAgentsSection />
-        {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
-        <HostRepositoriesSection />
-        <StorageSection />
-        <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
       </div>
     </div>
+  );
+}
+
+/**
+ * The permissions file as it is on disk, read-only, folded until asked for (#1356): the policy
+ * list above already says what it grants. `orca://config/permissions` opens it and focuses it.
+ */
+function PermissionsFile({
+  path,
+  text,
+  open,
+  request,
+}: {
+  path: string;
+  text: string;
+  open: boolean;
+  /** The link that asked for it; a repeat opens it again after the person folded it. */
+  request?: object | undefined;
+}): JSX.Element {
+  const [shown, setShown] = useState(open);
+  const id = useId();
+  useEffect(() => {
+    if (open) setShown(true);
+  }, [open, request]);
+  return (
+    <section className="orca-config__section" aria-label="Permissions file">
+      <Button
+        tone="ghost"
+        size="sm"
+        className="orca-config__disclosure"
+        aria-expanded={shown}
+        aria-controls={id}
+        onClick={() => setShown((was) => !was)}
+      >
+        {shown ? "Hide orca.permissions.json" : "Show orca.permissions.json"}
+      </Button>
+      <div id={id} hidden={!shown}>
+        {shown && <RawView path={path} text={text} label="orca.permissions.json" autoFocus={open} />}
+      </div>
+    </section>
   );
 }
 
@@ -416,7 +489,7 @@ function ReopenBindingNotice({ binding }: { binding: ReopenBinding }): JSX.Eleme
           ? "Binding the saved configuration so this workspace reopens with it. Apply waits for this."
           : binding.state === "bound"
             ? "Saved configuration bound for reopening. The app starts this workspace with it next time."
-            : `Saved, but not bound for reopening: ${binding.reason} Before quitting, open Project setup above and choose Review saved configuration for reopening, then bind it.`}
+            : `Saved, but not bound for reopening: ${binding.reason} Before quitting, open Dedicated project setup below and choose Review saved configuration for reopening, then bind it.`}
       </Text>
     </div>
   );

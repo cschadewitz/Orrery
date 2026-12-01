@@ -416,7 +416,7 @@ export function App(): JSX.Element {
                     onCloseLaunch: closeLaunch,
                   }
                 : {})}
-              {...(route?.kind === "config" ? { open: route.document } : {})}
+              {...(route?.kind === "config" ? { open: route.document, openRequest: route } : {})}
               onConnectAgent={() => navigate(connectAgentUrl())}
             />
           ) : activeSurface.id === "machines" ? (
