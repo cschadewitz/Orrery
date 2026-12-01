@@ -8,10 +8,22 @@ import type {
   DiagnosticsResult,
   DiagnosticsStatus,
 } from "../../src/diagnostics-contract.js";
-import { DiagnosticsSection } from "../src/diagnostics/diagnostics-section.js";
+import { ConfigDiagnostics, DiagnosticsSection } from "../src/diagnostics/diagnostics-section.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
 import { harness, installBridge } from "./harness.js";
+
+/* These tests model a build that can collect diagnostics; Config draws none in one that cannot (#1356). */
+const build = vi.hoisted(() => ({ diagnostics: true }));
+vi.mock("../../src/diagnostics-contract.js", async (original) => {
+  const actual = await original<typeof import("../../src/diagnostics-contract.js")>();
+  return {
+    ...actual,
+    get DIAGNOSTICS_PRODUCTION_ENABLED() {
+      return build.diagnostics;
+    },
+  };
+});
 
 const exact = '{"omissions":["capacity"],"coverage":"unknown","events":[]}\n';
 const defaults: DiagnosticsStatus = {
@@ -142,6 +154,36 @@ afterEach(() => {
   cleanup();
   while (disposals.length) disposals.pop()?.();
   vi.useRealTimers();
+});
+
+describe("Config draws diagnostics only in a build that can collect them (#1356)", () => {
+  it("is absent while capture is unavailable and present where it is available", async () => {
+    const f = fakeBridge({ productionEnabled: true });
+    const daemon = installBridge();
+    Object.assign(daemon.bridge, { diagnostics: f.bridge });
+    disposals.push(daemon.install());
+    const h = harness("darwin");
+    disposals.push(h.dispose);
+    build.diagnostics = false;
+    try {
+      const view = render(
+        <h.Providers>
+          <ConfigDiagnostics />
+        </h.Providers>,
+      );
+      expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
+      expect(f.bridge.status).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      build.diagnostics = true;
+    }
+    render(
+      <h.Providers>
+        <ConfigDiagnostics />
+      </h.Providers>,
+    );
+    expect(await screen.findByRole("region", { name: "Local diagnostics" })).toBeTruthy();
+  });
 });
 
 describe("persistent diagnostics choice", () => {
@@ -736,5 +778,51 @@ describe("unknown Save, cleanup and explicit acknowledgement", () => {
     expect(screen.getByText(/ORCA cannot claim that nothing was saved/)).toBeTruthy();
     expect(f.bridge.prepareExport).not.toHaveBeenCalled();
     expect(f.bridge.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("cleanup prompt only when cleanup is really pending (#1205)", () => {
+  it("shows no cleanup prompt on a fresh install with diagnostics off, before and after a reopen", async () => {
+    // What main reports on a platform without diagnostics storage, and on a clean default-off profile.
+    for (const code of ["unavailable", "off"] as const) {
+      for (const session of [1, 2]) {
+        const f = fakeBridge({ code, cleanupPending: false });
+        mount(f.bridge);
+        await screen.findByText("Local diagnostics: Off");
+        expect(screen.queryByText(/Cleanup is pending/), `${code} session ${session}`).toBeNull();
+        expect(screen.queryByRole("button", { name: "Retry cleanup" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Enable local diagnostics" }).getAttribute("title")).not.toBe(
+          "Owned cleanup must finish before enabling again.",
+        );
+        cleanup();
+      }
+    }
+  });
+
+  it("names what a real pending cleanup is waiting on", async () => {
+    const history = fakeBridge({ code: "cleanup_pending", cleanupPending: true });
+    mount(history.bridge);
+    expect(
+      await screen.findByText(/ORCA could not yet verify that its retained diagnostic history and key material/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/plaintext temporary/)).toBeNull();
+    cleanup();
+
+    const exported = fakeBridge({ code: "unknown_blocked", cleanupPending: true, unknownOperation: "old" });
+    mount(exported.bridge);
+    expect(await screen.findByText(/The earlier export's private plaintext temporary may remain/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry cleanup" })).toBeTruthy();
+  });
+});
+
+describe("a platform with no diagnostics storage (#1109)", () => {
+  it("says diagnostics are not available here, rather than that something failed, and offers no Enable", async () => {
+    const f = fakeBridge({ code: "unavailable", cleanupPending: false, platformStorage: false });
+    mount(f.bridge);
+    await screen.findByText("Local diagnostics: Off");
+    expect(screen.getByText(/not available on this system, so they stay off/)).toBeTruthy();
+    expect(screen.queryByText("Local diagnostics are unavailable. Ordinary app work can continue.")).toBeNull();
+    const enable = screen.getByRole("button", { name: "Enable local diagnostics" });
+    expect(enable.getAttribute("aria-disabled") === "true" || enable.hasAttribute("disabled")).toBe(true);
   });
 });

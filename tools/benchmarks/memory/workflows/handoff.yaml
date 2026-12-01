@@ -1,0 +1,62 @@
+# The memory benchmark's hand-off workflow (#1388): one agent does the request and a second one
+# checks and finishes it before the person sees it. With two different agents in the two roles,
+# what one of them remembers has to reach the other through the repository or through ORCA, which
+# is the case a single agent's own memory cannot cover.
+id: memory-bench-handoff
+name: Memory benchmark, two agents hand off
+version: "1"
+description: One agent does a request, another reviews and finishes it; a person accepts, corrects or rejects.
+inputs:
+  request: The Request record (title, body).
+start: start
+nodes:
+  start: { type: start }
+
+  work:
+    type: agent
+    name: "Do the request"
+    agent: { role: bench-worker }
+    template: memory-bench/work
+    produces:
+      - kind: report
+        path: ".orca/memory-bench/{{ request.id }}/report.md"
+
+  review:
+    type: agent
+    name: "Review and finish the change"
+    agent: { role: bench-reviewer }
+    template: memory-bench/review
+    inputs: [{ kind: report }]
+    produces:
+      - kind: review-notes
+        name: reviewNotes
+        path: ".orca/memory-bench/{{ request.id }}/review-notes.md"
+
+  accept:
+    type: gate
+    name: "Accept the change"
+    question: "Accept the change for '{{ request.title }}'?"
+    options:
+      - approve
+      - id: changes
+        label: "Request changes"
+        consequence: "The first agent does the request again with your correction."
+      - id: reject
+        label: "Reject"
+        consequence: "The request ends as a failure."
+    revision:
+      actionId: changes
+      destinationNodeId: work
+      composition: replace-revision-slot
+      payload: { kind: text, maxBytes: 8192 }
+
+  done: { type: end, outcome: success, message: "Change accepted." }
+  rejected: { type: end, outcome: failure, message: "Change rejected." }
+
+edges:
+  - { from: start, to: work }
+  - { from: work, to: review }
+  - { from: review, to: accept }
+  - { from: accept, to: done, when: "choice == 'approve'" }
+  - { from: accept, to: work, when: "choice == 'changes'" }
+  - { from: accept, to: rejected, when: "choice == 'reject'" }

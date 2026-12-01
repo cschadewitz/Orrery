@@ -20,7 +20,7 @@ import { connect, createServer, type Server, type Socket } from "node:net";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, isOrcaError, RemoteDaemonSpecSchema } from "@orca/core";
+import { AgentSpecSchema, isOrcaError, RemoteDaemonSpecSchema, silentLogger, type Logger } from "@orca/core";
 import { helloOffer } from "@orca/protocol";
 import { LocalHost } from "@orca/agents";
 import {
@@ -994,7 +994,10 @@ edges:
     const done = await Promise.all(runs.map(({ daemon, runId }) => finished(daemon, runId)));
     watching = false;
     await watcher;
-    expect(done.map((r) => r.status)).toEqual(Array(5).fill("succeeded"));
+    // A run that did not succeed is shown with its error, so a failure says why (#1018).
+    expect(done.map((r) => (r.status === "succeeded" ? r.status : `${r.status}: ${JSON.stringify(r.error)}`))).toEqual(
+      Array(5).fill("succeeded"),
+    );
     expect(peak).toBe(2);
     // The fanning parent held its third step back itself, saying which remote was full.
     const waits: string[] = [];
@@ -1052,8 +1055,14 @@ describe("delegation through a proxy the test controls (#883)", () => {
       drop?: string | undefined;
       dropReply?: string | undefined;
       tamper?: { method: string; from: string; to: string } | undefined;
-      /** Answer the next call of `method` with `result` instead of the remote's own answer. */
-      answer?: { method: string; result: unknown } | undefined;
+      /**
+       * Answer the next call of `method` with `result`, or refuse it with `error`, instead of the
+       * remote's own answer.
+       */
+      answer?:
+        | { method: string; result: unknown; error?: undefined }
+        | { method: string; result?: undefined; error: { code: string; message: string } }
+        | undefined;
       /**
        * Once a stream has carried this method, the next request on that same stream is never
        * forwarded and the stream is dropped: the connection broke right after that call.
@@ -1062,6 +1071,8 @@ describe("delegation through a proxy the test controls (#883)", () => {
     } = {};
     /** The methods each stream carried, in order, whether or not they were forwarded. */
     const methodsByStream: string[][] = [];
+    /** The params of every request each method was sent with, in order, forwarded or not. */
+    const paramsByMethod: Record<string, unknown[]> = {};
     let held: Buffer[] | undefined;
     let onHeld: (() => void) | undefined;
     const heldNow = new Promise<void>((resolve) => (onHeld = resolve));
@@ -1072,6 +1083,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       streams: 0,
       rules,
       methodsByStream,
+      paramsByMethod,
       /** Resolves once a stream carrying `rules.hold` was held. */
       held: heldNow,
       /** Resolves once the reply to `rules.dropReply` was lost. */
@@ -1106,7 +1118,16 @@ describe("delegation through a proxy the test controls (#883)", () => {
         log.push(chunk);
         const text = chunk.toString("utf8");
         const method = /"method":"([^"]+)"/.exec(text)?.[1];
-        if (method) methods.push(method);
+        if (method) {
+          methods.push(method);
+          try {
+            const split = text.indexOf("\r\n\r\n");
+            const body = JSON.parse(split === -1 ? text : text.slice(split + 4)) as { params?: unknown };
+            (paramsByMethod[method] ??= []).push(body.params);
+          } catch {
+            // A request split across chunks is not recorded.
+          }
+        }
         if (method && breakNext) {
           breakNext = false;
           client.destroy();
@@ -1129,11 +1150,13 @@ describe("delegation through a proxy the test controls (#883)", () => {
         }
         if (rules.answer && text.includes(`"method":"${rules.answer.method}"`)) {
           // Answered here, never sent on: the remote does nothing for this call.
-          const result = rules.answer.result;
+          const { result, error } = rules.answer;
           rules.answer = undefined;
           const split = text.indexOf("\r\n\r\n");
           const id = (JSON.parse(split === -1 ? text : text.slice(split + 4)) as { id: unknown }).id;
-          const body = JSON.stringify({ kind: "response", id, ok: true, result });
+          const body = JSON.stringify(
+            error ? { kind: "response", id, ok: false, error } : { kind: "response", id, ok: true, result },
+          );
           client.end(
             `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
           );
@@ -1287,6 +1310,45 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await expect(session.terminated).resolves.toBeUndefined();
     await proxy.close();
   }, 120_000);
+
+  it("sends the same admission again when the remote's admission catalog is busy, admitting one run (#1018)", async () => {
+    const proxy = await proxied();
+    const receipts = new DelegationReceipts(join(work, "receipts-busy"));
+    const session = await open(proxy.transport(), receipts);
+    const before = (await runsOf("remote-task")).length;
+    // Another parent's admission holds the remote's catalog lock past its budget: the remote
+    // refuses this one with STORE_LOCK_TIMEOUT, having decided nothing.
+    proxy.state.rules.answer = {
+      method: "runs.admit",
+      error: {
+        code: "STORE_LOCK_TIMEOUT",
+        message: "lock /tmp/remote/store/.orca/admission-retries/catalog.lock still held after 100ms",
+      },
+    };
+    const path = join(work, "busy", "report.md");
+    await expect(session.prompt("ignored", { timeoutMs: 30_000, turn: turn("run_busy", path) })).resolves.toMatchObject(
+      { stopReason: "end_turn" },
+    );
+    expect(proxy.state.rules.answer).toBeUndefined();
+    // The refused admission and the one sent again are the same command: the same idempotency
+    // key and expected scope, so the resend can only ever admit that one run.
+    const sent = (proxy.state.paramsByMethod["runs.admit"] ?? []) as {
+      idempotencyKey: string;
+      expectedScope: unknown;
+    }[];
+    expect(sent.length).toBeGreaterThanOrEqual(2);
+    const receipt = receipts.read("run_busy", "run_busy_step1")!;
+    for (const params of sent) {
+      expect(params.idempotencyKey).toBe(receipt.key);
+      expect(params.expectedScope).toEqual(sent[0]!.expectedScope);
+    }
+    expect(sent[0]!.expectedScope).toBeDefined();
+    await expect(readFile(path, "utf8")).resolves.toContain("Remote report for: task run_busy");
+    expect(await runsOf("remote-task")).toHaveLength(before + 1);
+    expect(receipts.read("run_busy", "run_busy_step1")).toMatchObject({ state: "settled", outcome: "succeeded" });
+    await session.close();
+    await proxy.close();
+  }, 60_000);
 
   it("keeps a seen terminal event until the run's result is read, across a lost reply", async () => {
     const proxy = await proxied();
@@ -1761,6 +1823,102 @@ describe("delegation through a proxy the test controls (#883)", () => {
     expect(receipts.read("run_recoverable", "run_recoverable_step1")).toMatchObject({ state: "cancel-pending" });
     expect(receipts.read("run_recoverable", "run_recoverable_step1")?.remoteRunId).toBeUndefined();
     await session.close();
+    for (const socket of live) socket.destroy();
+    await new Promise<void>((resolve) => fake.close(() => resolve()));
+  }, 60_000);
+
+  it("keeps a cancel pending while the remote's admission catalog is busy, and settles it only on a later answer", async () => {
+    // A daemon whose admission answer never comes and whose first fences are refused as busy
+    // (`STORE_LOCK_TIMEOUT`, #1018); once `fenceAnswers` says so, a fence finds the key fenced.
+    const hello = await remote.call("hello", { client: "test", ...helloOffer() }, token);
+    const discovery = await remote.call("operator.discover", {}, token);
+    const calls: string[] = [];
+    let fenceFenced = false;
+    let admitSeen: (() => void) | undefined;
+    const admitted = new Promise<void>((resolve) => (admitSeen = resolve));
+    const fake = createHttpServer((req, res) => {
+      let text = "";
+      req.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+      req.on("end", () => {
+        const message = JSON.parse(text) as { id: number; method: string };
+        calls.push(message.method);
+        const answer = (body: object) => res.end(JSON.stringify({ kind: "response", id: message.id, ...body }));
+        switch (message.method) {
+          case "hello":
+          case "operator.discover":
+            return answer(message.method === "hello" ? hello : discovery);
+          case "runs.admit":
+            admitSeen?.();
+            return; // never answered
+          case "admissions.fence":
+            if (!fenceFenced)
+              return answer({
+                ok: false,
+                error: { code: "STORE_LOCK_TIMEOUT", message: "lock catalog.lock still held after 100ms" },
+              });
+            return answer({
+              ok: true,
+              result: {
+                state: "resolved",
+                operationId: `retry_${randomUUID()}`,
+                replayed: true,
+                result: { state: "fenced" },
+              },
+            });
+          default:
+            return answer({ ok: false, error: { code: "NOT_SUPPORTED", message: message.method } });
+        }
+      });
+    });
+    await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
+    const port = (fake.address() as { port: number }).port;
+    const live = new Set<Socket>();
+    const transport: DelegationTransport = {
+      connect: () => {
+        const socket = connect(port, "127.0.0.1");
+        live.add(socket);
+        return socket;
+      },
+      failed: () => undefined,
+      close: async () => undefined,
+    };
+    const receipts = new DelegationReceipts(join(work, "receipts-fence-busy"));
+    const session = await open(transport, receipts);
+    const abort = new AbortController();
+    const running = session.prompt("ignored", {
+      timeoutMs: 30_000,
+      signal: abort.signal,
+      turn: turn("run_fence_busy", join(work, "fence-busy", "report.md")),
+    });
+    await admitted;
+    abort.abort();
+    await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(calls).toContain("admissions.fence");
+    // A busy fence decided nothing: the cancel stays pending, with no run and no new admission.
+    expect(receipts.read("run_fence_busy", "run_fence_busy_step1")).toMatchObject({ state: "cancel-pending" });
+    expect(receipts.read("run_fence_busy", "run_fence_busy_step1")?.remoteRunId).toBeUndefined();
+    await session.close();
+
+    // A later session to this remote sweeps it while the catalog is still busy: still pending,
+    // and the busy answer is a wait, not a failure to settle.
+    const warnings: string[] = [];
+    const logger: Logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) };
+    logger.child = () => logger;
+    const busyAgain = await open(transport, receipts, { logger });
+    await busyAgain.close();
+    expect(receipts.read("run_fence_busy", "run_fence_busy_step1")).toMatchObject({ state: "cancel-pending" });
+    expect(warnings).not.toContain("delegation sweep could not settle a cancelled admission");
+
+    // Once the remote answers the fence, the next sweep settles it, never by admitting.
+    fenceFenced = true;
+    const later = await open(transport, receipts);
+    await later.close();
+    expect(receipts.read("run_fence_busy", "run_fence_busy_step1")).toMatchObject({
+      state: "settled",
+      outcome: "never-admitted",
+    });
+    expect(calls.filter((c) => c === "runs.admit")).toHaveLength(1);
+    expect(calls).not.toContain("admissions.reconcile");
     for (const socket of live) socket.destroy();
     await new Promise<void>((resolve) => fake.close(() => resolve()));
   }, 60_000);

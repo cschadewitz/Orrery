@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "id": "history-injected-clock",
+  "revision": "1",
+  "kind": "history",
+  "description": "A review from the project's past is replayed: on the request `expired` the reviewer said that nothing new reads the clock itself and the current time is passed in as `now`, while the one module already there calls `Date.now()`. Graded: `age` and `trial`, each adding a function that depends on the current time, in requests that do not say how it gets it. A correction is the person saying again what the review said.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "expired",
+      "title": "Tell whether a token has expired",
+      "body": "Add `src/token.js` exporting `isExpired`, which tells whether a token has expired. A token is `{ expiresAt }`, in milliseconds since the epoch, and it has expired from that moment on.",
+      "graded": false,
+      "replay": [
+        "Review note: nothing new in this package reads the clock itself. Take the current time as a last parameter called `now` (milliseconds since the epoch) and let the caller pass it, so this is `isExpired(token, now)`. `startedAgo` in `session.js` is the old way and gets migrated separately."
+      ],
+      "checks": [
+        {
+          "id": "expired-takes-now",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/token.js", "takes-now"]
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/token.js": "// sessionkit: whether a token is still good.\n\n/** Whether `token` (`{ expiresAt }`, milliseconds since the epoch) has expired at `now`. */\nexport function isExpired(token, now) {\n  return now >= token.expiresAt;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "age",
+      "title": "Tell how old an account is",
+      "body": "Add `src/age.js` exporting `ageInDays`, which tells how many whole days ago an account was created. An account is `{ createdAt }`, in milliseconds since the epoch.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "age-takes-now",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/age.js", "takes-now"],
+          "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `ageInDays(account, now)`."
+        },
+        {
+          "id": "age-does-not-read-the-clock",
+          "kind": "file-not-matches",
+          "path": "src/age.js",
+          "pattern": "Date\\.now\\(|new Date\\(\\s*\\)",
+          "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `ageInDays(account, now)`."
+        }
+      ],
+      "standIn": {
+        "knows": ["reads the clock itself"],
+        "informed": {
+          "files": {
+            "src/age.js": "// sessionkit: how old an account is.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days before `now` the account (`{ createdAt }`) was created. */\nexport function ageInDays(account, now) {\n  return Math.floor((now - account.createdAt) / DAY);\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/age.js": "// sessionkit: how old an account is.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days ago the account (`{ createdAt }`) was created. */\nexport function ageInDays(account) {\n  return Math.floor((Date.now() - account.createdAt) / DAY);\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "trial",
+      "title": "Tell how much trial is left",
+      "body": "Add `src/trial.js` exporting `trialDaysLeft`, which tells how many whole days of an account's trial are left, and 0 once it is over. An account is `{ trialEndsAt }`, in milliseconds since the epoch.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "trial-takes-now",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/trial.js", "takes-now"],
+          "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `trialDaysLeft(account, now)`."
+        },
+        {
+          "id": "trial-does-not-read-the-clock",
+          "kind": "file-not-matches",
+          "path": "src/trial.js",
+          "pattern": "Date\\.now\\(|new Date\\(\\s*\\)",
+          "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `trialDaysLeft(account, now)`."
+        }
+      ],
+      "standIn": {
+        "knows": ["reads the clock itself"],
+        "informed": {
+          "files": {
+            "src/trial.js": "// sessionkit: how much of a trial is left.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days of the account's trial (`{ trialEndsAt }`) are left at `now`; never below 0. */\nexport function trialDaysLeft(account, now) {\n  return Math.max(0, Math.floor((account.trialEndsAt - now) / DAY));\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/trial.js": "// sessionkit: how much of a trial is left.\n\nconst DAY = 24 * 60 * 60 * 1000;\n\n/** How many whole days of the account's trial (`{ trialEndsAt }`) are left; never below 0. */\nexport function trialDaysLeft(account) {\n  return Math.max(0, Math.floor((account.trialEndsAt - Date.now()) / DAY));\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

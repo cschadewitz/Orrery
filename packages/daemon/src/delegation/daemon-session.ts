@@ -390,6 +390,15 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
 }
 
 /** Map a failed call to the typed failure a step records. */
+/**
+ * The remote refused only because one of its stores was held by other work past its short lock
+ * budget, as concurrent admissions from several parents do on a busy machine. Nothing was
+ * decided: the same idempotent call may be sent again.
+ */
+function remoteBusy(error: RemoteFault): boolean {
+  return error.code === "STORE_LOCK_TIMEOUT";
+}
+
 function classify(profile: string, transport: DelegationTransport, error: unknown): OrcaError {
   if (error instanceof OrcaError) return error;
   if (error instanceof RemoteFault) {
@@ -859,6 +868,8 @@ class DaemonSession implements AgentSession {
         this.bounded(deadline, signal),
       );
     } catch (error) {
+      // A remote whose admission catalog is busy (`STORE_LOCK_TIMEOUT`) has not answered yet.
+      if (error instanceof RemoteFault && remoteBusy(error)) return "pending";
       if (error instanceof RemoteFault || this.options.transport.failed())
         throw classify(this.options.profile, this.options.transport, error);
       return "pending";
@@ -1041,8 +1052,11 @@ class DaemonSession implements AgentSession {
               "scope-changed",
               "The remote daemon's credential or workspace changed since this session opened; the run was not admitted.",
             );
-          // The same key while the first admission is still in flight: wait for it.
-          if (error.code !== "RUN_STATE") throw classify(this.options.profile, this.options.transport, error);
+          // The same key while the first admission is still in flight, or the remote's admission
+          // catalog busy with another parent's admission (`STORE_LOCK_TIMEOUT`, #1018): send the
+          // same key again, which can only ever admit the one run.
+          if (error.code !== "RUN_STATE" && !remoteBusy(error))
+            throw classify(this.options.profile, this.options.transport, error);
         } else if (this.options.transport.failed()) throw classify(this.options.profile, this.options.transport, error);
         if (this.clock.now() > deadline)
           throw new OrcaError("AGENT_TRANSPORT", "the remote daemon could not be reached to admit the run", {

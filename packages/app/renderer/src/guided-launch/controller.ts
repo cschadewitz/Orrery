@@ -278,6 +278,8 @@ export class GuidedLaunchController {
       const review: LaunchReview = {
         target: draftTarget,
         draftSequence: sequence,
+        reviewId: globalThis.crypto.randomUUID(),
+        reviewedAt: Date.now(),
         rootId: root.id,
         rootRevision: root.evidence.revision,
         workflowId: workflow.id,
@@ -653,7 +655,19 @@ export class GuidedLaunchController {
       );
       return;
     }
-    if (this.state.intent !== undefined) {
+    // A direct launch admitted through main's launch port needs no abandon for new work (#1019): main keeps its
+    // intent retained and releases it for a fresh review only once the daemon confirms that run ended, and refuses
+    // the fresh review otherwise. Clearing this screen's handle changes nothing there.
+    // Read from the receipt, not the phase: reopening Launch work refreshes the context, which moves the phase on
+    // while the admitted receipt stays.
+    const receipt = this.state.result === undefined ? undefined : launchReceipt(this.state.result);
+    const released =
+      this.state.intent !== undefined &&
+      this.ports.launch !== undefined &&
+      this.state.draft.mode === "direct" &&
+      receipt?.state === "accepted" &&
+      !("requestId" in receipt);
+    if (this.state.intent !== undefined && !released) {
       if (!sameLaunchTarget(this.state.draftTarget, this.state.context.target)) {
         this.block("Return to the original target before abandoning this intent.");
         return;
@@ -690,7 +704,9 @@ export class GuidedLaunchController {
       result: undefined,
       errors: [],
       sequence: this.state.sequence + 1,
-      message: "New work selected. Review before launching; previous work was not cancelled.",
+      message: released
+        ? "New work selected. Review before launching. The earlier launch was not cancelled; new work is sent only once its run has ended."
+        : "New work selected. Review before launching; previous work was not cancelled.",
     });
   }
 }

@@ -57,7 +57,11 @@ async function fakeDaemon(handlers, respond) {
       const handler = table.get(message.method);
       const result = typeof handler === "function" ? handler(message.params, calls) : (handler ?? {});
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ kind: "response", id: message.id, ok: true, result }));
+      // A handler that returns `{ refuse: { code, message } }` answers as the daemon refuses a request.
+      const answer = result?.refuse
+        ? { kind: "response", id: message.id, ok: false, error: result.refuse }
+        : { kind: "response", id: message.id, ok: true, result };
+      res.end(JSON.stringify(answer));
     });
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -196,6 +200,46 @@ it("never submits a program into an existing plan, and writes only to plans it m
   for (const call of daemon.calls) expect(call.auth).toBe(`Bearer ${TOKEN}`);
 }, 30_000);
 
+it("sends a submission the store refused under contention again, with the same key, and nothing else (#1284)", async () => {
+  const selected = workspace();
+  let refusals = 2;
+  let n = 0;
+  const handlers = {
+    "config.get": { config: { path: join(selected, "orca.config.yaml") } },
+    "requests.submit": () => {
+      if (refusals-- > 0)
+        return { refuse: { code: "STORE_LOCK_TIMEOUT", message: "lock catalog.lock still held after 100ms" } };
+      n++;
+      return { state: "accepted", admissionId: `adm-${n}`, requestId: `req-${n}`, runId: `run-${n}` };
+    },
+    "plans.list": { plans: [] },
+    "decisions.list": { decisions: [] },
+    "inputs.list": { inputs: [] },
+    "runs.list": { runs: [] },
+    "runs.cancel": {},
+  };
+  const daemon = await fakeDaemon(handlers);
+  const args = ["--workspace", selected, "--url", daemon.url, "--phase", "populate", "--settle", "11"];
+  const { code, output } = await seed(args);
+  expect(code, output).toBe(0);
+  const keys = daemon.calls.filter((call) => call.method === "requests.submit").map((c) => c.params.idempotencyKey);
+  // The first item went three times under one key; every later item once.
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[1]).toBe(keys[2]);
+  expect(new Set(keys).size).toBe(keys.length - 2);
+
+  // Any other refusal is not retried.
+  const other = workspace();
+  const refusing = await fakeDaemon({
+    ...handlers,
+    "config.get": { config: { path: join(other, "orca.config.yaml") } },
+    "requests.submit": () => ({ refuse: { code: "RUN_STATE", message: "no" } }),
+  });
+  const failed = await seed(["--workspace", other, "--url", refusing.url, "--phase", "populate", "--settle", "11"]);
+  expect(failed.code).not.toBe(0);
+  expect(refusing.calls.filter((call) => call.method === "requests.submit")).toHaveLength(1);
+}, 30_000);
+
 it("with --config-out, prepare writes the config to the file and saves nothing through the daemon", async () => {
   const selected = workspace();
   const out = join(selected, "seeded-config.json");
@@ -294,12 +338,12 @@ async function freePort(host) {
 }
 
 /** Starts the stand-in daemon for `config` on `host` and returns what it was sent. */
-async function bundledDaemon({ cwd, config, host = "127.0.0.1" }) {
+async function bundledDaemon({ cwd, config, host = "127.0.0.1", port: wanted }) {
   const dir = mkdtempSync(join(tmpdir(), "demo-seed-daemon-"));
   const log = join(dir, "requests.log");
   writeFileSync(log, "");
   writeFileSync(join(dir, "orca-daemon.mjs"), FAKE_DAEMON);
-  const port = await freePort(host);
+  const port = wanted ?? (await freePort(host));
   const urlHost = host.includes(":") ? `[${host}]` : host;
   const child = spawn(
     process.execPath,
@@ -348,15 +392,30 @@ describe.skipIf(process.platform !== "linux")("finding the daemon without --url 
     "keeps the listener's address family: an IPv6 daemon's port on 127.0.0.1 gets no bearer",
     async () => {
       const selected = workspace();
-      const daemon = await bundledDaemon({ cwd: selected, config: join(selected, "orca.config.yaml"), host: "::1" });
-      // Something else on the same port number over IPv4: the old discovery rewrote to 127.0.0.1.
-      const decoy = createServer((req, res) => {
-        decoyAuth.push(req.headers.authorization ?? null);
-        res.end();
-      });
       const decoyAuth = [];
-      await new Promise((done) => decoy.listen(daemon.port, "127.0.0.1", done));
-      cleanup.push(() => new Promise((done) => decoy.close(done)));
+      // Something else on the same port number over IPv4: the old discovery rewrote to 127.0.0.1.
+      // The IPv4 side is bound first, on a port the kernel picks, so it cannot collide (#1245);
+      // only the daemon's [::1] side can be taken, and then the pair is chosen again.
+      let daemon;
+      for (let attempt = 0; attempt < 10 && !daemon; attempt++) {
+        const decoy = createServer((req, res) => {
+          decoyAuth.push(req.headers.authorization ?? null);
+          res.end();
+        });
+        await new Promise((done, failed) => {
+          decoy.once("error", failed);
+          decoy.listen(0, "127.0.0.1", done);
+        });
+        cleanup.push(() => new Promise((done) => decoy.close(done)));
+        const { port } = decoy.address();
+        daemon = await bundledDaemon({
+          cwd: selected,
+          config: join(selected, "orca.config.yaml"),
+          host: "::1",
+          port,
+        }).catch(() => undefined);
+      }
+      expect(daemon, "no port was free on both 127.0.0.1 and [::1] in ten tries").toBeDefined();
       const { code, output } = await prepare(selected);
       expect(code, output).toBe(0);
       expect(output).toContain(`daemon ${daemon.url}`);

@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import type { NodeExecutor, OrcaPlugin } from "@orca/engine";
+import { withoutTrailingSlashes } from "@orca/protocol";
 import { jevEvalExecutor, type JevEvalOptions } from "./executor.js";
 import { DEFAULT_JEV_BASE_URL, JevHttpProvider } from "./http-provider.js";
 import { JevProviderError, type JevProvider } from "./types.js";
@@ -29,6 +30,7 @@ const descriptorSchema = z.strictObject({
       .max(256)
       .regex(/^[a-zA-Z0-9_.:/-]+$/)
       .nullable(),
+    /** At most 2,048 characters, with no trailing `/` (`endpoint` below). */
     baseUrl: z.string().min(1).max(2048),
   }),
   credentialBinding: bindingSchema,
@@ -128,7 +130,7 @@ function endpoint(value: string): string | undefined {
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
       return undefined;
     // Preserve the provider's path semantics rather than normalize a historical URL silently.
-    return value.replace(/\/+$/, "");
+    return withoutTrailingSlashes(value);
   } catch {
     return undefined;
   }

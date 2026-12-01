@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   AGENTS_LIST_METHOD,
+  AGENTS_PING_METHOD,
+  AgentsPingParamsSchema,
   JUDGE_STATUS_METHOD,
   JudgeStatusParamsSchema,
   AgentsListParamsSchema,
@@ -70,6 +72,12 @@ import {
   WorkflowsListParamsSchema,
 } from "@orca/protocol";
 import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orca/daemon";
+import {
+  REMOTES_ENROLL_METHOD,
+  REMOTES_LIST_METHOD,
+  RemotesEnrollParamsSchema,
+  RemotesListParamsSchema,
+} from "@orca/protocol";
 /* The renderer's fixtures, read as data. They are protocol-shaped constants with no DOM in
    them — the plan ones came off a real `PlanModel` run — and `fake-bridge.test.ts` already
    parses each one through its schema, so this file borrows them rather than keeping a
@@ -408,6 +416,82 @@ describe("the agents method", () => {
   });
 });
 
+/**
+ * `agents.ping` (#1361): the agent card's Test connection. The agent id goes through as the
+ * only parameter, and a failed handshake comes back as a parsed result with its error rather
+ * than as a rejection, because "down, and here is why" is what the button asked.
+ */
+describe("the agent ping method", () => {
+  const asOf = "2026-03-01T09:00:00.000Z";
+  const seen: unknown[] = [];
+  const table: MethodTable = {
+    [HELLO_METHOD]: hello,
+    [AGENTS_PING_METHOD]: {
+      params: AgentsPingParamsSchema,
+      handle: (p: unknown) => {
+        seen.push(p);
+        const { agentId } = p as { agentId: string };
+        return agentId === "claude"
+          ? {
+              agent: {
+                id: "claude",
+                hostId: "local",
+                hostType: "local",
+                roles: [],
+                state: "ok",
+                lastHandshakeAt: asOf,
+                roundTripMs: 120,
+                consecutiveFailures: 0,
+              },
+              ok: true,
+              roundTripMs: 120,
+              asOf,
+            }
+          : {
+              agent: {
+                id: agentId,
+                hostId: "local",
+                hostType: "local",
+                roles: [],
+                state: "down",
+                consecutiveFailures: 1,
+                commandMissing: true,
+                lastError: { code: "AGENT_SPAWN", message: "spawn nope ENOENT" },
+              },
+              ok: false,
+              error: { code: "AGENT_SPAWN", message: "spawn nope ENOENT" },
+              asOf,
+            };
+      },
+    },
+  };
+  let d: DaemonHandle;
+  beforeAll(async () => {
+    d = await startDaemon({
+      orcaVersion: "0.1.0-test",
+      capabilities: ["runs.read"],
+      auth: { mode: "loopback-unauthenticated" },
+      methods: table,
+    });
+  });
+  afterAll(async () => {
+    await d.close();
+  });
+
+  it("sends the agent id and returns the agent as it now reads", async () => {
+    const answer = await new DaemonClient(d.url).agentsPing({ agentId: "claude" });
+    expect(seen.at(-1)).toEqual({ agentId: "claude" });
+    expect(answer).toMatchObject({ ok: true, roundTripMs: 120, agent: { id: "claude", state: "ok" } });
+  });
+
+  it("returns a failed handshake as a result with its error", async () => {
+    const answer = await new DaemonClient(d.url).agentsPing({ agentId: "nope" });
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toEqual({ code: "AGENT_SPAWN", message: "spawn nope ENOENT" });
+    expect(answer.agent).toMatchObject({ state: "down", commandMissing: true });
+  });
+});
+
 /** `judge.status` (#701): a read with no parameters, parsed against the protocol's schema. */
 describe("the judge status method", () => {
   let seen: unknown;
@@ -446,6 +530,62 @@ describe("the judge status method", () => {
   it("sends no parameters and returns the parsed status", async () => {
     expect(await new DaemonClient(d.url).judgeStatus()).toEqual(answer);
     expect(seen).toEqual({});
+  });
+});
+
+/** `remotes.list` and `remotes.enroll` (#1206): parsed against the protocol's schemas. */
+describe("the remotes methods", () => {
+  const remote = {
+    id: "build-box",
+    name: "Build box",
+    destination: "ci@build.example",
+    workflows: ["build"],
+    pinned: [],
+    jumpPinned: [],
+    credentialSaved: false,
+    enrollment: { state: "none" as const },
+  };
+  const seen: { method: string; params: unknown }[] = [];
+  const table: MethodTable = {
+    [HELLO_METHOD]: hello,
+    [REMOTES_LIST_METHOD]: {
+      params: RemotesListParamsSchema,
+      handle: (p: unknown) => {
+        seen.push({ method: REMOTES_LIST_METHOD, params: p });
+        return { remotes: [remote], canIssue: true };
+      },
+    },
+    [REMOTES_ENROLL_METHOD]: {
+      params: RemotesEnrollParamsSchema,
+      handle: (p: unknown) => {
+        seen.push({ method: REMOTES_ENROLL_METHOD, params: p });
+        return { remote: { ...remote, pinned: ["SHA256:k"] }, warnings: [] };
+      },
+    },
+  };
+  let d: DaemonHandle;
+  beforeAll(async () => {
+    d = await startDaemon({
+      orcaVersion: "0.1.0-test",
+      capabilities: ["runs.read"],
+      auth: { mode: "loopback-unauthenticated" },
+      methods: table,
+    });
+  });
+  afterAll(async () => {
+    await d.close();
+  });
+
+  it("lists with no parameters and enrolls with exactly what it was given", async () => {
+    const client = new DaemonClient(d.url);
+    expect(await client.remotesList()).toEqual({ remotes: [remote], canIssue: true });
+    expect((await client.remotesEnroll({ id: "build-box", hostKeys: ["SHA256:k"] })).remote.pinned).toEqual([
+      "SHA256:k",
+    ]);
+    expect(seen).toEqual([
+      { method: REMOTES_LIST_METHOD, params: {} },
+      { method: REMOTES_ENROLL_METHOD, params: { id: "build-box", hostKeys: ["SHA256:k"], jumpHostKeys: [] } },
+    ]);
   });
 });
 

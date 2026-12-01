@@ -34,6 +34,8 @@ const checkout = z.union([
 const reviewSchema = z.strictObject({
   target,
   draftSequence: z.number().int().nonnegative(),
+  reviewId: z.uuid().optional(),
+  reviewedAt: z.number().int().positive().optional(),
   command: z.discriminatedUnion("mode", [
     z.strictObject({
       mode: z.literal("direct"),
@@ -85,6 +87,8 @@ export function canonicalGuidedValue(value: unknown): string {
 export function parseGuidedReview(raw: unknown): LaunchReview {
   canonicalGuidedValue(raw);
   const review = reviewSchema.parse(raw);
+  if ((review.reviewId === undefined) !== (review.reviewedAt === undefined))
+    throw new Error("Submitted review identity is incomplete.");
   const params = review.command.params;
   if (
     params.workflowId !== review.workflowId ||
