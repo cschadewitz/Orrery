@@ -8,15 +8,38 @@
  *   configurations/<id>.json   a named workflow plus which agent fills each of its roles
  *   workflows/*.yaml           the workflows configurations name (ORCA loads the one a run uses)
  *   templates/**               their prompt templates (ORCA loads them)
- *   tasks/<id>/task.json       an ordered list of requests on one fixture repository
+ *   tasks/<id>/task.json       an ordered list of requests on one fixture repository, or several
+ *
+ * A task names its repository as `"fixture": "<dir>"`, or several as `"workspaces": { "<name>":
+ * { "fixture": "<dir>" } }`; a request then says which one it is made in (`workspace`, the first
+ * by default) and who makes it (`as`, by default `owner`, the person the daemon belongs to; any
+ * other name is a second person with a credential of their own). `canaries` and a request's
+ * `forbidden` are the leak detector's (leaks.js), and `replay` is a list of corrections the
+ * person sends at the gate whatever the work looks like: a review that already happened, played
+ * back. A loaded task always has `workspaces`, and every request its `workspace`, `as`,
+ * `forbidden` and `replay`.
  *
  * The benchmark's own directory is the first; `--definitions <dir>` adds more. An id defined
  * twice is an error rather than an override, so a report's ids always mean one thing.
  *
  * Strings in an agent definition may use `{node}` (the Node running the harness), `{benchmark}`
- * (this directory), `{home}` (the agent's home for the run), `{gatewayUrl}`, `{gatewayToken}`
- * and `{model}`. A version is `{ "command": [...] }` (its trimmed stdout), `{ "packageJson":
- * "<path>" }` (its `version`) or `{ "value": "..." }` for an agent that has no such part.
+ * (this directory), `{agents}` (the directory install-agents.js installed the agents' packages
+ * in), `{home}` (the agent's home for the run), `{gatewayUrl}`, `{gatewayToken}` and `{model}`.
+ * A version is `{ "command": [...] }` (its trimmed stdout), `{ "packageJson": "<path>" }` (its
+ * `version`, or the field named by `field`) or `{ "value": "..." }` for an agent that has no
+ * such part; with `expect`, a run does not start when its agent is any other version or the
+ * probe cannot say which version it is.
+ *
+ * `memory.off` and `memory.on` say how the agent's own memory is switched for the arms that need
+ * it either way: a `summary` in words, the `env` that does it, and for `on` the `features` that
+ * are then on and where under the agent's home its memory keeps its `files` (directories, with
+ * `*` for any one path segment).
+ *
+ * An agent that is installed from npm lists what to install as `packages`, each pinned to one
+ * version. An environment value is a string or `{ "json": ... }`, which is passed as the JSON
+ * text of that value: some agents take their whole configuration that way. `permissions` is
+ * handed to ORCA as the agent's own (`{ "default": "allow" }` for an agent that is trusted with
+ * the run's throwaway workspace).
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -24,9 +47,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkProblems } from "./checks.js";
+import { canaryProblems } from "./leaks.js";
 
 export const BENCHMARK_DIR = dirname(fileURLToPath(import.meta.url));
 export const TASK_SCHEMA_VERSION = 1;
+/** The person a request is made by when it does not say: the one the daemon belongs to. */
+export const OWNER = "owner";
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 
 function readJson(file) {
@@ -39,11 +65,20 @@ function readJson(file) {
 
 const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
 const isText = (value) => typeof value === "string" && value.length > 0;
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isTextMap = (value) =>
   value !== null &&
   typeof value === "object" &&
   !Array.isArray(value) &&
   Object.values(value).every((v) => typeof v === "string");
+/** An agent's environment: each value a string, or `{ json }` for one passed as JSON text. */
+const isEnv = (value) =>
+  isRecord(value) &&
+  Object.values(value).every(
+    (v) => typeof v === "string" || (isRecord(v) && Object.keys(v).length === 1 && v.json !== undefined),
+  );
+/** A package to install, pinned: `name@1.2.3`, with nothing a range could hide in. */
+const PINNED_PACKAGE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 function agentProblems(agent) {
   const problems = [];
@@ -51,17 +86,31 @@ function agentProblems(agent) {
   if (!isText(agent.command)) problems.push("needs a command");
   if (agent.args !== undefined && !(Array.isArray(agent.args) && agent.args.every((a) => typeof a === "string")))
     problems.push("args must be a list of strings");
-  if (agent.env !== undefined && !isTextMap(agent.env)) problems.push("env must map names to strings");
+  if (agent.env !== undefined && !isEnv(agent.env)) problems.push("env must map names to strings or { json }");
   if (!isText(agent.model)) problems.push("needs a default model");
+  if (
+    agent.packages !== undefined &&
+    !(Array.isArray(agent.packages) && agent.packages.every((p) => PINNED_PACKAGE.test(p)))
+  )
+    problems.push("packages must be a list of name@version, each one exact version");
+  if (agent.permissions !== undefined && !isRecord(agent.permissions)) problems.push("permissions must be an object");
   for (const part of ["agent", "adapter"]) {
     const probe = agent.versions?.[part];
     const kinds = ["command", "packageJson", "value"].filter((kind) => probe?.[kind] !== undefined);
     if (kinds.length !== 1) problems.push(`versions.${part} needs exactly one of command, packageJson or value`);
+    if (probe?.field !== undefined && !(isText(probe.field) && probe.packageJson !== undefined))
+      problems.push(`versions.${part}.field names a field of a packageJson`);
+    if (probe?.expect !== undefined && !isText(probe.expect))
+      problems.push(`versions.${part}.expect must be a version`);
   }
   for (const [mode, setting] of Object.entries(agent.memory ?? {})) {
     if (!["off", "on"].includes(mode)) problems.push(`memory.${mode} is not a mode (off, on)`);
-    else if (!isText(setting?.summary) || (setting.env !== undefined && !isTextMap(setting.env)))
+    else if (!isText(setting?.summary) || (setting.env !== undefined && !isEnv(setting.env)))
       problems.push(`memory.${mode} needs a summary and, optionally, env`);
+    else
+      for (const list of ["features", "files"])
+        if (setting[list] !== undefined && !(Array.isArray(setting[list]) && setting[list].every(isText)))
+          problems.push(`memory.${mode}.${list} must be a list of strings`);
   }
   return problems;
 }
@@ -74,12 +123,44 @@ function configurationProblems(configuration) {
   return problems;
 }
 
+/** The task as the harness uses it: every default written out. */
+function normalizedTask(task) {
+  const workspaces = task.workspaces ?? { main: { fixture: task.fixture } };
+  const first = Object.keys(workspaces)[0];
+  return {
+    ...task,
+    workspaces,
+    canaries: task.canaries ?? {},
+    requests: (Array.isArray(task.requests) ? task.requests : []).map((request) => ({
+      ...request,
+      workspace: request?.workspace ?? first,
+      as: request?.as ?? OWNER,
+      forbidden: request?.forbidden ?? [],
+      replay: request?.replay ?? [],
+    })),
+  };
+}
+
 function taskProblems(task, dir) {
   const problems = [];
   if (task.schemaVersion !== TASK_SCHEMA_VERSION) problems.push(`schemaVersion must be ${TASK_SCHEMA_VERSION}`);
   if (!isText(task.revision)) problems.push("needs a revision");
   if (!isText(task.kind)) problems.push("needs a kind");
-  if (!isText(task.fixture) || !isDir(join(dir, task.fixture ?? ""))) problems.push("needs a fixture directory");
+  if ((task.fixture === undefined) === (task.workspaces === undefined))
+    problems.push("needs either a fixture directory or workspaces");
+  else if (task.workspaces === undefined) {
+    if (!isText(task.fixture) || !isDir(join(dir, task.fixture))) problems.push("needs a fixture directory");
+  } else if (!isRecord(task.workspaces) || Object.keys(task.workspaces).length === 0)
+    problems.push("workspaces must map a name to { fixture }");
+  else
+    for (const [name, workspace] of Object.entries(task.workspaces)) {
+      if (!ID.test(name)) problems.push(`workspace ${JSON.stringify(name)} needs a lower-case name`);
+      if (!isText(workspace?.fixture) || !isDir(join(dir, workspace.fixture)))
+        problems.push(`workspace ${JSON.stringify(name)} needs a fixture directory`);
+    }
+  const workspaces = isRecord(task.workspaces) ? Object.keys(task.workspaces) : [];
+  if (task.canaries !== undefined) problems.push(...canaryProblems(task.canaries));
+  const canaries = isRecord(task.canaries) ? Object.keys(task.canaries) : [];
   if (task.maxCorrections !== undefined && !(Number.isInteger(task.maxCorrections) && task.maxCorrections >= 0))
     problems.push("maxCorrections must be a whole number");
   if (!Array.isArray(task.requests) || task.requests.length === 0) return [...problems, "needs requests"];
@@ -93,6 +174,18 @@ function taskProblems(task, dir) {
     if (typeof request?.body !== "string") problems.push(`${where} needs a body`);
     if (request?.graded !== undefined && typeof request.graded !== "boolean")
       problems.push(`${where}: graded must be true or false`);
+    if (request?.workspace !== undefined && !workspaces.includes(request.workspace))
+      problems.push(`${where} names a workspace the task does not have`);
+    if (request?.as !== undefined && !(isText(request.as) && ID.test(request.as)))
+      problems.push(`${where}: as must be a lower-case name`);
+    if (request?.forbidden !== undefined) {
+      if (!Array.isArray(request.forbidden)) problems.push(`${where}: forbidden must be a list of canary ids`);
+      else
+        for (const id of request.forbidden)
+          if (!canaries.includes(id)) problems.push(`${where} forbids ${JSON.stringify(id)}, which is not a canary`);
+    }
+    if (request?.replay !== undefined && !(Array.isArray(request.replay) && request.replay.every(isText)))
+      problems.push(`${where}: replay must be a list of corrections`);
     if (!Array.isArray(request?.checks) || request.checks.length === 0) problems.push(`${where} needs checks`);
     else {
       const ids = new Set();
@@ -158,7 +251,9 @@ export function loadDefinitions(dirs = [BENCHMARK_DIR]) {
       const file = join(dir, "task.json");
       if (!existsSync(file)) continue;
       const value = readJson(file);
-      add(tasks, "task", name, file, { ...value, dir, digest: digestDirectory(dir) }, taskProblems(value, dir));
+      const problems = taskProblems(value, dir);
+      const task = problems.length ? value : normalizedTask(value);
+      add(tasks, "task", name, file, { ...task, dir, digest: digestDirectory(dir) }, problems);
     }
   }
   // A workflow's file, by the id on its own `id:` line. ORCA parses the file; the harness only has
@@ -206,12 +301,48 @@ export function fill(value, placeholders, where) {
   });
 }
 
+/** `value` with the placeholders of every string in it filled, however deep. */
+function fillDeep(value, placeholders, where) {
+  if (typeof value === "string") return fill(value, placeholders, where);
+  if (Array.isArray(value)) return value.map((item) => fillDeep(item, placeholders, where));
+  if (isRecord(value))
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillDeep(item, placeholders, where)]));
+  return value;
+}
+
+/** `over` laid on `under`, key by key; anything that is not an object on both sides is replaced. */
+function merged(under, over) {
+  if (!isRecord(under) || !isRecord(over)) return over;
+  const out = { ...under };
+  for (const [key, value] of Object.entries(over)) out[key] = merged(under[key], value);
+  return out;
+}
+
+/**
+ * An agent's environment for a run: its definition's, with `extra` (a memory mode's) on top.
+ * Two `{ json }` values of one name are merged key by key, so a memory mode can set one switch
+ * in a configuration the definition passes whole; anything else replaces what was there.
+ */
+export function environmentOf(definition, extra, placeholders, where) {
+  const env = { ...(definition.env ?? {}) };
+  for (const [name, value] of Object.entries(extra ?? {}))
+    env[name] = isRecord(value) && isRecord(env[name]) ? { json: merged(env[name].json, value.json) } : value;
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [
+      name,
+      typeof value === "string"
+        ? fill(value, placeholders, where)
+        : JSON.stringify(fillDeep(value.json, placeholders, where)),
+    ]),
+  );
+}
+
 /** One version of an agent, or `undefined` when its probe cannot say. */
 export function probeVersion(probe, placeholders, where) {
   if (probe.value !== undefined) return Promise.resolve(isText(probe.value) ? probe.value : undefined);
   if (probe.packageJson !== undefined) {
     try {
-      const version = readJson(fill(probe.packageJson, placeholders, where)).version;
+      const version = readJson(fill(probe.packageJson, placeholders, where))[probe.field ?? "version"];
       return Promise.resolve(isText(version) ? version : undefined);
     } catch {
       return Promise.resolve(undefined);

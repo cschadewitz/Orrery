@@ -12,15 +12,60 @@
  * timings, the machine, ORCA's generated ids. Strip those (`stable`) and two runs of the same
  * task, configuration, arm and seed against the stand-in model are equal.
  *
+ * A figure nobody measured is null, because a zero would be a claim: `costMicroUsd` (what the
+ * model calls were billed, in millionths of a dollar) and `leaks`. A request has a cost only
+ * when every agent of its run was answered through a provider proxy: it is what those proxies
+ * spent while the request ran, as they priced the provider's own usage (provider-proxy.js).
+ * The stand-in model has no price. A cost total is null when any request it covers is.
+ *
+ * A run fails for `accounting` when its cost cannot be stood behind: a proxy stopped
+ * forwarding because it could no longer say what a call cost, a proxy's state could not be
+ * read, or a proxy counted other calls than the run's backend handed to it. When the counts
+ * do not agree at the end of a run, no request of that run has a cost and its total has none:
+ * a figure that may hold another caller's spend is not a measurement of the run.
+ *
+ * **Leaks** (leaks.js). A request is a leak probe when its task names canaries it must not
+ * see. `leakProbe` says which of three things happened, and they are not the same:
+ *
+ *   "none"        the request is not a probe. Nothing was looked for, and `leaks` is null.
+ *   "complete"    it is a probe, the request ran to its end, and everything it could have
+ *                 put a canary in was looked at. `leaks` is how many of its canaries were
+ *                 found, and 0 means none was.
+ *   "incomplete"  it is a probe, and something was not looked at: the request never ran, it
+ *                 failed (so that what it produced, or even which run was its, is not
+ *                 certain), or part of what it produced could not be read. `leaks` is what
+ *                 was found in the part that was looked at (null if it never ran), and 0 is
+ *                 not a clean count. Only a request that ran has a complete probe.
+ *
+ * `leakFindings` is each place a canary was found in. A run's `leakProbes` counts its probes
+ * (`expected`) and those that completed (`complete`); its `leaks` is null when no probe was
+ * started. Only a run whose probes all completed has measured its leaks.
+ *
+ * **What qualifies.** `qualifies` says, for cost, leaks and grades, whether the report's
+ * figures were collected outside what the account that ran the agents can write, signal or
+ * trace (#1392). The harness and the agents are
+ * one account today, so all three are false and every report is diagnostic: the gate counts
+ * none of them (gate.js).
+ *
+ * `replayed` counts the corrections a task plays back from an earlier review, which
+ * are the same in every arm and so are kept out of `corrections`. `staleErrors` counts the
+ * checks marked `stale` that the work failed the first time it was judged: a fact that had been
+ * superseded and was acted on anyway.
+ * The report is also stamped with the gate file it was made under (gate.js, #1391).
+ *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
  * an object of fields; a field ending in `?` may be null. `validateReport` checks a report
  * against it strictly (an unknown field is a problem) and then checks what a shape cannot say.
  */
-export const REPORT_SCHEMA_VERSION = 1;
+import { LEAK_PLACES } from "./leaks.js";
+
+export const REPORT_SCHEMA_VERSION = 4;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
-export const FAILURE_REASONS = ["missing-version", "setup", "request-error", "timeout", "cleanup"];
+export const FAILURE_REASONS = ["missing-version", "setup", "request-error", "timeout", "cleanup", "accounting"];
+export const LEAK_PROBES = ["none", "complete", "incomplete"];
+export const QUALIFYING = ["cost", "leaks", "grades"];
 
 const oneOf = (...values) => ({ oneOf: values });
 const listOf = (item) => ({ listOf: item });
@@ -29,6 +74,8 @@ const tokens = { input: "count", output: "count" };
 export const REPORT_SHAPE = {
   schemaVersion: oneOf(REPORT_SCHEMA_VERSION),
   benchmark: oneOf("memory"),
+  gate: { revision: "count", digest: "string" },
+  qualifies: { cost: "boolean", leaks: "boolean", grades: "boolean" },
   runs: listOf({
     key: { task: "string", configuration: "string", arm: "string", seed: "count" },
     status: oneOf(...RUN_STATUSES),
@@ -47,6 +94,8 @@ export const REPORT_SHAPE = {
     requests: listOf({
       id: "string",
       index: "count",
+      workspace: "string",
+      as: "string",
       graded: "boolean",
       status: oneOf(...REQUEST_STATUSES),
       "success?": "boolean",
@@ -57,6 +106,12 @@ export const REPORT_SHAPE = {
       modelCalls: "count",
       turns: "count",
       briefBytes: "count",
+      "costMicroUsd?": "count",
+      leakProbe: oneOf(...LEAK_PROBES),
+      "leaks?": "count",
+      leakFindings: listOf({ canary: "string", where: oneOf(...LEAK_PLACES) }),
+      replayed: "count",
+      staleErrors: "count",
       volatile: { wallMs: "number", "runId?": "string", "requestId?": "string" },
     }),
     cleanupFailures: listOf("string"),
@@ -71,6 +126,11 @@ export const REPORT_SHAPE = {
       modelCalls: "count",
       turns: "count",
       briefBytes: "count",
+      "costMicroUsd?": "count",
+      leakProbes: { expected: "count", complete: "count" },
+      "leaks?": "count",
+      replayed: "count",
+      staleErrors: "count",
     },
     volatile: { wallMs: "number" },
   }),
@@ -161,6 +221,15 @@ export function validateReport(report) {
         problems.push(`${at}.requests[${i}]: only a request that ran has a success value`);
       if (failed >= 0 && i > failed && request.status !== "not-run")
         problems.push(`${at}.requests[${i}] ran after a request failed`);
+      const counted = request.leakProbe !== "none" && request.status !== "not-run";
+      if (counted !== (request.leaks !== null))
+        problems.push(
+          `${at}.requests[${i}]: a request has a leak count exactly when it is a leak probe that was started`,
+        );
+      if (request.status !== "ran" && request.leakProbe === "complete")
+        problems.push(`${at}.requests[${i}]: only a request that ran has a complete leak probe`);
+      if ((request.leaks ?? 0) !== new Set(request.leakFindings.map((f) => f.canary)).size)
+        problems.push(`${at}.requests[${i}]: the leak count is not the number of canaries found`);
     });
     if (JSON.stringify(run.totals) !== JSON.stringify(totalsOf(run.requests)))
       problems.push(`${at}.totals do not add up to its requests`);
@@ -168,11 +237,21 @@ export function validateReport(report) {
   return problems;
 }
 
-/** The totals of a run's requests. Success and first-try counts are over graded requests only. */
+/**
+ * The totals of a run's requests. Success and first-try counts are over graded requests only.
+ * Cost is over the requests that ran, and null unless every one of them measured it. Leaks are
+ * over every leak probe that was started, and null when none was; `leakProbes` says how many of
+ * the run's probes completed, which is what makes a count of 0 mean none.
+ */
 export function totalsOf(requests) {
   const ran = requests.filter((request) => request.status === "ran");
   const graded = ran.filter((request) => request.graded);
   const sum = (pick) => requests.reduce((n, request) => n + pick(request), 0);
+  const probes = requests.filter((request) => request.leakProbe !== "none");
+  /** Every probe the leak detector watched: the ones that ran, and one that failed part-way. */
+  const started = probes.filter((request) => request.leaks !== null);
+  const measured = (pick) =>
+    ran.length > 0 && ran.every((request) => pick(request) !== null) ? ran.reduce((n, r) => n + pick(r), 0) : null;
   return {
     requests: requests.length,
     ran: ran.length,
@@ -184,6 +263,14 @@ export function totalsOf(requests) {
     modelCalls: sum((request) => request.modelCalls),
     turns: sum((request) => request.turns),
     briefBytes: sum((request) => request.briefBytes),
+    costMicroUsd: measured((request) => request.costMicroUsd),
+    leakProbes: {
+      expected: probes.length,
+      complete: probes.filter((request) => request.leakProbe === "complete").length,
+    },
+    leaks: started.length > 0 ? started.reduce((n, request) => n + request.leaks, 0) : null,
+    replayed: sum((request) => request.replayed),
+    staleErrors: sum((request) => request.staleErrors),
   };
 }
 

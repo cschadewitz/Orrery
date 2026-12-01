@@ -17,11 +17,21 @@
  * one account, so an agent that goes looking can read another's. Nothing here should be given a
  * secret on the strength of these tokens.
  *
- * Each agent has a backend, `{ name, handle({ agentId, requestIndex, path, headers, body }) }`
- * returning `{ status, body, model?, usage?: { input, output } }`. This file ships none, and
- * the only one there is, the stand-in model (stand-in/model.js), holds no credential. A backend
- * that forwards to a hosted model would hold a provider key; none is added until how that key
- * is kept from the processes of a run has been designed and reviewed on its own (#1390, #1392).
+ * Each agent has a backend, `{ name, handle({ agentId, requestIndex, path, headers, body, signal }) }`
+ * returning `{ status, body, model?, usage?: { input, output } }`, or, for an agent that reads
+ * its answers as a stream, `{ status, events: [{ event, data }], model?, usage? }`, which is sent
+ * as server-sent events in that order. `signal` is aborted when the caller's connection is gone
+ * before its answer was sent, which is also what closing the gateway does to every call that is
+ * still open; a backend that waits on something else gives the wait up then. This file ships none, and none of the ones there are
+ * holds a credential: the stand-in model and its two faces for real agents (stand-in/), and
+ * the backend for a hosted model (hosted-backend.js), which hands a call to a provider proxy's
+ * socket file. The key is the proxy's, in another process. A run is given a proxy's socket by
+ * the harness's `proxies` option (`run.js --proxy`); nothing starts a proxy for a run yet
+ * (#1392, docs/performance/memory-benchmark/CREDENTIALS.md).
+ *
+ * `observe`, when given, is shown the text of every call's request (`prompt`) and of its answer
+ * (`output`) as `observe({ requestIndex, agentId, place, text })`: the leak detector's view of
+ * what reached a model and what came back (leaks.js, #1389). Nothing is kept here.
  *
  * It listens on loopback only, and refuses any call that does not carry the token of the route
  * it is made on, with the same answer whether the route exists or not.
@@ -39,7 +49,7 @@ function sameToken(given, expected) {
 }
 
 /** Start a gateway over `backends` (`{ <agentId>: backend }`). `close()` stops it; `calls` is every call it answered. */
-export async function startGateway({ backends }) {
+export async function startGateway({ backends, observe = () => {} }) {
   /** One token per agent route. An agent is given its own and never sees another's. */
   const tokens = new Map(Object.keys(backends).map((agentId) => [agentId, randomBytes(24).toString("hex")]));
   /** One entry per answered call: `{ agentId, requestIndex, model, input, output, status }`. */
@@ -51,6 +61,11 @@ export async function startGateway({ backends }) {
       const text = JSON.stringify(body);
       res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
       res.end(text);
+    };
+    const stream = (status, events) => {
+      res.writeHead(status, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      for (const { event, data } of events) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      res.end();
     };
     const refuse = (status, message) => send(status, { type: "error", error: { type: "gateway", message } });
     const match = /^\/agent\/([A-Za-z0-9._-]+)(\/[^?]*)(?:\?.*)?$/.exec(req.url ?? "");
@@ -71,14 +86,22 @@ export async function startGateway({ backends }) {
     });
     req.on("end", () => {
       void (async () => {
+        const sent = Buffer.concat(chunks).toString("utf8");
         let body;
         try {
-          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          body = JSON.parse(sent);
         } catch {
           return refuse(400, "the body is not JSON");
         }
         const agentId = match[1];
         const at = requestIndex;
+        observe({ requestIndex: at, agentId, place: "prompt", text: sent });
+        const gone = new AbortController();
+        const left = () => {
+          if (!res.writableFinished) gone.abort();
+        };
+        res.on("close", left);
+        if (res.destroyed) left();
         try {
           const answer = await backend.handle({
             agentId,
@@ -86,6 +109,7 @@ export async function startGateway({ backends }) {
             path: match[2],
             headers: req.headers,
             body,
+            signal: gone.signal,
           });
           calls.push({
             agentId,
@@ -95,10 +119,12 @@ export async function startGateway({ backends }) {
             input: answer.usage?.input ?? 0,
             output: answer.usage?.output ?? 0,
           });
-          send(answer.status, answer.body);
+          observe({ requestIndex: at, agentId, place: "output", text: JSON.stringify(answer.events ?? answer.body) });
+          if (answer.events) stream(answer.status, answer.events);
+          else send(answer.status, answer.body);
         } catch (error) {
           calls.push({ agentId, requestIndex: at, status: 502, model: null, input: 0, output: 0 });
-          refuse(502, `the ${backend.name} backend failed: ${error.message}`);
+          if (!res.destroyed) refuse(502, `the ${backend.name} backend failed: ${error.message}`);
         }
       })();
     });

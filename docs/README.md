@@ -50,7 +50,7 @@ access invite developer insight; they do not require code changes or host access
 | [CI shadow selection](ci-shadow-selection.md) | understand advisory selection, full-check authority and uncompleted rollout/release parity |
 | [CI runner selection](ci-runners.md) | understand how `check` picks self-hosted (Tyler) or GitHub-hosted runners, how to force hosted, and what the self-hosted runners can reach |
 | [Performance evidence](performance/persistence-baseline/README.md), [credential admin](performance/mcp-credential-admin/README.md), [retry worker](performance/admission-retry-worker/README.md) | inspect exact synthetic workload pins and measurement limits |
-| [Memory benchmark](performance/memory-benchmark/README.md) | run a sequence of related requests under a memory arm and an agent configuration, and read the report (#1387; the harness only so far) |
+| [Memory benchmark](performance/memory-benchmark/README.md) | run a sequence of related requests under a memory arm and an agent configuration, and read the report (#1387; the harness, the gate, the twelve tasks and the two baselines on Claude Code and Codex so far, run with a stand-in model) |
 
 ## Preparation and research
 

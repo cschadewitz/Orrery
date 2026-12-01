@@ -47,7 +47,7 @@ async function fixture() {
     encryptStringAsync: vi.fn(async (text: string) => Buffer.from(text)),
     decryptStringAsync: vi.fn(async (bytes: Buffer) => ({ result: bytes.toString("base64"), shouldReEncrypt: false })),
   };
-  const intents = new AdmissionIntents(join(appRoot, "admission-intents.enc"), storage);
+  const intents = new AdmissionIntents(join(appRoot, "admission-intents.enc"), storage, "darwin");
   const permissions = { getMediaAccessStatus: vi.fn(() => "granted"), isTrustedAccessibilityClient: vi.fn(() => true) };
   const policy = vi.fn(async (): Promise<MacNativePolicyRecord | undefined> => ({
     manifestBytes: bytes,
@@ -173,7 +173,7 @@ it("joins cancelled native cleanup and discards the late positive proof", async 
 });
 it("continuity reads existing intent/key wrappers and OS grants without encryption or permission prompts", async () => {
   const h = await fixture();
-  h.intents.retain({ target: "local", principalId: "owner", workspaceId: "workspace" }, "flow");
+  await h.intents.retain({ target: "local", principalId: "owner", workspaceId: "workspace" }, "flow");
   h.storage.encryptString.mockClear();
   const diagnostics = join(h.appRoot, "diagnostics");
   await mkdir(diagnostics, { mode: 0o700 });

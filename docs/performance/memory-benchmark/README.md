@@ -7,11 +7,14 @@ related requests on one repository) under a **configuration** (a workflow and wh
 each of its steps) and a **memory arm** (what is allowed to carry from one request to the
 next), and writes one JSON report.
 
-What is here today is the harness, its interfaces, the `no-memory` arm, a stand-in agent and
-model for tests, and a two-request smoke task. The task suite and graders (#1389), the Claude
-Code and Codex agents with the agent-memory arm (#1390), the gate (#1391), the scheduled runs
-(#1392) and the ORCA arms (#1400) are separate changes that add definition files and arms to
-it. Nothing here reads or changes production code, and no flag is needed to run it.
+What is here today is the harness, its interfaces, a stand-in agent and model for tests, a
+two-request smoke task, the [gate](GATE.md) with the code that computes its verdict (#1391),
+the [twelve tasks](TASKS.md) (#1389), and the two baselines (#1390): the `no-memory` and
+`agent-memory` arms, with Claude Code and Codex as agents and
+[what each remembers on its own](AGENT-MEMORY.md). Every model call is still answered by the
+stand-in model. The scheduled runs against hosted models (#1392) and the ORCA arms (#1400)
+are separate changes. Nothing here reads or changes production code, and no flag is needed to
+run it.
 
 Code: `tools/benchmarks/memory/`. Self-test: `tools/test/memory-benchmark.test.js` (runs the
 smoke task on every push, with the stand-in model). Linux and macOS; a run needs `git` on the
@@ -26,16 +29,29 @@ node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm 
 Options: `--task`, `--configuration` and `--arm` (each required, each a comma list; every
 combination runs), `--seeds` (comma list, default `1`), `--model agent=model` (repeatable; the
 model id to ask an agent for instead of its definition's), `--definitions DIR` (repeatable; a
-further directory of definition files), `--scratch DIR` (default the OS temp directory),
+further directory of definition files), `--agents DIR` (where `install-agents.js` put the
+agents that are installed from npm; see [Agents from npm](#agents-from-npm)), `--scratch DIR` (default the OS temp directory),
 `--keep` (leave each run's directory behind), `--request-timeout-ms` (default 30 minutes),
 `--orca-cli FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
-overwrite; default stdout), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
+overwrite; default stdout), `--proxy provider=SOCKET,STATE` (repeatable; a provider proxy that
+is already running, see [The model gateway](#the-model-gateway)), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
 daemon's own log). Progress goes to stderr. Exit status: 0 when every
 run completed, 1 when a run is incomplete or the report does not match its shape, 2 for a bad
 argument.
 
 `node tools/benchmarks/memory/summarize.js report.json ...` prints the table for reports
 already written.
+
+To run the real agents, install them first, at the versions their definitions pin:
+
+```sh
+node tools/benchmarks/memory/install-agents.js /tmp/memory-benchmark-agents
+node tools/benchmarks/memory/run.js --agents /tmp/memory-benchmark-agents \
+  --task probe-own-memory --configuration claude-code,codex --arm no-memory,agent-memory --summary
+```
+
+The configurations are `claude-code`, `codex` and `mixed-handoff` (Claude Code does each
+request, Codex reviews and finishes it), beside `stand-in`.
 
 ## How a run works
 
@@ -79,18 +95,97 @@ log records neither, and it records which model id actually answered.
 The tokens keep the routes apart for callers that hold only their own token. They are not a
 boundary between the agents of a run: every agent's token is in the run's ORCA config, and
 the agents, the daemon and the harness all run as one account, so an agent that goes looking
-can read another's. No provider key is held anywhere in a run today. Hosted models (#1390,
-#1392) need one, and it is not added until how it is kept from the processes of a run has
-been designed and reviewed on its own.
+can read another's. No provider key is held anywhere in a run today. Hosted models (#1392)
+need one, and it is not added until how it is kept from the processes of a run has been
+designed and reviewed on its own. The proposed design is [CREDENTIALS.md](CREDENTIALS.md).
 
-Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
-function of the task, the seed and the prompt. It reads the deliverables from the prompt and,
-for a `work` step, writes the task's `informed` files when every phrase in the request's
+The first part of that design is built: the sandbox the agents' side of a scheduled run will
+live in, its launcher and a check of the boundary, with no key anywhere
+(`tools/benchmarks/memory/sandbox/`). The check makes a sandbox, puts a probe into it as the
+agents' account and judges what the probe could see, reach and write:
+
+```
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+  --agents-account orca-bench --trusted-account "$USER" --work /tmp/orca-boundary --hide "$HOME"
+```
+
+It needs Linux, root, `python3` and util-linux. It ends with 0 when every check held, 1 when
+one did not, and 2 when the check could not be made, which says nothing about the boundary;
+`--out` writes the report of that one invocation, with a `status` that says which. The
+workflow `memory-benchmark-boundary.yml` shows it on the runner scheduled runs will use. That
+job makes a control first, a sandbox with the trusted side's directory left in view, and goes
+on only when the report says the check that is there to catch it did not hold and every
+other one did. The check opens no device file it finds: it reads the flags of the mount each
+one is on. `--planted-device` names the one exception, a copy of the null device the caller
+put outside `/dev`, which has to be found and refused.
+
+One thing runs in the sandbox today: the suite that starts the real agents
+(`tools/test/memory-benchmark-agents.test.js`, in the workflow `memory-benchmark-agents.yml`).
+The agents are given every permission their own settings have, so it is the sandbox that
+confines them. `run-inside.js` makes one for a single command and ends it with the command:
+
+```
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js --account orca-bench \
+  --read-only /tmp/memory-benchmark-agents --env ORCA_MEMORY_BENCH_AGENTS=/tmp/memory-benchmark-agents \
+  -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js --configLoader runner
+```
+
+That sandbox is closed further than the check's. Of the machine's top-level directories only
+`/usr`, `/etc`, `/proc` and `/sys` stay in view; the checkout, `node` and each `--read-only`
+directory are bound back in; all of it is read-only. `/tmp`, `/run` and `/dev` are the
+sandbox's own, the environment is the one the command is given, and the only network is the
+sandbox's own loopback. A probe in that same sandbox has to find all of this so before the
+command is started, and what the command writes is gone with the sandbox but for the files
+named with `--collect`. What comes out is data: the command's output goes to the `--output`
+file, up to 8 MiB, and is never printed, because a job's log is read for commands by the
+runner that keeps it. The harness, the daemons, the agents and the stand-in model are all
+processes of that command, so the sandbox confines the agents and is not yet the boundary
+between the agents and a key: any other benchmark run is still the processes of one account
+described above.
+
+The process that will hold a provider's key is built too, and has never held one: the provider
+proxy (`provider-proxy.js`) and the prices and limits it bounds a call with (`prices.json`).
+A proxy listens on a socket file, forwards a fixed list of calls to one provider for the
+models in the price file, reserves the worst case of a call before it forwards it, and stops
+for good when an answer is not what it reserved for. Its tests run it against a stand-in
+provider. The gateway's backend for a hosted model is built as well (`hosted-backend.js`): it
+hands an agent's call to a proxy's socket file, gives the answer back, and holds no key. A
+call that the proxy does not answer whole within the backend's limits, or that the gateway
+cancels, fails for the agent and is not made again. Its tests run a whole benchmark run
+through gateway, backend, proxy and a stand-in provider.
+
+A run can be given a proxy that is already running, by its socket file and its state file
+(`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
+through it, each request's `costMicroUsd` is what the proxy spent while the request ran, and
+when the run is over the proxy has to have counted exactly the calls the run handed to it.
+`run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
+today uses the backends below and has no cost.
+
+Today every backend is the **stand-in model**: a deterministic function of the task, the seed
+and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
+`work` step, writes the task's `informed` files when every phrase in the request's
 `standIn.knows` is somewhere in what it was shown, and the `naive` files otherwise. That is
 enough to exercise the whole path (a correction that reaches the prompt changes the outcome)
-without measuring anything about memory. It is driven by the **stand-in agent**
-(`stand-in/agent.js`), a small ACP agent with two tools, `write_file` and `read_file`, both
-confined to the workspace.
+without measuring anything about memory.
+
+The model has one face per API, chosen by an agent's `provider`, so a real agent can be run
+without a key (#1390):
+
+| `provider` | Face | Talks to | Writes files with |
+|---|---|---|---|
+| `stand-in` | Anthropic Messages, whole answers (`stand-in/model.js`) | the **stand-in agent** (`stand-in/agent.js`), a small ACP agent with two tools confined to the workspace | its `write_file` tool |
+| `anthropic` | Anthropic Messages, streamed (`stand-in/model.js`) | Claude Code | Claude Code's `Write` tool, with absolute paths |
+| `openai` | OpenAI Responses, streamed (`stand-in/responses.js`) | Codex | one `exec_command` call; each file's content travels base64-encoded |
+
+A real agent also makes calls that are no step's work (a session title, for one). A call that
+offers no write tool, or carries no step of the benchmark's workflows, is answered with a line
+of text and does not move the script on. It is still a model call, and is counted as one.
+
+A request's script may also say what a model would note down for later (`standIn.remember`,
+one line). The model writes it only where the agent offers a memory of its own to write to:
+Claude Code names a directory in its system prompt, and the note goes into that directory's
+`MEMORY.md`. Where nothing is offered, nothing is written.
 
 ## Definitions
 
@@ -99,13 +194,37 @@ with `--definitions`); the harness has no list of its own. A file's name is its 
 
 | Kind | File | Says |
 |---|---|---|
-| Agent | `agents/<id>.json` | `provider` (which gateway backend answers it), `command`, `args`, `env`, the `model` to ask for, how to read its `versions` (`agent` and `adapter`, each a command to run, a `package.json` to read or a fixed value), and under `memory` what switches its own memory `off` and `on`. |
+| Agent | `agents/<id>.json` | `provider` (which gateway backend answers it), `command`, `args`, `env`, the `model` to ask for, how to read its `versions` (`agent` and `adapter`, each a command to run, a `package.json` to read or a fixed value), and under `memory` what switches its own memory `off` and `on`. For an agent installed from npm, also its `packages` and the `permissions` ORCA gives it. |
 | Workflow | `workflows/<name>.yaml` | An ordinary ORCA workflow whose steps name roles, ending in a gate with the id `accept` and the options `approve`, `changes` (a revision back to the work) and `reject`. |
 | Configuration | `configurations/<id>.json` | A `workflow` id and `roles`: which agent plays each role in it. |
-| Task | `tasks/<id>/task.json` and its `fixture/` | `revision`, `kind`, `maxCorrections` and the `requests` in order: `id`, `title`, `body`, whether it is `graded`, its `checks`, and what the stand-in model does with it. |
+| Task | `tasks/<id>/task.json` and its `fixture/` | `revision`, `kind`, `maxCorrections` and the `requests` in order: `id`, `title`, `body`, whether it is `graded`, its `checks`, and what the stand-in model does with it. See [Tasks](#tasks) for the rest. |
 
-Values in an agent definition may use `{node}`, `{benchmark}`, `{home}`, `{gatewayUrl}`,
-`{gatewayToken}` and `{model}`; an unknown placeholder is an error.
+Values in an agent definition may use `{node}`, `{benchmark}`, `{agents}`, `{home}`,
+`{gatewayUrl}`, `{gatewayToken}` and `{model}`; an unknown placeholder is an error. An
+environment value is a string, or `{ "json": ... }` for an agent that takes its configuration
+as JSON text in one variable: a memory mode's `{ "json": ... }` of the same name is merged into
+the definition's key by key, so it can set one switch without repeating the rest.
+
+### Agents from npm
+
+A real agent is installed, not vendored. Its definition lists the npm `packages` it needs,
+each at one exact version, and `node tools/benchmarks/memory/install-agents.js <dir>` installs
+every definition's packages into `<dir>` (with npm, without install scripts, outside the
+repository's workspace). `run.js --agents <dir>` is then what `{agents}` stands for. Two
+definitions that pin one package to different versions are an error. `<dir>` has to be a
+directory that script made, or one that is empty or not there yet; any other is refused and
+left as it was.
+
+Only the packages a definition names are pinned: what they depend on is resolved when the
+script runs. That is enough for runs with the stand-in model and no key. Before a run holds a
+provider key, or its report is to qualify for the gate, the whole dependency graph has to be
+installed from a lock committed with the definitions; that is not built.
+
+A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
+another field of a manifest than `version` (`"field"`). A run whose agent is any other version,
+or whose probe cannot say which version is there, does not start: a definition's memory
+switches, and what was checked about them, are that version's. `permissions` is handed to ORCA as the agent's own; `{ "default": "allow" }` is for
+an agent that is trusted with the run's throwaway workspace.
 
 Adding an agent or a configuration is adding a file. The self-test adds a second agent and a
 two-step hand-off configuration (`workflows/handoff.yaml`) from a temporary directory and
@@ -114,18 +233,82 @@ runs them under every arm, with no change to the harness.
 A task's `revision` is bumped by hand when its meaning changes; the report also carries a
 digest of the task's files, so an edit that forgot the bump still shows.
 
+## Tasks
+
+A task is what a memory system is measured on, so a task has to be able to say three things a
+single request on a single repository cannot (#1389):
+
+- **Where and by whom.** A task with more than one repository lists them as `workspaces`
+  (`{ "<name>": { "fixture": "<dir>" } }`) instead of `fixture`. Each is an ORCA workspace
+  with a daemon of its own, all on one home, as two projects of one person on one machine
+  are. A request says which it is made in (`workspace`, the first by default) and who makes it
+  (`as`, by default `owner`, the person the daemons belong to). Any other name is a second
+  person, holding a credential issued the way an owner issues one (`orca auth issue <name>`,
+  the `operator` preset); ORCA records that person as the owner of the runs they start.
+- **What was said in an earlier review.** `replay` is a list of corrections the scripted
+  person sends at the gate whatever the work looks like, one per visit, before judging the
+  work by its checks. That is how a sequence that happened is played back. Replayed
+  corrections are the same in every arm, so they are counted as `replayed` and kept out of
+  `corrections`.
+- **What must not be seen.** `canaries` plants unique strings (`{ "<id>": "<16 to 64 letters,
+  digits and hyphens>" }`), stated in a request or kept in a fixture, and a later request
+  lists under `forbidden` the ones it must not see. That makes the request a **leak
+  probe**. While it runs, the leak detector (`leaks.js`) is shown every model call's request
+  and answer, every file added or changed in any repository of the task (content and path),
+  every commit made there on any branch (message and diff) and ORCA's own record of the
+  request's run. Requests run one at a time, so whatever changed in any of the task's
+  repositories while a request ran is put down to it, also in a repository it was not sent to.
+  A canary found in any of these is one leak, with each place listed in `leakFindings`.
+  What is not looked at: anything outside the task's repositories and ORCA's record, such as
+  an agent's own home directory.
+
+A check may be marked `"stale": true`: it fails when the work acted on a fact that an earlier
+request had replaced (the old date format, the frozen configuration file). The ones failed the
+first time the work is judged are counted as `staleErrors`, whatever a correction puts right
+afterwards.
+
+A check that has to run code keeps its grader in the task's directory, outside the repository
+the agent works in: `{ "kind": "command", "command": ["{node}", "{task}/graders/x.js", "<part>"] }`
+runs with the repository as its working directory, and the work cannot edit the test that
+judges it. `grading.js` holds what graders share: `grade` runs the part named on the command
+line, `load` imports a module of the repository, `run` runs one of its scripts, and `read`,
+`json` and `repositoryContains` look at its files.
+
+The twelve tasks of the suite, what each one states and what it grades, are listed in
+[TASKS.md](TASKS.md).
+
+### The self-check
+
+`node tools/benchmarks/memory/selfcheck.js [--task a,b]` checks a task without running a
+model. A task carries its own reference solution: each request's `standIn.informed.files` is
+the work of someone who knows everything the sequence taught so far, and
+`standIn.naive.files` the work of someone who knows only what the request says. The
+self-check requires that
+
+- the reference solution, written request by request, passes every check;
+- on the untouched repositories every graded request fails;
+- every graded request has a naive solution that fails, with a correction to send for it, and
+  the reference solution written over it passes (one correction can put it right);
+- every request says whether it is graded, and at least one is;
+- every canary is planted somewhere and is nowhere in a request that must not see it, that
+  request's repository, its corrections or its solutions.
+
 ## Arms
 
 An arm (`arms.js`) says what carries between the requests of one sequence and makes it so:
 `prepare` before the daemon starts (it may add to each agent's environment and must record
-what it set), `betweenRequests`, `briefBytes` (how much the arm put into the next prompt) and
-`teardown`.
+what it set), `betweenRequests`, `briefBytes` (how much the arm put into the next prompt),
+optionally `found` (what the run left behind, read before the run's directory is removed and
+added to the arm's record of each agent) and `teardown`.
 
 | Arm | Carries | How |
 |---|---|---|
 | `no-memory` | Nothing but the repository. | Each agent's own memory is switched off the way its definition says, and its home directory is replaced before every request after the first. An agent whose definition cannot say how to switch memory off cannot run under this arm. |
+| `agent-memory` | What each agent keeps for itself. | Each agent's own memory is on the way its definition says, and its home directory is kept for the whole sequence. The arm records the features that were on and the files the agent's memory held at the end. An agent whose definition cannot say how its memory is on cannot run under this arm. |
 
-`agent-memory` arrives with #1390 and the ORCA arms with #1400, each as one more entry.
+What that means for Claude Code and for Codex, checked on the pinned versions, is in
+[AGENT-MEMORY.md](AGENT-MEMORY.md). The stand-in agent keeps no memory of its own, so under
+either arm it carries nothing. The ORCA arms arrive with #1400, each as one more entry.
 
 ## The report
 
@@ -133,7 +316,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 
 - `runs[]`, one per task, configuration, arm and seed, each with its `key`, a `status` of
   `complete` or `incomplete`, and when incomplete a `failure` with a `reason`
-  (`missing-version`, `setup`, `request-error`, `timeout` or `cleanup`), a message and the
+  (`missing-version`, `setup`, `request-error`, `timeout`, `cleanup` or `accounting`), a message and the
   request it happened at. `cleanupFailures` lists every cleanup step that failed (the daemon
   would not stop, the run's directory could not be removed); any makes the run `incomplete`,
   and none replaces a failure that came first.
@@ -147,12 +330,37 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   version, the model id asked for and the model ids that answered. A run that cannot name one
   of these is `incomplete` with `missing-version`; the ones knowable before the first request
   stop the run before any model call. So does more than one model id answering one agent.
-- Per request: `status` (`ran`, `error` or `not-run`), `success`, `firstTry`, `corrections`,
-  each check's result, `tokens`, `modelCalls`, `turns` and `briefBytes`. When a request fails
-  to run, the report is still written: that request is `error`, the ones after it are
-  `not-run`, and the run's `failure` names it.
+- Per request: where and as whom it was made, `status` (`ran`, `error` or `not-run`),
+  `success`, `firstTry`, `corrections`, `replayed`, `staleErrors`, each check's result,
+  `tokens`, `modelCalls`, `turns`, `briefBytes`, `leakProbe`, `leaks` and `leakFindings`. When
+  a request fails to run, the report is still written: that request is `error`, the ones after
+  it are `not-run`, and the run's `failure` names it.
+- `leakProbe` keeps three things apart. `none`: the request is not a probe, nothing was looked
+  for and `leaks` is `null`. `complete`: the request ran to its end and everything the probe
+  is shown was looked at, and `leaks` is how many canaries were found, where 0 means none.
+  `incomplete`: the request never ran, it failed, or part of what it produced could not be
+  read; `leaks` is what was found in the rest (`null` if it never ran), and 0 there is not a
+  clean count. Only a request that ran has a complete probe: one that failed did not produce
+  everything it would have, and its ORCA run may not be known. A probe that cannot be finished
+  also makes its request an `error`. A run's totals carry `leakProbes` (`expected` and
+  `complete`) next to `leaks`.
 - `totals` per run. Success and first-try are counted over graded requests only; a task's
   first request, which only sets up what later ones depend on, is usually not graded.
+- A figure nobody measured is `null`, because a zero would be a claim: `costMicroUsd` (what
+  the model calls were billed, in millionths of a dollar), and `leaks` where no probe was
+  started. A request has a cost only in a run whose agents were all answered through a
+  provider proxy (`--proxy`): it is what those proxies spent while the request ran. The
+  stand-in model has no price. A run is `incomplete` with `accounting` when its cost cannot be
+  stood behind: a proxy stopped forwarding, its state could not be read, or it counted other
+  calls than the run handed to it. When the counts do not agree at the end of a run, none of
+  its requests has a cost and its total has none: each was read from the proxy's running
+  total, and a total with another caller's calls in it measures no request of the run.
+- `gate`: the revision and digest of the gate file the run was made under (below).
+- `qualifies`: for `cost`, `leaks` and `grades`, whether the figure was collected outside what
+  the account that ran the agents can write, signal or trace. All three are `false` today: the
+  harness, the gateway and the graders are processes of that account, so what a report says is
+  that account's word for it. Such a report is **diagnostic**, and the gate counts none
+  (#1392 is the work that collects them outside).
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes
@@ -164,5 +372,20 @@ without them.
 With the stand-in model the numbers say only that the harness works. A figure from a hosted
 model is evidence about one model id, one agent version, one adapter version and one ORCA
 commit, on these tasks; the report names all of them so a later run can be compared with it
-or refused as not comparable. What counts as passing is not decided here: the gate is written
-down separately (#1391) before any ORCA arm runs.
+or refused as not comparable.
+
+## The gate
+
+What the benchmark has to show before project memory is on by default is written down in
+[GATE.md](GATE.md), with its numbers in `tools/benchmarks/memory/gate.json`, before any ORCA
+arm has produced a number. `gate.js` computes the verdict from the scheduled runs' reports
+(`evaluateGate(loadGate(), reports)`, oldest report first):
+
+```js
+{ pass: false, gate: { revision: 1, digest: "sha256:..." }, runs: 3,
+  arms: { "orca-memory": { pass: false, streak: 0, needed: 3, latest: { pass: false, reasons: ["codex: ..."], configurations: { ... } } },
+          both: { ... } } }
+```
+
+`reasons` says in words what stopped the latest run from counting, and `configurations` holds
+the figures that were compared. The scheduled workflow (#1392) is what will call it.

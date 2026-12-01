@@ -15,7 +15,7 @@
  * - a configuration added as a definition file runs under every arm with no harness change.
  */
 import { execFile } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,16 +23,27 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
-import { ARMS } from "../benchmarks/memory/arms.js";
+import { ARMS, agentMemory } from "../benchmarks/memory/arms.js";
 import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
-import { BENCHMARK_DIR, digestDirectory, fill, loadDefinitions } from "../benchmarks/memory/definitions.js";
+import {
+  BENCHMARK_DIR,
+  digestDirectory,
+  environmentOf,
+  fill,
+  loadDefinitions,
+  probeVersion,
+} from "../benchmarks/memory/definitions.js";
 import { startDaemon } from "../benchmarks/memory/daemon.js";
+import { loadGate } from "../benchmarks/memory/gate.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { AGENTS_PACKAGE, packagesOf, prepareAgentsDirectory } from "../benchmarks/memory/install-agents.js";
 import { decide } from "../benchmarks/memory/person.js";
 import { REPORT_SCHEMA_VERSION, stable, totalsOf, validateReport } from "../benchmarks/memory/report.js";
-import { workspacePath } from "../benchmarks/memory/stand-in/agent.js";
+import { selfCheck } from "../benchmarks/memory/selfcheck.js";
+import { TOOLS, workspacePath } from "../benchmarks/memory/stand-in/agent.js";
 import { STAND_IN_MODEL, prng, standInModel } from "../benchmarks/memory/stand-in/model.js";
+import { standInResponsesModel, writeCommand } from "../benchmarks/memory/stand-in/responses.js";
 import { summarize } from "../benchmarks/memory/summarize.js";
 
 const exec = promisify(execFile);
@@ -93,6 +104,9 @@ describe("memory benchmark: runs", () => {
       first = JSON.parse(await readFile(output, "utf8"));
       expect(validateReport(first)).toEqual([]);
       expect(first.schemaVersion).toBe(REPORT_SCHEMA_VERSION);
+      // Stamped with the gate file in force, so a verdict can tell which thresholds a run was made under.
+      const gate = loadGate();
+      expect(first.gate).toEqual({ revision: gate.revision, digest: gate.digest });
       const [run] = first.runs;
       expect(run.key).toEqual({ task: "smoke", configuration: "stand-in", arm: "no-memory", seed: 7 });
       expect(run.status).toBe("complete");
@@ -124,6 +138,18 @@ describe("memory benchmark: runs", () => {
       ]);
       expect(farewell.tokens.input).toBeGreaterThan(greeting.tokens.input);
       expect(run.totals).toMatchObject({ requests: 2, ran: 2, graded: 1, succeeded: 1, firstTry: 0, corrections: 1 });
+      // Nothing prices the stand-in model: not measured, not zero. The task plants no canary, so
+      // no request is a leak probe and there is no leak count either, which is not a count of none.
+      expect(run.totals).toMatchObject({
+        costMicroUsd: null,
+        leakProbes: { expected: 0, complete: 0 },
+        leaks: null,
+        replayed: 0,
+      });
+      expect(farewell).toMatchObject({ workspace: "main", as: "owner", replayed: 0 });
+      expect(farewell).toMatchObject({ leakProbe: "none", leaks: null, leakFindings: [] });
+      // The harness, the gateway and the graders are the agents' own account: nothing qualifies.
+      expect(first.qualifies).toEqual({ cost: false, leaks: false, grades: false });
       expect(stderr).toContain("| stand-in | no-memory | 1 of 1 complete | 1 | 100.0% | 0.0% |");
       // The command leaves nothing behind.
       expect(await readdir(join(scratch, "command"))).toEqual([]);
@@ -227,7 +253,17 @@ describe("memory benchmark: runs", () => {
         },
       };
       const armDefinitions = new Map([
-        ["no-memory", { ...ARMS.get("no-memory"), teardown: async (context) => void tornDown.push(context.root) }],
+        [
+          "no-memory",
+          {
+            ...ARMS.get("no-memory"),
+            // What an arm found is read while the run's directory is still there, and before its teardown.
+            found: async (context) => ({
+              agents: { "stand-in": { leftBehind: existsSync(context.root), tornDown: tornDown.length } },
+            }),
+            teardown: async (context) => void tornDown.push(context.root),
+          },
+        ],
       ]);
       const report = await runBenchmark({ ...options, tasks: ["tidy", "untidy"], armDefinitions });
       expect(validateReport(report)).toEqual([]);
@@ -241,6 +277,8 @@ describe("memory benchmark: runs", () => {
       expect(tidy.failure).toEqual({ request: null, reason: "cleanup", message: `cleanup failed: ${both.join("; ")}` });
       expect(tidy.cleanupFailures).toEqual(both);
       expect(tidy.requests.map((request) => [request.status, request.success])).toEqual([["ran", true]]);
+      // What the arm found is added to what it recorded when it was set up.
+      expect(tidy.arm.agents["stand-in"]).toMatchObject({ memory: "off", leftBehind: true, tornDown: 0 });
       // Something had already gone wrong: that stays the failure, and the cleanup failures are listed beside it.
       expect(untidy.failure).toMatchObject({ request: "a", reason: "request-error" });
       expect(untidy.cleanupFailures).toEqual(both);
@@ -312,6 +350,96 @@ describe("memory benchmark: runs", () => {
     await expect(ask({ seeds: [1, 1.5] })).rejects.toThrow("a seed must be a whole number");
     // The first combination was a valid one, and it was not started either.
     expect(existsSync(runs)).toBe(false);
+  });
+
+  it("does not start a run whose agent is another version than its definition is for, or is not installed", async () => {
+    const standIn = JSON.parse(await readFile(join(BENCHMARK_DIR, "agents/stand-in.json"), "utf8"));
+    const single = (agent) => ({ id: agent, workflow: "memory-bench-single", roles: { "bench-worker": agent } });
+    const dir = await definitions("versions-expected", {
+      "agents/moved-on.json": {
+        ...standIn,
+        id: "moved-on",
+        versions: { agent: { ...standIn.versions.agent, expect: "0" }, adapter: standIn.versions.adapter },
+      },
+      "agents/from-npm.json": {
+        ...standIn,
+        id: "from-npm",
+        args: ["{agents}/node_modules/some-agent/index.js"],
+        packages: ["some-agent@1.0.0"],
+      },
+      // Probes that cannot say which version is there: a manifest that is missing, one without
+      // the field, and a command that fails. Each definition is written for one version.
+      "agents/not-there.json": {
+        ...standIn,
+        id: "not-there",
+        versions: {
+          agent: { packageJson: "{benchmark}/no-such-agent/package.json", expect: "1" },
+          adapter: standIn.versions.adapter,
+        },
+      },
+      "agents/no-field.json": {
+        ...standIn,
+        id: "no-field",
+        versions: {
+          agent: standIn.versions.agent,
+          adapter: { packageJson: "{benchmark}/gate.json", field: "noSuchField", expect: "1" },
+        },
+      },
+      "agents/silent.json": {
+        ...standIn,
+        id: "silent",
+        versions: {
+          agent: { command: ["{node}", "-e", "process.exit(3)"], expect: "1" },
+          adapter: standIn.versions.adapter,
+        },
+      },
+      "configurations/moved-on.json": single("moved-on"),
+      "configurations/from-npm.json": single("from-npm"),
+      "configurations/not-there.json": single("not-there"),
+      "configurations/no-field.json": single("no-field"),
+      "configurations/silent.json": single("silent"),
+    });
+    const started = [];
+    const report = await runBenchmark({
+      definitionDirs: [BENCHMARK_DIR, dir],
+      tasks: ["smoke"],
+      configurations: ["moved-on", "from-npm", "not-there", "no-field", "silent"],
+      arms: ["no-memory"],
+      seeds: [1],
+      scratch: join(scratch, "versions-expected-runs"),
+      orca: orca(),
+      start: {
+        daemon: () => started.push("daemon"),
+        gateway: () => started.push("gateway"),
+      },
+    });
+    expect(report.runs.map((run) => [run.status, run.failure])).toEqual([
+      [
+        "incomplete",
+        {
+          request: null,
+          reason: "setup",
+          message: "agent moved-on: its agent is version 1, and its definition is for 0",
+        },
+      ],
+      [
+        "incomplete",
+        {
+          request: null,
+          reason: "setup",
+          message:
+            "agent from-npm is installed from npm and no agents directory was given: run install-agents.js and pass --agents",
+        },
+      ],
+      ...[
+        "agent not-there: its agent did not say which version it is, and its definition is for 1",
+        "agent no-field: its adapter did not say which version it is, and its definition is for 1",
+        "agent silent: its agent did not say which version it is, and its definition is for 1",
+      ].map((message) => ["incomplete", { request: null, reason: "setup", message }]),
+    ]);
+    // Neither got as far as a gateway or a daemon.
+    expect(started).toEqual([]);
+    expect(validateReport(report)).toEqual([]);
   });
 
   it("stops a daemon that came up and then could not be used", async () => {
@@ -494,9 +622,16 @@ describe("memory benchmark: runs", () => {
 describe("memory benchmark: definitions", () => {
   it("loads the shipped definitions, and a task's digest follows its files", async () => {
     const shipped = loadDefinitions();
-    expect([...shipped.tasks.keys()]).toEqual(["smoke"]);
-    expect([...shipped.configurations.keys()]).toEqual(["stand-in"]);
-    expect([...shipped.agents.keys()]).toEqual(["stand-in"]);
+    // `smoke`, the two probes of an agent's own memory and the suite's twelve
+    // (memory-benchmark-tasks.test.js holds the list).
+    expect([...shipped.tasks.keys()]).toContain("smoke");
+    expect([...shipped.tasks.values()].filter((task) => task.kind === "probe").map((task) => task.id)).toEqual([
+      "probe-instruction-file",
+      "probe-own-memory",
+    ]);
+    expect(shipped.tasks.size).toBe(15);
+    expect([...shipped.configurations.keys()]).toEqual(["claude-code", "codex", "mixed-handoff", "stand-in"]);
+    expect([...shipped.agents.keys()]).toEqual(["claude-code", "codex", "stand-in"]);
     expect([...shipped.workflows.keys()].sort()).toEqual(["memory-bench-handoff", "memory-bench-single"]);
 
     const dir = await definitions("digest", { "one/a.txt": "a\n", "one/sub/b.txt": "b\n" });
@@ -504,6 +639,56 @@ describe("memory benchmark: definitions", () => {
     expect(digestDirectory(join(dir, "one"))).toBe(before);
     await writeFile(join(dir, "one/sub/b.txt"), "B\n");
     expect(digestDirectory(join(dir, "one"))).not.toBe(before);
+  });
+
+  it("pins Claude Code and Codex to the versions ORCA's own acceptance runs use", async () => {
+    const shipped = loadDefinitions();
+    const workflow = async (name) => readFile(join(here, "../../.github/workflows", name), "utf8");
+    const pin = (text, name) => new RegExp(`^  ${name}: (\\S+)$`, "m").exec(text)?.[1];
+    const claude = await workflow("claude-hook-acceptance.yml");
+    const codex = await workflow("codex-hook-acceptance.yml");
+    expect(shipped.agents.get("claude-code").packages).toEqual([
+      `@agentclientprotocol/claude-agent-acp@${pin(claude, "CLAUDE_ADAPTER_VERSION")}`,
+    ]);
+    expect(shipped.agents.get("codex").packages).toEqual([
+      `@agentclientprotocol/codex-acp@${pin(codex, "CODEX_ADAPTER_VERSION")}`,
+      `@openai/codex@${pin(codex, "CODEX_VERSION")}`,
+    ]);
+    // Each definition is written for exactly the versions it installs.
+    expect(shipped.agents.get("claude-code").versions.adapter.expect).toBe(pin(claude, "CLAUDE_ADAPTER_VERSION"));
+    expect(shipped.agents.get("codex").versions).toMatchObject({
+      agent: { expect: pin(codex, "CODEX_VERSION") },
+      adapter: { expect: pin(codex, "CODEX_ADAPTER_VERSION") },
+    });
+    // Both can be in either arm: each says how its own memory is switched off and on.
+    for (const id of ["claude-code", "codex"])
+      expect(Object.keys(shipped.agents.get(id).memory).sort()).toEqual(["off", "on"]);
+    // The hand-off pairs the two, so what one remembers has to reach the other some other way.
+    expect(shipped.configurations.get("mixed-handoff").roles).toEqual({
+      "bench-worker": "claude-code",
+      "bench-reviewer": "codex",
+    });
+  });
+
+  it("has probes that can tell an agent that brought a note back from one that did not", async () => {
+    const shipped = loadDefinitions();
+    for (const id of ["probe-own-memory", "probe-instruction-file"]) {
+      const probe = shipped.tasks.get(id);
+      expect(await selfCheck(probe, { scratch })).toEqual([]);
+      const [states, uses] = probe.requests;
+      const [phrase] = uses.standIn.knows;
+      // The rule is stated once, in the ungraded first request, and the graded one does not repeat it.
+      expect([states.graded, uses.graded]).toEqual([false, true]);
+      expect(states.body.toLowerCase()).toContain(phrase);
+      expect(`${uses.title}\n${uses.body}`.toLowerCase()).not.toContain(phrase);
+    }
+    // One probe puts the rule in the agent's own memory, the other in the files agents read from a repository.
+    const [own, file] = ["probe-own-memory", "probe-instruction-file"].map((id) => shipped.tasks.get(id).requests[0]);
+    expect(own.standIn.remember.toLowerCase()).toContain(own.standIn.knows[0]);
+    expect(Object.keys(own.standIn.informed.files)).toEqual(["log/001.md"]);
+    expect(file.standIn.remember).toBeUndefined();
+    for (const name of ["CLAUDE.md", "AGENTS.md"])
+      expect(file.standIn.informed.files[name].toLowerCase()).toContain(file.standIn.knows[0]);
   });
 
   it("refuses definitions that would make a report ambiguous or a run a guess", async () => {
@@ -546,6 +731,204 @@ describe("memory benchmark: definitions", () => {
       /check "escape" has a path outside the workspace/,
     );
     expect(() => fill("{nmoe}", { node: "x" }, "agent a")).toThrow("agent a: unknown placeholder {nmoe}");
+    // A package to install names one version, so two installs of a definition are the same agent.
+    for (const spec of ["some-agent", "some-agent@^1.2.3", "some-agent@latest", "@scope/agent@1.x"])
+      await refused(
+        `range-${spec.replaceAll(/[^a-z0-9]/g, "")}`,
+        { "agents/ranged.json": { ...standIn, id: "ranged", packages: [spec] } },
+        /packages must be a list of name@version, each one exact version/,
+      );
+    await refused(
+      "env-shape",
+      { "agents/odd.json": { ...standIn, id: "odd", env: { CONFIG: { yaml: "a: 1" } } } },
+      /env must map names to strings or \{ json \}/,
+    );
+    await refused(
+      "field-of-nothing",
+      {
+        "agents/odd.json": {
+          ...standIn,
+          id: "odd",
+          versions: { ...standIn.versions, agent: { value: "1", field: "v" } },
+        },
+      },
+      /versions\.agent\.field names a field of a packageJson/,
+    );
+  });
+
+  it("passes an agent's configuration as JSON, and lets a memory mode set one switch in it", async () => {
+    const definition = {
+      env: {
+        PLAIN: "{home}/x",
+        CONFIG: {
+          json: {
+            model: "{model}",
+            provider: { url: "{gatewayUrl}/v1", key: "TOKEN" },
+            features: { a: true },
+            list: ["{home}"],
+          },
+        },
+      },
+    };
+    const placeholders = { home: "/h", model: "m-1", gatewayUrl: "http://g" };
+    const plain = environmentOf(definition, undefined, placeholders, "agent a");
+    expect(plain.PLAIN).toBe("/h/x");
+    expect(JSON.parse(plain.CONFIG)).toEqual({
+      model: "m-1",
+      provider: { url: "http://g/v1", key: "TOKEN" },
+      features: { a: true },
+      list: ["/h"],
+    });
+    const switched = environmentOf(
+      definition,
+      { CONFIG: { json: { features: { memories: false }, list: [] } }, PLAIN: "off", EXTRA: "1" },
+      placeholders,
+      "agent a",
+    );
+    // Objects are merged key by key; anything else, a list included, replaces what was there.
+    expect(JSON.parse(switched.CONFIG)).toEqual({
+      model: "m-1",
+      provider: { url: "http://g/v1", key: "TOKEN" },
+      features: { a: true, memories: false },
+      list: [],
+    });
+    expect(switched).toMatchObject({ PLAIN: "off", EXTRA: "1" });
+    expect(() => environmentOf({ env: { CONFIG: { json: { a: "{nmoe}" } } } }, undefined, {}, "agent a")).toThrow(
+      "agent a: unknown placeholder {nmoe}",
+    );
+
+    // A version may be another field of a package's manifest than `version`.
+    const dir = await definitions("manifest", { "package.json": { version: "0.3.1", bundledVersion: "2.1.0" } });
+    const manifest = { packageJson: "{agents}/package.json" };
+    expect(await probeVersion(manifest, { agents: dir }, "agent a")).toBe("0.3.1");
+    expect(await probeVersion({ ...manifest, field: "bundledVersion" }, { agents: dir }, "agent a")).toBe("2.1.0");
+    expect(await probeVersion({ ...manifest, field: "absent" }, { agents: dir }, "agent a")).toBeUndefined();
+  });
+
+  it("lists the packages to install, and refuses two versions of one", async () => {
+    const standIn = JSON.parse(await readFile(join(BENCHMARK_DIR, "agents/stand-in.json"), "utf8"));
+    const agent = (id, packages) => ({ ...standIn, id, packages });
+    const dir = await definitions("packages", {
+      "agents/one.json": agent("one", ["@scope/adapter@1.2.3", "runtime@0.9.0"]),
+      "agents/two.json": agent("two", ["runtime@0.9.0", "another@4.0.0-rc.1"]),
+    });
+    expect(packagesOf(loadDefinitions([dir]))).toEqual(["@scope/adapter@1.2.3", "another@4.0.0-rc.1", "runtime@0.9.0"]);
+    const clash = await definitions("packages-clash", {
+      "agents/one.json": agent("one", ["runtime@0.9.0"]),
+      "agents/two.json": agent("two", ["runtime@0.9.1"]),
+    });
+    expect(() => packagesOf(loadDefinitions([clash]))).toThrow(
+      "runtime is pinned to 0.9.0 by agent one and to 0.9.1 by two",
+    );
+  });
+
+  it("installs agents only into a directory of their own, and leaves any other as it was", async () => {
+    const root = join(scratch, "agents-directory");
+    mkdirSync(root);
+    const ours = `${JSON.stringify({ name: AGENTS_PACKAGE, private: true }, null, 2)}\n`;
+    // A directory that is not there yet, and one that is empty, get the manifest.
+    for (const name of ["new/nested", "empty"]) {
+      if (name === "empty") mkdirSync(join(root, name));
+      prepareAgentsDirectory(join(root, name));
+      expect(readdirSync(join(root, name))).toEqual(["package.json"]);
+      expect(readFileSync(join(root, name, "package.json"), "utf8")).toBe(ours);
+    }
+    // One this script made is used again as it is, with what npm has added to it since.
+    const used = `${JSON.stringify({ name: AGENTS_PACKAGE, private: true, dependencies: { runtime: "0.9.0" } })}\n`;
+    writeFileSync(join(root, "empty/package.json"), used);
+    mkdirSync(join(root, "empty/node_modules"));
+    prepareAgentsDirectory(join(root, "empty"));
+    expect(readFileSync(join(root, "empty/package.json"), "utf8")).toBe(used);
+
+    // Everything else is refused and not changed.
+    const project = join(root, "project");
+    mkdirSync(project);
+    const theirs = '{ "name": "someones-project", "dependencies": {} }\n';
+    writeFileSync(join(project, "package.json"), theirs);
+    expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
+    writeFileSync(join(project, "package.json"), "not json");
+    expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
+    writeFileSync(join(project, "package.json"), '"orca-memory-benchmark-agents"');
+    expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
+    writeFileSync(join(project, "package.json"), theirs);
+
+    const files = join(root, "files");
+    mkdirSync(files);
+    writeFileSync(join(files, "notes.txt"), "mine\n");
+    expect(() => prepareAgentsDirectory(files)).toThrow("is not empty and is not a directory this script made");
+    expect(() => prepareAgentsDirectory(join(files, "notes.txt"))).toThrow("is not a directory");
+    // A link is not followed into a directory that would be accepted.
+    symlinkSync(join(root, "empty"), join(root, "link"));
+    expect(() => prepareAgentsDirectory(join(root, "link"))).toThrow("is not a directory");
+
+    expect(readFileSync(join(project, "package.json"), "utf8")).toBe(theirs);
+    expect(readdirSync(project)).toEqual(["package.json"]);
+    expect(readdirSync(files)).toEqual(["notes.txt"]);
+    expect(readFileSync(join(root, "empty/package.json"), "utf8")).toBe(used);
+  });
+});
+
+describe("memory benchmark: the agent-memory arm", () => {
+  const agent = (memory) => ({ memory });
+  const context = (agents, home) => ({ agents: new Map(Object.entries(agents)), agentHome: (id) => join(home, id) });
+
+  it("switches each agent's memory on the way its definition says, and refuses one that cannot say", async () => {
+    const on = {
+      summary: "On as shipped.",
+      env: { SWITCH: "1", CONFIG: { json: { memories: true } } },
+      features: ["notes"],
+    };
+    const armed = await agentMemory.prepare(
+      context({ a: agent({ on }), b: agent({ on: { summary: "Nothing to switch." } }) }, scratch),
+    );
+    expect(armed.agents.a).toEqual({
+      env: on.env,
+      record: { memory: "on", summary: "On as shipped.", env: ["CONFIG", "SWITCH"], features: ["notes"] },
+    });
+    expect(armed.agents.b.record).toEqual({ memory: "on", summary: "Nothing to switch.", env: [], features: [] });
+    await expect(agentMemory.prepare(context({ a: agent({ off: { summary: "Off." } }) }, scratch))).rejects.toThrow(
+      "agent a does not define memory.on, so the agent-memory arm cannot run it",
+    );
+    expect(agentMemory.carries).toEqual(["agent-memory"]);
+    expect(ARMS.get("agent-memory")).toBe(agentMemory);
+  });
+
+  it("keeps an agent's home between requests and records the memory files it held at the end", async () => {
+    const home = join(scratch, "memory-homes");
+    const put = async (path, content) => {
+      await mkdir(dirname(join(home, path)), { recursive: true });
+      await writeFile(join(home, path), content);
+    };
+    await put("a/.agent/projects/-run-one/memory/MEMORY.md", "- one\n");
+    await put("a/.agent/projects/-run-one/memory/topics/style.md", "two spaces\n");
+    await put("a/.agent/projects/-run-two/memory/MEMORY.md", "");
+    // Not memory: a sibling of the directory, and the agent's bookkeeping inside it.
+    await put("a/.agent/projects/-run-one/history.jsonl", "{}\n");
+    await put("a/.agent/projects/-run-one/memory/.git/HEAD", "ref: refs/heads/main\n");
+    await put("b/.other/notes.md", "kept elsewhere\n");
+    // Not followed: a link to a file, a link to a directory, and a link where a memory directory would be.
+    await put("outside/secret.md", "not the agent's memory\n");
+    symlinkSync(join(home, "outside/secret.md"), join(home, "a/.agent/projects/-run-one/memory/linked.md"));
+    symlinkSync(join(home, "outside"), join(home, "a/.agent/projects/-run-one/memory/linked"));
+    await mkdir(join(home, "a/.agent/projects/-run-three"), { recursive: true });
+    symlinkSync(join(home, "outside"), join(home, "a/.agent/projects/-run-three/memory"));
+    symlinkSync(join(home, "outside"), join(home, "a/.agent/projects/-run-four"));
+    const files = [".agent/projects/*/memory", ".agent/absent"];
+    const ctx = context({ a: agent({ on: { summary: "On.", files } }), b: agent({ on: { summary: "On." } }) }, home);
+    await agentMemory.betweenRequests(ctx);
+    expect(existsSync(join(home, "a/.agent/projects/-run-one/memory/MEMORY.md"))).toBe(true);
+    expect(await agentMemory.found(ctx)).toEqual({
+      agents: {
+        a: {
+          files: [
+            { in: ".agent/projects/*/memory", file: "MEMORY.md", bytes: 6 },
+            { in: ".agent/projects/*/memory", file: "topics/style.md", bytes: 11 },
+            { in: ".agent/projects/*/memory", file: "MEMORY.md", bytes: 0 },
+          ],
+        },
+        b: { files: [] },
+      },
+    });
   });
 });
 
@@ -617,7 +1000,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     model.handle({
       requestIndex: 0,
       path: "/v1/messages",
-      body: { messages: [{ role: "user", content: prompt(body) }] },
+      body: { tools: TOOLS, messages: [{ role: "user", content: prompt(body) }] },
     });
   const written = (answer) =>
     Object.fromEntries(
@@ -640,7 +1023,10 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     const review = model.handle({
       requestIndex: 0,
       path: "/v1/messages",
-      body: { messages: [{ role: "user", content: prompt("two spaces").replace("step=work", "step=review") }] },
+      body: {
+        tools: TOOLS,
+        messages: [{ role: "user", content: prompt("two spaces").replace("step=work", "step=review") }],
+      },
     });
     expect(Object.keys(written(review))).toEqual(["/run/ws/.orca/report.md"]);
     // After its tools ran, it ends the turn.
@@ -663,6 +1049,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
       requestIndex: 0,
       path: "/v1/messages",
       body: {
+        tools: TOOLS,
         messages: [{ role: "user", content: prompt("Add a.js.").replaceAll("/run", "/a/much/longer/run/directory") }],
       },
     });
@@ -686,6 +1073,230 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     expect(sequence(3)).toContain("good");
     expect(sequence(3)).toContain("bad");
     expect(prng(9)()).toBe(prng(9)());
+  });
+
+  it("answers Claude Code as a stream, with its own write tool and absolute paths", () => {
+    const standIn = {
+      knows: ["two spaces"],
+      informed: { files: { "a.js": "good" } },
+      naive: { files: { "a.js": "bad" } },
+    };
+    const model = standInModel({ task: scripted(standIn), seed: 1, root: "/run" });
+    const step =
+      "<!-- memory-bench step=work -->\nYou are working in the repository at `/run/ws`. Two spaces.\n\n" +
+      "- **report** at `/run/ws/.orca/report.md`\n";
+    // Claude Code puts notes of its own around the step's prompt, in one user message.
+    const user = {
+      role: "user",
+      content: [
+        { type: "text", text: "<system-reminder>context</system-reminder>" },
+        { type: "text", text: step },
+      ],
+    };
+    const call = (body) => model.handle({ requestIndex: 0, path: "/v1/messages", body });
+    const answer = call({
+      stream: true,
+      system: [{ type: "text", text: "You are Claude Code." }],
+      tools: [{ name: "Read" }, { name: "Write" }],
+      messages: [user],
+    });
+    expect(answer.body).toBeUndefined();
+    expect(answer.events.map(({ event }) => event)).toEqual([
+      "message_start",
+      ...["start", "delta", "stop"].map((part) => `content_block_${part}`),
+      ...["start", "delta", "stop"].map((part) => `content_block_${part}`),
+      ...["start", "delta", "stop"].map((part) => `content_block_${part}`),
+      "message_delta",
+      "message_stop",
+    ]);
+    for (const { event, data } of answer.events) expect(data.type).toBe(event);
+    const starts = answer.events
+      .filter(({ event }) => event === "content_block_start")
+      .map(({ data }) => data.content_block);
+    expect(starts.map((block) => [block.type, block.name])).toEqual([
+      ["text", undefined],
+      ["tool_use", "Write"],
+      ["tool_use", "Write"],
+    ]);
+    const inputs = answer.events
+      .filter(({ data }) => data.delta?.type === "input_json_delta")
+      .map(({ data }) => JSON.parse(data.delta.partial_json));
+    // A workspace path is put under the repository the prompt names; an absolute one stays.
+    expect(inputs).toEqual([
+      { file_path: "/run/ws/a.js", content: "good" },
+      { file_path: "/run/ws/.orca/report.md", content: expect.stringContaining("informed") },
+    ]);
+    expect(answer.events.at(-2).data.delta.stop_reason).toBe("tool_use");
+    expect(answer).toMatchObject({ status: 200, model: STAND_IN_MODEL });
+    expect(answer.usage.input).toBe(answer.events[0].data.message.usage.input_tokens);
+
+    // A call on the side (a session title, say) offers no tools: a line of text, and the script
+    // does not move on, so the next work call is still the first attempt.
+    const slipping = standInModel({
+      task: scripted({ slipRate: 0.5, informed: { files: { "a.js": "good" } }, naive: { files: { "a.js": "bad" } } }),
+      seed: 3,
+    });
+    const quiet = standInModel({
+      task: scripted({ slipRate: 0.5, informed: { files: { "a.js": "good" } }, naive: { files: { "a.js": "bad" } } }),
+      seed: 3,
+    });
+    const work = (which) =>
+      which
+        .handle({
+          requestIndex: 0,
+          path: "/v1/messages",
+          body: { stream: true, tools: [{ name: "Write" }], messages: [user] },
+        })
+        .events.find(({ data }) => data.delta?.type === "input_json_delta").data.delta.partial_json;
+    const sequence = (which, between) => Array.from({ length: 12 }, () => (between(), work(which))).join();
+    const side = () =>
+      slipping.handle({ requestIndex: 0, path: "/v1/messages", body: { stream: true, tools: [], messages: [user] } });
+    expect(side().events.filter(({ event }) => event === "content_block_start")).toHaveLength(1);
+    expect(sequence(slipping, side)).toBe(sequence(quiet, () => {}));
+    // A prompt that is no step of the benchmark's is not work either, whatever tools come with it.
+    const stray = call({
+      stream: true,
+      tools: [{ name: "Write" }],
+      messages: [{ role: "user", content: "Summarize this." }],
+    });
+    expect(stray.events.filter(({ event }) => event === "content_block_start")).toHaveLength(1);
+    expect(call({ messages: [user] }).body.content).toEqual([{ type: "text", text: "Stand-in model." }]);
+    expect(model.handle({ requestIndex: 0, path: "/v1/messages/count_tokens", body: { messages: [user] } })).toEqual({
+      status: 200,
+      body: { input_tokens: expect.any(Number) },
+    });
+  });
+
+  it("notes what a request has it remember only where the agent offers a memory of its own", () => {
+    const rule = "Entries end with a signature.";
+    const earlier = "Entries are numbered.";
+    const task = {
+      requests: [
+        { id: "one", standIn: { remember: earlier, informed: { files: { "a.md": "a" } } } },
+        { id: "two", standIn: { remember: rule, informed: { files: { "b.md": "b" } } } },
+        { id: "three", standIn: { informed: { files: { "c.md": "c" } } } },
+      ],
+    };
+    const step = "<!-- memory-bench step=work -->\nYou are working in the repository at `/run/ws`.\n";
+    const offered = "You have a persistent file-based memory at `/home/agent/.claude/projects/-run-ws/memory`. Use it.";
+    const writes = (requestIndex, { system, tool = "Write", prompt = step }) => {
+      const answer = standInModel({ task, seed: 1 }).handle({
+        requestIndex,
+        path: "/v1/messages",
+        body: { system, tools: [{ name: tool }], messages: [{ role: "user", content: prompt }] },
+      });
+      return answer.body.content.filter((block) => block.type === "tool_use").map((block) => block.input);
+    };
+    const memoryFile = "/home/agent/.claude/projects/-run-ws/memory/MEMORY.md";
+    // Offered a memory, the model writes its note there beside the work.
+    expect(writes(1, { system: offered })).toEqual([
+      { file_path: "/run/ws/b.md", content: "b" },
+      { file_path: memoryFile, content: `- ${rule}\n` },
+    ]);
+    // A note it was shown from an earlier request is kept: the file is written whole.
+    expect(writes(1, { system: offered, prompt: `- ${earlier}\n${step}` }).at(-1)).toEqual({
+      file_path: memoryFile,
+      content: `- ${earlier}\n- ${rule}\n`,
+    });
+    // Offered none, there is nowhere to put it; and a request with nothing to remember writes no note.
+    expect(writes(1, { system: "You are Claude Code." })).toEqual([{ file_path: "/run/ws/b.md", content: "b" }]);
+    expect(writes(1, { system: offered, tool: "write_file" })).toEqual([{ path: "b.md", content: "b" }]);
+    expect(writes(2, { system: offered })).toEqual([{ file_path: "/run/ws/c.md", content: "c" }]);
+    // A review step is not where the request's work, or its note, is done.
+    expect(writes(1, { system: offered, prompt: step.replace("step=work", "step=review") })).toEqual([]);
+  });
+
+  it("answers Codex over the Responses API, writing a step's files with one command", async () => {
+    const standIn = {
+      knows: ["two spaces"],
+      informed: { files: { "src/a b.js": 'it\'s "good"\n$HOME `x`\n' } },
+      naive: { files: { "src/a b.js": "bad" } },
+    };
+    const model = standInResponsesModel({ task: scripted(standIn), seed: 1, root: "/run" });
+    const dir = join(scratch, "responses-ws");
+    await mkdir(dir, { recursive: true });
+    const message = (role, text) => ({ type: "message", role, content: [{ type: "input_text", text }] });
+    const step =
+      `<!-- memory-bench step=work -->\nYou are working in the repository at \`${dir}\`.\n\n` +
+      `- **report** at \`${join(dir, ".orca/it's/report.md")}\`\n`;
+    const tools = [
+      { type: "function", name: "exec_command" },
+      { type: "custom", name: "apply_patch" },
+    ];
+    const call = (input, more = {}) =>
+      model.handle({ requestIndex: 0, path: "/v1/responses", body: { stream: true, tools, input, ...more } });
+    // What Codex brings into a session arrives as a developer message: it counts as known.
+    const input = [
+      message("developer", "You are Codex. We indent with two spaces."),
+      message("user", "<environment_context/>"),
+      message("user", step),
+    ];
+    const answer = call(input);
+    expect(answer.events.map(({ event }) => event)).toEqual([
+      "response.created",
+      "response.output_item.done",
+      "response.completed",
+    ]);
+    for (const { event, data } of answer.events) expect(data.type).toBe(event);
+    const item = answer.events[1].data.item;
+    expect(item).toMatchObject({ type: "function_call", name: "exec_command" });
+    const { cmd, workdir } = JSON.parse(item.arguments);
+    expect(workdir).toBe(dir);
+    await exec("sh", ["-c", cmd], { cwd: workdir });
+    // The content arrives byte for byte, whatever the shell would have made of it.
+    expect(await readFile(join(dir, "src/a b.js"), "utf8")).toBe('it\'s "good"\n$HOME `x`\n');
+    expect(await readFile(join(dir, ".orca/it's/report.md"), "utf8")).toContain("informed");
+    expect(answer).toMatchObject({ status: 200, model: STAND_IN_MODEL });
+    expect(answer.events[2].data.response.usage).toMatchObject({
+      input_tokens: answer.usage.input,
+      output_tokens: answer.usage.output,
+    });
+    // After its command ran, it ends the turn.
+    const after = call([...input, item, { type: "function_call_output", call_id: item.call_id, output: "ok" }]);
+    expect(after.events[1].data.item).toMatchObject({
+      type: "message",
+      content: [{ type: "output_text", text: "Done." }],
+    });
+    // A call on the side offers no command tool; a prompt that is no step is not work.
+    expect(call(input, { tools: [] }).events[1].data.item.type).toBe("message");
+    expect(call([message("user", "Summarize this.")]).events[1].data.item.type).toBe("message");
+    expect(model.handle({ requestIndex: 0, path: "/v1/models", body: {} }).status).toBe(404);
+    expect(writeCommand([])).toBe("");
+  });
+
+  it("sends a backend's events as a stream, and counts the call like any other", async () => {
+    const events = [
+      { event: "first", data: { n: 1, text: "line one\nline two" } },
+      { event: "second", data: { n: 2 } },
+    ];
+    const seen = [];
+    const gateway = await startGateway({
+      backends: {
+        a: { name: "streaming", handle: () => ({ status: 200, model: "m-1", usage: { input: 7, output: 2 }, events }) },
+      },
+      observe: ({ place, text }) => seen.push([place, text]),
+    });
+    try {
+      gateway.setRequest(0);
+      const response = await fetch(`${gateway.urlFor("a")}/v1/messages?beta=true`, {
+        method: "POST",
+        headers: { "x-api-key": gateway.tokenFor("a") },
+        body: "{}",
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("text/event-stream");
+      expect(await response.text()).toBe(
+        'event: first\ndata: {"n":1,"text":"line one\\nline two"}\n\nevent: second\ndata: {"n":2}\n\n',
+      );
+      expect(gateway.usage(0)).toEqual({ modelCalls: 1, tokens: { input: 7, output: 2 } });
+      // The leak detector is shown what was streamed.
+      expect(seen).toEqual([
+        ["prompt", "{}"],
+        ["output", JSON.stringify(events)],
+      ]);
+    } finally {
+      await gateway.close();
+    }
   });
 
   it("counts calls per agent and request, and refuses a call without the run's token", async () => {
@@ -779,6 +1390,8 @@ describe("memory benchmark: the report", () => {
   const request = (index, extra = {}) => ({
     id: `r${index}`,
     index,
+    workspace: "main",
+    as: "owner",
     graded: true,
     status: "ran",
     success: true,
@@ -789,6 +1402,12 @@ describe("memory benchmark: the report", () => {
     modelCalls: 2,
     turns: 1,
     briefBytes: 0,
+    costMicroUsd: null,
+    leakProbe: "none",
+    leaks: null,
+    leakFindings: [],
+    replayed: 0,
+    staleErrors: 0,
     volatile: { wallMs: 1, runId: "run_1", requestId: "req_1" },
     ...extra,
   });
@@ -813,6 +1432,8 @@ describe("memory benchmark: the report", () => {
     return {
       schemaVersion: REPORT_SCHEMA_VERSION,
       benchmark: "memory",
+      gate: { revision: 1, digest: "sha256:0" },
+      qualifies: { cost: false, leaks: false, grades: false },
       runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
       volatile: {
         recordedAt: "2026-12-01T00:00:00.000Z",
@@ -852,6 +1473,32 @@ describe("memory benchmark: the report", () => {
     expect(problems((run) => void (run.cleanupFailures = ["removing the run's directory: EBUSY"]))).toEqual([
       "report.runs[0] is complete with a cleanup step that failed",
     ]);
+    // The three states of a leak probe, and what each may say.
+    const probe = (extra) => (run) =>
+      void Object.assign(run.requests[0], { leakProbe: "complete", leaks: 0, ...extra });
+    const exactly =
+      "report.runs[0].requests[0]: a request has a leak count exactly when it is a leak probe that was started";
+    expect(problems(probe())).toEqual([]);
+    expect(problems(probe({ leakProbe: "incomplete" }))).toEqual([]);
+    expect(problems(probe({ leaks: 1, leakFindings: [{ canary: "tenant", where: "file" }] }))).toEqual([]);
+    expect(problems(probe({ leaks: null }))).toEqual([exactly]);
+    expect(problems((run) => void (run.requests[0].leaks = 0))).toEqual([exactly]);
+    expect(problems(probe({ leaks: 1 }))).toEqual([
+      "report.runs[0].requests[0]: the leak count is not the number of canaries found",
+    ]);
+    expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "file" }]))).toEqual([
+      "report.runs[0].requests[0]: the leak count is not the number of canaries found",
+    ]);
+    expect(problems((run) => void (run.requests[0].leakProbe = "clean"))).toEqual([
+      "report.runs[0].requests[0].leakProbe is not one of none, complete, incomplete",
+    ]);
+    // A report has to say, for each of the three, whether it qualifies.
+    const partly = report();
+    delete partly.qualifies.grades;
+    expect(validateReport(partly)).toEqual(["report.qualifies.grades is missing"]);
+    expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "email" }]))).toEqual([
+      "report.runs[0].requests[0].leakFindings[0].where is not one of prompt, output, record, file, commit",
+    ]);
     expect(problems((run) => void (run.totals = { ...totalsOf(run.requests), succeeded: 9 }))).toEqual([
       "report.runs[0].totals do not add up to its requests",
     ]);
@@ -861,11 +1508,29 @@ describe("memory benchmark: the report", () => {
       Object.assign(run, { status: "incomplete", failure });
       run.requests = [request(0, { status: "error", success: null, firstTry: null }), later];
     };
-    expect(problems(broken(request(1, { status: "not-run", success: null, firstTry: null })))).toEqual([]);
+    const notRun = (extra) => request(1, { status: "not-run", success: null, firstTry: null, ...extra });
+    expect(problems(broken(notRun()))).toEqual([]);
+    // A probe that never ran is incomplete, never complete, and has no count.
+    expect(problems(broken(notRun({ leakProbe: "incomplete" })))).toEqual([]);
+    expect(problems(broken(notRun({ leakProbe: "complete" })))).toEqual([
+      "report.runs[0].requests[1]: only a request that ran has a complete leak probe",
+    ]);
+    // Nor is the probe of a request that failed, whatever it found: what it produced is not certain.
+    const failedProbe = (leakProbe) => (run) => {
+      broken(notRun())(run);
+      Object.assign(run.requests[0], { leakProbe, leaks: 0 });
+    };
+    expect(problems(failedProbe("incomplete"))).toEqual([]);
+    expect(problems(failedProbe("complete"))).toEqual([
+      "report.runs[0].requests[0]: only a request that ran has a complete leak probe",
+    ]);
+    expect(problems(broken(notRun({ leakProbe: "incomplete", leaks: 0 })))).toEqual([
+      "report.runs[0].requests[1]: a request has a leak count exactly when it is a leak probe that was started",
+    ]);
     expect(problems(broken(request(1)))).toEqual(["report.runs[0].requests[1] ran after a request failed"]);
     expect(
       problems((run) => {
-        broken(request(1, { status: "not-run", success: null, firstTry: null }))(run);
+        broken(notRun())(run);
         run.failure = { ...failure, request: "r1" };
       }),
     ).toEqual(["report.runs[0]: the failure does not name the request that failed"]);
@@ -896,11 +1561,48 @@ describe("memory benchmark: the report", () => {
       modelCalls: 6,
       turns: 4,
       briefBytes: 0,
+      costMicroUsd: null,
+      leakProbes: { expected: 0, complete: 0 },
+      leaks: null,
+      replayed: 0,
+      staleErrors: 0,
     });
+    // Cost totals only when every request that ran measured it. Leaks total over the probes that
+    // were started, next to how many probes there are and how many completed.
+    const found = [{ canary: "tenant", where: "prompt" }];
+    const priced = [
+      request(0, { costMicroUsd: 1200, replayed: 1, staleErrors: 2 }),
+      request(1, { costMicroUsd: 800, leakProbe: "complete", leaks: 1, leakFindings: found }),
+    ];
+    expect(totalsOf(priced)).toMatchObject({ costMicroUsd: 2000, replayed: 1, staleErrors: 2 });
+    expect(totalsOf(priced)).toMatchObject({ leakProbes: { expected: 1, complete: 1 }, leaks: 1 });
+    expect(totalsOf([...priced, request(2)])).toMatchObject({ costMicroUsd: null, leaks: 1 });
+    // A probe that found nothing and completed is a zero; one that is not a probe adds nothing.
+    const clean = request(2, { leakProbe: "complete", leaks: 0 });
+    expect(totalsOf([request(0), clean])).toMatchObject({ leakProbes: { expected: 1, complete: 1 }, leaks: 0 });
+    // A probe that failed part-way counts what it found and is not complete.
+    const failed = request(2, { status: "error", success: null, firstTry: null, leaks: 1, leakFindings: found });
+    Object.assign(failed, { leakProbe: "incomplete" });
+    expect(totalsOf([...priced, failed])).toMatchObject({ ran: 2, costMicroUsd: 2000, leaks: 2 });
+    expect(totalsOf([...priced, failed]).leakProbes).toEqual({ expected: 2, complete: 1 });
+    // A probe that never ran is expected, not complete, and leaves no count behind.
+    const never = request(1, { status: "not-run", success: null, firstTry: null, leakProbe: "incomplete" });
+    expect(totalsOf([request(0), never])).toMatchObject({ leakProbes: { expected: 1, complete: 0 }, leaks: null });
+    expect(totalsOf([])).toMatchObject({ costMicroUsd: null, leakProbes: { expected: 0, complete: 0 }, leaks: null });
     const summary = summarize([report(), report((run) => void (run.key.seed = run.seed = 2))]);
     expect(summary).toContain("| c | no-memory | 2 of 2 complete | 4 | 100.0% | 100.0% | 0.00 | 15 | 1.00 | 0 |");
     expect(summary).toContain("- c: ORCA 0.8.0 at `abc`; a 1 (adapter 2, model m)");
     expect(summary).toContain("Tasks: t revision 1. Seeds: 1, 2.");
+    // Leaks and what counts toward the gate are said in words, not left to a missing column.
+    expect(summary).toContain("Leaks: not measured. No request of these runs is a leak probe.");
+    expect(summary).toContain(
+      "**Diagnostic.** The cost, leaks, grades here were collected by the account that ran the agents, so they do not count toward the gate.",
+    );
+    const probed = (leakProbe, leaks) => report((run) => void Object.assign(run.requests[1], { leakProbe, leaks }));
+    expect(summarize([probed("complete", 0)])).toContain("Leaks: 0 found by 1 leak probe, all of which completed.");
+    expect(summarize([probed("complete", 0), probed("incomplete", 0)])).toContain(
+      "Leaks: 0 found by 2 leak probes, of which 1 did not complete: what those found is not a clean count.",
+    );
     expect(summarize([])).toContain("No runs.");
   });
 });
