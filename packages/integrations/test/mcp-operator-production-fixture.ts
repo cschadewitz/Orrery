@@ -120,7 +120,29 @@ const helperFailures = {
 } as const;
 type HelperOperation = keyof typeof helperFailures;
 
-class Helper {
+/**
+ * A timed-out request's error: the failure, then what `collect` found within `budgetMs`. A
+ * collection that fails or runs over gives the failure alone; this never rejects, so a broken
+ * diagnostic cannot strand the request it reports on.
+ */
+export async function timedOutError(
+  failure: string,
+  collect: () => Promise<Record<string, unknown>>,
+  budgetMs = 3_000,
+): Promise<Error> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), budgetMs)));
+  try {
+    const why = await Promise.race([collect(), over]);
+    return new Error(why ? `${failure} (timed out) ${JSON.stringify(why)}` : `${failure} (timed out)`);
+  } catch {
+    return new Error(`${failure} (timed out)`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export class Helper {
   private readonly child = spawn(process.execPath, ["--input-type=module", "-e", helperSource], {
     // Not a fixture directory: the fixture that started this process is closed, and deleted, before the file ends.
     cwd: root,
@@ -130,7 +152,8 @@ class Helper {
   private readonly pending = new Map<number, { settle: (reply: HelperReply) => void }>();
   private requests = 0;
   private buffer = "";
-  private stderr = "";
+  /** How much the helper wrote to stderr: a count only, never its text, which could carry a secret. */
+  private stderrBytes = 0;
 
   constructor() {
     this.child.stdout.on("data", (chunk: Buffer) => {
@@ -141,8 +164,8 @@ class Helper {
         this.pending.get(reply.id)?.settle(reply);
       }
     });
-    // Kept for a timed-out request's report.
-    this.child.stderr.on("data", (chunk: Buffer) => (this.stderr = (this.stderr + chunk.toString()).slice(-8_000)));
+    // Counted for a timed-out request's report.
+    this.child.stderr.on("data", (chunk: Buffer) => (this.stderrBytes += chunk.length));
     // A write to a helper that has exited fails here; `gone` is what settles the requests waiting on it.
     this.child.stdin.on("error", () => undefined);
     const gone = () => {
@@ -167,9 +190,7 @@ class Helper {
         // Say why: whether the helper still answers, what it is still doing, and for credential
         // administration who holds the credentials lock. Never arguments or replies (tokens).
         this.pending.delete(id);
-        void this.diagnose(operation, args).then((why) =>
-          finish(new Error(`${helperFailures[operation]} (timed out) ${JSON.stringify(why)}`)),
-        );
+        void timedOutError(helperFailures[operation], () => this.diagnose(operation, args)).then(finish);
       }, timeoutMs);
       const finish = (error?: Error, value?: unknown) => {
         clearTimeout(timer);
@@ -197,8 +218,7 @@ class Helper {
       why.helper = await this.request("ping", {}, 2_000).catch((error: unknown) => String(error));
     if (operation === "administer")
       why.credentialsLock = await lockHolders(join((args as { dir: string }).dir, "credentials.json.lock"));
-    // Nothing it prints should carry a token; anything shaped like one is cut regardless.
-    why.stderr = this.stderr.slice(-2_000).replace(/orca1\.[^\s"']+/g, "orca1.<redacted>");
+    why.stderrBytes = this.stderrBytes;
     return why;
   }
 
