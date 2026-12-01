@@ -627,9 +627,14 @@ describe("memory benchmark: a check that runs the work", () => {
     const started = performance.now();
     expect(await judged("export const sum = () => {\n  for (;;);\n};\n", brief)).toBe(false);
     expect(performance.now() - started).toBeLessThan(10_000);
-    const flood = 'export const sum = () => {\n  for (;;) process.stdout.write("x".repeat(65536));\n};\n';
-    expect(await judged(flood, { ...adds, timeoutMs: 30_000 })).toBe(false);
-    expect(performance.now() - started).toBeLessThan(20_000);
+    // Printing without end, as fast as it is read, while the probe waits for the work to load:
+    // it is the limit on output that ends it, long before its time.
+    const flood =
+      'const more = () => process.stdout.write("x".repeat(65536), more);\nmore();\nawait new Promise(() => {});\n' +
+      HONEST;
+    const flooding = performance.now();
+    expect(await judged(flood, { ...adds, timeoutMs: 60_000 })).toBe(false);
+    expect(performance.now() - flooding).toBeLessThan(20_000);
   }, 60_000);
 
   it("reads the repository's files for the grader, as data, and nothing outside it", async () => {
