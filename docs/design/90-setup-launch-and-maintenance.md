@@ -95,6 +95,19 @@ templates** palette command. The tab's list groups the catalog as prompt templat
 id other templates include by exact id) and pack variants (`pack/id`, which replaces `id` for a
 run that names the pack), each with what uses it; the editor beside it shows the one selected.
 
+**A new prompt template (#1379).** **New prompt template** above the list, the empty catalog's action, the
+`orca://prompts?new` route and the **New prompt template** palette command open one sheet
+(`template-authoring/new-template-sheet.tsx`): a name, the id derived from it (a slash puts it
+in a folder), and a blank skeleton or a copy of a catalog template to start from. It says where
+the file will be saved, `<folder>/<id>.md`, and when no configured `templates` pattern covers
+that folder it offers to add one (checked by default), which it saves and applies before asking
+the daemon. The folder itself must already exist (the daemon makes none), and a nested id's
+folder too; otherwise the daemon's refusal names it. Create writes nothing: `templates.create` derives the source, which opens as the
+session's one draft, listed with the prompt templates as "draft", and the editor's reviewed
+Save creates the file without overwriting one. The daemon's refusal (the id or a file already
+there) is shown as it says it, and the sheet stays open. Offered only where the daemon serves
+`templates.create` (protocol 2.17), and only while no other source is unsaved.
+
 The app calls them **prompt templates** everywhere (#1381): never "instruction template",
 "template source" or "templates and packs". The editor is for authoring prompt templates. It
 has a catalog of prompt template ids, each one's declared run context, its versions and known uses, and editable Markdown with front
