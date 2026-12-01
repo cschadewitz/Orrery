@@ -3,8 +3,8 @@
  * it forwards and what it adds, what never reaches the provider, how every answer is priced,
  * how each call's worst case is reserved under the spend ceiling before it is sent, and when
  * the proxy stops because it can no longer say what a run cost. No test here has a real key
- * or calls a real provider: the "key" is a canary, and the tests look for it everywhere it
- * must not be.
+ * or calls a real provider: every proxy that forwards anything here is a stand-in proxy, which
+ * takes a canary and no key, and the tests look for the canary everywhere it must not be.
  */
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -19,15 +19,18 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import {
   PROVIDERS,
+  STAND_IN_CANARY,
+  STAND_IN_CANARY_ENV,
   costMicroUsd,
   priceProblems,
   startProviderProxy,
+  startStandInProxy,
   worstCaseMicroUsd,
 } from "../benchmarks/memory/provider-proxy.js";
 
 const PROXY_FILE = fileURLToPath(new URL("../benchmarks/memory/provider-proxy.js", import.meta.url));
 const PRICE_FILE = fileURLToPath(new URL("../benchmarks/memory/prices.json", import.meta.url));
-const CANARY = "canary-key-7f3a91c2e5";
+const CANARY = "orca-canary-7f3a91c2e5d84b60a1c9e2f47b3d5a68";
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-proxy-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
@@ -74,11 +77,13 @@ afterEach(async () => {
 });
 
 /**
- * A stand-in provider. `answer(request)` returns `{ status?, headers?, body }` (JSON),
- * `{ stream: [events], pauseMs?, breakAfter? }` for server-sent events, or `{ hangUp: true }`
- * to take the request and never answer. `seen` is every request that reached it. Like a
- * provider, it says in an answer with usage which model answered: the one that was asked for,
- * unless the answer names one itself.
+ * A stand-in provider. `answer(request)` returns `{ status?, headers?, body, breakAfter? }`
+ * (JSON), `{ stream: [events], pauseMs?, breakAfter? }` for server-sent events, or
+ * `{ hangUp: true }` to take the request and never answer. `seen` is every request that
+ * reached it. Like a provider, a successful answer on a billed path is a finished one unless
+ * the answer says otherwise: a message with the model that was asked for and the reason it
+ * stopped, or a completed response. A stream is sent as the test wrote it, with the model
+ * that was asked for in its first event.
  */
 async function provider(answer = () => ({ body: { usage: USAGE } })) {
   const seen = [];
@@ -107,13 +112,24 @@ async function provider(answer = () => ({ body: { usage: USAGE } })) {
       if (given.breakAfter) return res.destroy();
       return res.end(text.slice(half));
     }
-    const named = given.body?.usage ? { model: asked, ...given.body } : given.body;
+    const finished = /^\/v1\/messages(\?|$)/.test(req.url)
+      ? { type: "message", model: asked, stop_reason: "end_turn" }
+      : req.url === "/v1/responses"
+        ? { object: "response", status: "completed" }
+        : {};
+    const plain = given.body !== null && typeof given.body === "object" && (given.status ?? 200) === 200;
+    const named = plain ? { ...finished, ...given.body } : given.body;
     const text = typeof named === "string" ? named : JSON.stringify(named);
     res.writeHead(given.status ?? 200, {
       "content-type": "application/json",
       "set-cookie": "session=1",
       ...given.headers,
     });
+    if (given.breakAfter) {
+      res.write(text.slice(0, Math.floor(text.length / 2)));
+      await delay(20);
+      return res.destroy();
+    }
     res.end(text);
   });
   server.listen(0, "127.0.0.1");
@@ -133,13 +149,13 @@ async function provider(answer = () => ({ body: { usage: USAGE } })) {
 
 let sockets = 0;
 async function proxyFor(upstream, options = {}) {
-  const proxy = await startProviderProxy({
+  const proxy = await startStandInProxy({
     provider: "anthropic",
-    key: CANARY,
+    canary: CANARY,
     prices: PRICES,
     ceilingMicroUsd: 10 * WORST,
     socketPath: join(scratch, `proxy-${sockets++}.sock`),
-    host: upstream.host,
+    standInHost: upstream.host,
     ...options,
   });
   open.push(proxy);
@@ -204,7 +220,7 @@ describe("memory benchmark: the provider proxy", () => {
       body: { model: "model-a", messages: [], tools: [{ name: "Write", input_schema: {} }] },
     });
     expect(response.status).toBe(200);
-    expect(response.json()).toEqual({ model: "model-a", usage: USAGE });
+    expect(response.json()).toEqual({ type: "message", model: "model-a", stop_reason: "end_turn", usage: USAGE });
     // Of the provider's headers the caller gets the named ones.
     expect(response.headers["request-id"]).toBe("req_1");
     expect(response.headers["set-cookie"]).toBeUndefined();
@@ -427,6 +443,7 @@ describe("memory benchmark: the provider proxy", () => {
         {
           type: "response.completed",
           response: {
+            status: "completed",
             service_tier: "default",
             usage: { input_tokens: 5_000, input_tokens_details: { cached_tokens: 4_000 }, output_tokens: 250 },
           },
@@ -543,7 +560,7 @@ describe("memory benchmark: the provider proxy", () => {
     ).toBe(125_000);
   });
 
-  it("does not bill the token count path or an error, and passes both on", async () => {
+  it("does not bill the token count path or a refusal by the provider, and passes both on", async () => {
     const upstream = await provider((request) =>
       request.url.endsWith("count_tokens")
         ? { body: { input_tokens: 1234 } }
@@ -562,10 +579,155 @@ describe("memory benchmark: the provider proxy", () => {
     expect(proxy.state()).toMatchObject({
       forwarded: 2,
       answered: 2,
+      refusedByProvider: { "429 rate_limit_error": 1 },
       spentMicroUsd: 0,
       reservedMicroUsd: 0,
       stopped: null,
     });
+  });
+
+  it("gives a reservation back only for a refusal the provider is known to make before a model runs", async () => {
+    // Each listed status with its own error type: passed on, not counted as spend, and the proxy goes on.
+    const listed = Object.entries(PROVIDERS.anthropic.refusals).map(([status, type]) => [Number(status), type]);
+    expect(listed).toEqual([
+      [400, "invalid_request_error"],
+      [401, "authentication_error"],
+      [402, "billing_error"],
+      [403, "permission_error"],
+      [404, "not_found_error"],
+      [413, "request_too_large"],
+      [429, "rate_limit_error"],
+    ]);
+    const refusing = await provider((request, nth) => {
+      const [status, type] = listed[nth - 1];
+      return { status, body: { type: "error", error: { type, message: "no" } } };
+    });
+    const proxy = await proxyFor(refusing);
+    for (const [status, type] of listed) expect(refusedAs(await call(proxy))).toEqual([status, type]);
+    expect(proxy.state()).toMatchObject({
+      forwarded: listed.length,
+      refusedByProvider: Object.fromEntries(listed.map(([status, type]) => [`${status} ${type}`, 1])),
+      spentMicroUsd: 0,
+      reservedMicroUsd: 0,
+      stopped: null,
+    });
+
+    // Anything else that is not a success may have been billed: the reservation is kept and the proxy stops.
+    const error = (type) => ({ type: "error", error: { type, message: "no" } });
+    const ambiguous = [
+      { status: 500, body: error("api_error") },
+      { status: 504, body: error("timeout_error") },
+      { status: 529, body: error("overloaded_error") },
+      // A listed status with another error type, with no error type, or with a body that is not the provider's.
+      { status: 429, body: error("overloaded_error") },
+      { status: 400, body: error("rate_limit_error") },
+      { status: 429, body: { error: { type: "rate_limit_error" } } },
+      { status: 429, body: "<html>slow down</html>" },
+      { status: 429, body: "" },
+      // A listed refusal that broke off before its end.
+      { status: 429, body: error("rate_limit_error"), breakAfter: true },
+      // Statuses that are neither a success nor an error of the provider's.
+      { status: 202, body: { type: "message", stop_reason: "end_turn", usage: USAGE } },
+      { status: 204, body: "" },
+      { status: 302, headers: { location: "https://elsewhere.example/v1/messages" }, body: "" },
+      { status: 409, body: error("conflict_error") },
+    ];
+    for (const answer of ambiguous) {
+      const upstream = await provider(() => answer);
+      const stopping = await proxyFor(upstream);
+      await call(stopping).catch(() => {});
+      await until(() => stopping.state().stopped !== null);
+      expect(stopping.state()).toMatchObject({
+        stopped: answer.breakAfter
+          ? "an answer broke off before its end"
+          : `an answer with status ${answer.status} is neither a success nor a refusal the provider is known not to bill`,
+        refusedByProvider: {},
+        spentMicroUsd: WORST,
+        reservedMicroUsd: 0,
+      });
+      expect(refusedAs(await call(stopping))).toEqual([403, "stopped"]);
+      expect(upstream.seen).toHaveLength(1);
+    }
+
+    // No answer of the other provider is known here to be such a refusal.
+    expect(PROVIDERS.openai.refusals).toEqual({});
+    const limited = await provider(() => ({ status: 429, body: { error: { type: "rate_limit_exceeded" } } }));
+    const openai = await proxyFor(limited, { provider: "openai" });
+    await call(openai, { path: "/v1/responses", body: { model: "model-plain" } });
+    expect(openai.state()).toMatchObject({
+      stopped: "an answer with status 429 is neither a success nor a refusal the provider is known not to bill",
+      spentMicroUsd: 60_000,
+    });
+  });
+
+  it("takes a clean end of an answer for a whole answer only with the provider's own last word", async () => {
+    const start = { type: "message_start", message: { usage: USAGE } };
+    const reason = { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 100 } };
+    const stop = { type: "message_stop" };
+    const notWhole = (what) => `a successful answer was not a whole one: ${what}`;
+    const cases = [
+      // A body with usage that is not a finished message.
+      [{ body: { stop_reason: null, usage: USAGE } }, "the body is not a message with the reason it stopped"],
+      [{ body: { type: "error", usage: USAGE } }, "the body is not a message with the reason it stopped"],
+      [{ body: "<html>ok</html>" }, "the body is not a message with the reason it stopped"],
+      [{ body: "" }, "the body is not a message with the reason it stopped"],
+      // A stream that ends cleanly, with usage in it, before the provider's last event.
+      [{ stream: [start] }, "the stream gave no reason for stopping"],
+      [
+        { stream: [start, { type: "message_delta", delta: {}, usage: { output_tokens: 100 } }, stop] },
+        "the stream gave no reason for stopping",
+      ],
+      [{ stream: [start, reason] }, "the stream did not reach message_stop"],
+      [{ stream: [reason, stop] }, "the stream has no message_start"],
+      [{ stream: [] }, "the stream has no message_start"],
+      // An error event in a stream that began as a success, wherever it comes.
+      [
+        { stream: [start, { type: "error", error: { type: "overloaded_error" } }] },
+        "the stream carried an error event",
+      ],
+      [
+        { stream: [start, { type: "error", error: { type: "overloaded_error" } }, reason, stop] },
+        "the stream carried an error event",
+      ],
+      [{ stream: [start, reason, stop, start] }, "the stream went on after message_stop"],
+      [{ stream: [start, start, reason, stop] }, "the stream started a second message"],
+    ];
+    for (const [answer, lacks] of cases) {
+      const upstream = await provider(() => answer);
+      const proxy = await proxyFor(upstream);
+      expect((await call(proxy)).status).toBe(200);
+      expect(proxy.state()).toMatchObject({ stopped: notWhole(lacks), spentMicroUsd: WORST, reservedMicroUsd: 0 });
+      expect(refusedAs(await call(proxy))).toEqual([403, "stopped"]);
+      expect(upstream.seen).toHaveLength(1);
+    }
+
+    const usage = { input_tokens: 10, output_tokens: 1 };
+    const completed = { type: "response.completed", response: { status: "completed", usage } };
+    const responses = [
+      [{ body: { status: "incomplete", usage } }, "the body is not a completed response"],
+      [{ body: { object: "list", usage } }, "the body is not a completed response"],
+      [{ stream: [{ type: "response.created", response: { usage } }] }, "the stream did not reach response.completed"],
+      [
+        { stream: [{ type: "response.completed", response: { status: "incomplete", usage } }] },
+        "the stream's last response is not completed",
+      ],
+      [
+        { stream: [{ type: "response.failed", response: { status: "failed", usage } }] },
+        "the stream carried a response.failed event",
+      ],
+      [
+        { stream: [{ type: "response.incomplete", response: { status: "incomplete", usage } }] },
+        "the stream carried a response.incomplete event",
+      ],
+      [{ stream: [{ type: "error", message: "no" }, completed] }, "the stream carried a error event"],
+      [{ stream: [completed, completed] }, "the stream went on after response.completed"],
+    ];
+    for (const [answer, lacks] of responses) {
+      const upstream = await provider(() => answer);
+      const proxy = await proxyFor(upstream, { provider: "openai" });
+      expect((await call(proxy, { path: "/v1/responses", body: { model: "model-plain" } })).status).toBe(200);
+      expect(proxy.state()).toMatchObject({ stopped: notWhole(lacks), spentMicroUsd: 60_000, reservedMicroUsd: 0 });
+    }
   });
 
   it("forwards a call only when its worst case fits under what is left of the ceiling", async () => {
@@ -667,7 +829,6 @@ describe("memory benchmark: the provider proxy", () => {
   it("stops for good when it cannot say what an answer cost, and keeps the whole reservation", async () => {
     const cases = [
       [{ body: { content: [] } }, "the answer carried no usage"],
-      [{ body: "<html>ok</html>" }, "the answer carried no usage"],
       [{ body: { usage: { input_tokens: 1 } } }, "the answer's usage has no token counts"],
       [{ body: { usage: { ...USAGE, speed: "fast" } } }, 'the answer was served at speed "fast"'],
       [{ body: { usage: { ...USAGE, service_tier: "priority" } } }, 'the answer was served at service_tier "priority"'],
@@ -690,6 +851,7 @@ describe("memory benchmark: the provider proxy", () => {
         {
           stream: [
             { type: "message_start", message: { model: "model-dearer", usage: USAGE } },
+            { type: "message_delta", delta: { stop_reason: "end_turn" } },
             { type: "message_stop" },
           ],
         },
@@ -699,11 +861,21 @@ describe("memory benchmark: the provider proxy", () => {
         { body: { usage: { ...USAGE, server_tool_use: { web_search_requests: 1 } } } },
         "the answer used the hosted tool count web_search_requests",
       ],
-      [{ stream: [{ type: "message_stop" }] }, "the answer carried no usage"],
+      [
+        {
+          stream: [
+            { type: "message_start", message: {} },
+            { type: "message_delta", delta: { stop_reason: "end_turn" } },
+            { type: "message_stop" },
+          ],
+        },
+        "the answer's usage has no token counts",
+      ],
       [
         { stream: [{ type: "message_start", message: { usage: USAGE } }], breakAfter: true },
-        "an answer broke off before its usage could be read",
+        "an answer broke off before its end",
       ],
+      [{ body: { usage: USAGE }, breakAfter: true }, "an answer broke off before its end"],
       [{ hangUp: true }, "a call was sent and never answered"],
     ];
     for (const [answer, reason] of cases) {
@@ -794,7 +966,8 @@ describe("memory benchmark: the provider proxy", () => {
       pauseMs: 150,
       stream: [
         { type: "message_start", message: { usage: { input_tokens: 1_000, output_tokens: 1 } } },
-        { type: "message_delta", usage: { output_tokens: 100 } },
+        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 100 } },
+        { type: "message_stop" },
       ],
     }));
     const proxy = await proxyFor(upstream);
@@ -862,31 +1035,51 @@ describe("memory benchmark: the provider proxy", () => {
     );
   });
 
-  it("refuses to start without a key, with bad prices, or towards a host that is not its provider's", async () => {
-    const start = (options) =>
-      startProviderProxy({
-        provider: "anthropic",
-        key: CANARY,
-        prices: PRICES,
-        ceilingMicroUsd: 1,
-        socketPath: join(scratch, "never.sock"),
-        ...options,
-      });
+  it("refuses to start without a key, with bad prices, or with anything that names another host", async () => {
+    const socketPath = join(scratch, "never.sock");
+    const shared = { provider: "anthropic", prices: PRICES, ceilingMicroUsd: 1, socketPath };
+    // With a key: every one of these is refused, so no proxy that holds a key is started here.
+    const start = (options) => startProviderProxy({ ...shared, key: "a-key-in-a-test", ...options });
     await expect(start({ key: "" })).rejects.toThrow("the anthropic proxy was given no key");
+    await expect(start({ key: undefined })).rejects.toThrow("the anthropic proxy was given no key");
     await expect(start({ provider: "other" })).rejects.toThrow('unknown provider "other"');
     await expect(start({ prices: { m: {} } })).rejects.toThrow("the anthropic prices: m.input must be");
     await expect(start({ prices: { m: { input: 1, output: 1 } } })).rejects.toThrow(
       "the anthropic prices: m.maxInputTokens must be a positive count of tokens",
     );
     await expect(start({ ceilingMicroUsd: 1.5 })).rejects.toThrow("the spend ceiling must be whole millionths");
-    for (const host of [
+    // A proxy with a key has no upstream but its provider's: nothing that could name one is an option.
+    for (const name of ["host", "standInHost", "upstream", "canary", "credential"])
+      await expect(start({ [name]: "http://127.0.0.1:9" })).rejects.toThrow(`a proxy has no option "${name}"`);
+
+    // The stand-in: a canary of the one shape, a loopback host, and no key.
+    const standIn = (options) =>
+      startStandInProxy({ ...shared, canary: CANARY, standInHost: "http://127.0.0.1:9", ...options });
+    expect(STAND_IN_CANARY.test(CANARY)).toBe(true);
+    for (const canary of [
+      "",
+      undefined,
+      "a-key-in-a-test",
+      "canary-key-7f3a91c2e5",
+      `${CANARY}0`,
+      `x${CANARY}`,
+      CANARY.toUpperCase(),
+      `${CANARY}\n`,
+    ])
+      await expect(standIn({ canary })).rejects.toThrow("a stand-in proxy sends a canary");
+    for (const name of ["key", "host", "upstream", "credential"])
+      await expect(standIn({ [name]: "a-key-in-a-test" })).rejects.toThrow(`a proxy has no option "${name}"`);
+    for (const standInHost of [
+      undefined,
       "https://example.com",
       "http://example.com:80",
       "http://127.0.0.1:80/x",
       "http://localhost:80",
       "http://127.0.0.1.example.com:80",
+      "https://api.anthropic.com",
     ])
-      await expect(start({ host })).rejects.toThrow("a stand-in host must be http://127.0.0.1:<port>");
+      await expect(standIn({ standInHost })).rejects.toThrow("a stand-in host must be http://127.0.0.1:<port>");
+    await expect(stat(socketPath)).rejects.toThrow("ENOENT");
     // The hosts and paths are the file's, not a caller's or an option's.
     expect(
       Object.fromEntries(Object.entries(PROVIDERS).map(([id, each]) => [id, [each.host, Object.keys(each.paths)]])),
@@ -896,7 +1089,7 @@ describe("memory benchmark: the provider proxy", () => {
     });
   });
 
-  it("runs from the command line with the key in its environment and not in its arguments", async () => {
+  it("runs from the command line as a stand-in only without a provider's key, and never with the canary in its arguments", async () => {
     const upstream = await provider();
     const files = { prices: join(scratch, "prices.json"), state: join(scratch, "cli-state.json") };
     const socketPath = join(scratch, "cli.sock");
@@ -907,14 +1100,49 @@ describe("memory benchmark: the provider proxy", () => {
         env: { PATH: process.env.PATH, ...env },
         stdio: ["ignore", "pipe", "pipe"],
       });
+    /** How a run that must not start ended: its exit code and what it said. */
+    const refusal = async (env, more = []) => {
+      const child = run(env, more);
+      let said = "";
+      child.stderr.on("data", (chunk) => (said += chunk));
+      const [code] = await once(child, "exit");
+      await expect(stat(socketPath)).rejects.toThrow("ENOENT");
+      return [code, said.trim()];
+    };
+    const standIn = ["--stand-in-host", upstream.host];
+    const ANTHROPIC = PROVIDERS.anthropic.keyEnv;
+    const OPENAI = PROVIDERS.openai.keyEnv;
 
-    const keyless = run({});
-    let complaint = "";
-    keyless.stderr.on("data", (chunk) => (complaint += chunk));
-    const [code] = await once(keyless, "exit");
-    expect([code, complaint.trim()]).toEqual([2, "ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY is not set"]);
+    // Without --stand-in-host it wants the provider's key, and takes no canary.
+    expect(await refusal({})).toEqual([2, `${ANTHROPIC} is not set`]);
+    expect(await refusal({ [STAND_IN_CANARY_ENV]: CANARY })).toEqual([
+      2,
+      `${STAND_IN_CANARY_ENV} is for a stand-in proxy (--stand-in-host), and this is not one`,
+    ]);
+    // With it, it does not start while a provider's key variable is set: this provider's or the
+    // other's, with a canary beside it or not, and whatever the variable holds.
+    for (const env of [
+      { [ANTHROPIC]: "a-key-in-a-test", [STAND_IN_CANARY_ENV]: CANARY },
+      { [ANTHROPIC]: "a-key-in-a-test" },
+      { [ANTHROPIC]: CANARY },
+      { [ANTHROPIC]: "", [STAND_IN_CANARY_ENV]: CANARY },
+    ])
+      expect(await refusal(env, standIn)).toEqual([2, `a stand-in proxy does not start while ${ANTHROPIC} is set`]);
+    expect(await refusal({ [OPENAI]: "a-key-in-a-test", [STAND_IN_CANARY_ENV]: CANARY }, standIn)).toEqual([
+      2,
+      `a stand-in proxy does not start while ${OPENAI} is set`,
+    ]);
+    // And it sends nothing but a canary of the one shape.
+    expect(await refusal({}, standIn)).toEqual([2, `${STAND_IN_CANARY_ENV} is not set`]);
+    expect((await refusal({ [STAND_IN_CANARY_ENV]: "a-key-in-a-test" }, standIn))[1]).toContain(
+      "a stand-in proxy sends a canary",
+    );
+    expect((await refusal({ [STAND_IN_CANARY_ENV]: CANARY }, ["--stand-in-host", "https://example.com"]))[1]).toBe(
+      "a stand-in host must be http://127.0.0.1:<port>",
+    );
+    expect(upstream.seen).toHaveLength(0);
 
-    const child = run({ ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: CANARY }, ["--stand-in-host", upstream.host]);
+    const child = run({ [STAND_IN_CANARY_ENV]: CANARY }, standIn);
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));

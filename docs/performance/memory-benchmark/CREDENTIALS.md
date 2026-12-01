@@ -172,6 +172,24 @@ the call is made. A count of calls in flight does not do that.
   it (the body, or the stream's usage events) is priced in whole millionths of a dollar,
   rounded up, and replaces the reservation. The proxy reads an answer to its end even when the
   caller has gone, because the provider bills what it generated.
+- **The end of an HTTP answer is not the end of the provider's.** Usage is taken only from a
+  whole answer: status 200, and either a body that is a finished message (it says why it
+  stopped) or a stream that reached the provider's own last event (`message_start`, a
+  `message_delta` with the reason, `message_stop`) with no `error` event in it, which the
+  provider can send in a stream that began as a success
+  (platform.claude.com/docs/en/build-with-claude/streaming, read 2026-12-01). A successful
+  answer that ends cleanly short of that is treated as usage that cannot be read.
+- **An answer that is not a success** gives its reservation back only when it is a refusal of
+  the call as it stands, by status and error type together: 400 `invalid_request_error`, 401
+  `authentication_error`, 402 `billing_error`, 403 `permission_error`, 404 `not_found_error`,
+  413 `request_too_large`, 429 `rate_limit_error` (platform.claude.com/docs/en/api/errors, read
+  2026-12-01). The provider's pages describe these as a problem with the request, the key, the
+  account or a limit that is reached; none of them says in so many words that an error is not
+  billed, so the list is this short on purpose. Every other answer that is not a success (500
+  `api_error`, 504 `timeout_error`, 529 `overloaded_error`, a listed status with another body,
+  any other status) keeps its whole reservation as spend and stops the proxy. A run against an
+  overloaded provider therefore fails, by name, where it could have retried. For OpenAI the
+  list is empty until that provider's pages have been read.
 - **When usage cannot be read or priced** (an answer that broke off, a successful answer with
   no usage, a kind of token the model has no price for), the reservation stays as spend, in
   full, and the proxy stops forwarding for good. The run is reported as failed for that reason.
@@ -289,9 +307,13 @@ and code, made in its own pull request before any ORCA arm is compared.
 
 The boundary does not depend on the keys being real. It is checked on the GitHub-hosted runner
 the scheduled runs use, on every pull request that touches it and again at the start of every
-scheduled run, with a **canary**: a random string made in the job and handed to a proxy exactly
-as a key is, with a stand-in provider as the proxy's upstream. A check that fails stops the job
-before the step that has the secrets.
+scheduled run, with a **canary**: a random string made in the job and handed to a stand-in
+proxy, whose upstream is a stand-in provider on the runner's loopback. A stand-in proxy is the
+same code started another way, and it cannot hold a key: it reads the canary from a variable of
+its own (`ORCA_MEMORY_BENCH_STAND_IN_CANARY`), sends nothing that does not have the canary's
+fixed shape, and does not start while a provider's key variable is set, whatever is in it. A
+proxy started with a key has no option, argument or variable that names another host than its
+provider's. A check that fails stops the job before the step that has the secrets.
 
 | Claim | Check, run inside the sandbox as `orca-bench` unless said |
 | --- | --- |
@@ -349,8 +371,8 @@ price file has one model, `claude-opus-5-5`, with the figures Anthropic publishe
 2026-12-01: its worst case is 1,000,000 input tokens at the 1-hour cache write price and
 128,000 output tokens, $10.56 a call, so a ceiling below that forwards nothing. It has no
 OpenAI model, because that provider's published prices and limits have not been read, so the
-OpenAI proxy refuses every call. No proxy has been started with a key or towards a provider:
-outside its tests nothing starts one. The gateway's hosted backends, which are what would call
+OpenAI proxy refuses every call. Every proxy those tests start is a stand-in proxy; none has
+been started with a key or towards a provider, and outside the tests nothing starts one. The gateway's hosted backends, which are what would call
 through a proxy's socket, are not built, so a report's cost does not qualify yet
 (`qualifies.cost` stays `false`).
 

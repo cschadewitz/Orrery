@@ -5,8 +5,10 @@
  *
  * One proxy serves one provider. It listens on a socket file, in a directory only its own
  * account can open, and forwards a fixed list of `POST` paths to one fixed host, adding the
- * key. A caller chooses none of: the host, the key, the header the key travels in. Everything
- * else is answered here and never reaches the provider:
+ * key. A caller chooses none of: the host, the key, the header the key travels in. Neither
+ * does whoever starts it: a proxy that is given a provider's key (`startProviderProxy`, or the
+ * command line without `--stand-in-host`) sends to the provider's host and has nothing that
+ * names another. Everything else is answered here and never reaches the provider:
  *
  * - another method, path or query string (404);
  * - a body that is not JSON, or names no model, or caps its output with something that is
@@ -33,21 +35,36 @@
  * provider reports in it (the body, or the stream's events) is priced in whole millionths of a
  * dollar, rounded up, and replaces the reservation. The proxy reads an answer to its end even
  * when the caller has gone, because the provider bills what it generated and not what was read.
- * An answer that is not a success is taken as not billed.
+ *
+ * A reservation is given back in one other case only: the provider refused the call, with a
+ * status and an error type that are both in `PROVIDERS.<id>.refusals`. Those are the answers
+ * the provider's pages describe as a refusal of the request as it stands (what it holds, whose
+ * key it carries, a limit that is reached), which is made before a model runs. No page says in
+ * so many words that an error is not billed, so the list is short and everything outside it,
+ * an overloaded or failing provider among it, counts as an answer that may have been billed.
  *
  * **Stopping.** The proxy stops forwarding, for good, when it can no longer say what the run
- * cost, and the call's whole reservation is then kept as spend: a successful answer with no
- * usage in it, usage it has no price for (a cache write with no cache price, a tier other than
- * standard, inference in a place that is not the standard one, a hosted tool's count, more
- * than the one round of sampling it knows how to read), an answer from another model than the
- * one that was asked for, an answer that broke off, a call that was sent and never answered,
- * or usage that cost more than the reservation, which means a pinned limit or price is not the
- * provider's. `state().stopped` says why.
+ * cost, and the call's whole reservation is then kept as spend: a successful answer that is
+ * not a whole one (the end of an HTTP answer is not the end of the provider's: a body has to
+ * be a finished message, and a stream has to have reached the provider's own last event with
+ * no error event in it), a successful answer with no usage in it, usage it has no price for (a
+ * cache write with no cache price, a tier other than standard, inference in a place that is
+ * not the standard one, a hosted tool's count, more than the one round of sampling it knows
+ * how to read), an answer from another model than the one that was asked for, an answer that
+ * broke off, an answer with any status that is neither a success nor a listed refusal, a call
+ * that was sent and never answered, or usage that cost more than the reservation, which means
+ * a pinned limit or price is not the provider's. `state().stopped` says why.
  *
  * It keeps counts and totals (`state()`), and writes them to `stateFile` after every call when
  * given one. It never logs or stores a header or a body, and nothing it writes holds the key.
  * It has no token of its own: one would have to be held in the account it is meant to keep
  * out. Its count of forwarded calls is compared with the gateway's instead.
+ *
+ * **The stand-in.** Tests and the boundary check need a proxy whose upstream is not the
+ * provider. That is another way to start one (`startStandInProxy`, `--stand-in-host`), and it
+ * cannot hold a provider's key: what it sends where a key goes is a canary of a fixed shape
+ * (`STAND_IN_CANARY`), read from a variable of its own, and it does not start while a
+ * provider's key variable is set, whatever is in it.
  */
 import { once } from "node:events";
 import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -166,6 +183,63 @@ export const PROVIDERS = {
       if (data?.type === "message_delta" && data.usage) return { ...seen, ...data.usage };
       return seen;
     },
+    /**
+     * What a successful answer lacks to be a whole one, or null. A body is a message with the
+     * reason it stopped. A stream is `message_start`, a `message_delta` with the reason, and
+     * `message_stop` as its end, with no `error` event (the provider sends one in a stream that
+     * began as a success): platform.claude.com/docs/en/build-with-claude/streaming, read 2026-12-01.
+     */
+    whole: {
+      body: (body) =>
+        body?.type === "message" && typeof body.stop_reason === "string" && body.stop_reason !== ""
+          ? null
+          : "the body is not a message with the reason it stopped",
+      stream: () => {
+        let started = false;
+        let reason = false;
+        let stopped = false;
+        let broken = null;
+        return {
+          see(data) {
+            if (stopped) broken ??= "the stream went on after message_stop";
+            else if (data?.type === "error") broken ??= "the stream carried an error event";
+            else if (data?.type === "message_start") {
+              if (started) broken ??= "the stream started a second message";
+              started = true;
+            } else if (data?.type === "message_delta") {
+              if (typeof data.delta?.stop_reason === "string" && data.delta.stop_reason !== "") reason = true;
+            } else if (data?.type === "message_stop") stopped = true;
+          },
+          lacks: () =>
+            broken ??
+            (!started
+              ? "the stream has no message_start"
+              : !reason
+                ? "the stream gave no reason for stopping"
+                : !stopped
+                  ? "the stream did not reach message_stop"
+                  : null),
+        };
+      },
+    },
+    /**
+     * The answers that are a refusal of the call as it stands, by status and error type
+     * (platform.claude.com/docs/en/api/errors, read 2026-12-01): a problem with the request, the
+     * key, the account's billing, its permissions, the path, the request's size, or a rate or
+     * spend limit that is reached. A reservation is given back for these and for no other
+     * answer. `api_error` (500), `timeout_error` (504, "timed out while processing") and
+     * `overloaded_error` (529) are not here.
+     */
+    refusals: {
+      400: "invalid_request_error",
+      401: "authentication_error",
+      402: "billing_error",
+      403: "permission_error",
+      404: "not_found_error",
+      413: "request_too_large",
+      429: "rate_limit_error",
+    },
+    errorType: (body) => (body?.type === "error" ? body.error?.type : undefined),
   },
   openai: {
     host: "https://api.openai.com",
@@ -186,6 +260,37 @@ export const PROVIDERS = {
     bodyUsage: (body) => body?.usage && { ...body.usage, service_tier: body.service_tier },
     eventUsage: (seen, data) =>
       data?.response?.usage ? { ...data.response.usage, service_tier: data.response.service_tier } : seen,
+    /**
+     * A whole answer here is a response whose status is `completed`, as a body or as the
+     * stream's `response.completed` event, with no `error`, `response.failed` or
+     * `response.incomplete` event. That is narrower than what the provider may bill (an
+     * incomplete response has usage too), which errs on the side of stopping. The provider's
+     * pages have not been read for this (see prices.json), and no model is priced, so nothing
+     * is called through this proxy yet.
+     */
+    whole: {
+      body: (body) =>
+        body?.object === "response" && body.status === "completed" ? null : "the body is not a completed response",
+      stream: () => {
+        let completed = false;
+        let broken = null;
+        return {
+          see(data) {
+            if (completed) broken ??= "the stream went on after response.completed";
+            else if (["error", "response.failed", "response.incomplete"].includes(data?.type))
+              broken ??= `the stream carried a ${data.type} event`;
+            else if (data?.type === "response.completed") {
+              if (data.response?.status === "completed") completed = true;
+              else broken ??= "the stream's last response is not completed";
+            }
+          },
+          lacks: () => broken ?? (completed ? null : "the stream did not reach response.completed"),
+        };
+      },
+    },
+    /** No answer of this provider is known here to be a refusal that is not billed. */
+    refusals: {},
+    errorType: () => undefined,
   },
 };
 
@@ -302,8 +407,20 @@ async function bodyOf(req) {
   return Buffer.concat(chunks);
 }
 
+/** The only thing a stand-in proxy sends where a key goes. No provider's key has this shape. */
+export const STAND_IN_CANARY = /^orca-canary-[0-9a-f]{32}$/;
+/** Where the command line reads that canary from. A provider's key is never read from it. */
+export const STAND_IN_CANARY_ENV = "ORCA_MEMORY_BENCH_STAND_IN_CANARY";
+
+const OPTIONS = ["provider", "prices", "ceilingMicroUsd", "socketPath", "stateFile"];
+const onlyOptions = (given, more) => {
+  for (const name of Object.keys(given))
+    if (![...OPTIONS, ...more].includes(name)) throw new Error(`a proxy has no option ${JSON.stringify(name)}`);
+};
+
 /**
- * Start a proxy for `provider` (a key of `PROVIDERS`).
+ * Start a proxy for `provider` (a key of `PROVIDERS`) that holds its key and sends to its
+ * host. There is no option that names another host.
  *
  *   key              the provider's key. Held in this closure and sent only to the host.
  *   prices           `{ <model id>: { input, output, cacheRead?, cacheWrite5m?, cacheWrite1h?,
@@ -312,37 +429,55 @@ async function bodyOf(req) {
  *   socketPath       the socket file to listen on. Its directory has to belong to this
  *                    account and be closed to every other (mode 700).
  *   stateFile        when given, `state()` is written there after every call (mode 600)
- *   host             only for tests and the boundary check: a stand-in for the provider's
- *                    host. It must be `http://127.0.0.1:<port>`; anything else is refused.
  *
  * Returns `{ socketPath, state(), close() }`.
  */
-export async function startProviderProxy({
-  provider,
-  key,
-  prices,
-  ceilingMicroUsd,
-  socketPath,
-  stateFile = null,
-  host = null,
-}) {
-  const rules = PROVIDERS[provider];
-  if (!rules) throw new Error(`unknown provider ${JSON.stringify(provider)}`);
+export async function startProviderProxy(options) {
+  onlyOptions(options, ["key"]);
+  const { provider, key } = options;
+  if (!PROVIDERS[provider]) throw new Error(`unknown provider ${JSON.stringify(provider)}`);
   if (typeof key !== "string" || key.length === 0) throw new Error(`the ${provider} proxy was given no key`);
+  return start({ ...options, credential: key, upstream: new URL(PROVIDERS[provider].host) });
+}
+
+/**
+ * Start a proxy for `provider` whose upstream is a stand-in on this machine's loopback, for
+ * tests and the boundary check. It takes no key: `canary` is what it sends where a key goes,
+ * and has to have the shape `STAND_IN_CANARY`. `standInHost` is `http://127.0.0.1:<port>`.
+ * The other options are `startProviderProxy`'s.
+ */
+export async function startStandInProxy(options) {
+  onlyOptions(options, ["canary", "standInHost"]);
+  const { provider, canary, standInHost } = options;
+  if (!PROVIDERS[provider]) throw new Error(`unknown provider ${JSON.stringify(provider)}`);
+  if (typeof canary !== "string" || !STAND_IN_CANARY.test(canary))
+    throw new Error("a stand-in proxy sends a canary (orca-canary- and 32 hex digits) and nothing else as a key");
+  if (typeof standInHost !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(standInHost))
+    throw new Error("a stand-in host must be http://127.0.0.1:<port>");
+  return start({ ...options, credential: canary, upstream: new URL(standInHost) });
+}
+
+async function start({ provider, credential: key, upstream, prices, ceilingMicroUsd, socketPath, stateFile = null }) {
+  const rules = PROVIDERS[provider];
   const problems = priceProblems(prices);
   if (problems.length) throw new Error(`the ${provider} prices: ${problems.join("; ")}`);
   if (count(ceilingMicroUsd) === null) throw new Error("the spend ceiling must be whole millionths of a dollar");
-  if (host !== null && !/^http:\/\/127\.0\.0\.1:\d+$/.test(host))
-    throw new Error("a stand-in host must be http://127.0.0.1:<port>");
   if (typeof socketPath !== "string" || !socketPath.startsWith("/"))
     throw new Error("the socket file needs an absolute path");
   const directory = statSync(dirname(socketPath));
   if (directory.uid !== process.getuid() || (directory.mode & 0o077) !== 0)
     throw new Error("the socket file's directory must belong to this account and be closed to every other (mode 700)");
-  const upstream = new URL(host ?? rules.host);
   const send = upstream.protocol === "https:" ? httpsRequest : httpRequest;
 
-  const totals = { forwarded: 0, answered: 0, refused: {}, spentMicroUsd: 0, reservedMicroUsd: 0, models: {} };
+  const totals = {
+    forwarded: 0,
+    answered: 0,
+    refused: {},
+    refusedByProvider: {},
+    spentMicroUsd: 0,
+    reservedMicroUsd: 0,
+    models: {},
+  };
   let stopped = null;
   /** Billed calls that do not fit yet, in the order they came: `{ worst, go(reason | null) }`. */
   const waiting = [];
@@ -429,13 +564,14 @@ export async function startProviderProxy({
         upstream,
         { method: "POST", path, headers: { ...headers, "content-length": body.length } },
         (answer) => {
-          const ok = answer.statusCode >= 200 && answer.statusCode < 300;
+          const ok = answer.statusCode === 200;
           const passed = {};
           for (const name of RESPONSE_HEADERS)
             if (answer.headers[name] !== undefined) passed[name] = answer.headers[name];
           res.writeHead(answer.statusCode, passed);
 
           const stream = String(answer.headers["content-type"] ?? "").includes("text/event-stream");
+          const whole = rules.whole.stream();
           let seen;
           let answeredBy;
           let text = "";
@@ -443,11 +579,14 @@ export async function startProviderProxy({
             ? eventReader((data) => {
                 seen = rules.eventUsage(seen, data);
                 answeredBy ??= rules.answeredBy?.event(data);
+                whole.see(data);
               })
-            : (chunk) => (text += chunk);
+            : (chunk) => {
+                if (text.length <= MAX_BODY_BYTES) text += chunk;
+              };
           answer.setEncoding("utf8");
           answer.on("data", (chunk) => {
-            if (ok && billed) read(chunk);
+            if (billed) read(chunk);
             if (!callerGone) res.write(chunk);
           });
           let ended = false;
@@ -455,22 +594,40 @@ export async function startProviderProxy({
           answer.on("close", () => {
             if (ended) return;
             res.destroy();
-            // An answer that is not a success is not billed. A success that broke off was.
-            finish(ok ? null : 0, "an answer broke off before its usage could be read");
+            // Whatever its status was, an answer that broke off may have been billed.
+            finish(null, "an answer broke off before its end");
           });
           answer.on("end", () => {
             ended = true;
             totals.answered++;
             if (!callerGone) res.end();
-            if (!ok || !billed) return finish(0);
-            if (!stream) {
+            if (!billed) return finish(0);
+            let answered;
+            if (!stream && text.length <= MAX_BODY_BYTES) {
               try {
-                const answered = JSON.parse(text);
-                seen = rules.bodyUsage(answered);
-                answeredBy = rules.answeredBy?.body(answered);
+                answered = JSON.parse(text);
               } catch {
-                seen = undefined;
+                answered = undefined;
               }
+            }
+            if (!ok) {
+              // Given back only for a refusal the provider is known to make before a model runs.
+              const type = rules.errorType(answered);
+              if (type !== undefined && rules.refusals[answer.statusCode] === type) {
+                const name = `${answer.statusCode} ${type}`;
+                totals.refusedByProvider[name] = (totals.refusedByProvider[name] ?? 0) + 1;
+                return finish(0);
+              }
+              return finish(
+                null,
+                `an answer with status ${answer.statusCode} is neither a success nor a refusal the provider is known not to bill`,
+              );
+            }
+            const lacks = stream ? whole.lacks() : rules.whole.body(answered);
+            if (lacks) return finish(null, `a successful answer was not a whole one: ${lacks}`);
+            if (!stream) {
+              seen = rules.bodyUsage(answered);
+              answeredBy = rules.answeredBy?.body(answered);
             }
             const { tokens, unpriced } = rules.usage(seen);
             if (unpriced) return finish(null, unpriced);
@@ -602,34 +759,52 @@ function usage() {
   return [
     "usage: node provider-proxy.js --provider <anthropic|openai> --prices <file> --ceiling-micro-usd <n>",
     "                              --socket <file> [--state-file <file>]",
-    "                              [--stand-in-host http://127.0.0.1:<port>]",
-    "The key is read from the provider's environment variable and from nowhere else.",
+    "       The key is read from the provider's environment variable and from nowhere else,",
+    "       and is sent to the provider's host and nowhere else.",
+    "",
+    "       node provider-proxy.js ... --stand-in-host http://127.0.0.1:<port>",
+    `       A stand-in for tests: it sends the canary in ${STAND_IN_CANARY_ENV} to that host,`,
+    "       and does not start while a provider's key variable is set.",
   ].join("\n");
 }
 
-/** The command line: one proxy, until SIGTERM or SIGINT. The key comes from the environment only. */
+/**
+ * The command line: one proxy, until SIGTERM or SIGINT. Without `--stand-in-host` it holds the
+ * provider's key, from the environment only, and nothing on the command line or in the
+ * environment names another host for it. With `--stand-in-host` it is a stand-in, and refuses
+ * to start, before it reads or opens anything else, while any provider's key variable is set.
+ */
 async function main(argv, env) {
   const options = {};
   for (let i = 0; i < argv.length; i += 2) {
     if (!argv[i].startsWith("--") || argv[i + 1] === undefined) throw new Error(usage());
     options[argv[i].slice(2)] = argv[i + 1];
   }
+  const standIn = options["stand-in-host"] !== undefined;
+  const keyVariables = Object.values(PROVIDERS).map((each) => each.keyEnv);
+  if (standIn)
+    for (const name of keyVariables)
+      if (env[name] !== undefined) throw new Error(`a stand-in proxy does not start while ${name} is set`);
+  if (!standIn && env[STAND_IN_CANARY_ENV] !== undefined)
+    throw new Error(`${STAND_IN_CANARY_ENV} is for a stand-in proxy (--stand-in-host), and this is not one`);
   const rules = PROVIDERS[options.provider];
   if (!rules || !options.prices || !options.socket || options["ceiling-micro-usd"] === undefined)
     throw new Error(usage());
-  const key = env[rules.keyEnv];
-  delete env[rules.keyEnv];
-  if (!key) throw new Error(`${rules.keyEnv} is not set`);
+  const from = standIn ? STAND_IN_CANARY_ENV : rules.keyEnv;
+  const credential = env[from];
+  delete env[from];
+  if (!credential) throw new Error(`${from} is not set`);
   const all = JSON.parse(readFileSync(options.prices, "utf8"));
-  const proxy = await startProviderProxy({
+  const shared = {
     provider: options.provider,
-    key,
     prices: all[options.provider] ?? {},
     ceilingMicroUsd: Number(options["ceiling-micro-usd"]),
     socketPath: options.socket,
     stateFile: options["state-file"] ?? null,
-    host: options["stand-in-host"] ?? null,
-  });
+  };
+  const proxy = standIn
+    ? await startStandInProxy({ ...shared, canary: credential, standInHost: options["stand-in-host"] })
+    : await startProviderProxy({ ...shared, key: credential });
   const { neverFits } = proxy.state();
   if (neverFits.length)
     console.error(
