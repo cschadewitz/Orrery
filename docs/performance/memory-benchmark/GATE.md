@@ -14,7 +14,7 @@ off a table.
 
 **The gate cannot pass yet**, by construction: the run-to-run spread is not recorded
 (`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), and no
-report measures cost (#1390) or leaks (#1389) yet. Each of those is "not measured", and a
+report measures cost (#1392) or leaks (#1389) yet. Each of those is "not measured", and a
 figure nobody measured is never a pass.
 
 ## The rule
@@ -71,7 +71,7 @@ correction anywhere in the suite, no arm can pass; that is a finding about the s
 then too easy to tell the arms apart, and the fix is a suite revision.
 
 **Cost** is what the run's model calls would be billed, as the model gateway computes it from
-the usage each provider reports and the prices pinned beside each agent's model (#1390). It is
+the usage each provider reports and the prices pinned beside each agent's model (#1392). It is
 compared within one configuration, where both arms use the same agents and models. It is kept
 in whole millionths of a dollar, and "no more than 10%" includes exactly 10%.
 
@@ -140,4 +140,4 @@ run, as a change to the gate:
 - This document and `gate.json` are merged. The first ORCA-arm report (#1400) cites that merge
   commit, and its stamp names the gate file it ran under.
 - `success.measuredSpreadPoints` is set from #1389's measurement, in its own pull request.
-- Reports carry cost (#1390) and leaks (#1389).
+- Reports carry cost (with the hosted models, #1392) and leaks (#1389).
