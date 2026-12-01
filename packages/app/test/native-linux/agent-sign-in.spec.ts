@@ -7,6 +7,8 @@
  * Codex needs an account, so the panel is given stand-ins: `codex-acp` starts ORCA's scripted ACP
  * agent, and the `codex` beside it (the one the app runs to sign in) prints a sign-in page and
  * code as Codex does, then waits until the test approves it, as a person would in a browser.
+ * The app asks before it runs that `codex`, in a native dialog naming it; the test answers it
+ * in main, and checks what it named.
  */
 import { test, expect } from "@playwright/test";
 import { chmod, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -84,6 +86,18 @@ test("signs Codex in from Connect an agent, and the connection test then passes"
   const page = launched.page;
   try {
     await firstRunSetup(launched.app, page, chosen);
+    // The confirmation the sign-in asks for, answered "Run sign-in" and recorded.
+    await launched.app.evaluate(({ dialog }) => {
+      const asked: string[] = [];
+      (globalThis as { signInAsked?: string[] }).signInAsked = asked;
+      const original = dialog.showMessageBox.bind(dialog);
+      dialog.showMessageBox = async (...args: unknown[]) => {
+        const options = (args.length > 1 ? args[1] : args[0]) as { message?: string; detail?: string };
+        if (!options.message?.includes("sign-in")) return original(...(args as Parameters<typeof original>));
+        asked.push(`${options.message}\n${options.detail ?? ""}`);
+        return { response: 1, checkboxChecked: false };
+      };
+    });
     await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Agents" }).click();
     await expect(page.getByText("No agents configured")).toBeVisible({ timeout: 30_000 });
     await page.locator(".orca-state").getByRole("button", { name: "Connect an agent" }).click();
@@ -99,6 +113,9 @@ test("signs Codex in from Connect an agent, and the connection test then passes"
     await expect(panel.getByLabel("Sign-in code")).toHaveText(CODE, { timeout: 30_000 });
     await expect(panel.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
     await expect(panel.getByText("auth.openai.com", { exact: true })).toBeVisible();
+    const asked = await launched.app.evaluate(() => (globalThis as { signInAsked?: string[] }).signInAsked ?? []);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain(`${join(bin, "codex")} login --device-auth`);
     const first = Number((await readFile(pids, "utf8")).trim().split("\n")[0]);
     await panel.getByRole("button", { name: "Cancel sign-in" }).click();
     await expect.poll(() => alive(first), { timeout: 15_000 }).toBe(false);

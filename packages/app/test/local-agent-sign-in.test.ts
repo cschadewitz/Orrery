@@ -1,17 +1,31 @@
 /**
  * A local agent's own device-code sign-in, run from "Connect an agent" (#1372), against
- * stand-in executables: the link and code reach the prompt, only a link on the preset's origins
- * is offered, the profile variables reach the agent, a failure says nothing the agent printed,
- * and cancelling stops the agent and what it started.
+ * stand-in executables:
+ * - what the renderer sends cannot make main run anything: only a preset with a device sign-in,
+ *   only its own fields, only a pinned build where the preset pins one, and only after the
+ *   person's confirmation of that very executable;
+ * - the link and code reach the prompt, only a link on the preset's origins is offered, the
+ *   profile variables reach the agent, and a failure says nothing the agent printed;
+ * - cancelling or the timeout stops the agent and what it started, a process that ignores
+ *   SIGTERM is killed, the attempt settles even if no exit is ever reported, and nothing
+ *   printed after the end reaches the prompt.
  */
+import { EventEmitter } from "node:events";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ChildProcess } from "node:child_process";
 import { agentPreset } from "../src/agent-presets.js";
-import { signInLocalAgent } from "../src/main/local-agent-sign-in.js";
+import {
+  parseLocalSignInRequest,
+  signInLocalAgent,
+  type LocalSignInOptions,
+  type LocalSignInPlan,
+} from "../src/main/local-agent-sign-in.js";
 
 const posix = process.platform !== "win32";
+const COPILOT_PIN = agentPreset("copilot").deviceSignIn!.verifiedSha256!["linux-x64"]!;
 let dir: string;
 
 beforeAll(async () => {
@@ -39,8 +53,96 @@ async function alive(pid: number): Promise<boolean> {
   return !/^\d+ \(.*\) Z/.test(stat);
 }
 
+/** A Linux x64 computer where the stand-in hashes to Copilot's pin and the person says yes. */
+function options(over: Partial<LocalSignInOptions> = {}): LocalSignInOptions & { plans: LocalSignInPlan[] } {
+  const plans: LocalSignInPlan[] = [];
+  return {
+    plans,
+    confirm: async (plan) => {
+      plans.push(plan);
+      return true;
+    },
+    platform: "linux",
+    arch: "x64",
+    digest: async () => COPILOT_PIN,
+    ...over,
+  };
+}
+
+const copilotRequest = async (path: string) => ({
+  preset: agentPreset("copilot"),
+  command: path,
+  values: { COPILOT_HOME: await mkdtemp(join(dir, "copilot-home-")) },
+});
+
+const ghostProcess = (pid: number | undefined): ChildProcess =>
+  Object.assign(new EventEmitter(), {
+    pid,
+    stdout: null,
+    stderr: null,
+    exitCode: null,
+    signalCode: null,
+  }) as unknown as ChildProcess;
+
+describe("what the renderer sends", () => {
+  it("names a preset with a device sign-in, and passes only that preset's fields as plain strings", () => {
+    expect(parseLocalSignInRequest({ kind: "codex", command: "codex-acp", values: { EXTRA: "x" } })).toEqual({
+      preset: agentPreset("codex"),
+      command: "codex-acp",
+      values: {},
+    });
+    expect(
+      parseLocalSignInRequest({ kind: "copilot", command: "/c", values: { COPILOT_HOME: "/h", PATH: "/evil" } }),
+    ).toEqual({ preset: agentPreset("copilot"), command: "/c", values: { COPILOT_HOME: "/h" } });
+    for (const params of [
+      undefined,
+      "codex",
+      { kind: "claude", command: "claude-agent-acp" },
+      { kind: "custom", command: "/bin/sh" },
+      { kind: "codex", command: 42 },
+      { kind: "codex", command: "codex-acp\0" },
+      { kind: "codex", command: "x".repeat(4097) },
+    ])
+      expect(parseLocalSignInRequest(params)).toEqual({ refused: "This agent cannot be signed in from the app." });
+    expect(parseLocalSignInRequest({ kind: "copilot", command: "/c", values: { COPILOT_HOME: ["/h"] } })).toEqual({
+      refused: "Copilot profile is not a usable value.",
+    });
+  });
+});
+
 describe.runIf(posix)("local agent sign-in", () => {
-  it("shows Copilot's link and code, gives it its profile, and resolves once it succeeds", async () => {
+  it("runs nothing the person did not confirm, nor a Copilot that is not the pinned build", async () => {
+    const marker = join(dir, "ran");
+    const copilot = await script("copilot-never", `touch '${marker}'`);
+    const spawn = vi.fn();
+    const signal = new AbortController().signal;
+    await expect(
+      signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm: async () => false })),
+    ).rejects.toThrow(/sign-in was not run/);
+    const confirm = vi.fn(async () => true);
+    for (const over of [
+      { digest: async () => "0".repeat(64) },
+      { arch: "riscv64" },
+      { digest: () => Promise.reject(new Error("EACCES")) },
+    ])
+      await expect(
+        signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm, spawn, ...over })),
+      ).rejects.toThrow(/is not the GitHub Copilot CLI build ORCA verified/);
+    // The real digest of a stand-in is not the pin either.
+    const real = options({ confirm, spawn });
+    delete real.digest;
+    await expect(signInLocalAgent(await copilotRequest(copilot), () => {}, signal, real)).rejects.toThrow(
+      /not the GitHub Copilot CLI build ORCA verified/,
+    );
+    await expect(
+      signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm, spawn, platform: "win32" })),
+    ).rejects.toThrow(/not offered on Windows/);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    await expect(readFile(marker)).rejects.toThrow();
+  });
+
+  it("asks about the resolved executable, shows Copilot's link and code, and gives it its profile", async () => {
     const copilot = await script(
       "copilot",
       [
@@ -52,15 +154,13 @@ describe.runIf(posix)("local agent sign-in", () => {
         "exit 0",
       ].join("\n"),
     );
-    const home = await mkdtemp(join(dir, "copilot-home-"));
+    const request = await copilotRequest(copilot);
     const prompts: unknown[] = [];
-    await signInLocalAgent(
-      { preset: agentPreset("copilot"), command: copilot, values: { COPILOT_HOME: home } },
-      (prompt) => prompts.push(prompt),
-      new AbortController().signal,
-    );
+    const opts = options();
+    await signInLocalAgent(request, (prompt) => prompts.push(prompt), new AbortController().signal, opts);
+    expect(opts.plans).toEqual([{ label: "GitHub Copilot CLI", program: copilot, args: ["login", "--device-code"] }]);
     expect(prompts).toEqual([{ url: "https://github.com/login/device", code: "ABCD-1234" }]);
-    expect((await readFile(join(home, "args"), "utf8")).trim()).toBe("login --device-code");
+    expect((await readFile(join(request.values.COPILOT_HOME, "args"), "utf8")).trim()).toBe("login --device-code");
   });
 
   it("runs codex beside codex-acp for Codex, and never offers a link elsewhere", async () => {
@@ -79,58 +179,100 @@ describe.runIf(posix)("local agent sign-in", () => {
     );
     await chmod(join(bin, "codex"), 0o755);
     const prompts: unknown[] = [];
+    const digest = vi.fn(async () => "");
+    const opts = options({ digest });
     await signInLocalAgent(
       { preset: agentPreset("codex"), command: join(bin, "codex-acp"), values: {} },
       (prompt) => prompts.push(prompt),
       new AbortController().signal,
+      opts,
     );
+    expect(opts.plans).toEqual([{ label: "Codex", program: join(bin, "codex"), args: ["login", "--device-auth"] }]);
+    expect(digest).not.toHaveBeenCalled();
     expect(prompts).toEqual([{ url: "https://auth.openai.com/codex/device", code: "WXYZ-12345" }]);
   });
 
   it("says the sign-in failed without repeating what the agent printed", async () => {
     const copilot = await script("copilot-fails", "echo 'token gho_not-for-anyone'; exit 1");
-    const home = await mkdtemp(join(dir, "copilot-home-"));
-    const failed = signInLocalAgent(
-      { preset: agentPreset("copilot"), command: copilot, values: { COPILOT_HOME: home } },
-      () => {},
-      new AbortController().signal,
-    );
+    const failed = signInLocalAgent(await copilotRequest(copilot), () => {}, new AbortController().signal, options());
     await expect(failed).rejects.toThrow(/GitHub Copilot CLI was not signed in/);
     await expect(failed).rejects.not.toThrow(/gho_/);
   });
 
-  it("stops the agent and what it started when cancelled", async () => {
+  it("stops the agent and what it started when cancelled, and shows nothing it prints after", async () => {
     const pids = join(dir, "pids");
     const copilot = await script(
       "copilot-waits",
       [
+        // On SIGTERM it prints another code: that must not reach the prompt.
+        "trap 'echo \"enter ZZZZ-9999\"; exit 0' TERM",
         "sleep 60 &",
         `echo $$ $! > '${pids}'`,
         "echo 'Open https://github.com/login/device and enter QRST-5678'",
         "wait",
       ].join("\n"),
     );
-    const home = await mkdtemp(join(dir, "copilot-home-"));
     const controller = new AbortController();
+    const prompts: unknown[] = [];
     const running = signInLocalAgent(
-      { preset: agentPreset("copilot"), command: copilot, values: { COPILOT_HOME: home } },
-      () => controller.abort(),
+      await copilotRequest(copilot),
+      (prompt) => {
+        prompts.push(prompt);
+        controller.abort();
+      },
       controller.signal,
+      options(),
     );
     await expect(running).rejects.toThrow(/sign-in was cancelled/);
+    expect(prompts).toEqual([{ url: "https://github.com/login/device", code: "QRST-5678" }]);
     const [shell, sleeper] = (await readFile(pids, "utf8")).trim().split(" ").map(Number);
     await expect.poll(async () => (await alive(shell!)) || (await alive(sleeper!)), { timeout: 10_000 }).toBe(false);
   });
 
-  it("gives up when the sign-in is not approved in time", async () => {
-    const copilot = await script("copilot-slow", "exec sleep 60");
-    const home = await mkdtemp(join(dir, "copilot-home-"));
+  it("kills a sign-in that ignores SIGTERM, within the grace period", async () => {
+    const pids = join(dir, "stubborn.pids");
+    const copilot = await script(
+      "copilot-stubborn",
+      ["trap '' TERM", `echo $$ > '${pids}'`, "echo 'enter ABCD-0000'", "while true; do sleep 0.1; done"].join("\n"),
+    );
+    const controller = new AbortController();
+    const started = Date.now();
     await expect(
       signInLocalAgent(
-        { preset: agentPreset("copilot"), command: copilot, values: { COPILOT_HOME: home } },
+        await copilotRequest(copilot),
+        () => controller.abort(),
+        controller.signal,
+        options({ graceMs: 300 }),
+      ),
+    ).rejects.toThrow(/cancelled/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    const pid = Number((await readFile(pids, "utf8")).trim());
+    await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
+  });
+
+  it("settles a cancelled attempt even when the process never reports an exit", async () => {
+    const copilot = await script("copilot-ghost", "exit 0");
+    const controller = new AbortController();
+    const running = signInLocalAgent(
+      await copilotRequest(copilot),
+      () => {},
+      controller.signal,
+      // A pid no process has, and no exit ever reported.
+      options({ spawn: () => ghostProcess(2 ** 22 + 12_345), graceMs: 100 }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    controller.abort();
+    await expect(running).rejects.toThrow(/cancelled/);
+  });
+
+  it("gives up when the sign-in is not approved in time", async () => {
+    const copilot = await script("copilot-slow", "exec sleep 60");
+    await expect(
+      signInLocalAgent(
+        await copilotRequest(copilot),
         () => {},
         new AbortController().signal,
-        { timeoutMs: 200 },
+        options({ timeoutMs: 200 }),
       ),
     ).rejects.toThrow(/not approved in time/);
   });
@@ -138,40 +280,69 @@ describe.runIf(posix)("local agent sign-in", () => {
   it("starts nothing for a profile that could not be saved, a missing program or a preset without one", async () => {
     const signal = new AbortController().signal;
     const copilot = agentPreset("copilot");
+    const values = { COPILOT_HOME: "/h" };
     await expect(
-      signInLocalAgent({ preset: copilot, command: "copilot", values: { COPILOT_HOME: "/h" } }, () => {}, signal),
+      signInLocalAgent({ preset: copilot, command: "copilot", values }, () => {}, signal, options()),
     ).rejects.toThrow(/absolute path/);
     await expect(
-      signInLocalAgent(
-        { preset: copilot, command: join(dir, "no-such-copilot"), values: { COPILOT_HOME: "/h" } },
-        () => {},
-        signal,
-      ),
+      signInLocalAgent({ preset: copilot, command: join(dir, "no-such-copilot"), values }, () => {}, signal, options()),
     ).rejects.toThrow(/was not found on this computer/);
     await expect(
-      signInLocalAgent({ preset: agentPreset("claude"), command: "claude-agent-acp", values: {} }, () => {}, signal),
+      signInLocalAgent(
+        { preset: agentPreset("claude"), command: "claude-agent-acp", values: {} },
+        () => {},
+        signal,
+        options(),
+      ),
     ).rejects.toThrow(/run yourself/);
     const cancelled = new AbortController();
     cancelled.abort();
     const ok = await script("copilot-ok", "exit 0");
     await expect(
-      signInLocalAgent({ preset: copilot, command: ok, values: { COPILOT_HOME: "/h" } }, () => {}, cancelled.signal),
+      signInLocalAgent({ preset: copilot, command: ok, values }, () => {}, cancelled.signal, options()),
     ).rejects.toThrow(/cancelled/);
+    // Cancelled while the person was still deciding: nothing runs after their yes.
+    const spawn = vi.fn();
+    const deciding = new AbortController();
+    await expect(
+      signInLocalAgent(
+        { preset: copilot, command: ok, values },
+        () => {},
+        deciding.signal,
+        options({
+          spawn,
+          confirm: async () => {
+            deciding.abort();
+            return true;
+          },
+        }),
+      ),
+    ).rejects.toThrow(/cancelled/);
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("reports an executable that could not be started", async () => {
     const copilot = await script("copilot-spawn", "exit 0");
     await expect(
       signInLocalAgent(
-        { preset: agentPreset("copilot"), command: copilot, values: { COPILOT_HOME: "/h" } },
+        await copilotRequest(copilot),
         () => {},
         new AbortController().signal,
-        {
+        options({
           spawn: () => {
             throw Object.assign(new Error("spawn EACCES"), { code: "EACCES" });
           },
-        },
+        }),
       ),
     ).rejects.toThrow(/could not be started/);
+    const failing = ghostProcess(undefined);
+    const running = signInLocalAgent(
+      await copilotRequest(copilot),
+      () => {},
+      new AbortController().signal,
+      options({ spawn: () => failing }),
+    );
+    setTimeout(() => failing.emit("error", new Error("spawn ENOENT")), 20);
+    await expect(running).rejects.toThrow(/could not be started/);
   });
 });

@@ -12,6 +12,7 @@ import {
   shellWord,
   type AgentConnectChoices,
 } from "../src/agent-presets.js";
+import { COPILOT_CLI_VERIFIED_BUILDS } from "../../agents/src/providers/copilot-cli.js";
 
 const FILLED: Record<string, string> = {
   ANTHROPIC_API_KEY: "anthropic-key",
@@ -133,5 +134,13 @@ describe("agent presets", () => {
       "codex",
       "copilot",
     ]);
+  });
+
+  it("runs only the Copilot CLI builds @orca/agents verifies before every session", () => {
+    const pins = agentPreset("copilot").deviceSignIn!.verifiedSha256!;
+    expect(pins).toEqual(
+      Object.fromEntries(COPILOT_CLI_VERIFIED_BUILDS.map((build) => [build.platform, build.sha256])),
+    );
+    expect(agentPreset("codex").deviceSignIn!.verifiedSha256).toBeUndefined();
   });
 });

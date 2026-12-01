@@ -14,11 +14,14 @@ where it runs, so Test connection is the check that counts).
 Codex and GitHub Copilot CLI can also be signed in from the app (#1372). **Sign in to Codex**
 (or Copilot) runs the agent's own device-code sign-in on this computer: `codex login
 --device-auth`, from the `codex` installed beside `codex-acp`, or `<command> login --device-code`
-with the profile's `COPILOT_HOME`. The panel shows the code to enter and **Open sign-in page**,
+with the profile's `COPILOT_HOME`. Copilot's executable must be the pinned build ORCA verified
+(the SHA-256 it checks before every session); any other is not run. Before anything runs, the app
+asks in its own dialog, naming the exact executable and arguments. The panel shows the code to enter and **Open sign-in page**,
 which opens the agent's page (only one on `auth.openai.com` or `github.com`) in your browser, and
 says when the agent reports it is signed in. **Cancel sign-in**, leaving the step or closing the
 panel stops the sign-in. The agent keeps its credential where it always does; the app stores and
-sends none, and keeps none of what the agent prints. The other agents' sign-ins are run yourself.
+sends none, and keeps none of what the agent prints. Stopping it ends the sign-in's whole
+process group. This is not offered on Windows. The other agents' sign-ins are run yourself.
 
 Each choice is the documented launch profile, listed here. `packages/app/src/agent-presets.ts`
 holds the same values, and `packages/app/test/agent-presets-docs.test.ts` fails if the two differ

@@ -101,7 +101,7 @@ import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
 import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
 import { AGENT_PRESETS, type AgentCommandLookup } from "../agent-presets.js";
-import { signInLocalAgent } from "./local-agent-sign-in.js";
+import { parseLocalSignInRequest, signInLocalAgent, type LocalSignInPlan } from "./local-agent-sign-in.js";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "./store-switch.js";
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
@@ -1902,27 +1902,30 @@ const signInRefused = (message: string): BridgeResult<null> => ({
   ok: false,
   error: { code: "AGENT_SIGN_IN", message },
 });
-/** A field value or command from the renderer: a bounded string with no NUL. */
-const plainText = (value: unknown): value is string =>
-  typeof value === "string" && value.length <= 4096 && !value.includes("\0");
 ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promise<BridgeResult<null>> => {
-  const { kind, command, values } = (params ?? {}) as { kind?: unknown; command?: unknown; values?: unknown };
-  const preset = deviceSignInPreset(kind);
-  if (event.senderFrame !== event.sender.mainFrame || !preset || !plainText(command))
-    return signInRefused("This agent cannot be signed in from the app.");
-  // Only the preset's own fields, as strings: nothing else reaches the sign-in's environment.
-  const given = values && typeof values === "object" ? (values as Record<string, unknown>) : {};
-  const fields: Record<string, string> = {};
-  for (const field of preset.fields) {
-    const value = Object.hasOwn(given, field.key) ? given[field.key] : undefined;
-    if (value === undefined) continue;
-    if (!plainText(value)) return signInRefused(`${field.label} is not a usable value.`);
-    fields[field.key] = value;
-  }
+  const request = parseLocalSignInRequest(params);
+  if (event.senderFrame !== event.sender.mainFrame || "refused" in request)
+    return signInRefused("refused" in request ? request.refused : "This agent cannot be signed in from the app.");
+  const { preset } = request;
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  // The person's yes to this very executable, in a dialog the renderer cannot answer.
+  const confirm = async (plan: LocalSignInPlan) => {
+    const options = {
+      type: "question" as const,
+      buttons: ["Cancel", "Run sign-in"],
+      defaultId: 1,
+      cancelId: 0,
+      noLink: true,
+      message: `Run ${plan.label}'s sign-in on this computer?`,
+      detail: `The app will run:\n\n${plan.program} ${plan.args.join(" ")}\n\nIt shows a code to enter on ${plan.label}'s sign-in page. ${plan.label} keeps what it signs in with; the app stores none of it.`,
+    };
+    const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
+    return response === 1;
+  };
   try {
     // The prompt goes only to this window; the page stays here and opens only on its click.
     await localSignIns.run(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind, (onPrompt, signal) =>
-      signInLocalAgent({ preset, command, values: fields }, onPrompt, signal),
+      signInLocalAgent(request, onPrompt, signal, { confirm }),
     );
     return { ok: true, result: null };
   } catch (error) {

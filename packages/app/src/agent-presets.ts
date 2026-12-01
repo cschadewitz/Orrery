@@ -46,6 +46,12 @@ export interface AgentDeviceSignIn {
   env(values: Readonly<Record<string, string>>): Record<string, string>;
   /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
   origins: readonly string[];
+  /**
+   * The SHA-256 of the builds ORCA verified, by `<platform>-<arch>`: given, main runs only an
+   * executable that hashes to the one for this platform (Copilot CLI's pin, the same as
+   * `COPILOT_CLI_VERIFIED_BUILDS` in @orca/agents, held to it by a test).
+   */
+  verifiedSha256?: Readonly<Record<string, string>>;
 }
 
 /** The executable called `name` beside `command` when that is a path, else `name` on PATH. */
@@ -231,6 +237,10 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       args: ["login", "--device-code"],
       env: (values) => ({ COPILOT_HOME: values.COPILOT_HOME ?? "" }),
       origins: ["https://github.com"],
+      verifiedSha256: {
+        "linux-x64": "990cc6cf4e171ef88b6e3c873f7b62c0dc044b223a7ace518ac284baf2578fc6",
+        "darwin-arm64": "be83aa2f10d85e76063c33995382a33c5fa6893d48343a8a6c897a9e825f15c6",
+      },
     },
     roles: ["builder", "reviewer"],
     caution: "Copilot's ACP server is a public preview. Linux x64 and macOS arm64 only.",
