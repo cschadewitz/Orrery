@@ -1,1 +1,1 @@
-- **ci:** Claude's `AskUserQuestion` runs through the pinned Claude ACP adapter in the Claude hook acceptance job (#1133): the question reaches ORCA as a live input with its form, and the answer reaches the model.
+- **ci:** Claude's `AskUserQuestion` runs through the pinned Claude ACP adapter in the Claude hook acceptance job (#1133): the question reaches ORCA as a live input with its form, and an answer handed to ORCA's live answer path is delivered to the model.

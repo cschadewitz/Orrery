@@ -1,9 +1,10 @@
 /**
  * An agent's question on the real Claude ACP adapter (#1133): Claude's `AskUserQuestion`,
  * called by a model stand-in through the pinned adapter and the Claude Code it bundles, reaches
- * ORCA as a live `question` input with its form, and a person's answer given through ORCA's own
- * answer path (`ControlModel.answerInput`, what the app and `operator.answer` call) reaches the
- * model as the tool's result. No account, key or model spend is involved.
+ * ORCA as a live `question` input with its form, and an answer handed to `ControlModel.answerInput`
+ * with its live target is delivered through the real adapter and reaches the model as the tool's
+ * result. Delivery only: the test injects the authorization decision, so the operator transport
+ * and its grant checks are not exercised here. No account, key or model spend is involved.
  *
  * `claude-hook-acceptance.yml` installs the pinned adapter and runs this with
  * `ORCA_CLAUDE_ADAPTER` set to its entry point; without it there is nothing to run.
