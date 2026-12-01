@@ -69,6 +69,7 @@ import {
   output,
   safe,
 } from "./run-inside.js";
+import { readJob } from "../job.js";
 import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -235,6 +236,7 @@ async function main() {
       output: { type: "string" },
       report: { type: "string" },
       render: { type: "string" },
+      job: { type: "string" },
     },
   });
   if (values.render) {
@@ -243,7 +245,10 @@ async function main() {
   }
   if (values.report) rmSync(values.report, { force: true });
   let report = { status: "not-made", closed: [], command: null };
+  // The job the command is run in, as the job's own file says it (job.js), or none.
+  let job = null;
   try {
+    if (values.job) job = readJob(resolve(values.job));
     if (!values["agents-account"] || !values["trusted-account"] || positionals.length === 0)
       throw new Error(
         "usage: run-outside.js --agents-account <account> --trusted-account <account> [options] -- command...",
@@ -267,7 +272,7 @@ async function main() {
   } catch (error) {
     report.error = error.message;
   }
-  if (values.report) writeFileSync(values.report, `${JSON.stringify(report, null, 2)}\n`);
+  if (values.report) writeFileSync(values.report, `${JSON.stringify({ ...report, job }, null, 2)}\n`);
   if (report.status !== "ran" || report.error) process.stderr.write(`${render(report)}\n`);
   const status = report.command?.status;
   process.exit(report.status !== "ran" ? NOT_RUN : Number.isInteger(status) && !report.error ? status : 1);

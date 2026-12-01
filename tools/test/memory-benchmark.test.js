@@ -100,18 +100,33 @@ describe("memory benchmark: runs", () => {
     "one command runs the smoke task under no-memory with the stand-in model and writes a valid report",
     async () => {
       const output = join(scratch, "smoke.json");
+      // The job the command is told it runs in: it goes into the report as it is.
+      const job = {
+        repository: "someone/some-repo",
+        workflow: "someone/some-repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
+        runId: "101",
+        runAttempt: "1",
+        sha: "0123456789abcdef0123456789abcdef01234567",
+        ref: "refs/heads/main",
+        event: "schedule",
+      };
+      await writeFile(join(scratch, "job.json"), JSON.stringify(job));
       const { stderr } = await exec(
         process.execPath,
         [
           join(BENCHMARK_DIR, "run.js"),
           ...["--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--seeds", "7"],
           ...["--orca-cli", cli, "--scratch", join(scratch, "command"), "--output", output, "--summary"],
+          ...["--job", join(scratch, "job.json")],
         ],
         { env: { PATH: process.env.PATH ?? "", HOME: scratch } },
       );
       first = JSON.parse(await readFile(output, "utf8"));
       expect(validateReport(first)).toEqual([]);
       expect(first.schemaVersion).toBe(REPORT_SCHEMA_VERSION);
+      // Naming a job, a scheduled one on main at that, is no reason for a figure to qualify.
+      expect(first.job).toEqual(job);
+      expect(first.qualifies).toEqual({ cost: false, leaks: false, grades: false });
       // Stamped with the gate file in force, so a verdict can tell which thresholds a run was made under.
       const gate = loadGate();
       expect(first.gate).toEqual({ revision: gate.revision, digest: gate.digest });
@@ -180,9 +195,10 @@ describe("memory benchmark: runs", () => {
         configurations: ["stand-in"],
         arms: ["no-memory"],
         seeds: [7],
-        // Another place on disk, and the same checkout as the command's run.
+        // Another place on disk, and the same checkout and job as the command's run.
         scratch: join(scratch, "again", "somewhere", "else"),
         orca: { ...orca(), commit: run.orca.commit, dirty: run.orca.dirty },
+        job: first.job,
       });
       expect(validateReport(again)).toEqual([]);
       expect(stable(again)).toEqual(stable(first));
@@ -362,6 +378,7 @@ describe("memory benchmark: runs", () => {
       "unknown configuration no-such-configuration",
     );
     await expect(ask({ seeds: [1, 1.5] })).rejects.toThrow("a seed must be a whole number");
+    await expect(ask({ job: { runId: "1" } })).rejects.toThrow("not a job: the job's repository is not one");
     // The first combination was a valid one, and it was not started either.
     expect(existsSync(runs)).toBe(false);
   });
@@ -1448,6 +1465,7 @@ describe("memory benchmark: the report", () => {
       schemaVersion: REPORT_SCHEMA_VERSION,
       benchmark: "memory",
       gate: { revision: 1, digest: "sha256:0" },
+      job: null,
       ...stamp(["same-account", "no-boundary-check", "commits-inside"]),
       runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
       volatile: {
@@ -1483,6 +1501,23 @@ describe("memory benchmark: the report", () => {
   it("accepts a complete report and names what is wrong with a broken one", () => {
     expect(validateReport(report())).toEqual([]);
     const problems = (change) => validateReport(report(change));
+    // The job is none, or a whole one.
+    const { job: _none, ...jobless } = report();
+    expect(validateReport(jobless)).toEqual(["report.job is missing"]);
+    expect(validateReport({ ...report(), job: { runId: "1" } })).toContain("report.job.sha is missing");
+    const job = {
+      repository: "someone/some-repo",
+      workflow: "someone/some-repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
+      runId: "101",
+      runAttempt: "1",
+      sha: "0123456789abcdef0123456789abcdef01234567",
+      ref: "refs/heads/main",
+      event: "schedule",
+    };
+    expect(validateReport({ ...report(), job })).toEqual([]);
+    expect(validateReport({ ...report(), job: { ...job, sha: "0123456" } })).toEqual([
+      "report.job: the job's sha is not one",
+    ]);
     expect(problems((run) => void (run.surprise = 1))).toEqual(["report.runs[0].surprise is not in the schema"]);
     expect(problems((run) => void delete run.seed)).toEqual(["report.runs[0].seed is missing"]);
     expect(problems((run) => void (run.status = "fine"))).toEqual([

@@ -54,15 +54,19 @@
  * are the same in every arm and so are kept out of `corrections`. `staleErrors` counts the
  * checks marked `stale` that the work failed the first time it was judged: a fact that had been
  * superseded and was acted on anyway.
- * The report is also stamped with the gate file it was made under (gate.js, #1391).
+ * The report is also stamped with the gate file it was made under (gate.js, #1391), and with
+ * the `job` it was made in where the harness was given one (job.js): what the job's own
+ * account says of the run, which binds the report to the other files of that job and is no
+ * reason for any figure to qualify.
  *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
  * an object of fields; a field ending in `?` may be null. `validateReport` checks a report
  * against it strictly (an unknown field is a problem) and then checks what a shape cannot say.
  */
+import { JOB_SHAPE, jobProblems } from "./job.js";
 import { LEAK_PLACES } from "./leaks.js";
 
-export const REPORT_SCHEMA_VERSION = 5;
+export const REPORT_SCHEMA_VERSION = 6;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -129,6 +133,7 @@ export const REPORT_SHAPE = {
   schemaVersion: oneOf(REPORT_SCHEMA_VERSION),
   benchmark: oneOf("memory"),
   gate: { revision: "count", digest: "string" },
+  "job?": JOB_SHAPE,
   qualifies: { cost: "boolean", leaks: "boolean", grades: "boolean" },
   diagnostic: { cost: listOf(oneOf(...REASONS)), leaks: listOf(oneOf(...REASONS)), grades: listOf(oneOf(...REASONS)) },
   runs: listOf({
@@ -259,6 +264,7 @@ export function validateReport(report) {
   if (problems.length) return problems;
   // The reasons are a statement about the whole report: one that is named at all is named
   // under every figure it keeps, once. And a figure qualifies exactly when none is named for it.
+  if (report.job !== null) for (const problem of jobProblems(report.job)) problems.push(`report.job: ${problem}`);
   const expected = stamp(QUALIFYING.flatMap((what) => report.diagnostic[what]));
   for (const what of QUALIFYING) {
     if (JSON.stringify(report.diagnostic[what]) !== JSON.stringify(expected.diagnostic[what]))

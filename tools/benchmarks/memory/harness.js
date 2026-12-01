@@ -51,6 +51,7 @@ import { countProblems, hostedBackend } from "./hosted-backend.js";
 import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
 import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
+import { jobProblems } from "./job.js";
 import { commitsOf, gitOnCopy, gitThere, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
 import { REPORT_SCHEMA_VERSION, runVersions, stamp, totalsOf } from "./report.js";
@@ -896,7 +897,9 @@ function diagnosticReasons({ side, definitions, runs }) {
 /**
  * Run every combination of tasks, configurations, arms and seeds, one after another, and return
  * the report. Options are `runOne`'s, with lists: `tasks`, `configurations`, `arms`, `seeds`.
- * The report is stamped with `gate`, the gate file in force (gate.js).
+ * The report is stamped with `gate`, the gate file in force (gate.js), and with `job`, the job
+ * it is made in where there is one (job.js). The job changes nothing of what the report says
+ * of its figures.
  */
 export async function runBenchmark({
   definitionDirs,
@@ -905,11 +908,13 @@ export async function runBenchmark({
   arms: armIds,
   seeds,
   gate = loadGate(),
+  job = null,
   side = sameAccount(),
   log = () => {},
   ...options
 }) {
   const started = performance.now();
+  if (job !== null && jobProblems(job).length > 0) throw new Error(`not a job: ${jobProblems(job).join("; ")}`);
   const definitions = loadDefinitions(definitionDirs);
   // What was asked for is checked before anything runs, so a name that does not exist cannot
   // stop the benchmark between two runs and take the finished ones with it.
@@ -945,6 +950,7 @@ export async function runBenchmark({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: gate.revision, digest: gate.digest },
+    job,
     ...stamp(diagnosticReasons({ side, definitions, runs })),
     runs,
     volatile: {

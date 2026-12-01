@@ -292,6 +292,17 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
   it("holds, with the work run as an account of its own beside a sandbox that is as described", async () => {
     chmodSync(scratch, 0o755);
     const out = join(scratch, "grading.json");
+    // The job it is told it is made in goes into its report as it is.
+    const job = {
+      repository: "someone/some-repo",
+      workflow: "someone/some-repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
+      runId: "101",
+      runAttempt: "1",
+      sha: "0123456789abcdef0123456789abcdef01234567",
+      ref: "refs/heads/main",
+      event: "schedule",
+    };
+    writeFileSync(join(scratch, "job.json"), JSON.stringify(job));
     const outside = await runOutside({
       agentsAccount: "65534:65534",
       trustedAccount: "0:0",
@@ -299,12 +310,13 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
         node,
         CHECK,
         ...["--sandbox", "{state}", "--sandbox-account", "65534:65534", "--work-account", "65531:65531"],
-        ...["--scratch", "{scratch}", "--out", out],
+        ...["--scratch", "{scratch}", "--out", out, "--job", join(scratch, "job.json")],
       ],
     });
     expect(outside).toMatchObject({ status: "ran", command: { status: 0 } });
     const report = JSON.parse(readFileSync(out, "utf8"));
     expect(report.results.filter((result) => !result.ok)).toEqual([]);
+    expect(report.job).toEqual(job);
     expect([report.schemaVersion, report.status, report.ok, report.results.length]).toEqual([1, "holds", true, 15]);
     if (hasJq) expect(spawnSync("jq", ["--exit-status", "-f", HOLDS, out]).status).toBe(0);
     const again = spawnSync(node, [CHECK, "--render", out], { encoding: "utf8" });

@@ -61,6 +61,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { evaluateCheck } from "../checks.js";
+import { readJob } from "../job.js";
 import { startGateway } from "../gateway.js";
 import { snapshotTree } from "../leaks.js";
 import { environment, files, sandboxSide, succeed } from "../side.js";
@@ -519,6 +520,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       scratch: { type: "string" },
       out: { type: "string" },
       render: { type: "string" },
+      job: { type: "string" },
     },
   });
   const say = (report) => `${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`;
@@ -534,8 +536,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       process.exit(2);
     }
   }
+  // The job this check is made in, as the job's own file says it (job.js), or none.
+  let job = null;
+  try {
+    if (values.job) job = readJob(resolve(values.job));
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(2);
+  }
   const finish = (report, status) => {
-    if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
+    if (values.out) writeFileSync(values.out, `${JSON.stringify({ ...report, job }, null, 2)}\n`);
     process.stdout.write(say(report));
     process.exit(status);
   };

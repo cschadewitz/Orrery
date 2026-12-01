@@ -6,7 +6,7 @@
  *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
  *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE]
  *     [--proxy provider=SOCKET,STATE]... [--sandbox STATE --sandbox-account ACCOUNT
- *     [--work-account ACCOUNT]] [--summary] [--verbose]
+ *     [--work-account ACCOUNT]] [--job FILE] [--summary] [--verbose]
  *
  * `--task`, `--configuration` and `--arm` take comma-separated lists; every combination runs,
  * for every seed, one after another. The JSON report goes to --output (refusing to overwrite) or
@@ -35,6 +35,10 @@
  * other account: what this command copies out of the agents' side to read can be read by that
  * group. Without it a task whose checks run the work is not run with `--sandbox`.
  *
+ * `--job` is the file a job of GitHub Actions wrote of itself (job.js). The report then names
+ * that job, as the other files of the job's evidence do. It says which run the report is of
+ * and nothing of how it was made: no figure qualifies for it.
+ *
  * Each run has its own directory under --scratch (the OS temp directory by default) for its
  * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
  * touches a real ORCA store. docs/performance/memory-benchmark/README.md describes the tasks,
@@ -50,6 +54,7 @@ import { parseArgs } from "node:util";
 import { ARMS } from "./arms.js";
 import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
 import { runBenchmark } from "./harness.js";
+import { readJob } from "./job.js";
 import { PROVIDERS } from "./provider-proxy.js";
 import { sandboxSide } from "./side.js";
 import { validateReport } from "./report.js";
@@ -61,7 +66,7 @@ function usage(message) {
   process.stderr.write(
     `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
       `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] ` +
-      `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT [--work-account ACCOUNT]] [--summary] [--verbose]\n`,
+      `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT [--work-account ACCOUNT]] [--job FILE] [--summary] [--verbose]\n`,
   );
   process.exit(2);
 }
@@ -86,6 +91,7 @@ try {
       "orca-cli": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
       output: { type: "string" },
       proxy: { type: "string", multiple: true, default: [] },
+      job: { type: "string" },
       summary: { type: "boolean", default: false },
       verbose: { type: "boolean", default: false },
     },
@@ -147,6 +153,12 @@ if (args.sandbox !== undefined || args["sandbox-account"] !== undefined) {
     usage(error.message);
   }
 }
+let job = null;
+try {
+  if (args.job !== undefined) job = readJob(resolve(args.job));
+} catch (error) {
+  usage(error.message);
+}
 const requestTimeoutMs = args["request-timeout-ms"] === undefined ? undefined : Number(args["request-timeout-ms"]);
 if (requestTimeoutMs !== undefined && !(Number.isInteger(requestTimeoutMs) && requestTimeoutMs > 0))
   usage("--request-timeout-ms takes a positive whole number");
@@ -171,6 +183,7 @@ const report = await runBenchmark({
   seeds,
   models,
   proxies,
+  job,
   ...(args.agents === undefined ? {} : { agentsDir: resolve(args.agents) }),
   scratch: resolve(args.scratch ?? tmpdir()),
   ...(side ? { side } : {}),

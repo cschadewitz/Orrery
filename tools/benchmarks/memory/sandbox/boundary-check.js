@@ -59,6 +59,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { readJob } from "../job.js";
 import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -550,6 +551,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       out: { type: "string" },
       render: { type: "string" },
       "expect-failure": { type: "string" },
+      job: { type: "string" },
     },
   });
   if (values.render) {
@@ -565,8 +567,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       process.exit(2);
     }
   }
+  // The job this check is made in, as the job's own file says it (job.js), or none.
+  let job = null;
+  try {
+    if (values.job) job = readJob(resolve(values.job));
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(2);
+  }
   const finish = (report, status) => {
-    if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
+    if (values.out) writeFileSync(values.out, `${JSON.stringify({ ...report, job }, null, 2)}\n`);
     process.stdout.write(`${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`);
     process.exit(status);
   };

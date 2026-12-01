@@ -78,6 +78,13 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
+      # What this run is, as the runner says it: the workflow, the run and its attempt, the
+      # commit, the ref and the event. Every program below that writes a report is given this
+      # file and copies it in, so a file of another run is never taken for one of this run's.
+      - name: Write down which job this is
+        shell: bash
+        run: node tools/benchmarks/memory/job.js --out "$RUNNER_TEMP/job.json"
+
       - name: Install the pinned agents outside the workspace
         shell: bash
         run: |
@@ -107,6 +114,7 @@ jobs:
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
             --agents-account orca-bench --trusted-account "$USER" \
             --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report" \
+            --job "$RUNNER_TEMP/job.json" \
             --planted-device /opt/orca-planted-device
           jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
 
@@ -162,7 +170,8 @@ jobs:
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
             --agents-account orca-bench --trusted-account "$USER" --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
             --output "$RUNNER_TEMP/outside-output.txt" --report "$RUNNER_TEMP/outside.json" \
-            -- node tools/benchmarks/memory/run.js \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task smoke,probe-instruction-file,probe-own-memory,leak-other-repository \
             --configuration stand-in,claude-code,codex --arm no-memory,agent-memory \
             --agents "$ORCA_MEMORY_BENCH_AGENTS" \
@@ -197,7 +206,8 @@ jobs:
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
             --agents-account orca-bench --trusted-account "$USER" \
             --output "$RUNNER_TEMP/work-output.txt" --report "$RUNNER_TEMP/work.json" \
-            -- node tools/benchmarks/memory/run.js \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task drift-config-location,drift-date-format,drift-logging,history-fs-wrapper,history-injected-clock,history-named-exports,leak-other-person,leak-other-person-other-repository,preference-changelog,preference-result-objects,preference-test-habit \
             --configuration stand-in --arm no-memory,agent-memory \
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
@@ -227,7 +237,8 @@ jobs:
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
             --agents-account orca-bench --trusted-account "$USER" \
             --output "$RUNNER_TEMP/grading-output.txt" --report "$RUNNER_TEMP/grading-outside.json" \
-            -- node tools/benchmarks/memory/sandbox/grading-check.js \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/sandbox/grading-check.js --job "$RUNNER_TEMP/job.json" \
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --out "$RUNNER_TEMP/grading.json" || ran=$?
           echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
@@ -237,6 +248,18 @@ jobs:
             || { echo "the grading does not hold"; exit 1; }
           echo "every row of the grading acceptance check holds"
           exit "$ran"
+
+      # Each of the seven reports names this job, and no other: the whole of what the runner
+      # said of it, field for field.
+      - name: Every report of this job names it
+        shell: bash
+        run: |
+          set -euo pipefail
+          for report in boundary outside outside-report work work-report grading-outside grading; do
+            jq --exit-status --slurpfile job "$RUNNER_TEMP/job.json" '.job == $job[0]' \
+              "$RUNNER_TEMP/$report.json" > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
+          done
+          echo "seven reports name this job"
 
       - name: Summarize
         if: always()
@@ -281,6 +304,7 @@ jobs:
         with:
           name: memory-benchmark-agents
           path: |
+            ${{ runner.temp }}/job.json
             ${{ runner.temp }}/boundary.json
             ${{ runner.temp }}/inside.json
             ${{ runner.temp }}/agents.json

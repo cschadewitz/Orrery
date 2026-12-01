@@ -432,6 +432,13 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   its requests has a cost and its total has none: each was read from the proxy's running
   total, and a total with another caller's calls in it measures no request of the run.
 - `gate`: the revision and digest of the gate file the run was made under (below).
+- `job`: the job of GitHub Actions the report was made in, where the harness was given one
+  (`run.js --job`, a file `job.js --out` wrote from the runner's own variables: repository,
+  workflow, run id and attempt, commit, ref, event), and `null` anywhere else. The boundary
+  check, the grading acceptance check and `run-outside.js` take the same file and name the
+  same job in what they write, so the files of one job can be told from another's. It is the
+  job's own account that says so: naming a job is no reason for a figure to qualify, and the
+  report's reasons are what they were.
 - `qualifies` and `diagnostic`: for `cost`, `leaks` and `grades`, whether the figure was
   collected outside what the account that ran the agents can write, signal or trace, and under
   each figure the reasons it was not. A figure qualifies exactly when no reason is named for
