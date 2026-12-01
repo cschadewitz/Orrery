@@ -7,8 +7,8 @@ import { readdir, rm } from "node:fs/promises";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   composeAgentPrompt,
-  DRY_RUN_MAX_PROMPT_TEXT,
-  DRY_RUN_MAX_PROMPTS_TEXT,
+  DRY_RUN_MAX_PROMPT_BYTES,
+  DRY_RUN_MAX_PROMPTS_BYTES,
   OrcaError,
   parseDeliverablesBlock,
   parseWorkflow,
@@ -17,7 +17,10 @@ import {
 } from "@orca/core";
 import {
   completed,
+  cutToJsonBytes,
   dryRunReport,
+  jsonBytes,
+  SimulatedPromptCollector,
   NodeExecutorRegistry,
   builtinExecutors,
   placeholderArtifact,
@@ -26,6 +29,10 @@ import {
   type Orchestrator,
 } from "@orca/engine";
 import { harness, loadShippedWorkflows, type TestHarness } from "./helpers.js";
+
+/** No lone surrogate: what a cut that split a character would leave. */
+const wellFormed = (text: string): boolean =>
+  !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -191,10 +198,11 @@ describe("dry run (#183)", () => {
     await assertNothingReal(h, o, spies);
   });
 
-  it("cuts a long prompt and stops returning prompts past the total bound", async () => {
+  it("bounds the prompts it returns in wire bytes, cutting each and leaving out the rest", async () => {
     const { o } = await spied();
     const live = (await loadShippedWorkflows()).get("ai-sdlc");
-    const long = "y".repeat(DRY_RUN_MAX_PROMPT_TEXT + 1_000);
+    // Escape-heavy and multibyte: each `"` and newline takes two bytes as JSON, `é` two and `😀` four.
+    const long = `Say "é" 😀\n`.repeat(DRY_RUN_MAX_PROMPT_BYTES / 8);
     const nodes = Object.fromEntries(
       Object.entries(structuredClone(live.nodes)).map(([id, node]) => {
         if ((node as { type: string }).type !== "agent") return [id, node];
@@ -210,11 +218,17 @@ describe("dry run (#183)", () => {
     });
     const state = await handle.done;
     const visits = Object.values(state.steps).filter((s) => s.nodeType === "agent").length;
-    const { prompts, omitted } = handle.simulatedPrompts();
-    expect(visits).toBeGreaterThan(DRY_RUN_MAX_PROMPTS_TEXT / DRY_RUN_MAX_PROMPT_TEXT);
-    expect(prompts).toHaveLength(DRY_RUN_MAX_PROMPTS_TEXT / DRY_RUN_MAX_PROMPT_TEXT);
-    for (const p of prompts) expect(p).toMatchObject({ truncated: true, text: long.slice(0, DRY_RUN_MAX_PROMPT_TEXT) });
-    expect(omitted).toBe(visits - prompts.length);
+    const value = handle.simulatedPrompts();
+    expect(value.prompts.length).toBeGreaterThan(0);
+    expect(value.omitted).toBeGreaterThan(0);
+    expect(value.prompts.length + value.omitted).toBe(visits);
+    expect(jsonBytes(value)).toBeLessThanOrEqual(DRY_RUN_MAX_PROMPTS_BYTES);
+    for (const p of value.prompts) {
+      expect(p.truncated).toBe(true);
+      expect(jsonBytes(p.text)).toBeLessThanOrEqual(DRY_RUN_MAX_PROMPT_BYTES);
+      expect(long.startsWith(p.text)).toBe(true);
+      expect(wellFormed(p.text)).toBe(true);
+    }
   });
 
   it("walks every visit of a fixture list, then the default branch", async () => {
@@ -501,5 +515,55 @@ edges:
     expect(text).toMatch(/"risk": "low"/);
     expect(text).toMatch(/"status": "dry-run"/);
     expect(text.split("---\n")[2]!.trim().length).toBeGreaterThan(200);
+  });
+});
+
+describe("simulated prompt bounds (#1380)", () => {
+  it("measures JSON-encoded UTF-8 bytes, escapes and multibyte characters included", () => {
+    expect(jsonBytes("abc")).toBe(5);
+    expect(jsonBytes("é")).toBe(4);
+    expect(jsonBytes("😀")).toBe(6);
+    expect(jsonBytes('"\n')).toBe(6);
+    expect(jsonBytes("\u0001")).toBe(8);
+  });
+
+  it("cuts to the longest prefix that fits, never splitting a character", () => {
+    expect(cutToJsonBytes("short", 64)).toBe("short");
+    // "a😀" is 1 + 4 bytes plus quotes: 7 fits, 6 cannot hold the emoji or half of it.
+    expect(cutToJsonBytes("a😀b", 7)).toBe("a😀");
+    expect(cutToJsonBytes("a😀b", 6)).toBe("a");
+    expect(cutToJsonBytes("éé", 5)).toBe("é");
+    // A control character escapes to six bytes; a quote or newline to two.
+    expect(cutToJsonBytes("a\u0001", 8)).toBe("a");
+    expect(cutToJsonBytes('a"b', 5)).toBe('a"');
+    expect(cutToJsonBytes('a"b', 4)).toBe("a");
+    for (const text of ["😀".repeat(500), "\u0001".repeat(500), '"\\\n'.repeat(500), "éa😀\t".repeat(300)])
+      for (const max of [2, 3, 17, 101, 1_000]) {
+        const cut = cutToJsonBytes(text, max);
+        expect(jsonBytes(cut)).toBeLessThanOrEqual(max);
+        expect(text.startsWith(cut)).toBe(true);
+        expect(wellFormed(cut)).toBe(true);
+        // The longest: one more code point would not fit.
+        const next = text.slice(0, cut.length + (text.codePointAt(cut.length)! > 0xffff ? 2 : 1));
+        expect(jsonBytes(next)).toBeGreaterThan(max);
+      }
+  });
+
+  it("keeps the whole value under its bound and counts the visits left out", () => {
+    const collector = new SimulatedPromptCollector();
+    const heavy = "\u0001😀".repeat(DRY_RUN_MAX_PROMPT_BYTES);
+    for (let i = 0; i < 20; i++) collector.record("run_1", `step-${i}`, heavy);
+    const value = collector.value();
+    expect(jsonBytes(value)).toBeLessThanOrEqual(DRY_RUN_MAX_PROMPTS_BYTES);
+    expect(value.prompts.length).toBeGreaterThan(0);
+    expect(value.prompts.length + value.omitted).toBe(20);
+    for (const p of value.prompts) {
+      expect(p.truncated).toBe(true);
+      expect(jsonBytes(p.text)).toBeLessThanOrEqual(DRY_RUN_MAX_PROMPT_BYTES);
+    }
+    // A short prompt is returned whole.
+    const small = new SimulatedPromptCollector();
+    small.record("run_1", "s", 'Say "hi".');
+    expect(small.value()).toEqual({ prompts: [{ runId: "run_1", nodeId: "s", text: 'Say "hi".' }], omitted: 0 });
   });
 });

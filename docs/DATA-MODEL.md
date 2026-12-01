@@ -194,8 +194,9 @@ deliverable paths under the placeholder workspace. Its `step.completed` data kee
 `promptHash` of that text (before #1380, a hash of the task alone). The text itself is never
 persisted: the simulation holds it in memory, and since protocol 2.15 the `workflowDrafts.dryRun`
 answer, and only that answer, returns it as `simulatedPrompts` (`{ prompts: [{ runId, nodeId,
-text, truncated? }], omitted }`, at most 64 KiB per prompt and 512 KiB in all, visits past that
-counted in `omitted`). `runs.dryRunReport` and run views never carry it.
+text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most 64 KiB as
+UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
+that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
 
 ## Expression / template context
 

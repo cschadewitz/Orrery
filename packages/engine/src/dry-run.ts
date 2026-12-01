@@ -62,8 +62,8 @@ import {
   type DryRunFixtures,
   type DryRunReport,
   type DryRunSimulatedPrompts,
-  DRY_RUN_MAX_PROMPT_TEXT,
-  DRY_RUN_MAX_PROMPTS_TEXT,
+  DRY_RUN_MAX_PROMPT_BYTES,
+  DRY_RUN_MAX_PROMPTS_BYTES,
   type GateNode,
   type MutationActor,
   type NodeDef,
@@ -239,6 +239,66 @@ function isJson(spec: ArtifactSpec): boolean {
   return spec.mediaType === "application/json" || spec.path.endsWith(".json");
 }
 
+const utf8 = new TextEncoder();
+
+/** The UTF-8 bytes `value` takes on the wire, as JSON: escapes and multibyte characters counted. */
+export function jsonBytes(value: unknown): number {
+  return utf8.encode(JSON.stringify(value)).length;
+}
+
+/**
+ * The longest prefix of `text` whose JSON encoding fits in `max` UTF-8 bytes, never ending in
+ * the first half of a surrogate pair. `text` itself when it fits.
+ */
+export function cutToJsonBytes(text: string, max: number): string {
+  if (jsonBytes(text) <= max) return text;
+  const prefix = (n: number): string => {
+    const code = n > 0 ? text.charCodeAt(n - 1) : 0;
+    return text.slice(0, code >= 0xd800 && code <= 0xdbff ? n - 1 : n);
+  };
+  // The encoded size of a prefix never shrinks as it grows, so the longest one that fits is found
+  // by bisection.
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (jsonBytes(prefix(mid)) <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return prefix(lo);
+}
+
+/**
+ * The prompts a dry run's agent visits would have sent (#1380), held in memory for the caller
+ * that started it. Bounded on the wire, not in characters: each text's JSON encoding takes at most
+ * `DRY_RUN_MAX_PROMPT_BYTES` UTF-8 bytes (cut at a character boundary, `truncated`), and the
+ * whole `DryRunSimulatedPrompts` value at most `DRY_RUN_MAX_PROMPTS_BYTES`; a visit that would
+ * pass that is counted in `omitted` instead.
+ */
+export class SimulatedPromptCollector {
+  private readonly prompts: DryRunSimulatedPrompts["prompts"] = [];
+  private omitted = 0;
+  /** The encoded size of the value so far, with room for the largest `omitted` count. */
+  private bytes = jsonBytes({ prompts: [], omitted: Number.MAX_SAFE_INTEGER });
+
+  record(runId: string, nodeId: string, prompt: string): void {
+    const text = cutToJsonBytes(prompt, DRY_RUN_MAX_PROMPT_BYTES);
+    const entry = { runId, nodeId, text, ...(text.length < prompt.length ? { truncated: true as const } : {}) };
+    // An entry after the first is preceded by a comma.
+    const cost = jsonBytes(entry) + (this.prompts.length > 0 ? 1 : 0);
+    if (this.bytes + cost > DRY_RUN_MAX_PROMPTS_BYTES) {
+      this.omitted++;
+      return;
+    }
+    this.bytes += cost;
+    this.prompts.push(entry);
+  }
+
+  value(): DryRunSimulatedPrompts {
+    return { prompts: this.prompts.map((p) => ({ ...p })), omitted: this.omitted };
+  }
+}
+
 /** What a dry run's executors share across its tree. */
 class Simulation {
   private steps = 0;
@@ -248,24 +308,8 @@ class Simulation {
     readonly maxSteps: number,
   ) {}
 
-  private promptChars = 0;
-  /** What each agent visit would have sent, request-scoped and bounded (`DryRunSimulatedPrompts`). */
-  readonly prompts: DryRunSimulatedPrompts = { prompts: [], omitted: 0 };
-
-  recordPrompt(runId: string, nodeId: string, prompt: string): void {
-    const text = prompt.slice(0, DRY_RUN_MAX_PROMPT_TEXT);
-    if (this.promptChars + text.length > DRY_RUN_MAX_PROMPTS_TEXT) {
-      this.prompts.omitted++;
-      return;
-    }
-    this.promptChars += text.length;
-    this.prompts.prompts.push({
-      runId,
-      nodeId,
-      text,
-      ...(text.length < prompt.length ? { truncated: true as const } : {}),
-    });
-  }
+  /** What each agent visit would have sent: request-scoped and bounded. */
+  readonly prompts = new SimulatedPromptCollector();
 
   /** Count a step against the budget; false once it is spent. */
   step(): boolean {
@@ -341,7 +385,7 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
   const body = n.template ? ctx.templates.get(n.template, pack ? { pack } : {}).body : (n.prompt ?? "");
   const prompt = composeAgentPrompt((await ctx.render(body, { ...extra, deliverables })).trim(), deliverables);
   // Kept for the caller that started the dry run only (#1380 review): the durable step keeps the hash.
-  sim.recordPrompt(ctx.run.id, ctx.nodeId, prompt);
+  sim.prompts.record(ctx.run.id, ctx.nodeId, prompt);
   if (fixture?.fail)
     return failed("DRY_RUN_AGENT_FAILED", `simulated failure of '${ctx.nodeId}': ${fixture.fail}`, {}, false, "none");
   const artifactIds: string[] = [];
@@ -594,7 +638,7 @@ export async function startDryRun(base: Orchestrator, request: DryRunRequest): P
     dryRun,
     done,
     cancel: (reason = "dry run cancelled") => orchestrator.cancel(runId, reason, request.actor),
-    simulatedPrompts: () => structuredClone(sim.prompts),
+    simulatedPrompts: () => sim.prompts.value(),
   };
 }
 

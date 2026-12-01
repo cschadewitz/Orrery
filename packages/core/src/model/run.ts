@@ -230,17 +230,21 @@ export const DryRunReportSchema = z.object({
 });
 export type DryRunReport = z.infer<typeof DryRunReportSchema>;
 
-/** The most characters of one simulated prompt, and of all of them together, a dry run returns. */
-export const DRY_RUN_MAX_PROMPT_TEXT = 64 * 1024;
-export const DRY_RUN_MAX_PROMPTS_TEXT = 512 * 1024;
+/**
+ * The most UTF-8 bytes one simulated prompt's text takes encoded as JSON, and that the whole
+ * `DryRunSimulatedPrompts` value takes encoded as JSON: wire bytes, escapes included.
+ */
+export const DRY_RUN_MAX_PROMPT_BYTES = 64 * 1024;
+export const DRY_RUN_MAX_PROMPTS_BYTES = 512 * 1024;
 
 /**
  * The prompt each agent step visit of a dry run would have sent (#1380), composed as a live turn
  * composes it, in the order the visits rendered. Request-scoped: collected in memory by the
  * simulation and returned only to the caller that started it - never written to the event log,
- * the report or a run view, which keep `promptHash` alone. Bounded: a prompt longer than
- * `DRY_RUN_MAX_PROMPT_TEXT` is cut (`truncated`), and visits past `DRY_RUN_MAX_PROMPTS_TEXT` in
- * all are counted in `omitted` instead of returned.
+ * the report or a run view, which keep `promptHash` alone. Bounded in wire bytes: a text whose
+ * JSON encoding passes `DRY_RUN_MAX_PROMPT_BYTES` is cut at a character boundary (`truncated`),
+ * and a visit that would take the whole value past `DRY_RUN_MAX_PROMPTS_BYTES` is counted in
+ * `omitted` instead of returned.
  */
 export const DryRunSimulatedPromptsSchema = z.object({
   prompts: z.array(

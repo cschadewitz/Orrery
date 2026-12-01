@@ -243,7 +243,7 @@ function SimulatedPrompts({
         );
       })}
       {prompts.omitted > 0 && (
-        <Text style="caption">{`${counted(prompts.omitted, "more prompt")} left out: the dry run returns at most 512 KB of prompt text.`}</Text>
+        <Text style="caption">{`${counted(prompts.omitted, "more prompt")} left out: a dry run returns at most 512 KiB of prompts.`}</Text>
       )}
     </div>
   );
