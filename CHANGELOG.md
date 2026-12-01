@@ -29,6 +29,56 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
+## 0.8.2 - 2026-12-01
+
+### Store format
+
+No change.
+
+### Added
+
+#### app
+
+- Each agent card on the Agents screen has a **Test connection** button. It asks the
+  daemon to start the agent, complete the handshake and close it, without starting a run, so a
+  newly configured agent can be told from a broken one: the card turns to ok with its handshake
+  time, or shows why it failed (with "Command not found" when that is the reason). An agent that
+  uses secret references is not started by a test, and the card says so instead of failing.
+
+### Changed
+
+#### app
+
+- Config opens on the settings form. Once setup is done, "Dedicated project setup"
+  moves below the form, folded to its heading (it stays first and open on a fresh install,
+  after an unbound save and during recovery). Local diagnostics is not shown while this build
+  cannot collect diagnostics. Permissions, the rule judge, Remote daemons, the host sections,
+  Workspace storage and App preferences no longer appear under Templates or Launch work, and
+  the read-only `orca.permissions.json` text is folded until asked for
+  (`orca://config/permissions` still opens it).
+- after an Apply that needs a restart, Config says what to do: quit and reopen the
+  app when it runs its own daemon, or restart `orca serve` for a daemon started elsewhere,
+  instead of "Apply outcome: restart-required." A field's reset button reads "Reset to
+  default" where the field has a default and "Clear" where it has none, instead of "Use
+  absence".
+- App preferences on Config is a short list. One Density control sets every surface
+  (it reads "Mixed" when the per-surface shortcut has made them differ), one Reset layout puts
+  every dragged pane back, an Automatic updates switch matches the command palette's row, and
+  three switches choose whether permission asks, waiting gates and failed runs raise a
+  notification (defaults unchanged: permission asks on, the other two off).
+
+### Fixed
+
+#### app
+
+- Config's form titles each agent, host and other list entry by its `id` (or `name`),
+  and "New entry" until one is typed, instead of "Entry 1", "Entry 2". Its Delete, Move up and
+  Move down buttons carry the same name for a screen reader. Lists whose entries have neither
+  keep a positional title.
+- The Agents and Workflows empty states name the real file, `orca.config.yaml`, and
+  each has an **Open Config** button. The Workflows one now says to restart the daemon after
+  adding a workflow file, instead of pointing at an Apply button that is not there.
+
 ## 0.8.1 - 2026-11-27
 
 ### Store format
