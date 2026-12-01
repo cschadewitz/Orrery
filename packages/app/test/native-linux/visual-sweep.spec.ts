@@ -374,7 +374,7 @@ async function deepViews(page: Page, prefix: string) {
   await step("agents-first", "Agents", () =>
     page.locator("main article, main [role=listitem]").first().click({ timeout: 5000 }),
   );
-  await step("config-templates", "Config", () => click("Templates"));
+  await step("workflows-prompts", "Workflows", () => click("Prompts"));
   await step("config-raw", "Config", () => click("Edit YAML"));
   await step("config-form", "Config", () => click("Form"));
   await step("machines-watch", "Machines", () => click(/^Watch a machine/, false));

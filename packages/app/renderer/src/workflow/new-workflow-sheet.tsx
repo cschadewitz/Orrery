@@ -7,9 +7,15 @@
  * Creating writes a draft only (`workflowDrafts.create`); nothing reaches a workflow file
  * until the editor's reviewed publish. On success the sheet hands the id up and the list
  * opens the editor on the new draft.
+ *
+ * **Starters (#1377).** Where the app ships them and the daemon takes them (protocol 2.15),
+ * "Start from" also offers the standard workflows, each sent with the prompt templates it uses.
+ * The sheet says which agent roles a starter asks for, and after creating it says which of its
+ * templates were already in the workspace and are kept rather than replaced.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { WorkflowCreateSource, WorkflowCreateTarget } from "@orca/protocol";
+import type { WorkflowStarter } from "../../../src/workflow-starters.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
@@ -28,6 +34,8 @@ export interface NewWorkflowSheetProps {
   copyable: readonly CopyableWorkflow[];
   /** Duplicate: start as a copy of this workflow. */
   from?: string | undefined;
+  /** The standard workflows (#1377), when this app ships them and the daemon takes them. */
+  starters?: readonly WorkflowStarter[] | undefined;
   onCreated: (workflowId: string) => void;
   onClose: () => void;
 }
@@ -39,6 +47,7 @@ export function NewWorkflowSheet({
   taken,
   copyable,
   from,
+  starters = [],
   onCreated,
   onClose,
 }: NewWorkflowSheetProps): JSX.Element {
@@ -47,7 +56,9 @@ export function NewWorkflowSheet({
   const [name, setName] = useState(original ? `${original.name} copy` : "");
   const [id, setId] = useState(original ? deriveWorkflowId(`${original.id} copy`) : "");
   const [idEdited, setIdEdited] = useState(false);
-  const [source, setSource] = useState(original?.id ?? BLANK);
+  const [source, setSource] = useState(original ? `workflow:${original.id}` : BLANK);
+  /** A starter's templates that were already in the workspace, once created: said before the editor opens. */
+  const [kept, setKept] = useState<readonly string[] | undefined>(undefined);
   const [addFolder, setAddFolder] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -98,7 +109,12 @@ export function NewWorkflowSheet({
       }
       announce(registered.message);
     }
-    const start: WorkflowCreateSource = source === BLANK ? { kind: "blank" } : { kind: "workflow", workflowId: source };
+    const starter = starters.find((candidate) => `starter:${candidate.id}` === source);
+    const start: WorkflowCreateSource = starter
+      ? { kind: "starter", starterId: starter.id, text: starter.text, templates: [...starter.templates] }
+      : source.startsWith("workflow:")
+        ? { kind: "workflow", workflowId: source.slice("workflow:".length) }
+        : { kind: "blank" };
     const result = await bridge.call("workflowDrafts.create", { workflowId: id, name: name.trim(), from: start });
     if (!live.current) return;
     setBusy(false);
@@ -107,8 +123,37 @@ export function NewWorkflowSheet({
       return;
     }
     announce(`Created a draft of ${name.trim()}.`);
-    onCreated(id);
+    const keptIds = (result.result.created?.templates ?? []).filter((t) => t.kept).map((t) => t.id);
+    if (keptIds.length) setKept(keptIds);
+    else onCreated(id);
   };
+  const chosenStarter = starters.find((candidate) => `starter:${candidate.id}` === source);
+
+  if (kept !== undefined)
+    return (
+      <div className="orca-dialog-layer">
+        <div className="orca-dialog orca-newwf" role="dialog" aria-modal="true" aria-labelledby="new-workflow-title">
+          <h2 id="new-workflow-title" className={`orca-dialog__title ${textClass("title")}`}>
+            New workflow
+          </h2>
+          <Text style="body" as="p">
+            {`Created a draft of ${name.trim()}. These templates were already in the workspace and are kept as they are:`}
+          </Text>
+          <ul className="orca-newwf__kept">
+            {kept.map((template) => (
+              <li key={template} className={textClass("mono-id")}>
+                {template}
+              </li>
+            ))}
+          </ul>
+          <div className="orca-dialog__actions">
+            <Button tone="primary" onClick={() => onCreated(id)}>
+              Open the editor
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
 
   return (
     <div className="orca-dialog-layer">
@@ -170,14 +215,33 @@ export function NewWorkflowSheet({
               onChange={(event) => setSource(event.target.value)}
             >
               <option value={BLANK}>Blank: start, one agent step, end</option>
+              {starters.map((starter) => (
+                <option key={`starter:${starter.id}`} value={`starter:${starter.id}`}>
+                  {`Starter: ${starter.name} (${starter.id})`}
+                </option>
+              ))}
               {copyable.map((workflow) => (
-                <option key={workflow.id} value={workflow.id}>
+                <option key={`workflow:${workflow.id}`} value={`workflow:${workflow.id}`}>
                   {`A copy of ${workflow.name} (${workflow.id})`}
                 </option>
               ))}
             </select>
           )}
         </ConfigField>
+        {chosenStarter && (
+          <div className="orca-newwf__starter">
+            <Text style="caption" as="p">
+              {chosenStarter.roles.length
+                ? `Its steps ask for these agent roles, and each needs an agent in the configuration: ${chosenStarter.roles.join(", ")}.`
+                : "Its steps ask for no agent roles."}
+            </Text>
+            {chosenStarter.templates.length > 0 && (
+              <Text style="caption" as="p">
+                {`It brings ${chosenStarter.templates.length} prompt templates. Any already in the workspace are kept, not replaced.`}
+              </Text>
+            )}
+          </div>
+        )}
         <Text style="caption" as="p">
           Saved as <span className={textClass("mono-id")}>{path}</span> when you publish it. Until then it is a draft
           only you can edit.

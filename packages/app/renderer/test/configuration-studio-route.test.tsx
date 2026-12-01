@@ -741,25 +741,6 @@ describe("the settings form comes first on Config (#1356)", () => {
     expect(within(setupRegion).getByRole("button", { name: "Choose project and empty workspace" })).toBeTruthy();
   });
 
-  it("shows only templates under Templates, and no permission, storage or preference sections", async () => {
-    setup();
-    await screen.findByRole("group", { name: "Configuration" });
-    expect(screen.getByRole("region", { name: "Permissions" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "App preferences" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
-    for (const name of [
-      "Permissions",
-      "Permissions file",
-      "Plain-language rule judge",
-      "Remote daemons",
-      "Workspace storage",
-      "App preferences",
-    ])
-      expect(screen.queryByRole("region", { name })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Form" }));
-    expect(await screen.findByRole("region", { name: "App preferences" })).toBeTruthy();
-  });
-
   it("folds the raw permissions file until asked for, and opens it for orca://config/permissions", async () => {
     setup();
     await screen.findByRole("group", { name: "Configuration" });
@@ -777,34 +758,13 @@ describe("the settings form comes first on Config (#1356)", () => {
     );
   });
 
-  it("reaches the permissions file from Templates without discarding a config draft", async () => {
-    const f = setup();
-    await screen.findByRole("group", { name: "Configuration" });
-    fireEvent.change(command(), { target: { value: "retained-command" } });
-    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
-    expect(screen.queryByRole("region", { name: "Permissions file" })).toBeNull();
-    f.route({ open: "permissions" });
-    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
-    await waitFor(() => expect(document.activeElement).toBe(file));
-    expect(screen.getByRole("button", { name: "Form" }).getAttribute("aria-pressed")).toBe("true");
-    expect(command().value).toBe("retained-command");
-    expect(screen.queryByRole("group", { name: "Replace configuration draft" })).toBeNull();
-    expect(f.writes).toHaveLength(0);
-  });
-
-  it("lands on the permissions file again when the same link is repeated after choosing Templates", async () => {
+  it("lands on the permissions file again when the same link is repeated after folding it", async () => {
     const f = setup();
     await screen.findByRole("group", { name: "Configuration" });
     f.route({ open: "permissions" });
-    await screen.findByLabelText("orca.permissions.json");
-    // The earlier link does not hold the person in place: Templates still opens.
-    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
-    expect(screen.getByRole("button", { name: "Templates" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
-    f.route({ open: "permissions" });
     const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
     await waitFor(() => expect(document.activeElement).toBe(file));
-    // And again after folding it by hand.
+    // Again after folding it by hand.
     fireEvent.click(screen.getByRole("button", { name: "Hide orca.permissions.json" }));
     expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
     f.route({ open: "permissions" });

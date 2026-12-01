@@ -707,8 +707,8 @@ authenticated daemon connection, or a `config.get` that carries a `formSchema`, 
 `ConfigurationStudioSurface` (`config/configuration-studio-surface.tsx`); only an older daemon
 gets the v0.5.0 surface described in the next section, which `config/config-surface.tsx` keeps
 as `LegacyConfigSurface`. The studio's object header holds **Launch work** (guided launch, see
-`90-setup-launch-and-maintenance.md`), then a segmented control of **Templates**, **Form** and
-**Raw**. Under the header, before the document, sit the first-run project setup and the local
+`90-setup-launch-and-maintenance.md`), then a segmented control of **Form** and **Raw**. Prompt templates moved to the Prompts tab
+of Workflows (#1380). Under the header, before the document, sit the first-run project setup and the local
 diagnostics sections (also in that file); the permission sidecar and the application preferences
 follow the document, as they did before.
 

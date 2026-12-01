@@ -836,6 +836,22 @@ async function closeApp(requireGraceful = false) {
 const CONFIG_SURFACE = '.orca-config[data-surface="config"]';
 const surface = () => page.locator(CONFIG_SURFACE);
 const studio = () => page.getByLabel("Template studio", { exact: true });
+/** The Prompts tab of Workflows (#1380), where prompt templates moved from Config's header. */
+async function openPrompts() {
+  await navigate("Workflows");
+  await page
+    .getByRole("group", { name: "Workflows view", exact: true })
+    .getByRole("button", { name: "Prompts", exact: true })
+    .click();
+}
+/** A row of the Prompts list, by template id. */
+async function chooseTemplate(id) {
+  await page
+    .getByRole("navigation", { name: "Prompt templates", exact: true })
+    .locator(".orca-tree-row__name")
+    .getByText(id, { exact: true })
+    .click();
+}
 const guided = () => page.getByRole("region", { name: "Guided launch", exact: true });
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const field = (path) =>
@@ -1010,16 +1026,14 @@ async function configRestartAndRoleApply() {
 }
 
 async function templates() {
-  await surface().getByRole("button", { name: "Templates", exact: true }).click();
+  await openPrompts();
   await studio().getByRole("heading", { name: "Templates and packs", exact: true }).waitFor();
   let catalog = await rpc("templates.get");
   const base = catalog.assets.find((asset) => asset.id === TEMPLATE);
   const strict = catalog.assets.find((asset) => asset.id === STRICT);
   check(Boolean(base && strict), "template-base-and-strict-catalog");
   currentOperation = "template-select-base";
-  await studio()
-    .getByLabel(/^Template\s*template\.id/)
-    .selectOption(base.key);
+  await chooseTemplate(base.id);
   currentOperation = "template-pack-fixture";
   await studio()
     .getByLabel(/^Pack\s*templatePack/)
@@ -1046,20 +1060,15 @@ async function templates() {
     "template-explicit-fixtures-and-exact-partial",
   );
   receipt.hashes.strictFixturePreview = digest(preview);
-  await studio()
-    .getByLabel(/^Template\s*template\.id/)
-    .selectOption(strict.key);
+  await chooseTemplate(strict.id);
   const sourceField = studio().getByLabel(/^Template source\s*template\.markdown/);
   const originalSource = await sourceField.inputValue();
   const editedSource = originalSource.replace("Strict {{task}}", "Strict reviewed {{task}}");
   check(editedSource !== originalSource, "template-fixture-edit-is-substantive");
   await sourceField.fill(editedSource);
   await navigate("Runs");
-  await navigate("Config");
-  await surface().getByRole("button", { name: "Templates", exact: true }).click();
-  await studio()
-    .getByLabel(/^Template\s*template\.id/)
-    .selectOption(strict.key);
+  await openPrompts();
+  await chooseTemplate(strict.id);
   check(
     (await studio()
       .getByLabel(/^Template source\s*template\.markdown/)
@@ -1167,9 +1176,10 @@ async function geometryAndAxe() {
       await page.waitForFunction((isNarrow) => (isNarrow ? window.innerWidth < 600 : window.innerWidth > 1000), narrow);
       const size = narrow ? "narrow-200pct" : "wide";
       await audit(`config-${theme}-${size}`, CONFIG_SURFACE);
-      await surface().getByRole("button", { name: "Templates", exact: true }).click();
+      await openPrompts();
       await studio().getByRole("heading", { name: "Templates and packs", exact: true }).waitFor();
       await audit(`templates-${theme}-${size}`, '[aria-label="Template studio"]');
+      await navigate("Config");
       await surface().getByRole("button", { name: "Form", exact: true }).click();
       await surface().getByRole("button", { name: "Launch work", exact: true }).click();
       await guided().getByRole("button", { name: "Preview launch", exact: true }).waitFor();
@@ -1626,10 +1636,8 @@ async function restartChecks() {
       "restart-saved-config-active",
     );
     currentOperation = "restart-template-source";
-    await surface().getByRole("button", { name: "Templates", exact: true }).click();
-    await studio()
-      .getByLabel(/^Template\s*template\.id/)
-      .selectOption(fixture.strictKey);
+    await openPrompts();
+    await chooseTemplate(STRICT);
     check(
       digest(
         await studio()

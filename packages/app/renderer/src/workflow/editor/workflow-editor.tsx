@@ -32,8 +32,10 @@ import { diffText, gutterFor } from "../../artifacts/diff.js";
 import { PaneSplitter } from "../../chrome/pane-splitter.js";
 import { useConnection, useWritability } from "../../chrome/use-connection.js";
 import { useOptionalConfig } from "../../config/config-context.js";
+import { agentChoices, defaultSelector, useTemplateIds } from "./step-choices.js";
+import { configUrl } from "../../route-table.js";
 import { catalogChoices, workflowScopeSupported } from "./capability-scope.js";
-import { Button, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
+import { Button, Menu, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
 import { changeCount, editorGraph, freshId, issuesAt, nestedSteps, newNode, type EditorGraph } from "./draft-model.js";
 import { EditorCanvas, type CanvasHandle, type EditorSelection } from "./editor-canvas.js";
 import { EditorInspector, type InspectorHandle } from "./editor-inspector.js";
@@ -107,7 +109,7 @@ function Editor({
   const root = useRef<HTMLDivElement>(null);
   const returnReviewFocus = useCallback(() => {
     // The draft bar survives review invalidation, including a switch to read-only.
-    root.current?.querySelector<HTMLButtonElement>(".orca-draftbar button:last-child")?.focus();
+    root.current?.querySelector<HTMLButtonElement>(".orca-draftbar__close")?.focus();
   }, []);
   const readOnly = !draft.owner.you || !writable.can;
   const [path, setPath] = useState<DraftGraphPath>([]);
@@ -206,6 +208,9 @@ function Editor({
   const config = useOptionalConfig();
   const configData = config?.state.phase === "ready" ? config.state.data : undefined;
   const capabilityChoices = useMemo(() => catalogChoices(configData?.config.parsed), [configData]);
+  const stepChoices = useMemo(() => agentChoices(configData?.config.parsed), [configData]);
+  const templateIds = useTemplateIds();
+  const newStep = useMemo(() => ({ selector: defaultSelector(stepChoices) }), [stepChoices]);
   const daemonProtocol = useConnection().versions?.daemon;
   const inspector = useRef<InspectorHandle>(null);
   const palette = useRef<PaletteHandle>(null);
@@ -264,7 +269,7 @@ function Editor({
 
   const addAfterSelection = (type: string) => {
     const id = freshId(type, ids);
-    const node = newNode(type, { workflows });
+    const node = newNode(type, { workflows, agent: newStep });
     const from =
       selectedNode && selectedNode.state !== "removed" && selectedNode.type !== "end" ? selectedNode : undefined;
     let ops: DraftOperation[];
@@ -284,14 +289,14 @@ function Editor({
 
   const addAt = (type: string, at?: { x: number; y: number }) => {
     const id = freshId(type, ids);
-    const ops: DraftOperation[] = [{ op: "addNode", id, node: newNode(type, { workflows }) }];
+    const ops: DraftOperation[] = [{ op: "addNode", id, node: newNode(type, { workflows, agent: newStep }) }];
     if (at) ops.push({ op: "place", id, x: at.x, y: at.y });
     void apply(ops).then((ok) => ok && setSelection({ kind: "node", id }));
   };
 
   const insertOn = (type: string, edgeIndex: number) => {
     const id = freshId(type, ids);
-    void apply([{ op: "insertNode", id, node: newNode(type, { workflows }), edge: edgeIndex }]).then(
+    void apply([{ op: "insertNode", id, node: newNode(type, { workflows, agent: newStep }), edge: edgeIndex }]).then(
       (ok) => ok && setSelection({ kind: "node", id }),
     );
   };
@@ -394,9 +399,9 @@ function Editor({
   };
 
   const [registering, setRegistering] = useState(false);
-  const registerFolder = async (pattern: string) => {
+  const registerFolder = async (pattern: string, key: "workflows" | "templates" = "workflows") => {
     setRegistering(true);
-    const outcome = await registerWorkflowFolder(pattern);
+    const outcome = await registerWorkflowFolder(pattern, key);
     setRegistering(false);
     announce(outcome.message);
     await controller.reload();
@@ -502,6 +507,10 @@ function Editor({
               ? "Saving…"
               : "Saved in the draft";
 
+  const draftName = draft.created
+    ? `New workflow ${draft.workflowId}, not published`
+    : `Draft of ${draft.workflowId} v${draft.base.version}`;
+
   return (
     <div ref={root} className="orca-wfedit">
       <div
@@ -511,10 +520,8 @@ function Editor({
       >
         {/* One line (RULES.md rule 15): the name and the buttons keep their width, and the two
             captions give way, the status first, cut at their end and whole in their title. */}
-        <Text style="label-strong">
-          {draft.created
-            ? `New workflow ${draft.workflowId}, not published`
-            : `Draft of ${draft.workflowId} v${draft.base.version}`}
+        <Text style="label-strong" className="orca-draftbar__name orca-truncate" title={draftName}>
+          {draftName}
         </Text>
         <Text style="caption" className="orca-truncate" title={summary}>
           {summary}
@@ -523,72 +530,127 @@ function Editor({
           {status}
         </span>
         <span className="orca-spacer" />
+        {/* In a narrow column (a docked panel beside it) Undo, Redo, Tidy layout and Dry run move
+            into More, so the bar stays one line inside its column and nothing runs under the
+            panel. More sits outside the scrolling strip, so its list is never clipped by it. */}
         {!readOnly && (
-          <>
-            <Button
-              size="sm"
-              tone="ghost"
-              onClick={() => void undo()}
-              disabled={!draft.canUndo}
-              disabledReason="Nothing to undo"
-            >
-              Undo
-            </Button>
-            <Button
-              size="sm"
-              tone="ghost"
-              onClick={() => void redo()}
-              disabled={!draft.canRedo}
-              disabledReason="Nothing to redo"
-            >
-              Redo
-            </Button>
-            <Button size="sm" tone="ghost" onClick={() => void apply([{ op: "tidy" }])}>
-              Tidy layout
-            </Button>
-            <Button
-              size="sm"
-              tone="ghost"
-              aria-pressed={dryOpen}
-              onClick={() => setDryOpen((open) => !open)}
-              disabled={!canDryRun}
-              disabledReason="This daemon cannot dry-run a draft: it is older than protocol 2.9"
-            >
-              Dry run
-            </Button>
-            <Button
-              size="sm"
-              tone={confirmDiscard ? "danger" : "ghost"}
-              onClick={() => void discard()}
-              onBlur={() => setConfirmDiscard(false)}
-            >
-              {confirmDiscard ? (draft.created ? "Discard the new workflow" : "Discard every change") : "Discard draft"}
-            </Button>
-            {/* A new workflow whose folder no configured path covers cannot be published or
-                launched until it is (#1373): the configuration change, offered here. */}
-            {draft.created && !draft.created.covered && draft.created.pattern !== undefined && (
-              <Button size="sm" onClick={() => void registerFolder(draft.created!.pattern!)} disabled={registering}>
-                {`Add ${draft.created.pattern} to the configuration`}
-              </Button>
-            )}
-            <Button
-              size="sm"
-              tone="primary"
-              onClick={() => void startReview()}
-              disabled={draft.publishBlocked !== undefined || controller.checking || controller.busy}
-              {...(draft.publishBlocked !== undefined
-                ? { disabledReason: draft.publishBlocked }
-                : controller.checking
-                  ? { disabledReason: "The draft is being checked against the running configuration again." }
-                  : {})}
-            >
-              Review and publish
-            </Button>
-          </>
+          <Menu
+            label="More draft actions"
+            triggerClassName={`orca-btn orca-btn--ghost orca-btn--sm orca-draftbar__more ${textClass("caption")}`}
+            items={[
+              ...(draft.canUndo ? [{ id: "undo", label: "Undo" }] : []),
+              ...(draft.canRedo ? [{ id: "redo", label: "Redo" }] : []),
+              { id: "tidy", label: "Tidy layout" },
+              ...(canDryRun ? [{ id: "dry", label: dryOpen ? "Close the dry run" : "Dry run" }] : []),
+            ]}
+            onChoose={(item) => {
+              if (item.id === "undo") void undo();
+              else if (item.id === "redo") void redo();
+              else if (item.id === "tidy") void apply([{ op: "tidy" }]);
+              else setDryOpen((open) => !open);
+            }}
+          >
+            More
+          </Menu>
         )}
-        <Button size="sm" onClick={onClose}>
-          Close the editor
-        </Button>
+        <div className="orca-draftbar__actions">
+          {!readOnly && (
+            <>
+              <Button
+                size="sm"
+                tone="ghost"
+                className="orca-draftbar__secondary"
+                onClick={() => void undo()}
+                disabled={!draft.canUndo}
+                disabledReason="Nothing to undo"
+              >
+                Undo
+              </Button>
+              <Button
+                size="sm"
+                tone="ghost"
+                className="orca-draftbar__secondary"
+                onClick={() => void redo()}
+                disabled={!draft.canRedo}
+                disabledReason="Nothing to redo"
+              >
+                Redo
+              </Button>
+              <Button
+                size="sm"
+                tone="ghost"
+                className="orca-draftbar__secondary"
+                onClick={() => void apply([{ op: "tidy" }])}
+              >
+                Tidy layout
+              </Button>
+              <Button
+                size="sm"
+                tone="ghost"
+                aria-pressed={dryOpen}
+                className="orca-draftbar__secondary"
+                onClick={() => setDryOpen((open) => !open)}
+                disabled={!canDryRun}
+                disabledReason="This daemon cannot dry-run a draft: it is older than protocol 2.9"
+              >
+                Dry run
+              </Button>
+              <Button
+                size="sm"
+                tone={confirmDiscard ? "danger" : "ghost"}
+                onClick={() => void discard()}
+                onBlur={() => setConfirmDiscard(false)}
+              >
+                {confirmDiscard
+                  ? draft.created
+                    ? "Discard the new workflow"
+                    : "Discard every change"
+                  : "Discard draft"}
+              </Button>
+              {/* A new workflow whose folder no configured path covers cannot be published or
+                launched until it is (#1373): the configuration change, offered here. */}
+              {draft.created && !draft.created.covered && draft.created.pattern !== undefined && (
+                <Button
+                  size="sm"
+                  className="orca-draftbar__long"
+                  title={`Add ${draft.created.pattern} to the configuration`}
+                  onClick={() => void registerFolder(draft.created!.pattern!)}
+                  disabled={registering}
+                >
+                  {`Add ${draft.created.pattern} to the configuration`}
+                </Button>
+              )}
+              {/* A starter's templates (#1377) need a templates path that covers them, too. */}
+              {draft.created?.templatePattern !== undefined && (
+                <Button
+                  size="sm"
+                  className="orca-draftbar__long"
+                  title={`Add ${draft.created.templatePattern} to the configuration`}
+                  onClick={() => void registerFolder(draft.created!.templatePattern!, "templates")}
+                  disabled={registering}
+                >
+                  {`Add ${draft.created.templatePattern} to the configuration`}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                tone="primary"
+                onClick={() => void startReview()}
+                disabled={draft.publishBlocked !== undefined || controller.checking || controller.busy}
+                {...(draft.publishBlocked !== undefined
+                  ? { disabledReason: draft.publishBlocked }
+                  : controller.checking
+                    ? { disabledReason: "The draft is being checked against the running configuration again." }
+                    : {})}
+              >
+                Review and publish
+              </Button>
+            </>
+          )}
+          <Button size="sm" className="orca-draftbar__close" onClick={onClose}>
+            Close the editor
+          </Button>
+        </div>
       </div>
 
       {path.length > 0 && (
@@ -701,6 +763,9 @@ function Editor({
             workflow={workflowFields(draft.document)}
             workflows={workflows}
             capabilityChoices={capabilityChoices}
+            agentChoices={stepChoices}
+            templateIds={templateIds}
+            onOpenConfig={onOpen ? () => onOpen(configUrl()) : undefined}
             workflowScope={workflowScopeSupported(daemonProtocol)}
             onApply={apply}
             onSelect={setSelection}

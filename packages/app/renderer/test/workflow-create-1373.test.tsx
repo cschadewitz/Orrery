@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { WorkflowDraftListNewResult } from "@orca/protocol";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
-import { describeApply, deriveWorkflowId, workflowIdProblem } from "../src/workflow/new-workflow.js";
+import type { WorkflowStarter } from "../../src/workflow-starters.js";
+import { describeApply, deriveWorkflowId, startersSupported, workflowIdProblem } from "../src/workflow/new-workflow.js";
 import { launchUrl, resolveRoute, workflowsUrl } from "../src/route-table.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
@@ -35,6 +36,14 @@ describe("the id a name gives", () => {
     expect(workflowIdProblem("Upper", taken)).toMatch(/lower-case letters/);
     expect(workflowIdProblem("ai-sdlc", taken)).toBe("A workflow with the id 'ai-sdlc' already exists.");
     expect(workflowIdProblem("fresh", taken)).toBeUndefined();
+  });
+
+  it("offers starters only to a daemon on protocol 2.15 or later", () => {
+    expect(startersSupported(undefined)).toBe(false);
+    expect(startersSupported("2.14")).toBe(false);
+    expect(startersSupported("2.15")).toBe(true);
+    expect(startersSupported("3.0")).toBe(true);
+    expect(startersSupported("garbage")).toBe(false);
   });
 
   it("says when an applied configuration needs a restart", () => {
@@ -75,9 +84,15 @@ describe("the routes", () => {
 });
 
 /** The Workflows list over a bridge that also answers `listNew` and `create`. */
-async function openList(listNew: WorkflowDraftListNewResult, deepLink = "orca://workflows") {
+async function openList(
+  listNew: WorkflowDraftListNewResult,
+  deepLink = "orca://workflows",
+  options: { starters?: readonly WorkflowStarter[]; daemon?: string; created?: unknown } = {},
+) {
   const fake = installBridge({ deepLink });
   teardown.push(fake.install());
+  if (options.daemon !== undefined)
+    fake.connect({ ...fake.bridge.connection.read(), versions: { app: "2.15", daemon: options.daemon } });
   const drafts = draftBridge(fake);
   const inner = fake.bridge.workflowDrafts!.call.bind(fake.bridge.workflowDrafts);
   const call = vi.fn(async (method: string, params: Record<string, unknown>) => {
@@ -88,10 +103,11 @@ async function openList(listNew: WorkflowDraftListNewResult, deepLink = "orca://
             ok: false,
             error: { code: "CONFIG_INVALID", message: "A file already exists at workflows/taken-on-daemon.yaml." },
           }
-        : { ok: true, result: {} };
+        : { ok: true, result: options.created ?? {} };
     return inner(method as never, params as never);
   });
-  fake.bridge.workflowDrafts = { call } as unknown as WorkflowDraftBridge;
+  const starters = vi.fn(async () => options.starters ?? []);
+  fake.bridge.workflowDrafts = { call, starters } as unknown as WorkflowDraftBridge;
   const h = harness();
   teardown.push(h.dispose);
   renderChrome(h);
@@ -209,7 +225,7 @@ describe("the Workflows list", () => {
     await waitFor(() =>
       expect(call).toHaveBeenCalledWith(
         "workflowDrafts.create",
-        expect.objectContaining({ from: { kind: "workflow", workflowId: from.value } }),
+        expect.objectContaining({ from: { kind: "workflow", workflowId: from.value.replace(/^workflow:/, "") } }),
       ),
     );
   });
@@ -277,4 +293,57 @@ describe("the Workflows list", () => {
     expect(screen.queryByRole("button", { name: "New workflow" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Duplicate" })).toBeNull();
   });
+
+  it("starts from a standard workflow, sending its templates and naming its roles (#1377)", async () => {
+    const { call } = await openList(COVERED, "orca://workflows?new", {
+      daemon: "2.15",
+      starters: [STARTER],
+      created: {
+        created: {
+          path: "workflows/my-sdlc.yaml",
+          covered: true,
+          templates: [
+            { id: "sdlc/plan", path: "templates/sdlc/plan.md", kept: true, covered: true },
+            { id: "sdlc/build", path: "templates/sdlc/build.md", kept: false, covered: true },
+          ],
+        },
+      },
+    });
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    const from = within(dialog).getByRole<HTMLSelectElement>("combobox", { name: /Start from/ });
+    await within(dialog).findByRole("option", { name: "Starter: AI SDLC (ai-sdlc)" });
+    fireEvent.change(from, { target: { value: "starter:ai-sdlc" } });
+    expect(dialog.textContent).toContain("planner, builder");
+    expect(dialog.textContent).toContain("It brings 2 prompt templates.");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "My SDLC" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("workflowDrafts.create", {
+        workflowId: "my-sdlc",
+        name: "My SDLC",
+        from: { kind: "starter", starterId: "ai-sdlc", text: STARTER.text, templates: STARTER.templates },
+      }),
+    );
+    const kept = await screen.findByRole("dialog", { name: "New workflow" });
+    expect(await within(kept).findByText("sdlc/plan")).toBeTruthy();
+    expect(within(kept).queryByText("sdlc/build")).toBeNull();
+    expect(within(kept).getByRole("button", { name: "Open the editor" })).toBeTruthy();
+  });
+
+  it("offers no starters to an older daemon", async () => {
+    await openList(COVERED, "orca://workflows?new", { daemon: "2.14", starters: [STARTER] });
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    expect(within(dialog).queryByRole("option", { name: /Starter:/ })).toBeNull();
+  });
 });
+
+const STARTER: WorkflowStarter = {
+  id: "ai-sdlc",
+  name: "AI SDLC",
+  roles: ["planner", "builder"],
+  text: "id: ai-sdlc\nname: AI SDLC\n",
+  templates: [
+    { id: "sdlc/plan", text: "Plan it." },
+    { id: "sdlc/build", text: "Build it." },
+  ],
+};
