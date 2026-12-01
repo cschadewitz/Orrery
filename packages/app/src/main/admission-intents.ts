@@ -364,8 +364,13 @@ export class AdmissionIntents {
   private write(records: IntentRecord[]): Promise<void> {
     return this.journal.write(records);
   }
-  /** Persist before the first network admission. Repeated clicks/restarts reuse exact intent. */
-  retain(scope: IntentScope, workflowId: string): Promise<IntentRecord> {
+  /**
+   * Persist before the first network admission. Repeated clicks/restarts reuse exact intent.
+   * `fence` runs inside the transaction, after every earlier one (an abandon above all) has
+   * settled and before anything is decided or written: a caller whose decision went stale
+   * while it waited throws there, and nothing is retained for it.
+   */
+  retain(scope: IntentScope, workflowId: string, fence?: () => void): Promise<IntentRecord> {
     return this.transaction(async () => {
       if (
         ![scope.target, scope.principalId, scope.workspaceId, workflowId].every(
@@ -374,6 +379,7 @@ export class AdmissionIntents {
       )
         throw new Error("Verified run-intent scope is unavailable. No run was submitted.");
       const records = await this.read();
+      fence?.();
       const existing = records.find(
         (r) => sameScope(r, scope) && r.workflowId === workflowId && r.state === "retained",
       );
@@ -415,12 +421,14 @@ export class AdmissionIntents {
         .digest("hex"),
     );
   }
-  retainGuided(scope: IntentScope, raw: LaunchReview): Promise<IntentRecord> {
+  /** As `retain`, with the same `fence`. */
+  retainGuided(scope: IntentScope, raw: LaunchReview, fence?: () => void): Promise<IntentRecord> {
     return this.transaction(async () => {
       const review = parseGuidedReview(raw);
       if (scope.workspaceId !== review.target.workspaceId || !scope.target || !scope.principalId)
         throw new Error("Verified run-intent scope is unavailable. No run was submitted.");
       const records = await this.read();
+      fence?.();
       const held = records.find((r) => r.workflowId === review.workflowId && r.state === "retained");
       if (held) {
         if (!sameScope(held, scope))
@@ -523,7 +531,14 @@ export class AdmissionIntentController {
     connection.assertCurrent();
     if (generation !== this.generation)
       throw new Error("Run intent changed while connecting. Choose Start again for new work.");
-    const intent = await this.journal.retain(connection.scope, workflowId);
+    // An abandon confirmed while this start waited for the journal must not have its intent
+    // reused or replaced by a new one: checked in the journal's queue and again after it.
+    const fence = () => {
+      if (generation !== this.generation)
+        throw new Error("Run intent changed while connecting. Choose Start again for new work.");
+    };
+    const intent = await this.journal.retain(connection.scope, workflowId, fence);
+    fence();
     connection.assertCurrent();
     const result = await connection.admit({
       workflowId: intent.workflowId,
@@ -557,8 +572,9 @@ export class AdmissionIntentController {
     current.assertCurrent();
     if (!sameScope(connection.scope, current.scope))
       throw new Error("The authenticated scope changed. Refresh before abandoning this intent.");
-    await this.journal.abandon(connection.scope, id);
+    // Fence every start still waiting for the journal before the abandon is queued behind it.
     this.generation += 1;
+    await this.journal.abandon(connection.scope, id);
     return { abandoned: true };
   }
 }

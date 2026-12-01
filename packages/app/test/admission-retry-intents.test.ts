@@ -184,6 +184,52 @@ it("does not turn an earlier retry delayed in discovery into new work after aban
   await c.start("workflow");
   expect(admit).toHaveBeenCalledOnce();
 });
+it("a start waiting for the journal does not reuse or replace an intent whose abandon was confirmed meanwhile (#1293)", async () => {
+  const f = fixture();
+  // Electron's asynchronous calls on Linux, each of which waits while the gate is closed.
+  let gate: Promise<void> = Promise.resolve(),
+    open = () => {};
+  const async = {
+    ...f.encryption,
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (value: string) => {
+      await gate;
+      return Buffer.concat([Buffer.from("v11"), f.encryption.encryptString(value)]);
+    },
+    decryptStringAsync: async (bytes: Buffer) => {
+      await gate;
+      return { result: f.encryption.decryptString(bytes.subarray(3)), shouldReEncrypt: false };
+    },
+  };
+  const journal = new AdmissionIntents(f.path, async, "linux");
+  const original = await journal.retain(f.scope, "workflow");
+  const admit = vi.fn(async () => ({
+    state: "accepted" as const,
+    operationId: "operation",
+    admissionId: "admission",
+    runId: "run",
+  }));
+  const c = new AdmissionIntentController(journal, async () => ({ scope: f.scope, assertCurrent() {}, admit }));
+  let answer!: (yes: boolean) => void;
+  const abandoning = c.abandon(original.id, () => new Promise((resolve) => (answer = resolve)));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  gate = new Promise((resolve) => (open = resolve));
+  const starting = c.start("workflow");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  answer(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  open();
+  await expect(starting).rejects.toThrow("Run intent changed");
+  await expect(abandoning).resolves.toEqual({ abandoned: true });
+  expect(admit).not.toHaveBeenCalled();
+  expect(await journal.list(f.scope)).toEqual([]);
+  // Starting again afterwards is new work: one admission, with a new key.
+  await c.start("workflow");
+  expect(admit).toHaveBeenCalledOnce();
+  expect((admit.mock.calls[0] as unknown as [{ idempotencyKey: string }])[0].idempotencyKey).not.toBe(
+    original.idempotencyKey,
+  );
+});
 it("rechecks current principal after abandon confirmation and permits same-principal credential rotation", async () => {
   const f = fixture();
   const intent = await f.journal.retain(f.scope, "workflow");

@@ -52,6 +52,8 @@ async function afterSend<T>(work: () => Promise<T>): Promise<T> {
 export class GuidedLaunchController {
   private generation = 0;
   private readonly recovering = new Set<string>();
+  /** Intents whose confirmed abandon is waiting for the journal. */
+  private readonly abandoning = new Set<string>();
   private readonly pending = new Map<string, Promise<{ intent: RetainedLaunch; response: LaunchResponse }>>();
   constructor(
     private readonly journal: AdmissionIntents,
@@ -66,8 +68,17 @@ export class GuidedLaunchController {
       throw new Error("The reviewed target changed. Review the original target before submitting.");
     await connection.verifyReview(review);
     connection.assertCurrent();
-    if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
-    const record = await this.journal.retainGuided(connection.scope, review);
+    // The journal call awaits, so an abandon can be confirmed meanwhile. It bumps the generation
+    // before its own journal write, so this fence (in the journal's queue, then again here,
+    // before `pending` is set) stops this submit from sending an intent being abandoned, or
+    // from retaining a new one in its place. The abandon in turn refuses once `pending` is set.
+    const fence = () => {
+      if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
+    };
+    fence();
+    const record = await this.journal.retainGuided(connection.scope, review, fence);
+    fence();
+    connection.assertCurrent();
     const existing = this.pending.get(record.id);
     if (existing) return existing;
     const work = this.send(connection, record);
@@ -101,12 +112,16 @@ export class GuidedLaunchController {
   async recover(id: string, action: "inspect" | "reconcile"): Promise<LaunchResponse> {
     const connection = await this.connect();
     connection.assertCurrent();
-    const record = await this.journal.guided(connection.scope, id);
+    if (this.abandoning.has(id)) throw new Error("The retained intent is being abandoned.");
+    // Held before the journal lookup awaits, so an abandon confirmed meanwhile sees it and refuses.
     this.recovering.add(id);
     try {
+      const record = await this.journal.guided(connection.scope, id);
+      connection.assertCurrent();
       await connection.verifyRecovery(record);
       connection.assertCurrent();
       await this.journal.guided(connection.scope, id);
+      connection.assertCurrent();
       const result = response(await connection.recover(record, action), record.guided!.review.command.mode);
       connection.assertCurrent();
       await afterSend(() => this.retainReceipt(connection, record, result));
@@ -134,8 +149,16 @@ export class GuidedLaunchController {
       throw new Error("Authenticated intent scope changed during confirmation.");
     if (this.pending.has(id) || this.recovering.has(id))
       throw new Error("The original intent is pending; inspect it first.");
-    await this.journal.abandon(connection.scope, id);
+    // From here no submit may send this intent and no recovery may start on it: the generation
+    // fences submits still waiting for the journal, `abandoning` refuses new recoveries, and the
+    // journal write is queued behind every lookup already waiting.
     this.generation += 1;
+    this.abandoning.add(id);
+    try {
+      await this.journal.abandon(connection.scope, id);
+    } finally {
+      this.abandoning.delete(id);
+    }
     return { abandoned: true };
   }
   private async retainReceipt(
