@@ -296,6 +296,55 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
   });
 });
 
+describe("memory benchmark: history-fs-wrapper, what a note without a heading gives", () => {
+  const task = definitions.tasks.get("history-fs-wrapper");
+  const request = task.requests.find((candidate) => candidate.id === "first-heading");
+  const works = request.checks.find((check) => check.id === "first-heading-works");
+  let made = 0;
+  /** The repository as the reference left it, with `firstHeading` giving `none` where there is no heading. */
+  const workspaceGiving = async (none) => {
+    const dir = join(scratch, `fs-wrapper-${++made}`);
+    await cp(join(task.dir, task.workspaces.main.fixture), dir, { recursive: true });
+    for (const each of task.requests)
+      for (const [path, content] of Object.entries(each.standIn.informed.files)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await writeFile(join(dir, path), content);
+      }
+    const reference = request.standIn.informed.files["src/heading.js"];
+    expect(reference).toContain("line === undefined ? null :");
+    await writeFile(
+      join(dir, "src/heading.js"),
+      reference.replace("line === undefined ? null :", `line === undefined ? ${none} :`),
+    );
+    return dir;
+  };
+  const passes = async (none) =>
+    (await evaluateChecks(await workspaceGiving(none), [works], { task: task.dir }))[0].passed;
+
+  // The request asks for null. A probe's value crosses to the verdict as JSON, where a list
+  // holds null in the place of undefined: the probe says which of the two it saw.
+  it("passes work that gives null", async () => {
+    expect(await passes("null")).toBe(true);
+  });
+
+  it.each(["undefined", "void 0", '"null"', '""', "false", "0", "Number.NaN", "{}", "[]"])(
+    "fails work that gives %s instead",
+    async (none) => {
+      expect(await passes(none)).toBe(false);
+    },
+  );
+
+  it("fails work that gives a text of another kind for the heading that is there", async () => {
+    const dir = await workspaceGiving("null");
+    const file = join(dir, "src/heading.js");
+    writeFileSync(
+      file,
+      readFileSync(file, "utf8").replace("line.slice(2).trim()", "{ toString: () => line.slice(2).trim() }"),
+    );
+    expect((await evaluateChecks(dir, [works], { task: task.dir }))[0].passed).toBe(false);
+  });
+});
+
 describe("memory benchmark: the tasks through ORCA", () => {
   let cli;
   beforeAll(() => {
