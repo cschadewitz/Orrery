@@ -7,6 +7,7 @@
  * goes around it: that takes a side whose files the harness's account cannot touch, which is
  * the sandbox's (memory-benchmark-outside.test.js).
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -441,5 +442,76 @@ describe("memory benchmark: a run through the door", () => {
     }
     // The work was not run by the harness as itself, so the report does not say that it was.
     expect(report.diagnostic.grades).not.toContain("work-in-grader");
+  }, 300_000);
+
+  it("does not complete a run whose copy of a repository's store was not whole", async () => {
+    // A side that runs the work as an account of its own, as far as the harness can tell: `git`
+    // is asked through it, and its views say how many names of a repository's store they
+    // left. `leftOutOfStore` is given how often `git` was asked so far, and says how many.
+    const made = (name, leftOutOfStore) => {
+      const state = { asked: 0 };
+      const side = {
+        ...sameAccount(),
+        view: async (dir) => {
+          const left = leftOutOfStore(state.asked);
+          return { dir, left: [], leftOut: left, leftOutOfStore: left, release: async () => {} };
+        },
+        work: async (command, { cwd }) => {
+          state.asked += 1;
+          const ran = spawnSync(command[0], command.slice(1), { cwd, encoding: "utf8", maxBuffer: 1 << 26 });
+          return { status: ran.status, stdout: ran.stdout };
+        },
+      };
+      const report = runBenchmark({
+        // Two repositories, and two requests that must not see what was planted in one.
+        tasks: ["leak-other-repository"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: join(scratch, name),
+        side,
+        orca: { command: [node, cli], commit: "0".repeat(40), dirty: false },
+      });
+      return report.then((made) => ({ report: made, run: made.runs[0], state }));
+    };
+    const probes = (run) => run.requests.map((request) => request.leakProbe);
+
+    // Whole copies: the run completes, and both of its leak probes do.
+    const whole = await made("store-whole", () => 0);
+    expect(validateReport(whole.report)).toEqual([]);
+    expect([whole.run.status, whole.run.failure]).toEqual(["complete", null]);
+    expect(probes(whole.run)).toEqual(["none", "none", "complete", "complete"]);
+    expect(whole.run.requests.map((request) => request.leaks)).toEqual([null, null, 0, 0]);
+    // `git` was asked about both repositories before and after each of the two requests.
+    expect(whole.state.asked).toBe(8);
+
+    // The store is whole when it is listed before the request, and not when it is read
+    // after it. The request's leak probe is incomplete and the run is: no count of none.
+    const after = await made("store-partial-after", (asked) => (asked >= 2 ? 1 : 0));
+    expect(validateReport(after.report)).toEqual([]);
+    expect([after.run.status, after.run.failure.reason, after.run.failure.request]).toEqual([
+      "incomplete",
+      "request-error",
+      "testing",
+    ]);
+    expect(after.run.failure.message).toBe(
+      "the leak probe is incomplete: the changes in site could not be read: " +
+        "the copy does not hold the whole of the repository's store: 1 of its names were not copied",
+    );
+    // Nor is the probe of the request after it, which was not made.
+    expect(probes(after.run)).toEqual(["none", "none", "incomplete", "incomplete"]);
+    expect(after.run.requests.map((request) => request.status)).toEqual(["ran", "ran", "error", "not-run"]);
+    // `git` was not asked about a store that was not whole.
+    expect(after.state.asked).toBe(2);
+
+    // The store is not whole from the start: the request is not made at all.
+    const before = await made("store-partial-before", () => 3);
+    expect(validateReport(before.report)).toEqual([]);
+    expect([before.run.status, before.run.failure.reason]).toEqual(["incomplete", "setup"]);
+    expect(before.run.failure.message).toBe(
+      "the copy does not hold the whole of the repository's store: 3 of its names were not copied",
+    );
+    expect(probes(before.run)).not.toContain("complete");
+    expect(before.state.asked).toBe(0);
   }, 300_000);
 });
