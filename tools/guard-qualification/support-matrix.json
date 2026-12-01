@@ -144,7 +144,7 @@
         "agentVersion": "2.1.330",
         "adapterVersion": "0.109.1",
         "host": "linux-x64",
-        "build": "9ec7b98ab26f38a30360ba55035e25556f7cd280",
+        "build": "b5c66f577e91b40430496797d8f2ddef0265bdc6",
         "artifacts": {
           "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
           "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
@@ -180,7 +180,7 @@
           "agentVersion": "2.1.330",
           "adapterVersion": "0.109.1",
           "host": "linux-x64",
-          "build": "9ec7b98ab26f38a30360ba55035e25556f7cd280",
+          "build": "b5c66f577e91b40430496797d8f2ddef0265bdc6",
           "artifacts": {
             "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
             "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
