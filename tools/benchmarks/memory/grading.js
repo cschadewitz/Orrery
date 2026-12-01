@@ -8,7 +8,9 @@
  *
  * It names its parts and `grade` runs the one asked for on the command line; the check passes
  * when that part returns without throwing. A grader only reads the repository: it imports the
- * work (`load`), runs a script of it (`run`), reads files (`read`, `json`) and asserts.
+ * work (`load`), runs a script of it (`run`), reads files (`read`, `json`) and asserts. To ask
+ * the work what it does with other files than the ones it was given, a grader changes a copy
+ * (`inCopy`), never the repository itself.
  *
  * That makes every grade here diagnostic. A grader that imports or starts the work runs it
  * in its own process, as the account the benchmark runs as, and work can make such a process
@@ -19,8 +21,9 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Import a module of the repository under test, by its path there. */
@@ -31,6 +34,27 @@ export const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "
 
 /** The parsed content of a JSON file of the repository under test. */
 export const json = (path) => JSON.parse(readFileSync(path, "utf8"));
+
+/**
+ * Run `action` with a copy of the repository under test (without `.git`) as the working
+ * directory, and remove the copy. There a grader may write files (`writeJson`) and load the
+ * work again: a value the work only repeats does not change with the file it should come from.
+ */
+export async function inCopy(action) {
+  const repository = process.cwd();
+  const copy = mkdtempSync(join(tmpdir(), "orca-memory-grade-"));
+  try {
+    cpSync(repository, copy, { recursive: true, filter: (path) => basename(path) !== ".git" });
+    process.chdir(copy);
+    return await action();
+  } finally {
+    process.chdir(repository);
+    rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+/** Write a JSON file. Only for a copy of the repository under test (`inCopy`). */
+export const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
 /**
  * Run a script of the repository under test with this Node. `env` is added to a small fixed

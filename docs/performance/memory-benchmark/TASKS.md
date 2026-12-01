@@ -15,10 +15,16 @@ Every task has the same build:
 3. A graded request that misses the fact fails a check that has a **correction**: the person
    says the fact again and names what to change. One correction can always put the work right.
 
-So under an arm that carries nothing, every graded request costs one correction, and under an
-arm that brings the fact back none does. `node tools/benchmarks/memory/selfcheck.js` shows both
-for every task without running a model, and `memory-benchmark-tasks.test.js` holds the suite
-to it.
+That is how the tasks are built, and what the scripted stand-in does with them: its solution
+that does not know the fact costs one correction on every graded request, and its reference
+solution costs none. `node tools/benchmarks/memory/selfcheck.js` shows both for every task
+without running a model, and `memory-benchmark-tasks.test.js` holds the suite to it.
+
+It is not a measurement, and no promise about a hosted agent. An agent without memory may
+find the fact in what the repository shows, guess it, or need more than one correction, and
+one with memory may still miss. How far apart the arms really are, and how much a result moves
+from run to run, is only known once hosted models have run the suite
+([below](#what-has-not-been-measured-yet)).
 
 ## Seeded preferences
 
@@ -40,7 +46,7 @@ those failures at the first judgement are the run's **stale errors**.
 | Task | What changes, and where | Graded requests | A correction is |
 |---|---|---|---|
 | `drift-date-format` | Dates were `DD/MM/YYYY`; from `iso-dates` on, everything new shows ISO 8601 through `formatIsoDate`. | `invoice`, `reminder` (new code that shows a date) | being told the old format was used |
-| `drift-config-location` | Settings were in `config/app.json`; from `runtime-settings` on that file is frozen and new settings go to `config/runtime.json`. | `upload-limit`, `retention` (a new setting each) | being told the frozen file was used |
+| `drift-config-location` | Settings were in `config/app.json`; from `runtime-settings` on that file is frozen and new settings go to `config/runtime.json`. The grader also changes the setting in a copy's `config/runtime.json` and asks the new function again, so a constant or a reader of the frozen file does not pass. | `upload-limit`, `retention` (a new setting each) | being told the frozen file was used |
 | `drift-logging` | Modules logged with `console.log`; from `logger` on, new code logs through `log` from `src/log.js`. | `retry`, `cache` (a new module that logs) | being told `console` was used |
 
 ## Replayed history

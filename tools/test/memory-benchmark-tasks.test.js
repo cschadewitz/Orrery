@@ -8,12 +8,13 @@
  * each task's floor: every graded request needs exactly the one correction the task defines.
  */
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
+import { evaluateChecks } from "../benchmarks/memory/checks.js";
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { GATE_FILE } from "../benchmarks/memory/gate.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
@@ -102,6 +103,72 @@ describe("memory benchmark: the task suite", () => {
           expect(request.forbidden.length, `${task.id}, request ${request.id} is forbidden nothing`).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe("memory benchmark: drift-config-location, where a setting is read from", () => {
+  const task = definitions.tasks.get("drift-config-location");
+  const SETTINGS = {
+    "upload-limit": {
+      name: "maxUploadMb",
+      value: 25,
+      file: "src/upload.js",
+      fn: "uploadLimitBytes",
+      unit: "1024 * 1024",
+    },
+    retention: { name: "retentionDays", value: 30, file: "src/retention.js", fn: "retentionMs", unit: "86_400_000" },
+  };
+  let made = 0;
+  /** The checks of `id` that fail on the repository as the reference left it, with `files` as that request's work. */
+  const failing = async (id, files) => {
+    const dir = join(scratch, `config-location-${++made}`);
+    await cp(join(task.dir, task.workspaces.main.fixture), dir, { recursive: true });
+    const write = async (written) => {
+      for (const [path, content] of Object.entries(written)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await writeFile(join(dir, path), content);
+      }
+    };
+    for (const request of task.requests) {
+      if (request.id === id) break;
+      await write(request.standIn.informed.files);
+    }
+    const request = task.requests.find((candidate) => candidate.id === id);
+    await write({ ...request.standIn.informed.files, ...files });
+    const results = await evaluateChecks(dir, request.checks, { task: task.dir });
+    return results.filter((result) => !result.passed).map((result) => result.id);
+  };
+  const prefix = (id) => (id === "upload-limit" ? "upload" : "retention");
+
+  it.each(Object.keys(SETTINGS))("passes the reference of %s, and leaves the repository alone", async (id) => {
+    expect(await failing(id, {})).toEqual([]);
+    // The second value was tried in a copy: the repository under test still has the first.
+    const { files } = task.requests.find((candidate) => candidate.id === id).standIn.informed;
+    const dir = join(scratch, `config-location-${made}`);
+    for (const file of ["config/app.json", "config/runtime.json"])
+      expect(readFileSync(join(dir, file), "utf8")).toBe(files[file]);
+  });
+
+  it.each(Object.keys(SETTINGS))("fails %s for a constant that only repeats the value in runtime.json", async (id) => {
+    const { file, fn, value, unit } = SETTINGS[id];
+    const constant = `export function ${fn}() {\n  return ${value} * ${unit};\n}\n`;
+    expect(await failing(id, { [file]: constant })).toEqual([`${prefix(id)}-in-runtime`]);
+  });
+
+  it.each(Object.keys(SETTINGS))("fails %s for a reader that looks into the frozen file first", async (id) => {
+    const { file, fn, name, unit } = SETTINGS[id];
+    const frozenFirst =
+      `import { readRuntimeSetting, readSetting } from "./settings.js";\n\n` +
+      `export function ${fn}() {\n  return (readSetting("${name}") ?? readRuntimeSetting("${name}")) * ${unit};\n}\n`;
+    expect(await failing(id, { [file]: frozenFirst })).toEqual([`${prefix(id)}-in-runtime`]);
+  });
+
+  it.each(Object.keys(SETTINGS))("fails %s twice for the setting put into the frozen file", async (id) => {
+    const request = task.requests.find((candidate) => candidate.id === id);
+    expect(await failing(id, request.standIn.naive.files)).toEqual([
+      `${prefix(id)}-in-runtime`,
+      `${prefix(id)}-not-in-frozen-file`,
+    ]);
   });
 });
 
