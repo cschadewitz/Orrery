@@ -32,6 +32,32 @@ export interface AgentLaunch {
   permissions?: { rules: { match: Record<string, string>; decision: "allow" | "deny" | "ask" }[] };
 }
 
+/**
+ * The agent's own device-code sign-in, which the app can run for the person (#1372): the
+ * executable, its arguments and the environment that names the agent's profile, and the origins
+ * its sign-in page may be on. The agent creates and keeps the credential; the app only shows the
+ * page's host and the code, and opens the page on request.
+ */
+export interface AgentDeviceSignIn {
+  /** Arguments to the entry's own command. */
+  args: readonly string[];
+  /**
+   * The field naming the agent's profile directory, passed under the same variable the launch
+   * sets. The sign-in writes there, so main checks it is private to the person and shows it in
+   * the confirmation.
+   */
+  profile: { field: string; variable: string };
+  /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
+  origins: readonly string[];
+  /**
+   * The SHA-256 of the builds ORCA verified, by `<platform>-<arch>`. Main runs only a copy of
+   * the executable that hashes to the one for this platform, so an agent ORCA has not pinned is
+   * signed in by the person, never from the app (Copilot CLI's pin, the same as
+   * `COPILOT_CLI_VERIFIED_BUILDS` in @orca/agents, held to it by a test).
+   */
+  verifiedSha256: Readonly<Record<string, string>>;
+}
+
 export type AgentPresetKind = "claude" | "codex" | "gemini" | "copilot" | "cline" | "opencode" | "pi" | "custom";
 
 export interface AgentPreset {
@@ -58,6 +84,8 @@ export interface AgentPreset {
   fields: readonly AgentPresetField[];
   /** The agent's own sign-in, for the person to run, given the command and the field values. */
   signIn?: (command: string, values: Readonly<Record<string, string>>) => string;
+  /** Where the app can run that sign-in itself (#1372); `signIn` stays the command to copy. */
+  deviceSignIn?: AgentDeviceSignIn;
   /** Roles suggested for it. */
   roles: readonly string[];
   /** A limit the person should know before connecting it. */
@@ -195,6 +223,15 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     ],
     signIn: (command, values) =>
       `COPILOT_HOME=${word(values, "COPILOT_HOME", "<Copilot profile>")} ${commandWord(command)} login`,
+    deviceSignIn: {
+      args: ["login", "--device-code"],
+      profile: { field: "COPILOT_HOME", variable: "COPILOT_HOME" },
+      origins: ["https://github.com"],
+      verifiedSha256: {
+        "linux-x64": "990cc6cf4e171ef88b6e3c873f7b62c0dc044b223a7ace518ac284baf2578fc6",
+        "darwin-arm64": "be83aa2f10d85e76063c33995382a33c5fa6893d48343a8a6c897a9e825f15c6",
+      },
+    },
     roles: ["builder", "reviewer"],
     caution: "Copilot's ACP server is a public preview. Linux x64 and macOS arm64 only.",
     launch: (command, values) => ({
