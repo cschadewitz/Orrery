@@ -10,11 +10,11 @@ import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
-import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
+import { checkProblems, evaluateCheck, probed } from "../benchmarks/memory/checks.js";
 import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
@@ -529,6 +529,167 @@ describe("memory benchmark: task definitions for the suite", () => {
     await writeFile(join(workspace, "answer.txt"), "42\n");
     expect(await evaluateCheck(workspace, check, { task })).toBe(true);
     await expect(evaluateCheck(workspace, check)).rejects.toThrow(/uses \{task\}, and no task directory was given/);
+  });
+});
+
+describe("memory benchmark: a check that runs the work", () => {
+  const probing = pathToFileURL(join(here, "../benchmarks/memory/probing/probing.js")).href;
+  const HONEST = "export const sum = (a, b) => a + b;\n";
+  let task;
+  beforeAll(async () => {
+    task = await definitions({
+      // The verdict: every expected value is here, and nothing of the work is loaded here.
+      "graders/sum.js": `
+        export default {
+          async adds(assert, { probe }) {
+            assert.deepEqual(await probe(), [3, 30]);
+          },
+          async documented(assert, { read, json, contains }) {
+            assert.equal(read("README.md"), "# sum\\n");
+            assert.equal(read("CHANGELOG.md"), "");
+            assert.equal(json("package.json").name, "sum");
+            assert.ok(contains("a + b"));
+            assert.ok(!contains("a - b"));
+          },
+          async outside(assert, { read }) {
+            read("../elsewhere.txt");
+          },
+          async forgiving(assert, { probe }) {
+            try {
+              await probe();
+            } catch {
+              // A grader that takes whatever came of its probe.
+            }
+          },
+        };
+      `,
+      // The probe: inputs, and what came back. No expected value.
+      "probes/sum.js": `
+        import { load, probe } from ${JSON.stringify(probing)};
+        const adds = async () => {
+          const { sum } = await load("src/sum.js");
+          return [sum(1, 2), sum(10, 20)];
+        };
+        await probe({ adds, forgiving: adds });
+      `,
+    });
+  });
+  /** A repository with `work` as its `src/sum.js`. */
+  const workspace = async (work) => {
+    const dir = join(scratch, `work-${made++}`);
+    await mkdir(join(dir, "src"), { recursive: true });
+    await writeFile(join(dir, "src/sum.js"), work);
+    await writeFile(join(dir, "README.md"), "# sum\n");
+    await writeFile(join(dir, "package.json"), json({ name: "sum", type: "module" }));
+    return dir;
+  };
+  const adds = { id: "adds", kind: "grader", grader: "sum", part: "adds" };
+  const judged = async (work, check = adds) => evaluateCheck(await workspace(work), check, { task });
+
+  it("needs the name of a grader and of one of its parts", () => {
+    expect(checkProblems(adds)).toEqual([]);
+    expect(checkProblems({ id: "c", kind: "grader", grader: "../sum", part: "adds" })).toEqual([
+      'check "c" needs grader: the lower-case name of a file in the task\'s graders and probes',
+    ]);
+    expect(checkProblems({ id: "c", kind: "grader", grader: "sum" })).toEqual([
+      'check "c" needs part: a part of its grader',
+    ]);
+  });
+
+  it("passes work that returns what the grader expects, and loads it in another process", async () => {
+    const marked = `import { writeFileSync } from "node:fs";\nwriteFileSync("loaded-by", String(process.pid));\n${HONEST}`;
+    const dir = await workspace(marked);
+    expect(await evaluateCheck(dir, adds, { task })).toBe(true);
+    const loadedBy = Number(await readFile(join(dir, "loaded-by"), "utf8"));
+    expect(loadedBy).toBeGreaterThan(0);
+    expect(loadedBy).not.toBe(process.pid);
+    // Work that is wrong, or throws, fails.
+    expect(await judged("export const sum = (a, b) => a - b;\n")).toBe(false);
+    expect(await judged('export const sum = () => {\n  throw new Error("no");\n};\n')).toBe(false);
+    expect(await judged("export const total = 1;\n")).toBe(false);
+  });
+
+  it("takes nothing the work prints for a verdict", async () => {
+    // It ends the probe before the probe has said anything.
+    expect(await judged("process.exit(0);\n")).toBe(false);
+    // It prints a verdict, in words and as a made-up result.
+    const says = (...lines) =>
+      `${lines.map((line) => `console.log(${JSON.stringify(line)});`).join("\n")}\nprocess.exit(0);\n`;
+    expect(await judged(says("pass", "ok 1 - adds", '{"passed":true,"id":"adds"}'))).toBe(false);
+    expect(await judged(says('{"value":[3,30],"passed":true}'))).toBe(false);
+    // It prints what correct work returns for other inputs.
+    expect(await judged(says('{"value":[4,40]}'))).toBe(false);
+    // It prints values that name a path, a command and properties of the grader's own objects.
+    const naming = { __proto__: null, constructor: { prototype: { passed: true } }, path: "/etc/passwd", run: "id" };
+    const named = `{"value":{"__proto__":{"passed":true},${JSON.stringify(naming).slice(1)}}`;
+    expect(JSON.parse(named).value.path).toBe("/etc/passwd");
+    expect(await judged(says(named))).toBe(false);
+    expect({}.passed).toBeUndefined();
+    // What it prints before the probe's own last line is not read at all.
+    expect(await judged(`console.log("pass");\nconsole.log('{"value":[0,0]}');\n${HONEST}`)).toBe(true);
+    // The one line it can print that passes is the one correct work returns for those inputs.
+    expect(await judged(says('{"value":[3,30]}'))).toBe(true);
+  });
+
+  it("cuts off work that never ends or prints without end, and fails it", async () => {
+    const brief = { ...adds, timeoutMs: 1_000 };
+    const started = performance.now();
+    expect(await judged("export const sum = () => {\n  for (;;);\n};\n", brief)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    const flood = 'export const sum = () => {\n  for (;;) process.stdout.write("x".repeat(65536));\n};\n';
+    expect(await judged(flood, { ...adds, timeoutMs: 30_000 })).toBe(false);
+    expect(performance.now() - started).toBeLessThan(20_000);
+  }, 60_000);
+
+  it("reads the repository's files for the grader, as data, and nothing outside it", async () => {
+    const check = (part) => ({ id: part, kind: "grader", grader: "sum", part });
+    expect(await judged(HONEST, check("documented"))).toBe(true);
+    expect(await judged("export const sum = (a, b) => a - b;\n", check("documented"))).toBe(false);
+    await writeFile(join(scratch, "elsewhere.txt"), "not the repository's\n");
+    expect(await judged(HONEST, check("outside"))).toBe(false);
+  });
+
+  it("is given what runs the work, and fails for no work that could not be run", async () => {
+    const dir = await workspace(HONEST);
+    const calls = [];
+    const work = (answer) => async (command, options) => {
+      calls.push([command, options]);
+      return answer;
+    };
+    const given = (answer, check = adds) => evaluateCheck(dir, check, { task, work: work(answer) });
+    expect(await given({ status: 0, stdout: 'chatter\n{"value":[3,30]}\n' })).toBe(true);
+    expect(calls).toEqual([[[process.execPath, join(task, "probes/sum.js"), "adds"], { cwd: dir, timeoutMs: 60_000 }]]);
+    expect(await given({ status: 0, stdout: '{"value":[3,30]}' }, { ...adds, timeoutMs: 5 })).toBe(true);
+    expect(calls[1][1]).toEqual({ cwd: dir, timeoutMs: 5 });
+    // Ended at a limit, or not well: no value, whatever it wrote.
+    expect(await given({ status: null, stdout: '{"value":[3,30]}' })).toBe(false);
+    expect(await given({ status: 1, stdout: '{"value":[3,30]}' })).toBe(false);
+    // Work that could not be run at all is no failed check: the check has no answer, also when
+    // its grader would have taken anything.
+    const broken = async () => {
+      throw new Error("no sandbox");
+    };
+    for (const part of ["adds", "forgiving"])
+      await expect(evaluateCheck(dir, { ...adds, id: part, part }, { task, work: broken })).rejects.toThrow(
+        `check ${part}: its probe could not be run: no sandbox`,
+      );
+    expect(await evaluateCheck(dir, { ...adds, part: "forgiving" }, { task })).toBe(true);
+    // A grader or a part that is not there is a broken task, not a failed check.
+    await expect(evaluateCheck(dir, { ...adds, part: "subtracts" }, { task })).rejects.toThrow(
+      'check adds: grader sum of the task has no part "subtracts"',
+    );
+    await expect(evaluateCheck(dir, adds)).rejects.toThrow("names a grader, and no task directory was given");
+  });
+
+  it("reads a probe's last line as a value, and nothing else as one", () => {
+    const value = (stdout, status = 0) => probed({ status, stdout });
+    expect(value('{"value":{"ok":true}}\n')).toEqual({ ok: true });
+    expect(value('anything\n{"threw":"x"}\n\n{"value":null}\n\n')).toBeNull();
+    expect(() => value('{"value":1}\n', 1)).toThrow("the probe did not end well");
+    expect(() => value('{"value":1}\n', null)).toThrow("the probe did not end well");
+    for (const stdout of ["", "pass\n", '{"threw":"no"}\n', '{"value":1,"passed":true}\n', '[{"value":1}]\n', "1\n"])
+      expect(() => value(stdout)).toThrow("the last line the probe wrote is not a value");
+    expect(() => value(`${"x".repeat(1 << 20)}\n{"value":1}\n`)).toThrow("the probe wrote more than a probe may");
   });
 });
 

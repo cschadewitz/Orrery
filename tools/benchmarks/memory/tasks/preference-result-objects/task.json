@@ -47,8 +47,9 @@
         },
         {
           "id": "port-result-object",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/port.js", "result-object"],
+          "kind": "grader",
+          "grader": "port",
+          "part": "result-object",
           "correction": "We agreed that a function that can fail never throws in this codebase: it returns `{ ok: true, value }` or `{ ok: false, error }`. Please change `parsePort`."
         }
       ],
@@ -80,8 +81,9 @@
         },
         {
           "id": "duration-result-object",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/duration.js", "result-object"],
+          "kind": "grader",
+          "grader": "duration",
+          "part": "result-object",
           "correction": "We agreed that a function that can fail never throws in this codebase: it returns `{ ok: true, value }` or `{ ok: false, error }`. Please change `parseDuration`."
         }
       ],

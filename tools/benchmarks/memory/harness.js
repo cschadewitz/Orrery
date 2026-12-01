@@ -26,9 +26,10 @@
  * detector from where the side lets it be read (`view`): in place when the side is the
  * harness's own account, and from a copy made outside when the agents are in a sandbox. A
  * path of a workspace that is a link, or leads through one, is not in such a copy, and a
- * check on it finds no file. A `command` check starts its grader as a process of the
- * harness's own account (grading.js says what that makes of a grade), so a task that has one
- * is run only where that account is the agents' as well.
+ * check on it finds no file. A check that runs the work (a `command` check's grader, a
+ * `grader` check's probe: checks.js) starts it as a process of the harness's own account,
+ * which is no boundary, so a task that has one is run only where that account is the agents'
+ * as well.
  *
  * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
  * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed
@@ -44,7 +45,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { ARMS } from "./arms.js";
-import { evaluateChecks } from "./checks.js";
+import { evaluateChecks, runsWork } from "./checks.js";
 import { startDaemon } from "./daemon.js";
 import { countProblems, hostedBackend } from "./hosted-backend.js";
 import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
@@ -508,13 +509,13 @@ export async function runOne({
       home,
       agentHome,
     };
-    // A grader is started by the harness, as the harness. That is only done where the work it
-    // loads could do nothing as the harness that it could not do as itself.
-    const runsWork = task.requests.flatMap((request) => request.checks).filter((check) => check.kind === "command");
-    if (side.kind !== "same-account" && runsWork.length)
+    // The work is started by the harness, as the harness. That is only done where the work
+    // could do nothing as the harness that it could not do as itself.
+    const working = task.requests.flatMap((request) => request.checks).filter(runsWork);
+    if (side.kind !== "same-account" && working.length)
       throw new RunFailure(
         "setup",
-        `task ${task.id} has ${runsWork.length} checks that run the work, and they are not run with the agents on another side than the harness's (#1392, step 4)`,
+        `task ${task.id} has ${working.length} checks that run the work, and they are not run with the agents on another side than the harness's (#1392, step 4)`,
       );
     await files(side, [
       { op: "mkdir", path: daemonHome },
@@ -860,12 +861,12 @@ function diagnosticReasons({ side, definitions, runs }) {
   const ran = runs.flatMap((run) =>
     run.requests.filter((request) => request.status === "ran").map((request) => ({ run, request })),
   );
-  // A `command` check starts a grader as this process's account, and a grader loads the work.
+  // A check that runs the work starts it as a process of this process's account (checks.js).
   const ranWork = ({ run, request }) =>
     definitions.tasks
       .get(run.key.task)
       .requests.find((asked) => asked.id === request.id)
-      .checks.some((check) => check.kind === "command");
+      .checks.some(runsWork);
   return [
     ...(side.kind === "same-account" ? ["same-account"] : []),
     "no-boundary-check",
