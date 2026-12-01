@@ -115,6 +115,7 @@ function wire(lockOnSend: boolean) {
     verifyReview: async () => {},
     verifyRecovery: async () => {},
     send,
+    settled: async () => false,
     recover,
   }));
   const ports: LaunchPorts = {
