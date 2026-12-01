@@ -98,6 +98,9 @@ test("connects Claude Code and Gemini CLI from a first-run workspace, each endin
       ready: /Gemini CLI is connected and ready/,
     });
 
+    // Connecting Gemini restarted the daemon again, which has not contacted Claude Code since:
+    // its card reads unknown until it is tested, as a person would from the card.
+    await page.getByRole("button", { name: "Test connection to claude" }).click();
     for (const id of ["claude", "gemini"]) {
       const card = page.getByRole("article").filter({ has: page.locator(".orca-agent__name", { hasText: id }) });
       await expect(card).toHaveAttribute("aria-label", new RegExp(`^ok, ${id}`, "i"), { timeout: 30_000 });
