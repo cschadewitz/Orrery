@@ -1,0 +1,73 @@
+# The memory benchmark's baselines on the real agents (#1390): Claude Code and Codex, each with
+# its ACP adapter, installed at the versions their definitions under
+# tools/benchmarks/memory/agents/ pin, and run by a real ORCA daemon through the benchmark's
+# harness. The benchmark's stand-in model answers in each agent's own API, so the run needs no
+# account, key or secret and costs nothing.
+#
+# It checks what the benchmark's two baseline arms rest on, per pinned version: that under
+# `no-memory` neither agent carries anything from one request to the next, and what each
+# carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
+# that moves to another version of an agent changes a file under the paths below, so the probes
+# run again before that version's numbers are compared with older ones. The versions are the
+# pair ORCA's own acceptance runs use (claude-hook-acceptance.yml, codex-hook-acceptance.yml);
+# the ordinary test suite fails if they drift apart. A weekly run sees a change in behaviour
+# behind the pins.
+name: Memory benchmark agents
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/**
+      - tools/test/memory-benchmark-agents.test.js
+      - tools/test/fixtures/memory-benchmark/**
+      - .github/workflows/memory-benchmark-agents.yml
+  schedule:
+    - cron: "23 7 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-benchmark-agents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: memory benchmark agents (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install the pinned agents outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/memory-benchmark-agents"
+          node tools/benchmarks/memory/install-agents.js "$d"
+          echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
+
+      - name: Run the baselines on the real agents
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run tools/test/memory-benchmark-agents.test.js \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/agents.json"
+          # The suite is skipped without the agents; here every test has to have run.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/agents.json"

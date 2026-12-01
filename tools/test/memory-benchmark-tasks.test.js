@@ -29,8 +29,11 @@ afterAll(() => rm(scratch, { recursive: true, force: true }));
 const RUN_TIMEOUT = 240_000;
 const gate = JSON.parse(readFileSync(GATE_FILE, "utf8"));
 const definitions = loadDefinitions();
-/** The suite: every task but `smoke`, which only shows that the harness works. */
-const suite = [...definitions.tasks.values()].filter((task) => task.id !== "smoke");
+/**
+ * The suite: every task but `smoke`, which only shows that the harness works, and the probes of
+ * the agents' own memory (#1390), which measure an agent and not a memory system.
+ */
+const suite = [...definitions.tasks.values()].filter((task) => !["smoke", "probe"].includes(task.kind));
 const said = (request) => `${request.title}\n${request.body}`.toLowerCase();
 
 describe("memory benchmark: the task suite", () => {

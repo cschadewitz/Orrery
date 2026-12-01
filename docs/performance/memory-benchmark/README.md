@@ -7,13 +7,14 @@ related requests on one repository) under a **configuration** (a workflow and wh
 each of its steps) and a **memory arm** (what is allowed to carry from one request to the
 next), and writes one JSON report.
 
-What is here today is the harness, its interfaces, the `no-memory` arm, a stand-in agent and
-model for tests, a two-request smoke task, and the [gate](GATE.md) with the code that
-computes its verdict (#1391). The tasks themselves (#1389; what a task can say is
-[below](#tasks)), the Claude
-Code and Codex agents with the agent-memory arm (#1390), the scheduled runs
-(#1392) and the ORCA arms (#1400) are separate changes that add definition files and arms to
-it. Nothing here reads or changes production code, and no flag is needed to run it.
+What is here today is the harness, its interfaces, a stand-in agent and model for tests, a
+two-request smoke task, the [gate](GATE.md) with the code that computes its verdict (#1391),
+the [twelve tasks](TASKS.md) (#1389), and the two baselines (#1390): the `no-memory` and
+`agent-memory` arms, with Claude Code and Codex as agents and
+[what each remembers on its own](AGENT-MEMORY.md). Every model call is still answered by the
+stand-in model. The scheduled runs against hosted models (#1392) and the ORCA arms (#1400)
+are separate changes. Nothing here reads or changes production code, and no flag is needed to
+run it.
 
 Code: `tools/benchmarks/memory/`. Self-test: `tools/test/memory-benchmark.test.js` (runs the
 smoke task on every push, with the stand-in model). Linux and macOS; a run needs `git` on the
@@ -39,6 +40,17 @@ argument.
 
 `node tools/benchmarks/memory/summarize.js report.json ...` prints the table for reports
 already written.
+
+To run the real agents, install them first, at the versions their definitions pin:
+
+```sh
+node tools/benchmarks/memory/install-agents.js /tmp/memory-benchmark-agents
+node tools/benchmarks/memory/run.js --agents /tmp/memory-benchmark-agents \
+  --task probe-own-memory --configuration claude-code,codex --arm no-memory,agent-memory --summary
+```
+
+The configurations are `claude-code`, `codex` and `mixed-handoff` (Claude Code does each
+request, Codex reviews and finishes it), beside `stand-in`.
 
 ## How a run works
 
@@ -250,8 +262,11 @@ added to the arm's record of each agent) and `teardown`.
 | Arm | Carries | How |
 |---|---|---|
 | `no-memory` | Nothing but the repository. | Each agent's own memory is switched off the way its definition says, and its home directory is replaced before every request after the first. An agent whose definition cannot say how to switch memory off cannot run under this arm. |
+| `agent-memory` | What each agent keeps for itself. | Each agent's own memory is on the way its definition says, and its home directory is kept for the whole sequence. The arm records the features that were on and the files the agent's memory held at the end. An agent whose definition cannot say how its memory is on cannot run under this arm. |
 
-`agent-memory` arrives with #1390 and the ORCA arms with #1400, each as one more entry.
+What that means for Claude Code and for Codex, checked on the pinned versions, is in
+[AGENT-MEMORY.md](AGENT-MEMORY.md). The stand-in agent keeps no memory of its own, so under
+either arm it carries nothing. The ORCA arms arrive with #1400, each as one more entry.
 
 ## The report
 

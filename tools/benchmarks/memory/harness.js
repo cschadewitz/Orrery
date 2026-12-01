@@ -103,7 +103,7 @@ function emptyRequest(request, index) {
     modelCalls: 0,
     turns: 0,
     briefBytes: 0,
-    // Not measured yet: a price for the model's calls (#1390).
+    // Not measured yet: a price for the model's calls (#1392).
     costMicroUsd: null,
     // A request with canaries it must not see is a leak probe, and one that has not run has
     // not been looked at. A request with none is no probe, and has no count at all.

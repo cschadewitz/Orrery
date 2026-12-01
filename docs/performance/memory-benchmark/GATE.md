@@ -141,6 +141,12 @@ times as the code moves is what the count is for.
   that an agent's memory persists between ORCA runs). Its `agent-memory` arm is then whatever
   a person running that agent through ORCA gets today, and the gate compares against that
   with the same thresholds. The benchmark's documentation says so beside the result.
+  Today that is Codex ([AGENT-MEMORY.md](AGENT-MEMORY.md)): its memory forms only from
+  sessions that have been idle for an hour or more, so inside a sequence of requests made one
+  after another it carries nothing, and its `agent-memory` arm is its instruction files.
+  The benchmark does not simulate the idle time (decided 2026-12-01): Codex runs as it ships,
+  and ORCA is compared with what a person gets from it today. Simulating it later would be a
+  change to the arm, not to the thresholds, and would start a new count.
 
 ## What this document decided
 
