@@ -239,15 +239,15 @@ describe("the fail-closed line around ORCA's program (#1026)", () => {
     const script = join(root, "program.sh");
     if (programBody !== undefined) await writeFile(script, programBody, "utf8");
     const runtime = programBody === undefined ? join(root, "no-such-runtime") : "/bin/sh";
-    return new Promise<{ exitCode: number | null; stdout: string; stderr: string }>((done) => {
+    return new Promise<{ exitCode: number | null; stdout: string; stderr: string }>((done, fail) => {
       const child = spawn(shell, ["-c", codexPreToolHookCommand(runtime, script, contextFile)], { cwd: workspace });
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
       child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
       child.on("close", (exitCode) => done({ exitCode, stdout, stderr }));
-      // A line that exits without reading stdin can close the pipe first: ignore EPIPE.
-      child.stdin.on("error", () => undefined);
+      // A line that exits without reading stdin can close the pipe first: EPIPE is expected, nothing else.
+      child.stdin.on("error", (e: NodeJS.ErrnoException) => void (e.code === "EPIPE" || fail(e)));
       child.stdin.end("{}");
     });
   };
@@ -480,12 +480,12 @@ describe("installing it in Codex", () => {
         spool.attach(async (lines) => void got.push(...lines));
         const command = codexPreToolHookCommand(process.execPath, bundled!, contextFile);
         const run = (input: string) =>
-          new Promise<{ code: number | null; stderr: string }>((done) => {
+          new Promise<{ code: number | null; stderr: string }>((done, fail) => {
             const child = spawn(SH.program, [...SH.args, command], { cwd: workspace });
             let stderr = "";
             child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
             child.on("close", (code) => done({ code, stderr }));
-            child.stdin.on("error", () => undefined);
+            child.stdin.on("error", (e: NodeJS.ErrnoException) => void (e.code === "EPIPE" || fail(e)));
             child.stdin.end(input);
           });
         // A call ORCA's rules deny, decided and blocked as usual.
