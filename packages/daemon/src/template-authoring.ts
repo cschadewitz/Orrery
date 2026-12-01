@@ -1,7 +1,7 @@
 /** File-backed template authoring over the config writer lock; never reads protected run material. */
 import { randomUUID } from "node:crypto";
 import { link, lstat, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, matchesGlob, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { isScalar, parseDocument } from "yaml";
 import {
   expandPatterns,
@@ -29,9 +29,12 @@ import {
   type TemplateSourceReview,
   type TemplatePreviewParams,
   type TemplateVariantParams,
+  type TemplateCreateParams,
+  type TemplateCreateResult,
   type TemplatePublicationParams,
   type TemplateAssignmentParams,
 } from "@orca/protocol";
+import { coveredBy, templateCreateTarget } from "./workflow-drafts.js";
 
 type Diagnostic = TemplateSourceReview["errors"][number];
 type Source = { key: string; path: string; text: string; revision: string; template?: PromptTemplate };
@@ -171,9 +174,10 @@ function catalogDiagnostics(sources: Source[], workflows: WorkflowSource[]): Dia
 }
 
 export class TemplateAuthoringService {
+  /** Pending sources, keyed by their future file identity: pack variants and new templates (#1379). */
   private variants = new Map<
     string,
-    { path: string; origin: string; originRevision: string; id: string; catalog: string; generation: string }
+    { path: string; origin?: string; originRevision?: string; id: string; catalog: string; generation: string }
   >();
   constructor(private readonly options: TemplateAuthoringOptions) {}
   private assertTarget(target: TemplateSourceCandidate["target"], current: TemplateSourceCandidate["target"]): void {
@@ -289,6 +293,18 @@ export class TemplateAuthoringService {
       workflows: workflows.map(({ workflow }) => ({ id: workflow.id, version: workflow.version })),
       errors,
     };
+    // Where a new template goes (#1379). `covered` is for one directly in the folder; a nested
+    // id is checked exactly at create, which names the pattern to add.
+    const where = templateCreateTarget(config.templates, this.options.baseDir);
+    if ("reason" in where) snapshot.createRefused = where.reason;
+    else
+      snapshot.createTarget = coveredBy(
+        config.templates,
+        posix.join(where.folder, "new-template.md"),
+        this.options.baseDir,
+      )
+        ? { folder: where.folder, covered: true }
+        : { folder: where.folder, covered: false, pattern: `${where.folder === "." ? "" : `${where.folder}/`}**/*.md` };
     return { view, sources, workflows, snapshot };
   }
   async read(target: TemplateSourceCandidate["target"], authorize: () => Promise<void>): Promise<TemplateCatalog> {
@@ -309,9 +325,16 @@ export class TemplateAuthoringService {
       (!variant ||
         variant.catalog !== loaded.snapshot.catalogRevision ||
         variant.generation !== loaded.snapshot.generation ||
-        !loaded.sources.some((source) => source.key === variant.origin && source.revision === variant.originRevision))
+        (variant.origin !== undefined &&
+          !loaded.sources.some(
+            (source) => source.key === variant.origin && source.revision === variant.originRevision,
+          )))
     )
-      refuse("Source identity is unavailable. Recreate the variant from current source.");
+      refuse(
+        variant?.origin === undefined
+          ? "The new template is no longer current. Create it again from the current catalog."
+          : "Source identity is unavailable. Recreate the variant from current source.",
+      );
     if (candidate.expectedSourceRevision !== (existing?.revision ?? EMPTY)) refuse("Template source changed.");
     const source: Source = {
       key: candidate.key,
@@ -330,11 +353,20 @@ export class TemplateAuthoringService {
       errors.push({
         key: candidate.key,
         code: "invalid",
-        message: "Keep the service-derived variant ID or recreate this variant.",
+        message:
+          variant!.origin === undefined
+            ? `Keep the template ID ${variant!.id} this template was created with, or create it again under another ID.`
+            : "Keep the service-derived variant ID or recreate this variant.",
       });
     const before = existing?.template,
       after = source.template;
-    const changes = [existing ? "One existing source will be saved." : "One pack variant source will be created."];
+    const changes = [
+      existing
+        ? "One existing source will be saved."
+        : variant!.origin === undefined
+          ? `One new template source will be created at ${this.display(source.path)}.`
+          : "One pack variant source will be created.",
+    ];
     if (before?.body !== after?.body) changes.push("Instruction body changed; values are withheld from this review.");
     if (before?.version !== after?.version)
       changes.push("Version metadata changed; the label is not immutable lookup identity.");
@@ -461,6 +493,87 @@ export class TemplateAuthoringService {
     });
     return { key, text };
   }
+  /** A path relative to the configuration directory, `/`-separated, for messages. */
+  private display(path: string): string {
+    return relative(resolve(this.options.baseDir), path).split(sep).join("/");
+  }
+  /**
+   * A new template's folder (#1379) must already exist: a real directory inside the
+   * configuration directory by path component, reached without a symlink. Nothing here makes
+   * a folder; creating one waits for a directory primitive anchored to a verified identity.
+   */
+  private async existingFolder(path: string): Promise<void> {
+    const root = resolve(this.options.baseDir);
+    const rel = relative(root, path);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+      invalid("A new template must be saved inside the configuration directory.");
+    const folder = dirname(path);
+    const stat = await lstat(folder).catch((error: unknown) => {
+      if (!["ENOENT", "ENOTDIR"].includes((error as { code?: string }).code ?? "")) throw error;
+      return undefined;
+    });
+    if (stat?.isSymbolicLink())
+      invalid(`The folder ${this.display(folder)}/ is a symlink. Choose an id in a real folder of the workspace.`);
+    if (stat && !stat.isDirectory()) invalid(`${this.display(folder)} is a file, not a folder.`);
+    if (!stat)
+      invalid(
+        `The folder ${this.display(folder)}/ does not exist. Create it in the workspace first, or choose an id that does not need it.`,
+      );
+    await this.writable(path);
+  }
+  /**
+   * A new prompt template (#1379): derive its source and hold it pending, like a pack variant,
+   * until `save` creates the file exclusively. Writes nothing.
+   */
+  async create(params: TemplateCreateParams, authorize: () => Promise<void>): Promise<TemplateCreateResult> {
+    await authorize();
+    const loaded = await this.loaded(params.target);
+    this.fence(loaded, params);
+    const target = loaded.snapshot.createTarget;
+    if (!target) invalid(loaded.snapshot.createRefused ?? "New templates cannot be created here.");
+    const taken = loaded.sources.find((source) => source.template?.id === params.id);
+    if (taken) invalid(`Template ID ${params.id} already exists in ${this.display(taken.path)}. Choose another ID.`);
+    const rel = posix.join(target.folder, `${params.id}.md`);
+    const config = parseOrcaConfig(loaded.view.config.parsed);
+    if (!coveredBy(config.templates, rel, this.options.baseDir))
+      invalid(
+        `${rel} is not in the configuration's templates paths: add ${target.pattern ?? `${target.folder === "." ? "" : `${target.folder}/`}**/*.md`} to the configuration first.`,
+      );
+    const path = resolve(this.options.baseDir, rel);
+    await this.existingFolder(path);
+    if (
+      await lstat(path).catch((error: unknown) => {
+        if ((error as { code?: string }).code !== "ENOENT") throw error;
+        return undefined;
+      })
+    )
+      invalid(`A file already exists at ${rel}, and it is never overwritten. Choose another ID.`);
+    let text: string;
+    if (params.from) {
+      const origin = loaded.sources.find((source) => source.key === params.from!.key);
+      if (!origin?.template || origin.revision !== params.from.expectedSourceRevision)
+        refuse("The template to copy changed. Read the catalog and choose it again.");
+      text = withIdentity(origin.text, params.id, params.name);
+    } else text = skeleton(params.id, params.name);
+    let parsed: PromptTemplate;
+    try {
+      parsed = parsePromptTemplate(text);
+    } catch {
+      invalid("The template to copy has front matter that cannot carry a new ID. Repair it first.");
+    }
+    if (parsed.id !== params.id) invalid("The template to copy has front matter that cannot carry a new ID.");
+    await authorize();
+    this.fence(await this.loaded(params.target), params);
+    if (this.variants.size >= 500) this.variants.delete(this.variants.keys().next().value!);
+    const key = assetKey(path);
+    this.variants.set(key, {
+      path,
+      id: params.id,
+      catalog: loaded.snapshot.catalogRevision,
+      generation: loaded.snapshot.generation,
+    });
+    return { key, path: rel, text };
+  }
   async save(candidate: TemplateSourceCandidate, candidateRevision: string, authorize: () => Promise<void>) {
     return this.options.exclusive(async () => {
       await authorize();
@@ -468,10 +581,11 @@ export class TemplateAuthoringService {
       const result = this.candidate(loaded, candidate);
       if (result.review.candidateRevision !== candidateRevision) refuse("Reviewed template content changed.");
       if (result.review.errors.length) invalid("Template validation refused this source. Retain and repair the draft.");
+      const exists = loaded.sources.some((source) => source.key === candidate.key);
+      // A new template (#1379) saves into a folder that already exists; none is made.
       await this.writable(result.source.path);
       await authorize();
       this.fence(await this.loaded(candidate.target), candidate);
-      const exists = loaded.sources.some((source) => source.key === candidate.key);
       await atomicSource(result.source.path, candidate.text, !exists);
       await this.recordHistory([
         { key: candidate.key, revision: result.source.revision, at: new Date().toISOString() },
@@ -633,6 +747,39 @@ export async function atomicSource(path: string, text: string, create: boolean):
   } finally {
     await unlink(temp).catch(() => {});
   }
+}
+
+/** A new template's source: front matter with its id and name, and a body to replace. */
+function skeleton(id: string, name: string): string {
+  return [
+    "---",
+    `id: ${JSON.stringify(id)}`,
+    `name: ${JSON.stringify(name)}`,
+    'version: "1"',
+    "# Artifact kinds this prompt reads, such as spec; each is artifacts.<kind>.content in the body.",
+    "requires: []",
+    "---",
+    "Describe what the agent should do in this step, what it should read and what it should produce.",
+    "",
+  ].join("\n");
+}
+
+/**
+ * A copy of `text` under a new id and name: the front matter's `id` and `name` are replaced,
+ * or added, and everything else is kept, comments included. Without front matter, the copy
+ * gets the skeleton's and the whole text is its body.
+ */
+function withIdentity(text: string, id: string, name: string): string {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!match) return skeleton(id, name).replace(/\n[^\n]*\n$/, "\n") + text;
+  const document = parseDocument(match[1]!);
+  if (document.errors.length || !document.contents || !("set" in document.contents))
+    invalid("The template to copy has front matter that cannot carry a new ID. Repair it first.");
+  document.set("id", id);
+  document.set("name", name);
+  const newline = match[0].includes("\r\n") ? "\r\n" : "\n";
+  const front = document.toString().trimEnd().split("\n").join(newline);
+  return `---${newline}${front}${newline}---${newline}${text.slice(match[0].length)}`;
 }
 
 /** Preview only: preserve source bytes, never resolve secrets, withhold identifiable literal credentials. */

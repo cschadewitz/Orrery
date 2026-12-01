@@ -160,6 +160,8 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "templates.validate": { permission: "config.read", resource: "none" },
   "templates.preview": { permission: "config.read", resource: "none" },
   "templates.variant": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  // A new template (#1379) derives source like a variant; templates.save writes it.
+  "templates.create": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
   "templates.save": {
     permission: "config.write",
     additionalPermissions: ["config.read"],

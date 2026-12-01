@@ -40,6 +40,7 @@ import { GuidedLaunchProvider } from "./guided-launch/launch-context.js";
 import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
+import { PaletteConnectAgent } from "./agents/palette-connect.js";
 import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
@@ -48,6 +49,7 @@ import {
   describeRoute,
   configUrl,
   launchUrl,
+  connectAgentUrl,
   gateUrl,
   resolveRoute,
   runUrl,
@@ -370,6 +372,7 @@ export function App(): JSX.Element {
               {...(route?.kind === "agent" && route.permissions
                 ? { openPermissions: route.agentId, openRequest: route }
                 : {})}
+              {...(route?.kind === "connect" ? { connect: route } : {})}
             />
           ) : activeSurface.id === "workflows" ? (
             /* Workflows has its own place in the rail since the editor (#181): with no
@@ -420,6 +423,7 @@ export function App(): JSX.Element {
               {...(route?.kind === "config"
                 ? { open: route.document, openRequest: route, ...(route.form ? { openForm: true } : {}) }
                 : {})}
+              onConnectAgent={() => navigate(connectAgentUrl())}
             />
           ) : activeSurface.id === "machines" ? (
             /* Every daemon at once (#882). Only the focused one's objects open, through the
@@ -457,6 +461,7 @@ export function App(): JSX.Element {
           workflow, from wherever a person is standing (#178). */}
       {window.orca.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
       <PaletteStartRun onOpen={navigate} />
+      <PaletteConnectAgent onOpen={navigate} />
       <PaletteNewWorkflow onOpen={navigate} />
       <PalettePrompts onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}

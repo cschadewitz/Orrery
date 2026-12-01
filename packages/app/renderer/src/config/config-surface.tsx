@@ -84,6 +84,8 @@ export interface ConfigSurfaceProps {
   launch?: ReactNode;
   onLaunch?: () => void;
   onCloseLaunch?: () => void;
+  /** "Connect an agent" (#1371), beside the agents list's add action in the form. */
+  onConnectAgent?: () => void;
 }
 
 type View = "form" | "raw";
@@ -97,6 +99,7 @@ export function ConfigSurface({
   launch,
   onLaunch,
   onCloseLaunch,
+  onConnectAgent,
 }: ConfigSurfaceProps): JSX.Element {
   const feed = useConfig();
   if (window.orca.daemonConnection || (feed.state.phase === "ready" && feed.state.data.formSchema !== undefined))
@@ -106,6 +109,7 @@ export function ConfigSurface({
         {...(launch ? { launch } : {})}
         {...(onLaunch ? { onLaunch } : {})}
         {...(onCloseLaunch ? { onCloseLaunch } : {})}
+        {...(onConnectAgent ? { onConnectAgent } : {})}
         {...(open ? { open } : {})}
         {...(openRequest ? { openRequest } : {})}
         {...(openForm ? { openForm } : {})}
