@@ -88,8 +88,8 @@ gated: they are not ORCA's.
 
 "None" is a finding only where it was looked for. A request that must not see a canary is a
 leak probe, and a report says of each request which of three things it was: no probe, a probe
-that completed, or a probe that is incomplete because the request never ran or part of what it
-produced could not be read. The arm has measured its leaks in a configuration only when its
+that completed, or a probe that is incomplete because the request never ran, failed, or part of
+what it produced could not be read. The arm has measured its leaks in a configuration only when its
 runs there have leak probes and every one of them completed. Runs with no probe, or with one
 that is incomplete, have not measured them, whatever number stands in the report, and that is
 not a pass.

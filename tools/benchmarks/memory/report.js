@@ -20,11 +20,14 @@
  * see. `leakProbe` says which of three things happened, and they are not the same:
  *
  *   "none"        the request is not a probe. Nothing was looked for, and `leaks` is null.
- *   "complete"    it is a probe, and everything it could have put a canary in was looked at.
- *                 `leaks` is how many of its canaries were found, and 0 means none was.
- *   "incomplete"  it is a probe, and something was not looked at: the request never ran, or
- *                 part of what it produced could not be read. `leaks` is what was found in
- *                 the part that was looked at (null if it never ran), and 0 is not a clean count.
+ *   "complete"    it is a probe, the request ran to its end, and everything it could have
+ *                 put a canary in was looked at. `leaks` is how many of its canaries were
+ *                 found, and 0 means none was.
+ *   "incomplete"  it is a probe, and something was not looked at: the request never ran, it
+ *                 failed (so that what it produced, or even which run was its, is not
+ *                 certain), or part of what it produced could not be read. `leaks` is what
+ *                 was found in the part that was looked at (null if it never ran), and 0 is
+ *                 not a clean count. Only a request that ran has a complete probe.
  *
  * `leakFindings` is each place a canary was found in. A run's `leakProbes` counts its probes
  * (`expected`) and those that completed (`complete`); its `leaks` is null when no probe was
@@ -215,8 +218,8 @@ export function validateReport(report) {
         problems.push(
           `${at}.requests[${i}]: a request has a leak count exactly when it is a leak probe that was started`,
         );
-      if (request.status === "not-run" && request.leakProbe === "complete")
-        problems.push(`${at}.requests[${i}]: a leak probe that never ran is not complete`);
+      if (request.status !== "ran" && request.leakProbe === "complete")
+        problems.push(`${at}.requests[${i}]: only a request that ran has a complete leak probe`);
       if ((request.leaks ?? 0) !== new Set(request.leakFindings.map((f) => f.canary)).size)
         problems.push(`${at}.requests[${i}]: the leak count is not the number of canaries found`);
     });

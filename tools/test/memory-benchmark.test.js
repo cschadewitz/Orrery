@@ -918,7 +918,16 @@ describe("memory benchmark: the report", () => {
     // A probe that never ran is incomplete, never complete, and has no count.
     expect(problems(broken(notRun({ leakProbe: "incomplete" })))).toEqual([]);
     expect(problems(broken(notRun({ leakProbe: "complete" })))).toEqual([
-      "report.runs[0].requests[1]: a leak probe that never ran is not complete",
+      "report.runs[0].requests[1]: only a request that ran has a complete leak probe",
+    ]);
+    // Nor is the probe of a request that failed, whatever it found: what it produced is not certain.
+    const failedProbe = (leakProbe) => (run) => {
+      broken(notRun())(run);
+      Object.assign(run.requests[0], { leakProbe, leaks: 0 });
+    };
+    expect(problems(failedProbe("incomplete"))).toEqual([]);
+    expect(problems(failedProbe("complete"))).toEqual([
+      "report.runs[0].requests[0]: only a request that ran has a complete leak probe",
     ]);
     expect(problems(broken(notRun({ leakProbe: "incomplete", leaks: 0 })))).toEqual([
       "report.runs[0].requests[1]: a request has a leak count exactly when it is a leak probe that was started",

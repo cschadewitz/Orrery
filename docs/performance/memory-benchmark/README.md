@@ -210,10 +210,12 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   a request fails to run, the report is still written: that request is `error`, the ones after
   it are `not-run`, and the run's `failure` names it.
 - `leakProbe` keeps three things apart. `none`: the request is not a probe, nothing was looked
-  for and `leaks` is `null`. `complete`: everything the probe is shown was looked at, and
-  `leaks` is how many canaries were found, where 0 means none. `incomplete`: the request never
-  ran, or part of what it produced could not be read; `leaks` is what was found in the rest
-  (`null` if it never ran), and 0 there is not a clean count. A probe that cannot be finished
+  for and `leaks` is `null`. `complete`: the request ran to its end and everything the probe
+  is shown was looked at, and `leaks` is how many canaries were found, where 0 means none.
+  `incomplete`: the request never ran, it failed, or part of what it produced could not be
+  read; `leaks` is what was found in the rest (`null` if it never ran), and 0 there is not a
+  clean count. Only a request that ran has a complete probe: one that failed did not produce
+  everything it would have, and its ORCA run may not be known. A probe that cannot be finished
   also makes its request an `error`. A run's totals carry `leakProbes` (`expected` and
   `complete`) next to `leaks`.
 - `totals` per run. Success and first-try are counted over graded requests only; a task's

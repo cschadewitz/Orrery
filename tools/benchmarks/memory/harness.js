@@ -178,10 +178,15 @@ async function runRequest({
     workflowId,
     source: { kind: "api", clientId: "orca-memory-benchmark" },
   });
-  if (admitted.state !== "accepted")
-    throw new RunFailure("request-error", `ORCA did not accept the request: admission is ${admitted.state}`);
+  // From here on every failure carries the ids ORCA gave, so that what the request produced can
+  // still be found by whoever looks at it.
   const { runId, requestId } = admitted;
-  const ids = { runId, requestId };
+  const ids = { runId: runId ?? null, requestId: requestId ?? null };
+  if (admitted.state !== "accepted")
+    throw Object.assign(
+      new RunFailure("request-error", `ORCA did not accept the request: admission is ${admitted.state}`),
+      { ids },
+    );
   let corrections = 0;
   /** How many of the request's replayed corrections have been sent. */
   let replayed = 0;
@@ -273,11 +278,15 @@ async function runRequest({
       timedOut ? `the request did not finish within ${timeoutMs} ms` : error.message,
     );
   }
-  const checks = await evaluateChecks(workspace, request.checks, places);
-  const success = !rejected && checks.every((check) => check.passed);
-  let turns = 0;
-  await eachEventPage(call, runId, ["agent.turn.completed"], (events) => (turns += events.length));
-  return { ...ids, corrections, replayed, checks, success, turns, staleErrors: staleErrors ?? staleIn(checks) };
+  try {
+    const checks = await evaluateChecks(workspace, request.checks, places);
+    const success = !rejected && checks.every((check) => check.passed);
+    let turns = 0;
+    await eachEventPage(call, runId, ["agent.turn.completed"], (events) => (turns += events.length));
+    return { ...ids, corrections, replayed, checks, success, turns, staleErrors: staleErrors ?? staleIn(checks) };
+  } catch (error) {
+    throw fail("request-error", `the finished run could not be read: ${error.message}`);
+  }
 }
 
 /**
@@ -559,11 +568,11 @@ export async function runOne({
       gateway.setRequest(-1);
       const runId = (failure ? failure.ids?.runId : outcome.runId) ?? null;
       await hooks.requestRan?.(dirs, index);
-      // A probe is complete only when every place below was looked at. One that could not be
-      // finished is not a clean count: it is reported as incomplete and the request is an error.
-      let lookedAt = true;
+      // A probe is complete only when the request ran to its end and every place below was
+      // looked at. Anything less is not a clean count: a request that failed did not produce
+      // everything it would have, its run may not even be known, and a place that could not be
+      // read may hold what was looked for. Such a probe is incomplete and its request an error.
       const notLookedAt = (what) => {
-        lookedAt = false;
         failure ??= new RunFailure("request-error", `the leak probe is incomplete: ${what}`);
       };
       if (before) {
@@ -598,7 +607,7 @@ export async function runOne({
         modelCalls: usage.modelCalls,
         turns: failure ? 0 : outcome.turns,
         briefBytes: failure ? 0 : await arm.briefBytes({ ...armContext, daemon: site.daemon, runId: outcome.runId }),
-        leakProbe: seen.watching ? (lookedAt ? "complete" : "incomplete") : "none",
+        leakProbe: seen.watching ? (failure ? "incomplete" : "complete") : "none",
         leaks: seen.watching ? seen.leaks() : null,
         leakFindings: seen.findings(),
         volatile: {

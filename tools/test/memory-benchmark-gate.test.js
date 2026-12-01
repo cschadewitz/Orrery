@@ -125,7 +125,12 @@ function scheduled({
                 status: index ? "not-run" : "error",
                 success: null,
                 firstTry: null,
-                ...(index ? { leakProbe: "none", leaks: null, leakFindings: [] } : {}),
+                // The probe of a request that failed is not complete, whatever it found.
+                ...(index
+                  ? { leakProbe: "none", leaks: null, leakFindings: [] }
+                  : each.leakProbe === "none"
+                    ? {}
+                    : { leakProbe: "incomplete" }),
               }),
             );
           first = false;

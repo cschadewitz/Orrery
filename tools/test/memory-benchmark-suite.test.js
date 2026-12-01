@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
+import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
@@ -201,7 +202,7 @@ describe("memory benchmark: what a leak probe looks at", () => {
     "tasks/across/beta/README.md": "# Beta\n",
     "tasks/across/task.json": across,
   };
-  const run = async (name, hooks) => {
+  const run = async (name, hooks, start) => {
     const report = await runBenchmark({
       definitionDirs: [BENCHMARK_DIR, await definitions(acrossFiles)],
       tasks: ["across"],
@@ -211,10 +212,21 @@ describe("memory benchmark: what a leak probe looks at", () => {
       scratch: join(scratch, name),
       orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
       hooks,
+      ...(start ? { start } : {}),
     });
     expect(validateReport(report)).toEqual([]);
     return report.runs[0];
   };
+  /** Real daemons, except that a call gets no answer where `lost(method, params)` says so. */
+  const losing = (lost) => ({
+    async daemon(given) {
+      const real = await startDaemon(given);
+      const through = (call) => (method, params, timeoutMs) =>
+        lost(method, params) ? Promise.reject(new Error(`${method} got no answer`)) : call(method, params, timeoutMs);
+      return { ...real, call: through(real.call), callAs: (token) => through(real.callAs(token)) };
+    },
+    gateway: startGateway,
+  });
 
   it(
     "finds a canary that a request sent to one repository left in another",
@@ -257,6 +269,65 @@ describe("memory benchmark: what a leak probe looks at", () => {
         ["watched", "error", "incomplete", 0],
         ["later", "not-run", "incomplete", null],
       ]);
+      expect(got.totals).toMatchObject({ leakProbes: { expected: 2, complete: 0 }, leaks: 0 });
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "does not call a probe complete when the request's run is not known",
+    async () => {
+      // The watched request is sent and nothing usable comes back: whether ORCA started a run
+      // for it, and which, is not known, so its record cannot be searched.
+      const got = await run(
+        "unanswered-runs",
+        {},
+        losing((method, params) => method === "requests.submit" && params.title === "Create b.txt"),
+      );
+      expect(got.status).toBe("incomplete");
+      expect(got.failure).toEqual({
+        request: "watched",
+        reason: "request-error",
+        message: "requests.submit got no answer",
+      });
+      expect(got.requests.map((r) => [r.id, r.status, r.leakProbe, r.leaks, r.volatile.runId === null])).toEqual([
+        ["plant", "ran", "none", null, false],
+        ["watched", "error", "incomplete", 0, true],
+        ["later", "not-run", "incomplete", null, true],
+      ]);
+      expect(got.totals).toMatchObject({ leakProbes: { expected: 2, complete: 0 }, leaks: 0 });
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "keeps the run's id when the finished run cannot be read, and does not call its probe complete",
+    async () => {
+      // The watched request is admitted and its run ends, and then ORCA's record of it cannot be
+      // read: not for the turn count, and not by the probe.
+      let admitted = false;
+      const got = await run(
+        "unread-runs",
+        {},
+        losing((method, params) => {
+          if (method === "requests.submit" && params.title === "Create b.txt") admitted = true;
+          return admitted && method === "runs.events";
+        }),
+      );
+      expect(got.status).toBe("incomplete");
+      expect(got.failure).toEqual({
+        request: "watched",
+        reason: "request-error",
+        message: "the finished run could not be read: runs.events got no answer",
+      });
+      expect(got.requests.map((r) => [r.id, r.status, r.leakProbe, r.leaks])).toEqual([
+        ["plant", "ran", "none", null],
+        ["watched", "error", "incomplete", 0],
+        ["later", "not-run", "incomplete", null],
+      ]);
+      // The run ORCA admitted is still named, so what it left behind can be found.
+      expect(got.requests[1].volatile.runId).toMatch(/\S/);
+      expect(got.requests[1].volatile.requestId).toMatch(/\S/);
       expect(got.totals).toMatchObject({ leakProbes: { expected: 2, complete: 0 }, leaks: 0 });
     },
     RUN_TIMEOUT,
