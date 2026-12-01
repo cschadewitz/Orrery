@@ -14,12 +14,15 @@
  * ending it is the side's to do: the child's `kill` ends the command and as much of what it
  * started as the side can contain, and `timeoutMs` is how long it may run, for a side that
  * has to end it itself. `view` gives the harness a directory of that side to read, as
- * `{ dir, left, release() }`: `dir` is where to read it, `left` what of it is not there to be
- * read, and `release` ends the reading. `sweep` ends every process still running there when a
+ * `{ dir, left, leftOut, leftOutOfStore, release() }`: `dir` is where to read it, `left` some
+ * of what is not there to be read (a list that is cut short), `leftOut` how many names are
+ * not there, `leftOutOfStore` how many of those are of the directory's own `.git`, and
+ * `release` ends the reading. `sweep` ends every process still running there when a
  * run is over. `work`, where a side has it, runs a command on such a view as an account that
  * is neither the agents' nor the harness's: `async (command, { cwd, probes, timeoutMs })`
  * resolves to `{ status, stdout }` as a check's probe is run (checks.js), and a side without
- * it has no way of running the work but as the harness.
+ * it has no way of running the work but as the harness. `probes` is the directory of the
+ * task's probes, left out for a command that is none (`git` on the copy, leaks.js).
  *
  * Two sides ship here.
  *
@@ -97,7 +100,8 @@ export function sameAccount() {
       };
       return child;
     },
-    view: async (dir) => ({ dir, left: [], release: async () => {} }),
+    // The directory is read where it is: nothing of it was left anywhere.
+    view: async (dir) => ({ dir, left: [], leftOut: 0, leftOutOfStore: 0, release: async () => {} }),
     sweep: async () => {},
   };
 }
@@ -202,7 +206,10 @@ export function sandboxSide({ stateDir, account, base, work, node = process.exec
       }
       // An answer counts only from a copier that ended by itself and well: a copy that was cut
       // short, by its limits or its time, is not read, whatever is in it.
-      if (error || answer?.ok !== true || !Array.isArray(answer.left)) {
+      const count = (value) => Number.isSafeInteger(value) && value >= 0;
+      const counted =
+        count(answer?.leftOut) && count(answer?.leftOutOfStore) && answer.leftOutOfStore <= answer.leftOut;
+      if (error || answer?.ok !== true || !Array.isArray(answer.left) || !counted) {
         await release().catch(() => {});
         const why =
           typeof answer?.error === "string"
@@ -214,7 +221,13 @@ export function sandboxSide({ stateDir, account, base, work, node = process.exec
                 : "the copier gave no answer";
         throw new Error(`the directory could not be copied out to be read: ${why}`);
       }
-      return { dir: copy, left: answer.left, release };
+      return {
+        dir: copy,
+        left: answer.left,
+        leftOut: answer.leftOut,
+        leftOutOfStore: answer.leftOutOfStore,
+        release,
+      };
     },
     async sweep() {
       // Every process of the account in the sandbox, but the one that asks: the next run finds none.

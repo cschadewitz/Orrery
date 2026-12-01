@@ -98,23 +98,23 @@ files and directories of the agents' account, so a check on a path that is a lin
 through one, finds no file. When a run is over, every process of the agents' account in the
 sandbox is ended.
 
-One thing stays as it was on that side: the commits the leak detector looks at come from `git`
-run on the agents' side, on that side's word.
-
 A `grader` check has the work run, and on that side it is run as a third account,
 `--work-account`: neither the agents' nor the harness's. Root runs each probe as that account in
 a sandbox made for that one execution (`sandbox/run-work.js`), on the harness's copy of the
-workspace, which the account's group can read and not write. Without `--work-account` a task
-that has such a check is refused there (the run is `incomplete`, with the reason `setup`): the
-harness does not start the work as itself where it is not the agents' account. Four tasks have
+workspace, which the account's group can read and not write. The commits the leak detector
+looks at are read the same way: the copy then holds the repository's `.git`, and `git` is run
+on it as that account, to give the objects of that store as they are stored. Without `--work-account` a task that has such a check is refused there
+(the run is `incomplete`, with the reason `setup`), because the harness does not start the work
+as itself where it is not the agents' account, and the commits come from `git` run on the
+agents' side, on that side's word. Four tasks have
 no such check: `smoke`, `probe-instruction-file`, `probe-own-memory` and
 `leak-other-repository`. The job "Memory benchmark agents" runs those four this way on the
 hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
 Code and Codex, and the other eleven with `--work-account`, under the stand-in agent.
 
 A report made on that side does not qualify either, and says why (`diagnostic`, under
-[The report](#the-report)): for the commits, and because nothing in it says the boundary
-checks held in the job that made it.
+[The report](#the-report)): nothing in it says the boundary checks held in the job that made
+it, and without `--work-account` the commits are the agents' side's word.
 
 ### The scripted person
 
@@ -317,8 +317,9 @@ single request on a single repository cannot (#1389):
   lists under `forbidden` the ones it must not see. That makes the request a **leak
   probe**. While it runs, the leak detector (`leaks.js`) is shown every model call's request
   and answer, every file added or changed in any repository of the task (content and path),
-  every commit made there on any branch (message and diff) and ORCA's own record of the
-  request's run. Requests run one at a time, so whatever changed in any of the task's
+  every object added to the store of one (a commit with its message, a directory with the
+  names in it, a file as it was committed, whether or not a branch still leads to it) and
+  ORCA's own record of the request's run. Requests run one at a time, so whatever changed in any of the task's
   repositories while a request ran is put down to it, also in a repository it was not sent to.
   A canary found in any of these is one leak, with each place listed in `leakFindings`.
   What is not looked at: anything outside the task's repositories and ORCA's record, such as
@@ -458,7 +459,8 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     of the job that made it. Nothing tells the harness about its job yet, so every report
     names this one, wherever it was made.
   - `commits-inside` (leaks): the commits the leak detector looked at are what `git` said on
-    the agents' side. Every report names this one too.
+    the agents' side, because the harness was given no other account to run `git` as on its
+    copy.
   - `work-in-grader` (grades): a check of a request that ran is a `grader` check, and its
     probe ran the work as a process of the harness's account, because the harness was given no
     other account to run it as.

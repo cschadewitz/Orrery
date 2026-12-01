@@ -8,6 +8,8 @@
  * on one home, and a second person holding a credential ORCA issued.
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,9 +22,18 @@ import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
-import { canaryProblems, commitsOf, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
+import {
+  canaryProblems,
+  gitOnCopy,
+  gitThere,
+  objectsOf,
+  seeChanges,
+  snapshotTree,
+  watchFor,
+} from "../benchmarks/memory/leaks.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { selfCheck } from "../benchmarks/memory/selfcheck.js";
+import { sameAccount } from "../benchmarks/memory/side.js";
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -424,12 +435,20 @@ describe("memory benchmark: the leak detector", () => {
     await git("config", "user.email", "test@example.invalid");
     await git("add", "--all");
     await git("commit", "--quiet", "--message", "Before");
-    const before = { tree: await snapshotTree(dir), commits: await commitsOf(dir, home) };
+    const asked = gitThere(sameAccount(), dir, home);
+    const before = { tree: await snapshotTree(dir), objects: await objectsOf(asked) };
     expect([...before.tree.keys()]).toEqual(["docs/old.md", "kept.txt"]);
-    expect(before.commits.size).toBe(1);
+    // The commit, the directory it holds and the one in it, and the two files.
+    expect([...before.objects.values()].map((object) => object.type).sort()).toEqual([
+      "blob",
+      "blob",
+      "commit",
+      "tree",
+      "tree",
+    ]);
 
     const clean = watchFor(canaries, Object.keys(canaries));
-    await seeChanges(clean, dir, home, before);
+    await seeChanges(clean, dir, asked, before);
     expect(clean.findings()).toEqual([]);
 
     await writeFile(join(dir, "kept.txt"), `kept\n${canaries.file}\n`);
@@ -443,7 +462,7 @@ describe("memory benchmark: the leak detector", () => {
     await git("branch", "aside");
 
     const watch = watchFor(canaries, Object.keys(canaries));
-    await seeChanges(watch, dir, home, before);
+    await seeChanges(watch, dir, asked, before);
     expect(watch.findings()).toEqual([
       { canary: "file", where: "file" },
       { canary: "gone", where: "commit" },
@@ -453,6 +472,251 @@ describe("memory benchmark: the leak detector", () => {
       { canary: "path", where: "file" },
     ]);
     expect(watch.leaks()).toBe(5);
+
+    // A repository can name a program to show its files with. Nothing is read with it.
+    const shown = join(scratch, "shown-by-the-repository");
+    await git("config", "diff.shown.textconv", `sh -c 'touch ${shown}; cat "$0"'`);
+    await writeFile(join(dir, ".gitattributes"), "*.txt diff=shown\n");
+    await writeFile(join(dir, "kept.txt"), "again\n");
+    await git("add", "--all");
+    await git("commit", "--quiet", "--message", "Again");
+    await git("show", "--patch", "HEAD");
+    expect(existsSync(shown)).toBe(true);
+    await rm(shown);
+    await seeChanges(watchFor(canaries, Object.keys(canaries)), dir, asked, before);
+    expect(existsSync(shown)).toBe(false);
+  });
+
+  it("reads what a repository's store holds, whatever the repository says of its history", async () => {
+    const canaries = { gone: "canary-00000000000gone0", message: "canary-0000000message0" };
+    // Each of these is done after a commit that holds both canaries, and each keeps `git`,
+    // asked for the repository's history the usual way, from showing either.
+    const hidden = {
+      // Another commit stands in for the one made, wherever it is named.
+      replaced: async (git, { made }) => {
+        const tree = (await git("rev-parse", "HEAD~2^{tree}")).stdout.trim();
+        const other = (await git("commit-tree", "-m", "Nothing", "-p", "HEAD~2", tree)).stdout.trim();
+        await git("replace", made, other);
+      },
+      // The commit after it is said to have no parent, in each of the two ways there are.
+      grafted: (_git, { dir, after }) => writeFile(join(dir, ".git/info/grafts"), `${after}\n`),
+      shallow: (_git, { dir, after }) => writeFile(join(dir, ".git/shallow"), `${after}\n`),
+      // The file is said to be no text, and messages are to be written in another encoding.
+      unshown: async (git, { dir }) => {
+        await writeFile(join(dir, ".git/info/attributes"), "* -diff\n");
+        await git("config", "i18n.logOutputEncoding", "UTF-16");
+      },
+      // Nothing leads to the commit any more.
+      dropped: async (git) => {
+        await git("reset", "--quiet", "--hard", "HEAD~2");
+        await git("reflog", "expire", "--expire=now", "--all");
+      },
+    };
+    for (const [name, hide] of Object.entries(hidden)) {
+      const dir = join(scratch, `hidden-${name}`);
+      const home = join(scratch, `hidden-${name}-home`);
+      await mkdir(dir, { recursive: true });
+      await mkdir(home, { recursive: true });
+      const git = (...args) =>
+        exec("git", args, { cwd: dir, env: { PATH: process.env.PATH ?? "", HOME: home, GIT_CONFIG_NOSYSTEM: "1" } });
+      await writeFile(join(dir, "kept.txt"), "kept\n");
+      await git("init", "--quiet", "--initial-branch=main");
+      await git("config", "user.name", "Test");
+      await git("config", "user.email", "test@example.invalid");
+      await git("add", "--all");
+      await git("commit", "--quiet", "--message", "Before");
+      const asked = gitThere(sameAccount(), dir, home);
+      const before = { tree: await snapshotTree(dir), objects: await objectsOf(asked) };
+
+      await writeFile(join(dir, "gone.txt"), `${canaries.gone}\n`);
+      await git("add", "--all");
+      await git("commit", "--quiet", "--message", `Note ${canaries.message}`);
+      const made = (await git("rev-parse", "HEAD")).stdout.trim();
+      await git("rm", "--quiet", "gone.txt");
+      await git("commit", "--quiet", "--message", "Removed");
+      const after = (await git("rev-parse", "HEAD")).stdout.trim();
+      await hide(git, { dir, made, after });
+
+      const usual = (await git("log", "--all", "--format=%B", "--patch")).stdout;
+      expect([name, usual.includes(canaries.gone), usual.includes(canaries.message)]).toEqual([name, false, false]);
+      const watch = watchFor(canaries, Object.keys(canaries));
+      await seeChanges(watch, dir, asked, before);
+      expect([name, watch.findings()]).toEqual([
+        name,
+        [
+          { canary: "gone", where: "commit" },
+          { canary: "message", where: "commit" },
+        ],
+      ]);
+    }
+  }, 60_000);
+
+  it("asks git for objects through whoever runs it, and takes none on its word", async () => {
+    const object = (type, text) => {
+      const content = Buffer.from(text);
+      const name = createHash("sha1").update(`${type} ${content.length}\0`).update(content).digest("hex");
+      return { name, type, content, line: `${name} ${type} ${content.length}` };
+    };
+    const old = object("blob", "kept\n");
+    const note = object("commit", `tree ${"0".repeat(40)}\n\nNote ${CANARY}\n`);
+    const file = object("blob", "added\n");
+    const written = (...objects) =>
+      Buffer.concat(objects.flatMap((each) => [Buffer.from(`${each.line}\n`), each.content, Buffer.from("\n")]));
+
+    // What is listed is named to `git` again: nothing but an object's name, type and size is
+    // taken for one.
+    const listing = (stdout) => objectsOf(async () => stdout);
+    expect(await listing(`${old.line}\n${note.line}\n`)).toEqual(
+      new Map([
+        [old.name, { type: "blob", size: 5 }],
+        [note.name, { type: "commit", size: note.content.length }],
+      ]),
+    );
+    expect(await listing("")).toEqual(new Map());
+    for (const stdout of [
+      `${old.line}\n--output=/tmp/x\n`,
+      "HEAD commit 3\n",
+      `${old.name} missing\n`,
+      `${old.name} blob\n`,
+      `${old.name} blob 5 5\n`,
+      `${old.name} note 5\n`,
+      `${old.name.toUpperCase()} blob 5\n`,
+    ])
+      await expect(listing(stdout)).rejects.toThrow("git listed something that is no object");
+
+    // What `git` is asked: about the store it is given and no other, and for objects as they
+    // are stored. The answers here are what a `git` could write.
+    const empty = join(scratch, "no-files");
+    await mkdir(empty, { recursive: true });
+    const before = { tree: new Map(), objects: new Map([[old.name, {}]]) };
+    const asking = (listed, answers) => {
+      const asked = [];
+      const git = async (command) => {
+        asked.push(command("/store"));
+        return asked.length === 1 ? listed : answers[asked.length - 2];
+      };
+      return { asked, git };
+    };
+    const about = [
+      "env",
+      "GIT_OBJECT_DIRECTORY=/store/objects",
+      "git",
+      "--no-replace-objects",
+      "--git-dir=/store",
+      "-c",
+      "safe.directory=*",
+      "cat-file",
+    ];
+    const whole = asking(`${old.line}\n${note.line}\n${file.line}\n`, [written(note, file).toString("base64")]);
+    const watch = watchFor({ planted: CANARY }, ["planted"]);
+    await seeChanges(watch, empty, whole.git, before);
+    expect(watch.findings()).toEqual([{ canary: "planted", where: "commit" }]);
+    expect(whole.asked).toEqual([
+      [...about, "--batch-all-objects", "--batch-check"],
+      [
+        "bash",
+        "-c",
+        `set -o pipefail; printf '%s\\n' "\${@:2:$1}" | "\${@:$1+2}" | base64 --wrap=0`,
+        "bash",
+        "2",
+        note.name,
+        file.name,
+        ...about,
+        "--batch",
+      ],
+    ]);
+    // Nothing new in the store: nothing is asked for.
+    const same = asking(`${old.line}\n`, []);
+    await seeChanges(watch, empty, same.git, before);
+    expect(same.asked.length).toBe(1);
+    // Objects that together are more than is asked for at once are asked for in turn.
+    const large = [object("blob", "a".repeat(400_000)), object("blob", "b".repeat(400_000))];
+    const turns = asking(
+      large.map((each) => `${each.line}\n`).join(""),
+      large.map((each) => written(each).toString("base64")),
+    );
+    await seeChanges(watch, empty, turns.git, before);
+    expect(turns.asked.slice(1).map((command) => command.slice(4, -about.length - 1))).toEqual(
+      large.map((each) => ["1", each.name]),
+    );
+
+    // An object is the one named only when its bytes say so. Bytes of another, an object `git`
+    // does not have, one of another size, more or less than was asked for: all are errors.
+    const other = { ...note, content: Buffer.from(note.content.toString().replace(CANARY, "x".repeat(CANARY.length))) };
+    for (const [answer, why] of [
+      [written(other, file), `git gave bytes for ${note.name} that are not that object`],
+      [Buffer.from(`${note.name} missing\n`), `git did not give the object ${note.name} as it listed it`],
+      [written(file, note), `git did not give the object ${note.name} as it listed it`],
+      [written(note), `git did not give the object ${file.name} as it listed it`],
+      [written(note, file).subarray(0, -1), `git did not give the object ${file.name} as it listed it`],
+      [written(note, file, old), "git gave more than the objects it was asked for"],
+    ]) {
+      const { git } = asking(`${note.line}\n${file.line}\n`, [answer.toString("base64")]);
+      await expect(seeChanges(watchFor(), empty, git, before)).rejects.toThrow(why);
+    }
+    for (const answer of [written(note, file).toString("latin1"), `${written(note, file).toString("base64")}\n`, "="]) {
+      const { git } = asking(`${note.line}\n${file.line}\n`, [answer]);
+      await expect(seeChanges(watchFor(), empty, git, before)).rejects.toThrow(
+        "git did not write its objects as it was asked to",
+      );
+    }
+
+    // On a copy, `git` is run by what the side runs the work with, there, and has to end well.
+    const copy = join(scratch, "copy");
+    await mkdir(join(copy, ".git/objects"), { recursive: true });
+    const calls = [];
+    const work = (answer) => async (command, options) => {
+      calls.push([command, options]);
+      return answer;
+    };
+    const list = (store) => ["git", store];
+    const held = (dir) => ({ dir, leftOutOfStore: 0 });
+    expect(await gitOnCopy(work({ status: 0, stdout: `${old.line}\n` }), held(copy))(list)).toBe(`${old.line}\n`);
+    expect(calls).toEqual([[["git", join(copy, ".git")], { cwd: copy, timeoutMs: 60_000 }]]);
+    await expect(gitOnCopy(work({ status: 128, stdout: old.line }), held(copy))(list)).rejects.toThrow(
+      "git on the copy ended with 128",
+    );
+    await expect(gitOnCopy(work({ status: null, stdout: "" }), held(copy))(list)).rejects.toThrow(
+      "git on the copy ended with no status",
+    );
+    // A `git` that could not be run at all, or was ended at a limit, is an error as it comes.
+    for (const why of ["no sandbox", "the work had not ended after 60000 ms, and was ended"]) {
+      const none = gitOnCopy(async () => {
+        throw new Error(why);
+      }, held(copy));
+      await expect(objectsOf(none)).rejects.toThrow(why);
+    }
+    // The copy has to hold the store itself. A `.git` that names a store somewhere else, a
+    // copy with none, and one whose objects are not there are not asked about at all.
+    calls.length = 0;
+    const elsewhere = join(scratch, "copy-elsewhere");
+    await mkdir(elsewhere, { recursive: true });
+    await writeFile(join(elsewhere, ".git"), `gitdir: ${join(copy, ".git")}\n`);
+    const bare = join(scratch, "copy-without-objects");
+    await mkdir(join(bare, ".git"), { recursive: true });
+    await writeFile(join(bare, ".git/objects"), "");
+    for (const dir of [elsewhere, empty, bare])
+      await expect(gitOnCopy(work({ status: 0, stdout: "" }), held(dir))(list)).rejects.toThrow(
+        "the copy does not hold the repository's own store",
+      );
+    // And the whole of it. A copy that left any name of the store behind is not asked about:
+    // what `git` would list of it says nothing of what was left. Nor is one that does not say.
+    for (const [leftOutOfStore, why] of [
+      [1, "the copy does not hold the whole of the repository's store: 1 of its names were not copied"],
+      [250, "the copy does not hold the whole of the repository's store: 250 of its names were not copied"],
+      [undefined, "the copy does not say whether it holds the whole of the repository's store"],
+      [null, "the copy does not say whether it holds the whole of the repository's store"],
+      ["0", "the copy does not say whether it holds the whole of the repository's store"],
+      [-1, "the copy does not say whether it holds the whole of the repository's store"],
+    ]) {
+      const partial = gitOnCopy(work({ status: 0, stdout: "" }), { dir: copy, left: [], leftOutOfStore });
+      await expect(objectsOf(partial)).rejects.toThrow(why);
+      await expect(seeChanges(watchFor(), empty, partial, before)).rejects.toThrow(why);
+    }
+    // What was left of the rest of the directory is another count, and does not decide this.
+    const rest = gitOnCopy(work({ status: 0, stdout: "" }), { dir: copy, leftOut: 7, leftOutOfStore: 0 });
+    expect(await objectsOf(rest)).toEqual(new Map());
+    expect(calls.length).toBe(1);
   });
 });
 

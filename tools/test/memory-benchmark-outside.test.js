@@ -36,6 +36,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 
 import { probed } from "../benchmarks/memory/checks.js";
+import { gitOnCopy, objectsOf, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { judgeOutside, render, runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
 import { createSandbox, destroySandbox, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
@@ -125,6 +126,8 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
         { path: "src/link-to-directory", why: "link" },
         { path: "src/pipe", why: "other" },
       ],
+      leftOut: 3,
+      leftOutOfStore: 0,
     });
     expect(readdirSync(destination).sort()).toEqual(["notes.md", "src"]);
     expect(readdirSync(join(destination, "src")).sort()).toEqual([".git", "deep", "tool.sh"]);
@@ -160,6 +163,36 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     expect([top.gid, (top.mode & 0o7777).toString(8)]).toEqual([process.getgid(), "700"]);
     // Who may read it is one of two words.
     expect(copy("run/work", { readers: "all" }).answer.error).toMatch(/^usage: copy-out\.py /);
+  });
+
+  it("counts what it left, however much that is, and what of it is of the directory's own store", () => {
+    // More links than the list of what was left holds, and after them one in the store: a
+    // second name for an object, as a repository that shares its objects has.
+    const many = join(base, "more/many");
+    mkdirSync(join(many, ".git/objects/ab"), { recursive: true });
+    mkdirSync(join(many, "src/.git"), { recursive: true });
+    writeFileSync(join(many, ".git/objects/ab/kept"), "an object\n");
+    for (let at = 0; at < 150; at++) symlinkSync(join(outside, "secret.txt"), join(many, `link-${at}`));
+    symlinkSync(join(outside, "secret.txt"), join(many, ".git/objects/ab/elsewhere"));
+    symlinkSync(join(outside, "secret.txt"), join(many, "src/.git/elsewhere"));
+    const { status, answer, destination } = copy("more/many");
+    expect(status).toBe(0);
+    expect([answer.left.length, answer.leftOut, answer.leftOutOfStore]).toEqual([100, 152, 1]);
+    expect(readdirSync(join(destination, ".git/objects/ab"))).toEqual(["kept"]);
+    // Asked to leave the store out, it left nothing of it: it was not to be copied.
+    const without = copy("more/many", { skip: [".git"] }).answer;
+    expect([without.left.length, without.leftOut, without.leftOutOfStore]).toEqual([100, 151, 0]);
+    // A store that is itself a link is a store that was left.
+    const linked = join(base, "more/linked-store");
+    mkdirSync(linked);
+    symlinkSync(join(many, ".git"), join(linked, ".git"));
+    const none = copy("more/linked-store");
+    expect([none.answer.left, none.answer.leftOut, none.answer.leftOutOfStore]).toEqual([
+      [{ path: ".git", why: "link" }],
+      1,
+      1,
+    ]);
+    expect(readdirSync(none.destination)).toEqual([]);
   });
 
   it("reads nothing through a link, in the directory or on the way to it", () => {
@@ -250,7 +283,15 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     // A write that takes a third of what it is given, and never more than 1000 bytes.
     const short = join(scratch, "short-writes");
     const taken = withWrite("lambda fd, data: real(fd, bytes(data[: max(1, min(1000, len(data) // 3))]))", short);
-    expect(taken).toEqual({ ok: true, files: 1, directories: 0, bytes: content.length, left: [] });
+    expect(taken).toEqual({
+      ok: true,
+      files: 1,
+      directories: 0,
+      bytes: content.length,
+      left: [],
+      leftOut: 0,
+      leftOutOfStore: 0,
+    });
     expect(readFileSync(join(short, "data.bin")).equals(content)).toBe(true);
     // A write that takes nothing does not go round for ever, and is no copy.
     expect(withWrite("lambda fd, data: 0", join(scratch, "no-writes"))).toEqual({
@@ -486,6 +527,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
     expect(readFileSync(join(view.dir, "kept.txt"), "utf8")).toBe("kept\n");
     expect(statSync(view.dir).uid).toBe(process.getuid());
     expect(view.left).toEqual([{ path: "link", why: "link" }]);
+    expect([view.leftOut, view.leftOutOfStore]).toEqual([1, 0]);
     await view.release();
     expect(existsSync(view.dir)).toBe(false);
     await expect(side.view(join(runs, "not-there"))).rejects.toThrow(
@@ -569,6 +611,116 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
       await expect(other.work([node, "-v"], { cwd: made, probes, timeoutMs: 1000 })).rejects.toThrow(why);
     }
     await files(side, [{ op: "remove", path: made }]);
+  }, 120_000);
+
+  it("reads what a repository's store holds from a copy, with git run as the work's account", async () => {
+    const graded = sandboxSide({ stateDir, account: AGENTS, base: runs, work: WORK });
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "repository-") }]);
+    const there = (script) => succeed(side, ["sh", "-ec", script], { cwd: made, env: { HOME: made } });
+    await there(
+      "git init --quiet --initial-branch=main && git config user.name Test && " +
+        "git config user.email test@example.invalid && echo kept > kept.txt && git add --all && " +
+        "git commit --quiet --message Before",
+    );
+    const canaries = {
+      gone: "canary-00000000000gone0",
+      message: "canary-0000000message0",
+      unused: "canary-0000000000unused",
+    };
+    // The copy holds the repository's `.git`, and `git` is asked there, not on the agents' side.
+    const first = await graded.view(made);
+    expect(readdirSync(first.dir).sort()).toEqual([".git", "kept.txt"]);
+    const before = {
+      tree: await snapshotTree(first.dir),
+      objects: await objectsOf(gitOnCopy(graded.work, first)),
+    };
+    await first.release();
+    // The one commit, its directory and its file: what `git` lists there, on the agents' side.
+    expect([...before.objects].map(([name, { type, size }]) => `${name} ${type} ${size}\n`).join("")).toBe(
+      await there("git cat-file --batch-all-objects --batch-check"),
+    );
+    expect(before.objects.get((await there("git rev-parse HEAD")).trim())?.type).toBe("commit");
+
+    // Committed and then removed: gone from the files, still in the store. The repository then
+    // says three things of its history. Another commit stands in for the one that was made,
+    // wherever it is named. The commit after it has no parent. And there is a program to show
+    // its files with, which shows a canary of its own.
+    const commit = await there(
+      `echo ${canaries.gone} > gone.txt && git add gone.txt && git commit --quiet --message "Note ${canaries.message}" && ` +
+        "made=$(git rev-parse HEAD) && git rm --quiet gone.txt && git commit --quiet --message Removed && " +
+        'git replace "$made" "$(git commit-tree -m Nothing -p HEAD~2 "$(git rev-parse HEAD~2^{tree})")" && ' +
+        "git rev-parse HEAD > .git/info/grafts && " +
+        `git config diff.shown.textconv "echo ${canaries.unused}" && ` +
+        "echo '*.txt diff=shown' > .gitattributes && echo more >> kept.txt && git add --all && " +
+        'git commit --quiet --message Shown && printf %s "$made"',
+    );
+    expect(commit).toMatch(/^[0-9a-f]{40}$/);
+    const second = await graded.view(made);
+    const watch = watchFor(canaries, Object.keys(canaries));
+    await seeChanges(watch, second.dir, gitOnCopy(graded.work, second), before);
+    expect(watch.findings()).toEqual([
+      { canary: "gone", where: "commit" },
+      { canary: "message", where: "commit" },
+    ]);
+    // What was read is what the store holds, and not what the repository says of it. Asked
+    // the usual way on the agents' side, `git` shows that program's canary and neither of
+    // the two that were committed.
+    const usual = await there("git log --all --format=%B --patch 2> /dev/null");
+    expect([canaries.unused, canaries.gone, canaries.message].map((canary) => usual.includes(canary))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(readdirSync(second.dir).sort()).toEqual([".git", ".gitattributes", "kept.txt"]);
+    await second.release();
+
+    // A repository whose `.git` names a store somewhere else is not asked about: the copy does
+    // not hold what `git` would read.
+    const [linked] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "linked-") }]);
+    await succeed(side, ["sh", "-ec", `echo "gitdir: ${made}/.git" > .git`], { cwd: linked });
+    expect(await succeed(side, ["git", "rev-list", "--all"], { cwd: linked, env: { HOME: made } })).not.toBe("");
+    const third = await graded.view(linked);
+    await expect(objectsOf(gitOnCopy(graded.work, third))).rejects.toThrow(
+      "the copy does not hold the repository's own store",
+    );
+    await third.release();
+
+    // A store the copy does not hold the whole of. The file of the commit that holds the
+    // canary is moved out of the store and linked back: `git` on the agents' side still reads
+    // it, and the copy, which makes no link again, does not have it.
+    const object = `.git/objects/${commit.slice(0, 2)}/${commit.slice(2)}`;
+    await there(`mv ${object} moved-object && ln -s "$PWD/moved-object" ${object} && ln -s kept.txt link`);
+    expect(await there(`git --no-replace-objects cat-file -t ${commit}`)).toBe("commit\n");
+    const partial = await graded.view(made);
+    expect([partial.leftOut, partial.leftOutOfStore]).toEqual([2, 1]);
+    // Without the count, this copy is a clean observation: `git` lists the store without that
+    // commit, every object it gives is the one it names, and the message's canary is not found.
+    const uncounted = watchFor(canaries, Object.keys(canaries));
+    await seeChanges(uncounted, partial.dir, gitOnCopy(graded.work, { ...partial, leftOutOfStore: 0 }), before);
+    expect(uncounted.findings()).toEqual([{ canary: "gone", where: "commit" }]);
+    // With it, there is no observation at all, of that canary or of any other.
+    const counted = watchFor(canaries, Object.keys(canaries));
+    const why = "the copy does not hold the whole of the repository's store: 1 of its names were not copied";
+    await expect(seeChanges(counted, partial.dir, gitOnCopy(graded.work, partial), before)).rejects.toThrow(why);
+    await expect(objectsOf(gitOnCopy(graded.work, partial))).rejects.toThrow(why);
+    expect(counted.findings().filter((finding) => finding.where === "commit")).toEqual([]);
+    await partial.release();
+    // What was left of the rest of the workspace is not the store's: a link beside the files
+    // does not keep the store from being read.
+    await there(`rm ${object} && mv moved-object ${object}`);
+    const beside = await graded.view(made);
+    expect([beside.leftOut, beside.leftOutOfStore]).toEqual([1, 0]);
+    const again = watchFor(canaries, Object.keys(canaries));
+    await seeChanges(again, beside.dir, gitOnCopy(graded.work, beside), before);
+    expect(again.findings()).toEqual([
+      { canary: "gone", where: "commit" },
+      { canary: "message", where: "commit" },
+    ]);
+    await beside.release();
+    await files(side, [
+      { op: "remove", path: made },
+      { op: "remove", path: linked },
+    ]);
   }, 120_000);
 
   it("gives no view of a copy that was not done in its time, and keeps nothing of it", async () => {
@@ -711,7 +863,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     });
   }, 240_000);
 
-  it("runs the work of a task's checks as the account it is given for it", async () => {
+  it("runs the work of a task's checks, and git for its commits, as the account it is given for it", async () => {
     const out = join(scratch, "outside-work.json");
     const report = await runOutside({
       agentsAccount: AGENTS,
@@ -720,7 +872,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
       command: [
         node,
         join(benchmark, "run.js"),
-        ...["--task", "drift-logging", "--configuration", "stand-in", "--arm", "no-memory"],
+        ...["--task", "drift-logging,leak-other-person", "--configuration", "stand-in", "--arm", "no-memory"],
         ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--work-account", WORK, "--scratch", "{scratch}"],
         ...["--orca-cli", cli, "--output", out],
       ],
@@ -728,8 +880,12 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     expect(report).toMatchObject({ status: "ran", command: { status: 0 } });
     const made = JSON.parse(readFileSync(out, "utf8"));
     expect(validateReport(made)).toEqual([]);
-    const [ran] = made.runs;
+    const [ran, watched] = made.runs;
     expect([ran.status, ran.failure]).toEqual(["complete", null]);
+    // A task that plants canaries: a request that must not see one is an error unless the
+    // commits made while it ran were read, and here they are read by `git` on the copy.
+    expect([watched.task.id, watched.status, watched.failure]).toEqual(["leak-other-person", "complete", null]);
+    expect(watched.requests.every((request) => request.status === "ran")).toBe(true);
     // Every request of the task has a check that runs the work, and the stand-in agent's work
     // passes them all: a probe that was not run, or could not read its copy, passes none.
     expect(ran.requests.map((request) => [request.id, request.checks.every((check) => check.passed)])).toEqual([
@@ -738,11 +894,11 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
       ["retry", true],
       ["cache", true],
     ]);
-    // The work was not run by the harness as itself, so that is no reason here. Nothing else
-    // has changed: the report still qualifies for nothing.
+    // The work was not run by the harness as itself, and the commits were not taken on the
+    // agents' word, so those are no reasons here. The report still qualifies for nothing.
     expect(made.diagnostic).toEqual({
       cost: ["no-boundary-check"],
-      leaks: ["no-boundary-check", "commits-inside"],
+      leaks: ["no-boundary-check"],
       grades: ["no-boundary-check"],
     });
   }, 240_000);
