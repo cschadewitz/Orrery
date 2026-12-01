@@ -61,6 +61,9 @@ import {
   type DryRunAgentFixture,
   type DryRunFixtures,
   type DryRunReport,
+  type DryRunSimulatedPrompts,
+  DRY_RUN_MAX_PROMPT_TEXT,
+  DRY_RUN_MAX_PROMPTS_TEXT,
   type GateNode,
   type MutationActor,
   type NodeDef,
@@ -128,6 +131,11 @@ export interface DryRunHandle {
   /** Settles with the root run's final state once the whole tree has stopped. */
   done: Promise<RunState>;
   cancel(reason?: string): Promise<void>;
+  /**
+   * The prompts its agent visits would have sent so far (#1380): held in memory for the caller
+   * that started it, never persisted. Complete once `done` settles.
+   */
+  simulatedPrompts(): DryRunSimulatedPrompts;
 }
 
 /** The refusal for anything a dry run cannot simulate safely. */
@@ -240,6 +248,25 @@ class Simulation {
     readonly maxSteps: number,
   ) {}
 
+  private promptChars = 0;
+  /** What each agent visit would have sent, request-scoped and bounded (`DryRunSimulatedPrompts`). */
+  readonly prompts: DryRunSimulatedPrompts = { prompts: [], omitted: 0 };
+
+  recordPrompt(runId: string, nodeId: string, prompt: string): void {
+    const text = prompt.slice(0, DRY_RUN_MAX_PROMPT_TEXT);
+    if (this.promptChars + text.length > DRY_RUN_MAX_PROMPTS_TEXT) {
+      this.prompts.omitted++;
+      return;
+    }
+    this.promptChars += text.length;
+    this.prompts.prompts.push({
+      runId,
+      nodeId,
+      text,
+      ...(text.length < prompt.length ? { truncated: true as const } : {}),
+    });
+  }
+
   /** Count a step against the budget; false once it is spent. */
   step(): boolean {
     return ++this.steps <= this.maxSteps;
@@ -313,6 +340,8 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
   const pack = ctx.run.state.run.overrides?.templatePack;
   const body = n.template ? ctx.templates.get(n.template, pack ? { pack } : {}).body : (n.prompt ?? "");
   const prompt = composeAgentPrompt((await ctx.render(body, { ...extra, deliverables })).trim(), deliverables);
+  // Kept for the caller that started the dry run only (#1380 review): the durable step keeps the hash.
+  sim.recordPrompt(ctx.run.id, ctx.nodeId, prompt);
   if (fixture?.fail)
     return failed("DRY_RUN_AGENT_FAILED", `simulated failure of '${ctx.nodeId}': ${fixture.fail}`, {}, false, "none");
   const artifactIds: string[] = [];
@@ -352,7 +381,6 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
     artifactIds,
     data: {
       promptHash: sha256(prompt),
-      prompt,
       ...assumption(placeholders.length ? "default" : "fixture", `no agent ran; ${detail || "nothing to deliver"}`),
     },
   });
@@ -566,6 +594,7 @@ export async function startDryRun(base: Orchestrator, request: DryRunRequest): P
     dryRun,
     done,
     cancel: (reason = "dry run cancelled") => orchestrator.cancel(runId, reason, request.actor),
+    simulatedPrompts: () => structuredClone(sim.prompts),
   };
 }
 
@@ -609,7 +638,6 @@ export async function dryRunReport(orchestrator: Orchestrator, runId: string): P
     unreachedNodes: [],
     assumptions: [],
     failures: [],
-    prompts: [],
     limits: DRY_RUN_LIMITS,
   };
   const queue = [root];
@@ -630,8 +658,6 @@ export async function dryRunReport(orchestrator: Orchestrator, runId: string): P
     for (const step of order) {
       const dry = (step.result?.data as { dryRun?: { assumption: string; detail: string } } | undefined)?.dryRun;
       if (dry) report.assumptions.push({ runId: id, nodeId: step.nodeId, ...dry });
-      const prompt = (step.result?.data as { prompt?: unknown } | undefined)?.prompt;
-      if (typeof prompt === "string") report.prompts?.push({ runId: id, nodeId: step.nodeId, text: prompt });
       if (step.status === "failed" && step.error)
         report.failures.push({ runId: id, nodeId: step.nodeId, code: step.error.code, message: step.error.message });
       for (const child of step.childRunIds) queue.push(await orchestrator.getState(child));

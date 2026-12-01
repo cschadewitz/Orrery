@@ -203,38 +203,48 @@ function DryRunResult({
       <DryRunList title="Not reached" items={unreached} empty="Every node was reached." />
       <DryRunList title="Assumed" items={report.assumptions.map((a) => `${a.nodeId}: ${a.detail}`)} />
       <DryRunList title="Failed" items={report.failures.map((f) => `${f.nodeId}: ${f.code} - ${f.message}`)} />
-      <DryRunPrompts prompts={report.prompts} root={report.runId} />
+      <SimulatedPrompts prompts={result.simulatedPrompts} root={report.runId} />
       <Text style="caption">{report.limits}</Text>
     </div>
   );
 }
 
 /**
- * The prompt each agent step visit would have sent (#1380), exactly as the live turn composes
- * it: the task, the paragraph the engine appends and the deliverables block. Collapsed, since a
- * prompt is long; deliverable paths name the dry run's placeholder workspace. A daemon before
- * protocol 2.15 sends none, and the section is left out.
+ * The prompt each agent step visit would have sent (#1380), composed as the live turn composes
+ * it: the task, the paragraph the engine appends and the deliverables block. Simulated - no agent
+ * was called - and returned to this answer only, so a dry run opened again from Runs has none.
+ * Collapsed, since a prompt is long; deliverable paths name the dry run's placeholder workspace.
  */
-function DryRunPrompts({ prompts, root }: { prompts: DryRunReport["prompts"]; root: string }): JSX.Element | null {
-  if (prompts === undefined || prompts.length === 0) return null;
+function SimulatedPrompts({
+  prompts,
+  root,
+}: {
+  prompts: WorkflowDraftDryRunResult["simulatedPrompts"];
+  root: string;
+}): JSX.Element | null {
+  if (prompts === undefined || (prompts.prompts.length === 0 && prompts.omitted === 0)) return null;
   const visits = new Map<string, number>();
   return (
     <div className="orca-wfedit__dryrun-group">
-      <h3 className={textClass("eyebrow")}>Prompts sent</h3>
-      {prompts.map((entry, index) => {
+      <h3 className={textClass("eyebrow")}>Simulated prompts</h3>
+      <Text style="caption">What each agent step would have been sent. No agent was called.</Text>
+      {prompts.prompts.map((entry, index) => {
         const key = `${entry.runId}\u0000${entry.nodeId}`;
         const visit = (visits.get(key) ?? 0) + 1;
         visits.set(key, visit);
         const name = `${entry.runId === root ? "" : "child run · "}${entry.nodeId}${visit > 1 ? ` · visit ${visit}` : ""}`;
         return (
           <details key={index} className="orca-wfedit__dryrun-prompt">
-            <summary className={textClass("mono-id")}>{name}</summary>
-            <Well style="mono-body" label={`Prompt for ${name}`}>
+            <summary className={textClass("mono-id")}>{`${name}${entry.truncated ? " · cut short" : ""}`}</summary>
+            <Well style="mono-body" label={`Simulated prompt for ${name}`}>
               {entry.text}
             </Well>
           </details>
         );
       })}
+      {prompts.omitted > 0 && (
+        <Text style="caption">{`${counted(prompts.omitted, "more prompt")} left out: the dry run returns at most 512 KB of prompt text.`}</Text>
+      )}
     </div>
   );
 }

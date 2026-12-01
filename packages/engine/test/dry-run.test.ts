@@ -7,6 +7,8 @@ import { readdir, rm } from "node:fs/promises";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   composeAgentPrompt,
+  DRY_RUN_MAX_PROMPT_TEXT,
+  DRY_RUN_MAX_PROMPTS_TEXT,
   OrcaError,
   parseDeliverablesBlock,
   parseWorkflow,
@@ -155,7 +157,7 @@ describe("dry run (#183)", () => {
     await assertNothingReal(h, o, spies);
   });
 
-  it("reports the prompt each agent visit would send, composed as the live turn composes it (#1380)", async () => {
+  it("hands its caller the prompt each agent visit would send, composed as live, and stores none (#1380)", async () => {
     const { h, o, spies } = await spied();
     const definition = (await loadShippedWorkflows()).get("ai-sdlc");
     const handle = await startDryRun(o, {
@@ -164,21 +166,55 @@ describe("dry run (#183)", () => {
       fixtures: { choices: { "spec-gate": "reject" } },
     });
     const state = await handle.done;
-    const report = await dryRunReport(o, handle.runId);
-    const design = report.prompts?.find((p) => p.nodeId === "design");
-    expect(design).toBeDefined();
+    const { prompts, omitted } = handle.simulatedPrompts();
+    expect(omitted).toBe(0);
+    const design = prompts.find((p) => p.nodeId === "design")!;
+    expect(design).toMatchObject({ runId: handle.runId });
+    expect(design.truncated).toBeUndefined();
     const step = Object.values(state.steps).find((s) => s.nodeId === "design")!;
     // The task, then the paragraph and the deliverables block the engine appends.
-    const deliverables = parseDeliverablesBlock(design!.text);
-    const task = design!.text.split("\n\nUse only the explicitly")[0]!;
-    expect(design!.text.startsWith(composeAgentPrompt(task, []))).toBe(true);
-    expect(design!.text).toMatch(/\n## Deliverables\n[\s\S]*<!-- orca:deliverables[\s\S]*-->\n$/);
-    expect(design!.text).toContain(workItem.title);
+    const task = design.text.split("\n\nUse only the explicitly")[0]!;
+    expect(design.text.startsWith(composeAgentPrompt(task, []))).toBe(true);
+    expect(design.text).toMatch(/\n## Deliverables\n[\s\S]*<!-- orca:deliverables[\s\S]*-->\n$/);
+    expect(task).toContain(workItem.title);
+    const deliverables = parseDeliverablesBlock(design.text);
     expect(deliverables.map((d) => d.kind)).toContain("spec");
     // Each visit's private output slot, under the placeholder workspace that names no directory.
     for (const d of deliverables) expect(d.path).toContain(`.orca-attempts/${handle.runId}/${step.id}/`);
-    expect((step.result?.data as { promptHash?: string }).promptHash).toBe(sha256(design!.text));
+    // The durable step keeps only the hash of that text, and the report none of it.
+    const data = step.result?.data as Record<string, unknown>;
+    expect(data.promptHash).toBe(sha256(design.text));
+    expect(data).not.toHaveProperty("prompt");
+    const logged = JSON.stringify(await o.stores.events.read(handle.runId));
+    expect(logged).not.toContain("Use only the explicitly supplied input artifacts");
+    expect(JSON.stringify(await dryRunReport(o, handle.runId))).not.toContain(task);
     await assertNothingReal(h, o, spies);
+  });
+
+  it("cuts a long prompt and stops returning prompts past the total bound", async () => {
+    const { o } = await spied();
+    const live = (await loadShippedWorkflows()).get("ai-sdlc");
+    const long = "y".repeat(DRY_RUN_MAX_PROMPT_TEXT + 1_000);
+    const nodes = Object.fromEntries(
+      Object.entries(structuredClone(live.nodes)).map(([id, node]) => {
+        if ((node as { type: string }).type !== "agent") return [id, node];
+        const { template: _template, ...rest } = node as Record<string, unknown>;
+        return [id, { ...rest, prompt: long }];
+      }),
+    );
+    // More build attempts than the default, so more visits than the total bound holds.
+    const vars = { ...structuredClone(live.vars), maxBuildAttempts: 6 };
+    const handle = await startDryRun(o, {
+      definition: { ...structuredClone(live), nodes, vars },
+      vars: { workItem },
+    });
+    const state = await handle.done;
+    const visits = Object.values(state.steps).filter((s) => s.nodeType === "agent").length;
+    const { prompts, omitted } = handle.simulatedPrompts();
+    expect(visits).toBeGreaterThan(DRY_RUN_MAX_PROMPTS_TEXT / DRY_RUN_MAX_PROMPT_TEXT);
+    expect(prompts).toHaveLength(DRY_RUN_MAX_PROMPTS_TEXT / DRY_RUN_MAX_PROMPT_TEXT);
+    for (const p of prompts) expect(p).toMatchObject({ truncated: true, text: long.slice(0, DRY_RUN_MAX_PROMPT_TEXT) });
+    expect(omitted).toBe(visits - prompts.length);
   });
 
   it("walks every visit of a fixture list, then the default branch", async () => {

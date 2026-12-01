@@ -284,38 +284,42 @@ describe("dry run helpers", () => {
   });
 });
 
-describe("the prompts a dry run reports (#1380)", () => {
-  const panel = (prompts: WorkflowDraftDryRunResult["report"]["prompts"]) => {
-    const result = held(3);
+describe("the prompts a dry run simulates (#1380)", () => {
+  const panel = (simulatedPrompts: WorkflowDraftDryRunResult["simulatedPrompts"]) => {
     render(
       <DryRunPanel
         graph={{ nodes: [], edges: [] } as never}
         revision={3}
         busy={false}
         errors={0}
-        result={{ ...result, report: { ...result.report, ...(prompts ? { prompts } : {}) } }}
+        result={{ ...held(3), ...(simulatedPrompts ? { simulatedPrompts } : {}) }}
         onRun={() => undefined}
         onClose={() => undefined}
       />,
     );
   };
 
-  it("shows each visit's prompt whole, collapsed under the step that would send it", () => {
-    panel([
-      { runId: "run-dry", nodeId: "build", text: "Build it.\n\n## Deliverables\n\n- **code** at `dry-run:/x`" },
-      { runId: "run-dry", nodeId: "build", text: "Build it again." },
-      { runId: "run-child", nodeId: "review", text: "Review it." },
-    ]);
-    expect(screen.getByRole("heading", { name: "Prompts sent" })).toBeTruthy();
+  it("shows each visit's prompt, collapsed under its step, and says none was sent", () => {
+    panel({
+      prompts: [
+        { runId: "run-dry", nodeId: "build", text: "Build it.\n\n## Deliverables\n\n- **code** at `dry-run:/x`" },
+        { runId: "run-dry", nodeId: "build", text: "Build it again.", truncated: true },
+        { runId: "run-child", nodeId: "review", text: "Review it." },
+      ],
+      omitted: 2,
+    });
+    expect(screen.getByRole("heading", { name: "Simulated prompts" })).toBeTruthy();
+    expect(screen.getByText(/No agent was called/)).toBeTruthy();
     const summaries = [...document.querySelectorAll(".orca-wfedit__dryrun-prompt summary")].map((s) => s.textContent);
-    expect(summaries).toEqual(["build", "build · visit 2", "child run · review"]);
-    expect(screen.getByRole("region", { name: "Prompt for build" }).textContent).toBe(
+    expect(summaries).toEqual(["build", "build · visit 2 · cut short", "child run · review"]);
+    expect(screen.getByRole("region", { name: "Simulated prompt for build" }).textContent).toBe(
       "Build it.\n\n## Deliverables\n\n- **code** at `dry-run:/x`",
     );
+    expect(screen.getByText(/2 more prompts left out/)).toBeTruthy();
   });
 
-  it("leaves the section out for a daemon that reports no prompts", () => {
+  it("leaves the section out for a daemon that returns no prompts", () => {
     panel(undefined);
-    expect(screen.queryByRole("heading", { name: "Prompts sent" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Simulated prompts" })).toBeNull();
   });
 });

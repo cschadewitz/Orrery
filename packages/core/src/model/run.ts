@@ -225,16 +225,35 @@ export const DryRunReportSchema = z.object({
   assumptions: z.array(z.object({ runId: z.string(), nodeId: z.string(), assumption: z.string(), detail: z.string() })),
   /** Steps that failed, unsupported nodes and invalid fixtures among them. */
   failures: z.array(z.object({ runId: z.string(), nodeId: z.string(), code: z.string(), message: z.string() })),
-  /**
-   * The prompt each agent step visit would have sent (#1380), in visit order: the rendered task,
-   * the paragraph the engine appends and the deliverables block, with paths under the dry run's
-   * placeholder workspace. Absent from a daemon before protocol 2.15.
-   */
-  prompts: z.array(z.object({ runId: z.string(), nodeId: z.string(), text: z.string() })).optional(),
   /** Read this before trusting a simulated success. */
   limits: z.string(),
 });
 export type DryRunReport = z.infer<typeof DryRunReportSchema>;
+
+/** The most characters of one simulated prompt, and of all of them together, a dry run returns. */
+export const DRY_RUN_MAX_PROMPT_TEXT = 64 * 1024;
+export const DRY_RUN_MAX_PROMPTS_TEXT = 512 * 1024;
+
+/**
+ * The prompt each agent step visit of a dry run would have sent (#1380), composed as a live turn
+ * composes it, in the order the visits rendered. Request-scoped: collected in memory by the
+ * simulation and returned only to the caller that started it - never written to the event log,
+ * the report or a run view, which keep `promptHash` alone. Bounded: a prompt longer than
+ * `DRY_RUN_MAX_PROMPT_TEXT` is cut (`truncated`), and visits past `DRY_RUN_MAX_PROMPTS_TEXT` in
+ * all are counted in `omitted` instead of returned.
+ */
+export const DryRunSimulatedPromptsSchema = z.object({
+  prompts: z.array(
+    z.object({
+      runId: z.string(),
+      nodeId: z.string(),
+      text: z.string(),
+      truncated: z.literal(true).optional(),
+    }),
+  ),
+  omitted: z.number().int().nonnegative(),
+});
+export type DryRunSimulatedPrompts = z.infer<typeof DryRunSimulatedPromptsSchema>;
 
 export const StepRunSchema = z.object({
   id: z.string(),

@@ -17,13 +17,20 @@
  * never calls the methods, and strips the field.
  */
 import { z } from "zod";
-import { DryRunFixturesSchema, DryRunReportSchema } from "@orca/core/schemas";
+import { DryRunFixturesSchema, DryRunReportSchema, DryRunSimulatedPromptsSchema } from "@orca/core/schemas";
 import { RunSummaryViewSchema } from "./runs.js";
 
 export const WORKFLOW_DRAFTS_DRY_RUN_METHOD = "workflowDrafts.dryRun";
 export const RUNS_DRY_RUN_REPORT_METHOD = "runs.dryRunReport";
 
-export { DryRunFixturesSchema, DryRunReportSchema, type DryRunFixtures, type DryRunReport } from "@orca/core/schemas";
+export {
+  DryRunFixturesSchema,
+  DryRunReportSchema,
+  DryRunSimulatedPromptsSchema,
+  type DryRunFixtures,
+  type DryRunReport,
+  type DryRunSimulatedPrompts,
+} from "@orca/core/schemas";
 
 export const WorkflowDraftDryRunParamsSchema = z.strictObject({
   workflowId: z
@@ -45,6 +52,12 @@ export const WorkflowDraftDryRunResultSchema = z.object({
   /** The root's row, marked `dryRun`. */
   run: RunSummaryViewSchema,
   report: DryRunReportSchema,
+  /**
+   * Protocol 2.15 (#1380): what each agent visit would have sent, for this caller only. Not part
+   * of the report, which `runs.dryRunReport` reads again from the log: the rendered text is never
+   * persisted, so a later read has the hashes alone.
+   */
+  simulatedPrompts: DryRunSimulatedPromptsSchema.optional(),
   asOf: z.string(),
 });
 export type WorkflowDraftDryRunResult = z.infer<typeof WorkflowDraftDryRunResultSchema>;

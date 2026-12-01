@@ -190,10 +190,12 @@ left unfinished by a daemon that stopped is cancelled when the next one starts.
 An agent step of a dry run plans its deliverables and composes its prompt exactly as a live turn
 does (`composeAgentPrompt` in `core/src/template/deliverables.ts`: the rendered task, the
 paragraph that fences the turn to its inputs and output slot, and the deliverables block), with
-deliverable paths under the placeholder workspace. Its `step.completed` data keeps that text as
-`prompt` beside `promptHash`, and since protocol 2.15 (#1380) the report lists it per visit in
-`prompts` (`{ runId, nodeId, text }`), which the editor's dry run panel shows under "Prompts sent".
-A dry run recorded before that has `promptHash` of the task alone and no `prompt`.
+deliverable paths under the placeholder workspace. Its `step.completed` data keeps only
+`promptHash` of that text (before #1380, a hash of the task alone). The text itself is never
+persisted: the simulation holds it in memory, and since protocol 2.15 the `workflowDrafts.dryRun`
+answer, and only that answer, returns it as `simulatedPrompts` (`{ prompts: [{ runId, nodeId,
+text, truncated? }], omitted }`, at most 64 KiB per prompt and 512 KiB in all, visits past that
+counted in `omitted`). `runs.dryRunReport` and run views never carry it.
 
 ## Expression / template context
 
