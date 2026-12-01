@@ -80,9 +80,9 @@ log records neither, and it records which model id actually answered.
 The tokens keep the routes apart for callers that hold only their own token. They are not a
 boundary between the agents of a run: every agent's token is in the run's ORCA config, and
 the agents, the daemon and the harness all run as one account, so an agent that goes looking
-can read another's. No provider key is held anywhere in a run today. Hosted models (#1390,
-#1392) need one, and it is not added until how it is kept from the processes of a run has
-been designed and reviewed on its own.
+can read another's. No provider key is held anywhere in a run today. Hosted models (#1392)
+need one, and it is not added until how it is kept from the processes of a run has been
+designed and reviewed on its own. The proposed design is [CREDENTIALS.md](CREDENTIALS.md).
 
 Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
 function of the task, the seed and the prompt. It reads the deliverables from the prompt and,
