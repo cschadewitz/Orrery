@@ -54,6 +54,11 @@ describe("the id a name gives", () => {
       restart: true,
       message: expect.stringMatching(/Restart the daemon/),
     });
+    // Validated is not activated: the folder is saved, and the sheet stops to say Apply is still needed.
+    expect(describeApply({ outcome: "validated", status, validation: { errors: [] } })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/saved to the configuration but not applied/),
+    });
     expect(
       describeApply({ outcome: "invalid", status, validation: { errors: [{ path: "workflows", message: "bad" }] } }),
     ).toMatchObject({ ok: false, message: expect.stringContaining("bad") });
@@ -138,6 +143,46 @@ describe("the Workflows list", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "New workflow" })).toBeNull());
+  });
+
+  it("cannot be dismissed while the draft is being created, then opens it", async () => {
+    const { call } = await openList(COVERED);
+    let finish: (value: unknown) => void = () => {};
+    const inner = call.getMockImplementation()!;
+    call.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "workflowDrafts.create" ? new Promise((resolve) => (finish = resolve)) : inner(method, params),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "New workflow" }));
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Slow one" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() => expect(call.mock.calls.some(([method]) => method === "workflowDrafts.create")).toBe(true));
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(cancel.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(cancel);
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+    expect(screen.getByRole("dialog", { name: "New workflow" })).toBe(dialog);
+    finish({ ok: true, result: {} });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New workflow" })).toBeNull());
+  });
+
+  it("cannot be dismissed while the folder is being added to the configuration", async () => {
+    const { fake } = await openList(
+      { target: { folder: "workflows", covered: false, pattern: "workflows/*.yaml" }, drafts: [] },
+      "orca://workflows?new",
+    );
+    let read: (value: unknown) => void = () => {};
+    Object.assign(fake.bridge.config, { get: vi.fn(() => new Promise((resolve) => (read = resolve))) });
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Fresh" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() => expect(fake.bridge.config.get).toHaveBeenCalled());
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("dialog", { name: "New workflow" })).toBe(dialog);
+    read({ ok: false, error: { code: "UNAVAILABLE", message: "the daemon went away" } });
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("the daemon went away");
+    expect(within(dialog).getByRole("button", { name: "Cancel" }).getAttribute("aria-disabled")).toBeNull();
   });
 
   it("says the daemon's refusal in the sheet and keeps it open", async () => {

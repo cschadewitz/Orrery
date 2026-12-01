@@ -26,6 +26,11 @@ interface Session {
   select: (id: string) => void;
   message: string;
   refresh: () => void;
+  /**
+   * A Launch link's workflow (#1373) held back because the unsent draft already has work in
+   * it: the person chooses to start over with it or keep what they have.
+   */
+  offer?: { workflowId: string; replace: () => void; keep: () => void };
 }
 const Context = createContext<Session | undefined>(undefined);
 export function GuidedLaunchProvider({
@@ -36,8 +41,11 @@ export function GuidedLaunchProvider({
 }: {
   active: boolean;
   onOpen: (url: string) => void;
-  /** `orca://launch?workflow=<id>` (#1373): choose this workflow once the context lists it. */
-  preselect?: string | undefined;
+  /**
+   * `orca://launch?workflow=<id>` (#1373): choose this workflow once the context lists it. The
+   * object is the followed link, so following the same link again is a new request.
+   */
+  preselect?: { readonly workflowId: string } | undefined;
   children: ReactNode;
 }): JSX.Element {
   const stream = useNotifications();
@@ -143,21 +151,40 @@ export function GuidedLaunchProvider({
   /* "Launch this workflow" after a publish (#1373): the workflow is chosen once, when the
      context first lists it - the publish's own generation may arrive a tick after the link -
      and never again for the same link, so a person who picks another keeps their choice. */
-  const preselected = useRef<string | undefined>(undefined);
+  const preselected = useRef<{ readonly workflowId: string } | undefined>(undefined);
+  /* An unsent draft with work in it is never replaced by a link: it is offered instead. */
+  const [held, setHeld] = useState<string | undefined>(undefined);
+  const choose = (workflowId: string): boolean => {
+    const now = controller?.read();
+    return (
+      !!controller &&
+      !!now &&
+      controller.edit(
+        { ...now.draft, mode: "direct", workflowId, vars: {}, title: "", body: "", overrides: undefined },
+        {},
+      )
+    );
+  };
   useEffect(() => {
     if (preselect === undefined) {
       preselected.current = undefined;
+      setHeld(undefined);
       return;
     }
     if (!controller || !state || preselected.current === preselect) return;
-    if (!state.context.workflows.some((workflow) => workflow.id === preselect)) return;
-    if (
-      controller.edit(
-        { ...state.draft, mode: "direct", workflowId: preselect, vars: {}, title: "", body: "", overrides: undefined },
-        {},
-      )
-    )
+    const wanted = preselect.workflowId;
+    if (!state.context.workflows.some((workflow) => workflow.id === wanted)) return;
+    if (state.draft.workflowId === wanted) {
       preselected.current = preselect;
+      setHeld(undefined);
+      return;
+    }
+    if (draftHasWork(state.draft, state.inputText)) {
+      preselected.current = preselect;
+      setHeld(wanted);
+      return;
+    }
+    if (choose(wanted)) preselected.current = preselect;
   });
   const receipt = state?.result === undefined ? undefined : launchReceipt(state.result);
   const admitted = receipt?.state === "accepted" && (state?.draft.mode === "request") === "requestId" in receipt;
@@ -183,12 +210,37 @@ export function GuidedLaunchProvider({
         refresh: () => {
           void refresh();
         },
+        ...(held !== undefined
+          ? {
+              offer: {
+                workflowId: held,
+                replace: () => {
+                  if (choose(held)) setHeld(undefined);
+                },
+                keep: () => setHeld(undefined),
+              },
+            }
+          : {}),
       }}
     >
       {children}
     </Context.Provider>
   );
 }
+/** Whether an unsent launch draft holds anything a person typed or chose beyond its workflow. */
+export function draftHasWork(
+  draft: { vars: Record<string, unknown>; title: string; body: string; overrides?: unknown },
+  inputText: Readonly<Record<string, string>>,
+): boolean {
+  return (
+    draft.title.trim() !== "" ||
+    draft.body.trim() !== "" ||
+    draft.overrides !== undefined ||
+    Object.values(draft.vars).some((value) => value !== undefined && value !== "") ||
+    Object.values(inputText).some((text) => text.trim() !== "")
+  );
+}
+
 export function useGuidedLaunch(): Session {
   const session = useContext(Context);
   if (!session) throw new Error("Guided launch requires its persistent session provider.");

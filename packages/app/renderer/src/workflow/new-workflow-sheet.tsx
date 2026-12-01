@@ -55,7 +55,16 @@ export function NewWorkflowSheet({
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
 
-  useTransientLayer(true, { name: "new-workflow", close: onClose, hasUnsentDraft: () => name.trim() !== "" });
+  /* While Create is writing (the configuration's folder, then the draft) the sheet cannot be
+     dismissed, by Cancel or by Escape: closing would not stop those writes, and their outcome -
+     a folder added with no draft, or a draft whose editor never opens - would go unsaid. */
+  useTransientLayer(true, {
+    name: "new-workflow",
+    close: () => {
+      if (!busy) onClose();
+    },
+    hasUnsentDraft: () => name.trim() !== "",
+  });
   useEffect(() => {
     live.current = true;
     const previous = document.activeElement;
@@ -199,7 +208,9 @@ export function NewWorkflowSheet({
           </Text>
         )}
         <div className="orca-dialog__actions">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={busy} disabledReason="Creating the draft">
+            Cancel
+          </Button>
           <Button type="submit" tone="primary" disabled={busy} disabledReason="Creating the draft">
             {busy ? "Creating…" : "Create draft"}
           </Button>

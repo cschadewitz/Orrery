@@ -203,6 +203,12 @@ export function App(): JSX.Element {
     setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
   }, []);
 
+  /* A Launch link's workflow (#1373), one object per followed link: following it again is a new request. */
+  const launchLink = useMemo(
+    () => (route?.kind === "launch" && route.workflowId !== undefined ? { workflowId: route.workflowId } : undefined),
+    [route],
+  );
+
   const closeLaunch = useCallback(() => {
     setRoute(undefined);
     setNotice(undefined);
@@ -459,7 +465,7 @@ export function App(): JSX.Element {
         <GuidedLaunchProvider
           active={active === "config" && route?.kind === "launch"}
           onOpen={navigate}
-          preselect={route?.kind === "launch" ? route.workflowId : undefined}
+          preselect={launchLink}
         >
           <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
         </GuidedLaunchProvider>

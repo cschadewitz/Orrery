@@ -83,7 +83,14 @@ export function describeApply(result: ConfigApplyResult): RegisterOutcome {
         restart: true,
         message: "The folder was added. Restart the daemon for the configuration to take effect.",
       };
-    default:
+    case "validated":
+      // Checked but not activated: the folder is saved, and nothing can be published to it yet.
+      return {
+        ok: false,
+        message: "The folder was saved to the configuration but not applied. Apply the configuration, then try again.",
+      };
+    case "applied":
+    case "unchanged":
       return { ok: true, restart: false, message: "The folder was added to the configuration." };
   }
 }
