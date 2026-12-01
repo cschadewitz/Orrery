@@ -8,11 +8,14 @@
  * The daemon's environment is small on purpose: `PATH`, `LANG`, the run's `HOME` and what the
  * arm asks for. No ambient ORCA endpoint, token, `NODE_OPTIONS` or provider key reaches it, and
  * agents inherit the daemon's environment.
+ *
+ * The daemon is a process of the agents' side (side.js): it is started there, and its token is
+ * read there. What reaches this side of it is its output, its address and its RPC.
  */
-import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
+
+import { files, sameAccount } from "./side.js";
 
 const READY_MS = 30_000;
 const STOP_MS = 5_000;
@@ -69,14 +72,15 @@ function rpc(url, token, method, params, timeoutMs) {
 
 /**
  * Start `orca serve` for the workspace config in `cwd` and wait until it listens.
- * `command` is how the ORCA CLI is launched (`[node, packages/cli/dist/main.js]`).
+ * `command` is how the ORCA CLI is launched (`[node, packages/cli/dist/main.js]`), and `side`
+ * where (the harness's own account unless given).
  */
-export async function startDaemon({ command, cwd, env, log }) {
-  const [program, ...args] = command;
-  const child = spawn(program, [...args, "serve", "--port", "0", "--cwd", cwd], {
+export async function startDaemon({ command, cwd, env, log, side = sameAccount() }) {
+  const child = side.spawn([...command, "serve", "--port", "0", "--cwd", cwd], {
     cwd,
     env,
     stdio: ["ignore", "pipe", "pipe"],
+    lasting: true,
   });
   let output = "";
   let exited;
@@ -131,7 +135,8 @@ ${output.slice(-4000).trim()}`.trim(),
   // else could stop it, so it is stopped here.
   let token;
   try {
-    token = (await readFile(tokenFile, "utf8")).trim();
+    [token] = await files(side, [{ op: "read", path: tokenFile }]);
+    token = token.trim();
     if (!token) throw new Error("the file is empty");
   } catch (error) {
     throw await abandon(`the ORCA daemon started, and its token file could not be read: ${error.message}`);

@@ -12,13 +12,15 @@
  *                      what `prepare` recorded for that agent
  *   teardown(ctx)      after that
  *
- * `ctx` is `{ agents, agentHome(agentId), workspace, root }`, with `agents` the run's agent
- * definitions by id. Two arms ship here: `no-memory`, the floor, and `agent-memory`, the agents'
+ * `ctx` is `{ agents, agentHome(agentId), workspace, root, side }`, with `agents` the run's agent
+ * definitions by id and `side` the agents' side (side.js), where the homes are: an arm changes
+ * and reads them through it, and through nothing else. Two arms ship here: `no-memory`, the floor, and `agent-memory`, the agents'
  * own memory as their definitions switch it on (#1390). The two ORCA arms arrive with ORCA's
  * memory (#1400).
  */
-import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+
+import { files, sameAccount } from "./side.js";
 
 export const noMemory = {
   id: "no-memory",
@@ -38,49 +40,24 @@ export const noMemory = {
     }
     return { agents: out };
   },
-  async betweenRequests({ agents, agentHome }) {
-    for (const id of agents.keys()) {
-      await rm(agentHome(id), { recursive: true, force: true });
-      await mkdir(agentHome(id), { recursive: true });
-    }
+  async betweenRequests({ agents, agentHome, side = sameAccount() }) {
+    await files(
+      side,
+      [...agents.keys()].flatMap((id) => [
+        { op: "remove", path: agentHome(id) },
+        { op: "mkdir", path: agentHome(id) },
+      ]),
+    );
   },
   briefBytes: () => 0,
   async teardown() {},
 };
 
-/** The directories under `dir` that `pattern` names: path segments, with `*` for any one of them. */
-async function matching(dir, pattern) {
-  let found = [dir];
-  for (const segment of pattern.split("/")) {
-    const next = [];
-    for (const at of found) {
-      const entries = await readdir(at, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries)
-        if (entry.isDirectory() && (segment === "*" || entry.name === segment)) next.push(join(at, entry.name));
-    }
-    found = next.sort();
-  }
-  return found;
-}
-
-/**
- * Every file under `dir`, as sorted paths relative to it with `/` between segments. Directories
- * whose name starts with a dot are left out: an agent's bookkeeping (Codex keeps a git
- * repository there), not what it remembers. Only ordinary files and directories count, here
- * and in `matching`: a link an agent left in its home is not followed, so nothing outside the
- * home is listed or measured.
+/*
+ * Which directories a pattern of an agent's `memory.on.files` names, and which files count in
+ * one, is decided where the files are (side-files.js `match` and `list`): only ordinary files
+ * and directories, no link followed, and no directory whose name starts with a dot.
  */
-async function filesUnder(dir, prefix = "") {
-  const out = [];
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    if (entry.isDirectory() && entry.name.startsWith(".")) continue;
-    if (entry.isDirectory()) out.push(...(await filesUnder(join(dir, entry.name), `${prefix}${entry.name}/`)));
-    else if (entry.isFile()) out.push(`${prefix}${entry.name}`);
-  }
-  return out;
-}
-
 export const agentMemory = {
   id: "agent-memory",
   description:
@@ -108,15 +85,19 @@ export const agentMemory = {
   async betweenRequests() {},
   briefBytes: () => 0,
   /** The files each agent's memory held when the run ended, where its definition says they live. */
-  async found({ agents, agentHome }) {
+  async found({ agents, agentHome, side = sameAccount() }) {
     const out = {};
     for (const [id, agent] of agents) {
-      const files = [];
-      for (const pattern of agent.memory?.on?.files ?? [])
-        for (const dir of await matching(agentHome(id), pattern))
-          for (const file of await filesUnder(dir))
-            files.push({ in: pattern, file, bytes: (await lstat(join(dir, file))).size });
-      out[id] = { files };
+      const held = [];
+      for (const pattern of agent.memory?.on?.files ?? []) {
+        const [dirs] = await files(side, [{ op: "match", path: agentHome(id), pattern }]);
+        const listed = await files(
+          side,
+          dirs.map((dir) => ({ op: "list", path: join(agentHome(id), dir) })),
+        );
+        for (const list of listed) for (const { file, bytes } of list) held.push({ in: pattern, file, bytes });
+      }
+      out[id] = { files: held };
     }
     return { agents: out };
   },

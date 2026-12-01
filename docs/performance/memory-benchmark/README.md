@@ -69,6 +69,16 @@ is deleted afterwards:
 5. Between requests the arm resets whatever it says does not carry. The repository always
    carries: the next request works on what the last one left.
 
+The run's directory, the daemon and everything the daemon starts are the **agents' side** of a
+run. The harness reaches that side through one door (`side.js`): it starts the daemon, `git`
+and the ORCA CLI there, asks an agent for its version there, and has every file it makes,
+changes, lists or removes in the run's directory handled there by a small program
+(`side-files.js`). Today the only side is the harness's own account, so the door changes
+nothing about who can touch what. It is there so that the same steps can run with the agents
+in a sandbox and the harness outside it (step 3 of the build order in
+[CREDENTIALS.md](CREDENTIALS.md)). What the harness still does itself is read the workspace
+for the checks and the leak detector, and start a `command` check's grader.
+
 ### The scripted person
 
 Every request has **checks** (`checks.js`): a file exists, contains or matches something, or
