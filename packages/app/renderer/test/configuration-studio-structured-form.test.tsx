@@ -200,7 +200,7 @@ describe.each(THEMES)("structured forms in %s", (theme) => {
       },
       null,
     );
-    expect(screen.queryByRole("button", { name: /^(Clear|Reset) fixture/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Clear|Reset to default): fixture/ })).toBeNull();
     fireEvent.change(input("Fixture"), { target: { value: "explicit" } });
     expect(screen.getByRole("button", { name: "Set null: fixture" })).toBeTruthy();
   });
@@ -537,7 +537,7 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Open authorized raw view" }));
     expect(raw).toHaveBeenCalledWith(["fixture"]);
-    expect(screen.queryByRole("button", { name: /^(Clear|Reset) fixture/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Clear|Reset to default): fixture/ })).toBeNull();
   });
 });
 
