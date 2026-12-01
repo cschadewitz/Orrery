@@ -77,6 +77,8 @@ import {
   useIdTails,
 } from "../ui/index.js";
 import { AgentCard } from "./agent-card.js";
+import { AgentLinksContext } from "./agent-links.js";
+import { agentSettingsUrl } from "../route-table.js";
 import {
   claimSubject,
   countLabel,
@@ -111,15 +113,40 @@ export interface AgentsSurfaceProps {
    * palette command opens it again after it was closed.
    */
   connect?: object;
+  /**
+   * `orca://agent/<id>` (#1369): the card to scroll to, focus and select. The route object,
+   * a new one per navigation, so the same link followed twice lands twice.
+   */
+  focus?: { agentId: string } | undefined;
 }
 
-export function AgentsSurface({
+/**
+ * The surface's links for its cards (#1369): the card a link named, and Config on an agent's
+ * entry for "Check its command". Context, so the sections between carry neither.
+ */
+export function AgentsSurface({ focus, ...props }: AgentsSurfaceProps): JSX.Element {
+  const { onOpen } = props;
+  const links = useMemo(
+    () => ({
+      focus,
+      ...(onOpen ? { openSettings: (agentId: string) => onOpen(agentSettingsUrl(agentId)) } : {}),
+    }),
+    [focus, onOpen],
+  );
+  return (
+    <AgentLinksContext.Provider value={links}>
+      <AgentsView {...props} />
+    </AgentLinksContext.Provider>
+  );
+}
+
+function AgentsView({
   connection,
   onOpen,
   openPermissions,
   openRequest,
   connect,
-}: AgentsSurfaceProps): JSX.Element {
+}: Omit<AgentsSurfaceProps, "focus">): JSX.Element {
   const feed = useAgents();
   const { state, reload } = feed;
   const live = connection === "live";

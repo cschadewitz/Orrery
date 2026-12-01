@@ -12,6 +12,7 @@ import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
 import { PolicyPanel } from "../src/config/policy-editor.js";
+import { agentSettingsUrl, resolveRoute } from "../src/route-table.js";
 import { projectEdits } from "../src/config/structured-form/collection-model.js";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { fakeBridge } from "./fake-bridge.js";
@@ -69,6 +70,19 @@ it("shows the judge's setup on the connected Config route, only from a daemon th
   act(() => f.changeTarget());
   await waitFor(() => expect(reads).toBeGreaterThan(before));
 });
+it("lands orca://config/agents/<id> on that agent's command in the mounted form (#1369)", async () => {
+  const route = resolveRoute(agentSettingsUrl("codex"));
+  if (route?.kind !== "agent-settings") throw new Error("Expected the agent-settings route.");
+  const f = setup({ agentEntry: route });
+  await screen.findByRole("group", { name: "Configuration" });
+  const second = screen.getByLabelText<HTMLInputElement>(/^Commandagents\[1\]\.command/);
+  expect(second.value).toBe("codex-acp");
+  await waitFor(() => expect(document.activeElement).toBe(second));
+  expect(screen.getByLabelText<HTMLInputElement>(/^Commandagents\[0\]\.command/)).not.toBe(document.activeElement);
+  for (let open = second.closest("details"); open; open = open.parentElement?.closest("details") ?? null)
+    expect(open.open).toBe(true);
+  expect(f.writes).toHaveLength(0);
+});
 it("shows Remote daemons on the connected Config route, only from a daemon that lists remotes.list (#1206)", async () => {
   const f = setup();
   await screen.findByRole("group", { name: "Configuration" });
@@ -98,6 +112,7 @@ function setup({
   open,
   unreadable = false,
   policy = false,
+  agentEntry,
 }: {
   metadata?: boolean;
   writable?: boolean;
@@ -112,6 +127,8 @@ function setup({
   unreadable?: boolean;
   /** Also mount the Agents permissions panel for `claude`, over the same drafts (#1365). */
   policy?: boolean;
+  /** Open on `orca://config/agents/<id>` (#1369): two agents, with an id field per entry. */
+  agentEntry?: { agentId: string };
 } = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
@@ -151,6 +168,9 @@ function setup({
             ...meta,
             kind: "object",
             fields: {
+              ...(agentEntry
+                ? { id: { ...meta, kind: "scalar", field: { path: "agents[].id", type: "string", required: true } } }
+                : {}),
               command: { ...meta, kind: "scalar", field: { path: "agents[].command", type: "string", required: true } },
               env: {
                 ...meta,
@@ -214,6 +234,7 @@ function setup({
             }
           : {}),
       },
+      ...(agentEntry ? [{ id: "codex", command: "codex-acp", roles: ["review"] }] : []),
     ],
   };
   const writes: ConfigSetParams[] = [];
@@ -309,6 +330,7 @@ function setup({
             connection="live"
             onOpen={(url) => opened.push(url)}
             {...(current.open ? { open: current.open, openRequest: current } : {})}
+            {...(agentEntry ? { agentEntry } : {})}
             {...(current.launch
               ? { launch: <section aria-label="Guided launch" />, onCloseLaunch: () => route({}) }
               : {})}
