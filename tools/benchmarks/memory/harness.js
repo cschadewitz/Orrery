@@ -29,7 +29,7 @@
  * Linux and macOS only for now: agent homes are set through `HOME`.
  */
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, platform, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -38,6 +38,7 @@ import { promisify } from "node:util";
 import { ARMS } from "./arms.js";
 import { evaluateChecks } from "./checks.js";
 import { startDaemon } from "./daemon.js";
+import { countProblems, hostedBackend } from "./hosted-backend.js";
 import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
 import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
@@ -70,13 +71,39 @@ const POLL_MS = 100;
  * Model backends by an agent's `provider`: which API the agent speaks. Every one of them is the
  * stand-in model, in the face that provider's agents talk to, so a real agent can be run without
  * a key. The backend that hands a call to a provider's proxy (hosted-backend.js) is not among
- * them: nothing starts a proxy for a run yet.
+ * them: a run gets it, in place of the one here, for each provider it is given a proxy for
+ * (`proxies`).
  */
 export const BACKENDS = {
   "stand-in": ({ task, seed, root }) => standInModel({ task, seed, root }),
   anthropic: ({ task, seed, root }) => standInModel({ task, seed, root }),
   openai: ({ task, seed, root }) => standInResponsesModel({ task, seed, root }),
 };
+
+const STATE_SETTLE_MS = 30_000;
+
+/**
+ * A proxy's own counts, read from its state file when no call is outstanding on it: a call in
+ * flight has a reservation and no cost yet. The proxy writes the file after every call.
+ */
+async function proxyState(provider, stateFile, { timeoutMs = STATE_SETTLE_MS } = {}) {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    let state;
+    try {
+      state = JSON.parse(await readFile(stateFile, "utf8"));
+    } catch (error) {
+      throw new Error(`the ${provider} proxy's state could not be read: ${error.message}`, { cause: error });
+    }
+    for (const field of ["forwarded", "spentMicroUsd", "reservedMicroUsd", "waiting"])
+      if (!Number.isSafeInteger(state?.[field]) || state[field] < 0)
+        throw new Error(`the ${provider} proxy's state has no count ${field}`);
+    if (state.provider !== provider) throw new Error(`the state file given for ${provider} is another proxy's`);
+    if (state.reservedMicroUsd === 0 && state.waiting === 0) return { ...state, refused: state.refused ?? {} };
+    if (performance.now() > deadline) throw new Error(`the ${provider} proxy still had calls outstanding`);
+    await delay(POLL_MS);
+  }
+}
 
 class RunFailure extends Error {
   constructor(reason, message) {
@@ -319,6 +346,10 @@ async function runRequest({
  *                 agentHome }`; `workspace` and `store` are the first repository's, and `sites` has
  *                 every repository's by name
  *   armDefinitions, backends   the arms by id (arms.js) and the model backends by provider
+ *   proxies       `{ <provider>: { socketPath, stateFile } }`: the provider proxies of this run
+ *                 (provider-proxy.js). An agent of such a provider is answered through the
+ *                 proxy's socket, and what each request cost is read from the proxy's state
+ *                 file. A run whose agents all have one has a cost; any other run has none.
  *   start         for tests: `{ daemon, gateway }`, the functions that start the two (daemon.js, gateway.js)
  */
 export async function runOne({
@@ -335,6 +366,7 @@ export async function runOne({
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   armDefinitions = ARMS,
   backends = BACKENDS,
+  proxies = {},
   hooks = {},
   start = { daemon: startDaemon, gateway: startGateway },
   verbose = false,
@@ -387,6 +419,13 @@ export async function runOne({
     runVersions(run)
       .filter(([what, value]) => !value && which(what))
       .map(([what]) => what);
+
+  /** The proxies this run calls through, by provider: `{ backend, stateFile, first, last }`. */
+  const hosted = new Map();
+  /** A run has a cost when every one of its agents is answered through a proxy. */
+  const priced = agentIds.every((id) => Object.hasOwn(proxies, agents.get(id)?.provider));
+  /** What the proxies' counts and the backends' do not agree on, found when the run is over. */
+  const accounting = [];
 
   /** The run's own directory. Unset until it is made, which is the first thing that can fail. */
   let root;
@@ -473,6 +512,19 @@ export async function runOne({
     const perAgent = {};
     for (const id of agentIds) {
       const provider = agents.get(id).provider;
+      if (Object.hasOwn(proxies, provider)) {
+        // One backend for all of a provider's agents: its counts are held against that proxy's.
+        if (!hosted.has(provider)) {
+          const { socketPath, stateFile } = proxies[provider];
+          const first = await proxyState(provider, stateFile);
+          // A proxy that has stopped answers nothing more: no agent is started to find that out.
+          if (first.stopped)
+            throw new RunFailure("accounting", `the ${provider} proxy has stopped forwarding: ${first.stopped}`);
+          hosted.set(provider, { backend: hostedBackend({ provider, socketPath }), stateFile, first, last: first });
+        }
+        perAgent[id] = hosted.get(provider).backend;
+        continue;
+      }
       if (!backends[provider])
         throw new RunFailure("setup", `agent ${id} needs the ${provider} model backend, which is not available`);
       perAgent[id] = backends[provider]({ task, seed, agentId: id, root });
@@ -619,6 +671,28 @@ export async function runOne({
       const seen = watch;
       watch = null;
       const usage = gateway.usage(index);
+      // What the request cost is what its proxies spent while it ran. A proxy that has stopped
+      // can no longer say what the run costs, and that is why the run failed, whatever the
+      // agent made of the refusals it got.
+      let costMicroUsd = null;
+      try {
+        let spent = 0;
+        for (const [provider, each] of hosted) {
+          const now = await proxyState(provider, each.stateFile);
+          spent += now.spentMicroUsd - each.last.spentMicroUsd;
+          each.last = now;
+          if (now.stopped)
+            throw new RunFailure("accounting", `the ${provider} proxy stopped forwarding: ${now.stopped}`);
+        }
+        if (priced) costMicroUsd = spent;
+      } catch (error) {
+        const reason = error instanceof RunFailure ? error : new RunFailure("accounting", error.message);
+        failure = Object.assign(reason, {
+          ids: failure?.ids,
+          corrections: failure ? failure.corrections : outcome.corrections,
+          replayed: failure ? failure.replayed : outcome.replayed,
+        });
+      }
       Object.assign(entry, {
         status: failure ? "error" : "ran",
         success: failure ? null : outcome.success,
@@ -629,6 +703,7 @@ export async function runOne({
         checks: failure ? [] : outcome.checks,
         tokens: usage.tokens,
         modelCalls: usage.modelCalls,
+        costMicroUsd,
         turns: failure ? 0 : outcome.turns,
         briefBytes: failure ? 0 : await arm.briefBytes({ ...armContext, daemon: site.daemon, runId: outcome.runId }),
         leakProbe: seen.watching ? (failure ? "incomplete" : "complete") : "none",
@@ -667,6 +742,20 @@ export async function runOne({
         site.daemon?.close(),
       );
     await cleanup("closing the model gateway", () => gateway?.close());
+    // With the agents gone, every call this run made is over. Each proxy has to have seen
+    // exactly the calls this run's backend handed to it since the run began.
+    for (const [provider, each] of hosted)
+      try {
+        const now = await proxyState(provider, each.stateFile);
+        const since = (count, was) => count - (was ?? 0);
+        const refused = Object.fromEntries(
+          Object.entries(now.refused).map(([type, n]) => [type, since(n, each.first.refused[type])]),
+        );
+        const proxy = { provider, forwarded: since(now.forwarded, each.first.forwarded), refused };
+        accounting.push(...countProblems({ proxy, backend: each.backend.counts() }));
+      } catch (error) {
+        accounting.push(error.message);
+      }
     // What the arm found is read while the run's directory is still there.
     if (prepared && arm.found)
       await cleanup("reading what the arm left behind", async () => {
@@ -683,6 +772,9 @@ export async function runOne({
   // A run that could not clean up is not complete, and what stopped it first stays the failure.
   for (const problem of run.cleanupFailures) log(`cleanup failed: ${problem}`);
   if (run.cleanupFailures.length) fail("cleanup", `cleanup failed: ${run.cleanupFailures.join("; ")}`);
+  // Nor is a run whose proxies and backends do not count the same calls: its cost is not known.
+  for (const problem of accounting) log(`accounting: ${problem}`);
+  if (accounting.length) fail("accounting", accounting.join("; "));
 
   for (const entry of run.agents) entry.model.observed = gateway?.modelsOf(entry.id) ?? [];
   if (!run.failure) {

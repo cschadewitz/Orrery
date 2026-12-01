@@ -33,7 +33,8 @@ further directory of definition files), `--agents DIR` (where `install-agents.js
 agents that are installed from npm; see [Agents from npm](#agents-from-npm)), `--scratch DIR` (default the OS temp directory),
 `--keep` (leave each run's directory behind), `--request-timeout-ms` (default 30 minutes),
 `--orca-cli FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
-overwrite; default stdout), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
+overwrite; default stdout), `--proxy provider=SOCKET,STATE` (repeatable; a provider proxy that
+is already running, see [The model gateway](#the-model-gateway)), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
 daemon's own log). Progress goes to stderr. Exit status: 0 when every
 run completed, 1 when a run is incomplete or the report does not match its shape, 2 for a bad
 argument.
@@ -153,7 +154,13 @@ hands an agent's call to a proxy's socket file, gives the answer back, and holds
 call that the proxy does not answer whole within the backend's limits, or that the gateway
 cancels, fails for the agent and is not made again. Its tests run a whole benchmark run
 through gateway, backend, proxy and a stand-in provider.
-Nothing starts a proxy for a run yet, so every run still uses the backends below.
+
+A run can be given a proxy that is already running, by its socket file and its state file
+(`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
+through it, each request's `costMicroUsd` is what the proxy spent while the request ran, and
+when the run is over the proxy has to have counted exactly the calls the run handed to it.
+`run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
+today uses the backends below and has no cost.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
@@ -309,7 +316,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 
 - `runs[]`, one per task, configuration, arm and seed, each with its `key`, a `status` of
   `complete` or `incomplete`, and when incomplete a `failure` with a `reason`
-  (`missing-version`, `setup`, `request-error`, `timeout` or `cleanup`), a message and the
+  (`missing-version`, `setup`, `request-error`, `timeout`, `cleanup` or `accounting`), a message and the
   request it happened at. `cleanupFailures` lists every cleanup step that failed (the daemon
   would not stop, the run's directory could not be removed); any makes the run `incomplete`,
   and none replaces a failure that came first.
@@ -340,8 +347,12 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 - `totals` per run. Success and first-try are counted over graded requests only; a task's
   first request, which only sets up what later ones depend on, is usually not graded.
 - A figure nobody measured is `null`, because a zero would be a claim: `costMicroUsd` (what
-  the model calls would be billed, in millionths of a dollar; the stand-in model has no price,
-  and hosted models arrive with #1392), and `leaks` where no probe was started.
+  the model calls were billed, in millionths of a dollar), and `leaks` where no probe was
+  started. A request has a cost only in a run whose agents were all answered through a
+  provider proxy (`--proxy`): it is what those proxies spent while the request ran. The
+  stand-in model has no price. A run is `incomplete` with `accounting` when its cost cannot be
+  stood behind: a proxy stopped forwarding, its state could not be read, or it counted other
+  calls than the run handed to it.
 - `gate`: the revision and digest of the gate file the run was made under (below).
 - `qualifies`: for `cost`, `leaks` and `grades`, whether the figure was collected outside what
   the account that ran the agents can write, signal or trace. All three are `false` today: the
