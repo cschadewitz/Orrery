@@ -340,10 +340,11 @@ for it, and that its run does not complete.
 Until this check has held on the hosted runner, a grade that came from running the work is
 diagnostic. After that, a job in which it did not hold stamps its report the same way.
 
-**Status: designed in this form, not built.** The verdict on the check's report
-(`sandbox/grading-holds.jq`) still names the results of an earlier form of this check, which
-graded work written to attack its own grade and is not built either. The verdict changes
-first, tried on reports written out as data, and the check after it.
+**Status: the verdict is built in this form, the check is not.** The verdict on the check's
+report (`sandbox/grading-holds.jq`) names the four controls and the sixteen assertions above,
+in that order, and holds on a report only if each of them is there once and says `holds`. It
+is tried on reports written out as data: no check wrote them, and nothing in the repository
+writes a report of this form yet. The check comes after it.
 
 The split is built. Every check of the suite that runs the work is a `grader` check
 (`checks.js`): a probe of the task runs the work and prints what came back, and a grader makes
