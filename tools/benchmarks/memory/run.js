@@ -1,0 +1,164 @@
+/**
+ * The memory benchmark (#1388): runs request sequences through a real ORCA daemon under memory
+ * arms and writes one report. Needs built packages (`pnpm run build`) for the daemon.
+ *
+ *   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory
+ *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
+ *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE]
+ *     [--proxy provider=SOCKET,STATE]... [--summary] [--verbose]
+ *
+ * `--task`, `--configuration` and `--arm` take comma-separated lists; every combination runs,
+ * for every seed, one after another. The JSON report goes to --output (refusing to overwrite) or
+ * stdout, progress to stderr (with the daemon's own log under --verbose), and --summary adds the
+ * Markdown summary to stderr. The exit code is
+ * 0 when every run completed, 1 when one did not, 2 for a mistake in the arguments.
+ *
+ * `--agents` is the directory install-agents.js installed the real agents in; a configuration
+ * of the stand-in agent needs none.
+ *
+ * `--proxy` names a provider proxy that is already running (provider-proxy.js): its socket
+ * file and its state file. The agents of that provider are then answered through it, and a
+ * request's cost is what the proxy spent while it ran. This command starts no proxy and is
+ * given no key: whoever starts the proxy holds it. Without `--proxy` every agent is answered by
+ * the stand-in model and no run has a cost.
+ *
+ * Each run has its own directory under --scratch (the OS temp directory by default) for its
+ * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
+ * touches a real ORCA store. docs/performance/memory-benchmark/README.md describes the tasks,
+ * arms, configurations and the report.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { ARMS } from "./arms.js";
+import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
+import { runBenchmark } from "./harness.js";
+import { PROVIDERS } from "./provider-proxy.js";
+import { validateReport } from "./report.js";
+import { summarize } from "./summarize.js";
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+function usage(message) {
+  process.stderr.write(
+    `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
+      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] ` +
+      `[--proxy provider=SOCKET,STATE] [--summary] [--verbose]\n`,
+  );
+  process.exit(2);
+}
+
+let args;
+try {
+  args = parseArgs({
+    options: {
+      task: { type: "string" },
+      configuration: { type: "string" },
+      arm: { type: "string" },
+      seeds: { type: "string", default: "1" },
+      model: { type: "string", multiple: true, default: [] },
+      definitions: { type: "string", multiple: true, default: [] },
+      agents: { type: "string" },
+      scratch: { type: "string", default: tmpdir() },
+      keep: { type: "boolean", default: false },
+      "request-timeout-ms": { type: "string" },
+      "orca-cli": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
+      output: { type: "string" },
+      proxy: { type: "string", multiple: true, default: [] },
+      summary: { type: "boolean", default: false },
+      verbose: { type: "boolean", default: false },
+    },
+  }).values;
+} catch (error) {
+  usage(error.message);
+}
+const list = (value) =>
+  (value ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+const definitionDirs = [BENCHMARK_DIR, ...args.definitions.map((dir) => resolve(dir))];
+const definitions = loadDefinitions(definitionDirs);
+const pick = (flag, known) => {
+  const ids = list(args[flag]);
+  if (ids.length === 0) usage(`--${flag} is required (one of ${[...known.keys()].join(", ")})`);
+  for (const id of ids) if (!known.has(id)) usage(`unknown ${flag} ${id} (one of ${[...known.keys()].join(", ")})`);
+  return ids;
+};
+const tasks = pick("task", definitions.tasks);
+const configurations = pick("configuration", definitions.configurations);
+const arms = pick("arm", ARMS);
+const seeds = list(args.seeds).map(Number);
+if (seeds.length === 0 || seeds.some((seed) => !Number.isInteger(seed) || seed < 0))
+  usage("--seeds takes whole numbers");
+const models = {};
+for (const entry of args.model) {
+  const at = entry.indexOf("=");
+  if (at <= 0 || at === entry.length - 1) usage("--model takes agent=model");
+  models[entry.slice(0, at)] = entry.slice(at + 1);
+}
+const proxies = {};
+for (const entry of args.proxy) {
+  const [, provider, socketPath, stateFile] = /^([a-z]+)=([^,]+),([^,]+)$/.exec(entry) ?? [];
+  if (!provider || !Object.hasOwn(PROVIDERS, provider))
+    usage(`--proxy takes provider=SOCKET,STATE, with a provider of ${Object.keys(PROVIDERS).join(", ")}`);
+  if (!isAbsolute(socketPath) || !isAbsolute(stateFile)) usage("--proxy takes absolute paths");
+  if (Object.hasOwn(proxies, provider)) usage(`--proxy names ${provider} twice`);
+  proxies[provider] = { socketPath, stateFile };
+}
+const requestTimeoutMs = args["request-timeout-ms"] === undefined ? undefined : Number(args["request-timeout-ms"]);
+if (requestTimeoutMs !== undefined && !(Number.isInteger(requestTimeoutMs) && requestTimeoutMs > 0))
+  usage("--request-timeout-ms takes a positive whole number");
+const cli = resolve(args["orca-cli"]);
+if (!existsSync(cli)) usage(`${cli} is missing; run \`pnpm run build\` first`);
+
+const git = (...parts) => {
+  try {
+    return execFileSync("git", parts, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return undefined;
+  }
+};
+const commit = git("rev-parse", "HEAD");
+const status = commit === undefined ? undefined : git("status", "--porcelain");
+
+const report = await runBenchmark({
+  definitionDirs,
+  tasks,
+  configurations,
+  arms,
+  seeds,
+  models,
+  proxies,
+  ...(args.agents === undefined ? {} : { agentsDir: resolve(args.agents) }),
+  scratch: resolve(args.scratch),
+  keep: args.keep,
+  verbose: args.verbose,
+  ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }),
+  // A checkout that cannot say which commit it is leaves this empty, and every run then fails as
+  // missing a version: a number from an unknown ORCA cannot be compared with anything.
+  orca: { command: [process.execPath, cli], commit, dirty: status === undefined ? undefined : status !== "" },
+  log: (line) => process.stderr.write(`${new Date().toISOString()} ${line}\n`),
+});
+
+const problems = validateReport(report);
+const json = `${JSON.stringify(report, null, 2)}\n`;
+if (args.output) {
+  const file = await open(resolve(args.output), "wx");
+  await file.writeFile(json);
+  await file.close();
+} else process.stdout.write(json);
+if (args.summary) process.stderr.write(`\n${summarize([report])}\n`);
+if (problems.length) {
+  process.stderr.write(
+    `The report does not match its schema:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n`,
+  );
+  process.exitCode = 1;
+} else if (report.runs.some((run) => run.status !== "complete")) {
+  process.stderr.write("A run did not complete; see `failure` in the report.\n");
+  process.exitCode = 1;
+}
