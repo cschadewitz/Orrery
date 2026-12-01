@@ -48,4 +48,18 @@ describe("insertAt", () => {
     expect(insertAt("Hello world", "{{ x }}", 6, 11)).toEqual({ text: "Hello {{ x }}", cursor: 13 });
     expect(insertAt("abc", "!", 99)).toEqual({ text: "abc!", cursor: 4 });
   });
+
+  it("reads a browser textarea's LF offsets against a CRLF source and keeps CRLF (#1473 review)", () => {
+    const raw = "one\r\ntwo\r\nthree";
+    const shown = "one\ntwo\nthree";
+    // Offset 8 is before "three"; 4..7 selects "two".
+    expect(insertAt(raw, "{{ x }}", 8, 8, shown)).toEqual({ text: "one\r\ntwo\r\n{{ x }}three", cursor: 15 });
+    expect(insertAt(raw, "{{ x }}", 4, 7, shown)).toEqual({ text: "one\r\n{{ x }}\r\nthree", cursor: 11 });
+    // A multi-line snippet takes the source's CRLF; the caret counts it as the textarea does.
+    expect(insertAt(raw, "a\nb", 8, 8, shown)).toEqual({ text: "one\r\ntwo\r\na\r\nbthree", cursor: 11 });
+    // A lone CR is one line break too.
+    expect(insertAt("a\rb", "!", 2, 2, "a\nb")).toEqual({ text: "a\r!b", cursor: 3 });
+    // A textarea that keeps CRLF: the same offsets as the source.
+    expect(insertAt(raw, "a\nb", 10)).toEqual({ text: "one\r\ntwo\r\na\r\nbthree", cursor: 14 });
+  });
 });

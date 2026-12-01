@@ -252,8 +252,10 @@ export function TemplateAuthoringEditor({
             const variable = variables[Number(item.id)];
             const area = sourceRef.current;
             if (!variable || source === undefined) return;
-            const at = area ? [area.selectionStart, area.selectionEnd] : [source.length, source.length];
-            const next = insertAt(source, variable.snippet, at[0]!, at[1]);
+            // The caret is in the textarea's own offsets, which may count CRLF as one character.
+            const next = area
+              ? insertAt(source, variable.snippet, area.selectionStart, area.selectionEnd, area.value)
+              : insertAt(source, variable.snippet, source.length);
             controller.edit(selected, next.text);
             // Back to the source, the cursor after what went in, once the edit has rendered.
             requestAnimationFrame(() => {

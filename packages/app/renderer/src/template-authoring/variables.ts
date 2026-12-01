@@ -53,14 +53,40 @@ export function templateVariables(
   return [...required, ...DOCUMENTED, ...partials];
 }
 
-/** `text` with `snippet` in place of the selection `[start, end)`, and where the cursor goes after. */
+/**
+ * The index in `raw` of `offset` in `shown`, the textarea's value. A browser's textarea reports
+ * its value with every CRLF (and lone CR) as one LF, while the source keeps its own line endings
+ * (#1473 review); where the two are the same text, offsets are the same.
+ */
+function rawIndex(raw: string, shown: string, offset: number): number {
+  let i = 0;
+  let j = 0;
+  while (i < raw.length && j < offset) {
+    if (raw[i] === "\r" && shown[j] === "\n") i += raw[i + 1] === "\n" ? 2 : 1;
+    else i++;
+    j++;
+  }
+  return i;
+}
+
+/**
+ * `raw` with `snippet` in place of the selection `[start, end)`, read as offsets into `shown`, the
+ * textarea's value (by default the source itself). The snippet takes the source's line ending, so
+ * a CRLF template stays CRLF. `cursor` is where the caret goes, in the same offsets as `shown`.
+ */
 export function insertAt(
-  text: string,
+  raw: string,
   snippet: string,
   start: number,
   end: number = start,
+  shown: string = raw,
 ): { text: string; cursor: number } {
-  const from = Math.max(0, Math.min(start, text.length));
-  const to = Math.max(from, Math.min(end, text.length));
-  return { text: text.slice(0, from) + snippet + text.slice(to), cursor: from + snippet.length };
+  const from = rawIndex(raw, shown, Math.max(0, start));
+  const to = Math.max(from, rawIndex(raw, shown, Math.max(start, end)));
+  const inserted = raw.includes("\r\n") ? snippet.replace(/\r?\n/g, "\r\n") : snippet;
+  const text = raw.slice(0, from) + inserted + raw.slice(to);
+  // A textarea that showed line breaks as LF shows the new text that way too.
+  const normalized = shown !== raw;
+  const width = (part: string) => (normalized ? part.replace(/\r\n?/g, "\n").length : part.length);
+  return { text, cursor: width(raw.slice(0, from)) + width(inserted) };
 }
