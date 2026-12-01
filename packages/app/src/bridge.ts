@@ -19,7 +19,7 @@ import type { TemplateBridge } from "./template-bridge.js";
 import type { WorkflowDraftBridge } from "./workflow-draft-bridge.js";
 import type { DiagnosticsBridge } from "./diagnostics-contract.js";
 import type { FirstRunBridge } from "./first-run-contract.js";
-import type { DaemonConnectionBridge } from "./daemon-connection.js";
+import type { AgentSignInView, DaemonConnectionBridge } from "./daemon-connection.js";
 import type { ManagedServerView, ServerUpdateBridge } from "./server-update.js";
 import type { UpdateAction, UpdateSnapshot } from "./update-contract.js";
 import type { MacUpdateCommand, MacUpdateView } from "./mac-update-contract.js";
@@ -337,6 +337,23 @@ export interface OrcaBridge {
    */
   agentConnect?: {
     detect(params: { command: string }): Promise<BridgeResult<AgentCommandLookup>>;
+    /**
+     * Run the agent's own device-code sign-in on this computer (#1372), for a preset that offers
+     * one. Answers once the agent reports success, or with why it did not. Main builds the command
+     * from the preset; the prompt arrives through `onSignInPrompt`, and the page opens only through
+     * `openSignIn` with that prompt's attempt.
+     */
+    signIn?(params: {
+      kind: string;
+      command: string;
+      values: Readonly<Record<string, string>>;
+    }): Promise<BridgeResult<null>>;
+    /** Stop this window's sign-in for that preset, if one is waiting. */
+    cancelSignIn?(kind: string): Promise<BridgeResult<null>>;
+    /** Open the sign-in page of this window's waiting attempt. */
+    openSignIn?(kind: string, attempt: string): Promise<BridgeResult<null>>;
+    /** The sign-in page's host and the code to enter, for this window's sign-ins only. */
+    onSignInPrompt?(listener: (prompt: AgentSignInView) => void): () => void;
   };
   guidedLaunch?: {
     snapshot(): Promise<BridgeResult<GuidedLaunchSnapshot>>;

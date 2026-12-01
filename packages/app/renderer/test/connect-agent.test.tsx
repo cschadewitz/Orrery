@@ -15,6 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { AgentView, AgentsListResult, ConfigApplyResult, NotificationMessage } from "@orca/protocol";
 import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
 import type { AgentCommandLookup } from "../../src/agent-presets.js";
+import type { AgentSignInView } from "../../src/daemon-connection.js";
 import type { DaemonRestartState } from "../../src/daemon-restart-contract.js";
 import type { EditIntent } from "../src/config/structured-form/contracts.js";
 import type { EditorSnapshot } from "../src/config/structured-form/editor-session.js";
@@ -409,5 +410,130 @@ describe("Connect an agent after a daemon restart", () => {
     await open();
     expect(within(panel()).getByRole("radio", { name: /Gemini CLI/ })).toBeTruthy();
     expect(fake.calls.filter((c) => c.method === "agents.ping")).toHaveLength(1);
+  });
+});
+
+describe("Connect an agent: signing in from the app (#1372)", () => {
+  afterEach(() => {
+    cleanup();
+    while (teardown.length) teardown.pop()?.();
+  });
+
+  /** The app's sign-in, answered by the test: `finish` settles the waiting call. */
+  function signInBridge() {
+    const calls: { kind: string; command: string; values: Readonly<Record<string, string>> }[] = [];
+    const cancels: string[] = [];
+    const opens: [string, string][] = [];
+    let prompt: ((view: AgentSignInView) => void) | undefined;
+    let finish: (result: BridgeResult<null>) => void = () => {};
+    Object.assign(fake.bridge.agentConnect!, {
+      signIn: (params: { kind: string; command: string; values: Readonly<Record<string, string>> }) => {
+        calls.push(params);
+        return new Promise<BridgeResult<null>>((resolve) => (finish = resolve));
+      },
+      cancelSignIn: async (kind: string) => {
+        cancels.push(kind);
+        finish({ ok: false, error: { code: "AGENT_SIGN_IN", message: "GitHub Copilot CLI's sign-in was cancelled." } });
+        return { ok: true, result: null };
+      },
+      openSignIn: async (kind: string, attempt: string) => {
+        opens.push([kind, attempt]);
+        return { ok: true, result: null };
+      },
+      onSignInPrompt: (listener: (view: AgentSignInView) => void) => {
+        prompt = listener;
+        return () => {
+          if (prompt === listener) prompt = undefined;
+        };
+      },
+    });
+    return {
+      calls,
+      cancels,
+      opens,
+      prompt: (view: Partial<AgentSignInView>) =>
+        act(() => prompt?.({ profileId: "local", agent: "copilot", attempt: "attempt-1", ...view })),
+      finish: (result: BridgeResult<null>) => act(async () => finish(result)),
+    };
+  }
+
+  const COPILOT = "/opt/copilot/copilot";
+  const PROFILE = "/home/me/.local/share/orca-agents/copilot-cli/profile";
+
+  async function toCopilotSignIn() {
+    studio.current = fakeStudio().port;
+    mount({ detect: async ({ command }) => ({ ok: true, result: { state: "found", path: command } }) });
+    const bridge = signInBridge();
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), { target: { value: COPILOT } });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await within(panel()).findByText(`Found at ${COPILOT}`);
+    fireEvent.change(within(panel()).getByLabelText(/Copilot profile/), { target: { value: PROFILE } });
+    return bridge;
+  }
+
+  it("shows Copilot's code, opens its page on request, and says when it is signed in", async () => {
+    const bridge = await toCopilotSignIn();
+    expect(within(panel()).getByText("Or sign in yourself")).toBeTruthy();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Sign in to GitHub Copilot CLI" }));
+    expect(bridge.calls).toEqual([{ kind: "copilot", command: COPILOT, values: { COPILOT_HOME: PROFILE } }]);
+    bridge.prompt({ host: "github.com", code: "WXYZ-1234" });
+    expect(within(panel()).getByLabelText("Sign-in code").textContent).toBe("WXYZ-1234");
+    expect(within(panel()).getByText("github.com")).toBeTruthy();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Open sign-in page" }));
+    expect(bridge.opens).toEqual([["copilot", "attempt-1"]]);
+    // Another agent's prompt is not this one's.
+    bridge.prompt({ agent: "codex", code: "QRST-0000" });
+    expect(within(panel()).getByLabelText("Sign-in code").textContent).toBe("WXYZ-1234");
+    await bridge.finish({ ok: true, result: null });
+    expect(
+      within(panel()).getByText("GitHub Copilot CLI is signed in. Save and test checks the connection."),
+    ).toBeTruthy();
+  });
+
+  it("stops the sign-in on Cancel and on leaving the step, and shows a failure as one", async () => {
+    const bridge = await toCopilotSignIn();
+    const start = () => within(panel()).getByRole("button", { name: "Sign in to GitHub Copilot CLI" });
+    fireEvent.click(start());
+    bridge.prompt({ code: "WXYZ-1234" });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Cancel sign-in" }));
+    expect(bridge.cancels).toEqual(["copilot"]);
+    await act(async () => {});
+    // The cancelled call's answer is not shown: the step is back where it started.
+    expect(start()).toBeTruthy();
+    expect(panel().textContent).not.toContain("cancelled");
+
+    fireEvent.click(start());
+    await bridge.finish({
+      ok: false,
+      error: { code: "AGENT_SIGN_IN", message: "GitHub Copilot CLI was not signed in. Try again." },
+    });
+    expect(within(panel()).getByText("GitHub Copilot CLI was not signed in. Try again.")).toBeTruthy();
+
+    fireEvent.click(within(panel()).getByRole("button", { name: "Try again" }));
+    next();
+    expect(bridge.cancels).toEqual(["copilot", "copilot"]);
+  });
+
+  it("does not start for a profile that could not be saved, and offers nothing where the agent has no such sign-in", async () => {
+    studio.current = fakeStudio().port;
+    mount();
+    signInBridge();
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    const start = within(panel()).getByRole("button", { name: "Sign in to GitHub Copilot CLI" });
+    expect(start.getAttribute("aria-disabled")).toBe("true");
+    expect(start.getAttribute("title")).toMatch(/absolute path/);
+    // Neither Claude Code nor Codex has a build ORCA verified: the person signs them in.
+    for (const agent of [/Claude Code/, /^Codex/]) {
+      fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
+      fireEvent.click(within(panel()).getByRole("radio", { name: agent }));
+      next();
+      expect(within(panel()).queryByRole("group", { name: /Sign in to/ })).toBeNull();
+      expect(within(panel()).getByText("Then sign in yourself")).toBeTruthy();
+    }
   });
 });

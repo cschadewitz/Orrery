@@ -349,6 +349,15 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A device code, large enough to read across to another screen. type: mono-body */
+.orca-connect__code {
+  padding: var(--space-1) var(--space-2);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-base);
+  letter-spacing: 0.1em;
+  user-select: all;
+}
 /* type: caption */
 .orca-connect__problems {
   margin: 0;
