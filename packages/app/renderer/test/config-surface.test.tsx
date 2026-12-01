@@ -403,7 +403,8 @@ describe("what the connection changes", () => {
     expect(screen.getByText(/Not connected — this is the last the daemon said/)).toBeTruthy();
     // The values dim; the labels around them do not.
     expect(document.querySelector(".orca-config__form")?.classList.contains("orca-stale-value")).toBe(true);
-    expect(screen.getByRole("region", { name: "Local diagnostics" }).closest(".orca-stale-value")).toBeNull();
+    // This build cannot collect diagnostics, so Config draws no diagnostics section at all (#1356).
+    expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
   });
 
   /**

@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /** Config navigation uses the merged controls and exact validated bytes, with separate Save and Apply. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { THEMES } from "@orca/design";
-import type { ConfigGetResult, ConfigSetParams } from "@orca/protocol";
+import type { ConfigDocument, ConfigGetResult, ConfigSetParams } from "@orca/protocol";
 import type { OrcaBridge } from "../../src/bridge.js";
 import type { FirstRunBridge, FirstRunStatus } from "../../src/first-run-contract.js";
 import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
@@ -92,6 +92,8 @@ function setup({
   firstRun,
   applyOutcome = "applied",
   source = "bundled",
+  open,
+  unreadable = false,
 }: {
   metadata?: boolean;
   writable?: boolean;
@@ -101,6 +103,9 @@ function setup({
   firstRun?: FirstRunBridge;
   applyOutcome?: "applied" | "restart-required" | "invalid";
   source?: DaemonTargetSnapshot["source"];
+  open?: ConfigDocument;
+  /** No configuration to read: no workspace has been set up. */
+  unreadable?: boolean;
 } = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
@@ -204,7 +209,10 @@ function setup({
     methods: writable ? ["config.get", "config.set", "config.apply"] : ["config.get"],
   });
   fake.script({
-    "config.get": () => ({ ok: true, result: structuredClone(data) }),
+    "config.get": () =>
+      unreadable
+        ? { ok: false, error: { code: "AGENT_TRANSPORT", message: "No configuration." } }
+        : { ok: true, result: structuredClone(data) },
     "config.set": (params) => {
       writes.push(params);
       const last = params.edits?.at(-1);
@@ -270,7 +278,7 @@ function setup({
     return (
       <>
         <button onClick={() => setConfig((v) => !v)}>{config ? "Go to Runs" : "Back to Config"}</button>
-        {config ? <ConfigSurface connection="live" /> : <p>Runs surface</p>}
+        {config ? <ConfigSurface connection="live" {...(open ? { open } : {})} /> : <p>Runs surface</p>}
       </>
     );
   }
@@ -396,6 +404,7 @@ it("keeps the independent permission sidecar current without replacing a config 
   const f = setup();
   await screen.findByRole("group", { name: "Configuration" });
   fireEvent.change(command(), { target: { value: "retained-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Show orca.permissions.json" }));
   f.fake.script({
     "config.get": () => ({
       ok: true,
@@ -653,5 +662,103 @@ describe("a disabled Apply names the reason it is disabled (#1210)", () => {
     await screen.findByRole("group", { name: "Unsaved configuration changes" });
     expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
     expect(f.applies()).toBe(1);
+  });
+});
+
+describe("the settings form comes first on Config (#1356)", () => {
+  const configured: FirstRunStatus = {
+    state: "prepared",
+    project: "/project",
+    workspace: "/workspace",
+    sample: FIRST_RUN_SAMPLE,
+  };
+  const firstRun = (status: FirstRunStatus = configured) =>
+    ({
+      status: vi.fn<FirstRunBridge["status"]>(async () => ({ ok: true, result: status })),
+      choose: vi.fn<FirstRunBridge["choose"]>(),
+      prepare: vi.fn<FirstRunBridge["prepare"]>(),
+      connect: vi.fn<FirstRunBridge["connect"]>(),
+    }) satisfies FirstRunBridge;
+  const precedes = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("puts the form first and folds a finished setup below it, with no diagnostics in this build", async () => {
+    setup({ firstRun: firstRun() });
+    const form = await screen.findByRole("group", { name: "Configuration" });
+    const setupRegion = await screen.findByRole("region", { name: "First-run project setup" });
+    const body = form.closest(".orca-config__body")!;
+    const first = body.querySelector("section, [role='group']");
+    expect(first === form || first?.contains(form) || form.contains(first)).toBe(true);
+    expect(precedes(form, setupRegion)).toBe(true);
+    expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
+    // Folded to its heading: the steps are not drawn or reachable until asked for.
+    const show = within(setupRegion).getByRole("button", { name: "Show project setup" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    expect(within(setupRegion).queryByRole("button", { name: "Connect selected local workspace" })).toBeNull();
+    fireEvent.click(show);
+    expect(within(setupRegion).getByRole("button", { name: "Hide project setup" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    expect(within(setupRegion).getByRole("button", { name: "Connect selected local workspace" })).toBeTruthy();
+    // The headings still read in order: Config's sections, then setup's own.
+    const headings = [...document.querySelectorAll("h1, h2, h3")].map((h) => Number(h.tagName[1]));
+    headings.forEach((level, index) => {
+      if (index > 0) expect(level - headings[index - 1]!).toBeLessThanOrEqual(1);
+    });
+  });
+
+  it("keeps setup first and open on a fresh install, even when a default configuration reads", async () => {
+    setup({ firstRun: firstRun({ state: "selection-required", reason: "No workspace is set up yet." }) });
+    const form = await screen.findByRole("group", { name: "Configuration" });
+    const setupRegion = await screen.findByRole("region", { name: "First-run project setup" });
+    expect(precedes(setupRegion, form)).toBe(true);
+    expect(within(setupRegion).queryByRole("button", { name: "Show project setup" })).toBeNull();
+    expect(within(setupRegion).getByRole("button", { name: "Choose project and empty workspace" })).toBeTruthy();
+  });
+
+  it("keeps setup first and open while there is no configuration to read", async () => {
+    setup({
+      unreadable: true,
+      firstRun: firstRun({ state: "selection-required", reason: "No workspace is set up yet." }),
+    });
+    await screen.findByText("Read configuration");
+    const setupRegion = await screen.findByRole("region", { name: "First-run project setup" });
+    expect(within(setupRegion).queryByRole("button", { name: "Show project setup" })).toBeNull();
+    expect(within(setupRegion).getByRole("button", { name: "Choose project and empty workspace" })).toBeTruthy();
+  });
+
+  it("shows only templates under Templates, and no permission, storage or preference sections", async () => {
+    setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    expect(screen.getByRole("region", { name: "Permissions" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "App preferences" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    for (const name of [
+      "Permissions",
+      "Permissions file",
+      "Plain-language rule judge",
+      "Remote daemons",
+      "Workspace storage",
+      "App preferences",
+    ])
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Form" }));
+    expect(await screen.findByRole("region", { name: "App preferences" })).toBeTruthy();
+  });
+
+  it("folds the raw permissions file until asked for, and opens it for orca://config/permissions", async () => {
+    setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+    const show = screen.getByRole("button", { name: "Show orca.permissions.json" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(show);
+    expect(screen.getByLabelText("orca.permissions.json")).toBeTruthy();
+    cleanup();
+    setup({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    expect(screen.getByRole("button", { name: "Hide orca.permissions.json" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
   });
 });
