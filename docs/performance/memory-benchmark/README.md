@@ -107,6 +107,14 @@ one is on. `--planted-device` names the one exception, a copy of the null device
 put outside `/dev`, which has to be found and refused. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
 account described above.
 
+The process that will hold a provider's key is built too, and has never held one: the provider
+proxy (`provider-proxy.js`) and the prices and limits it bounds a call with (`prices.json`).
+A proxy listens on a socket file, forwards a fixed list of calls to one provider for the
+models in the price file, reserves the worst case of a call before it forwards it, and stops
+for good when an answer is not what it reserved for. Its tests run it against a stand-in
+provider. Nothing in a run starts one yet, and the gateway has no backend that calls through
+one.
+
 Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
 function of the task, the seed and the prompt. It reads the deliverables from the prompt and,
 for a `work` step, writes the task's `informed` files when every phrase in the request's
