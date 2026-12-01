@@ -1,7 +1,7 @@
 /** Compiled production processes, disk stores and real transports; only workloads and credentials are synthetic. */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -99,11 +99,15 @@ const helperSource = `import { createServer } from 'node:http';
       await new Promise((resolve) => server.close(resolve));
     },
   };
+  // What is in flight, by operation and age only (never arguments or results): what ping answers.
+  const inflight = new Map();
+  operations.ping = async () => ({ pid: process.pid, inflight: [...inflight.values()].map(({op, at}) => ({op, ms: Date.now() - at})) });
   for await (const line of createInterface({input: process.stdin})) {
     const {id, op, args} = JSON.parse(line);
+    inflight.set(id, {op, at: Date.now()});
     operations[op](args).then(
       (result) => process.stdout.write(JSON.stringify({id, result: result ?? null}) + '\\n'),
-      () => process.stdout.write(JSON.stringify({id, failed: true}) + '\\n'));
+      () => process.stdout.write(JSON.stringify({id, failed: true}) + '\\n')).finally(() => inflight.delete(id));
   }
   for (const server of bridges.values()) { server.closeAllConnections(); server.close(); }`;
 
@@ -112,6 +116,7 @@ const helperFailures = {
   administer: "Synthetic credential administration failed",
   bridge: "Compiled MCP HTTP bridge failed",
   closeBridge: "Compiled MCP HTTP bridge did not close",
+  ping: "The fixture helper did not answer",
 } as const;
 type HelperOperation = keyof typeof helperFailures;
 
@@ -125,6 +130,7 @@ class Helper {
   private readonly pending = new Map<number, { settle: (reply: HelperReply) => void }>();
   private requests = 0;
   private buffer = "";
+  private stderr = "";
 
   constructor() {
     this.child.stdout.on("data", (chunk: Buffer) => {
@@ -135,7 +141,8 @@ class Helper {
         this.pending.get(reply.id)?.settle(reply);
       }
     });
-    this.child.stderr.resume();
+    // Kept for a timed-out request's report.
+    this.child.stderr.on("data", (chunk: Buffer) => (this.stderr = (this.stderr + chunk.toString()).slice(-8_000)));
     // A write to a helper that has exited fails here; `gone` is what settles the requests waiting on it.
     this.child.stdin.on("error", () => undefined);
     const gone = () => {
@@ -145,14 +152,25 @@ class Helper {
     this.child.once("error", gone);
   }
 
+  get pid() {
+    return this.child.pid;
+  }
+
   get running() {
     return this.child.exitCode === null && this.child.signalCode === null;
   }
 
-  request<T>(operation: HelperOperation, args: object): Promise<T> {
+  request<T>(operation: HelperOperation, args: object, timeoutMs = 15_000): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const id = ++this.requests;
-      const timer = setTimeout(() => finish(new Error(`${helperFailures[operation]} (timed out)`)), 15_000);
+      const timer = setTimeout(() => {
+        // Say why: whether the helper still answers, what it is still doing, and for credential
+        // administration who holds the credentials lock. Never arguments or replies (tokens).
+        this.pending.delete(id);
+        void this.diagnose(operation, args).then((why) =>
+          finish(new Error(`${helperFailures[operation]} (timed out) ${JSON.stringify(why)}`)),
+        );
+      }, timeoutMs);
       const finish = (error?: Error, value?: unknown) => {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -173,6 +191,17 @@ class Helper {
     });
   }
 
+  private async diagnose(operation: HelperOperation, args: object): Promise<Record<string, unknown>> {
+    const why: Record<string, unknown> = { running: this.running };
+    if (operation !== "ping")
+      why.helper = await this.request("ping", {}, 2_000).catch((error: unknown) => String(error));
+    if (operation === "administer")
+      why.credentialsLock = await lockHolders(join((args as { dir: string }).dir, "credentials.json.lock"));
+    // Nothing it prints should carry a token; anything shaped like one is cut regardless.
+    why.stderr = this.stderr.slice(-2_000).replace(/orca1\.[^\s"']+/g, "orca1.<redacted>");
+    return why;
+  }
+
   async shutdown() {
     if (!this.running) return;
     const exited = new Promise<void>((resolve) => this.child.once("exit", () => resolve()));
@@ -186,6 +215,33 @@ class Helper {
   }
 }
 type HelperReply = { id: number; result?: unknown; failed?: true; exited?: true };
+
+/** Who holds a `withFileLock` directory: each owner file's pid and age, and whether that pid is alive. */
+async function lockHolders(path: string): Promise<unknown> {
+  let names: string[];
+  try {
+    names = await readdir(path);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "not held" : String(error);
+  }
+  return Promise.all(
+    names.map(async (name) => {
+      try {
+        const { pid, at } = JSON.parse(await readFile(join(path, name), "utf8")) as { pid: number; at: number };
+        let alive: boolean | string;
+        try {
+          process.kill(pid, 0);
+          alive = true;
+        } catch (error) {
+          alive = (error as NodeJS.ErrnoException).code === "EPERM" || "gone";
+        }
+        return { name, pid, ageMs: Date.now() - at, alive, helper: pid === helper?.pid };
+      } catch (error) {
+        return { name, unreadable: String(error) };
+      }
+    }),
+  );
+}
 
 /** Started by the first fixture that needs it and shut down when the test file ends; module state is per file. */
 let helper: Helper | undefined;
