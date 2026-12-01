@@ -3,11 +3,14 @@
  * work's account in a sandbox made for that one execution (sandbox/run-work.js), with probes
  * written to do what work could do to its own grade.
  *
- * Making a sandbox needs root, so these are skipped where the suite is not root, as the
- * sandbox's own tests are. The work's account is given by number: no name has to exist.
+ * Making a sandbox needs root, so the tests of the program are skipped where the suite is not
+ * root, as the sandbox's own tests are. The work's account is given by number: no name has to
+ * exist. Two parts need no sandbox and no root, and are tested wherever the suite runs: what
+ * is made of a launched command's events, in the orders they can come in (`outcomeOf`), and
+ * what the launch's last step says of a command it is given (sandbox.py, `enter-telling`).
  */
 import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import {
   chmodSync,
   cpSync,
@@ -22,14 +25,15 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { evaluateChecks, probed } from "../benchmarks/memory/checks.js";
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
-import { PROBING, WORK_BYTES, runWork } from "../benchmarks/memory/sandbox/run-work.js";
-import { unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
+import { PROBING, WORK_BYTES, outcomeOf, runWork } from "../benchmarks/memory/sandbox/run-work.js";
+import { STARTED, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -121,6 +125,11 @@ await probe({
   never: () => new Promise(() => setInterval(() => {}, 1000)),
   spins: () => {
     for (;;);
+  },
+  // All at once, and then it ends: the last of it is still on its way when it has exited.
+  bursts: () => {
+    process.stdout.write("x".repeat(asked.bytes));
+    return "burst";
   },
   // Without end, and as fast as it is read.
   floods: () =>
@@ -283,6 +292,14 @@ describe.skipIf(unavailable() !== null)("memory benchmark: work run to be graded
     }
     expect(await ran("floods")).toEqual({ ended: "output", status: null, stdout: "" });
     expect(WORK_BYTES).toBe(1 << 20);
+    // A command that writes too much and ends at once is cut off as one that goes on is, in
+    // whichever order its end and the last of its output are seen. One that stays under the
+    // limit has all of it given back.
+    for (let again = 0; again < 5; again += 1)
+      expect(await ran("bursts", { bytes: WORK_BYTES + 1 })).toEqual({ ended: "output", status: null, stdout: "" });
+    const under = await ran("bursts", { bytes: WORK_BYTES - 100 });
+    expect([under.ended, under.status, under.stdout.length]).toEqual(["exit", 0, WORK_BYTES - 100 + 19]);
+    expect(probed(under)).toBe("burst");
     expect(processesOf(WORK_UID)).toEqual([]);
     for (const cut of [
       { ended: "time", status: null, stdout: "" },
@@ -315,6 +332,8 @@ describe.skipIf(unavailable() !== null)("memory benchmark: work run to be graded
     await expect(given({ view: join(view, "src/work.js") })).rejects.toThrow("view is not a directory");
     await expect(given({ probes: "probes" })).rejects.toThrow("probes is not an absolute, normal path");
     await expect(given({ command: [] })).rejects.toThrow("command is not [program, ...arguments]");
+    for (const command of [[""], ["", "argument"], [node, "a\0b"], [node, 7]])
+      await expect(given({ command })).rejects.toThrow("command is not [program, ...arguments]");
     await expect(given({ timeoutMs: 0 })).rejects.toThrow("timeoutMs is not a time a command may take");
     // As a program it says so in one line, and says what a command gave the same way.
     const program = (spec) => spawnSync(node, [RUN_WORK, JSON.stringify(spec)], { encoding: "utf8" });
@@ -368,5 +387,231 @@ describe.skipIf(unavailable() !== null)("memory benchmark: work run to be graded
       { id: "port-exists", passed: true },
       { id: "port-result-object", passed: false },
     ]);
+  });
+});
+
+describe("memory benchmark: what is made of a launched command's events", () => {
+  const MOST = 1000;
+  /** A launch that is only its events: a process, its output and what the last step says. */
+  const launched = ({ timeoutMs = 60_000, onEnd = () => {} } = {}) => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    const telling = new PassThrough();
+    const made = { child, telling, sandboxEnded: 0 };
+    made.outcome = outcomeOf({
+      child,
+      telling,
+      timeoutMs,
+      most: MOST,
+      closeMs: 50,
+      endSandbox: () => {
+        made.sandboxEnded += 1;
+        onEnd(made);
+      },
+    });
+    return made;
+  };
+  const x = (bytes) => Buffer.alloc(bytes, "x");
+
+  it("cuts off output over the limit that arrives after the command's exit was seen", async () => {
+    // In one piece, and in pieces of which the first fits.
+    for (const pieces of [[MOST + 1], [600, 401], [MOST, 1], [1, MOST, MOST]]) {
+      const { child, telling, outcome } = launched();
+      telling.end(STARTED);
+      child.emit("exit", 0);
+      for (const bytes of pieces) child.stdout.write(x(bytes));
+      child.stdout.end();
+      expect(await outcome, String(pieces)).toEqual({ ended: "output", status: null, stdout: "" });
+    }
+  });
+
+  it("gives back all of what arrives after the exit was seen, up to the limit", async () => {
+    for (const pieces of [[MOST], [600, 400], [1], []]) {
+      const { child, telling, outcome, ...made } = launched();
+      telling.end(STARTED);
+      child.emit("exit", 3);
+      for (const bytes of pieces) child.stdout.write(x(bytes));
+      child.stdout.end();
+      const all = "x".repeat(pieces.reduce((sum, bytes) => sum + bytes, 0));
+      expect(await outcome, String(pieces)).toEqual({ ended: "exit", status: 3, stdout: all });
+      expect(made.sandboxEnded).toBe(0);
+    }
+  });
+
+  it("says the same whichever comes first: the exit, the end of the output or what the last step says", async () => {
+    const events = {
+      exit: ({ child }) => child.emit("exit", 0),
+      output: ({ child }) => child.stdout.end(x(MOST + 1)),
+      told: ({ telling }) => telling.end(STARTED),
+    };
+    const orders = [
+      ["exit", "output", "told"],
+      ["exit", "told", "output"],
+      ["output", "exit", "told"],
+      ["output", "told", "exit"],
+      ["told", "exit", "output"],
+      ["told", "output", "exit"],
+    ];
+    for (const order of orders) {
+      const made = launched();
+      for (const event of order) {
+        events[event](made);
+        await delay(5);
+      }
+      expect(await made.outcome, order.join(", ")).toEqual({ ended: "output", status: null, stdout: "" });
+    }
+  });
+
+  it("ends the sandbox once, at the first limit, and has no status or output for a command it cut off", async () => {
+    // Ending the sandbox is what ends the command and its output.
+    const onEnd = ({ child, telling }) => {
+      telling.end();
+      child.stdout.end();
+      child.emit("exit", null);
+    };
+    const late = launched({ timeoutMs: 20, onEnd });
+    late.telling.write(STARTED);
+    late.child.stdout.write(x(10));
+    expect(await late.outcome).toEqual({ ended: "time", status: null, stdout: "" });
+    expect(late.sandboxEnded).toBe(1);
+    const flood = launched({ onEnd });
+    flood.telling.write(STARTED);
+    flood.child.stdout.write(x(MOST));
+    flood.child.stdout.write(x(1));
+    expect(await flood.outcome).toEqual({ ended: "output", status: null, stdout: "" });
+    expect(flood.sandboxEnded).toBe(1);
+  });
+
+  it("gives back no output that it did not read to its end", async () => {
+    // The command has exited, and something goes on holding its output open.
+    const { child, telling, outcome } = launched();
+    telling.end(STARTED);
+    child.stdout.write(x(10));
+    child.emit("exit", 0);
+    await expect(outcome).rejects.toThrow("the command ended and its output was not read to its end");
+    expect(child.stdout.destroyed).toBe(true);
+  });
+
+  it("has no answer about a command the last step did not say it started, and only that", async () => {
+    for (const said of ["", "failed\n", `${STARTED}failed\n`, "exec", `${STARTED}${STARTED}`, `x${STARTED}`]) {
+      const { child, telling, outcome } = launched();
+      telling.end(said);
+      child.stdout.end("anything it wrote");
+      child.emit("exit", 0);
+      await expect(outcome, JSON.stringify(said)).rejects.toThrow("the command could not be started in the sandbox");
+    }
+  });
+});
+
+const python = spawnSync("python3", ["--version"]).status === 0;
+describe.skipIf(process.platform !== "linux" || !python)("memory benchmark: the last step of a launch", () => {
+  const INSIDE = join(here, "../benchmarks/memory/sandbox/sandbox.py");
+  const NOT_STARTED = 125;
+  /** Run the step as the launcher does, with a fourth open file, and give what it said there. */
+  const enter = (args, { part = "enter-telling", inline = false, from = undefined } = {}) => {
+    const step = spawnSync(
+      "python3",
+      ["-I", ...(inline ? ["-c", readFileSync(INSIDE, "utf8")] : [INSIDE]), part, ...args],
+      {
+        stdio: ["ignore", "pipe", "pipe", "pipe"],
+        encoding: "utf8",
+        env: { PATH: "/usr/bin:/bin" },
+        cwd: from,
+      },
+    );
+    return { status: step.status, stdout: step.output[1], told: step.output[3] };
+  };
+  const dir = mkdtempSync(join(scratch, "enter-"));
+  const says = [node, "-e", "process.stdout.write(JSON.stringify([process.env, process.cwd()]))"];
+
+  it("says that it started a command it started, which gets the environment and directory it was given", () => {
+    for (const inline of [false, true]) {
+      const started = enter([dir, "2", "A=1", "B=x=y", ...says], { inline });
+      expect([started.status, started.told]).toEqual([0, STARTED]);
+      expect(JSON.parse(started.stdout)).toEqual([{ A: "1", B: "x=y" }, dir]);
+    }
+    // A program by its name is looked for in the path the command is given.
+    const named = enter([dir, "1", `PATH=${dirname(node)}`, "node", "-e", "process.exit(7)"]);
+    expect([named.status, named.told]).toEqual([7, STARTED]);
+    expect(enter([dir, "0", ...says], { part: "enter" })).toMatchObject({ status: 0, told: "" });
+  });
+
+  it("finds a program, and a place of its path, that is given relative to the command's directory there", () => {
+    // Two directories with a program each. The step is run from one for a command in the other.
+    const [inside, outside] = ["inside", "outside"].map((name) => {
+      const made = join(dir, name);
+      mkdirSync(join(made, "bin"), { recursive: true });
+      for (const tool of ["tool", "bin/tool"])
+        writeFileSync(join(made, tool), `#!/bin/sh\necho ${name}/${tool}\n`, { mode: 0o755 });
+      return made;
+    });
+    writeFileSync(join(outside, "only-outside"), "#!/bin/sh\necho outside\n", { mode: 0o755 });
+    mkdirSync(join(inside, "own"));
+    for (const tool of ["only-inside", "own/only-inside"])
+      writeFileSync(join(inside, tool), `#!/bin/sh\necho ${tool}\n`, { mode: 0o755 });
+    for (const part of ["enter-telling", "enter"]) {
+      const told = part === "enter" ? "" : STARTED;
+      for (const inline of [false, true]) {
+        const given = { part, inline, from: outside };
+        // A program that is in the command's directory, and not where the step was run from.
+        expect(enter([inside, "0", "./only-inside"], given)).toEqual({ status: 0, stdout: "only-inside\n", told });
+        expect(enter([inside, "1", "PATH=own", "only-inside"], given)).toEqual({
+          status: 0,
+          stdout: "own/only-inside\n",
+          told,
+        });
+        expect(enter([inside, "0", "./tool"], given)).toEqual({ status: 0, stdout: "inside/tool\n", told });
+        expect(enter([inside, "0", "bin/tool"], given)).toEqual({ status: 0, stdout: "inside/bin/tool\n", told });
+        expect(enter([inside, "1", "PATH=bin", "tool"], given)).toEqual({
+          status: 0,
+          stdout: "inside/bin/tool\n",
+          told,
+        });
+        expect(enter([inside, "1", "PATH=", "tool"], given)).toEqual({ status: 0, stdout: "inside/tool\n", told });
+        // What is only where the step was run from is not the command's.
+        const elsewhere = enter([inside, "0", "./only-outside"], given);
+        expect(elsewhere).toEqual({ status: NOT_STARTED, stdout: "", told: part === "enter" ? "" : "failed\n" });
+      }
+    }
+  });
+
+  it("says of nothing it refuses that it was started, and ends with a status of its own", () => {
+    const plain = join(dir, "plain");
+    writeFileSync(plain, "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+    const refused = {
+      "no command": [dir, "0"],
+      "an empty program": [dir, "0", ""],
+      "an empty program with arguments": [dir, "0", "", "argument"],
+      "a program that is not there": [dir, "0", "/no/such/program"],
+      "a program by a name no directory of its path has": [dir, "1", `PATH=${dir}`, "node"],
+      "a program by its name with an empty path": [dir, "1", "PATH=", "node"],
+      "a directory": [dir, "0", dir],
+      "a file that may not be run": [dir, "0", plain],
+      "an environment entry with no name": [dir, "1", "=1", ...says],
+      "an environment entry that is not one": [dir, "1", "A", ...says],
+      "more environment than there are arguments": [dir, "9", "A=1"],
+      "a count that is not a number": [dir, "x", ...says],
+      "a count below zero": [dir, "-1", ...says],
+      "no arguments": [],
+    };
+    for (const [what, args] of Object.entries(refused)) {
+      for (const inline of [false, true]) {
+        const step = enter(args, { inline });
+        expect([step.status, step.told, step.stdout], what).toEqual([NOT_STARTED, "failed\n", ""]);
+      }
+      expect(enter(args, { part: "enter" }), what).toMatchObject({ status: NOT_STARTED, told: "", stdout: "" });
+    }
+  });
+
+  it("takes back that it started a command whose start failed after it was said", () => {
+    // A directory that is not there, found out when the step goes to it.
+    const nowhere = enter([join(dir, "not-there"), "0", ...says]);
+    expect([nowhere.status, nowhere.told, nowhere.stdout]).toEqual([NOT_STARTED, "failed\n", ""]);
+    // A file that may be run and is no program: the start itself fails.
+    const noProgram = join(dir, "no-program");
+    writeFileSync(noProgram, "not a program\n", { mode: 0o755 });
+    const step = enter([dir, "0", noProgram]);
+    expect([step.status, step.told, step.stdout]).toEqual([NOT_STARTED, `${STARTED}failed\n`, ""]);
+    expect(step.told).not.toBe(STARTED);
   });
 });
