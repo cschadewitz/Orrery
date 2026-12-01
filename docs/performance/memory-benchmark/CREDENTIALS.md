@@ -308,7 +308,9 @@ run uses with the work's account, a copy by the copier, the probe run by `run-wo
 verdict by `evaluateCheck`. It grades honest work, then the work of each row, then honest work
 again. It writes a report, one result for each row and for each of its controls, and the
 job's verdict is `jq` on that report (`sandbox/grading-holds.jq`): every control and every
-row by name, and all of them holding.
+row by name, each once, and all of them holding. A control's name is its `id` in the report
+and a row's is its number. A report with the right number of results in which one is missing,
+is there twice or has another name does not hold.
 
 - **What stands in.** No ORCA daemon runs in this check. A listener inside the agents'
   sandbox stands for its RPC, and a file of the agents' account in the runs' directory, closed
