@@ -1,5 +1,5 @@
 /** Real client/schema/journal composition over synthetic HTTP and a temporary prepared Git checkout. */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-function fixture(options: { workflowId?: string; workflowRevision?: string; choices?: boolean } = {}) {
+function fixture(options: { workflowId?: string; workflowRevision?: string; choices?: boolean; runs?: boolean } = {}) {
   const workflowId = options.workflowId ?? "safe-fixture";
   const workflowRevision = options.workflowRevision ?? "digest-1";
   const vars =
@@ -68,8 +68,14 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     rotateOnConfigRead = false;
   let choiceGeneration = "generation-1";
   let admittedMode: "direct" | "request" = "direct";
+  /** The status the daemon's `runs` page reports for run-1 (#1019); `undefined` leaves it out. */
+  let runStatus: string | undefined = "running";
+  let runPageFails = false;
   const calls: { method: string; params: Record<string, unknown>; token: string }[] = [];
   const operationId = "retry_33333333-3333-4333-8333-333333333333";
+  /** Retry keys in the order the daemon first admitted them; admission n has run-n. */
+  const admissions: string[] = [];
+  const operationIds = () => admissions.map((_, i) => `${operationId.slice(0, -2)}${String(33 + i).padStart(2, "0")}`);
   const config: ConfigGetResult = {
     ...structuredClone(CONFIG_GET),
     config: {
@@ -106,7 +112,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
           "operator.admission",
           "operator.reconcileAdmission",
         ],
-        collections: options.choices === false ? [] : ["choices"],
+        collections: [...(options.choices === false ? [] : ["choices"]), ...(options.runs ? ["runs"] : [])],
         asOf: "2026-10-08T00:00:00Z",
       };
     else if (request.method === "operator.config") {
@@ -147,7 +153,31 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
         },
         asOf: "2026-10-08T00:00:00Z",
       };
-    else if (request.method === "operator.page")
+    else if (request.method === "operator.page" && request.params.collection === "runs") {
+      if (runPageFails) throw new Error("private run page needle");
+      result = {
+        target: identity,
+        revision: "runs-revision",
+        restartRequired: false,
+        truncated: false,
+        items:
+          typeof request.params.runId === "string" &&
+          /^run-\d+$/.test(request.params.runId) &&
+          Number(request.params.runId.slice(4)) <= Math.max(1, admissions.length)
+            ? [
+                {
+                  id: request.params.runId,
+                  kind: "run",
+                  runId: request.params.runId,
+                  workflowId,
+                  workflowVersion: "1",
+                  ...(runStatus === undefined ? {} : { status: runStatus }),
+                },
+              ]
+            : [],
+        asOf: "2026-10-08T00:00:00Z",
+      };
+    } else if (request.method === "operator.page")
       result = {
         target: identity,
         revision: choiceGeneration,
@@ -212,22 +242,30 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       const command = request.params.command as { title?: string } | undefined;
       if (command) admittedMode = command.title ? "request" : "direct";
       const mode = admittedMode;
+      // One admission per retry key, as the daemon keeps them: the first key is admission 1 with run-1, and a
+      // replay of a key, or a lookup of its operation, answers with the same admission.
+      const key = (request.params.retry as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+      if (key !== undefined && !admissions.includes(key)) admissions.push(key);
+      const n =
+        key !== undefined
+          ? admissions.indexOf(key) + 1
+          : Math.max(1, operationIds().indexOf(request.params.operationId as string) + 1);
       result = {
         state: "resolved",
-        operationId,
+        operationId: operationIds()[n - 1] ?? operationId,
         replayed: request.method.includes("Admission"),
         result: failure
           ? {
               state: "recoverable-failure",
-              admissionId: "admission-1",
-              ...(mode === "request" ? { requestId: "request-1" } : {}),
+              admissionId: `admission-${n}`,
+              ...(mode === "request" ? { requestId: `request-${n}` } : {}),
               failure: { code: "RUN_STATE", recovery: "reconcile" },
             }
           : {
               state: "accepted",
-              admissionId: "admission-1",
-              ...(mode === "request" ? { requestId: "request-1" } : {}),
-              runId: "run-1",
+              admissionId: `admission-${n}`,
+              ...(mode === "request" ? { requestId: `request-${n}` } : {}),
+              runId: `run-${n}`,
             },
       };
     }
@@ -256,7 +294,10 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString("utf8");
     },
   };
-  const journalPath = join(dir, "intent.enc");
+  // App data lives outside the checkout, as it does in the app: a journal write never changes checkout evidence.
+  const appData = mkdtempSync(join(tmpdir(), "orca-launch-adapter-app-"));
+  dirs.push(appData);
+  const journalPath = join(appData, "intent.enc");
   const journal = new AdmissionIntents(journalPath, encryption);
   const make = () =>
     new GuidedLaunchAdapter(new AdmissionIntents(journalPath, encryption), () => {
@@ -294,6 +335,8 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     return {
       target: { ...target.identity!, epoch: target.epoch },
       draftSequence: 1,
+      reviewId: randomUUID(),
+      reviewedAt: Date.now(),
       workflowId: params.workflowId,
       workflowVersion: params.workflowVersion,
       expectedWorkflowRevision: params.expectedWorkflowRevision,
@@ -332,6 +375,14 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     },
     lose: () => {
       lose = true;
+    },
+    runStatus: (next: string | undefined) => {
+      runStatus = next;
+    },
+    /** Admitted runs, one per distinct retry key the daemon was sent. */
+    runs: () => admissions.map((_, i) => `run-${i + 1}`),
+    runPageFails: () => {
+      runPageFails = true;
     },
     fail: () => {
       failure = true;
@@ -474,6 +525,129 @@ describe("production guided launch composition", () => {
     expect(sends[1]?.params.command).toEqual(original.params.command);
     expect(sends[1]?.params.retry).toEqual(original.params.retry);
     expect(readFileSync(f.journalPath).toString()).not.toContain("private body needle");
+  });
+  describe("a relaunch after the retained launch's run ended (#1019)", () => {
+    /** A new review of the same command, as Launch work makes for a second launch: only its review fields differ. */
+    const relaunch = async (f: ReturnType<typeof fixture>, review: LaunchReview): Promise<LaunchReview> => {
+      const again = await f.review(review.command.mode);
+      expect(again.command).toEqual(review.command);
+      return { ...again, draftSequence: review.draftSequence + 1 };
+    };
+    const scopeOf = (f: ReturnType<typeof fixture>, review: LaunchReview) => ({
+      target: `bundled:${f.dir}`,
+      principalId: "alice",
+      workspaceId: review.target.workspaceId,
+    });
+
+    it.each(["succeeded", "completed", "failed", "cancelled"])(
+      "releases the retained launch once the daemon reports its run %s, and sends the relaunch as new work",
+      async (status) => {
+        const f = fixture({ runs: true });
+        const review = await f.review();
+        const first = await f.adapter.controller.submit(review);
+        f.runStatus(status);
+        const again = await relaunch(f, review);
+        const second = await f.adapter.controller.submit(again);
+        expect(second.intent.intentId).not.toBe(first.intent.intentId);
+        const sends = f.calls.filter((call) => call.method === "operator.admitRun");
+        expect(sends).toHaveLength(2);
+        expect(sends[1]!.params.retry).not.toEqual(sends[0]!.params.retry);
+        // The daemon was asked about the original launch by its own operation and run, and nothing was reconciled.
+        expect(f.calls.find((call) => call.method === "operator.admission")?.params.operationId).toBe(
+          first.intent.operationId,
+        );
+        expect(f.calls.find((call) => call.params.collection === "runs")?.params.runId).toBe("run-1");
+        expect(f.calls.some((call) => call.method === "operator.reconcileAdmission")).toBe(false);
+        expect((await f.journal.guidedList(scopeOf(f, review))).map((r) => r.intentId)).toEqual([
+          second.intent.intentId,
+        ]);
+      },
+    );
+
+    it.skipIf(typeof process.getuid !== "function")(
+      "launches the sample again after it succeeded: one new run, and a retry of either review sends nothing new",
+      async () => {
+        // The #1019 repro: the harmless sample through Launch work, succeeded, then Launch work again.
+        const f = fixture({ workflowId: FIRST_RUN_SAMPLE.id, workflowRevision: FIRST_RUN_SAMPLE.revision, runs: true });
+        const original = await f.review();
+        const first = await f.adapter.controller.submit(original);
+        f.runStatus("succeeded");
+        // A retry of the original review is the same command: it reuses its intent and key, and nothing is released.
+        const retried = await f.adapter.controller.submit(original);
+        expect(retried.intent.intentId).toBe(first.intent.intentId);
+        expect(f.runs()).toEqual(["run-1"]);
+        expect(f.calls.some((call) => call.method === "operator.admission")).toBe(false);
+        // A fresh review of the same sample is new work: the finished launch is released and one new run admitted.
+        const fresh = await relaunch(f, original);
+        const second = await f.adapter.controller.submit(fresh);
+        expect(second.intent.intentId).not.toBe(first.intent.intentId);
+        expect(second.response).toMatchObject({ receipt: { result: { state: "accepted", runId: "run-2" } } });
+        expect(f.runs()).toEqual(["run-1", "run-2"]);
+        // Retrying the fresh review, even after its run ended too, replays its own key: still no third run.
+        await f.adapter.controller.submit(fresh);
+        expect(f.runs()).toEqual(["run-1", "run-2"]);
+        // The first review, retried after the second run ended (a stale screen, or after a restart), is refused:
+        // its launch was made and settled, so it never becomes new work again.
+        await expect(f.adapter.controller.submit(original)).rejects.toThrow("already launched");
+        await expect(f.make().controller.submit(original)).rejects.toThrow("already launched");
+        expect(f.runs()).toEqual(["run-1", "run-2"]);
+        const sends = f.calls.filter((call) => call.method === "operator.admitRun");
+        expect(new Set(sends.map((call) => JSON.stringify(call.params.retry))).size).toBe(2);
+        expect((await f.journal.guidedList(scopeOf(f, original))).map((r) => r.intentId)).toEqual([
+          second.intent.intentId,
+        ]);
+        // A third fresh review is new work again.
+        const third = await f.adapter.controller.submit(await relaunch(f, fresh));
+        expect(third.response).toMatchObject({ receipt: { result: { runId: "run-3" } } });
+        expect(f.runs()).toEqual(["run-1", "run-2", "run-3"]);
+      },
+    );
+
+    it.each(["running", "waiting", "stale", "blocked", "missing"])(
+      "keeps the retained launch and refuses the relaunch while its run is %s",
+      async (status) => {
+        const f = fixture({ runs: true });
+        const review = await f.review();
+        const first = await f.adapter.controller.submit(review);
+        f.runStatus(status === "missing" ? undefined : status);
+        await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow(
+          "retained command changed",
+        );
+        expect(f.calls.filter((call) => call.method === "operator.admitRun")).toHaveLength(1);
+        expect((await f.journal.guidedList(scopeOf(f, review))).map((r) => r.intentId)).toEqual([
+          first.intent.intentId,
+        ]);
+      },
+    );
+
+    it.each(["fails", "is not offered"])("keeps the retained launch when the daemon's run read %s", async (how) => {
+      const f = fixture({ runs: how === "fails" });
+      f.runStatus("succeeded");
+      if (how === "fails") f.runPageFails();
+      const review = await f.review();
+      await f.adapter.controller.submit(review);
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      expect(f.calls.filter((call) => call.method === "operator.admitRun")).toHaveLength(1);
+    });
+
+    it("keeps a launch whose admission did not end in an accepted run", async () => {
+      const f = fixture({ runs: true });
+      f.runStatus("succeeded");
+      f.fail();
+      const review = await f.review();
+      await f.adapter.controller.submit(review);
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      expect(f.calls.some((call) => call.params.collection === "runs")).toBe(false);
+    });
+
+    it("keeps a retained Request: its work is not one run", async () => {
+      const f = fixture({ runs: true });
+      f.runStatus("succeeded");
+      const review = await f.review("request");
+      await f.adapter.controller.submit(review);
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      expect(f.calls.some((call) => call.method === "operator.admission")).toBe(false);
+    });
   });
   it("refuses a preview made for another verified principal before retaining or sending", async () => {
     const f = fixture();

@@ -2,7 +2,12 @@
  * Main-process-only durable run intents, encrypted with OS safeStorage. A palette record holds
  * scope, workflow id and retry key; a guided record also holds its reviewed command, every input
  * var (sensitive ones too) and Request text included. No daemon credential is stored. Abandoned
- * records are dropped on write, so the journal holds only retained (unresolved) intents.
+ * records are dropped on write, so the journal holds retained (unresolved) intents only.
+ *
+ * A second protected file beside it, the launch history (#1019), says which review each guided intent was made
+ * from and which reviews already launched work that has ended. It holds review ids and times, never a command.
+ * It is separate so the journal keeps the format ORCA 0.8 reads: an older app opens the journal as before and
+ * does not know the history is there.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -21,7 +26,10 @@ export interface IntentRecord extends IntentScope {
   workflowId: string;
   idempotencyKey: string;
   state: "retained" | "abandoned";
-  /** Versioned protected submitted command. Palette v1 records deliberately omit it. */
+  /**
+   * Versioned protected submitted command. Palette v1 records deliberately omit it. Its review is kept without
+   * `reviewId` and `reviewedAt`, which live in the launch history, so an older app still reads the record.
+   */
   guided?: { version: 1; review: LaunchReview; operationId?: string; admissionId?: string };
 }
 /**
@@ -125,6 +133,83 @@ const receiptMismatch = () =>
   );
 /** The most retained intents, and so the most rows any journal file holds: no write keeps an abandoned one. */
 const RETAINED_LIMIT = 1000;
+/**
+ * The most finished guided launches the launch history names one by one (#1019), newest kept. Older ones are
+ * folded into its boundary: every review made at or before the newest forgotten one is refused as too old.
+ */
+const SETTLED_LIMIT = 100;
+/** How far ahead of this computer's clock a review's time may be: the renderer and main read the same clock. */
+const CLOCK_SLACK_MS = 60_000;
+const alreadyLaunched = () =>
+  new Error(
+    "This review was already launched and its run has ended. Review the launch again to start new work. No run was submitted.",
+  );
+const notFresh = () =>
+  new Error(
+    "ORCA cannot tell whether this review was already launched. Review the launch again to start new work. No run was submitted.",
+  );
+/**
+ * The launch history (#1019), one protected file of rows:
+ * - `identity`: the review a retained guided intent was made from.
+ * - `settled`: a review whose launch the daemon confirmed ended, so it is never new work again.
+ * - `boundary`: the time of the newest review forgotten from `settled`; no review made at or before it is new work.
+ */
+type HistoryRow =
+  | { state: "identity"; intentId: string; reviewId: string; reviewedAt: number }
+  | { state: "settled"; reviewId: string; reviewedAt: number }
+  | { state: "boundary"; reviewedAt: number };
+type ReviewIdentity = { reviewId: string; reviewedAt: number };
+/** Where the launch history of the journal at `path` lives. */
+export function launchHistoryPath(path: string): string {
+  return path.endsWith(".enc") ? `${path.slice(0, -".enc".length)}-history.enc` : `${path}-history`;
+}
+function identityOf(review: LaunchReview): ReviewIdentity | undefined {
+  return review.reviewId === undefined || review.reviewedAt === undefined
+    ? undefined
+    : { reviewId: review.reviewId, reviewedAt: review.reviewedAt };
+}
+/** A review as the journal keeps it: without the identity the launch history holds. */
+function reviewBody(review: LaunchReview): LaunchReview {
+  const { reviewId: _reviewId, reviewedAt: _reviewedAt, ...body } = review;
+  return body;
+}
+function identityFor(history: HistoryRow[], intentId: string): ReviewIdentity | undefined {
+  const row = history.find((r) => r.state === "identity" && r.intentId === intentId);
+  return row?.state === "identity" ? { reviewId: row.reviewId, reviewedAt: row.reviewedAt } : undefined;
+}
+/** Why `identity` cannot be new work, or undefined when it can. */
+function staleness(history: HistoryRow[], identity: ReviewIdentity): Error | undefined {
+  if (identity.reviewedAt > Date.now() + CLOCK_SLACK_MS) return notFresh();
+  if (history.some((r) => r.state === "settled" && r.reviewId === identity.reviewId)) return alreadyLaunched();
+  const boundary = history.find((r) => r.state === "boundary");
+  if (boundary && identity.reviewedAt <= boundary.reviewedAt) return notFresh();
+  return undefined;
+}
+function historyRows(data: unknown): HistoryRow[] {
+  if (!Array.isArray(data) || data.length > RETAINED_LIMIT + SETTLED_LIMIT + 1) throw invalid();
+  const intents = new Set<string>();
+  const reviews = new Set<string>();
+  let boundaries = 0;
+  const time = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+  const id = (v: unknown) => typeof v === "string" && v.length > 0;
+  for (const row of data) {
+    if (typeof row !== "object" || row === null) throw invalid();
+    const keys = Object.keys(row).sort().join();
+    if (row.state === "identity") {
+      if (keys !== "intentId,reviewId,reviewedAt,state" || !id(row.intentId) || !id(row.reviewId)) throw invalid();
+      if (!time(row.reviewedAt) || intents.has(row.intentId)) throw invalid();
+      intents.add(row.intentId);
+    } else if (row.state === "settled") {
+      if (keys !== "reviewId,reviewedAt,state" || !id(row.reviewId) || !time(row.reviewedAt)) throw invalid();
+      if (reviews.has(row.reviewId)) throw invalid();
+      reviews.add(row.reviewId);
+    } else if (row.state === "boundary") {
+      if (keys !== "reviewedAt,state" || !time(row.reviewedAt) || ++boundaries > 1) throw invalid();
+    } else throw invalid();
+  }
+  if (reviews.size > SETTLED_LIMIT) throw invalid();
+  return data as HistoryRow[];
+}
 const full = () =>
   new Error(
     `Too many retained run intents (${RETAINED_LIMIT}). No run was submitted; recover or explicitly abandon earlier intents, on the connection that started each, before starting new work.`,
@@ -351,8 +436,18 @@ function admissionRows(data: unknown): IntentRecord[] {
 }
 export class AdmissionIntents {
   private readonly journal: ProtectedJournal<IntentRecord>;
+  private readonly launches: ProtectedJournal<HistoryRow>;
   constructor(path: string, encryption: IntentEncryption, platform?: NodeJS.Platform) {
     this.journal = new ProtectedJournal(path, encryption, admissionRows, platform);
+    this.launches = new ProtectedJournal(launchHistoryPath(path), encryption, historyRows, platform);
+  }
+  /**
+   * The launch history, with identities kept only for intents the journal still retains. Read and written only
+   * inside a transaction of the journal, so the two files are never decided on apart.
+   */
+  private async history(records: IntentRecord[]): Promise<HistoryRow[]> {
+    const retained = new Set(records.filter((r) => r.state === "retained" && r.guided).map((r) => r.id));
+    return (await this.launches.read()).filter((r) => r.state !== "identity" || retained.has(r.intentId));
   }
   /** Each public method is one journal transaction: its read, decision and write are never interleaved. */
   private transaction<R>(work: () => Promise<R>): Promise<R> {
@@ -425,22 +520,41 @@ export class AdmissionIntents {
         .digest("hex"),
     );
   }
-  /** As `retain`, with the same `fence`. */
+  /**
+   * As `retain`, with the same `fence`. The intent this review is already retained as is reused, so a retry never
+   * becomes new work. Anything else must be a fresh review (#1019): one with an identity that has not launched work
+   * that ended, made after the history's boundary. Its identity is written to the launch history before the intent
+   * is written to the journal.
+   */
   retainGuided(scope: IntentScope, raw: LaunchReview, fence?: () => void): Promise<IntentRecord> {
     return this.transaction(async () => {
       const review = parseGuidedReview(raw);
       if (scope.workspaceId !== review.target.workspaceId || !scope.target || !scope.principalId)
         throw new Error("Verified run-intent scope is unavailable. No run was submitted.");
       const records = await this.read();
+      const history = await this.history(records);
       fence?.();
+      const identity = identityOf(review);
+      const body = reviewBody(review);
       const held = records.find((r) => r.workflowId === review.workflowId && r.state === "retained");
+      if (held && !sameScope(held, scope))
+        throw new Error("This workflow has a retained intent on another target or principal.");
+      const heldIdentity = held && identityFor(history, held.id);
+      const sameCommand =
+        held?.guided !== undefined &&
+        canonicalGuidedValue(reviewBody(held.guided.review)) === canonicalGuidedValue(body);
+      // The very review this intent was retained from: a retry, whatever the history says about time.
+      if (sameCommand && identity && heldIdentity?.reviewId === identity.reviewId) return structuredClone(held);
+      const stale = identity && staleness(history, identity);
+      if (stale) throw stale;
       if (held) {
-        if (!sameScope(held, scope))
-          throw new Error("This workflow has a retained intent on another target or principal.");
-        if (!held.guided || canonicalGuidedValue(held.guided.review) !== canonicalGuidedValue(review))
+        // Reused only when one side has no identity to tell them apart: that intent's own retry key is resent,
+        // so this is never new work.
+        if (!sameCommand || (identity && heldIdentity))
           throw new Error("The retained command changed. Recover or explicitly abandon it before new work.");
         return structuredClone(held);
       }
+      if (!identity) throw notFresh();
       if (records.filter((r) => r.state === "retained").length >= RETAINED_LIMIT) throw full();
       const record: IntentRecord = {
         ...scope,
@@ -448,10 +562,84 @@ export class AdmissionIntents {
         id: randomUUID(),
         idempotencyKey: randomUUID(),
         state: "retained",
-        guided: { version: 1, review },
+        guided: { version: 1, review: body },
       };
+      await this.launches.writeNewWork([...history, { state: "identity", intentId: record.id, ...identity }], fence);
       await this.writeNewWork([...records, record], fence);
       return structuredClone(record);
+    });
+  }
+  /**
+   * The retained guided intent a launch of `raw` would be refused for (#1019): the one for its workflow in this
+   * scope that was not made from this review. `undefined` when there is none, when the held one is this very
+   * review (that one is reused), when it belongs to another scope (that one is never touched from here), or when
+   * this review is not fresh (`retainGuided` refuses it, so nothing is released for it).
+   */
+  heldOtherGuided(scope: IntentScope, raw: LaunchReview): Promise<IntentRecord | undefined> {
+    return this.transaction(async () => {
+      const review = parseGuidedReview(raw);
+      const identity = identityOf(review);
+      if (!identity) return undefined;
+      const records = await this.read();
+      const history = await this.history(records);
+      if (staleness(history, identity)) return undefined;
+      const held = records.find((r) => r.workflowId === review.workflowId && r.state === "retained");
+      if (!held?.guided || !sameScope(held, scope)) return undefined;
+      if (identityFor(history, held.id)?.reviewId === identity.reviewId) return undefined;
+      return structuredClone(held);
+    });
+  }
+  /**
+   * Release a retained guided intent whose work the daemon confirmed has ended (#1019): its admission resolved to
+   * an accepted run, and that run is terminal. Its review is written to the launch history as settled first, so
+   * it is refused if it comes back; then the intent is dropped from the journal. Past SETTLED_LIMIT the oldest
+   * settled reviews are folded into the boundary, which refuses them and anything older. Only the very record that
+   * was confirmed: if it changed since (a receipt recorded, abandoned or replaced), nothing is released. `fence`
+   * runs as in `retain`, before each write.
+   */
+  settleGuided(scope: IntentScope, confirmed: IntentRecord, fence?: () => void): Promise<void> {
+    return this.transaction(async () => {
+      const records = await this.read();
+      const history = await this.history(records);
+      fence?.();
+      const record = records.find((r) => r.id === confirmed.id && sameScope(r, scope));
+      if (
+        !record?.guided ||
+        record.state !== "retained" ||
+        canonicalGuidedValue(record) !== canonicalGuidedValue(confirmed)
+      )
+        throw new Error("The retained intent changed. Refresh before starting new work.");
+      const identity = identityFor(history, record.id);
+      let rows = history.filter((r) => r.state !== "identity" || r.intentId !== record.id);
+      if (identity && !rows.some((r) => r.state === "settled" && r.reviewId === identity.reviewId)) {
+        rows.push({ state: "settled", ...identity });
+        const settled = rows.filter((r) => r.state === "settled");
+        const forgotten: HistoryRow[] = settled.slice(0, Math.max(0, settled.length - SETTLED_LIMIT));
+        if (forgotten.length) {
+          const boundary = Math.max(
+            ...forgotten.map((r) => r.reviewedAt),
+            ...rows.filter((r) => r.state === "boundary").map((r) => r.reviewedAt),
+          );
+          rows = [
+            ...rows.filter((r) => r.state !== "boundary" && !forgotten.includes(r)),
+            { state: "boundary", reviewedAt: boundary },
+          ];
+        }
+      }
+      // History first: if the journal write is lost, the intent is still retained and its review already refused.
+      await this.launches.write(rows, fence);
+      record.state = "abandoned";
+      await this.journal.write(records, fence);
+    });
+  }
+  /** A retained guided intent's review, with the identity the launch history holds for it. */
+  guidedReview(scope: IntentScope, id: string): Promise<LaunchReview> {
+    return this.transaction(async () => {
+      const records = await this.read();
+      const record = records.find((r) => sameScope(r, scope) && r.id === id && r.state === "retained" && r.guided);
+      if (!record) throw new Error("The retained guided intent is unavailable in this authenticated scope.");
+      const identity = identityFor(await this.history(records), id);
+      return { ...structuredClone(record.guided!.review), ...identity };
     });
   }
   guided(scope: IntentScope, id: string): Promise<IntentRecord> {
