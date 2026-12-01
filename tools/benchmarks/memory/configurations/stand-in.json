@@ -1,0 +1,6 @@
+{
+  "id": "stand-in",
+  "description": "One stand-in agent does every request. Deterministic, for testing the harness.",
+  "workflow": "memory-bench-single",
+  "roles": { "bench-worker": "stand-in" }
+}

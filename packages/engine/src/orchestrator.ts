@@ -11,6 +11,7 @@ import { configuredGenerationSecrets, launchProvenance } from "./configuration-p
 
 import {
   AgentRegistry,
+  askJudgeNote,
   LocalHost,
   isAbsoluteCommand,
   mcpServerDefinitionDigest,
@@ -31,6 +32,8 @@ import {
   type CapabilityManifest,
   type ResolvedMcpServer,
   describeError,
+  elicitationOf,
+  parseElicitationAnswer,
   evaluateCondition,
   effectAbandoned,
   evaluateExpression,
@@ -83,7 +86,7 @@ import {
   type Workspace,
   type SecretRef,
 } from "@orca/core";
-import { reduceRun } from "@orca/core";
+import { reduceRun, type OrcaConfig } from "@orca/core";
 import {
   DEFAULT_LEASE_TTL_MS,
   executionEvents,
@@ -122,7 +125,7 @@ import {
 import { PlanService } from "./plan/service.js";
 import { recoverReleasedWorkItem } from "./program/work-items.js";
 import { RunContext } from "./run-context.js";
-import type { LiveHumanInput, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
+import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
 import { checkpointSeed, resumeBlocked } from "./checkpoint-attempt.js";
 import { gitRefMoved, gitRefRefusal, LocalWorkspaceProvider, type WorkspaceProvider } from "./workspace/provider.js";
@@ -154,8 +157,27 @@ export interface SessionOrigin {
   runId: string;
   generationId?: string;
   remotes?: readonly RemoteDaemonSpec[];
+  /**
+   * The `review` settings of the generation the run is bound to (#701), present exactly when
+   * `generationId` is. A session's plain-rule judge is prepared from these, never from boot config.
+   */
+  review?: OrcaConfig["review"];
+  /** Aborts when the run is cancelled, so work done to open the session stops with it. */
+  signal?: AbortSignal;
 }
 export type SessionFactory = (options: OpenSessionOptions & { origin?: SessionOrigin }) => Promise<AgentSession>;
+
+const cancelledBeforeOpen = new WeakSet<object>();
+/**
+ * The error a session factory throws when the run was cancelled before it opened the agent at
+ * all (#701: during judge preparation). It is no handshake, so it is not counted against the
+ * agent's health; every other error from the factory still is.
+ */
+export function sessionCancelledBeforeOpen(message: string): OrcaError {
+  const error = new OrcaError("CANCELLED", message);
+  cancelledBeforeOpen.add(error);
+  return error;
+}
 
 export interface OrchestratorOptions {
   /** Trusted current authority for bounded first attachment of admitted roots. */
@@ -1298,6 +1320,11 @@ export class Orchestrator {
     const state = fresh;
     if (request.kind === "permission")
       throw new OrcaError("RUN_STATE", "tool permission callbacks cannot be answered from a parked log", {
+        liveInputState: "expired",
+      });
+    // Nor an agent's question (#1133): the turn that asked it does not outlive its session.
+    if (elicitationOf(request.context))
+      throw new OrcaError("RUN_STATE", "an agent's question cannot be answered from a parked log", {
         liveInputState: "expired",
       });
     if (state.run.status !== "paused")
@@ -2477,8 +2504,14 @@ export class Orchestrator {
   private sessionOrigin(rc: RunContext): SessionOrigin {
     const generation = this.contextGenerations.get(rc);
     return generation
-      ? { runId: rc.id, generationId: generation.snapshot.id, remotes: generation.snapshot.config.remotes }
-      : { runId: rc.id };
+      ? {
+          runId: rc.id,
+          generationId: generation.snapshot.id,
+          remotes: generation.snapshot.config.remotes,
+          review: generation.snapshot.config.review,
+          signal: rc.abort.signal,
+        }
+      : { runId: rc.id, signal: rc.abort.signal };
   }
 
   private interruptedChild(rc: RunContext, step: StepRun, branch: string | undefined): string | undefined {
@@ -3093,6 +3126,32 @@ export class Orchestrator {
     // Opening a session *is* the ACP handshake, so it is also where agent health comes from:
     // one that returns is a live agent, one that throws is a spawn or handshake that failed.
     // Nothing polls - health only ever reflects work a run asked for (#222).
+    /** The live callback an agent-held ask (a permission or a question) is answered through. */
+    const liveBindingFor = (
+      invocation: Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[1],
+    ): LiveInputBinding | undefined =>
+      this.liveInput && invocation
+        ? {
+            identity: {
+              instanceId: this.liveInput.port.instanceId,
+              sessionId: invocation.sessionId,
+              turnId: invocation.turnId,
+              invocationId: invocation.invocationId,
+            },
+            signal: AbortSignal.any([rc.abort.signal, invocation.signal, this.liveInput.executionSignal(rc.id)]),
+            withOwnership: <T>(operation: () => Promise<T>) =>
+              rc.withOwnership(async () => {
+                // Polling expires idle asks; acceptance must also check the initiating
+                // actor now, after acquiring the original interpreter's lease mutex.
+                if (this.liveInput!.executionSignal(rc.id).aborted)
+                  throw new OrcaError("RUN_STATE", "live execution authority expired", {
+                    liveInputState: "expired",
+                  });
+                return operation();
+              }),
+            emitOwned: (event: Parameters<RunContext["emitOwned"]>[0]) => rc.emitOwned(event),
+          }
+        : undefined;
     const handshake = this.agents.health.begin(agent.id);
     let session: AgentSession;
     let continuity: Parameters<NonNullable<OpenSessionOptions["onSessionContinuity"]>>[0] | undefined;
@@ -3139,31 +3198,9 @@ export class Orchestrator {
         // Each `ask` permission is its own human-input request: an agent may block on
         // several tool calls at once, and every one must be listed, answerable and
         // logged independently (one id per session made concurrent asks collide).
-        askPermission: async (req, invocation) => {
+        askPermission: async (req, invocation, judged) => {
           const stepRunId = current.step.id;
-          const live =
-            this.liveInput && invocation
-              ? {
-                  identity: {
-                    instanceId: this.liveInput.port.instanceId,
-                    sessionId: invocation.sessionId,
-                    turnId: invocation.turnId,
-                    invocationId: invocation.invocationId,
-                  },
-                  signal: AbortSignal.any([rc.abort.signal, invocation.signal, this.liveInput.executionSignal(rc.id)]),
-                  withOwnership: <T>(operation: () => Promise<T>) =>
-                    rc.withOwnership(async () => {
-                      // Polling expires idle asks; acceptance must also check the initiating
-                      // actor now, after acquiring the original interpreter's lease mutex.
-                      if (this.liveInput!.executionSignal(rc.id).aborted)
-                        throw new OrcaError("RUN_STATE", "live execution authority expired", {
-                          liveInputState: "expired",
-                        });
-                      return operation();
-                    }),
-                  emitOwned: (event: Parameters<RunContext["emitOwned"]>[0]) => rc.emitOwned(event),
-                }
-              : undefined;
+          const live = liveBindingFor(invocation);
           // One-time choices only, live or parked (#702). An agent's remembered option
           // ("Allow always") would have the agent stop asking for the rest of the session, so
           // a rule removed or expired later would never be consulted; ORCA's own standing
@@ -3198,7 +3235,10 @@ export class Orchestrator {
             // where it is known: an attention card has to name the agent, and the push that
             // opens the card is a pure function of the event it comes from.
             agent: { id: agent.id, hostId: host.spec.id },
-            context: { toolCall: req.toolCall },
+            // What a plain-language rule's judge said before the person was asked (#701), so the
+            // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
+            // never the rule's revision (a content digest) or which judge configuration decided.
+            context: { toolCall: req.toolCall, ...(judged ? { judge: askJudgeNote(judged) } : {}) },
             onRequested: () => {
               pendingAsks++;
             },
@@ -3211,6 +3251,40 @@ export class Orchestrator {
                   .catch(() => undefined);
             },
           });
+        },
+        // An agent's question (#1133, #1169): its own human-input request, held open with the
+        // agent's turn like a permission ask, and answered only by a person. With no live
+        // callback (an unattended or parked run) nobody is asked and the agent hears `cancel`.
+        askElicitation: async (form, invocation, about) => {
+          const stepRunId = current.step.id;
+          const live = liveBindingFor(invocation);
+          const answer = await askHumanInput({
+            port: live ? this.liveInput!.port : humanInput,
+            ...(live ? { live } : {}),
+            emit: (e) => rc.emit(e),
+            clock: this.clock,
+            runId: rc.id,
+            stepRunId,
+            kind: "question",
+            question: form.message || `${agent.id} has a question`,
+            // Free text: the answer is the form's content, checked against `elicitation`.
+            options: [],
+            elicitation: form,
+            agent: { id: agent.id, hostId: host.spec.id },
+            context: { elicitation: form, ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}) },
+            onRequested: () => {
+              pendingAsks++;
+            },
+            onSettled: async () => {
+              pendingAsks--;
+              if (pendingAsks === 0)
+                await rc
+                  .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
+                  .catch(() => undefined);
+            },
+          });
+          // Checked again here: whatever port answered, the agent only ever gets its own form back.
+          return answer === undefined ? undefined : parseElicitationAnswer(form, answer);
         },
         onPermission: (info) => {
           if (rc.abort.signal.aborted) return;
@@ -3283,6 +3357,19 @@ export class Orchestrator {
                       ...(record.rule.index !== undefined ? { index: record.rule.index } : {}),
                       ...(record.rule.file !== undefined ? { file: record.rule.file } : {}),
                       ...(record.rule.capped ? { capped: true } : {}),
+                      // A judged read (#701): field by field, never the rule's revision.
+                      ...(record.rule.judge
+                        ? {
+                            judge: {
+                              verdict: record.rule.judge.verdict,
+                              ...(record.rule.judge.ruleId ? { ruleId: record.rule.judge.ruleId } : {}),
+                              ...(record.rule.judge.reasonCode ? { reasonCode: record.rule.judge.reasonCode } : {}),
+                              ...(record.rule.judge.judgeConfigRef
+                                ? { judgeConfigRef: record.rule.judge.judgeConfigRef }
+                                : {}),
+                            },
+                          }
+                        : {}),
                     },
                   }
                 : {}),
@@ -3301,7 +3388,9 @@ export class Orchestrator {
         },
       });
     } catch (e) {
-      if (!deniedAtDelivery) handshake.failed(e);
+      // Neither a refusal at delivery nor a run cancelled before the agent was opened is a
+      // failed handshake.
+      if (!deniedAtDelivery && !(e instanceof Error && cancelledBeforeOpen.has(e))) handshake.failed(e);
       // A failed open whose process was spawned carries that process's exit; its bounded
       // cleanup may have given up before observing it, so the slot waits for the exit too.
       // An exit that cannot be observed at all (the handle's promise rejects) is not evidence

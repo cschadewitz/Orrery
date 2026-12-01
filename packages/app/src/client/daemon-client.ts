@@ -10,6 +10,15 @@
  * daemon on the same port; a client that only reads never opens a socket.
  */
 import { PROTOCOL_VERSION } from "@orca/protocol";
+import {
+  REMOTES_ENROLL_METHOD,
+  REMOTES_LIST_METHOD,
+  RemotesEnrollResultSchema,
+  RemotesListResultSchema,
+  type RemotesEnrollParams,
+  type RemotesEnrollResult,
+  type RemotesListResult,
+} from "@orca/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orca/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orca/protocol";
 import {
@@ -28,9 +37,11 @@ import type { PreflightParams, PreflightResult } from "../configuration-launch-c
 
 import {
   AGENTS_LIST_METHOD,
+  AGENTS_PING_METHOD,
   ARTIFACTS_GET_METHOD,
   ARTIFACTS_LIST_METHOD,
   AgentsListResultSchema,
+  AgentsPingResultSchema,
   ArtifactsGetResultSchema,
   ArtifactsListResultSchema,
   CLAIMS_LIST_METHOD,
@@ -43,6 +54,9 @@ import {
   ConfigSetResultSchema,
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
   PermissionsSaveJudgedRuleResultSchema,
+  JUDGE_STATUS_METHOD,
+  JudgeStatusResultSchema,
+  type JudgeStatusResult,
   DECISIONS_DECIDE_METHOD,
   DECISIONS_LIST_METHOD,
   DECISIONS_REOPEN_METHOD,
@@ -104,6 +118,8 @@ import {
   socketUrlFor,
   type AgentsListParams,
   type AgentsListResult,
+  type AgentsPingParams,
+  type AgentsPingResult,
   type ArtifactsGetParams,
   type ArtifactsGetResult,
   type ArtifactsListParams,
@@ -669,9 +685,35 @@ export class DaemonClient {
     return this.call(PERMISSIONS_SAVE_JUDGED_RULE_METHOD, params, PermissionsSaveJudgedRuleResultSchema);
   }
 
+  /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
+  judgeStatus(): Promise<JudgeStatusResult> {
+    return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  }
+
+  /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */
+  remotesList(): Promise<RemotesListResult> {
+    return this.call(REMOTES_LIST_METHOD, {}, RemotesListResultSchema);
+  }
+
+  /**
+   * Enroll one of them through the daemon that owns the workspace (protocol 2.13, #1206): pins the
+   * host keys the person gave and proves, or has the remote issue, the credential. A write.
+   */
+  remotesEnroll(params: RemotesEnrollParams): Promise<RemotesEnrollResult> {
+    return this.call(REMOTES_ENROLL_METHOD, params, RemotesEnrollResultSchema);
+  }
+
   /** Every configured agent's handshake health, with what is claimed right now beside it. */
   agentsList(params: Params<AgentsListParams> = {}): Promise<AgentsListResult> {
     return this.call(AGENTS_LIST_METHOD, params, AgentsListResultSchema);
+  }
+
+  /**
+   * Handshake with one agent from the daemon and record the result (#1361). A failed
+   * handshake is a result, not an error: `ok: false` with the reason.
+   */
+  agentsPing(params: AgentsPingParams): Promise<AgentsPingResult> {
+    return this.call(AGENTS_PING_METHOD, params, AgentsPingResultSchema);
   }
 
   /**

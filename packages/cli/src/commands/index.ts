@@ -4,6 +4,7 @@
  */
 import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
+import { continuationRecoveryLog } from "../continuation-recovery-log.js";
 import {
   assertClosedUpdateCommand,
   isClosedUpdateBootstrap,
@@ -46,7 +47,8 @@ import {
   credentialCapabilityUse,
   credentialSecretUse,
   plainRuleJudgeSource,
-  qualifiedJudgeBudget,
+  inspectJudgeBudget,
+  existingJudgeBudget,
   withPlainRuleJudge,
   loopbackCapabilityUse,
   loopbackSecretUse,
@@ -1111,14 +1113,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     : loopbackCapabilityUse(LOCAL_PRINCIPAL);
   const workspaceId = await workspaceIdentity(storeDir);
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
-  // owner's key and disclosure grants and the qualified budget. Token mode only; it passes
-  // sessions through untouched while PLAIN_RULE_JUDGE_ACTIVE is false.
+  // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
+  // settings while they match the active generation's. Token mode only: loopback keeps no
+  // grants, so a loopback session never gets a judge.
   if (authDir)
     app.orchestrator.sessionFactory = withPlainRuleJudge(
       app.orchestrator.sessionFactory,
       plainRuleJudgeSource({
-        config: () => app.config,
-        budget: () => qualifiedJudgeBudget({ storeDir, workspaceId }),
+        // The active generation's, which each run's pinned judge settings must still match.
+        config: () => app.generations.effectiveConfig(),
+        // Never creates budget state: only `orca judge budget init` does (#701 activation review).
+        budget: () => existingJudgeBudget({ storeDir, workspaceId }),
         resolver: orchestratorResolver(app.orchestrator),
         ownership: authDir.ownership,
         credentials: authDir.credentials,
@@ -1208,6 +1213,26 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     runtimeIdle: liveRuntime,
     // Secret reference metadata from the current configuration generation (#336).
     secretsSource: () => app.orchestrator.generations?.current.agents ?? app.agents,
+    // Where the plain-language rule judge's setup stands (#701): the active generation's
+    // settings and a read-only look at its budget.
+    judgeStatusSource: {
+      config: () => app.generations.effectiveConfig(),
+      budget: () => inspectJudgeBudget({ storeDir, workspaceId }),
+    },
+    // Delegation remotes enrolled by this daemon (#1206): the route a workspace the desktop app
+    // set up in first-run admits, since its fence refuses `orca remote enroll`. Only a daemon
+    // that may write its workspace offers it, and only while it holds that workspace's fence.
+    ...(readOnly
+      ? {}
+      : {
+          remotesSource: {
+            configDir: app.configDir,
+            config: () => app.generations.current.snapshot.config,
+            receiptsDir: resolvePath(storeDir, "delegations"),
+            principal: async () => `delegate-${workspaceId}`,
+            admitted: () => app.firstRunWriter?.check() ?? true,
+          },
+        }),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {
@@ -1311,11 +1336,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     throw error;
   }
   let recoveringContinuations: Promise<void> | undefined;
+  // One line per change of state, never one per 5 s tick (#1197): the first failure says
+  // why, the same failure again says nothing, and a pass after a failure says it cleared.
+  const recoveryLog = continuationRecoveryLog(app.logger);
   const recoverContinuations = () => {
     if (!daemon.recoverContinuations || recoveringContinuations) return;
     recoveringContinuations = daemon
       .recoverContinuations()
-      .catch(() => app.logger.warn("Continuation recovery requires explicit attention"))
+      .then(
+        () => recoveryLog.passed(),
+        (error: unknown) => recoveryLog.failed(error),
+      )
       .finally(() => {
         recoveringContinuations = undefined;
       });

@@ -109,8 +109,30 @@ function Create({
   );
 }
 
+/**
+ * What leaving an agent's policy field out means, for the fields whose default the metadata
+ * cannot show: the native hook read as "Absent" and "Default withheld", and never said that
+ * absence is off or how to opt in (#1109). Keyed on the field under `agents[n]`.
+ */
+const AGENT_FIELD_NOTES: Record<string, string> = {
+  nativeToolHook:
+    "Off when absent: no native pre-tool hook. experimental opts this agent in (docs/agent-hook-coverage.md).",
+  codexExecGate: "Off when absent. experimental is refused for now.",
+  "diagnostics.toolCalls": "off when absent: nothing is recorded. keep needs nativeToolHook: experimental.",
+};
+
+function fieldNote(path: DocumentPath): string | undefined {
+  if (path[0] !== "agents" || typeof path[1] !== "number") return undefined;
+  return AGENT_FIELD_NOTES[path.slice(2).join(".")];
+}
+
+/** Whether leaving the field out gives a default (#1358): its reset then reads "Reset to default", else "Clear". */
+function hasDefault(shape: FieldShape): boolean {
+  return shape.default.state === "available" || shape.default.state === "withheld";
+}
+
 function defaultHelp(shape: FieldShape): string {
-  if (shape.default.state === "withheld") return "Default withheld.";
+  if (shape.default.state === "withheld") return "Default not shown.";
   if (shape.default.state === "metadata-unavailable") return "Default metadata unavailable.";
   if (shape.default.state === "available")
     return `Default when absent: ${JSON.stringify(shape.default.value)}. Explicit values are saved only when edited.`;
@@ -167,14 +189,19 @@ export function StructuredForm(form: StructuredFormProps): JSX.Element {
         {value === undefined ? "Absent. " : value === null ? "Explicit null. " : "Explicit value. "}
         {defaultHelp(shape)}
       </Text>
+      {fieldNote(path) !== undefined && <Text style="caption">{fieldNote(path)}</Text>}
       {error !== undefined && shape.kind !== "scalar" && <Text style="caption">{error}</Text>}
       {value !== undefined && shape.acceptsAbsent === true && (
-        <Action edits={[{ kind: "remove", path }]} form={form} aria-label={`Remove ${displayPath}`}>
-          Use absence
+        <Action
+          edits={[{ kind: "remove", path }]}
+          form={form}
+          aria-label={hasDefault(shape) ? `Reset to default: ${displayPath}` : `Clear: ${displayPath}`}
+        >
+          {hasDefault(shape) ? "Reset to default" : "Clear"}
         </Action>
       )}
       {value !== null && shape.acceptsNull === true && (
-        <Action edits={[{ kind: "set", path, value: null }]} form={form} aria-label={`Set ${displayPath} to null`}>
+        <Action edits={[{ kind: "set", path, value: null }]} form={form} aria-label={`Set null: ${displayPath}`}>
           Set null
         </Action>
       )}
@@ -205,6 +232,33 @@ export function StructuredForm(form: StructuredFormProps): JSX.Element {
         <Text style="caption">The value does not match supported metadata. Use authorized raw editing.</Text>
       )}
     </div>
+  );
+}
+
+/** Whether entries of this item shape carry an `id` or `name` that can title them (#1357). */
+function namesEntries(item: FieldShape): boolean {
+  if (item.kind === "object") return Object.hasOwn(item.fields, "id") || Object.hasOwn(item.fields, "name");
+  if (item.kind === "union") return Object.values(item.branches).some(namesEntries);
+  return false;
+}
+
+/**
+ * The title of each array entry card (#1357): its `id`, then its `name`, or "New entry" while it
+ * has neither, when the item shape declares one of those fields. Other lists keep a positional
+ * title. A title shared by two entries gains its position so every Delete and Move stays distinct.
+ */
+export function entryTitles(item: FieldShape, entries: readonly unknown[]): readonly (string | undefined)[] {
+  if (!namesEntries(item)) return entries.map(() => undefined);
+  const titles = entries.map((entry) => {
+    if (isObject(entry))
+      for (const key of ["id", "name"]) {
+        const candidate = entry[key];
+        if (typeof candidate === "string" && candidate.trim() !== "") return candidate;
+      }
+    return "New entry";
+  });
+  return titles.map((title, index) =>
+    titles.indexOf(title) === titles.lastIndexOf(title) ? title : `${title} (${index + 1})`,
   );
 }
 
@@ -242,47 +296,52 @@ function ArrayEntries({
     ((row?.querySelector("input, select") ?? row?.querySelector("button")) as HTMLElement | null)?.focus();
   }, [entries]);
   const displayPath = pathLabel(form.path);
+  const titles = entryTitles(shape.item, entries);
   return (
     <div ref={root}>
       {entries.length === 0 && <Text style="caption">No entries.</Text>}
-      {entries.map((entry, index) => (
-        <div key={form.rowKey(form.path, index)} data-entry-row>
-          <Card eyebrow={`Entry ${index + 1}`}>
-            <StructuredForm
-              {...form}
-              shape={shape.item}
-              value={entry}
-              path={[...form.path, index]}
-              label={`${form.label} entry`}
-            />
-            <Action
-              edits={[{ kind: "remove", path: [...form.path, index] }]}
-              form={actionForm}
-              aria-label={`Delete ${displayPath}[${index}]`}
-            >
-              Delete entry
-            </Action>
-            {index > 0 && (
+      {entries.map((entry, index) => {
+        const title = titles[index];
+        const named = title ?? `${displayPath}[${index}]`;
+        return (
+          <div key={form.rowKey(form.path, index)} data-entry-row>
+            <Card eyebrow={title ?? `Entry ${index + 1}`}>
+              <StructuredForm
+                {...form}
+                shape={shape.item}
+                value={entry}
+                path={[...form.path, index]}
+                label={title ?? `${form.label} entry`}
+              />
               <Action
-                edits={[{ kind: "move", path: form.path, from: index, to: index - 1 }]}
+                edits={[{ kind: "remove", path: [...form.path, index] }]}
                 form={actionForm}
-                aria-label={`Move ${displayPath}[${index}] up`}
+                aria-label={`Delete entry: ${named}`}
               >
-                Move up
+                Delete entry
               </Action>
-            )}
-            {index < entries.length - 1 && (
-              <Action
-                edits={[{ kind: "move", path: form.path, from: index, to: index + 1 }]}
-                form={actionForm}
-                aria-label={`Move ${displayPath}[${index}] down`}
-              >
-                Move down
-              </Action>
-            )}
-          </Card>
-        </div>
-      ))}
+              {index > 0 && (
+                <Action
+                  edits={[{ kind: "move", path: form.path, from: index, to: index - 1 }]}
+                  form={actionForm}
+                  aria-label={`Move up: ${named}`}
+                >
+                  Move up
+                </Action>
+              )}
+              {index < entries.length - 1 && (
+                <Action
+                  edits={[{ kind: "move", path: form.path, from: index, to: index + 1 }]}
+                  form={actionForm}
+                  aria-label={`Move down: ${named}`}
+                >
+                  Move down
+                </Action>
+              )}
+            </Card>
+          </div>
+        );
+      })}
       <div data-add-entry>
         <Create
           shape={shape.item}
@@ -442,7 +501,7 @@ function RecordEntries({
               <Action
                 edits={[{ kind: "remove", path: [...path, entryKey] }]}
                 form={deletionForm}
-                aria-label={`Delete ${pathLabel([...path, entryKey])}`}
+                aria-label={`Delete entry: ${pathLabel([...path, entryKey])}`}
               >
                 Delete entry
               </Action>
@@ -561,7 +620,7 @@ function EnvEntries({
                   <Action
                     edits={[{ kind: "remove", path: [...path, variable] }]}
                     form={form}
-                    aria-label={`Delete ${pathLabel([...path, variable])}`}
+                    aria-label={`Delete variable: ${pathLabel([...path, variable])}`}
                   >
                     Delete variable
                   </Action>

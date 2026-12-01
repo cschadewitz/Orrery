@@ -1,0 +1,150 @@
+# ORCA's gate in Codex's executor path (#1026) against the real Codex ACP adapter and the
+# Codex it depends on, pinned below. A scripted local stand-in for the OpenAI Responses API
+# answers for the model, so the run needs no account, key or secret and costs nothing.
+#
+# It observes on the installed pair what the unit tests cannot: with CODEX_EXEC_SERVER_URL
+# pointing at the gate, every shell command, every byte typed into a running command
+# (`write_stdin`, which no hook sees), every patch and every image read arrives at the gate,
+# and one the gate refuses does not happen. It also observes that a call fails when ORCA's
+# part fails: the policy cannot be decided, the gate is closed, the gate never admitted the
+# runtime, or the connection lacks the session's token. No run weakens a guard that is in
+# use: the gate is not wired into ORCA's sessions here, and nothing claims a support tier.
+#
+# Every run is made twice: with the executor started as ORCA's own child, and with it in the
+# user, pid and mount namespaces ORCA makes for it through the system's bubblewrap
+# (packages/agents/src/codex-exec-isolation.ts), closed: started through the system's
+# `unshare`, so that no mount made on the host afterwards appears inside. There it also observes that a process a
+# command left running is gone when the executor ends, and that a command a rule allowed
+# cannot reach what ORCA masks under any name. The namespace tests that need no Codex run
+# here too, because this job is where bubblewrap is known to be installed and usable.
+#
+# CODEX_ADAPTER_VERSION and CODEX_VERSION are the pair ORCA has verified
+# (CODEX_HOOK_VERIFIED_PAIRS in packages/agents/src/native-tool-hook-session.ts). The suite
+# checks that the Codex it puts behind the gate is the image pinned for that adapter, so
+# moving to another pair is a reviewed change to both. `codex exec-server` is experimental
+# upstream; the weekly run sees a change in behaviour behind the pins.
+name: Codex exec gate acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - packages/agents/src/codex-exec-gate.ts
+      - packages/agents/src/codex-exec-gate-policy.ts
+      - packages/agents/src/codex-exec-isolation.ts
+      - packages/agents/src/codex-exec-gate-session.ts
+      - packages/cli/test/codex-exec-gate-route-1026.test.ts
+      - packages/agents/src/claude-pre-tool-hook.ts
+      - packages/agents/src/native-tool-hook-session.ts
+      - packages/agents/src/acp-session.ts
+      - packages/agents/src/permissions.ts
+      - packages/agents/test/codex-exec-isolation-1026.test.ts
+      - packages/cli/test/codex-exec-gate-acceptance-1026.test.ts
+      - packages/cli/test/codex-model-stand-in.ts
+      - .github/workflows/codex-exec-gate-acceptance.yml
+  schedule:
+    - cron: "52 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-exec-gate-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CODEX_ADAPTER_VERSION: 2.9.0
+  CODEX_VERSION: 0.171.0
+
+jobs:
+  linux:
+    name: codex exec gate acceptance (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install the pinned Codex ACP adapter and Codex outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/codex-adapter"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts \
+            "@agentclientprotocol/codex-acp@${CODEX_ADAPTER_VERSION}" "@openai/codex@${CODEX_VERSION}"
+          test "$(node -p 'require("@openai/codex/package.json").version')" = "$CODEX_VERSION"
+          entry="$d/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+          test -f "$entry"
+          bin="$d/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"
+          test "$("$bin" --version)" = "codex-cli ${CODEX_VERSION}"
+          echo "ORCA_CODEX_ADAPTER=$entry" >> "$GITHUB_ENV"
+
+      # The isolated executor needs the system's bubblewrap, and leave for a plain process to
+      # make a user namespace. A closed executor is started through the system's `unshare`
+      # (it makes the mount namespace whose mounts follow none of the host's), which needs the
+      # same leave. Where the runner withholds that leave through AppArmor, the exception is
+      # given to those two programs alone, as ci.yml gives it to the app's own sandbox. This is
+      # a fixture of this test run. It is not something ORCA does on a host, and it shows
+      # nothing about a host with its stock policy: an installed ORCA would have to be given
+      # that leave by the host, or have no closed executor there. Nothing else is loosened.
+      - name: Install bubblewrap and check it and unshare can make a user namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v bwrap || { sudo apt-get update -q && sudo apt-get install -y -q bubblewrap; }
+          exe=$(readlink -f /usr/bin/bwrap)
+          test "$(stat -c '%u' "$exe")" = 0
+          hop=$(readlink -f /usr/bin/unshare)
+          test "$(stat -c '%u' "$hop")" = 0
+          try() { "$exe" --unshare-user --unshare-pid --dev-bind / / --proc /proc /bin/true; }
+          # The closed executor's own start: bubblewrap inside a mount namespace made private.
+          closed() {
+            "$hop" --user --map-current-user --mount --propagation private -- \
+              "$exe" --unshare-user --unshare-pid --dev-bind / / --proc /proc /bin/true
+          }
+          if ! try || ! closed; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              "profile orca-bwrap-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
+              "profile orca-unshare-userns \"$hop\" flags=(unconfined) {" '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/orca-bwrap-userns > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/orca-bwrap-userns
+            sudo grep -q '^orca-bwrap-userns ' /sys/kernel/security/apparmor/profiles
+            sudo grep -q '^orca-unshare-userns ' /sys/kernel/security/apparmor/profiles
+            try
+            closed
+            echo "user namespaces: allowed for $exe and $hop by the profiles orca-bwrap-userns and orca-unshare-userns"
+          fi
+          bwrap --version
+          unshare --version
+          echo "apparmor_restrict_unprivileged_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+          echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo absent)"
+          # From here a namespace test that cannot run is a failure, not a skip.
+          echo "ORCA_REQUIRE_EXEC_ISOLATION=1" >> "$GITHUB_ENV"
+
+      - name: Run the acceptance tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/codex-exec-gate-acceptance-1026.test.ts \
+            packages/agents/test/codex-exec-isolation-1026.test.ts \
+            packages/cli/test/codex-exec-gate-route-1026.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/acceptance.json"
+          # The suite is skipped without the adapter; here every test has to have run.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every acceptance test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/acceptance.json"

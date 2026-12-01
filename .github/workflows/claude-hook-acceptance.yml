@@ -31,6 +31,8 @@ on:
       - packages/agents/src/bin/hook-output-guard.ts
       - packages/agents/test/fixtures/hook-output-guard/**
       - packages/agents/src/acp-session.ts
+      - packages/agents/src/claude-mode.ts
+      - packages/agents/src/claude-code-options.ts
       - packages/agents/src/permissions.ts
       - packages/cli/src/bootstrap.ts
       - packages/cli/test/claude-hook-acceptance-704.test.ts
@@ -51,8 +53,6 @@ concurrency:
 env:
   CLAUDE_ADAPTER_VERSION: 0.109.1
   OTHER_CLAUDE_SDK_VERSION: 0.3.329
-  # Temporary: see the adapter install step. Remove once npm serves @anthropic-ai/sdk 1.13.0.
-  ANTHROPIC_SDK_OVERRIDE: 1.12.0
 
 jobs:
   linux:
@@ -80,11 +80,6 @@ jobs:
           mkdir -p "$d"
           cd "$d"
           npm init -y >/dev/null
-          # The adapter's Claude Agent SDK takes @anthropic-ai/sdk as a peer (>=0.93.0), so npm
-          # installs the newest one. The registry lists 1.13.0, but its tarball returns 404, so
-          # the install fails. Pin the last version that installs. Remove this override once
-          # npm serves the 1.13.0 tarball.
-          npm pkg set "overrides.@anthropic-ai/sdk=${ANTHROPIC_SDK_OVERRIDE}"
           npm install --no-audit --no-fund --ignore-scripts "@agentclientprotocol/claude-agent-acp@${CLAUDE_ADAPTER_VERSION}"
           entry="$d/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
           test -f "$entry"
@@ -102,6 +97,17 @@ jobs:
           bin="$d/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
           "$bin" --version
           echo "ORCA_CLAUDE_OTHER_RUNTIME=$bin" >> "$GITHUB_ENV"
+
+      # Claude Code's command sandbox (sandbox: on, #1134) runs on bubblewrap and socat. Ubuntu
+      # 24.04 keeps unprivileged user namespaces behind AppArmor, which bubblewrap needs.
+      - name: Install Claude Code's sandbox prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / true
 
       - name: Run the acceptance tests
         shell: bash

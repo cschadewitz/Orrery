@@ -7,7 +7,9 @@ import { expect, it } from "vitest";
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 const workflow = (name) => parse(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8"));
 
-const release = workflow("release-publish.yml").jobs.check.steps;
+// The release's checks: hosted identity and authorization (`check`), then the test work (`verify`).
+const publishJobs = workflow("release-publish.yml").jobs;
+const release = [...publishJobs.check.steps, ...publishJobs.verify.steps];
 const ci = workflow("ci.yml").jobs.check.steps;
 const RETRY = "Retry admission acceptance (CLI and ACP)";
 const position = (steps, run) => steps.findIndex((step) => step.run === run);
@@ -31,7 +33,11 @@ it("requires production MCP acceptance rather than letting it skip", () => {
 it("runs every static check ci.yml's full path runs", () => {
   for (const run of ["pnpm run typecheck", "pnpm run design:check", "pnpm run format:check", "pnpm run lint"])
     expect(position(release, run), run).toBeGreaterThan(-1);
-  expect(release[position(release, "pnpm run lint")].env).toEqual(ci[position(ci, "pnpm run lint")].env);
+  // ci.yml's lint settings, single-threaded whatever the runner asks for.
+  expect(release[position(release, "pnpm run lint")].env).toEqual({
+    ...ci[position(ci, "pnpm run lint")].env,
+    ESLINT_CONCURRENCY: "off",
+  });
 });
 
 it("bounds workers and runs the no-skip retry acceptance exactly as ci.yml does", () => {
@@ -64,7 +70,7 @@ it("rehearses a release on dry_run without tagging, publishing or feeding anythi
   expect(file.jobs.publish.if).toBe("${{ !inputs.dry_run }}");
   const rehearsal = file.jobs.rehearsal;
   expect(rehearsal.if).toBe("${{ inputs.dry_run }}");
-  expect(rehearsal.needs).toEqual(["check", "desktop", "app-verification"]);
+  expect(rehearsal.needs).toEqual(["check", "verify", "desktop", "app-verification"]);
   // It checks the assets and creates no release or draft, so there is nothing to clean up.
   expect(rehearsal.permissions).toBeUndefined(); // the workflow's read-only token
   expect(rehearsal.steps.map((s) => s.name ?? s.uses.split("@")[0])).toEqual([
@@ -158,7 +164,9 @@ it("never hands a write token to the ref under test (#863)", () => {
           ? { actions: "write" }
           : name === "check"
             ? { contents: "read", checks: "read" }
-            : null;
+            : name === "verify"
+              ? { contents: "read" }
+              : null;
     expect(job.permissions ?? null, name).toEqual(expected);
     for (const step of job.steps.filter((s) => s.uses?.startsWith("actions/checkout@")))
       expect(step.with["persist-credentials"], name).toBe(false);
@@ -175,6 +183,38 @@ it("never hands a write token to the ref under test (#863)", () => {
   }
   // Required for a release; a rehearsal of a ref that predates it reports not applicable.
   expect(file.jobs["app-verification"].with.upgrade_launch_required).toBe("${{ !inputs.dry_run }}");
+
+  // Release verification runs on Tyler's runners when one is idle, picked with the workflow
+  // revision's tooling after `check` authorized the commit, and with ci.yml's worker cap and
+  // pnpm cache for the runner it gets. Only a trusted source (a real release dispatched from
+  // the default branch, or a merged release pull request) gets the health endpoint.
+  const trusted =
+    "(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !inputs.dry_run) || (github.event_name == 'pull_request' && github.event.pull_request.merged)";
+  const runner = file.jobs.runner;
+  expect(runner.needs).toBe("check");
+  expect(runner["runs-on"]).toBe("ubuntu-24.04");
+  expect(runner.steps[0].with).toEqual({ "sparse-checkout": "tools", "persist-credentials": false });
+  expect(runner.steps[1]).toEqual({
+    id: "pick",
+    env: {
+      FORCE_HOSTED: `\${{ !(${trusted}) && 'true' || vars.CI_FORCE_HOSTED }}`,
+      HEALTH_URL: `\${{ (${trusted}) && secrets.CI_RUNNER_HEALTH_URL || '' }}`,
+    },
+    run: "node tools/linux-runner.js",
+  });
+  const verify = file.jobs.verify;
+  expect(verify.needs).toEqual(["check", "runner"]);
+  expect(verify["runs-on"]).toBe("${{ fromJSON(needs.runner.outputs.runner) }}");
+  expect(verify.env.WORKERS_CAP).toBe("${{ contains(needs.runner.outputs.runner, 'tyler') && '20' || '2' }}");
+  expect(verify.steps.find((s) => s.uses?.startsWith("actions/setup-node@")).with.cache).toBe(
+    "${{ !inputs.dry_run && !contains(needs.runner.outputs.runner, 'tyler') && 'pnpm' || '' }}",
+  );
+  // The same trusted ref `check` checked out, then held to the commit `check` pinned.
+  expect(verify.steps[0].with.ref).toBe(
+    file.jobs.check.steps.find((s) => s.uses?.startsWith("actions/checkout@")).with.ref,
+  );
+  expect(verify.steps[1].env).toEqual({ SHA: "${{ needs.check.outputs.sha }}" });
+  expect(verify.steps[1].run).toContain('"$(git rev-parse HEAD)" != "$SHA"');
 
   // Desktop picks runners and its matrix with the workflow revision's tooling, not the ref's.
   const desktop = workflow("desktop.yml");
@@ -367,6 +407,13 @@ it("signs the server bundle only from main, in a job that runs none of the relea
   expect(staging).toContain("python:3.12-slim-bookworm");
   expect(staging).toContain("stage --bundle");
   expect(staging).toContain("for tool in gh git mise pnpm node; do");
+  // The staging user is a synthetic, named, non-root account added to the image's own account
+  // files, never the runner's, and the container checks that its uid resolves to it.
+  expect(staging).toContain('docker run --rm "$image" cat /etc/passwd > "$accounts/passwd"');
+  expect(staging).toContain('echo "orca-stage:x:$uid:$gid:ORCA staging:$srv:/usr/sbin/nologin" >> "$accounts/passwd"');
+  expect(staging).toContain('-v "$accounts/passwd:/etc/passwd:ro" -v "$accounts/group:/etc/group:ro"');
+  expect(staging).not.toContain("-v /etc/passwd");
+  expect(staging).toContain('if [ "$name" != orca-stage ] || [ "$(id -u)" = 0 ]; then');
 });
 
 it("pins the same signer identity in the workflow and the adapter (#876)", () => {
@@ -376,11 +423,15 @@ it("pins the same signer identity in the workflow and the adapter (#876)", () =>
     'BUNDLE_SIGNER = f"https://github.com/{BUNDLE_REPOSITORY}/.github/workflows/release-server-bundle.yml@refs/heads/main"',
   );
   expect(adapter).toContain('BUNDLE_TRIGGER = "workflow_dispatch"');
+  // The signer installs the cosign the adapter verifies with, checked against the same digest.
   const sign = workflow("release-server-bundle.yml").jobs.sign.steps;
-  expect(sign.find((step) => step.uses?.startsWith("sigstore/cosign-installer@")).with).toEqual({
-    "cosign-release": "v3.1.4",
-  });
-  expect(adapter).toContain('COSIGN_VERSION = "v3.1.4"');
+  const install = sign.find((step) => step.name === "Install the pinned cosign");
+  expect(adapter).toContain(`COSIGN_VERSION = "${install.env.COSIGN_VERSION}"`);
+  expect(adapter).toContain(`"x86_64": ("cosign-linux-amd64", "${install.env.COSIGN_SHA256}")`);
+  expect(install.run).toContain("sha256sum -c -");
+  expect(install.run).toContain("/cosign-linux-amd64");
+  // Only GitHub's own actions run while the job holds its OIDC token.
+  for (const step of sign) if (step.uses) expect(step.uses).toMatch(/^actions\//);
 });
 
 it("accepts the signed arm64 installer on a GitHub-hosted arm64 machine, unattended (#889)", () => {
@@ -444,13 +495,14 @@ it("binds each server bundle run to its version and commit (#876)", () => {
   const file = workflow("release-server-bundle.yml");
   expect(file["run-name"]).toBe("Release (server bundle) v${{ inputs.version }} at ${{ inputs.source_sha }}");
   const script = readFileSync("tools/deploy/release-attach.sh", "utf8");
-  expect(script).toContain("|Release (server bundle) v$version at $sha");
+  expect(script).toContain("|$(server_title) v$version at $sha");
+  expect(script).toContain('echo "Release (server bundle)"');
   // The receipt names the jobs exactly as the workflow does.
   for (const job of ["sign", "verify"]) expect(script).toContain(`"${file.jobs[job].name}"`);
   expect(file.jobs.attach.name).toBe(
     "server bundle receipt: release ${{ needs.resolve.outputs.id }} v${{ inputs.version }} ${{ inputs.source_sha }} ${{ needs.verify.outputs.receipt }}",
   );
-  expect(script).toContain('receipt="server bundle receipt: release $id v$version $sha $(receipt_hash');
+  expect(script).toContain('local prefix="server bundle receipt"');
   // The receipt is computed only after the clean-host stage, and the attach uploads only those bytes.
   const steps = file.jobs.verify.steps.map((step) => step.name ?? step.uses);
   expect(steps.indexOf("The receipt for exactly these bytes")).toBeGreaterThan(
@@ -458,6 +510,53 @@ it("binds each server bundle run to its version and commit (#876)", () => {
   );
   expect(file.jobs.attach.needs).toEqual(["resolve", "verify"]);
   expect(file.jobs.attach.steps.at(-1).env.VERIFIED).toBe("${{ needs.verify.outputs.digests }}");
+});
+
+it("binds each Windows server bundle run to its version and commit, separately from Linux (#1238)", () => {
+  const file = workflow("release-server-bundle-windows.yml");
+  expect(file["run-name"]).toBe("Release (Windows server bundle) v${{ inputs.version }} at ${{ inputs.source_sha }}");
+  expect(file.env.SERVER_PLATFORM).toBe("win-x64");
+  const script = readFileSync("tools/deploy/release-attach.sh", "utf8");
+  expect(script).toContain('echo "Release (Windows server bundle)"');
+  expect(script).toContain("echo release-server-bundle-windows.yml");
+  for (const job of ["sign", "verify"]) expect(script).toContain(`"${file.jobs[job].name}"`);
+  expect(file.jobs.verify["runs-on"]).toMatch(/^windows-/);
+  // The build runs the release commit's code in the default branch's context: no shared cache.
+  const node = file.jobs.build.steps.find((step) => step.uses?.startsWith("actions/setup-node@"));
+  expect(node.with["package-manager-cache"]).toBe(false);
+  expect(node.with.cache).toBeUndefined();
+  expect(file.jobs.attach.name).toBe(
+    "windows server bundle receipt: release ${{ needs.resolve.outputs.id }} v${{ inputs.version }} ${{ inputs.source_sha }} ${{ needs.verify.outputs.receipt }}",
+  );
+  expect(script).toContain('prefix="windows server bundle receipt"');
+  // Signed by this workflow's own identity, and verified on Windows against exactly it.
+  const identity = ".github/workflows/release-server-bundle-windows.yml@refs/heads/main";
+  expect(file.jobs.sign.steps.find((step) => step.name === "Sign").run).toContain(identity);
+  const check = file.jobs.verify.steps.find(
+    (step) => step.name === "Verify the signature with the pinned cosign for Windows",
+  );
+  expect(check.run).toContain(identity);
+  expect(check.env.COSIGN_VERSION).toBe(
+    file.jobs.sign.steps.find((step) => step.name === "Install the pinned cosign").env.COSIGN_VERSION,
+  );
+  // The receipt is computed only after the clean-host run, and the attach uploads only those bytes.
+  const steps = file.jobs.verify.steps.map((step) => step.name ?? step.uses);
+  expect(steps.indexOf("The receipt for exactly these bytes")).toBeGreaterThan(
+    steps.indexOf("Unpack it with Windows' own tools and run it with its node.exe"),
+  );
+  expect(file.jobs.attach.needs).toEqual(["resolve", "verify"]);
+  expect(file.jobs.attach.concurrency.group).toBe("release-draft-writes");
+  expect(file.jobs.attach.steps.at(-1).env.VERIFIED).toBe("${{ needs.verify.outputs.digests }}");
+});
+
+it("starts the Windows server bundle with the 0.9 line in the dispatch and in release-attach.sh alike (#1238)", () => {
+  const dispatch = workflow("release-publish.yml").jobs["server-bundle"].steps[1].run;
+  const script = readFileSync("tools/deploy/release-attach.sh", "utf8");
+  const from = script.match(/^WIN_SERVER_FROM=(\S+)$/m)[1];
+  expect(from).toBe("0.9.0");
+  expect(dispatch).toContain(`WIN_SERVER_FROM=${from}`);
+  expect(dispatch.indexOf("WIN_SERVER_FROM=")).toBeLessThan(dispatch.indexOf("gh workflow run"));
+  expect(dispatch).toContain("gh workflow run release-server-bundle-windows.yml");
 });
 
 it("starts the server bundle with the 0.8 line in the dispatch and in release-attach.sh alike (#876)", () => {
@@ -468,4 +567,81 @@ it("starts the server bundle with the 0.8 line in the dispatch and in release-at
   expect(dispatch).toContain(`SERVER_FROM=${from}`);
   expect(dispatch.indexOf("SERVER_FROM=")).toBeLessThan(dispatch.indexOf("gh workflow run"));
   expect(dispatch).toContain('"${VERSION%%-*}" | sort -V | head -n1)" != "$SERVER_FROM"');
+});
+
+it("takes the release's identity only from the hosted check, never from the self-hosted verification", () => {
+  const file = workflow("release-publish.yml");
+  const hosted = (job) => job["runs-on"] === "ubuntu-24.04";
+  // `check` decides what is released and whether it may be: hosted, and it runs none of the
+  // ref's code (no install, no build, no test).
+  const check = file.jobs.check;
+  expect(hosted(check)).toBe(true);
+  expect(Object.keys(check.outputs).sort()).toEqual(["sha", "version"]);
+  for (const step of check.steps) {
+    expect(step.uses?.startsWith("pnpm/") ?? false, step.name).toBe(false);
+    expect(step.run ?? "", step.name).not.toMatch(/\bpnpm\b|npm (ci|install|run)/);
+  }
+  // `verify` only passes or fails: no outputs, and nothing reads any.
+  expect(file.jobs.verify.outputs).toBeUndefined();
+  const text = readFileSync(new URL("../../.github/workflows/release-publish.yml", import.meta.url), "utf8");
+  expect(text).not.toMatch(/needs\.verify\./);
+  // The picked runner is read by `verify` alone.
+  for (const [name, job] of Object.entries(file.jobs))
+    if (name !== "verify") expect(JSON.stringify(job), name).not.toContain("needs.runner.outputs");
+  // Every job that writes or dispatches is hosted, waits for `verify` (directly, or through
+  // `publish`), and takes the commit and version from `check` alone.
+  const writers = ["publish", "sign", "server-bundle", "record-line-release"];
+  for (const name of [...writers, "rehearsal"]) {
+    const job = file.jobs[name];
+    expect(hosted(job), name).toBe(true);
+    const needs = [job.needs].flat();
+    expect(needs.includes("verify") || needs.includes("publish"), name).toBe(true);
+    const refs = JSON.stringify(job).match(/needs\.[a-z-]+\.outputs\.[a-z_]+/g) ?? [];
+    for (const ref of refs) expect(ref, name).toMatch(/^needs\.check\.outputs\.(sha|version)$/);
+  }
+  expect(file.jobs.publish.needs).toEqual(["check", "verify", "desktop", "app-verification"]);
+  // The builds take the same hosted identity.
+  for (const call of ["desktop", "app-verification"]) {
+    // Inputs come from `check`; they start only once `verify` has passed.
+    expect(file.jobs[call].needs, call).toEqual(["check", "verify"]);
+    expect(file.jobs[call].with.ref, call).toBe("${{ needs.check.outputs.sha }}");
+  }
+  expect(file.jobs.desktop.with.version).toBe("${{ needs.check.outputs.version }}");
+});
+
+it("restores and saves no Actions cache while rehearsing an arbitrary ref, in any job it reaches", () => {
+  // A rehearsal runs its ref's install scripts in the default branch's cache scope, where a
+  // saved cache would later be restored by trusted runs. Real releases keep their caches.
+  const file = workflow("release-publish.yml");
+  expect(file.jobs.verify.steps.find((s) => s.uses?.startsWith("actions/setup-node@")).with.cache).toMatch(
+    /^\$\{\{ !inputs\.dry_run && /,
+  );
+  const callees = { desktop: "desktop.yml", "app-verification": "app-smoke.yml" };
+  for (const [call, name] of Object.entries(callees)) {
+    expect(file.jobs[call].with.caches, call).toBe("${{ inputs.dry_run != true }}");
+    const callee = workflow(name);
+    expect(callee.on.workflow_call.inputs.caches, name).toMatchObject({ type: "boolean", default: true });
+    let setups = 0;
+    for (const [job, { steps = [] }] of Object.entries(callee.jobs))
+      for (const step of steps) {
+        if (step.uses?.startsWith("actions/setup-node@") && step.with?.cache !== undefined) {
+          setups++;
+          expect(step.with.cache, `${name} ${job}`).toBe("${{ inputs.caches != false && 'pnpm' || '' }}");
+        }
+        if (/^actions\/cache(\/(restore|save))?@/.test(step.uses ?? ""))
+          expect(step.if, `${name} ${job} ${step.name}`).toBe("${{ inputs.caches != false }}");
+      }
+    expect(setups, name).toBeGreaterThan(0);
+  }
+  // An empty `cache` lets setup-node detect npm from the checked-out package.json and cache it,
+  // so every setup-node in verify and both callees turns that off explicitly.
+  const setupsIn = (jobs) =>
+    Object.values(jobs).flatMap(({ steps = [] }) => steps.filter((s) => s.uses?.startsWith("actions/setup-node@")));
+  const all = [
+    ...setupsIn({ verify: file.jobs.verify }),
+    ...setupsIn(workflow("desktop.yml").jobs),
+    ...setupsIn(workflow("app-smoke.yml").jobs),
+  ];
+  expect(all.length).toBeGreaterThanOrEqual(6);
+  for (const step of all) expect(step.with["package-manager-cache"]).toBe(false);
 });

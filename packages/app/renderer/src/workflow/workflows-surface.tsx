@@ -18,9 +18,10 @@ import type { ConnectionState } from "@orca/design";
 import type { ProtocolError, WorkflowSummaryView } from "@orca/protocol";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
-import { workflowEditUrl, workflowUrl } from "../route-table.js";
+import { configUrl, workflowEditUrl, workflowUrl } from "../route-table.js";
 import { Button, StateView, Text, counted, textClass, type Crumb } from "../ui/index.js";
 import "./workflow.css";
+import { NoDaemonView } from "../first-run/no-daemon-view.js";
 
 export interface WorkflowsSurfaceProps {
   connection: ConnectionState;
@@ -113,19 +114,18 @@ export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurf
         action={{ label: "Try again", onClick: reload }}
       />
     ) : (
-      <StateView
-        kind="disconnected"
-        title="No daemon to list workflows from"
-        body="Start one with orca serve, then try again."
-        action={{ label: "Try again", onClick: reload }}
-      />
+      <NoDaemonView title="No daemon to list workflows from" onRetry={reload} />
     );
   if (state.workflows.length === 0)
     return (
       <StateView
         kind="empty"
         title="No workflows are configured"
-        body="Add workflow files to the paths the configuration's workflows setting names, then Apply."
+        /* Nothing watches the workflow paths, and Apply only appears after a configuration
+           save, so a file added to a folder that already matches is picked up by a restart
+           (#1360). The action opens the setting that says which paths those are. */
+        body="Add a workflow file where the workflows: patterns in orca.config.yaml look (workflows/ by default), then restart the daemon."
+        action={{ label: "Open Config", onClick: () => onOpen(configUrl()) }}
       />
     );
 

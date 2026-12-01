@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 /** Config navigation uses the merged controls and exact validated bytes, with separate Save and Apply. */
-import { afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { THEMES } from "@orca/design";
-import type { ConfigGetResult, ConfigSetParams } from "@orca/protocol";
+import type { ConfigDocument, ConfigGetResult, ConfigSetParams } from "@orca/protocol";
 import type { OrcaBridge } from "../../src/bridge.js";
+import type { FirstRunBridge, FirstRunStatus } from "../../src/first-run-contract.js";
+import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
@@ -33,14 +35,86 @@ it("withholds current config source after read authority is withdrawn while reta
   await waitFor(() => expect(command().value).toBe("private-retained-command"));
   expect(f.writes).toHaveLength(0);
 });
-function setup({ metadata = true, writable = true, deferIdentity = false, width = 1280, variant = false } = {}) {
+it("shows the judge's setup on the connected Config route, only from a daemon that lists judge.status (#701)", async () => {
+  const f = setup();
+  await screen.findByRole("group", { name: "Configuration" });
+  expect(screen.queryByLabelText("Plain-language rule judge")).toBeNull();
+  let reads = 0;
+  f.fake.bridge.config.judgeStatus = async () => {
+    reads++;
+    return {
+      ok: true,
+      result: {
+        active: false,
+        enabled: false,
+        config: { state: "none" },
+        auth: "token",
+        principal: "casey",
+        grants: [],
+        budget: { state: "uninitialized" },
+      },
+    };
+  };
+  act(() =>
+    f.fake.connect({ ...f.fake.connection, methods: ["config.get", "config.set", "config.apply", "judge.status"] }),
+  );
+  const section = await screen.findByLabelText("Plain-language rule judge");
+  await waitFor(() => expect(section.textContent).toContain("orca judge budget init"));
+  expect(reads).toBeGreaterThan(0);
+  // Another daemon: what was shown goes, and is read again for that one.
+  const before = reads;
+  act(() => f.changeTarget());
+  await waitFor(() => expect(reads).toBeGreaterThan(before));
+});
+it("shows Remote daemons on the connected Config route, only from a daemon that lists remotes.list (#1206)", async () => {
+  const f = setup();
+  await screen.findByRole("group", { name: "Configuration" });
+  expect(screen.queryByRole("region", { name: "Remote daemons" })).toBeNull();
+  (f.fake.bridge as { remotes?: unknown }).remotes = {
+    list: async () => ({ ok: true, result: { remotes: [], canIssue: true } }),
+    enroll: async () => ({ ok: false, error: { code: "NOT_SUPPORTED", message: "unused" } }),
+  };
+  act(() =>
+    f.fake.connect({
+      ...f.fake.connection,
+      methods: ["config.get", "config.set", "config.apply", "remotes.list", "remotes.enroll"],
+    }),
+  );
+  const section = await screen.findByRole("region", { name: "Remote daemons" });
+  await waitFor(() => expect(section.textContent).toContain("No remotes are configured"));
+});
+function setup({
+  metadata = true,
+  writable = true,
+  deferIdentity = false,
+  width = 1280,
+  variant = false,
+  firstRun,
+  applyOutcome = "applied",
+  source = "bundled",
+  open,
+  unreadable = false,
+}: {
+  metadata?: boolean;
+  writable?: boolean;
+  deferIdentity?: boolean;
+  width?: number;
+  variant?: boolean;
+  firstRun?: FirstRunBridge;
+  applyOutcome?: "applied" | "restart-required" | "invalid";
+  source?: DaemonTargetSnapshot["source"];
+  open?: ConfigDocument;
+  /** No configuration to read: no workspace has been set up. */
+  unreadable?: boolean;
+} = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
   const bridge: OrcaBridge = fake.bridge;
+  if (firstRun) Object.assign(bridge, { firstRun });
   let target: DaemonTargetSnapshot = {
     epoch: 1,
     url: "http://localhost:7331",
-    source: "bundled",
+    source,
     environmentOverride: false,
     ...(!deferIdentity ? { identity: { workspaceId: "workspace", instanceId: "daemon" } } : {}),
   };
@@ -135,7 +209,10 @@ function setup({ metadata = true, writable = true, deferIdentity = false, width 
     methods: writable ? ["config.get", "config.set", "config.apply"] : ["config.get"],
   });
   fake.script({
-    "config.get": () => ({ ok: true, result: structuredClone(data) }),
+    "config.get": () =>
+      unreadable
+        ? { ok: false, error: { code: "AGENT_TRANSPORT", message: "No configuration." } }
+        : { ok: true, result: structuredClone(data) },
     "config.set": (params) => {
       writes.push(params);
       const last = params.edits?.at(-1);
@@ -164,6 +241,24 @@ function setup({ metadata = true, writable = true, deferIdentity = false, width 
   bridge.config.apply = async (params) => {
     applyCount++;
     expect(params).toEqual({ expectedRevision: "reviewed-revision", expectedGeneration: "generation-1" });
+    if (applyOutcome !== "applied") {
+      data = {
+        ...data,
+        generation: {
+          ...data.generation!,
+          state: applyOutcome,
+          restartRequired: applyOutcome === "restart-required" ? ["agents"] : [],
+        },
+      };
+      return {
+        ok: true,
+        result: {
+          outcome: applyOutcome,
+          status: data.generation!,
+          validation: { errors: applyOutcome === "invalid" ? [{ path: "agents", message: "refused" }] : [] },
+        },
+      };
+    }
     data = {
       ...data,
       generation: {
@@ -178,12 +273,26 @@ function setup({ metadata = true, writable = true, deferIdentity = false, width 
   cleanupFns.push(fake.install());
   const h = harness("darwin", bridge.preferences);
   cleanupFns.push(h.dispose);
+  /* The app's route, as App.tsx hands it to Config: a launch route or a config document. */
+  let route!: (next: { launch?: boolean; open?: ConfigDocument }) => void;
   function Navigation() {
     const [config, setConfig] = useState(true);
+    const [current, setCurrent] = useState<{ launch?: boolean; open?: ConfigDocument }>(open ? { open } : {});
+    route = (next) => act(() => setCurrent(next));
     return (
       <>
         <button onClick={() => setConfig((v) => !v)}>{config ? "Go to Runs" : "Back to Config"}</button>
-        {config ? <ConfigSurface connection="live" /> : <p>Runs surface</p>}
+        {config ? (
+          <ConfigSurface
+            connection="live"
+            {...(current.open ? { open: current.open, openRequest: current } : {})}
+            {...(current.launch
+              ? { launch: <section aria-label="Guided launch" />, onCloseLaunch: () => route({}) }
+              : {})}
+          />
+        ) : (
+          <p>Runs surface</p>
+        )}
       </>
     );
   }
@@ -197,6 +306,7 @@ function setup({ metadata = true, writable = true, deferIdentity = false, width 
   return {
     fake,
     writes,
+    route: (next: { launch?: boolean; open?: ConfigDocument }) => route(next),
     changeTarget: () => {
       target = {
         ...target,
@@ -276,7 +386,8 @@ describe.each(THEMES)("wired configuration route in %s", (theme) => {
     expect(screen.getByText(/Saved source state: pending/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Apply saved configuration" }));
     await screen.findByText("Apply outcome: applied.");
-    expect(screen.getByText(/Saved source state: active/)).toBeTruthy();
+    // The status line follows the apply's reread, which can land a render after the outcome.
+    expect(await screen.findByText(/Saved source state: active/)).toBeTruthy();
   });
 });
 it("keeps the draft across surface navigation and asks before replacing it with Raw", async () => {
@@ -308,6 +419,7 @@ it("keeps the independent permission sidecar current without replacing a config 
   const f = setup();
   await screen.findByRole("group", { name: "Configuration" });
   fireEvent.change(command(), { target: { value: "retained-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Show orca.permissions.json" }));
   f.fake.script({
     "config.get": () => ({
       ok: true,
@@ -371,3 +483,348 @@ it.each(["navigation", "target", "read authority"])(
     expect(f.writes).toHaveLength(0);
   },
 );
+
+describe("keeping the first-run workspace reopenable after a save (#1192)", () => {
+  const unbound: FirstRunStatus = {
+    state: "selection-required",
+    reason: "The workspace's configuration was saved without being bound for reopening.",
+    changedConfiguration: { workspace: "/workspace" },
+  };
+  function setupBridge(bind: () => ReturnType<NonNullable<FirstRunBridge["bindConfiguration"]>>, status = unbound) {
+    return {
+      status: vi.fn<FirstRunBridge["status"]>(async () => ({ ok: true, result: status })),
+      choose: vi.fn<FirstRunBridge["choose"]>(),
+      prepare: vi.fn<FirstRunBridge["prepare"]>(),
+      connect: vi.fn<FirstRunBridge["connect"]>(),
+      reviewConfiguration: vi.fn<NonNullable<FirstRunBridge["reviewConfiguration"]>>(async () => ({
+        ok: true,
+        result: {
+          state: "configuration-review",
+          review: { id: "review-1", revision: "reviewed-revision", agentCount: 1, checks: [] },
+        },
+      })),
+      cancelConfigurationReview: vi.fn<NonNullable<FirstRunBridge["cancelConfigurationReview"]>>(),
+      bindConfiguration: vi.fn<NonNullable<FirstRunBridge["bindConfiguration"]>>(bind),
+    } satisfies FirstRunBridge;
+  }
+  const prepared: FirstRunStatus = {
+    state: "prepared",
+    project: "/project",
+    workspace: "/workspace",
+    sample: FIRST_RUN_SAMPLE,
+  };
+  async function saveThenApplyAtOnce() {
+    await screen.findByRole("group", { name: "Configuration" });
+    fireEvent.change(command(), { target: { value: "new-command" } });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+    await screen.findByText("Review configuration changes");
+    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
+    // The person's very next act: Apply, with no wait for anything the save started.
+    fireEvent.click(await screen.findByRole("button", { name: "Apply saved configuration" }));
+  }
+
+  it("keeps Apply available while the save is being bound, with no stale save tooltip (#1210)", async () => {
+    let finish!: () => void;
+    const firstRun = setupBridge(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, result: prepared });
+        }),
+    );
+    setup({ firstRun });
+    await screen.findByRole("group", { name: "Configuration" });
+    fireEvent.change(command(), { target: { value: "new-command" } });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+    await screen.findByText("Review configuration changes");
+    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
+    const apply = await screen.findByRole("button", { name: "Apply saved configuration" });
+    await waitFor(() => expect(firstRun.bindConfiguration).toHaveBeenCalled());
+    expect(document.querySelector('[data-reopen-binding="binding"]')).not.toBeNull();
+    // Apply waits for the bind itself (#1192), so binding is not a reason to refuse the click.
+    expect(apply.getAttribute("aria-disabled")).toBeNull();
+    expect(apply.getAttribute("title")).toBeNull();
+    await act(async () => finish());
+  });
+
+  it("holds Apply until a slow bind settles, then binds exactly the saved revision", async () => {
+    let finish!: () => void;
+    const firstRun = setupBridge(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ok: true, result: prepared });
+        }),
+    );
+    const f = setup({ firstRun });
+    await saveThenApplyAtOnce();
+    await waitFor(() => expect(firstRun.bindConfiguration).toHaveBeenCalledWith("review-1"));
+    expect(document.querySelector('[data-reopen-binding="binding"]')).not.toBeNull();
+    expect(f.applies()).toBe(0);
+    expect(screen.queryByText(/^Apply outcome/)).toBeNull();
+    await act(async () => finish());
+    await screen.findByText("Apply outcome: applied.");
+    expect(f.applies()).toBe(1);
+    expect(document.querySelector('[data-reopen-binding="bound"]')).not.toBeNull();
+  });
+
+  it("says a refused bind before any restart guidance, and still applies to the live daemon", async () => {
+    const firstRun = setupBridge(async () => ({
+      ok: false,
+      error: { code: "FIRST_RUN_REFUSED", message: "The selected local workspace is no longer live." },
+    }));
+    const f = setup({ firstRun });
+    await saveThenApplyAtOnce();
+    await screen.findByText(/^Apply outcome: applied\. The saved configuration is not bound for reopening/);
+    expect(f.applies()).toBe(1);
+    const notice = document.querySelector('[data-reopen-binding="refused"]');
+    expect(notice?.textContent).toContain("The selected local workspace is no longer live.");
+    expect(notice?.textContent).toContain("Before quitting");
+  });
+
+  it("treats an unanswered setup status as unknown, not as nothing to bind", async () => {
+    const firstRun = setupBridge(async () => ({ ok: true, result: prepared }));
+    firstRun.status.mockResolvedValue({ ok: false, error: { code: "UNAVAILABLE", message: "Setup is busy." } });
+    const f = setup({ firstRun });
+    await saveThenApplyAtOnce();
+    await screen.findByText(/not bound for reopening, so a restart will not open this workspace/);
+    expect(f.applies()).toBe(1);
+    expect(firstRun.bindConfiguration).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-reopen-binding="refused"]')?.textContent).toContain("Setup is busy.");
+  });
+
+  it("shows nothing and binds nothing for a workspace that is already bound", async () => {
+    const firstRun = setupBridge(async () => ({ ok: true, result: prepared }), prepared);
+    const f = setup({ firstRun });
+    await saveThenApplyAtOnce();
+    await screen.findByText("Apply outcome: applied.");
+    expect(f.applies()).toBe(1);
+    expect(firstRun.reviewConfiguration).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-reopen-binding]")).toBeNull();
+  });
+});
+
+describe("a disabled Apply names the reason it is disabled (#1210)", () => {
+  async function saveReviewed() {
+    await screen.findByRole("group", { name: "Configuration" });
+    fireEvent.change(command(), { target: { value: "new-command" } });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+    await screen.findByText("Review configuration changes");
+    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
+    return screen.findByRole("button", { name: "Apply saved configuration" });
+  }
+
+  it("is enabled with no tooltip once the reviewed draft is saved", async () => {
+    setup();
+    const apply = await saveReviewed();
+    expect(apply.getAttribute("aria-disabled")).toBeNull();
+    expect(apply.getAttribute("title")).toBeNull();
+  });
+
+  it.each([
+    ["restart-required", "Applied. Quit and reopen the app to restart its daemon, and the change takes effect."],
+    ["invalid", "The daemon refused this saved revision as invalid. Fix it and save a new revision before applying."],
+  ] as const)(
+    "says the saved revision was already applied after an Apply that came back %s",
+    async (outcome, reason) => {
+      const f = setup({ applyOutcome: outcome });
+      fireEvent.click(await saveReviewed());
+      await screen.findByText(outcome === "restart-required" ? reason : `Apply outcome: ${outcome}.`);
+      expect(f.applies()).toBe(1);
+      const apply = screen.getByRole("button", { name: "Apply saved configuration" });
+      expect(apply.getAttribute("aria-disabled")).toBe("true");
+      expect(apply.getAttribute("title")).toBe(reason);
+      expect(apply.getAttribute("title")).not.toMatch(/save the reviewed draft/i);
+      fireEvent.click(apply);
+      expect(f.applies()).toBe(1);
+    },
+  );
+
+  it("names the step a restart-required change needs, for the app's own daemon and for orca serve (#1358)", async () => {
+    setup({ applyOutcome: "restart-required" });
+    fireEvent.click(await saveReviewed());
+    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
+    expect(await screen.findByText(/Saved source state: waiting for a daemon restart/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("restart-required");
+    cleanup();
+    setup({ applyOutcome: "restart-required", source: "saved" });
+    fireEvent.click(await saveReviewed());
+    await screen.findByText("Applied. Restart orca serve where this daemon runs, and the change takes effect.");
+    expect(screen.getByRole("button", { name: "Apply saved configuration" }).getAttribute("title")).toBe(
+      "Applied. Restart orca serve where this daemon runs, and the change takes effect.",
+    );
+    expect(document.body.textContent).not.toContain("restart-required");
+  });
+
+  it("says a read is in progress while Read current configuration is pending", async () => {
+    const f = setup({ applyOutcome: "restart-required" });
+    fireEvent.click(await saveReviewed());
+    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
+    const release = f.fake.hold("config.get");
+    fireEvent.click(screen.getByRole("button", { name: "Read current configuration" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Apply saved configuration" }).getAttribute("title")).toBe(
+        "Reading the current configuration…",
+      ),
+    );
+    await act(async () => release());
+  });
+
+  it("asks for a save only while an unsaved draft is retained", async () => {
+    const f = setup({ applyOutcome: "restart-required" });
+    fireEvent.click(await saveReviewed());
+    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
+    fireEvent.change(command(), { target: { value: "newer-command" } });
+    // The draft bar is back and Apply is gone: an edit is a new draft, not something to apply.
+    await screen.findByRole("group", { name: "Unsaved configuration changes" });
+    expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
+    expect(f.applies()).toBe(1);
+  });
+});
+
+describe("the settings form comes first on Config (#1356)", () => {
+  const configured: FirstRunStatus = {
+    state: "prepared",
+    project: "/project",
+    workspace: "/workspace",
+    sample: FIRST_RUN_SAMPLE,
+  };
+  const firstRun = (status: FirstRunStatus = configured) =>
+    ({
+      status: vi.fn<FirstRunBridge["status"]>(async () => ({ ok: true, result: status })),
+      choose: vi.fn<FirstRunBridge["choose"]>(),
+      prepare: vi.fn<FirstRunBridge["prepare"]>(),
+      connect: vi.fn<FirstRunBridge["connect"]>(),
+    }) satisfies FirstRunBridge;
+  const precedes = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("puts the form first and folds a finished setup below it, with no diagnostics in this build", async () => {
+    setup({ firstRun: firstRun() });
+    const form = await screen.findByRole("group", { name: "Configuration" });
+    const setupRegion = await screen.findByRole("region", { name: "First-run project setup" });
+    const body = form.closest(".orca-config__body")!;
+    const first = body.querySelector("section, [role='group']");
+    expect(first === form || first?.contains(form) || form.contains(first)).toBe(true);
+    expect(precedes(form, setupRegion)).toBe(true);
+    expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
+    // Folded to its heading: the steps are not drawn or reachable until asked for.
+    const show = within(setupRegion).getByRole("button", { name: "Show project setup" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    expect(within(setupRegion).queryByRole("button", { name: "Connect selected local workspace" })).toBeNull();
+    fireEvent.click(show);
+    expect(within(setupRegion).getByRole("button", { name: "Hide project setup" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    expect(within(setupRegion).getByRole("button", { name: "Connect selected local workspace" })).toBeTruthy();
+    // The headings still read in order: Config's sections, then setup's own.
+    const headings = [...document.querySelectorAll("h1, h2, h3")].map((h) => Number(h.tagName[1]));
+    headings.forEach((level, index) => {
+      if (index > 0) expect(level - headings[index - 1]!).toBeLessThanOrEqual(1);
+    });
+  });
+
+  it("keeps setup first and open on a fresh install, even when a default configuration reads", async () => {
+    setup({ firstRun: firstRun({ state: "selection-required", reason: "No workspace is set up yet." }) });
+    const form = await screen.findByRole("group", { name: "Configuration" });
+    const setupRegion = await screen.findByRole("region", { name: "First-run project setup" });
+    expect(precedes(setupRegion, form)).toBe(true);
+    expect(within(setupRegion).queryByRole("button", { name: "Show project setup" })).toBeNull();
+    expect(within(setupRegion).getByRole("button", { name: "Choose project and empty workspace" })).toBeTruthy();
+  });
+
+  it("keeps setup first and open while there is no configuration to read", async () => {
+    setup({
+      unreadable: true,
+      firstRun: firstRun({ state: "selection-required", reason: "No workspace is set up yet." }),
+    });
+    await screen.findByText("Read configuration");
+    const setupRegion = await screen.findByRole("region", { name: "First-run project setup" });
+    expect(within(setupRegion).queryByRole("button", { name: "Show project setup" })).toBeNull();
+    expect(within(setupRegion).getByRole("button", { name: "Choose project and empty workspace" })).toBeTruthy();
+  });
+
+  it("shows only templates under Templates, and no permission, storage or preference sections", async () => {
+    setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    expect(screen.getByRole("region", { name: "Permissions" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "App preferences" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    for (const name of [
+      "Permissions",
+      "Permissions file",
+      "Plain-language rule judge",
+      "Remote daemons",
+      "Workspace storage",
+      "App preferences",
+    ])
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Form" }));
+    expect(await screen.findByRole("region", { name: "App preferences" })).toBeTruthy();
+  });
+
+  it("folds the raw permissions file until asked for, and opens it for orca://config/permissions", async () => {
+    setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+    const show = screen.getByRole("button", { name: "Show orca.permissions.json" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(show);
+    expect(screen.getByLabelText("orca.permissions.json")).toBeTruthy();
+    cleanup();
+    setup({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    expect(screen.getByRole("button", { name: "Hide orca.permissions.json" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+  });
+
+  it("reaches the permissions file from Templates without discarding a config draft", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    fireEvent.change(command(), { target: { value: "retained-command" } });
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    expect(screen.queryByRole("region", { name: "Permissions file" })).toBeNull();
+    f.route({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    expect(screen.getByRole("button", { name: "Form" }).getAttribute("aria-pressed")).toBe("true");
+    expect(command().value).toBe("retained-command");
+    expect(screen.queryByRole("group", { name: "Replace configuration draft" })).toBeNull();
+    expect(f.writes).toHaveLength(0);
+  });
+
+  it("lands on the permissions file again when the same link is repeated after choosing Templates", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    f.route({ open: "permissions" });
+    await screen.findByLabelText("orca.permissions.json");
+    // The earlier link does not hold the person in place: Templates still opens.
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    expect(screen.getByRole("button", { name: "Templates" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+    f.route({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    // And again after folding it by hand.
+    fireEvent.click(screen.getByRole("button", { name: "Hide orca.permissions.json" }));
+    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+    f.route({ open: "permissions" });
+    expect(await screen.findByLabelText("orca.permissions.json")).toBeTruthy();
+  });
+
+  it("reaches the permissions file from Launch work, keeping the config draft", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    const header = screen.getByRole("group", { name: "View" });
+    fireEvent.change(command(), { target: { value: "retained-command" } });
+    f.route({ launch: true });
+    expect(screen.getByRole("region", { name: "Guided launch" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Permissions" })).toBeNull();
+    f.route({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    expect(screen.queryByRole("region", { name: "Guided launch" })).toBeNull();
+    expect(command().value).toBe("retained-command");
+    // The same Config, not a fresh mount: its header is the element it was before Launch work.
+    expect(screen.getByRole("group", { name: "View" })).toBe(header);
+  });
+});

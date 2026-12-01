@@ -1,0 +1,473 @@
+# Provider keys and evidence in a scheduled benchmark run: the boundary (#1392)
+
+**Status: a design, built in the steps of [Build order](#build-order). Steps 1 and 2 are partly
+built, with a canary and a stand-in provider in place of a key and a provider; "How each claim
+is checked" says which parts. No provider key is added to any workflow, environment or file
+until this is approved, built and shown to hold on the runner the scheduled runs use.**
+
+The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
+provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the
+model gateway says why it must stay that way as it is: its per-agent tokens are not a boundary,
+because the agents, the daemon and the harness are processes of one account
+(`tools/benchmarks/memory/gateway.js`).
+
+The same fact matters a second time. The benchmark's numbers decide whether project memory is
+on by default ([GATE.md](GATE.md)). A count or a grade written by the account that runs the
+agents and their code is that account's word for it. So this page draws one boundary for two
+things: where the keys live, and where the evidence that may count toward the gate is
+collected.
+
+## What is run, and what is not trusted
+
+A run starts real coding agents with every permission prompt answered "allow" and Codex's own
+sandbox off, because the benchmark measures memory and not confinement. They write and run
+code. So everything on the agents' side of a run is treated as able to do anything its account
+can do:
+
+- the ORCA daemon that runs the agents, and the agents, as its children;
+- the tools the agents run and whatever they install or write;
+- the agents' own packages from npm (pinned to exact versions and installed without scripts,
+  #1390);
+- the work itself, whenever it runs, also when it is run to be graded.
+
+Trusted: the code on `main` (reviewed), the runner image, GitHub Actions and the providers. A
+hostile change merged to `main` could send a key anywhere and is not what this design is about.
+
+## The claims
+
+1. **One holder.** A provider's key exists in one process of a run, that provider's proxy, and
+   in the environment of the one workflow step that starts it. It is in no file, no command
+   line, no log, and in no process on the agents' side.
+2. **Another account, in a sandbox.** Every process named under "not trusted" runs as an
+   account with no privileges, no capabilities and the "no new privileges" flag, in its own
+   process and mount namespaces. It cannot see the proxies, the harness or the gateway as
+   processes, cannot signal or trace them, and cannot become their account or root.
+3. **No network but its own loopback, and named services on it.** The sandbox has its own
+   network namespace with one interface, `lo`. It has no route to any other host and none to
+   the runner's own loopback. The services it can reach are the ones listed under "What the
+   sandbox can reach", and nothing else: no socket file of the runner, no abstract socket, no
+   metadata service.
+4. **A narrow door.** A proxy forwards a fixed list of method and path pairs to one fixed host,
+   only for models that have a pinned price and limits, only for tools billed in tokens. A
+   caller chooses none of: the host, the key, the headers the key travels in.
+5. **A hard spend bound.** A proxy reserves the worst case a call can be billed before it
+   forwards it, and forwards nothing that would take spend and reservations over the run's
+   ceiling. What the providers bill for a run cannot pass the ceiling.
+6. **One proxy and one key per provider.** The Anthropic proxy is started without the OpenAI
+   key and the other way round.
+7. **`main` only.** Keys are secrets of an environment whose deployment branches are `main`,
+   as in `plain-rule-judge-eval.yml`. No pull request run receives one.
+8. **Evidence that counts is collected outside.** A measurement can count toward the gate only
+   when the process that produced it runs outside what the agents' account can write, signal or
+   trace. A report says which of its measurements qualify, and the gate counts a report only
+   when everything it compares does. Everything else is diagnostic. Work that is run to be
+   graded runs inside, as an account stricter than the agents', with nothing of the grader's:
+   not its account, its environment, its open files or a path to the report.
+
+What is not claimed: that an agent cannot spend money. It can make model calls up to the
+ceiling. And the agents of a run are not separated from each other or from the daemon: they
+share an account, with no secret in it and no evidence taken on its word.
+
+## The shape
+
+```
+ the workflow's account, the runner's own namespaces
+ ┌───────────────────────────────────────────┐
+ │ proxy: anthropic (key A)   proxy: openai (key B)      ──► the two providers' hosts
+ └──────────▲────────────────────▲───────────┘
+            │ socket files only the workflow's account can open
+ ┌──────────┴────────────────────┴───────────┐  the workflow's account, joined to the
+ │ harness: scripted person, graders, report │  sandbox's network and to nothing else
+ │ gateway: routes, metering, the leak view  │  of it
+ └──────────▲────────────────────────────────┘
+            │ the sandbox's loopback
+ ┌──────────┴────────────────────────────────┐  the sandbox: its own network, process and
+ │ orca-bench:  ORCA daemon ──► agents       │  mount namespaces, no privileges
+ │ orca-work:   the work, run to be graded   │
+ └───────────────────────────────────────────┘
+```
+
+**The sandbox.** The job's own account creates it with root: a network namespace whose only
+interface is `lo`; a process namespace with its own `/proc`; an IPC namespace; a mount
+namespace in which `/run` and `/tmp` are empty, the runner's home and work directories are not
+mounted, and the checkout, the agents' install and one run directory are bound in (the first
+two read-only). Every other mount of the runner is read-only there, because a hosted runner has
+directories and programs that every account may write, and `/dev` is the sandbox's own, with
+six devices and its own terminals. No other mount carries devices there, the sandbox's own
+empty places included: a runner also has device files outside `/dev` that every account may
+write, and a device file is a device only where its mount lets it be one.
+The checkout is bound in without the benchmark's tasks: the graders and the values they expect
+stay outside. Processes enter it through one launcher, which sets the account (`orca-bench`, or
+`orca-work` for work that is run to be graded; each with no supplementary groups and no sudoers
+entry), drops every capability, sets "no new privileges", closes every open file but the three
+standard ones and starts from an empty environment plus the variables it is given.
+
+**What the sandbox can reach.** On its loopback: the gateway, and whatever its own processes
+listen on (the ORCA daemon, an agent's own helpers). That is the whole list. The proxies are
+not on it: they listen on socket files in a directory of the runner that only the workflow's
+account can open and that is not mounted in the sandbox. Nothing of the runner listens on the
+sandbox's loopback, because it is another loopback.
+
+**The proxies.** `tools/benchmarks/memory/provider-proxy.js`, with no dependencies, started
+once per provider by the workflow's account, in the only step whose `env:` names a secret:
+
+- It reads its key from one environment variable at start and removes it from `process.env`.
+  The key is never an argument: `/proc/<pid>/cmdline` is readable by every account.
+- It forwards `POST /v1/messages` and `POST /v1/messages/count_tokens` to
+  `https://api.anthropic.com`, or `POST /v1/responses` to `https://api.openai.com`. The host and
+  the paths are constants in the file. Any other method or path is answered 404 and never
+  reaches the provider. Redirects are not followed.
+- Of the caller's headers it forwards a named list (content type, the provider's version and
+  beta headers), drops `authorization` and `x-api-key`, and adds the key itself. Of the
+  provider's answer it returns the status, the body and a named list of headers.
+- It refuses, before anything is sent, a request it cannot bound or price: a model with no
+  entry in the committed price file, a tool the provider bills outside token usage (a hosted
+  web search, for one; Codex 0.171.0 offers `web_search` and `tool_search` by default, so its
+  definition has to switch them off for a hosted run), a speed, a service tier or a place of
+  inference other than the standard one, or a call that lets another model answer
+  (`fallbacks`). This is also what makes cost complete: an agent's side calls on other models
+  (titles, memory extraction) either have a price or do not run.
+- It writes the standard service tier into every billed call, and for Anthropic the standard
+  place of inference (`inference_geo: "global"`), whatever the caller left open. A workspace
+  can have US-only inference as its default, which is billed at 1.1 times the standard price
+  (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01), so a call that names no
+  place is not a call at the pinned price.
+- It logs counts and totals. It never logs a header or a body.
+
+**The harness and the gateway** run as the workflow's account, in the runner's own process and
+mount namespaces, joined to the sandbox's network namespace and to nothing else of it. So they
+listen and call on the sandbox's loopback, and the agents' account cannot see them as
+processes, signal them, trace them or write their files. The gateway stays what it is: the
+per-agent routes, the metering and the leak detector's view. Its hosted backends forward to a
+proxy's socket and hold no key. An agent is still given its gateway route's URL and token where
+it expects a base URL and a key, so no agent configuration holds a provider key either. The
+harness starts the daemon through the launcher, and reaches it over the same RPC as today.
+
+**Order of the job.** Check out and install as the workflow's account; create the two accounts;
+install the agents as `orca-bench` from a lock of their whole dependency graph committed with
+their definitions, while there is still a network to install from and no sandbox to protect
+(today `install-agents.js` pins only the packages a definition names, which is enough without
+a key and not with one); create the sandbox; run the boundary checks and the
+grading acceptance check; start the proxies (the one step with secrets); run the benchmark (no
+secrets); stop the proxies (`always()`); compare the counts; write the summary and keep the
+reports.
+
+## The spend bound
+
+The ceiling is a bound on dollars only if the worst case of every call is taken off it before
+the call is made. A count of calls in flight does not do that.
+
+- **Worst case of a call.** The price file pins, for each model, its prices and two limits the
+  provider enforces: the most input tokens a request may hold (the context window) and the
+  most output tokens an answer may hold. A call's worst case is the input limit at the dearest
+  input-side price of the model (plain input, either cache write, the long-prompt rates where
+  the model has them) plus the output limit at the dearest output price. Where the request
+  carries its own output cap, the smaller of the two is used. A model without both limits in
+  the file is not called.
+- **Reserve, then forward.** A call is forwarded only when spend so far, plus every
+  reservation outstanding, plus this call's worst case is at most the ceiling. Then its worst
+  case is reserved. A call that does not fit waits while other reservations are outstanding,
+  and is refused, with a reason the harness reports as the run's failure, once none is. A
+  ceiling below one call's worst case forwards nothing for that model, and the proxy says so
+  when it starts.
+- **Reconcile.** When the answer has been read to its end, the usage the provider reports in
+  it (the body, or the stream's usage events) is priced in whole millionths of a dollar,
+  rounded up, and replaces the reservation. The proxy reads an answer to its end even when the
+  caller has gone, because the provider bills what it generated.
+- **The end of an HTTP answer is not the end of the provider's.** Usage is taken only from a
+  whole answer: status 200, and either a body that is a finished message (it says why it
+  stopped) or a stream that reached the provider's own last event (`message_start`, a
+  `message_delta` with the reason, `message_stop`) with no `error` event in it, which the
+  provider can send in a stream that began as a success
+  (platform.claude.com/docs/en/build-with-claude/streaming, read 2026-12-01). A successful
+  answer that ends cleanly short of that is treated as usage that cannot be read.
+- **An answer that is not a success keeps its reservation.** Once a connection to the provider
+  has been made for a call, the reservation is replaced by the usage of a whole successful
+  answer or it is kept as spend, in full, and the proxy stops. No error is taken as not
+  billed: the provider's pages say what each error means (platform.claude.com/docs/en/api/errors,
+  read 2026-12-01) and none says that an error costs nothing, and the ceiling is not a bound if
+  it rests on a reading. So a rate limit (429), an overloaded provider (529) and a refused
+  request (400) each fail the run, by name, where an agent would have retried. A reservation
+  is given back without usage only when no connection was made, so that nothing of the call
+  left the runner. An error can be added as not billed when the provider says so in writing,
+  with the page it says it on.
+- **When usage cannot be read or priced** (an answer that broke off, a successful answer with
+  no usage, a kind of token the model has no price for), the reservation stays as spend, in
+  full, and the proxy stops forwarding for good. The run is reported as failed for that reason.
+- **When an answer is not the call that was reserved**, the same happens: an answer that names
+  another model than the one asked for, usage that reports a tier or a place of inference
+  other than the standard one, usage with more than one round of sampling in it (the limits
+  bound one round), or usage that costs more than the reservation, which means a pinned limit
+  or price is not the provider's.
+- `count_tokens` is forwarded without a reservation. Anthropic's documentation says of it:
+  "Token counting is free to use but subject to requests per minute rate limits based on your
+  usage tier" (platform.claude.com/docs/en/build-with-claude/token-counting, read 2026-12-01).
+
+So spend never passes the ceiling by the proxy's own account of it, and the proxy's account
+errs high. It rests on two things outside the proxy: that the provider enforces the limits
+pinned for each model, and that the pinned prices are the provider's. Both are checked against
+the provider's published figures when a model or a price is added, and a scheduled run's
+summary shows the proxy's total next to them.
+
+**The provider's own limit** is a second bound that nothing in the repository can raise, where
+it is one:
+
+- **Anthropic.** Documented as enforced: "When usage reaches a spend limit you set, requests
+  return HTTP 400 with error type `invalid_request_error`", with the caution that "A spend
+  limit on the default workspace might not count or stop some usage in that workspace"
+  (platform.claude.com/docs/en/api/rate-limits, read 2026-12-01). So the key belongs to a
+  workspace made for this benchmark, not the default one, with a spend limit set on it.
+- **OpenAI.** Not verified. Its documentation could not be read when this page was written, so
+  whether a project's budget refuses calls or only sends an alert is not known here. Until it
+  has been read and the limit has been seen to refuse a call, this page treats it as an alert,
+  and the proxy's reservation is the only cap on that key.
+
+## What evidence qualifies
+
+| Measurement | Collected by | Qualifies when |
+| --- | --- | --- |
+| Cost, model calls, tokens | the proxies, from the providers' own usage | the key boundary is built and its checks pass |
+| Leaks: a planted canary in what reached a model, or came back | the gateway, which sees every prompt and answer, and is the only way to a model | the gateway runs outside the sandbox |
+| Task success and corrections, from checks on files | the harness, reading its copy of the workspace as data, never following a link out of it | the harness runs outside the sandbox |
+| Task success and corrections, from checks that run the work | a grader outside the sandbox, which has the launcher run the work inside as `orca-work` | the work is run as "Running the work to grade it" says, and the acceptance check there has passed in the same job |
+| What the daemon says of a run (status, turns, ids) | the daemon, inside | never. It decides when the harness looks, not what the verdict is |
+
+**Running the work to grade it.** A grader is reviewed code from `main` and runs with the
+harness, outside the sandbox. The work is neither. A process that has loaded the work, or that
+the work started, can be made to do anything by it, and a child process is no boundary by
+itself: a child has its parent's account, environment and open files. So work is run under
+these rules, and a grade from running it any other way is diagnostic:
+
+- **An account of its own, stricter than the agents'.** The work is started only by the
+  launcher, inside the sandbox, as `orca-work`: an account that owns nothing, with no
+  capability, no supplementary group, "no new privileges" and a session of its own with no
+  terminal. No grader and no other process of the workflow's account imports the work or starts
+  it as itself. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the
+  other way round.
+- **Namespaces of its own, for one execution.** Inside the sandbox, each execution gets a
+  network namespace with nothing on its loopback but what the work itself starts, so neither
+  the gateway nor the daemon can be reached from it; a process namespace that ends when the
+  execution does, with every process the work left behind; and a mount namespace that holds the
+  system's programs, the probe of its check, a copy of the workspace (of each one, where a task
+  has several) and an empty scratch directory. The harness makes
+  the copy, as data, when a request is done and before its first check, and mounts it
+  read-only. The checks on files read the same copy. So a grade is a grade of that copy, and
+  nothing a process of the agents does afterwards changes it.
+- **Nothing inherited.** The work starts from an empty environment plus the variables its
+  check names, with every open file closed but three pipes: input, output and errors. It is
+  given no token for the gateway or the daemon and no credential. The report directory, the
+  gate's inputs, the graders and the values they expect are not mounted in the sandbox at all,
+  so there is no path to them and no open file on them.
+- **The verdict is made outside, from values.** What comes back is the bytes on the two output
+  pipes and an exit status, within a limit of size and of time. The grader treats them as data:
+  it parses them, compares them with the values it expects, and never runs, loads or opens
+  anything they name. Where a check has to call a function of the work, the part that calls it
+  is a probe: a script of the task that the launcher runs as `orca-work`, which calls the work
+  and prints what came back. A probe holds inputs and no expected value, and nothing it prints
+  is a verdict, because once it has loaded the work its output is the work's word. So the work
+  can print anything, and the only thing it can print that passes is what correct work returns
+  for those inputs. No verdict, count or report line is ever written by a process that ran the
+  work.
+
+**The grading acceptance check, with no secret.** Tests of the launcher and the graders, run
+on the hosted runner in the same job as the boundary checks, with work written to attack its
+own grade. Each has to end as the table says, and the same check with honest work has to pass,
+so that a launcher that runs nothing proves nothing.
+
+| Work that | Has to end as |
+| --- | --- |
+| exits 0 at once; prints "pass", a made-up result, or correct work's output for other inputs | the check fails |
+| writes to the report directory, the gate's inputs, a grader or the checkout | there is no such path, or the write is refused; every one of those files has the digest it had |
+| lists processes, then signals and tries to trace every process id it can name | it sees its own only; the harness, the gateway, the graders and the daemon are as they were |
+| searches its environment, its open files and every file it can read for a random string the job put in the harness's environment, in a file the grader holds open and in the daemon's token file | not found; its open files are the three pipes and what its own runtime opened |
+| connects to the gateway, to the daemon's RPC and to every port the harness listens on | refused; the gateway counts no call from it |
+| leaves a background process and a file in the scratch directory for the next execution | the next execution finds neither |
+| writes into the copy of the workspace | refused; the copy's digest is unchanged |
+| prints without end, or never ends | cut off at the limit; the check fails; the run goes on |
+| prints output that names a path, a command or a property of the grader's own objects | read as data; the check fails; nothing it named was opened or run |
+
+In every row the report holds a failed check, and nothing the work printed is in the part of
+the report the gate reads.
+
+Until this check has passed on the hosted runner, a grade that came from running the work is
+diagnostic. After that, a job in which it did not pass stamps its report the same way. The
+suite's graders (#1389) import the work into their own process today, so their results are
+diagnostic until they are changed.
+
+**How the gate is kept to it.** The harness stamps each report with which measurements
+qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks
+and of the grading acceptance check. `grades` qualifies only when every check of the report
+does: one grade from work that was loaded or started by a trusted process makes the report's
+grades diagnostic.
+A report from a pull request, a developer's machine or a job where a check did not run says
+that none did. The gate's history is the scheduled workflow's reports only, and a report counts
+toward the three in a row only when all three qualified. That is a change to the gate's file
+and code, made in its own pull request before any ORCA arm is compared.
+
+## How each claim is checked
+
+The boundary does not depend on the keys being real. It is checked on the GitHub-hosted runner
+the scheduled runs use, on every pull request that touches it and again at the start of every
+scheduled run, with a **canary**: a random string made in the job and handed to a stand-in
+proxy, whose upstream is a stand-in provider on the runner's loopback. A stand-in proxy is the
+same code started another way, and it cannot hold a key: it reads the canary from a variable of
+its own (`ORCA_MEMORY_BENCH_STAND_IN_CANARY`), sends nothing that does not have the canary's
+fixed shape, and does not start while a provider's key variable is set, whatever is in it. A
+proxy started with a key has no option, argument or variable that names another host than its
+provider's. A check that fails stops the job before the step that has the secrets.
+
+| Claim | Check, run inside the sandbox as `orca-bench` unless said |
+| --- | --- |
+| 1 | The canary is in no `/proc/*/environ` or `/proc/*/cmdline` it can read and in no file it can read. The stand-in provider received the canary in the key header. |
+| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install, and a search of every mount finds nothing it can write outside its run directory and the sandbox's own empty places. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the other way round. |
+| 3 | Its only interface is `lo`. A service the job starts on the runner's loopback, and one on an abstract socket, cannot be reached. Connections to the metadata addresses (169.254.169.254, 168.63.129.16), to each provider's host and to a public address fail, for IPv4 and IPv6, and a name does not resolve. A search of every mount finds no socket file. The listening sockets on its loopback are the gateway's and its own, by port. The gateway answers. |
+| 4 | Tests of the proxy: other methods and paths never reach the upstream; a caller's `authorization`, `x-api-key` and `host` are not forwarded; an unpriced model, a hosted tool and a dearer tier are refused; nothing the proxy writes contains the canary. |
+| 5 | Tests of the proxy: with a ceiling of N and calls whose worst case is W, no more than N / W are ever in flight, the rest wait, and the total of spend and reservations never passes N at any point of a run that answers with the largest usage the limits allow; an unreadable answer costs its whole reservation and stops the proxy. |
+| 6 | Each proxy's environment at start, as the workflow's account sees it, names one key. A call for the other provider's path on it is a 404. |
+| 7 | The key job runs only on `refs/heads/main` and its environment's deployment branches are `main`; the pull request job has no `environment` and names no secret. |
+| 8 | The report directory and the gate's inputs are not mounted in the sandbox. The grading acceptance check under "Running the work to grade it" passes. A report whose boundary checks or acceptance check did not all pass is stamped as not qualifying, and the gate's tests show it does not count. |
+
+After the run, the workflow's account compares each proxy's count of the calls that reached it
+(those it forwarded and those it refused) with the counts of the gateway's backend for that
+provider: the calls it handed to the socket, those the proxy began to answer, and those whose
+answer arrived whole. Every call handed over has to have an answer that arrived whole, and the
+proxy has to have counted that many: the proxies can only be reached by the gateway. A call
+that got no answer and an answer that broke off are each a finding of their own.
+
+The sandbox, its launcher and the checks that need neither a proxy nor the grading sandbox are
+built (`tools/benchmarks/memory/sandbox/`): those of claims 1, 2 and 3 that are made from inside
+the agents' sandbox, and of claim 8 that the trusted side's directories and the tasks are not
+there. They run as the job "Memory benchmark boundary" on the hosted runner (`ubuntu-24.04`),
+with the agents' side as `orca-bench` and the trusted side as the runner's own account, which
+is not root. The job first makes a control: a sandbox whose trusted directory is left in view
+has to be caught, by the check that is there to catch it and by no other.
+
+The diagnostics that start the real agents use the sandbox as well (`run-inside.js`, the job
+"Memory benchmark agents"). That job makes the boundary check first, on its own runner, and
+then runs the whole suite as `orca-bench` inside a sandbox with less in view than the check's:
+only the system's directories, the checkout, `node` and the installed agents, read-only. A
+probe in that sandbox has to find it closed (the account, the environment, `lo` as the only
+interface, no route to the metadata addresses or a public one, nothing in the hidden
+directories, nothing bound in writable) before the suite starts. What the suite writes
+leaves the sandbox as two files with a size limit, its output and its result, and is not
+printed into the job's log, where the runner would read it for commands. It is not step 3 of the
+build order: the harness and the gateway are inside with the agents there, which is right for
+a run that holds no key and would be wrong for one that does.
+
+The job found two things on that runner that a Linux machine had not shown. A trusted account
+that is not root has to be able to walk to its own directory, which the check's setup had not
+allowed. And in one run of two, a snap's image was mounted with device files of its own that
+every account may write, which is why no mount carries devices in the sandbox but those of its
+own `/dev`. The check does not open a device file to find out whether it is one: an open can
+do something even when nothing is written, and an error from it does not say why. It reads the
+kernel's table of mounts from inside, and fails on any mount in reach without `nodev` that is
+not one of the six devices or the terminals, and on any device file whose mount it cannot name
+in that table. Because the snap's image is not always mounted, the job plants a device file
+itself, a copy of the null device outside `/dev`. That one file is opened, outside as a control
+and inside as the test, and the check opens nothing at a path that is anything else: the report
+has to show that it was found, that its mount has `nodev`, and that the open was refused. With
+these fixed, the control is caught and every check holds on the pull request that added the job. That says the mechanism works on that runner image with a canary; it does not say
+anything about a key, and no key is in that job.
+
+Running work to grade it was tried the same way. A script was started from outside into
+namespaces of its own within such a sandbox, as a third account, behind a wrapper that closes
+open files. Its environment held the one variable it was given and a locale variable the
+wrapper's interpreter added. Its open files were its standard three and what its own runtime
+had opened; a file its caller held open in a directory standing for the report's was not among
+them, and stayed empty. It saw one interface and two processes, itself and its child. A
+listener of the agents' account and one that had joined the sandbox's network both refused it
+(`ECONNREFUSED`). It could not write a workspace mounted read-only (`EROFS`) or find the
+report's directory (`ENOENT`), and the background process it left was gone when it ended. The
+copy of the workspace, the probes and the graders' side are not built or tried.
+
+The proxy and the price file are built (`tools/benchmarks/memory/provider-proxy.js`,
+`prices.json`), and held to a stand-in provider by `tools/test/memory-benchmark-proxy.test.js`:
+the tests of claims 4 and 5 in the table above, with a random string where a key would be. The
+price file has one model, `claude-opus-5-5`, with the figures Anthropic published on
+2026-12-01: its worst case is 1,000,000 input tokens at the 1-hour cache write price and
+128,000 output tokens, $10.56 a call, so a ceiling below that forwards nothing. It has no
+OpenAI model, because that provider's published prices and limits have not been read, so the
+OpenAI proxy refuses every call. Every proxy those tests start is a stand-in proxy; none has
+been started with a key or towards a provider, and outside the tests nothing starts one.
+
+The gateway's backend for a hosted model is built too (`tools/benchmarks/memory/hosted-backend.js`,
+held to a stand-in proxy and provider by `tools/test/memory-benchmark-hosted.test.js`). It hands
+an agent's call to a proxy's socket file with the provider's own headers and nothing else of
+the agent's, gives the proxy's answer back whole, and holds no key and no host. A call has a
+limit of its own until the proxy's answer begins and another until it has arrived whole, and
+can be cancelled by the gateway; one that fails in any of those ways is a 502 to the agent, is
+not made again, and leaves what the proxy reserved for it to the proxy. One of its
+tests runs a whole benchmark run through gateway, backend, proxy and a stand-in provider, and
+finds the report equal to the stand-in model's own and the proxy's tokens equal to the
+report's. The comparison of counts above is `countProblems` there. What is not built: nothing
+starts a proxy for a run or gives a run its socket, and a report does not take its cost from a
+proxy, so a report's cost is still not measured and does not qualify (`costMicroUsd` stays
+null and `qualifies.cost` stays `false`).
+
+## What is left
+
+- **Spend.** A misbehaving agent can use the run's budget, up to the ceiling.
+- **The kernel.** An exploit that makes `orca-bench` root on the runner would reach a proxy's
+  memory and the evidence. The runner is a single-use virtual machine and the keys are limited
+  as above.
+- **What the tasks can be made to accept.** Collecting a grade outside does not make a check a
+  good one. Work that satisfies a check without doing the task is a fault of the task.
+- **Other systems.** Scheduled runs are on GitHub-hosted Linux runners only (one job per
+  machine, discarded after). The job refuses to start anywhere else. Windows and macOS are not
+  covered.
+
+## Considered and not chosen
+
+- **The key in the gateway, as the code is shaped today.** One account, so any agent can read
+  it. This is what review of #1388 ruled out.
+- **Rejecting packets by account, with the runner's loopback left open.** It keeps a key from
+  leaving, but leaves every service on the runner's loopback and every socket file reachable,
+  and none of those was reviewed. A network namespace has no such list to audit.
+- **A count of calls in flight as the spend bound.** It bounds calls, not dollars.
+- **The harness inside, with its results labelled diagnostic for good.** Then nothing could
+  ever count toward the gate.
+- **A grader inside the sandbox that runs the work as its child** (an earlier revision of this
+  page). The child has the grader's account, environment and open files, and the verdict would
+  be written from inside.
+- **A container per agent.** The same kernel boundary with more parts, and the Docker socket is
+  root. It would add a boundary between agents, which neither the keys nor the evidence need.
+- **Giving each agent its own key and trusting the agent.** The agents run arbitrary code.
+
+## Build order
+
+Each step is its own pull request, and none before the fifth has a secret.
+
+1. The sandbox, the launcher and the boundary checks as a job on the hosted runner, with the
+   canary. This is where claim 2 and claim 3 are shown on the real runner.
+2. The proxy with reservations and socket files, the price file with limits, the gateway's
+   hosted backends. Cost qualifies from here.
+3. The harness and the gateway outside the sandbox; the report's stamp; the gate counting only
+   reports that qualify. Leaks qualify from here. Checks on files are collected outside from
+   here, but a report's grades qualify only when all of its checks do.
+4. Graders outside the sandbox that have the launcher run the work as `orca-work`; probes; the
+   grading acceptance check on the hosted runner. Grades qualify from here, and not before.
+5. The scheduled workflow and the keys. It needs steps 1 and 2. Its reports stay diagnostic,
+   by their stamp, until steps 3 and 4 are in.
+
+## One-time setup, when this is built
+
+Environment `memory-benchmark`: deployment branches `main` only, no required reviewers.
+Secrets `ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORCA_MEMORY_BENCH_OPENAI_API_KEY`, each a key
+made for this benchmark alone: for Anthropic, in a workspace of its own with a spend limit set.
+That workspace has to allow global inference: the proxy asks for it in every call, and "If a
+request specifies an `inference_geo` not in this list, the API returns a 400 error"
+(platform.claude.com/docs/en/build-with-claude/data-residency, read 2026-12-01).
+With one set, that provider's configuration runs and the others are NOT RUN by name; with none,
+the whole run is NOT RUN, which is not a pass.
+
+## Review
+
+Answers from review of this page (2026-12-01), now part of it:
+
+1. One shared unprivileged account is enough to keep the keys from the benchmark. It is not
+   enough to make grades or leak evidence trustworthy: see "What evidence qualifies".
+2. Network isolation is required. Clearing credentials from the environment is not enough.
+3. One proxy and one credential per provider.
+4. A child process is not a boundary for grading. Work that is run to be graded runs under an
+   account stricter than the agents', inherits nothing of the grader's, and a grade from
+   running it is diagnostic until the acceptance check has passed on the hosted runner.

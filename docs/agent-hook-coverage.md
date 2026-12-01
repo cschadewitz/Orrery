@@ -51,6 +51,7 @@ acceptance suite passes; none yet).
 | Hook exits 0 printing non-JSON | Claude lets the call through. ORCA's program cannot do this (its output guard turns stray stdout into exit 2) | installed |
 | MCP servers | ORCA runs them and serves them over the ACP connection; Claude Code gets a name and an id, never a command or environment, and a server starts only after the session is admitted. Their tools are hooked as `mcp__<server>__<tool>`, and ORCA checks each request again when it relays it: a tool call only in the live turn and as ORCA's rules decide it then, other than listing nothing else is relayed, and each request and start has a deadline. Allowed, the call reaches the server; denied, it never does | installed (relay checks unit-tested) |
 | Adapter runs another Claude Code (`CLAUDE_CODE_EXECUTABLE`) | Refused before any work: a session-start hook records its own process, ORCA checks that process is under the agent it started and hashes the image it runs, accepting only the digest pinned for the adapter (`CLAUDE_HOOK_VERIFIED_PAIRS`). Nothing it records is executed | installed (2.1.329 refused) |
+| Permission mode (outside the hook) | ORCA switches a recognized Claude session to `default` (Manual) when it opens, new or loaded (#1190), and again before each prompt, and refuses its own requests to switch it away. The adapter otherwise starts in `auto`, where Claude Code settles calls itself and an unhooked session never asks ORCA; a checkout can also start it in `acceptEdits` or `bypassPermissions`. Manual is not a guarantee that every call reaches ORCA: Claude's native rules still settle calls, and the mode is not watched during a turn. The rows above are what the hook guarantees | installed (new and loaded sessions) |
 | Outside the hook | What a shell command touches beyond its own text; ORCA's protected-path rules and Claude's sandbox still apply | by design |
 
 ## Codex (`@agentclientprotocol/codex-acp` 2.9.0, Codex 0.171.0)
@@ -82,6 +83,45 @@ replaces the hook, which runs before them.
 | The shell cannot run the hook, or runs something else | Codex lets calls through. ORCA runs the hook's command once the same way at session start, on a call it must block with a fresh nonce, and refuses unless it exits 2 **and** writes the receipt the hook signs for that nonce with a key only the session's context file holds. Another program that exits 2, or echoes the call back, has no receipt. The receipt shows possession of that context and a block for that call, not which program answered: a process under the same OS account could read the file too. The probe's deadline refuses the session even if something the command started keeps its streams open. The probe runs in Codex's hook shell and the environment read off the Codex process (both checked against the real Codex), and its refusal names how it ended | unit-tested; installed (shell and environment) |
 | Agent's own `CODEX_CONFIG` sets hooks | Refused: ORCA does not reorder somebody else's hooks | installed |
 | Adapter runs another Codex (`CODEX_PATH`) | Refused before the session is created: ORCA finds the Codex app-server among the agent's own processes and hashes the image it runs, accepting only the digest pinned for the adapter (`CODEX_HOOK_VERIFIED_PAIRS`). Nothing it finds is executed | installed (0.170.0 refused) |
+
+### The IPC caveat
+
+The standing caveat, stated before you opt in, is in
+[WORKFLOWS.md](WORKFLOWS.md#calls-the-agent-does-not-ask-about). In short, the hook decides
+which commands run, not what an allowed command connects to, and ORCA has not verified that
+Codex's sandbox isolates host communication endpoints. This section describes the startup
+warning.
+
+Once an opted-in Codex session is admitted, ORCA logs a warning naming **potential** host
+communication endpoints. They are **observed from the ORCA daemon at startup**, and **sandbox
+reachability is not tested**: every read and permission check runs in the daemon, not inside
+Codex's command sandbox, so a listener found here says nothing about whether Codex's sandbox or
+network policy lets a command reach it. It looks in exactly these places:
+
+- unix sockets listening in the daemon's network namespace (`/proc/net/unix`): path ones the
+  daemon's user may open for writing, and every abstract one;
+- TCP listeners in that namespace (`/proc/net/tcp`, `/proc/net/tcp6`), on any address;
+- named pipes the daemon's user may write, under `$XDG_RUNTIME_DIR`, `/tmp`, `/var/tmp`,
+  `/dev/shm` and `$HOME`, three levels down and 20,000 entries at most.
+
+It does not look for named pipes anywhere else, UDP, or connections the agent inherited. When
+nothing is found where it looked, the warning says "None detected at startup; isolation has not
+been verified." An empty result does not rule out an endpoint outside that scope.
+
+Anything in that scope it could not finish is named as incomplete:
+
+- a table it could not read;
+- a directory at any depth it could not list;
+- the entry cap;
+- its 5-second deadline;
+- the session ending first;
+- a failure of the inventory itself.
+
+It runs after the session's cleanup is in place, off the session's start: nothing waits on it.
+It reads one directory entry at a time, and it is skipped when there is no logger to say it to.
+
+**This is a diagnostic, not a control or a proof.** It changes nothing about what the agent may
+do.
 
 ## Gemini CLI (`@google/gemini-cli` 0.70.0)
 

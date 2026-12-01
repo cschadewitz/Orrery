@@ -3,7 +3,7 @@
  * The CLI, the ACP facade and embedders all go through here.
  */
 import type { StoreStatus } from "@orca/protocol";
-import { enterFirstRunWriter } from "@orca/protocol/first-run-fence";
+import { enterFirstRunWriter, type FirstRunWriterHold } from "@orca/protocol/first-run-fence";
 import { assertNoUnownedTypedWorkspace } from "./typed-workspace-gate.js";
 import {
   enterConfiguredUpdateBootstrap,
@@ -36,8 +36,14 @@ import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
 import {
   AgentRegistry,
+  admitCodexExecGateSession,
   claudePreToolHookScript,
+  codexExecGateRequested,
+  hostIpcCaveat,
+  hostIpcInventory,
   CLAUDE_ADAPTER_NAMES,
+  claudeModePin,
+  claudeCodeSessionMeta,
   nativeToolHookNotQualified,
   nativeToolHookRequested,
   nativeToolHookSession,
@@ -46,6 +52,8 @@ import {
   withProviderGuards,
   permissionPolicyPath,
   type AgentSession,
+  type CodexExecGateAdmission,
+  type HostIpcInventory,
   type OpenSessionOptions,
   type ProtectedPaths,
 } from "@orca/agents";
@@ -190,6 +198,12 @@ export interface OrcaApp {
   storeSwitch?: DesktopSqliteSwitchOutcome | undefined;
   /** The store's backend and whether the app may switch it to SQLite (#339), for `hello`. */
   storeStatus?: StoreStatus | undefined;
+  /**
+   * This process's hold on a first-run workspace's writer fence, when the desktop app launched it
+   * for one (checks only, no release). Writes the daemon makes to such a workspace on a client's
+   * behalf, such as enrolling a remote (#1206), require it to be still held.
+   */
+  firstRunWriter?: FirstRunWriterHold | undefined;
 }
 
 export async function findConfig(cwd: string): Promise<string | undefined> {
@@ -313,10 +327,18 @@ export function makeSessionFactory(
     codexProcess?: ((agentPid: number | undefined) => Promise<{ pid: number } | { error: string }>) | undefined;
     codexEnvironment?: ((pid: number) => Promise<NodeJS.ProcessEnv | { error: string }>) | undefined;
     codexShell?: (() => { program: string; args: string[] } | { error: string }) | undefined;
+    /** The single deadline for a Codex session's admission checks (`CODEX_ADMISSION_DEADLINE_MS`). */
+    codexAdmissionDeadlineMs?: number | undefined;
+    /** Potential host communication endpoints, for the Codex IPC caveat; `hostIpcInventory` unless given. */
+    ipcInventory?:
+      | ((env: Readonly<Record<string, string | undefined>>, signal: AbortSignal) => Promise<HostIpcInventory>)
+      | undefined;
   } = {
     runtime: process.execPath,
     script: claudePreToolHookScript(),
   },
+  /** For tests: the host and path resolution the Codex gate route reads. */
+  gate?: Pick<CodexExecGateAdmission, "host" | "real">,
 ): SessionFactory {
   const permissionFiles = [permissionPolicyPath(layout.configDir)];
   const protectedPaths = orcaProtectedPaths(layout);
@@ -332,11 +354,47 @@ export function makeSessionFactory(
       () => undefined,
       () => undefined,
     ));
-  return async (options: OpenSessionOptions) => {
+  return async (options: Parameters<SessionFactory>[0]) => {
     const bound = { ...options, permissionFiles, protectedPaths };
+    // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
+    // for now, with the reasons. Nothing falls back to the hook or to no gate.
+    if (codexExecGateRequested(options.agent)) {
+      if (nativeToolHookRequested(options.agent))
+        throw new OrcaError(
+          "NOT_SUPPORTED",
+          `agent ${options.agent.id} has both codexExecGate and nativeToolHook; they are separate routes, and an agent takes one of them.`,
+          { agentId: options.agent.id },
+        );
+      if (options.host.spec.type !== "local")
+        throw new OrcaError(
+          "NOT_SUPPORTED",
+          `agent ${options.agent.id} has codexExecGate: experimental, but it runs on ${options.host.spec.type} host ${options.host.spec.id}; ` +
+            `the gate route applies only to agents on ORCA's own machine. Remove codexExecGate to run it without the gate.`,
+          { agentId: options.agent.id, host: options.host.spec.id },
+        );
+      return admitCodexExecGateSession({
+        agentId: options.agent.id,
+        layout: {
+          configDir: layout.configDir,
+          storeDir: layout.storeDir,
+          configFile: layout.configFile,
+          workspace: options.cwd,
+          additionalDirectories: options.additionalDirectories,
+        },
+        ...(gate ?? {}),
+      });
+    }
     // ORCA's pre-tool hook (#704, #705): prepared before the agent starts, decided once it
     // says who it is, and the session refused wherever it cannot be put in force.
-    if (!nativeToolHookRequested(options.agent)) return guarded(bound);
+    // Claude runs in Manual mode, where its calls reach ORCA's policy (see claude-mode.ts).
+    const modePin = claudeModePin();
+    if (!nativeToolHookRequested(options.agent)) {
+      // Claude Code's settings sources and sandbox (#1134), when the agent asks for them.
+      const sessionMeta = modePin.sessionMeta(
+        claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, bound.sessionMeta),
+      );
+      return modePin.guard(await guarded({ ...bound, sessionMeta }));
+    }
     // `on` waits for a guard-qualified hook; only the explicit `experimental` installs this one.
     const unqualified = nativeToolHookNotQualified(options.agent);
     if (unqualified) throw unqualified;
@@ -349,6 +407,7 @@ export function makeSessionFactory(
           `ORCA refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
         { agentId: options.agent.id, host: options.host.spec.id },
       );
+    const agentEnv = { ...process.env, ...literalEnv(options.agent.env), ...(options.env ?? {}) };
     const installed = nativeToolHookSession({
       agentId: options.agent.id,
       permissions: options.agent.permissions,
@@ -365,7 +424,10 @@ export function makeSessionFactory(
       codexProcess: hook.codexProcess,
       codexEnvironment: hook.codexEnvironment,
       codexShell: hook.codexShell,
-      agentEnv: { ...process.env, ...literalEnv(options.agent.env), ...(options.env ?? {}) },
+      codexAdmissionDeadlineMs: hook.codexAdmissionDeadlineMs,
+      // A cancelled run stops the hook's admission checks too.
+      signal: options.origin?.signal,
+      agentEnv,
       toolCallTelemetry: options.agent.diagnostics?.toolCalls,
       // In the desktop app ORCA's runtime is the Electron binary, which runs a script as Node
       // only with this set; the hooks the agent starts inherit it from the agent.
@@ -393,7 +455,9 @@ export function makeSessionFactory(
       session = await guarded({
         ...bound,
         env: { ...(options.env ?? {}), ...hookEnv },
-        sessionMeta: installed.sessionMeta,
+        sessionMeta: modePin.sessionMeta(
+          claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, installed.sessionMeta),
+        ),
         admission,
         // Claude Code would start its MCP servers itself, before ORCA has admitted the runtime
         // it runs, and would hold their secrets; ORCA runs them instead and serves them over
@@ -427,10 +491,36 @@ export function makeSessionFactory(
         await installed.cleanup();
       }
     };
+    // The Codex IPC caveat (#1026): potential host communication endpoints, observed from the
+    // daemon once the session's cleanup is in place. Off the open's path: nothing waits on it, it
+    // stops at its own deadline or when the session ends, and a failure is an incomplete result.
+    // Only where the warning has somewhere to go; it grants and takes away nothing.
+    const logger = options.logger;
+    if (installed.status() === "codex" && logger !== undefined) {
+      const ended = new AbortController();
+      void session.closed.then(
+        () => ended.abort(),
+        () => ended.abort(),
+      );
+      void (hook.ipcInventory ?? ((env, signal) => hostIpcInventory(env, { signal })))(agentEnv, ended.signal)
+        .catch((error: unknown): HostIpcInventory => ({
+          endpoints: [],
+          pipesSearched: [],
+          incomplete: [`the inventory failed (${error instanceof Error ? error.message : String(error)})`],
+        }))
+        .then((inventory) =>
+          logger.warn(hostIpcCaveat(inventory), {
+            agent: options.agent.id,
+            ipcEndpoints: inventory.endpoints.length,
+            ipcIncomplete: inventory.incomplete.length,
+          }),
+        )
+        .catch(() => undefined);
+    }
     // The engine drains it while the session runs (#1000); `cleanup` reads it a last time.
     const telemetry = installed.telemetry();
     if (telemetry !== undefined) Object.defineProperty(session, "hookTelemetry", { value: telemetry });
-    return session;
+    return modePin.guard(session);
   };
 }
 
@@ -944,6 +1034,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     ...(configFile ? { configFile } : {}),
     ...(storeSwitchOutcome ? { storeSwitch: storeSwitchOutcome } : {}),
     ...(storeStatus ? { storeStatus } : {}),
+    ...(writer ? { firstRunWriter: writer } : {}),
     orchestrator,
     program,
     plan,

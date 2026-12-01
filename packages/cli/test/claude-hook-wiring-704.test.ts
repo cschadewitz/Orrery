@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, SshHostSchema, silentLogger, type Logger } from "@orca/core";
 import {
   CLAUDE_HOOK_VERIFIED_ADAPTERS,
@@ -22,10 +22,12 @@ import {
   runClaudeRuntimeAttestation,
   codexHookTrustHash,
   codexPreToolHookCommand,
+  hostIpcCaveat,
   SshHost,
   permissionPolicyPath,
   type AgentHost,
   type AgentSession,
+  type HostIpcInventory,
   type OpenSessionOptions,
 } from "@orca/agents";
 import { childBundle } from "@orca/testing/child-bundle";
@@ -70,6 +72,17 @@ async function setup(
     environment?: (pid: number) => Promise<NodeJS.ProcessEnv | { error: string }>;
     /** The shell ORCA runs its startup probe in, as Codex would run the hook. */
     shell?: () => { program: string; args: string[] } | { error: string };
+    /** The session's cancellation, as the ACP session hands it to `sessionMeta`. */
+    signal?: AbortSignal;
+    /** The admission's single deadline. */
+    deadlineMs?: number;
+    /** Potential host communication endpoints, for the Codex IPC caveat. */
+    ipcInventory?: (
+      env: Readonly<Record<string, string | undefined>>,
+      signal: AbortSignal,
+    ) => Promise<HostIpcInventory>;
+    /** Open with no logger at all. */
+    noLogger?: boolean;
   } = {},
 ) {
   const ext =
@@ -90,7 +103,7 @@ async function setup(
     async (options) => {
       opened++;
       seen.options = options;
-      seen.meta = await options.sessionMeta?.(agentInfo, ext, AGENT_PID);
+      seen.meta = await options.sessionMeta?.(agentInfo, ext, AGENT_PID, codexOpts.signal);
       // Claude Code runs the session-start attestation before `session/new` returns.
       const attest = (
         seen.meta as {
@@ -107,6 +120,16 @@ async function setup(
       }
       return {
         closed,
+        // In Manual mode already, as ORCA runs Claude (claude-mode.ts).
+        configOptions: [
+          {
+            id: "mode",
+            name: "Mode",
+            type: "select",
+            currentValue: "default",
+            options: [{ value: "default", name: "Manual" }],
+          },
+        ],
         close: async () => {
           closedByFactory++;
         },
@@ -130,6 +153,8 @@ async function setup(
         (async (pid) =>
           "pid" in codex && pid === codex.pid ? { ...process.env } : { error: "not the Codex process" }),
       codexShell: codexOpts.shell ?? (() => ({ program: "/bin/sh", args: ["-c"] })),
+      codexAdmissionDeadlineMs: codexOpts.deadlineMs,
+      ipcInventory: codexOpts.ipcInventory,
     },
   );
   const warnings: { msg: string; fields?: Record<string, unknown> }[] = [];
@@ -140,10 +165,11 @@ async function setup(
     },
     child: () => logger,
   };
-  const open = (host: AgentHost = new LocalHost({ id: "local", type: "local" })) =>
+  const open = (host: AgentHost = new LocalHost({ id: "local", type: "local" }), run?: AbortSignal) =>
     factory({
       host,
-      logger,
+      ...(run ? { origin: { runId: "run-1", signal: run } } : {}),
+      ...(codexOpts.noLogger ? {} : { logger }),
       agent: AgentSpecSchema.parse({
         id: "claude",
         command: "claude-agent-acp",
@@ -257,7 +283,9 @@ describe("installing the hook", () => {
     await t.open();
     expect(await readdir(t.hookDir)).toHaveLength(2);
     t.resolveClosed();
-    await new Promise((r) => setTimeout(r, 20));
+    // The cleanup runs after `closed` settles; on a loaded runner that can take longer than a
+    // fixed pause, so wait for it, up to a bound.
+    for (let i = 0; i < 100 && (await readdir(t.hookDir)).length > 0; i++) await new Promise((r) => setTimeout(r, 20));
     expect(await readdir(t.hookDir)).toEqual([]);
   });
 
@@ -345,11 +373,12 @@ describe("installing the hook", () => {
       for (const info of [CLAUDE, { name: "orca-scripted-agent", version: "1.0.0" }, undefined]) {
         const off = await setup(info, choice);
         await off.open();
-        expect(off.seen.options?.sessionMeta).toBeUndefined();
+        // Only the mode pin's note of which agent it is: no metadata reaches the agent.
+        expect(off.seen.meta).toBeUndefined();
       }
       const remote = await setup(CLAUDE, choice);
       await remote.open(new SshHost(SshHostSchema.parse({ id: "box", type: "ssh", host: "box.example" })));
-      expect(remote.seen.options?.sessionMeta).toBeUndefined();
+      expect(remote.seen.meta).toBeUndefined();
     }
   });
 });
@@ -391,6 +420,14 @@ describe("installing the hook in Codex (#705)", () => {
       codex?: { pid: number; image: { sha256: string } | { error: string } } | { error: string };
       environment?: (pid: number) => Promise<NodeJS.ProcessEnv | { error: string }>;
       shell?: () => { program: string; args: string[] } | { error: string };
+      ext?: (method: string) => Promise<unknown>;
+      signal?: AbortSignal;
+      deadlineMs?: number;
+      ipcInventory?: (
+        env: Readonly<Record<string, string | undefined>>,
+        signal: AbortSignal,
+      ) => Promise<HostIpcInventory>;
+      noLogger?: boolean;
     } = {},
   ) => {
     const seen: { options?: OpenSessionOptions } = {};
@@ -402,7 +439,10 @@ describe("installing the hook in Codex (#705)", () => {
       // Codex has no session-start hook: nothing reports a runtime process in.
       null,
       {
+        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(opts.deadlineMs ? { deadlineMs: opts.deadlineMs } : {}),
         ext: (method, params) => {
+          if (opts.ext) return opts.ext(method);
           if (t.seen.options) seen.options = t.seen.options;
           return listing(
             seen,
@@ -416,6 +456,8 @@ describe("installing the hook in Codex (#705)", () => {
         runtimeBin: process.execPath,
         ...(opts.environment ? { environment: opts.environment } : {}),
         ...(opts.shell ? { shell: opts.shell } : {}),
+        ...(opts.ipcInventory ? { ipcInventory: opts.ipcInventory } : {}),
+        ...(opts.noLogger ? { noLogger: true } : {}),
       },
     );
     await mkdir(join(t.dir, "work"), { recursive: true });
@@ -425,9 +467,32 @@ describe("installing the hook in Codex (#705)", () => {
   it.skipIf(script === undefined || process.platform === "win32")(
     "hands Codex the trusted hook at spawn, and opens once Codex lists it and it blocks when run",
     async () => {
-      const t = await codexSetup();
+      const asked: Readonly<Record<string, string | undefined>>[] = [];
+      const inventory: HostIpcInventory = {
+        endpoints: [{ kind: "unix-socket", name: "/run/user/1000/bus" }],
+        pipesSearched: ["/tmp"],
+        incomplete: [],
+      };
+      const t = await codexSetup(
+        {},
+        {
+          ipcInventory: async (env) => {
+            asked.push(env);
+            return inventory;
+          },
+        },
+      );
       const session = await t.open();
       expect(t.seen.meta).toBeUndefined();
+      // Said beside the opt-in, after the session is admitted and off its path: experimental,
+      // then the potential endpoints, read from the environment the agent was started with.
+      await vi.waitFor(() => expect(t.warnings).toHaveLength(2));
+      expect(t.warnings).toEqual([
+        { msg: NATIVE_TOOL_HOOK_EXPERIMENTAL, fields: { agent: "codex" } },
+        { msg: hostIpcCaveat(inventory), fields: { agent: "codex", ipcEndpoints: 1, ipcIncomplete: 0 } },
+      ]);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!["CODEX_CONFIG"]).toBeDefined();
       const config = JSON.parse(t.seen.options!.env!["CODEX_CONFIG"]!) as Record<string, unknown>;
       expect(config["model"]).toBe("m");
       const [file] = await t.left();
@@ -438,6 +503,47 @@ describe("installing the hook in Codex (#705)", () => {
       });
       await session.close();
       expect(await t.left()).toEqual([]);
+    },
+  );
+
+  it.skipIf(script === undefined || process.platform === "win32")(
+    "opens and closes a Codex session whatever the IPC inventory does, and says when it failed",
+    async () => {
+      // One that never answers: the session opens, closes and cleans up all the same, and the
+      // inventory is told the session ended.
+      let told: AbortSignal | undefined;
+      const hangs = await codexSetup(
+        {},
+        {
+          ipcInventory: (_env, signal) => {
+            told = signal;
+            return new Promise<HostIpcInventory>(() => undefined);
+          },
+        },
+      );
+      const session = await hangs.open();
+      expect(hangs.warnings).toEqual([{ msg: NATIVE_TOOL_HOOK_EXPERIMENTAL, fields: { agent: "codex" } }]);
+      await session.close();
+      hangs.resolveClosed();
+      expect(await hangs.left()).toEqual([]);
+      await vi.waitFor(() => expect(told?.aborted).toBe(true));
+
+      // One that fails: the session is unaffected, and the warning says the check is incomplete.
+      const fails = await codexSetup({}, { ipcInventory: () => Promise.reject(new Error("boom")) });
+      const failed = await fails.open();
+      await vi.waitFor(() => expect(fails.warnings).toHaveLength(2));
+      expect(fails.warnings[1]!.msg).toMatch(
+        /^None detected at startup; isolation has not been verified\. .* The check was incomplete: the inventory failed \(boom\)\.$/,
+      );
+      expect(fails.warnings[1]!.fields).toEqual({ agent: "codex", ipcEndpoints: 0, ipcIncomplete: 1 });
+      await failed.close();
+      expect(await fails.left()).toEqual([]);
+
+      // With nowhere to say it, it is not looked for at all.
+      const quiet = vi.fn(() => Promise.reject(new Error("looked for")));
+      const silent = await codexSetup({}, { ipcInventory: quiet, noLogger: true });
+      await (await silent.open()).close();
+      expect(quiet).not.toHaveBeenCalled();
     },
   );
 
@@ -499,6 +605,43 @@ describe("installing the hook in Codex (#705)", () => {
     },
   );
 
+  it("stops its startup checks when the session ends while they run", async () => {
+    const cancel = new AbortController();
+    const t = await codexSetup({}, { ext: () => new Promise(() => undefined), signal: cancel.signal });
+    setTimeout(() => cancel.abort("agent process exited"), 100);
+    const started = Date.now();
+    await expect(t.open()).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      message: expect.stringMatching(/session ended before ORCA's startup checks of the hook finished/),
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await t.left()).toEqual([]);
+  });
+
+  it("stops its startup checks when the run is cancelled", async () => {
+    const run = new AbortController();
+    const t = await codexSetup({}, { ext: () => new Promise(() => undefined) });
+    setTimeout(() => run.abort("cancelled by the user"), 100);
+    const started = Date.now();
+    await expect(t.open(undefined, run.signal)).rejects.toMatchObject({
+      code: "CANCELLED",
+      message: expect.stringMatching(/run was cancelled while ORCA checked the agent's hook/),
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await t.left()).toEqual([]);
+  });
+
+  it("stops its startup checks at one deadline for all of them", async () => {
+    const t = await codexSetup({}, { ext: () => new Promise(() => undefined), deadlineMs: 200 });
+    const started = Date.now();
+    await expect(t.open()).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      message: expect.stringMatching(/startup checks of the hook did not finish within their deadline/),
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await t.left()).toEqual([]);
+  });
+
   it("refuses when ORCA does not know which shell Codex would run the hook in", async () => {
     const t = await codexSetup({}, { shell: () => ({ error: "this account's login shell is /usr/bin/fish" }) });
     await expect(t.open()).rejects.toMatchObject({
@@ -528,13 +671,15 @@ describe("installing the hook in Codex (#705)", () => {
         () => ({ message: "it opened" }),
         (e: unknown) => e,
       )) as { message: string; details?: Record<string, unknown> };
+      // The fail-closed line turns the missing program into a block (#1026), but one without
+      // the hook's receipt, so the probe still refuses the session.
       expect(error.details?.["probe"]).toMatchObject({
-        outcome: "exit",
-        exitCode: 1,
+        outcome: "no-receipt",
+        exitCode: 2,
         receipt: "absent",
         shell: expect.any(String),
       });
-      expect(error.message).toMatch(/did not block[\s\S]*exit 1/);
+      expect(error.message).toMatch(/did not block[\s\S]*receipt/);
     },
   );
 

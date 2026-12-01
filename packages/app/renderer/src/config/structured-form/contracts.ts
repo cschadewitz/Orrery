@@ -82,4 +82,6 @@ export interface StructuredEditorPorts {
   apply: (params: ConfigApplyParams) => Promise<BridgeResult<ConfigApplyResult>>;
   /** Must return authorized, value-free errors, including precise reference paths where allowed. */
   safeErrors: (errors: readonly ConfigValidationError[]) => readonly FieldError[];
+  /** What an Apply outcome says to the person (#1358). Absent: the outcome's name. */
+  outcomeMessage?: (outcome: ConfigApplyResult["outcome"]) => string;
 }

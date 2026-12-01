@@ -37,7 +37,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 import type { ConnectionState } from "@orca/design";
-import type { OpenInputView, RunSummaryView } from "@orca/protocol";
+import { elicitationOf, type OpenInputView, type RunSummaryView } from "@orca/protocol";
 import { useWritability } from "../chrome/use-connection.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { usePaletteWrites, type PaletteWrite } from "../palette/use-write-actions.js";
@@ -60,9 +60,11 @@ import { PendingCorrection } from "./revision-card.js";
 import { revisionSlotKey, type RevisionsFeed } from "./use-revisions.js";
 import { GateCard } from "./gate-card.js";
 import { PermissionCard } from "./permission-card.js";
+import { QuestionCard } from "./question-card.js";
 import { tierOf } from "./items.js";
 import type { AttentionFeed } from "./use-attention.js";
 import { useControls, type Controls } from "./use-controls.js";
+import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import "./attention.css";
 
 export interface AttentionSurfaceProps {
@@ -75,6 +77,8 @@ export interface AttentionSurfaceProps {
    * nowhere is worse than one that is not there.
    */
   onOpenRun?: (runId: string) => void;
+  /** Open Config, where Project setup says why the app's own daemon is not running (#1192). */
+  onOpenConfig?: () => void;
   /**
    * The waiting list and the failures. Held by the chrome rather than by this surface, for
    * the reason the count is: the title bar shows the same number on every screen, so the
@@ -84,7 +88,7 @@ export interface AttentionSurfaceProps {
   feed: AttentionFeed;
 }
 
-export function AttentionSurface({ connection, onOpenRun, feed }: AttentionSurfaceProps): JSX.Element {
+export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: AttentionSurfaceProps): JSX.Element {
   const { state, reload, answered } = feed;
   const controls = useControls({ onAnswered: answered, withAnswer: feed.revisions?.withAnswer });
   const writability = useWritability();
@@ -178,12 +182,7 @@ export function AttentionSurface({ connection, onOpenRun, feed }: AttentionSurfa
         action={{ label: "Try again", onClick: reload }}
       />
     ) : (
-      <StateView
-        kind="disconnected"
-        title="No daemon to ask"
-        body="Start one with orca serve, then try again."
-        action={{ label: "Try again", onClick: reload }}
-      />
+      <NoDaemonView title="No daemon to ask" onRetry={reload} {...(onOpenConfig ? { onOpenConfig } : {})} />
     );
   }
 
@@ -435,7 +434,10 @@ function Wait({ input, registerCard, onLeaveHoldingFocus, revisions, ...rest }: 
       if (element?.contains(document.activeElement)) onLeaveHoldingFocus(id);
     };
   }, [id, onLeaveHoldingFocus]);
-  return tierOf(input) === "permission" ? (
+  const form = elicitationOf(input.context);
+  return form ? (
+    <QuestionCard input={input} form={form} placement="inbox" cardRef={cardRef} {...rest} />
+  ) : tierOf(input) === "permission" ? (
     <PermissionCard input={input} placement="inbox" cardRef={cardRef} {...rest} />
   ) : (
     <GateCard input={input} revisions={revisions} placement="inbox" cardRef={cardRef} {...rest} />

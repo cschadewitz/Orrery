@@ -40,6 +40,8 @@ import type {
   SearchResult,
   AgentsListParams,
   AgentsListResult,
+  AgentsPingParams,
+  AgentsPingResult,
   ArtifactsGetParams,
   ArtifactsGetResult,
   ArtifactsListParams,
@@ -56,6 +58,10 @@ import type {
   ConfigSetResult,
   PermissionsSaveJudgedRuleParams,
   PermissionsSaveJudgedRuleResult,
+  JudgeStatusResult,
+  RemotesEnrollParams,
+  RemotesEnrollResult,
+  RemotesListResult,
   DaemonCapability,
   DecisionsDecideParams,
   DecisionsDecideResult,
@@ -509,10 +515,19 @@ export interface OrcaBridge {
     /**
      * Every configured agent with its handshake health, and what is claimed right now.
      * A read: health is in the daemon's memory rather than in a log, so an agent nothing
-     * has contacted answers `unknown` rather than being missing (#222). `agents.ping` is a
-     * read too, but it is a button (#176) and is not on the bridge yet.
+     * has contacted answers `unknown` rather than being missing (#222).
      */
     list: (params?: Params<AgentsListParams>) => Promise<BridgeResult<AgentsListResult>>;
+    /**
+     * Test one agent's connection (#1361): the daemon spawns it, completes the ACP handshake,
+     * closes it and records the health, which it also pushes as `agent.changed`. No run is
+     * started. A failed handshake answers `ok: true` with `result.ok: false` and the error, so
+     * the card can say why; an agent that uses secret references is not started at all.
+     *
+     * Optional so an older preload is a missing button rather than a broken one; the card asks
+     * `hello.methods` for `agents.ping` as well.
+     */
+    ping?: (params: AgentsPingParams) => Promise<BridgeResult<AgentsPingResult>>;
   };
   /**
    * The workspace's configuration, as two documents: `orca.config.yaml` and the ADR 0009
@@ -549,6 +564,21 @@ export interface OrcaBridge {
     saveJudgedRule?: (
       params: PermissionsSaveJudgedRuleParams,
     ) => Promise<BridgeResult<PermissionsSaveJudgedRuleResult>>;
+    /**
+     * Where the plain-language rule judge's setup stands (protocol 2.12, #701): the judge the
+     * configuration names, whether its key is there, the caller's grants and the budget.
+     * Read-only; offered only when the daemon lists `judge.status`.
+     */
+    judgeStatus?: () => Promise<BridgeResult<JudgeStatusResult>>;
+  };
+  /**
+   * Delegation remotes (protocol 2.13, #1206): the configured remotes with their enrollment, and
+   * enrollment through the daemon that owns the workspace, which is the route a workspace set up
+   * in first-run admits. Offered only when the daemon lists `remotes.list` and `remotes.enroll`.
+   */
+  remotes?: {
+    list: () => Promise<BridgeResult<RemotesListResult>>;
+    enroll: (params: RemotesEnrollParams) => Promise<BridgeResult<RemotesEnrollResult>>;
   };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;

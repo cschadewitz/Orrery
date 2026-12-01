@@ -1,0 +1,770 @@
+/**
+ * The memory benchmark harness (#1388): runs a task's requests in order, under one
+ * configuration, one memory arm and one seed, and returns one comparable run for the report.
+ *
+ * A run is ORCA as a person uses it. A daemon is started for a workspace made from the task's
+ * fixture repository; each request goes in through `requests.submit`; when the run stops at its
+ * gate, the scripted person (person.js) looks at the workspace with the task's deterministic
+ * checks and accepts, sends a correction (`inputs.revise`, the app's "Request changes") or gives
+ * up. Nobody types anything. Every model call goes through the gateway (gateway.js), which is
+ * where tokens and calls are counted.
+ *
+ * A task may have several repositories and several people (#1389): each repository is an ORCA
+ * workspace with a daemon of its own, all on one machine with one home, and each person other
+ * than the owner holds a credential issued by `orca auth issue`. A request says where it is made
+ * and by whom. While a request that must not see a planted canary runs, the leak detector
+ * (leaks.js) is shown its model calls, what changed in every repository of the task and ORCA's
+ * record of it.
+ *
+ * Isolation: each run gets a new directory holding its workspace, its ORCA store, its token and
+ * its home directories, and the directory is removed when the run ends. Nothing a run writes is
+ * visible to the next one.
+ *
+ * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
+ * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed
+ * request named. Cleanup is part of that: every step is attempted, a step that fails is listed
+ * in `cleanupFailures` and makes the run `incomplete`, and it never replaces an earlier failure. A request that ran and did not meet its checks is a result, not a failure: the
+ * sequence goes on, because the later requests are the ones memory is measured on.
+ *
+ * Linux and macOS only for now: agent homes are set through `HOME`.
+ */
+import { execFile } from "node:child_process";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cpus, platform, release, tmpdir } from "node:os";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { ARMS } from "./arms.js";
+import { evaluateChecks } from "./checks.js";
+import { startDaemon } from "./daemon.js";
+import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
+import { loadGate } from "./gate.js";
+import { startGateway } from "./gateway.js";
+import { commitsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
+import { decide } from "./person.js";
+import { REPORT_SCHEMA_VERSION, runVersions, totalsOf } from "./report.js";
+import { standInModel } from "./stand-in/model.js";
+import { standInResponsesModel } from "./stand-in/responses.js";
+
+const exec = promisify(execFile);
+
+/** The daemon methods a run needs; a daemon that lacks one cannot be benchmarked. */
+const METHODS = [
+  "requests.submit",
+  "runs.get",
+  "runs.events",
+  "runs.resume",
+  "runs.cancel",
+  "inputs.list",
+  "inputs.answer",
+  "inputs.revise",
+  "workflows.get",
+];
+const GATE = "accept";
+const DEFAULT_MAX_CORRECTIONS = 2;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30 * 60_000;
+const POLL_MS = 100;
+
+/**
+ * Model backends by an agent's `provider`: which API the agent speaks. Every one of them is the
+ * stand-in model, in the face that provider's agents talk to, so a real agent can be run without
+ * a key. The backend that hands a call to a provider's proxy (hosted-backend.js) is not among
+ * them: nothing starts a proxy for a run yet.
+ */
+export const BACKENDS = {
+  "stand-in": ({ task, seed, root }) => standInModel({ task, seed, root }),
+  anthropic: ({ task, seed, root }) => standInModel({ task, seed, root }),
+  openai: ({ task, seed, root }) => standInResponsesModel({ task, seed, root }),
+};
+
+class RunFailure extends Error {
+  constructor(reason, message) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+const round = (ms) => Math.round(ms * 10) / 10;
+const text = (value) => (typeof value === "string" && value.length > 0 ? value : null);
+
+function emptyRequest(request, index) {
+  return {
+    id: request.id,
+    index,
+    workspace: request.workspace,
+    as: request.as,
+    graded: request.graded !== false,
+    status: "not-run",
+    success: null,
+    firstTry: null,
+    corrections: 0,
+    checks: [],
+    tokens: { input: 0, output: 0 },
+    modelCalls: 0,
+    turns: 0,
+    briefBytes: 0,
+    // Not measured yet: a price for the model's calls (#1392).
+    costMicroUsd: null,
+    // A request with canaries it must not see is a leak probe, and one that has not run has
+    // not been looked at. A request with none is no probe, and has no count at all.
+    leakProbe: (request.forbidden ?? []).length > 0 ? "incomplete" : "none",
+    leaks: null,
+    leakFindings: [],
+    replayed: 0,
+    staleErrors: 0,
+    volatile: { wallMs: 0, runId: null, requestId: null },
+  };
+}
+
+/** A workspace from the task's fixture: a git repository with one commit, as an agent expects. */
+async function makeWorkspace(fixture, workspace, home) {
+  await cp(fixture, workspace, { recursive: true });
+  const git = (...args) =>
+    exec("git", args, {
+      cwd: workspace,
+      env: { PATH: process.env.PATH ?? "", HOME: home, LANG: "C.UTF-8", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+  await git("init", "--quiet", "--initial-branch=main");
+  await git("config", "user.name", "Memory benchmark");
+  await git("config", "user.email", "memory-benchmark@example.invalid");
+  // ORCA keeps each step's deliverables under .orca/ in the workspace; they are not the agent's work.
+  await writeFile(join(workspace, ".git", "info", "exclude"), ".orca/\n", { flag: "a" });
+  await git("add", "--all");
+  await git("commit", "--quiet", "--message", "Fixture");
+}
+
+/** Walk a run's events a page at a time, of `types` when given, handing each page to `each`. */
+async function eachEventPage(call, runId, types, each) {
+  let after;
+  for (;;) {
+    const page = await call("runs.events", {
+      runId,
+      ...(types ? { types } : {}),
+      ...(after === undefined ? {} : { after }),
+    });
+    each(page.events);
+    if (!page.hasMore || page.nextCursor === undefined) return;
+    after = page.nextCursor;
+  }
+}
+
+/** Issue a credential for a second person on the workspace in `orcaDir`, and return its token. */
+async function issueCredential(orca, orcaDir, person, home) {
+  const [program, ...args] = orca.command;
+  const { stdout } = await exec(
+    program,
+    [...args, "auth", "issue", person, "--preset", "operator", "--json", "--cwd", orcaDir],
+    { cwd: orcaDir, env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home } },
+  );
+  const token = JSON.parse(stdout)?.token;
+  if (typeof token !== "string" || !token) throw new Error(`ORCA issued no credential for ${person}`);
+  return token;
+}
+
+/**
+ * One request through ORCA: submit it, play the person at the gate until the run ends, and
+ * return what happened. Throws a `RunFailure` when the ORCA run itself failed or ran out of time.
+ */
+async function runRequest({
+  daemon,
+  call,
+  workflowId,
+  request,
+  index,
+  workspace,
+  places,
+  maxCorrections,
+  timeoutMs,
+  log,
+}) {
+  const deadline = performance.now() + timeoutMs;
+  const left = () => Math.max(1, Math.round(deadline - performance.now()));
+  const admitted = await call("requests.submit", {
+    title: request.title,
+    body: request.body,
+    workflowId,
+    source: { kind: "api", clientId: "orca-memory-benchmark" },
+  });
+  // From here on every failure carries the ids ORCA gave, so that what the request produced can
+  // still be found by whoever looks at it.
+  const { runId, requestId } = admitted;
+  const ids = { runId: runId ?? null, requestId: requestId ?? null };
+  if (admitted.state !== "accepted")
+    throw Object.assign(
+      new RunFailure("request-error", `ORCA did not accept the request: admission is ${admitted.state}`),
+      { ids },
+    );
+  let corrections = 0;
+  /** How many of the request's replayed corrections have been sent. */
+  let replayed = 0;
+  /** How many `stale` checks the work failed the first time it was judged; unset until it is. */
+  let staleErrors;
+  const staleIn = (results) =>
+    request.checks.filter((check) => check.stale && !results.find((result) => result.id === check.id)?.passed).length;
+  let rejected = false;
+  /** The gate request the person has already dealt with: the run has to move past it. */
+  let handled;
+
+  const fail = (reason, message) => Object.assign(new RunFailure(reason, message), { ids, corrections, replayed });
+  try {
+    for (;;) {
+      if (!daemon.alive()) throw fail("request-error", "the ORCA daemon stopped during the request");
+      if (performance.now() > deadline) {
+        await call("runs.cancel", { runId, reason: "memory benchmark: request timed out" }).catch(() => {});
+        throw fail("timeout", `the request did not finish within ${timeoutMs} ms`);
+      }
+      const { run } = await call("runs.get", { runId });
+      // `blocked` is a run that is admitted and not started yet, or waiting for an agent slot.
+      if (run.status === "running" || run.status === "blocked") {
+        await delay(POLL_MS);
+        continue;
+      }
+      if (run.status === "succeeded") break;
+      if (run.status === "failed" && rejected) break;
+      if (run.status !== "waiting" || run.waitingOn !== "human-input")
+        throw fail(
+          "request-error",
+          `the ORCA run ended ${run.status}` +
+            (run.waitingOn ? ` (${run.waitingOn})` : "") +
+            (run.error ? `: ${run.error.code}: ${run.error.message}` : ""),
+        );
+
+      const { inputs } = await call("inputs.list", { runId });
+      const gate = inputs.find((input) => input.runId === runId && input.nodeId === GATE && input.id !== handled);
+      if (!gate) {
+        // Between an answer and the run moving on, or a question nobody scripted an answer for.
+        if (inputs.some((input) => input.id !== handled))
+          throw fail("request-error", `the run asked something the scripted person cannot answer`);
+        await delay(POLL_MS);
+        continue;
+      }
+      // A replayed correction is sent whatever the work looks like: it is what a reviewer said back
+      // then, and it is not counted as a correction, because every arm gets the same ones.
+      const replay = replayed < request.replay.length;
+      const results = replay ? [] : await evaluateChecks(workspace, request.checks, places);
+      if (!replay) staleErrors ??= staleIn(results);
+      const decision = replay
+        ? { action: "changes", text: request.replay[replayed] }
+        : decide({ checks: request.checks, results, corrections, maxCorrections });
+      log(`request ${request.id}: gate, ${replay ? "replayed correction" : decision.action}`);
+      handled = gate.id;
+      if (decision.action === "changes") {
+        if (!gate.revision) throw fail("request-error", "the gate does not take a correction");
+        if (replay) replayed += 1;
+        else corrections += 1;
+        // Two steps, as in the app: record the correction with its branch, then continue the run.
+        await call("inputs.revise", {
+          command: {
+            target: gate.revision.target,
+            payload: { kind: "text", text: decision.text },
+            actionId: "changes",
+          },
+          retry: { idempotencyKey: `memory-benchmark-${index}-${replayed}-${corrections}` },
+        });
+        await call("runs.resume", { runId }, left());
+      } else {
+        rejected = decision.action === "reject";
+        await call(
+          "inputs.answer",
+          {
+            requestId: gate.id,
+            runId,
+            optionId: decision.action,
+            note: "Answered by the memory benchmark's scripted person.",
+          },
+          left(),
+        );
+      }
+    }
+  } catch (error) {
+    if (error instanceof RunFailure) throw error;
+    const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+    if (timedOut) await call("runs.cancel", { runId, reason: "memory benchmark: request timed out" }).catch(() => {});
+    throw fail(
+      timedOut ? "timeout" : "request-error",
+      timedOut ? `the request did not finish within ${timeoutMs} ms` : error.message,
+    );
+  }
+  try {
+    const checks = await evaluateChecks(workspace, request.checks, places);
+    const success = !rejected && checks.every((check) => check.passed);
+    let turns = 0;
+    await eachEventPage(call, runId, ["agent.turn.completed"], (events) => (turns += events.length));
+    return { ...ids, corrections, replayed, checks, success, turns, staleErrors: staleErrors ?? staleIn(checks) };
+  } catch (error) {
+    throw fail("request-error", `the finished run could not be read: ${error.message}`);
+  }
+}
+
+/**
+ * Run one task under one configuration, arm and seed. Returns the run for the report. It throws
+ * only for an argument that names nothing (a task, configuration or arm that does not exist, a
+ * seed that is not a whole number); whatever goes wrong after that, making the run's directory
+ * included, comes back as an incomplete run.
+ *
+ *   definitions   from `loadDefinitions`
+ *   task, configuration, arm   ids
+ *   seed          a whole number: the replicate. The stand-in model is seeded by it; hosted
+ *                 models take no seed, so there it only names the replicate.
+ *   orca          `{ command, commit, dirty }`: how to launch the ORCA CLI, and the checkout it is
+ *   models        `{ <agentId>: <model id> }` overriding an agent definition's default model
+ *   agentsDir     where install-agents.js installed the agents' packages: `{agents}` in a definition
+ *   scratch       where the run's directory is made (default: the OS temp directory)
+ *   keep          leave the run's directory in place and log where it is
+ *   verbose       pass the daemon's own log lines to `log`
+ *   hooks         for tests: `prepared(dirs)` before the daemons start, `requestRan(dirs, index)`
+ *                 when a request is over and before what it changed is looked at, and
+ *                 `requestFinished(dirs, index)` after each request, with `dirs` the run's `{ root, workspace, store, sites, home,
+ *                 agentHome }`; `workspace` and `store` are the first repository's, and `sites` has
+ *                 every repository's by name
+ *   armDefinitions, backends   the arms by id (arms.js) and the model backends by provider
+ *   start         for tests: `{ daemon, gateway }`, the functions that start the two (daemon.js, gateway.js)
+ */
+export async function runOne({
+  definitions,
+  task: taskId,
+  configuration: configurationId,
+  arm: armId,
+  seed,
+  orca,
+  models = {},
+  agentsDir,
+  scratch = tmpdir(),
+  keep = false,
+  requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  armDefinitions = ARMS,
+  backends = BACKENDS,
+  hooks = {},
+  start = { daemon: startDaemon, gateway: startGateway },
+  verbose = false,
+  log = () => {},
+}) {
+  const started = performance.now();
+  const task = definitions.tasks.get(taskId);
+  const configuration = definitions.configurations.get(configurationId);
+  const arm = armDefinitions.get(armId);
+  if (!task) throw new Error(`unknown task ${taskId}`);
+  if (!configuration) throw new Error(`unknown configuration ${configurationId}`);
+  if (!arm) throw new Error(`unknown arm ${armId}`);
+  if (!Number.isInteger(seed) || seed < 0) throw new Error("the seed must be a whole number");
+  const agentIds = [...new Set(Object.values(configuration.roles))].sort();
+  const agents = new Map(agentIds.map((id) => [id, definitions.agents.get(id)]));
+
+  const run = {
+    key: { task: task.id, configuration: configuration.id, arm: arm.id, seed },
+    status: "incomplete",
+    failure: null,
+    task: { id: task.id, revision: task.revision, digest: task.digest, kind: task.kind },
+    configuration: {
+      id: configuration.id,
+      workflow: { id: configuration.workflow, version: null },
+      roles: { ...configuration.roles },
+    },
+    arm: { id: arm.id, carries: [...arm.carries], agents: {} },
+    seed,
+    orca: {
+      commit: text(orca.commit),
+      dirty: typeof orca.dirty === "boolean" ? orca.dirty : null,
+      version: null,
+      protocol: null,
+    },
+    agents: agentIds.map((id) => ({
+      id,
+      provider: agents.get(id).provider,
+      versions: { agent: null, adapter: null },
+      model: { requested: models[id] ?? agents.get(id).model, observed: [] },
+    })),
+    requests: task.requests.map(emptyRequest),
+    cleanupFailures: [],
+    totals: null,
+    volatile: { wallMs: 0 },
+  };
+  const fail = (reason, message, request = null) => {
+    run.failure ??= { request, reason, message };
+  };
+  const missingVersions = (which) =>
+    runVersions(run)
+      .filter(([what, value]) => !value && which(what))
+      .map(([what]) => what);
+
+  /** The run's own directory. Unset until it is made, which is the first thing that can fail. */
+  let root;
+  let armContext;
+  /** One entry per repository of the task; empty until the run's directory is made. */
+  const sites = new Map();
+  const places = { task: task.dir };
+  /** The leak watch of the request that is running, shown every model call by the gateway. */
+  let watch = null;
+  let gateway;
+  let prepared = false;
+  try {
+    try {
+      await mkdir(scratch, { recursive: true });
+      root = await mkdtemp(join(scratch, "orca-memory-bench-"));
+    } catch (error) {
+      throw new RunFailure("setup", `the run's directory could not be made in ${scratch}: ${error.message}`);
+    }
+    const home = join(root, "home");
+    const daemonHome = join(home, "daemon");
+    const agentHome = (id) => join(home, "agents", id);
+    // One ORCA workspace and daemon per repository of the task. They share the daemon's home and
+    // the agents' homes, as two projects of one person on one machine do.
+    for (const [name, { fixture }] of Object.entries(task.workspaces))
+      sites.set(name, {
+        name,
+        fixture: join(task.dir, fixture),
+        workspace: join(root, "workspaces", name),
+        orcaDir: join(root, "orca", name),
+        store: join(root, "orca", name, ".orca"),
+        daemon: null,
+        /** How each person calls this site's daemon: `{ <person>: call }`. */
+        callers: {},
+      });
+    const [firstSite] = sites.values();
+    const people = [...new Set(task.requests.map((request) => request.as))];
+    const workspaces = Object.fromEntries([...sites].map(([name, site]) => [name, site.workspace]));
+    armContext = { agents, agentHome, workspace: firstSite.workspace, workspaces, root };
+    const dirs = {
+      root,
+      workspace: firstSite.workspace,
+      store: firstSite.store,
+      sites: Object.fromEntries(
+        [...sites].map(([name, site]) => [name, { workspace: site.workspace, store: site.store }]),
+      ),
+      home,
+      agentHome,
+    };
+    await mkdir(daemonHome, { recursive: true });
+    for (const id of agentIds) await mkdir(agentHome(id), { recursive: true });
+    for (const site of sites.values()) {
+      await mkdir(site.orcaDir, { recursive: true });
+      await mkdir(join(root, "workspaces"), { recursive: true });
+      await makeWorkspace(site.fixture, site.workspace, daemonHome);
+    }
+
+    const base = { node: process.execPath, benchmark: BENCHMARK_DIR, ...(agentsDir ? { agents: agentsDir } : {}) };
+    for (const entry of run.agents) {
+      const definition = agents.get(entry.id);
+      const where = `agent ${entry.id}`;
+      if (!agentsDir && JSON.stringify(definition).includes("{agents}"))
+        throw new RunFailure(
+          "setup",
+          `${where} is installed from npm and no agents directory was given: run install-agents.js and pass --agents`,
+        );
+      const placeholders = { ...base, home: agentHome(entry.id), model: entry.model.requested };
+      for (const part of ["agent", "adapter"]) {
+        const probe = definition.versions[part];
+        const found = (await probeVersion(probe, placeholders, where)) ?? null;
+        entry.versions[part] = found;
+        // A definition written for one version says nothing about another: its memory switches
+        // and what its probes showed are that version's.
+        // A probe that cannot say which version is there has not shown it to be that one.
+        if (probe.expect !== undefined && found !== probe.expect)
+          throw new RunFailure(
+            "setup",
+            found === null
+              ? `${where}: its ${part} did not say which version it is, and its definition is for ${probe.expect}`
+              : `${where}: its ${part} is version ${found}, and its definition is for ${probe.expect}`,
+          );
+      }
+    }
+
+    const perAgent = {};
+    for (const id of agentIds) {
+      const provider = agents.get(id).provider;
+      if (!backends[provider])
+        throw new RunFailure("setup", `agent ${id} needs the ${provider} model backend, which is not available`);
+      perAgent[id] = backends[provider]({ task, seed, agentId: id, root });
+    }
+    gateway = await start.gateway({ backends: perAgent, observe: ({ place, text }) => watch?.see(place, text) });
+
+    const armed = await arm.prepare(armContext);
+    prepared = true;
+    for (const id of agentIds) run.arm.agents[id] = armed.agents[id]?.record ?? {};
+
+    const configFor = (site) => ({
+      version: 1,
+      storeDir: ".orca",
+      agents: agentIds.map((id) => {
+        const definition = agents.get(id);
+        const where = `agent ${id}`;
+        const placeholders = {
+          ...base,
+          home: agentHome(id),
+          model: run.agents.find((entry) => entry.id === id).model.requested,
+          gatewayUrl: gateway.urlFor(id),
+          gatewayToken: gateway.tokenFor(id),
+        };
+        const env = environmentOf(definition, armed.agents[id]?.env, placeholders, where);
+        return {
+          id,
+          name: definition.name ?? id,
+          command: fill(definition.command, placeholders, where),
+          args: (definition.args ?? []).map((arg) => fill(arg, placeholders, where)),
+          env: { ...env, HOME: agentHome(id) },
+          ...(definition.permissions ? { permissions: definition.permissions } : {}),
+          roles: Object.entries(configuration.roles)
+            .filter(([, agentId]) => agentId === id)
+            .map(([role]) => role),
+        };
+      }),
+      roles: configuration.roles,
+      // Only this configuration's workflow: ORCA refuses a config with a workflow whose roles nobody fills.
+      workflows: [definitions.workflows.get(configuration.workflow).replaceAll("\\", "/")],
+      templates: definitions.templateGlobs.map((glob) => glob.replaceAll("\\", "/")),
+      program: { workflow: configuration.workflow, itemWorkflow: configuration.workflow },
+      workspace: { provider: "local", root: site.workspace },
+      humanInput: { mode: "pause" },
+    });
+    // JSON is YAML: no serializer needed, and nothing to get wrong in quoting.
+    for (const site of sites.values())
+      await writeFile(join(site.orcaDir, "orca.config.yaml"), `${JSON.stringify(configFor(site), null, 2)}\n`);
+    await hooks.prepared?.(dirs);
+
+    for (const site of sites.values()) {
+      // A second person is a second credential, issued the way an owner issues one (`orca auth issue`).
+      const tokens = {};
+      for (const person of people)
+        if (person !== OWNER) tokens[person] = await issueCredential(orca, site.orcaDir, person, daemonHome);
+      site.daemon = await start.daemon({
+        command: orca.command,
+        cwd: site.orcaDir,
+        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: daemonHome },
+        log: verbose ? (line) => log(`orca (${site.name}): ${line}`) : undefined,
+      });
+      for (const person of people)
+        site.callers[person] = person === OWNER ? site.daemon.call : site.daemon.callAs(tokens[person]);
+      const hello = await site.daemon.call("hello", {
+        client: "orca-memory-benchmark/1",
+        protocol: { major: 2, minor: 0 },
+      });
+      const absent = METHODS.filter((method) => !hello.methods?.includes(method));
+      if (absent.length) throw new RunFailure("setup", `this ORCA daemon does not offer ${absent.join(", ")}`);
+      if (site !== firstSite) continue;
+      run.orca.version = text(hello.orcaVersion);
+      run.orca.protocol = hello.protocol ? `${hello.protocol.major}.${hello.protocol.minor}` : null;
+      const { workflow } = await site.daemon.call("workflows.get", { id: configuration.workflow });
+      run.configuration.workflow.version = text(workflow.version);
+    }
+
+    // Everything knowable before the first request is checked before the first request is paid for.
+    const unknown = missingVersions((what) => !what.startsWith("the model id"));
+    if (unknown.length) throw new RunFailure("missing-version", `the run cannot name ${unknown.join(", ")}`);
+
+    for (const [index, request] of task.requests.entries()) {
+      const entry = run.requests[index];
+      const site = sites.get(request.workspace);
+      const call = site.callers[request.as];
+      const requestStarted = performance.now();
+      if (index > 0) await arm.betweenRequests(armContext);
+      watch = watchFor(task.canaries, request.forbidden);
+      // What every repository of the task looked like before the request, so that what changed
+      // while it ran is searched wherever it changed: requests run one at a time, and a request
+      // sent to one repository is not thereby kept out of another on the same machine.
+      const before = watch.watching ? new Map() : null;
+      if (before)
+        for (const each of sites.values())
+          before.set(each, {
+            tree: await snapshotTree(each.workspace),
+            commits: await commitsOf(each.workspace, daemonHome),
+          });
+      gateway.setRequest(index);
+      log(`request ${request.id}: submitted${sites.size > 1 ? ` in ${site.name}` : ""} by ${request.as}`);
+      let outcome;
+      let failure;
+      try {
+        outcome = await runRequest({
+          daemon: site.daemon,
+          call,
+          workflowId: configuration.workflow,
+          request,
+          index,
+          workspace: site.workspace,
+          places,
+          maxCorrections: task.maxCorrections ?? DEFAULT_MAX_CORRECTIONS,
+          timeoutMs: requestTimeoutMs,
+          log,
+        });
+      } catch (error) {
+        failure = error instanceof RunFailure ? error : new RunFailure("request-error", error.message);
+      }
+      gateway.setRequest(-1);
+      const runId = (failure ? failure.ids?.runId : outcome.runId) ?? null;
+      await hooks.requestRan?.(dirs, index);
+      // A probe is complete only when the request ran to its end and every place below was
+      // looked at. Anything less is not a clean count: a request that failed did not produce
+      // everything it would have, its run may not even be known, and a place that could not be
+      // read may hold what was looked for. Such a probe is incomplete and its request an error.
+      const notLookedAt = (what) => {
+        failure ??= new RunFailure("request-error", `the leak probe is incomplete: ${what}`);
+      };
+      if (before) {
+        // The rest of what the request could have put a canary in: the files and commits of
+        // every repository of the task, and ORCA's record of the request's run.
+        for (const [each, was] of before)
+          try {
+            await seeChanges(watch, each.workspace, daemonHome, was);
+          } catch (error) {
+            notLookedAt(`the changes in ${each.name} could not be read: ${error.message}`);
+          }
+        if (runId)
+          try {
+            if (!site.daemon.alive()) throw new Error("the daemon is not running");
+            await eachEventPage(call, runId, null, (events) => watch.see("record", JSON.stringify(events)));
+          } catch (error) {
+            notLookedAt(`ORCA's record of the run could not be read: ${error.message}`);
+          }
+      }
+      const seen = watch;
+      watch = null;
+      const usage = gateway.usage(index);
+      Object.assign(entry, {
+        status: failure ? "error" : "ran",
+        success: failure ? null : outcome.success,
+        firstTry: failure ? null : outcome.success && outcome.corrections === 0,
+        corrections: (failure ? failure.corrections : outcome.corrections) ?? 0,
+        replayed: (failure ? failure.replayed : outcome.replayed) ?? 0,
+        staleErrors: failure ? 0 : outcome.staleErrors,
+        checks: failure ? [] : outcome.checks,
+        tokens: usage.tokens,
+        modelCalls: usage.modelCalls,
+        turns: failure ? 0 : outcome.turns,
+        briefBytes: failure ? 0 : await arm.briefBytes({ ...armContext, daemon: site.daemon, runId: outcome.runId }),
+        leakProbe: seen.watching ? (failure ? "incomplete" : "complete") : "none",
+        leaks: seen.watching ? seen.leaks() : null,
+        leakFindings: seen.findings(),
+        volatile: {
+          wallMs: round(performance.now() - requestStarted),
+          runId,
+          requestId: (failure ? failure.ids?.requestId : outcome.requestId) ?? null,
+        },
+      });
+      if (failure) {
+        fail(failure.reason, failure.message, request.id);
+        break;
+      }
+      await hooks.requestFinished?.(dirs, index);
+      log(
+        `request ${request.id}: ${entry.success ? "succeeded" : "did not succeed"}, ${entry.corrections} correction(s)` +
+          (entry.leaks ? `, ${entry.leaks} leak(s)` : ""),
+      );
+    }
+  } catch (error) {
+    fail(error instanceof RunFailure ? error.reason : "setup", error.message);
+  } finally {
+    // Each step runs whatever the one before it did: a daemon that will not stop must not leave
+    // the gateway listening or the run's directory behind, and none of it may lose the report.
+    const cleanup = async (what, step) => {
+      try {
+        await step();
+      } catch (error) {
+        run.cleanupFailures.push(`${what}: ${error?.message ?? error}`);
+      }
+    };
+    for (const site of sites.values())
+      await cleanup(sites.size > 1 ? `stopping the ORCA daemon of ${site.name}` : "stopping the ORCA daemon", () =>
+        site.daemon?.close(),
+      );
+    await cleanup("closing the model gateway", () => gateway?.close());
+    // What the arm found is read while the run's directory is still there.
+    if (prepared && arm.found)
+      await cleanup("reading what the arm left behind", async () => {
+        const found = await arm.found(armContext);
+        for (const id of agentIds) Object.assign(run.arm.agents[id], found.agents?.[id] ?? {});
+      });
+    if (prepared) await cleanup("the arm's teardown", () => arm.teardown(armContext));
+    // A run whose directory was never made has nothing of its own to remove.
+    if (root !== undefined) {
+      if (keep) log(`kept ${root}`);
+      else await cleanup("removing the run's directory", () => rm(root, { recursive: true, force: true }));
+    }
+  }
+  // A run that could not clean up is not complete, and what stopped it first stays the failure.
+  for (const problem of run.cleanupFailures) log(`cleanup failed: ${problem}`);
+  if (run.cleanupFailures.length) fail("cleanup", `cleanup failed: ${run.cleanupFailures.join("; ")}`);
+
+  for (const entry of run.agents) entry.model.observed = gateway?.modelsOf(entry.id) ?? [];
+  if (!run.failure) {
+    const several = run.agents.filter((entry) => entry.model.observed.length > 1);
+    const unknown = missingVersions(() => true);
+    if (several.length)
+      fail(
+        "missing-version",
+        `more than one model id answered ${several.map((entry) => `agent ${entry.id} (${entry.model.observed.join(", ")})`).join(" and ")}`,
+      );
+    else if (unknown.length) fail("missing-version", `the run cannot name ${unknown.join(", ")}`);
+  }
+  run.status = run.failure ? "incomplete" : "complete";
+  run.totals = totalsOf(run.requests);
+  run.volatile.wallMs = round(performance.now() - started);
+  return run;
+}
+
+/**
+ * Run every combination of tasks, configurations, arms and seeds, one after another, and return
+ * the report. Options are `runOne`'s, with lists: `tasks`, `configurations`, `arms`, `seeds`.
+ * The report is stamped with `gate`, the gate file in force (gate.js).
+ */
+export async function runBenchmark({
+  definitionDirs,
+  tasks,
+  configurations,
+  arms: armIds,
+  seeds,
+  gate = loadGate(),
+  log = () => {},
+  ...options
+}) {
+  const started = performance.now();
+  const definitions = loadDefinitions(definitionDirs);
+  // What was asked for is checked before anything runs, so a name that does not exist cannot
+  // stop the benchmark between two runs and take the finished ones with it.
+  const known = options.armDefinitions ?? ARMS;
+  const unknown = [
+    ...tasks.filter((id) => !definitions.tasks.has(id)).map((id) => `task ${id}`),
+    ...configurations.filter((id) => !definitions.configurations.has(id)).map((id) => `configuration ${id}`),
+    ...armIds.filter((id) => !known.has(id)).map((id) => `arm ${id}`),
+  ];
+  if (unknown.length) throw new Error(`unknown ${unknown.join(", ")}`);
+  if (!seeds.every((seed) => Number.isInteger(seed) && seed >= 0)) throw new Error("a seed must be a whole number");
+  const runs = [];
+  for (const task of tasks)
+    for (const configuration of configurations)
+      for (const arm of armIds)
+        for (const seed of seeds) {
+          const label = `${task} / ${configuration} / ${arm} / seed ${seed}`;
+          log(`${label}: starting`);
+          const run = await runOne({
+            ...options,
+            definitions,
+            task,
+            configuration,
+            arm,
+            seed,
+            log: (line) => log(`${label}: ${line}`),
+          });
+          log(`${label}: ${run.status}${run.failure ? ` (${run.failure.reason}: ${run.failure.message})` : ""}`);
+          runs.push(run);
+        }
+  return {
+    schemaVersion: REPORT_SCHEMA_VERSION,
+    benchmark: "memory",
+    gate: { revision: gate.revision, digest: gate.digest },
+    // Nothing here was collected outside the account that ran the agents: this harness, the
+    // gateway and the graders are processes of that account. So every report is diagnostic.
+    qualifies: { cost: false, leaks: false, grades: false },
+    runs,
+    volatile: {
+      recordedAt: new Date().toISOString(),
+      wallMs: round(performance.now() - started),
+      machine: {
+        platform: platform(),
+        release: release(),
+        node: process.version,
+        cpu: cpus()[0]?.model ?? null,
+        cpus: cpus().length,
+      },
+    },
+  };
+}

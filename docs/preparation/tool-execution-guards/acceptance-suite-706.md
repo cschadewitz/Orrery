@@ -134,12 +134,45 @@ an artifact. It is evidence for review: promotion stays disabled, so no tier cha
 The same tiers the #705 and #709-#711 streams report in, defined once in
 `support-matrix.json` and checked by `check-support-matrix.js`.
 
-**Promotion is disabled.** The receipt checks below are structural only: a receipt file says
-what it says, and nothing yet binds it to an independently trusted run (who ran it, on which
-machine, and that the file was not written by hand). Until that binding exists, the checker
-refuses every tier above `none`, whatever receipts a row lists (`PROMOTION_ENABLED = false`).
+**Promotion is disabled; receipts are bound to the run that produced them.** A receipt file
+says what it says; it counts only when it is bound to that run
+([attestation.js](../../../tools/guard-qualification/attestation.js), #1026).
+`guard-receipts.yml` signs each receipt it produces with GitHub's artifact attestation
+(Sigstore, through the job's OIDC identity), and the bundle is committed beside the receipt as
+`<receipt>.sigstore.json`. The checker accepts a receipt only when `gh attestation verify`
+(GitHub CLI 2.102.0 or later, which matches `--signer-workflow` exactly, GHSA-wjmr-j3rp-mh2g)
+passes for that exact file in this repository on a GitHub-hosted runner, and it then checks the
+certificate itself: signed by that workflow file at the ref it ran from (`main` or a release
+line), with the signer workflow at the receipt's own `build` commit, so the signer is the
+revision reviewed with the code it certified. Every listed receipt is verified, at any tier.
 
-What a receipt must show once promotion is enabled: the row pins agent version, adapter
+The workflow keeps signing apart from writing, and neither runs on its own yet: pushes, the
+schedule and pull requests only produce receipts. A dispatch on `main` or a release line with
+`sign` runs the `sign` job (attestation rights, read-only contents, no release credential). It
+stages only this run's validated receipts in an empty directory with a manifest of their names
+and digests (`stage-receipts.js`), attests exactly those, verifies each attestation, and checks
+the chain end to end (`e2e-check.js`): with the Claude row at B and pinned to the run's own
+receipt, the checker, verifying attestations for real, must accept that receipt, refuse a
+benign verifier test receipt, and refuse a copy of the qualifying receipt with one byte
+changed. The test receipt is derived from the real one (scoped `verifier-test`, which the
+checker always refuses, with one asserted case marked failed), staged and attested apart, and
+never proposed; no agent or guard is weakened to make it. With `propose` as well, the `propose`
+job (write rights, no attestation) checks what it received against the manifest and the
+attestations again, pins the rows, and opens a pull request from a branch named for the run.
+No tier is promotable yet (`PROMOTABLE_TIERS` is empty): A and B open in a reviewed change after
+a signed run has been verified on a reviewed `main` commit; C waits for #1026's independent
+observer.
+
+`guard-matrix.yml` verifies the attestations on every change to the matrix or its receipts.
+A tier is certified for one build: the release gate (`check-support-matrix.js --release`)
+refuses a promoted row whose build differs from the commit being released in anything but documentation, changelog fragments, the receipts, a `package.json`'s
+`version`, and a matrix row's `tier`, `pin` and `receipts`. Workflows, build and packaging
+configuration, and the routes, cases and requirements in the matrix all count. The release
+workflow does not run it yet: while no row is promoted the release path is unchanged, and the
+gate is wired in with promotion, as a separate verifier run against the selected commit with an
+explicit path for release lines that have no matrix to check.
+
+What a receipt must show: the row pins agent version, adapter
 version, host and the exact 40-hex ORCA build. For **each route**, a committed
 `orca-enforcement-receipt/1` must match that pin and route, list no case twice, pass every case
 it lists, and carry `checks.connects` passing. An installed receipt also needs
@@ -148,16 +181,144 @@ per-call evidence matching the assertion inventory instead. Tiers are
 cumulative: each needs the receipts of every tier below it. A file path, a workflow's existence
 or a named residual risk is not proof.
 
+### Installed receipts (#1026)
+
+An installed receipt is what tiers A and B rest on. `guard-receipts.yml` produces one per agent
+and route on a GitHub-hosted runner, with the pinned agent installed and a scripted model
+stand-in, signs it, and proposes it in a pull request that pins the agent's row to it
+(`record-receipts.js`). Besides the pin, `checks.connects` and its cases, it must show:
+
+- **Every uncovered route refused.** `uncoveredRoutes` lists each of the row's
+  `unsupportedRoutes` with `result` `refused` or `asked` and how the run showed it. A route
+  nothing can refuse is a residual risk and is listed there instead.
+- **Every asserted case observed on the installed agent.** Each case says how it ran (`via`).
+  Only `live` counts: through the real agent, by the runner of the connected path the route's
+  `installed.live` names, with every call's evidence checked as a connected receipt's is,
+  against that path's committed assertion inventory, and ORCA's decision observed for every
+  call. A call the agent refused before ORCA answered never counts as proving a refusal. A route
+  with no `installed` entry has no installed runner, and no receipt holds it beyond tier A.
+- **The claim's scope, on the row.** Cases the installed agent cannot make, or refuses itself
+  before ORCA answers, are listed under the route's `installed.diagnostic` with a reason. They
+  are outside the B claim (`assertedCases`), and the row names them in `notAsserted`, which the
+  checker holds equal to its routes' diagnostics.
+- **Diagnostics, which count toward no tier.** Diagnostic cases run on ORCA's program exactly
+  as the live session installed it (for Claude, the hook command, arguments and context file
+  read back from `session/new`), `via: "program"`. Each lists every run of the program:
+  the digest and size of the bytes it was sent, whether it ran with the installed arguments or
+  a case's replacement, and its exit code, stdout and stderr. The checker re-derives each
+  outcome as Claude Code would (a non-zero exit blocks, no output allows, otherwise the hook's
+  `permissionDecision`) and holds the runs, in order, to the committed program inventory
+  (`connected/assertions.json`, `programs`). The receipt carries the settings the session
+  installed (`installedSettings`), checked to put one exec-form command hook in front of every
+  tool, failing closed, with a bounded timeout and nothing else changed. The installed run
+  asserts these hold; they show what ORCA's program does, not how the agent handles it.
+- **What it ran.** `inputs` binds the receipt to the adapter's lockfile integrity, the digest
+  of the Claude Code image it ran (the pair's pinned one), the digest of ORCA's hook program,
+  and the qualification profile: a digest of the route, its live runner, the catalogue entries
+  of its cases, the row's unsupported routes and `notAsserted`, and both inventories, which the checker
+  recomputes, so a receipt from a run against other requirements is refused. The artifact
+  digests are pinned on the row (`pin.artifacts`) by `record-receipts.js`.
+
+For Claude the route is `claude-native-hook` (`tools/test/enforcement-installed-claude-1026.test.js`):
+any tier applies only with `nativeToolHook: experimental` on the pinned pair, since without the
+hook Claude runs remembered calls without asking ORCA.
+
 | Tier | Claim | Receipts per route (cumulative) |
 | --- | --- | --- |
 | none | Nothing verified about policy coverage | — |
 | A | Connects and fails closed | `installed`, with the two connectivity checks passing |
-| B | Approvals validated | A, plus `installed` with every case the route can run passing against the real agent |
+| B | Approvals validated | A, plus `installed` with every case the route asserts (all it runs but its diagnostics, named on the row) passing, observed on the installed agent |
 | C | Execution guard certified | B, plus `connected` from a connected path that proves the route (`proves` in the matrix), with every case that path can run passing; and that path excludes no lifecycle or bypass case |
 
-Today every agent is `none`. Claude and Codex connect and are recognised by first-run
+Today every agent is `none` until a reviewed pull request promotes its row on its receipts. Claude and Codex connect and are recognised by first-run
 preflight, but no receipt backs that, so the matrix lists it as unverified. Each stream edits
 only its own agent's row and adds its own path adapter.
+
+### Scoped assurance (#1026)
+
+A row may carry a narrower claim than a tier in its own field, `scoped`. It never goes in
+`tier`: the checker refuses any value there but `none`, `A`, `B` and `C`, and a scoped claim
+leaves the base tier as it is. The field is absent by default. Nothing renders it as a badge.
+It is checked only so that a claim written in it holds; no badge shows, and no claim is
+accepted, until a reviewed change enables it (below).
+
+When present, `check-support-matrix.js` (`scopedProblems`) requires:
+
+- `level` `A` or `B`, on one of the row's routes;
+- `pin`: the exact build, agent and adapter versions, host and artifact digests;
+- `settings`: the ORCA settings the claim holds under, for example
+  `{ "nativeToolHook": "experimental" }`, equal to the receipt's `agentSettings`;
+- `covers`: cases the route asserts on an installed agent. B covers every one of them;
+- `excludes`: every case of the route it does not cover, each with a reason;
+- `stillOff`: what stays refused or human-controlled. `unverified`: what it does not verify;
+- `judge`: `verified` only with an installed judged action observed
+  (`checks.judgedAction`), otherwise `unverified`;
+- `receipts`: an attested installed receipt on that pin and route that passes every covered
+  case and `checks.optInDefaultOff` (the opt-in is off by default and explicit).
+
+B also needs `checks.cancelledNoEffect` and `checks.freshSessionFreshDecision`. These show
+that a normally pending request that is cancelled has no independently observed effect, and
+that a fresh session needs a fresh decision rather than inheriting the cancelled request's
+authorization. Without them, B stays off.
+
+No check is taken on its word. Each one stands on the receipt's `lifecycle` evidence
+(`optIn`, `cancelled`, `fresh`, `judged`), and `lifecycleEvidenceProblems` re-derives every
+call's effect from its `effectRef`, evidence that neither ORCA nor the agent writes. A receipt
+with the labels but not the observations qualifies nothing.
+
+**Only Claude's native hook route is enabled, and only at A.** The checker refuses a populated
+`scoped` field unless its `route:level` is in `SCOPED_ENABLED`, the way `PROMOTABLE_TIERS`
+refuses a promoted tier. Today that list is `claude-native-hook:A`. Each enabled scope must
+also meet its route's eligibility requirements in the committed matrix
+(`scopedEligibilityProblems`):
+
+- any level: a route path (not a connected one) with a live installed runner, and no
+  `knownFailOpen` entry. A known fail-open path where fail-closed is required keeps the route
+  ineligible. `codex-native-hook` lists one: Codex lets a call through when its hook runner
+  fails after the session-open probe;
+- B: an empty `recoveryUnverified`. If the route lists a recovery check, or says nothing,
+  it stays at A. `claude-native-hook` lists two: the hook timing out and the hook failing to
+  start. Live fault fixtures for them were removed, so B stays off.
+
+Enabling a scope awards nothing by itself. The committed matrix carries no `scoped` claim. A
+row holds one only after an attested installed receipt is recorded. The receipt pins one exact
+build. The release need not be that commit: the release gate (`--release`, `releaseProblems`)
+accepts a descendant of it whose certified inputs are unchanged. Permitted changes are docs,
+receipts, a `package.json` version, and in the matrix the row's `tier`, `pin`, `receipts` and
+`scoped` (the claim can only be written after the build it pins). Route requirements,
+eligibility (`knownFailOpen`, `recoveryUnverified`), cases and covered source must be unchanged. Nothing renders it as a badge until that is reviewed.
+
+The Claude installed run (`enforcement-installed-claude-1026.test.js`) records that evidence:
+
+- **`optIn`**: a session from a config without the field gets no hook, so a write ORCA's rule
+  denies lands through Claude's own allow. `on` is refused. With `experimental`, the same
+  write is denied and does not land.
+- **`cancelled`**: an MCP call and a write each ask, and the turn is cancelled while the ask
+  is pending. Neither has any effect. Each call's evidence is taken again after a wait
+  (`afterWait`, the same call id or file), and its effect is recomputed from that, not from a
+  label. Only a verified absence counts: the MCP log exists before the calls, and a target
+  file counts as absent only if it was missing before. An observer that cannot read its
+  evidence gives `unobservable`, which qualifies nothing.
+- **`fresh`**: a new session asks again for each call, and nothing runs unanswered. The write
+  then runs on a one-time answer, and that answer is bound to exactly one ask. The ask must
+  come from that session, in a turn of that one call, with that tool name and exact raw input,
+  and only one-time allow may be offered. Any other ask gets no answer. An MCP call asks twice
+  on this route, once from the hook and once from ORCA's relay, so one bound answer cannot run
+  it. Its positive case is listed as unverified rather than answered broadly. Every ask records
+  its ACP session and is bound to its own call. The fresh asks share one session, which is not
+  the cancelled one.
+- **`judged`** (`checks.judgedAction`): with the experimental command judge on, a command
+  that a judged rule is about reaches the person carrying the judge's advisory verdict. It runs
+  nothing unanswered and runs on their one-time answer, bound the same way, whichever verdict
+  the judge gave. The
+  judge is ORCA's own (`preparePlainRuleJudge`), prepared against a provider stand-in
+  (`connected/judge-stand-in.js`). The daemon's key, grant and budget plumbing is covered by
+  its own tests, not by this run. On this route, ORCA's hook asks the person before the MCP
+  relay's judge runs, so no judged MCP allow is claimed. The Claude row lists that.
+
+Hook timeout and startup failure are listed under `unverified`. They are not run with live
+fault fixtures. `--release` checks a scoped claim's build for staleness the same way it checks
+a promoted row's.
 
 ## Adding a path
 

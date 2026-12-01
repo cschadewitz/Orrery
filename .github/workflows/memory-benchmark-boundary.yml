@@ -1,0 +1,109 @@
+# The memory benchmark's boundary check (#1392) on the machine scheduled benchmark runs will
+# use: a GitHub-hosted ubuntu-24.04 runner. It makes the sandbox the agents' side of a run
+# lives in, puts a probe into it as the agents' account and judges what the probe could see,
+# reach and write against docs/performance/memory-benchmark/CREDENTIALS.md.
+#
+# No secret is named here and none is needed: a random canary stands for a provider key. The
+# job runs on every pull request that changes the sandbox, and again on main.
+name: Memory benchmark boundary
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/sandbox/**
+      - .github/workflows/memory-benchmark-boundary.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/sandbox/**
+      - .github/workflows/memory-benchmark-boundary.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-benchmark-boundary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boundary:
+    name: boundary on the hosted runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.21.0"
+
+      - name: Create the agents' account
+        shell: bash
+        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+
+      # A runner sometimes has device files outside /dev that every account may write (a snap's
+      # image carries its own, when it is mounted). This one is always there, so that every run
+      # shows what the sandbox makes of one: it is in view, and it has to be no device. It is a
+      # copy of the null device, and the only device file the check ever opens: for every other
+      # one it reads the flags of the mount the file is on.
+      - name: Plant a device file every account may write, outside /dev
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mknod -m 666 /opt/orca-planted-device c 1 3
+          echo "to nowhere" > /opt/orca-planted-device
+
+      # The check can fail here: this run's directories are outside what the sandbox hides, so
+      # the trusted side's directory is there to be seen. The step passes only on this run's own
+      # report, when that report says the check that is there to catch it did not hold and
+      # everything else did, the outside controls among them. A check that could not be made
+      # ends with 2 and a report that says "not-made", and fails the step.
+      - name: Control, a sandbox with the trusted side's directory in view is caught
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/boundary-control.json"
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --work /opt/orca-boundary-control --hide "$HOME" --out "$report" \
+            --planted-device /opt/orca-planted-device \
+            --expect-failure "the trusted side's directories"
+          jq --exit-status -f tools/benchmarks/memory/sandbox/control-caught.jq "$report" > /dev/null
+
+      - name: The boundary check
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/boundary.json"
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report" \
+            --planted-device /opt/orca-planted-device
+          jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          for name in boundary boundary-control; do
+            [[ -f "$RUNNER_TEMP/$name.json" ]] || continue
+            {
+              echo "### $name"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/boundary-check.js --render "$RUNNER_TEMP/$name.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: memory-benchmark-boundary
+          path: |
+            ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/boundary-control.json
+          if-no-files-found: ignore
+          retention-days: 90

@@ -86,7 +86,8 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
   jump: RemoteHopSchema.optional(),
   /** The daemon's port on the remote loopback. Default 6722. */
   remotePort: z.number().int().min(1).max(65535).optional(),
-  /** The server's ORCA CLI, a command name or an absolute path. Default `orca`. */
+  /** The server's ORCA CLI, a command name or an absolute path. Omitted: `orca`, as configs
+   * before 0.8.1 meant it; desktop installs provide `orca-cli`, so name it (#1207). */
   serverCommand: z.string().min(1).optional(),
   /** The remote daemon's workspace config, as an absolute path on the server. */
   serverConfig: z.string().min(1).optional(),
@@ -1197,6 +1198,49 @@ export const AgentSpecSchema = z
      */
     nativeToolHook: z.enum(["on", "off", "experimental"]).optional(),
     /**
+     * Whether Codex runs every command, patch and file request through ORCA's gate in its
+     * executor path, into an executor in namespaces ORCA makes and checks (#1026), with nothing
+     * to fall back to. **Experimental, and refused for now**: ORCA checks the layout (its own
+     * files outside every directory the agent may write), the host and the closed executor,
+     * and refuses every session that asks for it with the reasons, since the route is not
+     * wired into sessions yet. Never together with `nativeToolHook`. Off when left out.
+     */
+    codexExecGate: z.enum(["off", "experimental"]).optional(),
+    /**
+     * Claude Code settings for an agent that is the Claude ACP adapter (#1134), passed to
+     * Claude Code through `session/new`'s `_meta.claudeCode.options`. Left out, Claude Code
+     * loads every settings source and runs commands unsandboxed, as before. ORCA refuses the
+     * session when the agent turns out not to be the Claude adapter, rather than drop them.
+     *
+     * - `settingSources`: which of Claude Code's own settings files it loads: `user`
+     *   (`~/.claude/settings.json`), `project` (the checkout's `.claude/settings.json`) and
+     *   `local` (`.claude/settings.local.json`). `[]` loads none of them, so a checkout cannot
+     *   add hooks, MCP servers or allow rules ORCA did not choose. Leaving out `project` also
+     *   leaves out CLAUDE.md. Leaving out `project` or `local` turns bypass mode off too, since
+     *   the adapter still reads the checkout's initial mode.
+     * - `sandbox: on`: Bash commands run in Claude Code's OS sandbox, or the session fails to
+     *   start; no command may leave it, ORCA's private paths and the whole store are kept from
+     *   its writes, and every command is still asked about as before. It needs
+     *   `settingSources: []`, since Claude Code merges sandbox exceptions from every settings
+     *   file it loads.
+     */
+    claudeCode: z
+      .object({
+        settingSources: z
+          .array(z.enum(["user", "project", "local"]))
+          .max(3)
+          .refine((s) => new Set(s).size === s.length, { message: "each settings source at most once" })
+          .optional(),
+        sandbox: z.enum(["off", "on"]).optional(),
+      })
+      .strict()
+      .refine((c) => c.sandbox !== "on" || (c.settingSources !== undefined && c.settingSources.length === 0), {
+        message:
+          "sandbox: on needs settingSources: [] (Claude Code merges sandbox exceptions from every settings file it loads)",
+        path: ["settingSources"],
+      })
+      .optional(),
+    /**
      * MCP servers passed in `session/new`. The legacy inline form: each one is on for this
      * agent, as if it were in the catalog and enabled here. `capabilities` below selects from
      * the shared catalog instead (#335).
@@ -1239,6 +1283,15 @@ export const AgentSpecSchema = z
     diagnostics: AgentDiagnosticsSchema.optional(),
   })
   .superRefine((agent, ctx) => {
+    if (
+      agent.codexExecGate === "experimental" &&
+      (agent.nativeToolHook === "on" || agent.nativeToolHook === "experimental")
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["codexExecGate"],
+        message: "codexExecGate and nativeToolHook are separate routes; an agent takes one of them",
+      });
     if (agent.type === "acp") {
       if (agent.command.length === 0)
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
@@ -1264,6 +1317,12 @@ export const AgentSpecSchema = z
         code: "custom",
         path: ["nativeToolHook"],
         message: "an orca-daemon agent runs the remote daemon's own agents; ORCA's tool hook does not apply to it",
+      });
+    if (agent.codexExecGate === "experimental")
+      ctx.addIssue({
+        code: "custom",
+        path: ["codexExecGate"],
+        message: "an orca-daemon agent runs the remote daemon's own agents; ORCA's Codex gate does not apply to it",
       });
     if (agent.mcpServers.length > 0 || agent.capabilities !== undefined)
       ctx.addIssue({

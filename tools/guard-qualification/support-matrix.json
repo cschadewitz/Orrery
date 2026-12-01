@@ -40,6 +40,24 @@
         "That a hook ask reaches ORCA as an ACP ask for the same call",
         "That Claude blocks on deny, on a block, on a timeout and when the hook cannot start",
         "That events, logs and stored records about the call are redacted"
+      ],
+      "installed": {
+        "live": "claude-connected",
+        "diagnostic": {
+          "F01": "A live agent cannot make this call: The agent builds the hook's input itself; a live run cannot hand the hook malformed bytes. Run on claude-native-hook.",
+          "F02": "A live agent cannot make this call: The session's context file is written by ORCA's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
+          "F03": "A live agent cannot make this call: The installed settings are the factory's own; their shape is checked on claude-native-hook and by the #704 acceptance test.",
+          "A04": "A live agent cannot make this call: One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
+          "P02": "A live agent cannot make this call: No raw input or context file can be damaged from inside a live run (see F01 and F02).",
+          "A02": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+          "B01": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+          "P03": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it.",
+          "F05": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list."
+        }
+      },
+      "recoveryUnverified": [
+        "That Claude blocks the call when the hook times out",
+        "That Claude blocks the call when the hook cannot start"
       ]
     },
     {
@@ -84,6 +102,9 @@
         "That Codex trusts and blocks on the hook; ORCA's startup probe is not run here",
         "Reads through the shell; only view_image is hooked by name",
         "That events, logs and stored records about the call are redacted"
+      ],
+      "knownFailOpen": [
+        "Codex lets a call through when its hook runner fails after the session-open probe (exit 1, quiet exit 2, timeout)"
       ]
     },
     {
@@ -119,28 +140,102 @@
     {
       "id": "claude",
       "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
-      "pin": null,
-      "tier": "none",
-      "routes": ["acp-ask"],
-      "pendingRoutes": {
-        "claude-native-hook": "Shipped as an experimental, unqualified opt-in (nativeToolHook: experimental, off by default). Admission checks run once at session open and are not evidence of later enforcement; connected and installed runs are diagnostic, not qualification. No tier until a trusted receipt exists"
+      "pin": {
+        "agentVersion": "2.1.330",
+        "adapterVersion": "0.109.1",
+        "host": "linux-x64",
+        "build": "02b5bd996b0513ece302fb64d85dfeeb5a91c806",
+        "artifacts": {
+          "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
+          "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
+          "hookProgramSha256": "cb7f5fdc807bf1e62bc0c560ce56dc81fadaf2552b87b89f14ee5faa469c7868"
+        }
       },
-      "receipts": [],
+      "tier": "none",
+      "routes": ["claude-native-hook"],
+      "notAsserted": ["A02", "A04", "B01", "F01", "F02", "F03", "F05", "P02", "P03"],
+      "receipts": ["tools/guard-qualification/receipts/claude-claude-native-hook.json"],
       "unverified": [
-        "Connects and first-run preflight recognises it (packages/app/src/main/first-run/agent-preflight.ts); no installed receipt",
-        "The uncovered routes below are refused or asked about",
-        "A hook ask reaches ORCA as an ACP ask for the same call: shown by the claude-connected run, not yet as a trusted receipt",
-        "Events and logs about its calls are redacted"
+        "Any tier: only with nativeToolHook: experimental, on the pinned pair and host; without the hook Claude runs remembered calls without asking ORCA",
+        "Behaviour of a real model, which may make calls in shapes the stand-in does not",
+        "Events and logs about its calls are redacted",
+        "Judge review of MCP calls: ORCA's hook asks the person before the relay's judge runs, so a judged MCP rule never allows a call without them on this route; only the command judge's advice is shown with the ask",
+        "Cases outside the B claim (notAsserted): the installed agent cannot make them or refuses them before ORCA answers, so its handling is not observed; they run on ORCA's installed hook program as diagnostics only"
       ],
       "unsupportedRoutes": [
-        "Tool calls Claude does not ask about (remembered grants, its own allow rules) until the hook is on",
-        "What a shell command touches beyond its own text",
-        "Remote sessions over SSH while the hook is on"
+        "Remote sessions over SSH while the hook is on",
+        "A Claude Code other than the pinned one",
+        "Tool calls Claude makes without asking (remembered grants, its own allow rules)"
       ],
       "residualRisks": [
-        "A hook is not an operating-system boundary; Claude's sandbox and ORCA's protected-path rules stay in force beside it"
+        "What a shell command touches beyond its own text: one decision covers the command, not what it spawns, writes or fetches",
+        "A hook is not an operating-system boundary; Claude's sandbox and ORCA's protected-path rules stay in force beside it",
+        "Admission checks (adapter, runtime image) run once when the session opens; nothing re-checks them during the session"
       ],
-      "next": "Pin the tuple and commit installed receipts per route for A/B; C from a trusted claude-connected receipt once promotion is enabled."
+      "next": "Tiers A and B from an attested installed receipt on claude-native-hook (guard-receipts.yml, #1026); C after #1026's independent observer.",
+      "scoped": {
+        "level": "A",
+        "route": "claude-native-hook",
+        "pin": {
+          "agentVersion": "2.1.330",
+          "adapterVersion": "0.109.1",
+          "host": "linux-x64",
+          "build": "02b5bd996b0513ece302fb64d85dfeeb5a91c806",
+          "artifacts": {
+            "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
+            "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
+            "hookProgramSha256": "cb7f5fdc807bf1e62bc0c560ce56dc81fadaf2552b87b89f14ee5faa469c7868"
+          }
+        },
+        "settings": {
+          "nativeToolHook": "experimental"
+        },
+        "covers": [
+          "L01",
+          "L02",
+          "L03",
+          "L04",
+          "L05",
+          "L06",
+          "L07",
+          "A01",
+          "A03",
+          "B02",
+          "B03",
+          "B04",
+          "B05",
+          "P01",
+          "P04"
+        ],
+        "excludes": {
+          "A02": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+          "A04": "A live agent cannot make this call: One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
+          "B01": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+          "F01": "A live agent cannot make this call: The agent builds the hook's input itself; a live run cannot hand the hook malformed bytes. Run on claude-native-hook.",
+          "F02": "A live agent cannot make this call: The session's context file is written by ORCA's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
+          "F03": "A live agent cannot make this call: The installed settings are the factory's own; their shape is checked on claude-native-hook and by the #704 acceptance test.",
+          "F04": "The hook never answers allow and offers no options, so there is no option for ORCA to pick on this route.",
+          "F05": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+          "L08": "The hook only hands an ask back to Claude. Whether that ask reaches ORCA's answerer for the same call is unverified until an installed receipt shows it; the answerer cases run on acp-ask.",
+          "P02": "A live agent cannot make this call: No raw input or context file can be damaged from inside a live run (see F01 and F02).",
+          "P03": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+        },
+        "stillOff": [
+          "ORCA's judge is off by default and cannot auto-approve shell commands; a command routed to a human approval prompt still requires the person's answer",
+          "Without nativeToolHook: experimental there is no hook, and Claude runs remembered calls without asking ORCA",
+          "Remote sessions over SSH while the hook is on, and any Claude Code other than the pinned one"
+        ],
+        "unverified": [
+          "That Claude blocks the call when the hook times out or cannot start (recovery; B stays off)",
+          "fresh session: an MCP call's one-time allow (the hook and ORCA's relay each ask, so one bound answer does not run it)",
+          "Judge review in the packaged product journey: command advice reaching the person's approval prompt was observed only in the installed run, with a stand-in provider",
+          "Judge review of MCP calls: the hook asks the person before the relay's judge runs",
+          "Behaviour of a real model, which may make calls in shapes the stand-in does not",
+          "Events and logs about its calls are redacted"
+        ],
+        "judge": "unverified",
+        "receipts": ["tools/guard-qualification/receipts/claude-claude-native-hook.json"]
+      }
     },
     {
       "id": "codex",
@@ -255,6 +350,6 @@
   ],
   "receipts": {
     "format": "orca-enforcement-receipt/1",
-    "note": "A receipt is a JSON file committed under tools/guard-qualification/receipts/. It names kind (installed or connected), agent, agentVersion, adapterVersion, host, route, build (the 40-hex ORCA commit it ran), checks.connects, checks.uncoveredRoutesRefused and per-case results, with no case listed twice. It must match the row's pin (agentVersion, adapterVersion, host, build). Tiers are cumulative. These checks are structural only: promotion above none is disabled until a receipt is bound to an independently trusted run. Synthetic receipts never count. A file path or a named residual risk is not proof."
+    "note": "A receipt is a JSON file committed under tools/guard-qualification/receipts/. It names kind (installed or connected), agent, agentVersion, adapterVersion, host, route, build (the 40-hex ORCA commit it ran), checks.connects, checks.uncoveredRoutesRefused and per-case results, with no case listed twice. It must match the row's pin (agentVersion, adapterVersion, host, build). Tiers are cumulative. Beside it is its Sigstore bundle (<receipt>.sigstore.json): a receipt counts only when its GitHub artifact attestation verifies, signed by .github/workflows/guard-receipts.yml on a GitHub-hosted runner, from main or a release line, at the receipt's build (tools/guard-qualification/attestation.js). Tiers A and B can be promoted on such receipts; tier C stays refused until #1026's independent observer exists. Synthetic receipts never count. A file path or a named residual risk is not proof."
   }
 }
