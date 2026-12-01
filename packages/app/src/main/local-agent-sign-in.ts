@@ -1,14 +1,18 @@
 /**
  * A local agent's own device-code sign-in, run for the person from "Connect an agent" (#1372).
  *
- * What runs is decided here, not by the renderer:
- * - The preset, named by the renderer, must offer a device sign-in (`deviceSignIn`). Main builds
- *   the executable, its fixed arguments and the profile variables from it; nothing the renderer
- *   sends becomes an argument, and only the preset's own fields reach the environment.
- * - The executable is resolved to an absolute path. Where the preset pins builds (Copilot CLI),
- *   it must hash to the one ORCA verified for this platform, or nothing runs.
+ * What runs is decided here, not by the renderer, and only a build ORCA verified runs:
+ * - The preset, named by the renderer, must offer a device sign-in (`deviceSignIn`), and only a
+ *   preset with pinned builds does (Copilot CLI). Main takes the fixed arguments and the profile
+ *   variables from it; nothing the renderer sends becomes an argument, and only the preset's
+ *   own fields reach the environment.
+ * - The command is resolved to an absolute path and must hash to the build pinned for this
+ *   platform before the person is asked.
  * - The person then confirms, in a native dialog the renderer cannot answer, that this very
  *   executable may run its sign-in. No confirmation, no process.
+ * - After that yes, the executable is copied into a new private directory, hashing the very
+ *   bytes written, and only that copy runs, and only if it still hashes to the pin. A file
+ *   changed at the path after the check, or during the dialog, is refused, not run.
  *
  * The agent prints a link and a code; only a link on one of the preset's origins is taken (the
  * same reader as a managed server's sign-in, #1236), and the output is otherwise neither kept
@@ -16,13 +20,17 @@
  *
  * Cancelling, the window that asked going away, or the timeout stops the sign-in's whole
  * process group: SIGTERM, then SIGKILL after a grace period, and the attempt settles within a
- * bounded time even if a process ignores both. Nothing it prints after that is shown. Not
- * offered on Windows, where a process tree cannot be ended this way.
+ * bounded time even if a process ignores both. Nothing it prints once stopping began is shown.
+ * Not offered on Windows, where a process tree cannot be ended this way.
  */
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { loginPrompt, type HostAgentLoginPrompt } from "@orca/protocol/server-agents";
 import { AGENT_PRESETS, agentChoiceProblems, type AgentPreset } from "../agent-presets.js";
 import { ConnectionRefusal } from "./connection-target.js";
@@ -49,8 +57,9 @@ export interface LocalSignInPlan {
 export interface LocalSignInOptions {
   /** The person's own yes, outside the renderer (a native dialog in the app). */
   confirm: (plan: LocalSignInPlan) => Promise<boolean>;
+  /** Where the verified copy is made: a directory of the app's own, not shared with others. */
+  stageRoot: string;
   spawn?: (file: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
-  digest?: (path: string) => Promise<string>;
   timeoutMs?: number;
   graceMs?: number;
   pathVariable?: string;
@@ -92,6 +101,42 @@ function sha256File(path: string): Promise<string> {
   });
 }
 
+/** A private copy of an executable, and the SHA-256 of exactly the bytes it holds. */
+export interface StagedExecutable {
+  path: string;
+  sha256: string;
+  dispose(): Promise<void>;
+}
+
+/**
+ * Copy `source` into a new directory under `root` that only this user can open, hashing the
+ * bytes as they are written, so the hash is the identity of what will run.
+ */
+export async function stageExecutable(source: string, root: string): Promise<StagedExecutable> {
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  await chmod(root, 0o700);
+  const dir = await mkdtemp(join(root, "run-"));
+  const dispose = () => rm(dir, { recursive: true, force: true });
+  try {
+    const path = join(dir, basename(source));
+    const hash = createHash("sha256");
+    await pipeline(
+      createReadStream(source),
+      new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          hash.update(chunk);
+          done(null, chunk);
+        },
+      }),
+      createWriteStream(path, { flags: "wx", mode: 0o700 }),
+    );
+    return { path, sha256: hash.digest("hex"), dispose };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
+}
+
 /**
  * Run the sign-in and resolve once the agent reports success. `onPrompt` gets the link and code
  * as soon as the agent has printed them, then again only when they change, and never after the
@@ -116,32 +161,55 @@ export async function signInLocalAgent(
   // The same checks as saving: a sign-in for a profile that could not be saved is not started.
   const problems = agentChoiceProblems(preset, { id: preset.agentId, command, values, roles: [] }, []);
   if (problems.length) throw new ConnectionRefusal(problems.join(" "));
-  const program = device.program(command);
-  const found = await locateLocalCommand(program, options.pathVariable);
+  const found = await locateLocalCommand(command, options.pathVariable);
   if (found.state !== "handshake-required" || !found.path)
-    throw new ConnectionRefusal(`${program} was not found on this computer, so ${preset.label} cannot sign in here.`);
+    throw new ConnectionRefusal(`${command} was not found on this computer, so ${preset.label} cannot sign in here.`);
   const path = found.path;
-  if (device.verifiedSha256) {
-    const pinned = device.verifiedSha256[`${platform}-${options.arch ?? process.arch}`];
-    const actual = pinned ? await (options.digest ?? sha256File)(path).catch(() => undefined) : undefined;
-    if (!pinned || actual !== pinned)
-      throw new ConnectionRefusal(
-        `${path} is not the ${preset.label} build ORCA verified for this computer, so the app will not run it. Run its sign-in yourself.`,
-      );
-  }
+  const pinned = device.verifiedSha256[`${platform}-${options.arch ?? process.arch}`];
+  const unverified = () =>
+    new ConnectionRefusal(
+      `${path} is not the ${preset.label} build ORCA verified for this computer, so the app will not run it. Run its sign-in yourself.`,
+    );
+  if (!pinned || (await sha256File(path).catch(() => undefined)) !== pinned) throw unverified();
   const cancelled = () => new ConnectionRefusal(`${preset.label}'s sign-in was cancelled.`);
   if (signal.aborted) throw cancelled();
   const plan: LocalSignInPlan = { label: preset.label, program: path, args: [...device.args] };
   if (!(await options.confirm(plan))) throw new ConnectionRefusal(`${preset.label}'s sign-in was not run.`);
   if (signal.aborted) throw cancelled();
 
+  // What runs is a private copy whose own bytes hash to the pin, not whatever is at the path now.
+  const staged = await stageExecutable(path, options.stageRoot).catch(() => undefined);
+  if (!staged) throw new ConnectionRefusal(`${path} could not be read, so ${preset.label} was not signed in.`);
+  if (staged.sha256 !== pinned || signal.aborted) {
+    await staged.dispose();
+    throw signal.aborted ? cancelled() : unverified();
+  }
+  try {
+    await runStaged(staged.path, plan, preset.label, device.origins, device.env(values), onPrompt, signal, options);
+  } finally {
+    await staged.dispose().catch(() => undefined);
+  }
+}
+
+/** Run the verified copy until it exits, is stopped, or the attempt settles anyway. */
+async function runStaged(
+  file: string,
+  plan: LocalSignInPlan,
+  label: string,
+  origins: readonly string[],
+  env: Record<string, string>,
+  onPrompt: (prompt: HostAgentLoginPrompt) => void,
+  signal: AbortSignal,
+  options: LocalSignInOptions,
+): Promise<void> {
+  const cancelled = () => new ConnectionRefusal(`${label}'s sign-in was cancelled.`);
   const notStarted = () =>
-    new ConnectionRefusal(`${program} could not be started, so ${preset.label} was not signed in.`);
+    new ConnectionRefusal(`${plan.program} could not be started, so ${label} was not signed in.`);
   let child: ChildProcess;
   try {
     // Its own process group, so that ending it ends what it started.
-    child = (options.spawn ?? spawn)(path, plan.args, {
-      env: { ...process.env, TERM: "dumb", NO_COLOR: "1", ...device.env(values) },
+    child = (options.spawn ?? spawn)(file, plan.args, {
+      env: { ...process.env, TERM: "dumb", NO_COLOR: "1", ...env },
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     });
@@ -150,11 +218,13 @@ export async function signInLocalAgent(
   }
 
   let ended = false;
+  let stopping = false;
   const seen: HostAgentLoginPrompt = {};
   let shown = "";
   const read = (line: string) => {
-    if (ended || signal.aborted) return;
-    const prompt = loginPrompt(line, device.origins);
+    // Once stopping began, for whatever reason, nothing more is shown.
+    if (ended || stopping || signal.aborted) return;
+    const prompt = loginPrompt(line, origins);
     if (prompt.url) seen.url = prompt.url;
     if (prompt.code) seen.code = prompt.code;
     const key = `${seen.url ?? ""} ${seen.code ?? ""}`;
@@ -178,7 +248,6 @@ export async function signInLocalAgent(
   const grace = options.graceMs ?? LOCAL_SIGN_IN_GRACE_MS;
   const timers: NodeJS.Timeout[] = [];
   let settleNow: () => void = () => {};
-  let stopping = false;
   /** SIGTERM to the group; SIGKILL after the grace period; settle after another, exited or not. */
   const stop = () => {
     if (stopping) return;
@@ -209,11 +278,11 @@ export async function signInLocalAgent(
     });
     ended = true;
     if (signal.aborted) throw cancelled();
-    if (timedOut) throw new ConnectionRefusal(`${preset.label}'s sign-in was not approved in time. Try again.`);
+    if (timedOut) throw new ConnectionRefusal(`${label}'s sign-in was not approved in time. Try again.`);
     if (exit.error) throw notStarted();
     if (exit.code !== 0)
       throw new ConnectionRefusal(
-        `${preset.label} was not signed in. Try again, or run its sign-in yourself to see what it says.`,
+        `${label} was not signed in. Try again, or run its sign-in yourself to see what it says.`,
       );
   } finally {
     ended = true;

@@ -1917,7 +1917,7 @@ ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promi
       cancelId: 0,
       noLink: true,
       message: `Run ${plan.label}'s sign-in on this computer?`,
-      detail: `The app will run:\n\n${plan.program} ${plan.args.join(" ")}\n\nIt shows a code to enter on ${plan.label}'s sign-in page. ${plan.label} keeps what it signs in with; the app stores none of it.`,
+      detail: `The app will run the ${plan.label} build it verified, from:\n\n${plan.program} ${plan.args.join(" ")}\n\nIt shows a code to enter on ${plan.label}'s sign-in page. ${plan.label} keeps what it signs in with; the app stores none of it.`,
     };
     const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
     return response === 1;
@@ -1925,7 +1925,11 @@ ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promi
   try {
     // The prompt goes only to this window; the page stays here and opens only on its click.
     await localSignIns.run(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind, (onPrompt, signal) =>
-      signInLocalAgent(request, onPrompt, signal, { confirm }),
+      signInLocalAgent(request, onPrompt, signal, {
+        confirm,
+        // A private copy of the verified build runs from here, and is removed when it ends.
+        stageRoot: join(app.getPath("userData"), "agent-sign-in"),
+      }),
     );
     return { ok: true, result: null };
   } catch (error) {

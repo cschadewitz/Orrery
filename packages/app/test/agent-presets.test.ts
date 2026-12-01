@@ -118,29 +118,18 @@ describe("agent presets", () => {
     ).toEqual(["API key secret must be a secret's id, not a key."]);
   });
 
-  it("runs the device-code sign-in of Codex beside its adapter and of Copilot on its own profile (#1372)", () => {
-    const codex = agentPreset("codex").deviceSignIn!;
-    expect(codex.program("codex-acp")).toBe("codex");
-    expect(codex.program("/usr/local/bin/codex-acp")).toBe("/usr/local/bin/codex");
-    expect(codex.program("C:\\npm\\codex-acp.cmd")).toBe("C:\\npm\\codex");
-    expect([...codex.args]).toEqual(["login", "--device-auth"]);
-    expect(codex.env({})).toEqual({});
+  it("signs in from the app only Copilot CLI, on its own profile and pinned builds (#1372)", () => {
     const copilot = agentPreset("copilot").deviceSignIn!;
-    expect(copilot.program("/opt/copilot")).toBe("/opt/copilot");
     expect([...copilot.args]).toEqual(["login", "--device-code"]);
     expect(copilot.env({ COPILOT_HOME: "/h" })).toEqual({ COPILOT_HOME: "/h" });
     expect(copilot.env({})).toEqual({ COPILOT_HOME: "" });
-    expect(AGENT_PRESETS.filter((preset) => preset.deviceSignIn).map((preset) => preset.kind)).toEqual([
-      "codex",
-      "copilot",
-    ]);
+    // Codex has no build ORCA verified, so it is signed in by the person.
+    expect(AGENT_PRESETS.filter((preset) => preset.deviceSignIn).map((preset) => preset.kind)).toEqual(["copilot"]);
   });
 
   it("runs only the Copilot CLI builds @orca/agents verifies before every session", () => {
-    const pins = agentPreset("copilot").deviceSignIn!.verifiedSha256!;
-    expect(pins).toEqual(
+    expect(agentPreset("copilot").deviceSignIn!.verifiedSha256).toEqual(
       Object.fromEntries(COPILOT_CLI_VERIFIED_BUILDS.map((build) => [build.platform, build.sha256])),
     );
-    expect(agentPreset("codex").deviceSignIn!.verifiedSha256).toBeUndefined();
   });
 });

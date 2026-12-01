@@ -11,17 +11,20 @@ The app installs nothing. It shows the install and sign-in commands below for yo
 terminal, and looks for the command on the computer running the app (the daemon starts the agent
 where it runs, so Test connection is the check that counts).
 
-Codex and GitHub Copilot CLI can also be signed in from the app (#1372). **Sign in to Codex**
-(or Copilot) runs the agent's own device-code sign-in on this computer: `codex login
---device-auth`, from the `codex` installed beside `codex-acp`, or `<command> login --device-code`
-with the profile's `COPILOT_HOME`. Copilot's executable must be the pinned build ORCA verified
-(the SHA-256 it checks before every session); any other is not run. Before anything runs, the app
-asks in its own dialog, naming the exact executable and arguments. The panel shows the code to enter and **Open sign-in page**,
-which opens the agent's page (only one on `auth.openai.com` or `github.com`) in your browser, and
-says when the agent reports it is signed in. **Cancel sign-in**, leaving the step or closing the
-panel stops the sign-in. The agent keeps its credential where it always does; the app stores and
-sends none, and keeps none of what the agent prints. Stopping it ends the sign-in's whole
-process group. This is not offered on Windows. The other agents' sign-ins are run yourself.
+GitHub Copilot CLI can also be signed in from the app (#1372). **Sign in to GitHub Copilot CLI**
+runs its own device-code sign-in on this computer, `<command> login --device-code` with the
+profile's `COPILOT_HOME`, and only for the pinned build ORCA verified (the SHA-256 it checks
+before every session); any other executable is not run. Before anything runs, the app asks in
+its own dialog, naming the exact executable and arguments. After you confirm, it copies that
+executable into a private folder of its own, checks that the copy still hashes to the pinned
+build, and runs only the copy, which it removes afterwards; a file changed in the meantime is
+refused. The panel shows the code to enter and **Open sign-in page**, which opens the agent's
+page (only one on `github.com`) in your browser, and says when the agent reports it is signed
+in. **Cancel sign-in**, leaving the step, closing the panel or a 15-minute timeout stops the
+sign-in's whole process group, and nothing it prints from then on is shown. The agent keeps its
+credential where it always does; the app stores and sends none, and keeps none of what the agent
+prints. This is not offered on Windows. Codex and the other agents are signed in by running
+their sign-in command yourself, since ORCA has no verified build of them to run.
 
 Each choice is the documented launch profile, listed here. `packages/app/src/agent-presets.ts`
 holds the same values, and `packages/app/test/agent-presets-docs.test.ts` fails if the two differ

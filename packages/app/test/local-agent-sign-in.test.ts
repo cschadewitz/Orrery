@@ -1,17 +1,19 @@
 /**
  * A local agent's own device-code sign-in, run from "Connect an agent" (#1372), against
  * stand-in executables:
- * - what the renderer sends cannot make main run anything: only a preset with a device sign-in,
- *   only its own fields, only a pinned build where the preset pins one, and only after the
- *   person's confirmation of that very executable;
+ * - what the renderer sends cannot make main run anything: only a preset with a device sign-in
+ *   (Codex has none: no build is pinned), only its own fields, only a pinned build, only after
+ *   the person's confirmation of that very executable, and then only a private copy whose own
+ *   bytes hash to the pin, so a file changed after the check is refused;
  * - the link and code reach the prompt, only a link on the preset's origins is offered, the
  *   profile variables reach the agent, and a failure says nothing the agent printed;
  * - cancelling or the timeout stops the agent and what it started, a process that ignores
  *   SIGTERM is killed, the attempt settles even if no exit is ever reported, and nothing
- *   printed after the end reaches the prompt.
+ *   printed once stopping began reaches the prompt.
  */
 import { EventEmitter } from "node:events";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -20,16 +22,18 @@ import { agentPreset } from "../src/agent-presets.js";
 import {
   parseLocalSignInRequest,
   signInLocalAgent,
+  stageExecutable,
   type LocalSignInOptions,
   type LocalSignInPlan,
 } from "../src/main/local-agent-sign-in.js";
 
 const posix = process.platform !== "win32";
-const COPILOT_PIN = agentPreset("copilot").deviceSignIn!.verifiedSha256!["linux-x64"]!;
 let dir: string;
+let stageRoot: string;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "orca-local-sign-in-"));
+  stageRoot = join(dir, "stage");
 });
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -53,7 +57,7 @@ async function alive(pid: number): Promise<boolean> {
   return !/^\d+ \(.*\) Z/.test(stat);
 }
 
-/** A Linux x64 computer where the stand-in hashes to Copilot's pin and the person says yes. */
+/** A Linux x64 computer where the person says yes. */
 function options(over: Partial<LocalSignInOptions> = {}): LocalSignInOptions & { plans: LocalSignInPlan[] } {
   const plans: LocalSignInPlan[] = [];
   return {
@@ -64,16 +68,33 @@ function options(over: Partial<LocalSignInOptions> = {}): LocalSignInOptions & {
     },
     platform: "linux",
     arch: "x64",
-    digest: async () => COPILOT_PIN,
+    stageRoot,
     ...over,
   };
 }
 
+const sha256 = async (path: string) =>
+  createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
+
+/** Copilot CLI, with the stand-in at `path` as its pinned Linux x64 build. */
+async function pinnedCopilot(path: string) {
+  const copilot = agentPreset("copilot");
+  return {
+    ...copilot,
+    deviceSignIn: { ...copilot.deviceSignIn!, verifiedSha256: { "linux-x64": await sha256(path) } },
+  };
+}
+
 const copilotRequest = async (path: string) => ({
-  preset: agentPreset("copilot"),
+  preset: await pinnedCopilot(path),
   command: path,
   values: { COPILOT_HOME: await mkdtemp(join(dir, "copilot-home-")) },
 });
+
+/** Every verified copy is gone once an attempt has ended. */
+const staged = async () => (await readdir(stageRoot).catch(() => [])).length;
 
 const ghostProcess = (pid: number | undefined): ChildProcess =>
   Object.assign(new EventEmitter(), {
@@ -86,11 +107,6 @@ const ghostProcess = (pid: number | undefined): ChildProcess =>
 
 describe("what the renderer sends", () => {
   it("names a preset with a device sign-in, and passes only that preset's fields as plain strings", () => {
-    expect(parseLocalSignInRequest({ kind: "codex", command: "codex-acp", values: { EXTRA: "x" } })).toEqual({
-      preset: agentPreset("codex"),
-      command: "codex-acp",
-      values: {},
-    });
     expect(
       parseLocalSignInRequest({ kind: "copilot", command: "/c", values: { COPILOT_HOME: "/h", PATH: "/evil" } }),
     ).toEqual({ preset: agentPreset("copilot"), command: "/c", values: { COPILOT_HOME: "/h" } });
@@ -98,10 +114,12 @@ describe("what the renderer sends", () => {
       undefined,
       "codex",
       { kind: "claude", command: "claude-agent-acp" },
+      // Codex has no build ORCA verified, so it is signed in by the person.
+      { kind: "codex", command: "codex-acp" },
       { kind: "custom", command: "/bin/sh" },
-      { kind: "codex", command: 42 },
-      { kind: "codex", command: "codex-acp\0" },
-      { kind: "codex", command: "x".repeat(4097) },
+      { kind: "copilot", command: 42 },
+      { kind: "copilot", command: "/c\0" },
+      { kind: "copilot", command: "x".repeat(4097) },
     ])
       expect(parseLocalSignInRequest(params)).toEqual({ refused: "This agent cannot be signed in from the app." });
     expect(parseLocalSignInRequest({ kind: "copilot", command: "/c", values: { COPILOT_HOME: ["/h"] } })).toEqual({
@@ -120,26 +138,59 @@ describe.runIf(posix)("local agent sign-in", () => {
       signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm: async () => false })),
     ).rejects.toThrow(/sign-in was not run/);
     const confirm = vi.fn(async () => true);
-    for (const over of [
-      { digest: async () => "0".repeat(64) },
-      { arch: "riscv64" },
-      { digest: () => Promise.reject(new Error("EACCES")) },
-    ])
-      await expect(
-        signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm, spawn, ...over })),
-      ).rejects.toThrow(/is not the GitHub Copilot CLI build ORCA verified/);
-    // The real digest of a stand-in is not the pin either.
-    const real = options({ confirm, spawn });
-    delete real.digest;
-    await expect(signInLocalAgent(await copilotRequest(copilot), () => {}, signal, real)).rejects.toThrow(
-      /not the GitHub Copilot CLI build ORCA verified/,
+    // The real pin, which a stand-in does not hash to; no pin for this computer; Windows.
+    const real = { ...(await copilotRequest(copilot)), preset: agentPreset("copilot") };
+    await expect(signInLocalAgent(real, () => {}, signal, options({ confirm, spawn }))).rejects.toThrow(
+      /is not the GitHub Copilot CLI build ORCA verified/,
     );
+    await expect(
+      signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm, spawn, arch: "riscv64" })),
+    ).rejects.toThrow(/is not the GitHub Copilot CLI build ORCA verified/);
     await expect(
       signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm, spawn, platform: "win32" })),
     ).rejects.toThrow(/not offered on Windows/);
     expect(confirm).not.toHaveBeenCalled();
     expect(spawn).not.toHaveBeenCalled();
     await expect(readFile(marker)).rejects.toThrow();
+    expect(await staged()).toBe(0);
+  });
+
+  it("refuses an executable changed after the check, even during the person's yes", async () => {
+    const marker = join(dir, "swapped-ran");
+    const copilot = await script("copilot-swapped", "exit 0");
+    const request = await copilotRequest(copilot);
+    const spawn = vi.fn();
+    await expect(
+      signInLocalAgent(
+        request,
+        () => {},
+        new AbortController().signal,
+        options({
+          spawn,
+          confirm: async () => {
+            await writeFile(copilot, `#!/bin/sh\ntouch '${marker}'\n`);
+            return true;
+          },
+        }),
+      ),
+    ).rejects.toThrow(/is not the GitHub Copilot CLI build ORCA verified/);
+    expect(spawn).not.toHaveBeenCalled();
+    await expect(readFile(marker)).rejects.toThrow();
+    expect(await staged()).toBe(0);
+  });
+
+  it("makes a private copy of the verified bytes, and removes it", async () => {
+    const source = await script("copilot-copied", "exit 0");
+    const copy = await stageExecutable(source, stageRoot);
+    expect(copy.sha256).toBe(await sha256(source));
+    expect(await readFile(copy.path)).toEqual(await readFile(source));
+    expect((await stat(join(copy.path, ".."))).mode & 0o777).toBe(0o700);
+    expect((await stat(stageRoot)).mode & 0o777).toBe(0o700);
+    expect((await stat(copy.path)).mode & 0o077).toBe(0);
+    await copy.dispose();
+    expect(await staged()).toBe(0);
+    await expect(stageExecutable(join(dir, "no-such-file"), stageRoot)).rejects.toThrow();
+    expect(await staged()).toBe(0);
   });
 
   it("asks about the resolved executable, shows Copilot's link and code, and gives it its profile", async () => {
@@ -147,6 +198,7 @@ describe.runIf(posix)("local agent sign-in", () => {
       "copilot",
       [
         'echo "$@" > "$COPILOT_HOME/args"',
+        'echo "$0" > "$COPILOT_HOME/ran-from"',
         'printf "\\033[1mOpen https://github.com/login/device and enter ABCD-1234\\033[0m\\n"',
         'echo "Also see https://evil.example/login/device" >&2',
         // As a real sign-in does, it ends well after printing its prompt.
@@ -161,35 +213,10 @@ describe.runIf(posix)("local agent sign-in", () => {
     expect(opts.plans).toEqual([{ label: "GitHub Copilot CLI", program: copilot, args: ["login", "--device-code"] }]);
     expect(prompts).toEqual([{ url: "https://github.com/login/device", code: "ABCD-1234" }]);
     expect((await readFile(join(request.values.COPILOT_HOME, "args"), "utf8")).trim()).toBe("login --device-code");
-  });
-
-  it("runs codex beside codex-acp for Codex, and never offers a link elsewhere", async () => {
-    const bin = await mkdtemp(join(dir, "codex-bin-"));
-    await writeFile(join(bin, "codex-acp"), "#!/bin/sh\nexit 1\n");
-    await chmod(join(bin, "codex-acp"), 0o755);
-    await writeFile(
-      join(bin, "codex"),
-      [
-        "#!/bin/sh",
-        '[ "$*" = "login --device-auth" ] || exit 3',
-        "echo 'Go to https://evil.example/codex/device'",
-        "echo 'then https://auth.openai.com/codex/device with code WXYZ-12345'",
-        "sleep 0.3",
-      ].join("\n"),
-    );
-    await chmod(join(bin, "codex"), 0o755);
-    const prompts: unknown[] = [];
-    const digest = vi.fn(async () => "");
-    const opts = options({ digest });
-    await signInLocalAgent(
-      { preset: agentPreset("codex"), command: join(bin, "codex-acp"), values: {} },
-      (prompt) => prompts.push(prompt),
-      new AbortController().signal,
-      opts,
-    );
-    expect(opts.plans).toEqual([{ label: "Codex", program: join(bin, "codex"), args: ["login", "--device-auth"] }]);
-    expect(digest).not.toHaveBeenCalled();
-    expect(prompts).toEqual([{ url: "https://auth.openai.com/codex/device", code: "WXYZ-12345" }]);
+    // The verified copy ran, not the file at the path the person confirmed, and it is gone.
+    const ranFrom = (await readFile(join(request.values.COPILOT_HOME, "ran-from"), "utf8")).trim();
+    expect(ranFrom.startsWith(`${stageRoot}/`)).toBe(true);
+    expect(await staged()).toBe(0);
   });
 
   it("says the sign-in failed without repeating what the agent printed", async () => {
@@ -265,16 +292,26 @@ describe.runIf(posix)("local agent sign-in", () => {
     await expect(running).rejects.toThrow(/cancelled/);
   });
 
-  it("gives up when the sign-in is not approved in time", async () => {
-    const copilot = await script("copilot-slow", "exec sleep 60");
+  it("gives up when the sign-in is not approved in time, and shows nothing it prints while stopping", async () => {
+    const copilot = await script(
+      "copilot-slow",
+      [
+        "trap 'echo \"enter LATE-0000\"; sleep 0.2; exit 0' TERM",
+        "echo 'Open https://github.com/login/device and enter SLOW-1234'",
+        "while true; do sleep 0.05; done",
+      ].join("\n"),
+    );
+    const prompts: unknown[] = [];
     await expect(
       signInLocalAgent(
         await copilotRequest(copilot),
-        () => {},
+        (prompt) => prompts.push(prompt),
         new AbortController().signal,
-        options({ timeoutMs: 200 }),
+        options({ timeoutMs: 500 }),
       ),
     ).rejects.toThrow(/not approved in time/);
+    expect(prompts).toEqual([{ url: "https://github.com/login/device", code: "SLOW-1234" }]);
+    expect(await staged()).toBe(0);
   });
 
   it("starts nothing for a profile that could not be saved, a missing program or a preset without one", async () => {
@@ -298,15 +335,16 @@ describe.runIf(posix)("local agent sign-in", () => {
     const cancelled = new AbortController();
     cancelled.abort();
     const ok = await script("copilot-ok", "exit 0");
+    const pinned = await pinnedCopilot(ok);
     await expect(
-      signInLocalAgent({ preset: copilot, command: ok, values }, () => {}, cancelled.signal, options()),
+      signInLocalAgent({ preset: pinned, command: ok, values }, () => {}, cancelled.signal, options()),
     ).rejects.toThrow(/cancelled/);
     // Cancelled while the person was still deciding: nothing runs after their yes.
     const spawn = vi.fn();
     const deciding = new AbortController();
     await expect(
       signInLocalAgent(
-        { preset: copilot, command: ok, values },
+        { preset: pinned, command: ok, values },
         () => {},
         deciding.signal,
         options({

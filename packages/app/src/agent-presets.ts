@@ -39,25 +39,19 @@ export interface AgentLaunch {
  * page's host and the code, and opens the page on request.
  */
 export interface AgentDeviceSignIn {
-  /** The executable to run, from the command the entry launches (Codex signs in with `codex`). */
-  program(command: string): string;
+  /** Arguments to the entry's own command. */
   args: readonly string[];
   /** The profile variables the sign-in needs, the same the launch sets. */
   env(values: Readonly<Record<string, string>>): Record<string, string>;
   /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
   origins: readonly string[];
   /**
-   * The SHA-256 of the builds ORCA verified, by `<platform>-<arch>`: given, main runs only an
-   * executable that hashes to the one for this platform (Copilot CLI's pin, the same as
+   * The SHA-256 of the builds ORCA verified, by `<platform>-<arch>`. Main runs only a copy of
+   * the executable that hashes to the one for this platform, so an agent ORCA has not pinned is
+   * signed in by the person, never from the app (Copilot CLI's pin, the same as
    * `COPILOT_CLI_VERIFIED_BUILDS` in @orca/agents, held to it by a test).
    */
-  verifiedSha256?: Readonly<Record<string, string>>;
-}
-
-/** The executable called `name` beside `command` when that is a path, else `name` on PATH. */
-function beside(command: string, name: string): string {
-  const cut = Math.max(command.lastIndexOf("/"), command.lastIndexOf("\\"));
-  return cut < 0 ? name : `${command.slice(0, cut + 1)}${name}`;
+  verifiedSha256: Readonly<Record<string, string>>;
 }
 
 export type AgentPresetKind = "claude" | "codex" | "gemini" | "copilot" | "cline" | "opencode" | "pi" | "custom";
@@ -162,13 +156,6 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     install: "npm install -g @agentclientprotocol/codex-acp@2.9.0 @openai/codex@0.171.0",
     fields: [],
     signIn: () => "codex login",
-    // `codex` is installed beside `codex-acp` and keeps the sign-in the adapter reads.
-    deviceSignIn: {
-      program: (command) => beside(command, "codex"),
-      args: ["login", "--device-auth"],
-      env: () => ({}),
-      origins: ["https://auth.openai.com"],
-    },
     roles: ["builder", "reviewer"],
     launch: (command) => ({ command, args: [], env: {} }),
   },
@@ -233,7 +220,6 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     signIn: (command, values) =>
       `COPILOT_HOME=${word(values, "COPILOT_HOME", "<Copilot profile>")} ${commandWord(command)} login`,
     deviceSignIn: {
-      program: (command) => command,
       args: ["login", "--device-code"],
       env: (values) => ({ COPILOT_HOME: values.COPILOT_HOME ?? "" }),
       origins: ["https://github.com"],
