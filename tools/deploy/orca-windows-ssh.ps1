@@ -36,7 +36,7 @@ A Windows Firewall block rule wins over every allow rule, local or a policy's, s
 that allow inbound connections (Windows' own app rules, say) cannot open SSH on another
 adapter; they are listed, and left as they are. Adapters come and go, so a scheduled task
 (\ORCA\orca-ssh-guard, run as SYSTEM at startup, whenever a network connects and every minute)
-brings the adapter rule up to every adapter but Tailscale's, and stops sshd when it cannot. This
+brings the adapter rule up to every adapter but Tailscale's, and tries to stop sshd when it cannot. This
 is a repair, not a guarantee: between an adapter appearing and the task's next run (usually
 within a minute, though Windows does not promise when), only the address rule applies to it,
 and sshd, which starts by itself at boot, does not wait for the task. The
@@ -72,7 +72,7 @@ $OffTailnet = @("0.0.0.0-100.63.255.255", "100.128.0.0-255.255.255.255",
 $EdgeName = "ORCA-OpenSSH-Server-Block-Other-Adapters"
 $EdgeDisplay = "ORCA: Block OpenSSH Server on other network adapters"
 $BroadRule = "OpenSSH-Server-In-TCP"
-# Keeps the adapter rule naming every adapter as adapters come and go, or stops sshd.
+# Keeps the adapter rule naming every adapter as adapters come and go, or tries to stop sshd.
 $GuardPath = "\ORCA\"
 $GuardName = "orca-ssh-guard"
 $GuardShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -450,7 +450,7 @@ function Get-OrcaGuardXml([string]$rule = $EdgeName, [string]$service = $Service
   return @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Added by orca-windows-ssh.ps1 (ORCA #1238): keeps the firewall rule $(& $e $rule) naming every network adapter but Tailscale's, and stops sshd when it cannot.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Added by orca-windows-ssh.ps1 (ORCA #1238): keeps the firewall rule $(& $e $rule) naming every network adapter but Tailscale's, and tries to stop sshd when it cannot.</Description></RegistrationInfo>
   <Triggers>
     <BootTrigger><Enabled>true</Enabled></BootTrigger>
     <EventTrigger><Enabled>true</Enabled><Subscription>$(& $e $GuardEvents)</Subscription></EventTrigger>
@@ -553,7 +553,7 @@ function Start-OrcaSshService {
 function Get-OrcaSshLimits {
   @(
     "What this does not promise: it blocks SSH on the network adapters there are now, and the scheduled task $GuardPath$GuardName updates that block later. At startup, or when an adapter appears, sshd can be running before the task has run; until then only the address rule covers the new adapter, and it checks the address a connection comes from, not that it arrived over Tailscale. The task runs about every minute, but Windows does not promise when. Turn this on only for a machine you trust on the networks it joins.",
-    "When the task cannot keep the block it stops sshd. In Task Scheduler, its last result is 1 when sshd was stopped (or is not installed) and 3 when it could not confirm sshd stopped; then stop it yourself (Stop-Service sshd). To recover, run this setup again in an administrator PowerShell: it puts the rules and the task back and starts sshd only once the block holds."
+    "When the task cannot keep the block it tries to stop sshd. In Task Scheduler, its last result is 1 when sshd was stopped (or is not installed) and 3 when it could not confirm sshd stopped; then stop it yourself (Stop-Service sshd). To recover, run this setup again in an administrator PowerShell: it puts the rules and the task back and starts sshd only once the block holds."
   )
 }
 
@@ -603,7 +603,7 @@ function Invoke-OrcaWindowsSsh {
   if ($state.Firewall.Ours -ne "ok") { $firewall += "add the firewall rule `"$RuleDisplay`", which allows inbound SSH (TCP 22) only over the Tailscale adapter" }
   if ($state.Firewall.Edge -eq "missing") { $firewall += "add the firewall rule `"$EdgeDisplay`", which blocks inbound SSH on every network adapter but Tailscale's ($($state.Firewall.Adapters -join ', ')), whatever other rules allow" }
   elseif ($state.Firewall.Edge -eq "stale") { $firewall += "update the firewall rule `"$EdgeDisplay`" to block inbound SSH on every network adapter but Tailscale's ($($state.Firewall.Adapters -join ', '))" }
-  if ($state.Guard -ne "ok") { $firewall += "add the scheduled task $GuardPath$GuardName, which runs as SYSTEM at startup, whenever a network connects and every minute, brings that rule up to every network adapter but Tailscale's as adapters come and go, and stops sshd when it cannot (a new adapter is covered by the address rule alone until the task next runs)" }
+  if ($state.Guard -ne "ok") { $firewall += "add the scheduled task $GuardPath$GuardName, which runs as SYSTEM at startup, whenever a network connects and every minute, brings that rule up to every network adapter but Tailscale's as adapters come and go, and tries to stop sshd when it cannot (a new adapter is covered by the address rule alone until the task next runs)" }
   if ($state.Firewall.Block -ne "ok") { $firewall += "add the firewall rule `"$BlockDisplay`", which also blocks inbound SSH from every address outside Tailscale's (100.64.0.0/10 and fd7a:115c:a1e0::/48), on any adapter" }
   if (-not $state.Installed) { $firewall += "disable the rule the feature adds for every network ($BroadRule)" }
   elseif ($state.Firewall.Broad) { $firewall += "disable the feature's rule that allows SSH on every network ($BroadRule)" }
@@ -631,7 +631,7 @@ function Invoke-OrcaWindowsSsh {
       return 1
     }
   }
-  Write-Host "The OpenSSH Server is on. SSH is blocked on every network adapter there is now but Tailscale's, and from every address outside Tailscale's. The scheduled task $GuardPath$GuardName adds adapters that appear later to that block and stops sshd when it cannot."
+  Write-Host "The OpenSSH Server is on. SSH is blocked on every network adapter there is now but Tailscale's, and from every address outside Tailscale's. The scheduled task $GuardPath$GuardName adds adapters that appear later to that block and tries to stop sshd when it cannot."
   foreach ($line in Get-OrcaSshLimits) { Write-Host $line }
   Write-Host "Add this machine from ORCA: Add a machine, or orca-cli remote add you@this-machine --tailnet."
   return 0

@@ -561,7 +561,7 @@ function windowsSshCommand(ctx: CommandContext, deps: { scripts?: string; versio
   );
   ctx.err(`  ${bootstrap.sha256}`);
   ctx.err(
-    "If the OpenSSH Server is already on, it changes nothing. Otherwise it lists each change (install the Windows feature, allow SSH over the Tailscale adapter and block it on every other network adapter, start sshd automatically, with a scheduled task that adds adapters appearing later to the block and stops sshd when it cannot) and asks before making any. Windows Update keeps the OpenSSH Server updated; ORCA does not bundle it.",
+    "If the OpenSSH Server is already on, it changes nothing. Otherwise it lists each change (install the Windows feature, allow SSH over the Tailscale adapter and block it on every other network adapter, start sshd automatically, with a scheduled task that adds adapters appearing later to the block and tries to stop sshd when it cannot) and asks before making any. Windows Update keeps the OpenSSH Server updated; ORCA does not bundle it.",
   );
   ctx.err(
     "This is best-effort repair for a machine you trust, not a Tailscale-only boundary: at startup, or when an adapter appears, sshd can be running before the task has updated the block, and until then only an address rule covers the new adapter, which checks where a connection comes from, not that it arrived over Tailscale. The task runs about every minute, but Windows does not promise when. If sshd is stopped, run the line again to recover.",

@@ -6,7 +6,7 @@
   - install the Windows feature;
   - allow SSH over the Tailscale adapter, and block it on every other network adapter and from
     every address outside Tailscale's, with a scheduled task that adds adapters appearing later to the
-    block and stops `sshd` when it cannot;
+    block and tries to stop `sshd` when it cannot;
   - start `sshd`, only once that block is in place.
 
   This is best-effort repair for a machine you trust, not a Tailscale-only boundary: at startup or

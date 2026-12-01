@@ -864,8 +864,8 @@ function WindowsSshStep({
         If the OpenSSH Server is already on, it changes nothing. Otherwise it lists each change and asks before making
         any: install the OpenSSH Server Windows feature, allow SSH over the Tailscale adapter and block it on every
         other network adapter, then start sshd automatically. A scheduled task adds adapters that appear later to that
-        block and stops sshd when it cannot. It refuses, changing nothing, if that block would not hold, for example
-        when a policy turns local firewall rules off.
+        block and tries to stop sshd when it cannot. It refuses, changing nothing, if that block would not hold, for
+        example when a policy turns local firewall rules off.
       </Text>
       <Text style="caption" as="p">
         This is best-effort repair, for a machine you trust on the networks it joins, not a Tailscale-only boundary.

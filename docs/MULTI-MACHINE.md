@@ -387,7 +387,7 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
   adapter. It lists them and leaves them as they are.
 - Adapters come and go (a new VPN, say), so it also adds the scheduled task `\ORCA\orca-ssh-guard`,
   which runs as SYSTEM at startup, whenever a network connects and every minute. It brings the
-  adapter rule up to the adapters there are, and stops `sshd` when it cannot. The task carries its
+  adapter rule up to the adapters there are, and tries to stop `sshd` when it cannot. The task carries its
   script itself, so there is no file anyone else could change, and nothing in it needs maintaining.
 - It is best-effort repair, for a machine you trust on the networks it joins, not a
   Tailscale-only boundary. It says so before it asks and again once `sshd` is on:
@@ -398,7 +398,7 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
     connection comes from, which is not the same as checking that it arrived over Tailscale.
   - The task runs about every minute, but Windows does not promise when, so the minute is not a
     deadline.
-- When the task cannot keep the block, it stops `sshd`. Its last result in Task Scheduler says
+- When the task cannot keep the block, it tries to stop `sshd`. Its last result in Task Scheduler says
   which way that went: `1` when `sshd` was stopped (or is not installed), `3` when it could not
   confirm `sshd` stopped. On `3`, stop it yourself (`Stop-Service sshd` in an administrator
   PowerShell). To recover either way, run the setup line again: it puts the rules and the task
