@@ -397,11 +397,12 @@ check ran the work in a grader of its own account (`work-in-grader`), that the c
 `git`'s word on the agents' side (`commits-inside`), and one that it names in every report
 today:
 
-- `no-boundary-check`. The second half is not built: nothing tells the harness which job it
-  runs in or what that job's boundary checks and acceptance check found, so no report holds
-  those results, and none can qualify for anything. That is for the scheduled workflow
-  (step 5) to supply, and what it supplies is reviewed with it: the design is
-  [The job's evidence](#the-jobs-evidence).
+- `no-boundary-check`. The harness does not know what its job's boundary checks and
+  acceptance check found, and does not give its word for them. The second half of the stamp
+  is another program's, `qualify.js`, which takes the reason off from the files of the job:
+  [The job's evidence](#the-jobs-evidence). It is built but for the comparison of the proxies'
+  counts, so no cost qualifies and no report counts for the gate. The gate making a qualified
+  report again from a run's artifact is not built either.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
@@ -598,8 +599,13 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 
 ## The job's evidence
 
-**Status: a design, not built. It is the second half of the report's stamp ("How the gate is
-kept to it"), and part of step 5.**
+**Status: part of step 5, and built in part. It is the second half of the report's stamp
+("How the gate is kept to it"). Built: the job's identity in every file (`job.js`), the record
+of a locked install, and `qualify.js` with every row of the table but the proxies', which
+never holds: `no-count-comparison` is named in every qualified report. The hosted job
+"Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
+for nothing. Not built: the row of the proxies' counts, the gate making a qualified report
+again from an artifact, `history.js`, and the scheduled workflow itself.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it

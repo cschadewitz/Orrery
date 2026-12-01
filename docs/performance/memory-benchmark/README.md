@@ -274,7 +274,10 @@ every package of the graph, each at one version, with the registry's archive and
 digest). npm checks an archive against its digest before it unpacks it, and installs what the
 lock holds or nothing (`npm ci`). A locked install is made only into a directory it makes
 itself: `<dir>` must not be there, and a directory that is, one of this script's own among
-them, is refused and left as it was. The lock is of the benchmark's own definitions: when they
+them, is refused and left as it was. With `--record <file>` it writes down, when it is done,
+that it installed from the lock, the lock's SHA-256 digest and the job it was made in
+(`--job`): one of the files a qualified report is made from ([The report](#the-report)). The
+lock is of the benchmark's own definitions: when they
 name other packages or versions than it holds, the script installs nothing and says so, and a
 test of the suite fails. `install-agents.js --update-lock` writes the lock again after a
 definition has moved to another version; it asks the registry and installs nothing. The hosted
@@ -462,8 +465,8 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   - `same-account` (all three): the harness, the gateway and the graders ran as the account
     that ran the agents, so what the report says is that account's word for it.
   - `no-boundary-check` (all three): the report does not hold the result of the boundary checks
-    of the job that made it. Nothing tells the harness about its job yet, so every report
-    names this one, wherever it was made.
+    of the job that made it. Every report the harness writes names this one, wherever it was
+    made: what those checks found is not the harness's to say.
   - `commits-inside` (leaks): the commits the leak detector looked at are what `git` said on
     the agents' side, because the harness was given no other account to run `git` as on its
     copy.
@@ -471,7 +474,33 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     probe ran the work as a process of the harness's account, because the harness was given no
     other account to run it as.
 
-  So all three are `false` today (#1392 is the work that removes the reasons).
+  So all three are `false` in every report the harness writes.
+
+- `evidence`: `null` in a report the harness wrote. `qualify.js --evidence <dir> --out <file>`
+  makes the **qualified report** of a job from the job's files, each under its name in
+  `<dir>`: `job.json`, `boundary.json`, `grading.json`, `outside.json` (what `run-outside.js`
+  reported of the run), `install.json` (what `install-agents.js --locked --record` wrote) and
+  `report.json`. Each has a row that holds or does not, and a file that is not there, is not
+  JSON or names another job than `job.json` is a row that does not. The verdicts on the
+  boundary check, the grading acceptance check and the run outside the sandbox are made again
+  from those files by the committed files of `jq` (`sandbox/boundary-holds.jq`,
+  `grading-holds.jq`, `outside-ran.jq`), which are the ones the job's own steps use. The
+  qualified report is the harness's with `evidence` filled in (the job, the SHA-256 digest of
+  each file, and which rows held) and with the reasons that follow from the rows:
+  - `no-boundary-check` is taken off where the rows of `boundary.json`, `outside.json`,
+    `install.json` and `report.json` all hold. The report's row asks that it was made under
+    the gate file of the checkout and names no reason but this one.
+  - `no-grading-check` (grades) is named where the row of `grading.json` does not hold.
+  - `not-the-scheduled-job` (all three) is named where the job is not one of the scheduled
+    workflow (`memory-benchmark.yml`) on `main`, started by its schedule or by hand.
+  - `no-count-comparison` (cost) is named where the proxies' counts are not shown to be the
+    gateway's. Nothing compares them from files yet, so every qualified report names it and
+    no cost qualifies.
+
+  A report's reasons have to be the ones its rows give (`validateReport`), and the same files
+  give the same report, byte for byte. No report counts for the gate today, since none has a
+  cost that qualifies. Before one can, the gate has to make it again from the run's artifact,
+  which is not built ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence").
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes

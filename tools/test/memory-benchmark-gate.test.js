@@ -161,12 +161,45 @@ function scheduled({
     benchmark: "memory",
     gate: { revision: stamp.revision, digest: stamp.digest },
     job: null,
+    evidence: evidenceOf(diagnostic),
     ...stampOf(diagnostic),
     runs,
     volatile: {
       recordedAt: "2026-12-01T00:00:00.000Z",
       wallMs: 1,
       machine: { platform: "linux", release: "6", node: "v24.0.0", cpu: null, cpus: 4 },
+    },
+  };
+}
+
+/**
+ * The evidence a report naming `reasons` has to have (report.js): none where it is the
+ * harness's own, and otherwise the rows that held, which the reasons follow from.
+ */
+function evidenceOf(reasons) {
+  const fromQualify = ["no-grading-check", "no-count-comparison", "not-the-scheduled-job"];
+  if (reasons.includes("no-boundary-check") && !reasons.some((reason) => fromQualify.includes(reason))) return null;
+  const boundary = !reasons.includes("no-boundary-check");
+  const files = ["job", "boundary", "grading", "outside", "install", "report"];
+  return {
+    job: {
+      repository: "example/orca",
+      workflow: "example/orca/.github/workflows/memory-benchmark.yml@refs/heads/main",
+      runId: "7",
+      runAttempt: "1",
+      sha: "a".repeat(40),
+      ref: "refs/heads/main",
+      event: "schedule",
+    },
+    files: Object.fromEntries(files.map((row) => [`${row}.json`, `sha256:${"0".repeat(64)}`])),
+    holds: {
+      job: !reasons.includes("not-the-scheduled-job"),
+      boundary,
+      grading: !reasons.includes("no-grading-check"),
+      outside: boundary,
+      install: boundary,
+      report: boundary,
+      counts: !reasons.includes("no-count-comparison"),
     },
   };
 }

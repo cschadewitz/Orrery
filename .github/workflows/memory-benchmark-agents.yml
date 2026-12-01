@@ -32,6 +32,11 @@
 # check (tools/benchmarks/memory/sandbox/grading-check.js). It involves no key: a random string
 # stands for what the work must not find.
 #
+# A last step makes the qualified report of the third step's run from the job's files (step 5
+# of that build order, "The job's evidence" in CREDENTIALS.md; tools/benchmarks/memory/qualify.js).
+# This is not the scheduled job, and the step passes only if that report qualifies for nothing
+# and says so.
+#
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
@@ -93,7 +98,8 @@ jobs:
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/memory-benchmark-agents"
-          node tools/benchmarks/memory/install-agents.js "$d" --locked
+          node tools/benchmarks/memory/install-agents.js "$d" --locked \
+            --job "$RUNNER_TEMP/job.json" --record "$RUNNER_TEMP/install.json"
           echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
 
       - name: Create the agents' account
@@ -182,7 +188,7 @@ jobs:
             --output "$RUNNER_TEMP/outside-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (outside-output.txt)"
           # The harness ran and every run completed, beside a sandbox every check of which held.
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/outside.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 24 and .[1] == 24)" \
@@ -216,7 +222,7 @@ jobs:
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/work-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (work-output.txt)"
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/work.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 22 and .[1] == 22)" \
@@ -245,24 +251,55 @@ jobs:
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --out "$RUNNER_TEMP/grading.json" || ran=$?
           echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 || { echo "the check did not run to a good end outside a sandbox that was as described"; exit 1; }
           jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \
             || { echo "the grading does not hold"; exit 1; }
           echo "every row of the grading acceptance check holds"
           exit "$ran"
 
-      # Each of the seven reports names this job, and no other: the whole of what the runner
+      # Each of the eight files names this job, and no other: the whole of what the runner
       # said of it, field for field.
       - name: Every report of this job names it
         shell: bash
         run: |
           set -euo pipefail
-          for report in boundary outside outside-report work work-report grading-outside grading; do
+          for report in install boundary outside outside-report work work-report grading-outside grading; do
             jq --exit-status --slurpfile job "$RUNNER_TEMP/job.json" '.job == $job[0]' \
               "$RUNNER_TEMP/$report.json" > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
           done
-          echo "seven reports name this job"
+          echo "eight files name this job"
+
+      # The second half of the report's stamp, made as the scheduled job is to make it
+      # (qualify.js): from the job's files, each under its name, and from nothing else. The
+      # report is the one of the run with the work's account. This is not the scheduled job, so
+      # the report it makes has to qualify for nothing and say so under every figure, by the
+      # job's own row. Whatever else is true of it stays in it: a stand-in run has no proxy,
+      # and so no comparison of counts. The rows of the files this job's own steps have judged
+      # above have to hold here as well, or the two do not agree on what the job did.
+      - name: Qualify the report from the job's files
+        shell: bash
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/evidence"
+          mkdir "$e"
+          cp "$RUNNER_TEMP/job.json" "$e/job.json"
+          cp "$RUNNER_TEMP/boundary.json" "$e/boundary.json"
+          cp "$RUNNER_TEMP/grading.json" "$e/grading.json"
+          cp "$RUNNER_TEMP/work.json" "$e/outside.json"
+          cp "$RUNNER_TEMP/install.json" "$e/install.json"
+          cp "$RUNNER_TEMP/work-report.json" "$e/report.json"
+          node tools/benchmarks/memory/qualify.js --evidence "$e" --out "$RUNNER_TEMP/qualified.json" \
+            | tee "$RUNNER_TEMP/qualified.txt"
+          jq --exit-status '.qualifies == {cost: false, leaks: false, grades: false}
+            and (.diagnostic | all(index("not-the-scheduled-job") != null))
+            and .evidence.holds.job == false' \
+            "$RUNNER_TEMP/qualified.json" > /dev/null 2>&1 \
+            || { echo "a report of this job qualifies, or does not say that it is not the scheduled job's"; exit 1; }
+          jq --exit-status '.evidence.holds | .boundary and .grading and .outside and .install and .report' \
+            "$RUNNER_TEMP/qualified.json" > /dev/null 2>&1 \
+            || { echo "a row does not hold of a file this job's own step said holds"; exit 1; }
+          echo "the report qualifies for nothing, and says that it is not the scheduled job's"
 
       - name: Summarize
         if: always()
@@ -301,6 +338,14 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [[ -f "$RUNNER_TEMP/qualified.txt" ]]; then
+            {
+              echo "### The report, qualified from the job's files"
+              echo '```'
+              cat "$RUNNER_TEMP/qualified.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -308,6 +353,7 @@ jobs:
           name: memory-benchmark-agents
           path: |
             ${{ runner.temp }}/job.json
+            ${{ runner.temp }}/install.json
             ${{ runner.temp }}/boundary.json
             ${{ runner.temp }}/inside.json
             ${{ runner.temp }}/agents.json
@@ -321,5 +367,8 @@ jobs:
             ${{ runner.temp }}/grading-outside.json
             ${{ runner.temp }}/grading.json
             ${{ runner.temp }}/grading-output.txt
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/qualified.json
+            ${{ runner.temp }}/qualified.txt
           if-no-files-found: ignore
           retention-days: 90
