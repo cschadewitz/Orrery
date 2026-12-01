@@ -37,6 +37,7 @@ import { RUN_ART } from "./fixtures-artifacts.js";
 import { FIVE_GATES, INPUTS_AS_OF } from "./fixtures-inputs.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import type { FakeBridge } from "./fake-bridge.js";
+import { editableConfig } from "./fixtures-config-form.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
 
 let fake: FakeBridge;
@@ -111,7 +112,7 @@ const KEYBOARD_MAP: readonly { scope: ShortcutScope; key: string; action: string
   { scope: "workflow", key: "Shift+ArrowLeft", action: "Pan left" },
   { scope: "workflow", key: "Shift+ArrowDown", action: "Pan down" },
   { scope: "workflow", key: "Shift+ArrowUp", action: "Pan up" },
-  { scope: "config", key: "Mod+S", action: "Save the configuration draft" },
+  { scope: "config", key: "Mod+S", action: "Save reviewed configuration" },
   { scope: "workflow-edit", key: "ArrowDown", action: "Select the node below" },
   { scope: "workflow-edit", key: "ArrowUp", action: "Select the node above" },
   { scope: "workflow-edit", key: "ArrowRight", action: "Select the node to the right" },
@@ -274,12 +275,20 @@ async function panelOnAnArtifact(): Promise<Harness> {
  * command in the palette that does nothing — so the mounting has to type something.
  */
 async function chromeOnConfig(): Promise<Harness> {
+  editableConfig(fake);
   const h = harness();
   renderChrome(h);
   fireEvent.click(await screen.findByRole("button", { name: "Config" }));
   const command = await screen.findByLabelText(/^Command/);
   fireEvent.change(command, { target: { value: "claude-code-next" } });
-  await screen.findByRole("group", { name: "Unsaved configuration changes" });
+  // ⌘S saves a reviewed draft, so it is registered once the review is on screen (#1367).
+  fireEvent.click(await screen.findByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  /* The review is drawn while the validate call is still settling; ⌘S is registered once the
+     studio is idle with a review to save, in an effect after that render. */
+  await waitFor(() =>
+    expect(h.keyboard.list().some((shortcut) => shortcut.scope === "config" && shortcut.key === "Mod+S")).toBe(true),
+  );
   return h;
 }
 
@@ -347,7 +356,7 @@ describe("every registered shortcut is in the palette", () => {
     // of shortcut a person expects to exist without being told (#175).
     const shortcuts = await registered(chromeOnConfig);
     const entries = commandEntries(shortcuts, "darwin", ["config", "global"]);
-    const save = entries.find((entry) => entry.label === "Save the configuration");
+    const save = entries.find((entry) => entry.label === "Save reviewed configuration");
     expect(save).toBeDefined();
     expect(save!.shortcut).toBe(shortcutLabel("Mod+S", "darwin"));
   });

@@ -668,7 +668,11 @@ export const workflowsGet: Method<Parameters<ReadModel["workflowsGet"]>[0], Work
  */
 export const configGet: Method<ConfigGetParams, ConfigGetResult> = {
   params: ConfigGetParamsSchema,
-  handle: (_params, ctx) => config(ctx).get(ctx.configurationAuthority && (() => ctx.configurationAuthority!(false))),
+  handle: (params, ctx) =>
+    config(ctx).get(
+      ctx.configurationAuthority && (() => ctx.configurationAuthority!(false)),
+      params.flatSchema !== false,
+    ),
 };
 
 // ------------------------------------------------------------- the plan reads

@@ -243,7 +243,7 @@ export class ConfigModel {
     return this.generations.status(configurationValue(config), config.revision);
   }
 
-  async get(authorize?: () => Promise<void>): Promise<ConfigGetResult> {
+  async get(authorize?: () => Promise<void>, flatSchema = true): Promise<ConfigGetResult> {
     await authorize?.();
     const config = await this.read("config");
     const permissions = await this.read("permissions");
@@ -254,7 +254,8 @@ export class ConfigModel {
     return {
       config,
       permissions,
-      schema: describeConfigSchema(),
+      // Only a client older than the form schema reads the flat one (#1367); it never asks to skip it.
+      ...(flatSchema ? { schema: describeConfigSchema() } : {}),
       formSchema: describeConfigFormSchema(),
       effective: this.effective(
         this.generations ? { ...config, parsed: this.generations.effectiveConfig() } : config,

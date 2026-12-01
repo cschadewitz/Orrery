@@ -31,7 +31,7 @@ afterEach(() => {
   h = undefined;
 });
 
-function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
+function renderShort(initial: unknown, errors: readonly FieldError[] = [], formShape: FieldShape = shape) {
   h = harness();
   const Providers = h.Providers;
   const onEdit = vi.fn<(edits: readonly EditIntent[]) => void>();
@@ -42,7 +42,7 @@ function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
     const [value, setValue] = useState(initial);
     return (
       <StructuredForm
-        shape={shape}
+        shape={formShape}
         value={value}
         path={[]}
         label="Configuration"
@@ -359,5 +359,85 @@ describe("one place per concept in the settings form (#1365)", () => {
     expect(within(group).getByText("agents[0].permissions.default: Must be allow, ask or deny.")).toBeTruthy();
     fireEvent.click(within(group).getByRole("button", { name: "Edit permissions for claude" }));
     expect(form.onOpenPermissions).toHaveBeenCalledWith("claude");
+  });
+});
+
+/** The schema as a daemon from before #1367 describes it: no presentation on any node. */
+function withoutPresentation(node: FieldShape): FieldShape {
+  const { presentation: _dropped, ...rest } = node;
+  switch (rest.kind) {
+    case "object":
+      return {
+        ...rest,
+        fields: Object.fromEntries(Object.entries(rest.fields).map(([k, f]) => [k, withoutPresentation(f)])),
+      };
+    case "array":
+      return { ...rest, item: withoutPresentation(rest.item) };
+    case "record":
+      return { ...rest, value: withoutPresentation(rest.value) };
+    case "union":
+      return {
+        ...rest,
+        branches: Object.fromEntries(Object.entries(rest.branches).map(([k, b]) => [k, withoutPresentation(b)])),
+      };
+    default:
+      return rest;
+  }
+}
+
+/** Every label and control name on screen, in order. */
+const drawn = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>("label, button, [aria-label]")].map(
+    (element) => element.getAttribute("aria-label") ?? element.textContent ?? "",
+  );
+
+describe("presentation from the daemon (#1367)", () => {
+  it("draws the same settings from the daemon's presentation as from the app's own table", () => {
+    renderShort(FIRST_RUN);
+    const fromDaemon = drawn();
+    cleanup();
+    renderShort(FIRST_RUN, [], withoutPresentation(shape));
+    expect(drawn()).toEqual(fromDaemon);
+    expect(fromDaemon.some((text) => text.startsWith("Command"))).toBe(true);
+  });
+
+  it("takes the daemon's label and tier over the app's, so the daemon names its own keys", () => {
+    const renamed = structuredClone(shape);
+    if (renamed.kind !== "object") throw new Error("Expected an object root.");
+    const agents = renamed.fields.agents;
+    if (agents?.kind !== "array") throw new Error("Expected the agents list.");
+    const item = agents.item;
+    const local = item.kind === "union" ? item.branches.local : item;
+    if (local?.kind !== "object" || !local.fields.command?.presentation) throw new Error("Expected a command field.");
+    // A clone of the daemon's answer, so its nodes are ours to change.
+    Object.assign(local.fields.command, {
+      presentation: { ...local.fields.command.presentation, label: "Launch command" },
+    });
+    Object.assign(local.fields.name!, {
+      presentation: { ...local.fields.name!.presentation!, tier: "hidden", group: "agents" },
+    });
+    renderShort(FIRST_RUN, [], renamed);
+    expect(screen.getByLabelText(/^Launch command/)).toBeTruthy();
+    expect(screen.queryByLabelText(/^Display name/)).toBeNull();
+  });
+
+  it("draws an advanced group a newer daemon sends and this app does not know, named from its id", () => {
+    const newer = structuredClone(shape);
+    if (newer.kind !== "object") throw new Error("Expected an object root.");
+    const moved = (key: string, group: string): void => {
+      const node = newer.fields[key];
+      if (!node?.presentation) throw new Error(`Expected ${key} to carry presentation.`);
+      Object.assign(node, { presentation: { ...node.presentation, tier: "advanced", group } });
+    };
+    moved("secrets", "experimental-flags");
+    // A group id that is also a property every object has is still only an id.
+    moved("capabilities", "constructor");
+    renderShort({ ...FIRST_RUN, secrets: { token: { env: "TOKEN" } } }, [], newer);
+    const advanced = screen.getByRole("region", { name: "Advanced" });
+    const flags = within(advanced).getByRole("button", { name: "Experimental flags" });
+    expect(within(advanced).getByRole("button", { name: "Constructor" })).toBeTruthy();
+    fireEvent.click(flags);
+    expect(flags.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector('[data-group="experimental-flags"]')?.textContent).toContain("Credentials");
   });
 });

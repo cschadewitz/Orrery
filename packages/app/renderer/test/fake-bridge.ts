@@ -242,6 +242,30 @@ export interface FakeBridgeOptions {
   workspace?: WorkspaceSnapshot;
   /** The `orca://` URL this window was opened for, the way a cold start delivers one (#165). */
   deepLink?: string;
+  /**
+   * A daemon target with a known workspace and instance, the way the desktop preload reports a
+   * connected daemon. The Config surface edits only against one (#1367).
+   */
+  daemonTarget?: boolean;
+}
+
+/** The desktop preload's daemon target, connected and identified, for a test that edits configuration. */
+export function authoritativeDaemonTarget(): NonNullable<OrcaBridge["daemonConnection"]> {
+  return {
+    read: () => ({
+      epoch: 1,
+      url: "http://localhost:7331",
+      source: "bundled",
+      environmentOverride: false,
+      identity: { workspaceId: "workspace", instanceId: "daemon" },
+    }),
+    subscribe: () => () => {},
+    show: () => {},
+    onShow: () => () => {},
+    connect: async () => ({ ok: true }),
+    cancel: () => {},
+    activate: () => {},
+  };
 }
 
 export interface FakeBridge {
@@ -922,6 +946,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       },
     },
   };
+  if (options.daemonTarget) bridge.daemonConnection = authoritativeDaemonTarget();
 
   return {
     bridge,

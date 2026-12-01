@@ -27,6 +27,13 @@ export interface AuthoringSnapshot {
   /** Current authoritative catalog diagnostics, including parser and workflow failures. */
   readonly errors?: readonly AuthoringError[];
   readonly writeReason?: string;
+  /**
+   * Where a new template goes (#1379): the folder, whether a configured `templates` pattern
+   * takes a new file directly in it, and the pattern to add when none does. Absent where the
+   * daemon does not offer `templates.create`; `createRefused` says why when it refuses here.
+   */
+  readonly createTarget?: { readonly folder: string; readonly covered: boolean; readonly pattern?: string | undefined };
+  readonly createRefused?: string;
 }
 
 export interface SourceEdit {
@@ -96,7 +103,19 @@ export interface AuthoringPorts {
   publish?: (candidate: AuthoringCandidate, candidateRevision: string) => Promise<PublicationResult>;
   /** Source derivation uses the accepted parser; never infer YAML keys with a regex. */
   variant?: (asset: TemplateAsset, pack: string) => Promise<SourceEdit>;
+  /**
+   * A new template's source (#1379), a skeleton or a copy of `from` under the new id and name;
+   * nothing is written until it is saved. Throws a `CreateRefused` carrying the daemon's reason.
+   */
+  create?: (id: string, name: string, from?: TemplateAsset) => Promise<SourceEdit & { readonly path: string }>;
 }
+
+/** The daemon refused a new template; `message` names why (an id or file taken, a pattern to add). */
+export class CreateRefused extends Error {}
+
+/** `packages/protocol/src/templates.ts`'s new template id pattern and bound. */
+export const NEW_TEMPLATE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
+export const NEW_TEMPLATE_ID_MAX = 128;
 
 export function sameTarget(a: AuthoringTarget, b: AuthoringTarget): boolean {
   return a.workspaceId === b.workspaceId && a.instanceId === b.instanceId && a.epoch === b.epoch;
