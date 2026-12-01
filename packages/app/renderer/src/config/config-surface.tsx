@@ -77,6 +77,10 @@ export interface ConfigSurfaceProps {
    * repeat of the same one, so landing on a document happens again after the person left it.
    */
   openRequest?: object;
+  /** The link named the settings form (`orca://config/settings`, #1365) rather than the YAML. */
+  openForm?: boolean;
+  /** Open an `orca://` URL: an agent's permissions, which are edited on Agents (#1365). */
+  onOpen?: (url: string) => void;
   launch?: ReactNode;
   onLaunch?: () => void;
   onCloseLaunch?: () => void;
@@ -90,6 +94,8 @@ export function ConfigSurface({
   connection,
   open,
   openRequest,
+  openForm,
+  onOpen,
   launch,
   onLaunch,
   onCloseLaunch,
@@ -106,9 +112,11 @@ export function ConfigSurface({
         {...(onConnectAgent ? { onConnectAgent } : {})}
         {...(open ? { open } : {})}
         {...(openRequest ? { openRequest } : {})}
+        {...(openForm ? { openForm } : {})}
+        {...(onOpen ? { onOpen } : {})}
       />
     );
-  return <LegacyConfigSurface connection={connection} {...(open ? { open } : {})} />;
+  return <LegacyConfigSurface connection={connection} {...(open && !openForm ? { open } : {})} />;
 }
 
 function LegacyConfigSurface({ connection, open }: ConfigSurfaceProps): JSX.Element {

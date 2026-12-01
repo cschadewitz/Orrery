@@ -105,7 +105,11 @@ Default keys (per agent its id, name, command, arguments, roles and default mode
 workspace where work happens, the folder or repository and the base branch) are drawn first.
 Advanced keys sit under **Advanced** in named groups that are collapsed disclosures, and hidden
 keys stay in the file, named where the file sets them. **Edit YAML**, the raw file, is under
-Advanced; the header's **Form** comes back from it. Its header also opens **Launch
+Advanced; the header's **Form** comes back from it. Each concept has one editing place (#1365):
+an agent's permissions — its configured rules, its fallthrough and the grants "allow always"
+wrote — are edited on Agents › Permissions, and Config's form and its Permissions section link
+there; an edit to a configured rule joins the settings draft and is saved through Config's
+review. Its header also opens **Launch
 work**, and the first-run setup and local diagnostics sections sit at its
 top (`60-implementation.md`, `90-setup-launch-and-maintenance.md`). The workflow viewer
 (#177), where `orca://workflow/…` lands, moved to the Workflows surface with the editor. The
@@ -193,12 +197,14 @@ orca://artifact/spec.md@v3?run=7f3a2c  the docked panel, that artifact, version 
 orca://launch                          guided launch on Config, including setup/recovery
 orca://config                          Config, the configuration document focused
 orca://config/permissions              Config, the permission sidecar focused
+orca://config/settings                 Config, the settings form rather than the YAML (#1365)
 orca://workflow/ai-sdlc                workflow viewer, no run overlaid
 orca://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
 orca://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
 orca://prompts                         the Prompts tab of Workflows (#1380)
 orca://prompts/sdlc/review             the Prompts tab, that prompt template selected
 orca://agent/claude-local              agents, that agent's card
+orca://agent/claude-local/permissions  agents, that agent's permissions open (#1365)
 ```
 
 Three of those lines are corrections made when the table was implemented (#165), and each
