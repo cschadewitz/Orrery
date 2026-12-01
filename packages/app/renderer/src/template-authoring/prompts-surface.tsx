@@ -5,8 +5,9 @@
  * to the workflows whose steps use them, and has its own route, `orca://prompts/<id>`.
  *
  * The list owns the selection: a row is a link through the route table, so a row, a pasted URL
- * and the palette land on the same template. A route naming an id the catalog does not have
- * selects nothing from it and shows the first template, without rewriting the route.
+ * and the palette land on the same template. The bare route selects the first template; a route
+ * naming an id the catalog does not have (a stale or mistyped link) selects nothing and says so,
+ * with a way back to the list, so no other template's source is open for editing under it.
  *
  * Its own split layout: the list column and the editor column each scroll (AGENTS.md, "Say
  * where your screen scrolls").
@@ -51,38 +52,47 @@ function Prompts({ studio, templateId, onOpen }: { studio: TemplateStudio } & Pr
         body="A prompt template is a Markdown file with front matter, under the paths the configuration's templates setting names (templates/ by default). Add one there, then restart the daemon."
       />
     );
-  const selected = rows.find((row) => row.id === templateId) ?? rows[0]!;
+  const selected = templateId === undefined ? rows[0] : rows.find((row) => row.id === templateId);
   const choose = (row: PromptRow) => {
     // A draft variant has no saved id to route to yet; it is selected through the editor.
-    if (row.key !== selected.key) onOpen(promptsUrl(row.id));
+    if (row.key !== selected?.key) onOpen(promptsUrl(row.id));
   };
   return (
     <div className="orca-prompts">
       <nav className="orca-prompts__list" aria-label="Prompt templates">
-        <Group title="Prompt templates" rows={groups.templates} selected={selected.key} onChoose={choose} />
+        <Group title="Prompt templates" rows={groups.templates} selected={selected?.key} onChoose={choose} />
         <Group
           title="Partials"
           note="Included by exact id inside other templates."
           rows={groups.partials}
-          selected={selected.key}
+          selected={selected?.key}
           onChoose={choose}
         />
         <Group
           title="Pack variants"
           note="pack/id replaces id for a run that names the pack."
           rows={groups.variants}
-          selected={selected.key}
+          selected={selected?.key}
           onChoose={choose}
         />
       </nav>
       <div className="orca-prompts__editor">
-        <TemplateStudioSurface
-          selection={selected.key}
-          onSelect={(key) => {
-            const row = rows.find((entry) => entry.key === key);
-            if (row) choose(row);
-          }}
-        />
+        {selected === undefined ? (
+          <StateView
+            kind="empty"
+            title={`No prompt template ${templateId ?? ""}`}
+            body="This link names a prompt template the catalog does not have. It may have been renamed or removed. Choose one from the list."
+            action={{ label: "Show all prompt templates", onClick: () => onOpen(promptsUrl()) }}
+          />
+        ) : (
+          <TemplateStudioSurface
+            selection={selected.key}
+            onSelect={(key) => {
+              const row = rows.find((entry) => entry.key === key);
+              if (row) choose(row);
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -98,7 +108,7 @@ function Group({
   title: string;
   note?: string;
   rows: readonly PromptRow[];
-  selected: string;
+  selected: string | undefined;
   onChoose: (row: PromptRow) => void;
 }): JSX.Element | null {
   if (rows.length === 0) return null;

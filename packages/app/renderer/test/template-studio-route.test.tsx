@@ -22,7 +22,14 @@ afterEach(() => {
   while (disposers.length) disposers.pop()?.();
 });
 const source = "---\nid: sdlc/review # preserved\nrequires: [spec]\n---\nReview {{artifacts.spec.content}}\n";
-function mount(holdSave = false, falseAssignment = false, errors: TemplateCatalog["errors"] = [], readOnly = false) {
+function mount(
+  holdSave = false,
+  falseAssignment = false,
+  errors: TemplateCatalog["errors"] = [],
+  readOnly = false,
+  templateId?: string,
+) {
+  const opened: string[] = [];
   stubMatchMedia(1440);
   const fake = fakeBridge();
   const target = { workspaceId: "workspace", instanceId: "daemon" };
@@ -212,7 +219,7 @@ function mount(holdSave = false, falseAssignment = false, errors: TemplateCatalo
         </button>
         <button onClick={() => show("config")}>Go to Config</button>
         {view === "prompts" ? (
-          <PromptsSurface onOpen={() => undefined} />
+          <PromptsSurface templateId={templateId} onOpen={(url) => opened.push(url)} />
         ) : view === "config" ? (
           <ConfigSurface connection="live" />
         ) : (
@@ -256,7 +263,7 @@ function mount(holdSave = false, falseAssignment = false, errors: TemplateCatalo
       },
     });
   };
-  return { calls, withdraw, external, release: () => release?.() };
+  return { calls, withdraw, external, opened, release: () => release?.() };
 }
 const edit = async () => {
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
@@ -364,4 +371,22 @@ it("lives on the Prompts tab: Config has no Templates view, and no assignment fo
   await screen.findByRole("group", { name: "View" });
   expect(screen.queryByRole("button", { name: "Templates" })).toBeNull();
   expect(f.calls.some((call) => call.method === "templates.assign")).toBe(false);
+});
+
+it("says a linked template is missing rather than opening another template's source (#1440 review)", async () => {
+  const f = mount(false, false, [], false, "sdlc/ghost");
+  expect(await screen.findByText("No prompt template sdlc/ghost")).toBeTruthy();
+  // Nothing is selected, and no source is open for editing under the stale link.
+  expect(screen.queryByRole("textbox", { name: /^Template source/ })).toBeNull();
+  expect(
+    screen.getByRole("navigation", { name: "Prompt templates" }).querySelector('[aria-current="page"]'),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show all prompt templates" }));
+  expect(f.opened).toEqual(["orca://prompts"]);
+});
+
+it("opens the template a link names", async () => {
+  mount(false, false, [], false, "sdlc/review");
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  await waitFor(() => expect(control.value).toBe(source));
 });
