@@ -6,6 +6,7 @@ import { useSurfaceDensity } from "../appearance-context.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
 import { Button, ObjectHeader, StateView, Text, textClass } from "../ui/index.js";
+import type { DocumentPath } from "../../../src/configuration-launch-contract.js";
 import { ConnectionSource } from "../daemon-connection/source.js";
 import { SURFACES } from "../chrome/surfaces.js";
 import { useSidebarCollapsed } from "../chrome/use-breakpoints.js";
@@ -47,6 +48,7 @@ export function ConfigurationStudioSurface({
   launch,
   onLaunch,
   onCloseLaunch,
+  onConnectAgent,
 }: {
   connection: ConnectionState;
   open?: ConfigDocument;
@@ -56,6 +58,8 @@ export function ConfigurationStudioSurface({
   onLaunch?: () => void;
   /** Leaves Launch work for the configuration; the header's views call it first (#1112). */
   onCloseLaunch?: () => void;
+  /** "Connect an agent" (#1371), offered beside the agents list's add action. */
+  onConnectAgent?: () => void;
 }): JSX.Element {
   useSurfaceDensity();
   const narrow = useSidebarCollapsed();
@@ -221,6 +225,14 @@ export function ConfigurationStudioSurface({
                     onShowRaw={() => switchMode("raw")}
                     presentation={PRESENTATION}
                     spelling=""
+                    {...(onConnectAgent
+                      ? {
+                          addAction: (path: DocumentPath) =>
+                            path.length === 1 && path[0] === "agents" ? (
+                              <Button onClick={onConnectAgent}>Connect an agent</Button>
+                            ) : null,
+                        }
+                      : {})}
                   />
                 ) : (
                   <StateView

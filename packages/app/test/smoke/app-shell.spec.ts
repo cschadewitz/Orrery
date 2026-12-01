@@ -248,6 +248,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
   expect(bridge.methods).toEqual([
     // Durable #331 palette intents expose only start/list/confirmed abandon, never credentials or keys.
     "admissionIntents",
+    // #1371's "Connect an agent": whether a command resolves on this computer, read without
+    // running it. It takes one command string and answers a state and the path it found.
+    "agentConnect",
     "agents",
     "alerts",
     "artifacts",

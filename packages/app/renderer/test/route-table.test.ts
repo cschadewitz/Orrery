@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentUrl,
+  connectAgentUrl,
   artifactUrl,
   configUrl,
   counterpartUrl,
@@ -86,6 +87,12 @@ describe("resolveRoute", () => {
       surface: "agents",
       agentId: "claude-local",
     });
+  });
+
+  it("opens Connect an agent on the Agents surface (#1371), and nothing under it", () => {
+    expect(resolveRoute(connectAgentUrl())).toEqual({ kind: "connect", surface: "agents" });
+    expect(resolveRoute("orca://connect/claude")).toBeUndefined();
+    expect(describeRoute(resolveRoute("orca://connect")!)).toEqual({ type: "agent", id: "connect an agent" });
   });
 
   it("resolves the Config surface's two documents, the YAML being the bare URL", () => {

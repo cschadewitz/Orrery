@@ -205,6 +205,9 @@ const bridge: OrcaBridge = {
       };
     },
   },
+  agentConnect: {
+    detect: (params) => call("orca:agentConnect.detect", params),
+  },
   guidedLaunch: {
     snapshot: () => call("orca:guidedLaunch.snapshot"),
     preflight: (params) => call("orca:guidedLaunch.preflight", params),

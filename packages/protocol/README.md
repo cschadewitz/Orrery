@@ -305,7 +305,7 @@ The conditions use these words:
 | `inputs.revisionPending` | `runs.read` | writable, token, identity, the revision services |
 | `inputs.revise`, `inputs.replaceRevision` | `inputs.answer` and `runs.control` | writable, token, identity, the revision services |
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
-| `templates.variant`, `templates.save`, `templates.assign`, `templates.publish` | `config.write` and `config.read` | writable, generations, identity |
+| `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
 | `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard` | `config.write` and `config.read` | writable, generations, identity |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
@@ -1520,6 +1520,9 @@ templates.preview   { target; expectedCatalogRevision; expectedConfigGeneration;
                                                           → { requestedId; resolvedId; fallback; partialIds; text }
 templates.variant   { target; key; expectedSourceRevision; expectedCatalogRevision;
                       expectedConfigGeneration; pack }    → { key; text }
+templates.create    { target; expectedCatalogRevision; expectedConfigGeneration; id; name;
+                      from?: { key; expectedSourceRevision } }
+                                                          → { key; path; text }   // 2.17
 templates.save      { candidate: TemplateCandidate; candidateRevision }
                                                           → { status: "saved"; candidateRevision; snapshot: TemplateCatalog }
 templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration; key;
@@ -1534,7 +1537,8 @@ TemplateCandidate: { target; key; expectedSourceRevision; expectedCatalogRevisio
 TemplateCatalog: { target; catalogRevision; contextRevision; configRevision; generation;
                    assets: { key; id; revision; version; requires; partials; usedBy; source }[];
                    assignments: { key; workflowId; nodeId; revision; templateId? }[];
-                   workflows: { id; version }[]; errors: TemplateDiagnostic[] }
+                   workflows: { id; version }[]; errors: TemplateDiagnostic[];
+                   createTarget?: { folder; covered; pattern? }; createRefused? }  // 2.17
 ```
 
 Saving and activating stay apart, as `config.set` and `config.apply` do. `templates.save`
@@ -1547,6 +1551,16 @@ the config, catalog, source and generation revisions it names, and a moved one i
 `{ state: "withheld" }`. Preview renders only the fixture values and artifact bodies it is
 given. `templates.history` lists digests of acknowledged saves and activations, never old
 bodies. See [template integration](../../docs/implementation/m21-config-template-integration.md#production-contracts).
+
+**A new template (protocol 2.17, #1379).** `create` derives the source of a template that does
+not exist yet and writes nothing: front matter with the `id` and `name` and a body skeleton, or
+`from` a catalog source, a copy under the new id and name. Its file is `<folder>/<id>.md` under
+the catalog's `createTarget.folder`. The result's `key` is held pending, like a pack variant's,
+until `templates.save` with `expectedSourceRevision` the empty digest creates the file
+exclusively; the saved source must keep the id, and the pending key lapses when the catalog or
+generation moves. `create` is `CONFIG_INVALID` when the id is in the catalog, a file is at the
+path, its folder does not exist (no folder is made) or is a symlink, or no configured
+`templates` pattern takes the path, naming which and, for the last, the pattern to add. The catalog's `createTarget` says where a new template goes before asking.
 
 ## Workflow drafts — `workflowDrafts.*`
 
