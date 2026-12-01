@@ -45,6 +45,7 @@ export class TemplateAdapter implements AuthoringPorts {
       revision: catalog.catalogRevision,
       generation: catalog.generation,
       contextRevision: catalog.contextRevision,
+      configRevision: catalog.configRevision,
       assets: catalog.assets,
       errors: catalog.errors.map(({ key, ...error }) => ({ ...error, ...(key === undefined ? {} : { key }) })),
       ...(!this.bridge.connection.read().methods?.includes("templates.save")
@@ -202,9 +203,25 @@ export class TemplateAdapter implements AuthoringPorts {
     }
     return TemplateVariantResultSchema.parse(response.result);
   };
-  async reviewPublication() {
+  /**
+   * Validate the saved catalog for Apply. With `receipt` - the snapshot a save acknowledged - it
+   * refuses, sending nothing, unless the catalog held now is exactly that one: same target,
+   * catalog revision, configuration revision and generation (#1380 review). A refresh that
+   * replaced it in between leaves the source saved and unapplied until an explicit Apply.
+   */
+  async reviewPublication(receipt?: AuthoringSnapshot) {
     this.assert("templates.publish");
     const catalog = this.catalog!;
+    if (
+      receipt &&
+      (!sameEditorTarget(receipt.target, this.target) ||
+        catalog.target.workspaceId !== receipt.target.workspaceId ||
+        catalog.target.instanceId !== receipt.target.instanceId ||
+        catalog.catalogRevision !== receipt.revision ||
+        catalog.configRevision !== receipt.configRevision ||
+        catalog.generation !== receipt.generation)
+    )
+      throw new Error("The saved templates changed before Apply, so nothing was applied.");
     const command = {
       target: catalog.target,
       expectedCatalogRevision: catalog.catalogRevision,
@@ -218,9 +235,11 @@ export class TemplateAdapter implements AuthoringPorts {
       throw new Error("Template Apply review refused.");
     }
     const result = ConfigApplyResultSchema.parse(response.result);
+    // The daemon's own reasons, so a person sees what to fix rather than a generic refusal.
+    if (result.validation.errors.length)
+      throw new Error(result.validation.errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; "));
     if (
       result.outcome !== "validated" ||
-      result.validation.errors.length ||
       result.status.activeGeneration !== command.expectedConfigGeneration ||
       result.status.savedRevision !== command.expectedConfigRevision
     )

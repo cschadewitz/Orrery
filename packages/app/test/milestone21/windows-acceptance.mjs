@@ -1078,29 +1078,20 @@ async function templates() {
   await pressTwice(studio().getByRole("button", { name: "Validate and review", exact: true }));
   await studio().getByLabel("Prompt template change review", { exact: true }).waitFor();
   check((await rpc("templates.get")).catalogRevision === catalog.catalogRevision, "template-validation-writes-nothing");
-  await studio().getByRole("button", { name: "Save reviewed source", exact: true }).click();
-  await waitUntil(
-    async () =>
-      !(await studio().getByRole("button", { name: "Review saved catalog for Apply", exact: true }).isDisabled()),
-  );
+  // One review, one confirmation (#1380): Save and apply saves the reviewed source, then validates
+  // and applies the saved catalog in the same press.
+  await studio().getByRole("button", { name: "Save and apply", exact: true }).click();
+  await waitUntil(async () => (await rpc("templates.get")).generation !== catalog.generation);
   const saved = await rpc("templates.get");
-  check(
-    saved.catalogRevision !== catalog.catalogRevision && saved.generation === catalog.generation,
-    "template-save-separate-from-apply",
-  );
   check(
     (await readFile(join(fixture.workspace, "templates/strict.md"), "utf8")) === editedSource &&
       editedSource.includes("# M21 template comment") &&
       editedSource.includes("x-fixture: retained-metadata"),
     "template-source-comments-and-metadata-persist",
   );
-  await studio().getByRole("button", { name: "Review saved catalog for Apply", exact: true }).click();
-  await waitUntil(
-    async () =>
-      !(await studio().getByRole("button", { name: "Apply reviewed template catalog", exact: true }).isDisabled()),
-  );
-  await pressTwice(studio().getByRole("button", { name: "Apply reviewed template catalog", exact: true }));
-  await waitUntil(async () => (await rpc("templates.get")).generation !== saved.generation);
+  await studio()
+    .getByText(/Applied: future launches use it/)
+    .waitFor();
   catalog = await rpc("templates.get");
   check(catalog.catalogRevision === saved.catalogRevision, "template-apply-exact-saved-catalog");
   await studio()

@@ -300,7 +300,7 @@ describe("template authoring editor", () => {
     expect(document.activeElement).toBe(sourceControl());
     await paletteCommand("Publish reviewed prompt template revision");
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
-    expect(screen.getByText(/Revision saved. Apply is a separate/)).toBeTruthy();
+    expect(screen.getByText(/Revision saved. Admitted runs keep/)).toBeTruthy();
     fireEvent.change(sourceControl(), { target: { value: "Another draft" } });
     await paletteCommand("Cancel prompt template edits");
     expect(sourceControl().value).toBe(source);
