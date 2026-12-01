@@ -7,7 +7,9 @@ processes that are left to it.
 
 `enter` is the last step of the launcher (sandbox.js). By then the account is set and every
 privilege is dropped. It closes every open file but the three standard ones, starts a session
-of its own and runs the command with exactly the environment it is given.
+of its own and runs the command with exactly the environment it is given. When the command
+cannot be started (its directory or its program is not there for that account), it ends with
+125.
 
 Standard library only, and no part of the benchmark is imported: this file runs as root.
 """
@@ -24,6 +26,7 @@ import sys
 
 SHARED = ("/tmp", "/var/tmp", "/dev/shm")
 DEVICES = ("null", "zero", "full", "random", "urandom", "tty")
+NOT_STARTED = 125
 
 
 def mount(*args):
@@ -135,8 +138,13 @@ def enter(args):
         os.setsid()
     except PermissionError:
         pass  # already leads a session
-    os.chdir(cwd)
-    os.execvpe(command[0], command, env)
+    try:
+        os.chdir(cwd)
+        os.execvpe(command[0], command, env)
+    except OSError as error:
+        # The command was never started: said with a status of its own, as the launcher does.
+        sys.stderr.write(f"enter: {error.strerror}\n")
+        os._exit(NOT_STARTED)
 
 
 if __name__ == "__main__":

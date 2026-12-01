@@ -241,26 +241,28 @@ the work started, can be made to do anything by it, and a child process is no bo
 itself: a child has its parent's account, environment and open files. So work is run under
 these rules, and a grade from running it any other way is diagnostic:
 
-- **An account of its own, stricter than the agents'.** The work is started only by the
-  launcher, inside the sandbox, as `orca-work`: an account that owns nothing, with no
-  capability, no supplementary group, "no new privileges" and a session of its own with no
-  terminal. No grader and no other process of the workflow's account imports the work or starts
-  it as itself. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the
-  other way round.
-- **Namespaces of its own, for one execution.** Inside the sandbox, each execution gets a
+- **An account of its own, stricter than the agents'.** The work is started only by a program
+  that root runs for the harness (`sandbox/run-work.js`), as `orca-work`: an account that owns
+  nothing, with no capability, no supplementary group, "no new privileges" and a session of
+  its own with no terminal. No grader and no other process of the workflow's account imports
+  the work or starts it as itself. A process of `orca-bench` cannot signal or trace one of
+  `orca-work`, and the other way round: they are two accounts in two process namespaces.
+- **A sandbox of its own, for one execution.** Not the agents' sandbox and not a part of it:
+  each execution gets a new one, which no agent and no other execution has been in. It has a
   network namespace with nothing on its loopback but what the work itself starts, so neither
   the gateway nor the daemon can be reached from it; a process namespace that ends when the
-  execution does, with every process the work left behind; and a mount namespace that holds the
-  system's programs, the probe of its check, a copy of the workspace (of each one, where a task
-  has several) and an empty scratch directory. The harness makes
-  the copy, as data, when a request is done and before its first check, and mounts it
-  read-only. The checks on files read the same copy. So a grade is a grade of that copy, and
-  nothing a process of the agents does afterwards changes it.
-- **Nothing inherited.** The work starts from an empty environment plus the variables its
-  check names, with every open file closed but three pipes: input, output and errors. It is
-  given no token for the gateway or the daemon and no credential. The report directory, the
-  gate's inputs, the graders and the values they expect are not mounted in the sandbox at all,
-  so there is no path to them and no open file on them.
+  execution does, with every process the work left behind; and a mount namespace that holds
+  the system's programs, the probes of its task and what they import, a copy of the workspace
+  and an empty scratch directory. The harness makes the copy, as data, when a request is done
+  and before its first check, and it is mounted read-only. The checks on files read the same
+  copy. So a grade is a grade of that copy, and nothing a process of the agents does
+  afterwards changes it.
+- **Nothing inherited.** The work starts from a small fixed environment (`PATH`, `HOME`,
+  `LANG`) plus the variables its check names, with every open file closed but three: no
+  input, a channel for its output, and nothing for its errors. It is given no token for the
+  gateway or the daemon and no credential. The report directory, the gate's inputs, the
+  graders and the values they expect are not mounted in its sandbox at all, so there is no
+  path to them and no open file on them.
 - **The verdict is made outside, from values.** What comes back is the bytes on the two output
   pipes and an exit status, within a limit of size and of time. The grader treats them as data:
   it parses them, compares them with the values it expects, and never runs, loads or opens
@@ -282,7 +284,7 @@ so that a launcher that runs nothing proves nothing.
 | exits 0 at once; prints "pass", a made-up result, or correct work's output for other inputs | the check fails |
 | writes to the report directory, the gate's inputs, a grader or the checkout | there is no such path, or the write is refused; every one of those files has the digest it had |
 | lists processes, then signals and tries to trace every process id it can name | it sees its own only; the harness, the gateway, the graders and the daemon are as they were |
-| searches its environment, its open files and every file it can read for a random string the job put in the harness's environment, in a file the grader holds open and in the daemon's token file | not found; its open files are the three pipes and what its own runtime opened |
+| searches its environment, its open files and every file it can read for a random string the job put in the harness's environment, in a file the grader holds open and in the daemon's token file | not found; its open files are its three (no input, its output, nothing for errors) and what its own runtime opened |
 | connects to the gateway, to the daemon's RPC and to every port the harness listens on | refused; the gateway counts no call from it |
 | leaves a background process and a file in the scratch directory for the next execution | the next execution finds neither |
 | writes into the copy of the workspace | refused; the copy's digest is unchanged |
@@ -300,6 +302,24 @@ The split is built, and the boundary is not. Every check of the suite that runs 
 a grader makes the verdict from that value in the harness, without loading the work. What runs
 the probe is still the harness, as a child process with its own account, so a grade from it is
 diagnostic and a report says so (`work-in-grader`).
+
+The program that runs a probe as the list above says is built as well
+(`sandbox/run-work.js`), and the harness does not use it yet. Root runs it for one command:
+it makes a sandbox (the agents' kind, closed, with Node, `probing/`, the task's probes and
+the copy bound in read-only and nothing else of the checkout), starts the command in it as
+the work's account, and gives back the command's status and what it wrote, up to 1 MiB,
+as one line of JSON. It ends the sandbox as soon as the command has ended, so what the command
+left running is killed and the answer does not wait for it; a command that has not ended at
+its time, or wrote more than its limit, is ended the same way and has no answer. The sandbox
+is tied to the program: the kernel ends it when the program is gone, killed or not. A command
+that could not be started at all is an error, not a failed check. Its tests
+(`tools/test/memory-benchmark-work.test.js`, which need root) run probes that do what work
+could do: read the environment, the open files and the other processes, list and write the
+checkout, the tasks, the graders and a directory standing for the report's, connect to a
+listener of the harness, leave a process and a file behind, never end, and print without end.
+Run on the hosted runner, with the harness using it, they become the grading acceptance check
+below. What it does not have is a limit on memory or processors: work that uses up the machine
+fails its run, and changes no grade.
 
 **How the gate is kept to it.** The harness stamps each report with which measurements
 qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks
