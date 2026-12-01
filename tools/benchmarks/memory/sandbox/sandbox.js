@@ -9,9 +9,9 @@
  * - a process namespace with its own `/proc`;
  * - a mount namespace in which every mount of the runner is read-only; `/run`, `/tmp`,
  *   `/var/tmp` and `/dev/shm` are empty and the sandbox's own; `/dev` holds six devices and
- *   terminals of its own; the directories named in `hide` are empty; and the directories
- *   named in `binds` are there at their own paths, read-only where said, without the
- *   directories named in `empty`;
+ *   terminals of its own, and no other mount carries devices; the directories named in `hide`
+ *   are empty; and the directories named in `binds` are there at their own paths, read-only
+ *   where said, without the directories named in `empty`;
  * - an IPC namespace, so no shared memory or message queue of the runner is there either.
  *
  * A process gets in through `launch` and no other way. `launch` sets the account, clears the

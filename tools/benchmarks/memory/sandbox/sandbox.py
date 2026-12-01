@@ -53,7 +53,7 @@ def init(spec):
     # Nothing mounted here reaches the runner's own mount namespace.
     mount("--make-rprivate", "/")
     # The runner's socket files are in /run. Nothing of it can be bound in.
-    mount("-t", "tmpfs", "-o", "mode=0755", "tmpfs", "/run")
+    mount("-t", "tmpfs", "-o", "mode=0755,nodev", "tmpfs", "/run")
 
     # What is kept is held aside first: a bound directory may lie inside a hidden one, and the
     # few devices a program needs lie inside /dev.
@@ -77,8 +77,10 @@ def init(spec):
             continue
         mount("-o", "remount,bind,ro,nodev", path)
 
-    # The sandbox's own places, empty.
-    mount("-t", "tmpfs", "-o", "mode=0755", "tmpfs", "/dev")
+    # The sandbox's own places, empty. None of them carries devices either, /dev included: the
+    # devices in it are the few mounts made on it next, and a device file made anywhere else in
+    # the sandbox is no device.
+    mount("-t", "tmpfs", "-o", "mode=0755,nodev", "tmpfs", "/dev")
     for name in DEVICES:
         target = os.path.join("/dev", name)
         open(target, "w").close()
@@ -91,10 +93,10 @@ def init(spec):
     own = ["/dev"]
     for path in SHARED:
         if os.path.isdir(path):
-            mount("-t", "tmpfs", "-o", "mode=1777", "tmpfs", path)
+            mount("-t", "tmpfs", "-o", "mode=1777,nodev", "tmpfs", path)
             own.append(path)
     for path in spec["hide"]:
-        mount("-t", "tmpfs", "-o", "mode=0755", "tmpfs", path)
+        mount("-t", "tmpfs", "-o", "mode=0755,nodev", "tmpfs", path)
     for index, bind in enumerate(spec["binds"]):
         held = os.path.join(stage, str(index))
         os.makedirs(bind["path"], mode=0o755, exist_ok=True)
@@ -108,7 +110,7 @@ def init(spec):
     os.rmdir(stage)
     # A directory of a bound one that the sandbox is not to read.
     for path in spec["empty"]:
-        mount("-t", "tmpfs", "-o", "mode=0755,ro", "tmpfs", path)
+        mount("-t", "tmpfs", "-o", "mode=0755,ro,nodev", "tmpfs", path)
 
     loopback_up()
     # The places inside that are not read-only, for whoever checks the sandbox.

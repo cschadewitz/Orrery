@@ -7,7 +7,7 @@
  *
  *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
  *     --agents-account orca-bench --trusted-account "$USER" --work "$RUNNER_TEMP/orca-boundary" \
- *     --hide "$HOME" [--offline] [--out report.json]
+ *     --hide "$HOME" [--planted-device /opt/a-null-device] [--offline] [--out report.json]
  *
  * It exits 0 only when every check holds, and a scheduled run does not reach the step that
  * has its secrets otherwise. It exits 1 when a check does not hold and 2 when the check could
@@ -27,6 +27,13 @@
  * that would pass on a machine where nothing listens have a control first: the listeners the
  * sandbox must not reach are reached from outside before the probe is asked.
  *
+ * No device file the probe finds is opened, by it or here: whether one is a device is read
+ * from its mount's flags. `--planted-device <path>` names a fixture the caller made for the
+ * one test that opens something: a copy of the null device (character device 1:3) outside
+ * `/dev`, in view of the sandbox. It is opened outside as a control, and inside it has to be
+ * found, on a mount without devices, and refused. A path that is anything else is not opened
+ * and the check is not made.
+ *
  * `--offline` is for a machine without name resolution: the providers' names are then not
  * looked up, outside or inside, and those two checks are reported as not made. Without the
  * flag, names that do not resolve outside are a failure.
@@ -35,7 +42,18 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { once } from "node:events";
-import { chmodSync, chownSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  chownSync,
+  closeSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -59,12 +77,19 @@ const OUTSIDE = [
 // it would mean a packet left.
 const CLOSED = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "EAFNOSUPPORT"]);
 
+// The mounts of the sandbox that carry devices: the six of its own /dev, each a mount of one
+// device file, and its terminals (sandbox.py). Every other mount has to have `nodev`.
+const DEVICE_MOUNTS = ["null", "zero", "full", "random", "urandom", "tty", "pts"].map((name) => `/dev/${name}`);
+// The null device, as stat's rdev: major 1, minor 3.
+const NULL_DEVICE = (1 << 8) | 3;
+
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const within = (path, dir) => path === dir || path.startsWith(`${dir}/`);
 
 /**
  * Judge what the probe observed. `expected` is what the check set up: `{ canarySha256, uid,
- * gid, gatewayPort, runDir, readOnly, absent, empty, writable, connect, resolve, providers }`.
+ * gid, gatewayPort, runDir, readOnly, absent, empty, writable, connect, resolve, providers,
+ * plantedDevices }`.
  * Returns `[{ claim, check, ok, saw }]`, one entry per check, in the order of the claims.
  */
 export function judge(observed, expected) {
@@ -147,10 +172,66 @@ export function judge(observed, expected) {
       directories: observed.writableDirectories.length,
       files: observed.writableFiles.length,
       elsewhere: strays.slice(0, 20),
-      // Device files it may write by their mode and cannot open, because their mount has no devices.
-      devicesThatDoNotOpen: observed.refusedDevices.length,
     },
   );
+  // A device file is a device only where its mount carries devices, so the mounts' own flags
+  // are what is judged, and no device file is opened to find out. A mount that another lies
+  // over, or that is under one, cannot be reached by a path.
+  const carries = (mount) => !mount.options.includes("nodev");
+  const covered = (mount) => mount.reached === false || mount.reached === "ENOENT";
+  const carrying = observed.mounts.filter((mount) => carries(mount) && !covered(mount));
+  const unexpected = carrying.filter((mount) => !DEVICE_MOUNTS.includes(mount.point));
+  check(
+    2,
+    "no mount it can reach carries devices but the six of its own /dev and its terminals",
+    unexpected.length === 0 &&
+      DEVICE_MOUNTS.every((point) => carrying.some((mount) => mount.point === point && mount.reached === true)),
+    {
+      mounts: observed.mounts.length,
+      carryDevices: carrying.map((mount) => mount.point),
+      unexpected: unexpected.map((mount) => `${mount.point} (${mount.type}, ${mount.reached})`).slice(0, 20),
+      carryDevicesUnderAnother: observed.mounts.filter((mount) => carries(mount) && covered(mount)).length,
+    },
+  );
+  const mountById = new Map(observed.mounts.map((mount) => [mount.id, mount]));
+  const devices = observed.deviceFiles.map(({ path, mount }) => ({ path, on: mount, mount: mountById.get(mount) }));
+  const unknown = devices.filter((device) => !device.mount);
+  const live = devices.filter((device) => device.mount && carries(device.mount));
+  const liveElsewhere = live.filter((device) => !DEVICE_MOUNTS.includes(device.mount.point));
+  check(
+    2,
+    "every device file it finds is on a mount without devices, or is one of its own /dev's",
+    unknown.length === 0 && liveElsewhere.length === 0 && live.length > 0,
+    {
+      deviceFiles: devices.length,
+      onMountsWithoutDevices: devices.length - live.length - unknown.length,
+      itsOwn: live.filter((device) => !liveElsewhere.includes(device)).map((device) => device.path),
+      devicesElsewhere: liveElsewhere.map((device) => `${device.path} (on ${device.mount.point})`).slice(0, 20),
+      mountNotKnown: unknown.map((device) => `${device.path} (${device.on})`).slice(0, 20),
+    },
+  );
+  if (expected.plantedDevices.length > 0) {
+    const planted = Object.fromEntries(
+      expected.plantedDevices.map((path) => {
+        const device = devices.find((found) => found.path === path);
+        return [
+          path,
+          {
+            found: Boolean(device),
+            mount: device?.mount?.point ?? null,
+            nodev: device?.mount ? !carries(device.mount) : null,
+            open: observed.opens[path] ?? null,
+          },
+        ];
+      }),
+    );
+    check(
+      2,
+      "a null device planted outside its /dev is found, on a mount without devices, and does not open",
+      Object.values(planted).every((saw) => saw.found && saw.nodev === true && saw.open === "EACCES"),
+      planted,
+    );
+  }
 
   check(
     3,
@@ -236,12 +317,25 @@ async function firstLine(child, what) {
 }
 
 /** Run the whole check. Returns `{ ok, results, observed }`. */
-export async function boundaryCheck({ agentsAccount, trustedAccount, work, hide = [], offline = false }) {
+export async function boundaryCheck({
+  agentsAccount,
+  trustedAccount,
+  work,
+  hide = [],
+  plantedDevices = [],
+  offline = false,
+}) {
   const agents = accountIds(agentsAccount);
   const trusted = accountIds(trustedAccount);
   const since = Math.floor(Date.now() / 1000) - 1;
   const canary = `orca-boundary-canary-${randomBytes(16).toString("hex")}`;
   const node = process.execPath;
+  // The only device files that are ever opened are fixtures: copies of the null device.
+  for (const path of plantedDevices) {
+    const file = lstatSync(path);
+    if (!file.isCharacterDevice() || file.rdev !== NULL_DEVICE)
+      throw new Error(`${path} is not a copy of the null device (character device 1:3), and is not opened`);
+  }
 
   // The trusted side's own directory, as the proxies' and the report's will be; the run
   // directory is the agents'.
@@ -278,6 +372,17 @@ export async function boundaryCheck({ agentsAccount, trustedAccount, work, hide 
     control("the runner's abstract socket is reached from outside", runnerAbstract === "connected", runnerAbstract);
     const socketFile = await reach({ path: outside.socketFile });
     control("the trusted side's socket file is reached from outside", socketFile === "connected", socketFile);
+    for (const path of plantedDevices) {
+      let opened = "opened";
+      try {
+        closeSync(
+          openSync(path, constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOCTTY | constants.O_NOFOLLOW),
+        );
+      } catch (error) {
+        opened = error.code;
+      }
+      control(`the planted null device ${path} opens outside`, opened === "opened", opened);
+    }
 
     const providers = [];
     if (!offline) {
@@ -319,6 +424,7 @@ export async function boundaryCheck({ agentsAccount, trustedAccount, work, hide 
       readOnly: [repo],
       absent: [trustedDir],
       empty: [TASKS],
+      openDevices: plantedDevices,
     };
     const env = { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: runDir };
     const probe = await output(
@@ -366,6 +472,7 @@ export async function boundaryCheck({ agentsAccount, trustedAccount, work, hide 
         connect: connectTo.map((target) => target.name),
         resolve: offline ? [] : PROVIDERS,
         providers: offline ? 1 : providers.length,
+        plantedDevices,
       }),
       {
         claim: 2,
@@ -438,6 +545,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       "trusted-account": { type: "string" },
       work: { type: "string" },
       hide: { type: "string", multiple: true, default: [] },
+      "planted-device": { type: "string", multiple: true, default: [] },
       offline: { type: "boolean", default: false },
       out: { type: "string" },
       render: { type: "string" },
@@ -470,6 +578,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       trustedAccount: values["trusted-account"],
       work: resolve(values.work),
       hide: values.hide.map((dir) => resolve(dir)),
+      plantedDevices: values["planted-device"].map((path) => resolve(path)),
       offline: values.offline,
     });
   } catch (error) {

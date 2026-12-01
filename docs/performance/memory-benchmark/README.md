@@ -101,7 +101,9 @@ one did not, and 2 when the check could not be made, which says nothing about th
 workflow `memory-benchmark-boundary.yml` shows it on the runner scheduled runs will use. That
 job makes a control first, a sandbox with the trusted side's directory left in view, and goes
 on only when the report says the check that is there to catch it did not hold and every
-other one did. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
+other one did. The check opens no device file it finds: it reads the flags of the mount each
+one is on. `--planted-device` names the one exception, a copy of the null device the caller
+put outside `/dev`, which has to be found and refused. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
 account described above.
 
 Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic

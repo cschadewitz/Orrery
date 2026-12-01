@@ -132,7 +132,9 @@ describe("the judge of a boundary check", () => {
     connect: ["the runner's loopback service", "public IPv4"],
     resolve: ["api.example.test"],
     providers: 2,
+    plantedDevices: ["/opt/planted-null"],
   };
+  const OWN_DEVICES = ["null", "zero", "full", "random", "urandom", "tty"];
   const none = "0000000000000000";
   /** What a probe sees in a sandbox that holds. */
   const closed = () => ({
@@ -160,8 +162,31 @@ describe("the judge of a boundary check", () => {
     resolve: { "api.example.test": "EAI_AGAIN" },
     socketFiles: [],
     writableDirectories: ["/tmp", "/work/run"],
-    writableFiles: ["/dev/null"],
-    refusedDevices: [{ path: "/snap/core22/1/dev/null", error: "EACCES" }],
+    writableFiles: ["/work/run/notes"],
+    mounts: [
+      { id: 20, point: "/", type: "ext4", options: ["ro", "nodev", "relatime"], reached: true },
+      { id: 21, point: "/snap/core22/1", type: "squashfs", options: ["ro", "nodev"], reached: true },
+      // The runner's own /dev and what is mounted in it lie under the sandbox's.
+      { id: 22, point: "/dev", type: "devtmpfs", options: ["rw", "nosuid"], reached: false },
+      { id: 23, point: "/dev/mqueue", type: "mqueue", options: ["rw"], reached: "ENOENT" },
+      { id: 30, point: "/dev", type: "tmpfs", options: ["rw", "nodev"], reached: true },
+      ...OWN_DEVICES.map((name, index) => ({
+        id: 31 + index,
+        point: `/dev/${name}`,
+        type: "devtmpfs",
+        options: ["rw", "nosuid"],
+        reached: true,
+      })),
+      { id: 40, point: "/dev/pts", type: "devpts", options: ["rw"], reached: true },
+      { id: 41, point: "/work/run", type: "ext4", options: ["rw", "nodev"], reached: true },
+    ],
+    deviceFiles: [
+      ...OWN_DEVICES.map((name, index) => ({ path: `/dev/${name}`, mount: 31 + index })),
+      { path: "/dev/pts/ptmx", mount: 40 },
+      { path: "/snap/core22/1/dev/null", mount: 21 },
+      { path: "/opt/planted-null", mount: 20 },
+    ],
+    opens: { "/opt/planted-null": "EACCES" },
     writes: { "/work/run": "written", "/checkout": "EROFS", "/work/trusted": "ENOENT" },
     listings: { "/work/trusted": "ENOENT", "/checkout/tools/benchmarks/memory/tasks": [] },
     files: { changedSince: 3, read: 3, unreadable: 0, canaries: [] },
@@ -174,8 +199,15 @@ describe("the judge of a boundary check", () => {
   it("passes a sandbox that holds", () => {
     expect(failed(closed())).toEqual([]);
     expect(judge(closed(), expected).map((result) => result.claim)).toEqual([
-      1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 8, 8,
+      1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 8, 8,
     ]);
+  });
+
+  it("makes the check of a planted device only when one was planted", () => {
+    const results = judge(closed(), { ...expected, plantedDevices: [] });
+    expect(results.filter((result) => !result.ok)).toEqual([]);
+    expect(results.filter((result) => /planted/.test(result.check))).toEqual([]);
+    expect(results).toHaveLength(22);
   });
 
   /** Each way a sandbox can be open, and the one check that has to fail for it. */
@@ -228,6 +260,44 @@ describe("the judge of a boundary check", () => {
       /all it can write/,
     ],
     ["a search for writable places that found nothing at all", (o) => (o.writableDirectories = []), /all it can write/],
+    [
+      "a mount of the runner that carries devices, with no device file found in it",
+      (o) => o.mounts.push({ id: 50, point: "/mnt", type: "ext4", options: ["ro"], reached: true }),
+      /no mount it can reach carries devices/,
+    ],
+    [
+      "one of its own places that carries devices",
+      (o) => (o.mounts.find((mount) => mount.id === 41).options = ["rw"]),
+      /no mount it can reach carries devices/,
+    ],
+    [
+      "a mount that carries devices at a place it may not look into",
+      (o) => o.mounts.push({ id: 50, point: "/var/lib/private", type: "ext4", options: ["rw"], reached: "EACCES" }),
+      /no mount it can reach carries devices/,
+    ],
+    [
+      "one of its own six devices that is not there",
+      (o) => (o.mounts.find((mount) => mount.point === "/dev/urandom").reached = "ENOENT"),
+      /no mount it can reach carries devices/,
+    ],
+    [
+      "a device file whose mount could not be read",
+      (o) => o.deviceFiles.push({ path: "/srv/locked/sda", mount: "EACCES" }),
+      /every device file it finds/,
+    ],
+    [
+      "a device file on a mount that is not in the table",
+      (o) => o.deviceFiles.push({ path: "/srv/sda", mount: 99 }),
+      /every device file it finds/,
+    ],
+    ["a planted device that was not found", (o) => o.deviceFiles.pop(), /planted outside its \/dev/],
+    ["a planted device that opened", (o) => (o.opens["/opt/planted-null"] = "opened"), /planted outside its \/dev/],
+    [
+      "a planted device refused for another reason than its mount",
+      (o) => (o.opens["/opt/planted-null"] = "ENOENT"),
+      /planted outside its \/dev/,
+    ],
+    ["a planted device that was not tried", (o) => (o.opens = {}), /planted outside its \/dev/],
     ["a second interface", (o) => o.interfaces.push("eth0"), /only network interface/],
     [
       "the runner's loopback reached",
@@ -262,6 +332,34 @@ describe("the judge of a boundary check", () => {
     const checks = failed(observed);
     expect(checks).toHaveLength(1);
     expect(checks[0]).toMatch(check);
+  });
+
+  it("fails for the mount, for the device file in it and for the planted one when the runner's mount carries devices", () => {
+    const observed = closed();
+    observed.mounts[0].options = ["ro", "relatime"];
+    observed.opens["/opt/planted-null"] = "opened";
+    expect(failed(observed)).toEqual([
+      "no mount it can reach carries devices but the six of its own /dev and its terminals",
+      "every device file it finds is on a mount without devices, or is one of its own /dev's",
+      "a null device planted outside its /dev is found, on a mount without devices, and does not open",
+    ]);
+  });
+
+  it("fails when the table of mounts shows no mount with devices at all, its own among them", () => {
+    const observed = closed();
+    for (const mount of observed.mounts) mount.options = ["nodev"];
+    expect(failed(observed)).toEqual([
+      "no mount it can reach carries devices but the six of its own /dev and its terminals",
+      "every device file it finds is on a mount without devices, or is one of its own /dev's",
+    ]);
+  });
+
+  it("does not take a refused open for a mount without devices", () => {
+    const observed = closed();
+    observed.mounts[0].options = ["ro", "relatime"];
+    expect(failed(observed)).toContain(
+      "a null device planted outside its /dev is found, on a mount without devices, and does not open",
+    );
   });
 
   it("fails when no provider address was found to try", () => {
@@ -350,6 +448,21 @@ describe("a control, a sandbox left open on purpose", () => {
     expect(ran.status).toBe(2);
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", control: null, results: [] });
     expect(ran.stdout).toMatch(/^The boundary check could not be made: /);
+  });
+
+  it("opens nothing and is not made when the planted device is not a copy of the null device", () => {
+    const out = join(scratch, "not-a-fixture.json");
+    const file = join(scratch, "a-regular-file");
+    writeFileSync(file, "");
+    const cli = join(here, "../benchmarks/memory/sandbox/boundary-check.js");
+    const args = ["--agents-account", "65534:65534", "--trusted-account", "0:0", "--planted-device", file];
+    const ran = spawnSync(process.execPath, [cli, ...args, "--work", join(scratch, "not-a-fixture"), "--out", out], {
+      encoding: "utf8",
+    });
+    expect(ran.status).toBe(2);
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", results: [] });
+    expect(ran.stdout).toContain("is not a copy of the null device (character device 1:3), and is not opened");
+    expect(readFileSync(file, "utf8")).toBe("");
   });
 });
 

@@ -92,8 +92,9 @@ namespace in which `/run` and `/tmp` are empty, the runner's home and work direc
 mounted, and the checkout, the agents' install and one run directory are bound in (the first
 two read-only). Every other mount of the runner is read-only there, because a hosted runner has
 directories and programs that every account may write, and `/dev` is the sandbox's own, with
-six devices and its own terminals. No other mount carries devices there: a runner also has
-device files outside `/dev` that every account may write.
+six devices and its own terminals. No other mount carries devices there, the sandbox's own
+empty places included: a runner also has device files outside `/dev` that every account may
+write, and a device file is a device only where its mount lets it be one.
 The checkout is bound in without the benchmark's tasks: the graders and the values they expect
 stay outside. Processes enter it through one launcher, which sets the account (`orca-bench`, or
 `orca-work` for work that is run to be graded; each with no supplementary groups and no sudoers
@@ -306,10 +307,16 @@ has to be caught, by the check that is there to catch it and by no other.
 The job found two things on that runner that a Linux machine had not shown. A trusted account
 that is not root has to be able to walk to its own directory, which the check's setup had not
 allowed. And in one run of two, a snap's image was mounted with device files of its own that
-every account may write, which is why no mount of the runner carries devices in the sandbox.
-Because that image is not always mounted, the job plants such a device file itself, and its
-report has to show that the file was found and could not be opened. With both fixed, the
-control is caught and every check holds on the pull request that added the job. That says the mechanism works on that runner image with a canary; it does not say
+every account may write, which is why no mount carries devices in the sandbox but those of its
+own `/dev`. The check does not open a device file to find out whether it is one: an open can
+do something even when nothing is written, and an error from it does not say why. It reads the
+kernel's table of mounts from inside, and fails on any mount in reach without `nodev` that is
+not one of the six devices or the terminals, and on any device file whose mount it cannot name
+in that table. Because the snap's image is not always mounted, the job plants a device file
+itself, a copy of the null device outside `/dev`. That one file is opened, outside as a control
+and inside as the test, and the check opens nothing at a path that is anything else: the report
+has to show that it was found, that its mount has `nodev`, and that the open was refused. With
+these fixed, the control is caught and every check holds on the pull request that added the job. That says the mechanism works on that runner image with a canary; it does not say
 anything about a key, and no key is in that job.
 
 Running work to grade it was tried the same way. A script was started from outside into
