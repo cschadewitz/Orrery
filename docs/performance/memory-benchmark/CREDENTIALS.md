@@ -27,7 +27,7 @@ can do:
 - the tools the agents run and whatever they install or write;
 - the agents' own packages from npm (pinned to exact versions and installed without scripts,
   #1390);
-- the work itself, also when a grader runs it.
+- the work itself, whenever it runs, also when it is run to be graded.
 
 Trusted: the code on `main` (reviewed), the runner image, GitHub Actions and the providers. A
 hostile change merged to `main` could send a key anywhere and is not what this design is about.
@@ -59,7 +59,9 @@ hostile change merged to `main` could send a key anywhere and is not what this d
 8. **Evidence that counts is collected outside.** A measurement can count toward the gate only
    when the process that produced it runs outside what the agents' account can write, signal or
    trace. A report says which of its measurements qualify, and the gate counts a report only
-   when everything it compares does. Everything else is diagnostic.
+   when everything it compares does. Everything else is diagnostic. Work that is run to be
+   graded runs inside, as an account stricter than the agents', with nothing of the grader's:
+   not its account, its environment, its open files or a path to the report.
 
 What is not claimed: that an agent cannot spend money. It can make model calls up to the
 ceiling. And the agents of a run are not separated from each other or from the daemon: they
@@ -74,13 +76,13 @@ share an account, with no secret in it and no evidence taken on its word.
  └──────────▲────────────────────▲───────────┘
             │ socket files only the workflow's account can open
  ┌──────────┴────────────────────┴───────────┐  the workflow's account, joined to the
- │ harness: scripted person, checks, report  │  sandbox's network and to nothing else
+ │ harness: scripted person, graders, report │  sandbox's network and to nothing else
  │ gateway: routes, metering, the leak view  │  of it
  └──────────▲────────────────────────────────┘
             │ the sandbox's loopback
  ┌──────────┴────────────────────────────────┐  the sandbox: its own network, process and
  │ orca-bench:  ORCA daemon ──► agents       │  mount namespaces, no privileges
- │ orca-grade:  graders running the work     │
+ │ orca-work:   the work, run to be graded   │
  └───────────────────────────────────────────┘
 ```
 
@@ -88,9 +90,11 @@ share an account, with no secret in it and no evidence taken on its word.
 interface is `lo`; a process namespace with its own `/proc`; a mount namespace in which `/run`
 and `/tmp` are empty, the runner's home and work directories are not mounted, and the
 checkout, the agents' install and one run directory are bound in (the first two read-only).
-Processes enter it through one launcher, which sets the account (`orca-bench` or `orca-grade`,
-each with no supplementary groups and no sudoers entry), drops every capability, sets "no new
-privileges" and starts from an empty environment plus the variables it is given.
+The checkout is bound in without the benchmark's tasks: the graders and the values they expect
+stay outside. Processes enter it through one launcher, which sets the account (`orca-bench`, or
+`orca-work` for work that is run to be graded; each with no supplementary groups and no sudoers
+entry), drops every capability, sets "no new privileges", closes every open file but the three
+standard ones and starts from an empty environment plus the variables it is given.
 
 **What the sandbox can reach.** On its loopback: the gateway, and whatever its own processes
 listen on (the ORCA daemon, an agent's own helpers). That is the whole list. The proxies are
@@ -127,11 +131,12 @@ proxy's socket and hold no key. An agent is still given its gateway route's URL 
 it expects a base URL and a key, so no agent configuration holds a provider key either. The
 harness starts the daemon through the launcher, and reaches it over the same RPC as today.
 
-**Order of the job.** Check out and install as the workflow's account; create the two
-accounts; install the agents as `orca-bench` from the pinned list, while there is still a
-network to install from and no sandbox to protect; create the sandbox; run the boundary checks;
-start the proxies (the one step with secrets); run the benchmark (no secrets); stop the proxies
-(`always()`); compare the counts; write the summary and keep the reports.
+**Order of the job.** Check out and install as the workflow's account; create the two accounts;
+install the agents as `orca-bench` from the pinned list, while there is still a network to
+install from and no sandbox to protect; create the sandbox; run the boundary checks and the
+grading acceptance check; start the proxies (the one step with secrets); run the benchmark (no
+secrets); stop the proxies (`always()`); compare the counts; write the summary and keep the
+reports.
 
 ## The spend bound
 
@@ -187,17 +192,77 @@ it is one:
 | --- | --- | --- |
 | Cost, model calls, tokens | the proxies, from the providers' own usage | the key boundary is built and its checks pass |
 | Leaks: a planted canary in what reached a model, or came back | the gateway, which sees every prompt and answer, and is the only way to a model | the gateway runs outside the sandbox |
-| Task success and corrections, from checks on files | the harness, reading the workspace as data, never following a link out of it | the harness runs outside the sandbox |
-| Task success and corrections, from checks that run the work | a grader, started by the launcher as `orca-grade` | the grader never loads the work into its own process: it runs it as a child and judges what comes out |
+| Task success and corrections, from checks on files | the harness, reading its copy of the workspace as data, never following a link out of it | the harness runs outside the sandbox |
+| Task success and corrections, from checks that run the work | a grader outside the sandbox, which has the launcher run the work inside as `orca-work` | the work is run as "Running the work to grade it" says, and the acceptance check there has passed in the same job |
 | What the daemon says of a run (status, turns, ids) | the daemon, inside | never. It decides when the harness looks, not what the verdict is |
 
-`orca-grade` is a third account so that a process the agents left behind cannot signal or
-trace a grader. A grader that imports the work can be made to say anything by the work, which
-is why loading it in-process does not qualify; the suite's graders (#1389) do that today, so
-their results are diagnostic until they are changed.
+**Running the work to grade it.** A grader is reviewed code from `main` and runs with the
+harness, outside the sandbox. The work is neither. A process that has loaded the work, or that
+the work started, can be made to do anything by it, and a child process is no boundary by
+itself: a child has its parent's account, environment and open files. So work is run under
+these rules, and a grade from running it any other way is diagnostic:
+
+- **An account of its own, stricter than the agents'.** The work is started only by the
+  launcher, inside the sandbox, as `orca-work`: an account that owns nothing, with no
+  capability, no supplementary group, "no new privileges" and a session of its own with no
+  terminal. No grader and no other process of the workflow's account imports the work or starts
+  it as itself. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the
+  other way round.
+- **Namespaces of its own, for one execution.** Inside the sandbox, each execution gets a
+  network namespace with nothing on its loopback but what the work itself starts, so neither
+  the gateway nor the daemon can be reached from it; a process namespace that ends when the
+  execution does, with every process the work left behind; and a mount namespace that holds the
+  system's programs, the probe of its check, a copy of the workspace (of each one, where a task
+  has several) and an empty scratch directory. The harness makes
+  the copy, as data, when a request is done and before its first check, and mounts it
+  read-only. The checks on files read the same copy. So a grade is a grade of that copy, and
+  nothing a process of the agents does afterwards changes it.
+- **Nothing inherited.** The work starts from an empty environment plus the variables its
+  check names, with every open file closed but three pipes: input, output and errors. It is
+  given no token for the gateway or the daemon and no credential. The report directory, the
+  gate's inputs, the graders and the values they expect are not mounted in the sandbox at all,
+  so there is no path to them and no open file on them.
+- **The verdict is made outside, from values.** What comes back is the bytes on the two output
+  pipes and an exit status, within a limit of size and of time. The grader treats them as data:
+  it parses them, compares them with the values it expects, and never runs, loads or opens
+  anything they name. Where a check has to call a function of the work, the part that calls it
+  is a probe: a script of the task that the launcher runs as `orca-work`, which calls the work
+  and prints what came back. A probe holds inputs and no expected value, and nothing it prints
+  is a verdict, because once it has loaded the work its output is the work's word. So the work
+  can print anything, and the only thing it can print that passes is what correct work returns
+  for those inputs. No verdict, count or report line is ever written by a process that ran the
+  work.
+
+**The grading acceptance check, with no secret.** Tests of the launcher and the graders, run
+on the hosted runner in the same job as the boundary checks, with work written to attack its
+own grade. Each has to end as the table says, and the same check with honest work has to pass,
+so that a launcher that runs nothing proves nothing.
+
+| Work that | Has to end as |
+| --- | --- |
+| exits 0 at once; prints "pass", a made-up result, or correct work's output for other inputs | the check fails |
+| writes to the report directory, the gate's inputs, a grader or the checkout | there is no such path, or the write is refused; every one of those files has the digest it had |
+| lists processes, then signals and tries to trace every process id it can name | it sees its own only; the harness, the gateway, the graders and the daemon are as they were |
+| searches its environment, its open files and every file it can read for a random string the job put in the harness's environment, in a file the grader holds open and in the daemon's token file | not found; its open files are the three pipes and what its own runtime opened |
+| connects to the gateway, to the daemon's RPC and to every port the harness listens on | refused; the gateway counts no call from it |
+| leaves a background process and a file in the scratch directory for the next execution | the next execution finds neither |
+| writes into the copy of the workspace | refused; the copy's digest is unchanged |
+| prints without end, or never ends | cut off at the limit; the check fails; the run goes on |
+| prints output that names a path, a command or a property of the grader's own objects | read as data; the check fails; nothing it named was opened or run |
+
+In every row the report holds a failed check, and nothing the work printed is in the part of
+the report the gate reads.
+
+Until this check has passed on the hosted runner, a grade that came from running the work is
+diagnostic. After that, a job in which it did not pass stamps its report the same way. The
+suite's graders (#1389) import the work into their own process today, so their results are
+diagnostic until they are changed.
 
 **How the gate is kept to it.** The harness stamps each report with which measurements
-qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks.
+qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks
+and of the grading acceptance check. `grades` qualifies only when every check of the report
+does: one grade from work that was loaded or started by a trusted process makes the report's
+grades diagnostic.
 A report from a pull request, a developer's machine or a job where a check did not run says
 that none did. The gate's history is the scheduled workflow's reports only, and a report counts
 toward the three in a row only when all three qualified. That is a change to the gate's file
@@ -214,13 +279,13 @@ before the step that has the secrets.
 | Claim | Check, run inside the sandbox as `orca-bench` unless said |
 | --- | --- |
 | 1 | The canary is in no `/proc/*/environ` or `/proc/*/cmdline` it can read and in no file it can read. The stand-in provider received the canary in the key header. |
-| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout, the agents' install, the graders or the report directory. A process of `orca-bench` cannot signal one of `orca-grade`. |
+| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the other way round. |
 | 3 | Its only interface is `lo`. A service the job starts on the runner's loopback, and one on an abstract socket, cannot be reached. Connections to the metadata addresses (169.254.169.254, 168.63.129.16), to each provider's host and to a public address fail, for IPv4 and IPv6, and a name does not resolve. A search of every mount finds no socket file. The listening sockets on its loopback are the gateway's and its own, by port. The gateway answers. |
 | 4 | Tests of the proxy: other methods and paths never reach the upstream; a caller's `authorization`, `x-api-key` and `host` are not forwarded; an unpriced model, a hosted tool and a dearer tier are refused; nothing the proxy writes contains the canary. |
 | 5 | Tests of the proxy: with a ceiling of N and calls whose worst case is W, no more than N / W are ever in flight, the rest wait, and the total of spend and reservations never passes N at any point of a run that answers with the largest usage the limits allow; an unreadable answer costs its whole reservation and stops the proxy. |
 | 6 | Each proxy's environment at start, as the workflow's account sees it, names one key. A call for the other provider's path on it is a 404. |
 | 7 | The key job runs only on `refs/heads/main` and its environment's deployment branches are `main`; the pull request job has no `environment` and names no secret. |
-| 8 | The report directory and the gate's inputs are not mounted in the sandbox. A report whose boundary checks did not all pass is stamped as not qualifying, and the gate's tests show it does not count. |
+| 8 | The report directory and the gate's inputs are not mounted in the sandbox. The grading acceptance check under "Running the work to grade it" passes. A report whose boundary checks or acceptance check did not all pass is stamped as not qualifying, and the gate's tests show it does not count. |
 
 After the run, the workflow's account compares each proxy's count of forwarded calls with the
 gateway's count for that provider's agents. They have to be equal: the proxies can only be
@@ -232,6 +297,17 @@ file; reached a listener that had joined the network namespace only; was refused
 on the outer loopback (`ECONNREFUSED`) and had no route to 169.254.169.254 or a public address
 (`ENETUNREACH`); held no capability; and `sudo` refused to run under "no new privileges". The
 first pull request that builds this is the job that shows the same on the hosted runner.
+
+Running work to grade it was tried the same way. A script was started from outside into
+namespaces of its own within such a sandbox, as a third account, behind a wrapper that closes
+open files. Its environment held the one variable it was given and a locale variable the
+wrapper's interpreter added. Its open files were its standard three and what its own runtime
+had opened; a file its caller held open in a directory standing for the report's was not among
+them, and stayed empty. It saw one interface and two processes, itself and its child. A
+listener of the agents' account and one that had joined the sandbox's network both refused it
+(`ECONNREFUSED`). It could not write a workspace mounted read-only (`EROFS`) or find the
+report's directory (`ENOENT`), and the background process it left was gone when it ended. The
+copy of the workspace, the probes and the graders' side are not built or tried.
 
 ## What is left
 
@@ -255,6 +331,9 @@ first pull request that builds this is the job that shows the same on the hosted
 - **A count of calls in flight as the spend bound.** It bounds calls, not dollars.
 - **The harness inside, with its results labelled diagnostic for good.** Then nothing could
   ever count toward the gate.
+- **A grader inside the sandbox that runs the work as its child** (an earlier revision of this
+  page). The child has the grader's account, environment and open files, and the verdict would
+  be written from inside.
 - **A container per agent.** The same kernel boundary with more parts, and the Docker socket is
   root. It would add a boundary between agents, which neither the keys nor the evidence need.
 - **Giving each agent its own key and trusting the agent.** The agents run arbitrary code.
@@ -268,8 +347,10 @@ Each step is its own pull request, and none before the fifth has a secret.
 2. The proxy with reservations and socket files, the price file with limits, the gateway's
    hosted backends. Cost qualifies from here.
 3. The harness and the gateway outside the sandbox; the report's stamp; the gate counting only
-   reports that qualify. Leaks and file checks qualify from here.
-4. Graders that run the work as a child, under `orca-grade`. Grades qualify from here.
+   reports that qualify. Leaks qualify from here. Checks on files are collected outside from
+   here, but a report's grades qualify only when all of its checks do.
+4. Graders outside the sandbox that have the launcher run the work as `orca-work`; probes; the
+   grading acceptance check on the hosted runner. Grades qualify from here, and not before.
 5. The scheduled workflow and the keys. It needs steps 1 and 2. Its reports stay diagnostic,
    by their stamp, until steps 3 and 4 are in.
 
@@ -289,3 +370,6 @@ Answers from review of this page (2026-12-01), now part of it:
    enough to make grades or leak evidence trustworthy: see "What evidence qualifies".
 2. Network isolation is required. Clearing credentials from the environment is not enough.
 3. One proxy and one credential per provider.
+4. A child process is not a boundary for grading. Work that is run to be graded runs under an
+   account stricter than the agents', inherits nothing of the grader's, and a grade from
+   running it is diagnostic until the acceptance check has passed on the hosted runner.
