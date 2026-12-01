@@ -33,7 +33,7 @@ import { PaneSplitter } from "../../chrome/pane-splitter.js";
 import { useConnection, useWritability } from "../../chrome/use-connection.js";
 import { useOptionalConfig } from "../../config/config-context.js";
 import { catalogChoices, workflowScopeSupported } from "./capability-scope.js";
-import { Button, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
+import { Button, Menu, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
 import { changeCount, editorGraph, freshId, issuesAt, nestedSteps, newNode, type EditorGraph } from "./draft-model.js";
 import { EditorCanvas, type CanvasHandle, type EditorSelection } from "./editor-canvas.js";
 import { EditorInspector, type InspectorHandle } from "./editor-inspector.js";
@@ -107,7 +107,7 @@ function Editor({
   const root = useRef<HTMLDivElement>(null);
   const returnReviewFocus = useCallback(() => {
     // The draft bar survives review invalidation, including a switch to read-only.
-    root.current?.querySelector<HTMLButtonElement>(".orca-draftbar button:last-child")?.focus();
+    root.current?.querySelector<HTMLButtonElement>(".orca-draftbar__close")?.focus();
   }, []);
   const readOnly = !draft.owner.you || !writable.can;
   const [path, setPath] = useState<DraftGraphPath>([]);
@@ -502,6 +502,10 @@ function Editor({
               ? "Saving…"
               : "Saved in the draft";
 
+  const draftName = draft.created
+    ? `New workflow ${draft.workflowId}, not published`
+    : `Draft of ${draft.workflowId} v${draft.base.version}`;
+
   return (
     <div ref={root} className="orca-wfedit">
       <div
@@ -511,10 +515,8 @@ function Editor({
       >
         {/* One line (RULES.md rule 15): the name and the buttons keep their width, and the two
             captions give way, the status first, cut at their end and whole in their title. */}
-        <Text style="label-strong">
-          {draft.created
-            ? `New workflow ${draft.workflowId}, not published`
-            : `Draft of ${draft.workflowId} v${draft.base.version}`}
+        <Text style="label-strong" className="orca-draftbar__name orca-truncate" title={draftName}>
+          {draftName}
         </Text>
         <Text style="caption" className="orca-truncate" title={summary}>
           {summary}
@@ -525,9 +527,30 @@ function Editor({
         <span className="orca-spacer" />
         {!readOnly && (
           <>
+            {/* In a narrow column (a docked panel beside it) these four move into More, so the
+                bar stays one line inside its column and nothing runs under the panel. */}
+            <Menu
+              label="More draft actions"
+              triggerClassName={`orca-btn orca-btn--ghost orca-btn--sm orca-draftbar__more ${textClass("caption")}`}
+              items={[
+                ...(draft.canUndo ? [{ id: "undo", label: "Undo" }] : []),
+                ...(draft.canRedo ? [{ id: "redo", label: "Redo" }] : []),
+                { id: "tidy", label: "Tidy layout" },
+                ...(canDryRun ? [{ id: "dry", label: dryOpen ? "Close the dry run" : "Dry run" }] : []),
+              ]}
+              onChoose={(item) => {
+                if (item.id === "undo") void undo();
+                else if (item.id === "redo") void redo();
+                else if (item.id === "tidy") void apply([{ op: "tidy" }]);
+                else setDryOpen((open) => !open);
+              }}
+            >
+              More
+            </Menu>
             <Button
               size="sm"
               tone="ghost"
+              className="orca-draftbar__secondary"
               onClick={() => void undo()}
               disabled={!draft.canUndo}
               disabledReason="Nothing to undo"
@@ -537,19 +560,26 @@ function Editor({
             <Button
               size="sm"
               tone="ghost"
+              className="orca-draftbar__secondary"
               onClick={() => void redo()}
               disabled={!draft.canRedo}
               disabledReason="Nothing to redo"
             >
               Redo
             </Button>
-            <Button size="sm" tone="ghost" onClick={() => void apply([{ op: "tidy" }])}>
+            <Button
+              size="sm"
+              tone="ghost"
+              className="orca-draftbar__secondary"
+              onClick={() => void apply([{ op: "tidy" }])}
+            >
               Tidy layout
             </Button>
             <Button
               size="sm"
               tone="ghost"
               aria-pressed={dryOpen}
+              className="orca-draftbar__secondary"
               onClick={() => setDryOpen((open) => !open)}
               disabled={!canDryRun}
               disabledReason="This daemon cannot dry-run a draft: it is older than protocol 2.9"
@@ -567,7 +597,13 @@ function Editor({
             {/* A new workflow whose folder no configured path covers cannot be published or
                 launched until it is (#1373): the configuration change, offered here. */}
             {draft.created && !draft.created.covered && draft.created.pattern !== undefined && (
-              <Button size="sm" onClick={() => void registerFolder(draft.created!.pattern!)} disabled={registering}>
+              <Button
+                size="sm"
+                className="orca-draftbar__long"
+                title={`Add ${draft.created.pattern} to the configuration`}
+                onClick={() => void registerFolder(draft.created!.pattern!)}
+                disabled={registering}
+              >
                 {`Add ${draft.created.pattern} to the configuration`}
               </Button>
             )}
@@ -575,6 +611,8 @@ function Editor({
             {draft.created?.templatePattern !== undefined && (
               <Button
                 size="sm"
+                className="orca-draftbar__long"
+                title={`Add ${draft.created.templatePattern} to the configuration`}
                 onClick={() => void registerFolder(draft.created!.templatePattern!, "templates")}
                 disabled={registering}
               >
@@ -596,7 +634,7 @@ function Editor({
             </Button>
           </>
         )}
-        <Button size="sm" onClick={onClose}>
+        <Button size="sm" className="orca-draftbar__close" onClick={onClose}>
           Close the editor
         </Button>
       </div>
