@@ -284,6 +284,11 @@ async function chromeOnConfig(): Promise<Harness> {
   // ⌘S saves a reviewed draft, so it is registered once the review is on screen (#1367).
   fireEvent.click(await screen.findByRole("button", { name: "Validate and review" }));
   await screen.findByText("Review configuration changes");
+  /* The review is drawn while the validate call is still settling; ⌘S is registered once the
+     studio is idle with a review to save, in an effect after that render. */
+  await waitFor(() =>
+    expect(h.keyboard.list().some((shortcut) => shortcut.scope === "config" && shortcut.key === "Mod+S")).toBe(true),
+  );
   return h;
 }
 
