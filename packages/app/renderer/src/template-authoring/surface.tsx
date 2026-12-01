@@ -10,6 +10,7 @@ import { useAnnounce } from "../a11y/announce-context.js";
 import { useUpdateDraft } from "../update-drafts.js";
 import { useTemplateStudio, type TemplateStudio } from "./context.js";
 import { TemplateAuthoringEditor } from "./editor.js";
+import type { AuthoringSnapshot } from "./model.js";
 export interface TemplateSelection {
   /** The asset key on screen; the Prompts list owns it. */
   selection?: string | undefined;
@@ -34,7 +35,6 @@ function ConnectedTemplates({
 }: { studio: TemplateStudio } & TemplateSelection): JSX.Element {
   const state = useSyncExternalStore(studio.controller.subscribe, studio.controller.getSnapshot);
   const [exported, setExported] = useState<{ key: string; text: string }>();
-  const [reviewed, setReviewed] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   useUpdateDraft(busy);
@@ -51,7 +51,34 @@ function ConnectedTemplates({
     } catch {
       setMessage("Operation refused or not acknowledged. Retain drafts, read current state and review again.");
       announce("Template operation refused. Retained drafts require reconciliation.");
-      setReviewed(undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  /**
+   * Apply the saved catalog to future launches: its validation and its activation as one act
+   * (#1380). It follows a save in the same press, and stands alone for a catalog saved earlier.
+   */
+  const apply = async (after: string, receipt?: AuthoringSnapshot): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      // After a save, only the catalog that save acknowledged may be applied by the same press.
+      await studio.adapter.reviewPublication(receipt);
+      const result = await studio.adapter.applyPublication();
+      const outcome =
+        result.outcome === "applied" || result.outcome === "unchanged"
+          ? "Applied: future launches use it. Admitted runs keep their captured instructions."
+          : result.outcome === "restart-required"
+            ? "Saved. It applies once the daemon restarts."
+            : `Not applied (${result.outcome}).`;
+      setMessage(`${after}${outcome}`);
+      announce(`Template ${outcome}`);
+      await studio.refresh();
+    } catch (error) {
+      const reason = error instanceof Error && error.message ? error.message : "Apply was refused.";
+      setMessage(`${after}Not applied: ${reason} Review the saved templates, then Apply all saved templates.`);
+      announce("Template not applied.");
     } finally {
       setBusy(false);
     }
@@ -59,12 +86,13 @@ function ConnectedTemplates({
   return (
     <div className="orca-template-editor" aria-label="Template studio">
       <Text style="caption">
-        Review and save one template source at a time. Keep other edits until the current source is saved or explicitly
-        discarded.
+        Review a template's changes, then Save and apply: the source is saved and future launches use it. Keep other
+        edits until the current source is saved or explicitly discarded.
       </Text>
       <TemplateAuthoringEditor
         controller={studio.controller}
-        saveLabel="Save reviewed source"
+        saveLabel="Save and apply"
+        onSaved={(receipt) => void apply("Saved. ", receipt)}
         onExport={(key, text) => setExported({ key, text })}
         embedded
         {...(selection !== undefined ? { selection } : {})}
@@ -112,10 +140,7 @@ function ConnectedTemplates({
           <Button
             disabled={busy || state.busy}
             onClick={() => {
-              if (studio.controller.reconcile(studio.current, true)) {
-                setReviewed(undefined);
-                setExported(undefined);
-              }
+              if (studio.controller.reconcile(studio.current, true)) setExported(undefined);
             }}
           >
             Retain replacement text on current sources
@@ -124,7 +149,6 @@ function ConnectedTemplates({
             disabled={busy || state.busy}
             onClick={() => {
               studio.controller.reconcile(studio.current, false);
-              setReviewed(undefined);
               setExported(undefined);
             }}
           >
@@ -134,37 +158,23 @@ function ConnectedTemplates({
       )}
       <section aria-label="Template publication">
         <Text style="body">
-          Save changes source only. Review the saved catalog, then explicitly Apply it to future launches. Admitted runs
-          keep captured instructions.
+          Apply all saved templates activates the whole saved template catalog, every template and partial, not only the
+          one selected: use it for saves that were not applied, here or elsewhere. Future launches use it; admitted runs
+          keep their captured instructions.
         </Text>
         <Button
           disabled={!publicationAvailable || busy}
           onClick={() => {
-            void run(async () => {
-              await studio.adapter.reviewPublication();
-              setReviewed(current?.catalogRevision);
-              setMessage("Saved catalog validated. Apply explicitly to activate future launches.");
-              announce("Template catalog validated for Apply.");
-            });
+            void apply("");
           }}
         >
-          Review saved catalog for Apply
+          Apply all saved templates
         </Button>
-        <Button
-          disabled={!publicationAvailable || busy || !reviewed || reviewed !== current?.catalogRevision}
-          onClick={() => {
-            void run(async () => {
-              const result = await studio.adapter.applyPublication();
-              setReviewed(undefined);
-              setMessage(`Apply outcome: ${result.outcome}.`);
-              announce(`Template Apply outcome: ${result.outcome}.`);
-              await studio.refresh();
-            });
-          }}
-        >
-          Apply reviewed template catalog
-        </Button>
-        {message && <Text style="caption">{message}</Text>}
+        {message && (
+          <Text style="caption" role="status">
+            {message}
+          </Text>
+        )}
       </section>
       {current && live.methods?.includes("templates.history") && (
         <TemplateRevisionHistory
