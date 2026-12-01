@@ -437,13 +437,21 @@ the agents can see. Three things carry it:
   or, for the daemon, when the harness closes the launcher's standard input, which also
   happens when the harness is gone. It signals the command's process group.
 - **The copier** (`sandbox/copy-out.py`). The workspace belongs to the agents' account: every
-  name, link and mode in it is what that account made it. The harness does not read it in
-  place. A program run as root opens the workspace one name at a time, never through a link,
-  starting from the runs' directory, which the agents' account cannot rename, and copies its
-  ordinary files and directories to a directory of the harness's that the agents cannot see.
-  A link, a pipe, a socket or a device is not copied; a file that is not the agents'
-  account's stops the copy; so do limits on names, bytes and depth. The checks and the leak
-  detector read the copy.
+  name, link and mode in it is what that account made it, and can be made something else
+  while it is read. The harness does not read it in place. A program run as root copies its
+  ordinary files and directories to a directory of the harness's that the agents cannot see,
+  starting from the runs' directory, which the agents' account cannot rename. It opens
+  nothing for reading because of what its name was a moment ago: each name is first opened
+  as a path only, which reads and starts nothing and holds on to one file; the kind and the
+  owner are asked of that handle; and only an ordinary file or a directory of the agents'
+  account is then opened to be read, through the handle, so it is the file that was judged.
+  A link, a pipe, a socket or a device is never opened. A file or directory that is not the
+  account's the harness was told the agents run as stops the copy; so do limits on names
+  (counted while a directory is listed, with no list held), bytes and depth. It has a time
+  limit that the kernel enforces on it, an alarm it does not catch, so it cannot outlast it
+  whatever it is doing; the harness waits for its end, takes an answer only from a copier
+  that ended by itself and well, and removes whatever a failed copy left. The checks and the
+  leak detector read the copy.
 - **The sweep.** When a run is over, every process of the agents' account in the sandbox is
   ended, whatever session it put itself in.
 

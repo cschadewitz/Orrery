@@ -49,6 +49,8 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { accountIds } from "./sandbox/sandbox.js";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILES = join(HERE, "side-files.js");
 const LAUNCH = join(HERE, "sandbox", "launch.js");
@@ -57,6 +59,8 @@ const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 /** How much of a directory a view copies: names, and bytes of content. */
 const VIEW_ENTRIES = 200_000;
 const VIEW_BYTES = 1 << 30;
+/** How long a view's copy may take, in seconds. The copier ends itself when they are over. */
+const VIEW_SECONDS = 120;
 const ROOT_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 /** The agents' side as the harness's own account: a process there is a child of this one. */
@@ -91,7 +95,7 @@ export function sameAccount() {
  * directory of that side that the account cannot rename or replace, with the runs' directories
  * in it: a view is opened from there, one name at a time.
  */
-export function sandboxSide({ stateDir, account, base, node = process.execPath }) {
+export function sandboxSide({ stateDir, account, base, node = process.execPath, viewSeconds = VIEW_SECONDS }) {
   // A name, or `uid:gid`, as the launcher takes it.
   if (typeof account !== "string" || !/^(\d+:\d+|[a-z_][a-z0-9_-]*)$/.test(account))
     throw new Error(`not an account: ${JSON.stringify(account)}`);
@@ -106,9 +110,12 @@ export function sandboxSide({ stateDir, account, base, node = process.execPath }
         [...asRoot, ...command][0],
         [...asRoot, ...command].slice(1),
         { env: { PATH: ROOT_PATH }, maxBuffer: 1 << 20, ...options },
-        (error, stdout) => done({ failed: Boolean(error), stdout: String(stdout) }),
+        (error, stdout) => done({ error, stdout: String(stdout) }),
       );
     });
+  /** The agents' account by number, asked of the system once, when it is first needed. */
+  let ids;
+  const agents = () => (ids ??= accountIds(account));
   const side = {
     kind: "sandbox",
     path: `${dirname(node)}:/usr/bin:/bin`,
@@ -132,32 +139,50 @@ export function sandboxSide({ stateDir, account, base, node = process.execPath }
       const within = relative(base, dir);
       if (!within || isAbsolute(within) || within.split(sep).includes(".."))
         throw new Error("a directory to read is not under the sandbox side's base");
+      const { uid } = agents();
       const copy = await mkdtemp(join(tmpdir(), "orca-memory-bench-view-"));
       const release = () => rm(copy, { recursive: true, force: true });
-      const { stdout } = await root([
-        "python3",
-        "-I",
-        COPY_OUT,
-        base,
-        within,
-        copy,
-        String(process.getuid()),
-        String(process.getgid()),
-        String(VIEW_ENTRIES),
-        String(VIEW_BYTES),
-        ...skip,
-      ]);
+      // The copier ends itself at its time, whatever it is doing, and this waits for its end:
+      // when the answer is read here, no process of the copy is left. Should it not have ended
+      // well after that time, it is ended from here where this process can do that (as root),
+      // and the copy fails either way.
+      const { error, stdout } = await root(
+        [
+          "python3",
+          "-I",
+          COPY_OUT,
+          base,
+          within,
+          copy,
+          String(process.getuid()),
+          String(process.getgid()),
+          String(uid),
+          String(VIEW_ENTRIES),
+          String(VIEW_BYTES),
+          String(viewSeconds),
+          ...skip,
+        ],
+        { timeout: (viewSeconds + 10) * 1000, killSignal: "SIGKILL" },
+      );
       let answer;
       try {
         answer = JSON.parse(stdout);
       } catch {
         answer = null;
       }
-      if (answer?.ok !== true || !Array.isArray(answer.left)) {
-        await release();
-        throw new Error(
-          `the directory could not be copied out to be read: ${typeof answer?.error === "string" ? answer.error : "the copier gave no answer"}`,
-        );
+      // An answer counts only from a copier that ended by itself and well: a copy that was cut
+      // short, by its limits or its time, is not read, whatever is in it.
+      if (error || answer?.ok !== true || !Array.isArray(answer.left)) {
+        await release().catch(() => {});
+        const why =
+          typeof answer?.error === "string"
+            ? answer.error
+            : error?.signal === "SIGALRM"
+              ? `the copy did not finish within ${viewSeconds} seconds`
+              : error?.killed || error?.code === "EPERM"
+                ? `the copier had not ended ${viewSeconds + 10} seconds after it was started`
+                : "the copier gave no answer";
+        throw new Error(`the directory could not be copied out to be read: ${why}`);
       }
       return { dir: copy, left: answer.left, release };
     },

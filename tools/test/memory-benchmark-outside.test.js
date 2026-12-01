@@ -15,10 +15,13 @@ import { once } from "node:events";
 import {
   chmodSync,
   chownSync,
+  closeSync,
   existsSync,
+  ftruncateSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -53,17 +56,45 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
   const outside = join(scratch, "copy-outside");
   let made = 0;
   /** Run the copier on `relative` under `base`, into a new empty directory. */
-  const copy = (relative, { skip = [], entries = 1000, bytes = 1 << 20, into, uid = process.getuid() } = {}) => {
+  const copy = (
+    relative,
+    {
+      skip = [],
+      entries = 1000,
+      bytes = 1 << 20,
+      seconds = 60,
+      into,
+      uid = process.getuid(),
+      agents = process.getuid(),
+    } = {},
+  ) => {
     const destination = into ?? join(scratch, `copied-${made++}`);
     if (!into) mkdirSync(destination);
     const ran = spawnSync(
       "python3",
-      ["-I", COPY_OUT, base, relative, destination, String(uid), String(process.getgid()), entries, bytes, ...skip].map(
-        String,
-      ),
+      [
+        "-I",
+        COPY_OUT,
+        base,
+        relative,
+        destination,
+        uid,
+        process.getgid(),
+        agents,
+        entries,
+        bytes,
+        seconds,
+        ...skip,
+      ].map(String),
       { encoding: "utf8" },
     );
-    return { status: ran.status, answer: JSON.parse(ran.stdout), destination };
+    return {
+      status: ran.status,
+      signal: ran.signal,
+      said: ran.stdout,
+      answer: ran.stdout ? JSON.parse(ran.stdout) : null,
+      destination,
+    };
   };
 
   beforeAll(() => {
@@ -118,9 +149,13 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     expect(through.status).toBe(1);
     expect(through.answer).toEqual({
       ok: false,
-      error: expect.stringMatching(/^the directory to copy could not be opened without following a link: /),
+      error: "the directory to copy, or one on the way to it, is not a directory, or is a link to one",
     });
     expect(readdirSync(through.destination)).toEqual([]);
+    expect(copy("run/not-there").answer).toEqual({
+      ok: false,
+      error: "the directory to copy, or one on the way to it, could not be opened: No such file or directory",
+    });
     for (const relative of ["../copy-outside", "run/../../copy-outside", "/etc", ""])
       expect(copy(relative).answer).toEqual({ ok: false, error: "the path under the base is not a path under it" });
   });
@@ -134,6 +169,32 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     expect(copy("deep").answer).toEqual({ ok: false, error: "directories more than 64 deep" });
   });
 
+  it("counts the names of a directory as it lists them, however many there are", () => {
+    const many = join(base, "many");
+    mkdirSync(many);
+    for (let index = 0; index < 5000; index++) writeFileSync(join(many, `f${index}`), "");
+    const stopped = copy("many", { entries: 10 });
+    expect(stopped.answer).toEqual({ ok: false, error: "more than 10 names to copy" });
+    // It stopped at the eleventh name it was given, wherever in the directory that was.
+    expect(readdirSync(stopped.destination)).toHaveLength(10);
+    expect(copy("many", { entries: 5000 }).answer).toMatchObject({ ok: true, files: 5000 });
+  });
+
+  it("is ended by the kernel when its time is over, and then has given no answer", () => {
+    const large = join(base, "large");
+    mkdirSync(large);
+    // Nothing on the disk, and a long time to read: zeros, 8 GiB of them.
+    const zeros = openSync(join(large, "zeros"), "w");
+    ftruncateSync(zeros, 8 * 2 ** 30);
+    closeSync(zeros);
+    const cut = copy("large", { bytes: 2 ** 40, seconds: 0.2 });
+    expect([cut.status, cut.signal, cut.said]).toEqual([null, "SIGALRM", ""]);
+    expect(copy("large", { seconds: 0 }).answer).toEqual({
+      ok: false,
+      error: "the seconds are not a time this may take",
+    });
+  });
+
   it("copies only into an empty directory of the account it copies for", () => {
     const used = join(scratch, "used");
     mkdirSync(used);
@@ -144,17 +205,32 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     expect(copy("run/work", { uid: process.getuid() + 1 }).answer).toEqual(refusal);
   });
 
-  it.skipIf(process.getuid() !== 0)("stops at a file that is not the account's whose directory it is in", () => {
-    const owned = join(base, "owned");
-    mkdirSync(join(owned, "work"), { recursive: true });
-    chownSync(join(owned, "work"), 65534, 65534);
-    writeFileSync(join(owned, "work/theirs.txt"), "theirs\n");
-    chownSync(join(owned, "work/theirs.txt"), 65534, 65534);
-    expect(copy("owned/work").answer).toMatchObject({ ok: true, files: 1 });
-    writeFileSync(join(owned, "work/roots.txt"), "root's\n", { mode: 0o600 });
-    expect(copy("owned/work").answer).toEqual({
+  it("copies nothing that is not the account's it was told the agents run as", () => {
+    // Told another account than the one these files belong to, it reads none of them.
+    const other = process.getuid() + 1;
+    const refused = copy("run/work", { agents: other });
+    expect(refused.answer).toEqual({
       ok: false,
-      error: "a file there is not the account's whose directory it is in",
+      error: "the directory to copy, or one on the way to it, is not the agents' account's",
+    });
+    expect(readdirSync(refused.destination)).toEqual([]);
+  });
+
+  it.skipIf(process.getuid() !== 0)("stops at a file or directory of another account in the agents' directory", () => {
+    const owned = join(base, "owned");
+    mkdirSync(join(owned, "work/sub"), { recursive: true });
+    writeFileSync(join(owned, "work/theirs.txt"), "theirs\n");
+    for (const path of ["", "work", "work/sub", "work/theirs.txt"]) chownSync(join(owned, path), 65534, 65534);
+    expect(copy("owned/work", { agents: 65534 }).answer).toMatchObject({ ok: true, files: 1, directories: 1 });
+    writeFileSync(join(owned, "work/sub/roots.txt"), "root's\n", { mode: 0o600 });
+    const stopped = copy("owned/work", { agents: 65534 });
+    expect(stopped.answer).toEqual({ ok: false, error: "a file there is not the agents' account's" });
+    expect(spawnSync("grep", ["-rl", "root's", stopped.destination], { encoding: "utf8" }).stdout).toBe("");
+    rmSync(join(owned, "work/sub/roots.txt"));
+    chownSync(join(owned, "work/sub"), 0, 0);
+    expect(copy("owned/work", { agents: 65534 }).answer).toEqual({
+      ok: false,
+      error: "a directory there is not the agents' account's",
     });
   });
 });
@@ -334,8 +410,23 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
     await view.release();
     expect(existsSync(view.dir)).toBe(false);
     await expect(side.view(join(runs, "not-there"))).rejects.toThrow(
-      /^the directory could not be copied out to be read: the directory to copy could not be opened/,
+      "the directory could not be copied out to be read: the directory to copy, or one on the way to it, could not be opened: No such file or directory",
     );
+  }, 60_000);
+
+  it("gives no view of a copy that was not done in its time, and keeps nothing of it", async () => {
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "slow-") }]);
+    // 8 GiB of zeros that take no room: more than can be read in a fifth of a second.
+    await succeed(side, ["truncate", "-s", "8G", join(made, "zeros")]);
+    const views = () => readdirSync(tmpdir()).filter((name) => name.startsWith("orca-memory-bench-view-"));
+    const before = views();
+    const hurried = sandboxSide({ stateDir, account: AGENTS, base: runs, viewSeconds: 0.2 });
+    await expect(hurried.view(made)).rejects.toThrow(
+      "the directory could not be copied out to be read: the copy did not finish within 0.2 seconds",
+    );
+    expect(views()).toEqual(before);
+    expect(spawnSync("pgrep", ["-f", "copy-out.py"]).status).toBe(1);
+    await files(side, [{ op: "remove", path: made }]);
   }, 60_000);
 
   it("ends a command at its time, though this process could not signal it", async () => {
