@@ -258,6 +258,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "config",
     "connection",
     "daemonConnection",
+    // #1368's "Restart daemon now": read, subscribe, cancel, and a restart that carries only the
+    // ids of the running work the person confirmed. Main alone decides whether it may restart.
+    "daemonRestart",
     "deepLink",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were
