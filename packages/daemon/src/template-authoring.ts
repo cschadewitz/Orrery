@@ -525,6 +525,34 @@ export class TemplateAuthoringService {
     }
   }
   /**
+   * Make a new template's folder (#1379), one component at a time from the configuration
+   * directory: each folder is made only inside the one just verified, and is itself verified -
+   * a real directory, not a symlink, resolving to where it is named - before the next is made
+   * in it. An existing component is verified the same way. Never recursive, so no path is
+   * created past a component that was not checked first.
+   */
+  private async makeFolder(dir: string): Promise<void> {
+    const root = resolve(this.options.baseDir);
+    const base = await realpath(root);
+    const rel = relative(root, dir);
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+      invalid("A new template must be saved inside the configuration directory.");
+    let current = root;
+    for (const part of rel.split(sep).filter((segment) => segment !== "")) {
+      const next = join(current, part);
+      await mkdir(next).catch((error: unknown) => {
+        if ((error as { code?: string }).code !== "EEXIST") throw error;
+      });
+      const stat = await lstat(next);
+      if (stat.isSymbolicLink() || !stat.isDirectory())
+        invalid(`${this.display(next)} is not a folder this template can be saved in.`);
+      if (relative(base, await realpath(next)) !== relative(root, next))
+        invalid("A new template's folder is reached through a symlink. Choose another ID.");
+      current = next;
+    }
+    await this.writable(join(dir, "new-template.md"));
+  }
+  /**
    * A new prompt template (#1379): derive its source and hold it pending, like a pack variant,
    * until `save` creates the file exclusively. Writes nothing.
    */
@@ -585,17 +613,14 @@ export class TemplateAuthoringService {
       if (result.review.candidateRevision !== candidateRevision) refuse("Reviewed template content changed.");
       if (result.review.errors.length) invalid("Template validation refused this source. Retain and repair the draft.");
       const exists = loaded.sources.some((source) => source.key === candidate.key);
-      // A new template's folders may not exist yet (#1379): containment is checked, and the
-      // caller and fence rechecked, before any is made; then the made folder is checked again.
+      // A new template's folders may not exist yet (#1379): containment is checked, then the
+      // caller and fence rechecked, and only then is each folder made inside a verified one.
       const created = !exists && this.variants.get(candidate.key)?.origin === undefined;
       if (created) await this.containedNew(result.source.path);
       else await this.writable(result.source.path);
       await authorize();
       this.fence(await this.loaded(candidate.target), candidate);
-      if (created) {
-        await mkdir(dirname(result.source.path), { recursive: true });
-        await this.writable(result.source.path);
-      }
+      if (created) await this.makeFolder(dirname(result.source.path));
       await atomicSource(result.source.path, candidate.text, !exists);
       await this.recordHistory([
         { key: candidate.key, revision: result.source.revision, at: new Date().toISOString() },

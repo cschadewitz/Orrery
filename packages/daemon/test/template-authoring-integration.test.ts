@@ -721,6 +721,28 @@ describe("a new prompt template (#1379)", () => {
     });
   });
 
+  it("makes a nested id's folders only at save, and refuses one swapped for a symlink before it", async () => {
+    const f = await fixture();
+    const outside = await mkdtemp(join(tmpdir(), "orca-template-outside-"));
+    dirs.push(outside);
+    const made = await create(f, f.catalog, "deep/inner/one");
+    expect(made.path).toBe("templates/deep/inner/one.md");
+    expect(await absent(join(f.dir, "templates", "deep"))).toBe(true);
+    const { save: commit } = await save(f, f.catalog, made);
+    // A symlink appears where the first new folder would be: the save is refused and nothing
+    // is made or written through it.
+    await symlink(outside, join(f.dir, "templates", "deep"));
+    await expect(commit()).rejects.toMatchObject({ code: expect.stringMatching(/^CONFIG_(INVALID|STALE)$/) });
+    expect(await absent(join(outside, "inner"))).toBe(true);
+    await rm(join(f.dir, "templates", "deep"));
+
+    const fresh = await f.model.templates.read(target, authorize);
+    const again = await create(f, fresh, "deep/inner/one");
+    const saved = await (await save(f, fresh, again)).save();
+    expect(await readFile(join(f.dir, "templates", "deep", "inner", "one.md"), "utf8")).toBe(again.text);
+    expect(saved.snapshot.assets.some((asset) => asset.id === "deep/inner/one")).toBe(true);
+  });
+
   it("is a write over the transport: owners call it, viewers are refused", async () => {
     const f = await fixture(true);
     const hello = await f.client!.hello("test");
