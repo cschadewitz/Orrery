@@ -11,7 +11,14 @@ set -euo pipefail
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-mapfile -t lines < <(node tools/backport.js lines "$GITHUB_EVENT_PATH")
+# The loop below checks out release lines, which may not carry tools/backport.js or the modules
+# it imports (release/0.8 has none of them). Run the rules from a copy of main's files instead.
+rules_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/backport-rules.XXXXXX")
+cp "$(dirname "$0")"/{backport,release-line-guard,release-lane}.js "$rules_dir/"
+printf '{"type":"module"}\n' > "$rules_dir/package.json"
+rules="$rules_dir/backport.js"
+
+mapfile -t lines < <(node "$rules" lines "$GITHUB_EVENT_PATH")
 if [ "$ACTION" = labeled ]; then
   # Only the label just added: the others were handled when they were added or at the merge.
   want=${ADDED#backport:}
@@ -124,7 +131,7 @@ for line in "${lines[@]}"; do
     fi
     git push -q origin "HEAD:refs/heads/$branch"
   fi
-  node tools/backport.js body "$GITHUB_EVENT_PATH" "$line" > "$RUNNER_TEMP/backport-body.md"
+  node "$rules" body "$GITHUB_EVENT_PATH" "$line" > "$RUNNER_TEMP/backport-body.md"
   url=$(gh pr create --repo "$REPO" --base "$base" --head "$branch" \
     --title "[$line] $TITLE" --body-file "$RUNNER_TEMP/backport-body.md")
   gh pr edit "$url" --repo "$REPO" --add-reviewer calciferschadewitz || true
