@@ -30,18 +30,30 @@ const ROWS = [1, 2, 3, 4, 5, 6, 7, 8, 9, "all"];
 /** The report in which everything held, read anew each time. */
 const whole = () => JSON.parse(readFileSync(REPORT, "utf8"));
 /**
+ * How jq ended when it was asked the verdict on a file that holds `text`, the way the verdict
+ * is asked wherever it is: `jq --exit-status -f grading-holds.jq <file>`, with `flags` before
+ * the file where a test asks another way. A jq that did not start is an error here.
+ */
+const ended = (text, ...flags) => {
+  const file = join(scratch, "report.json");
+  writeFileSync(file, text);
+  const { status, error, stderr } = spawnSync("jq", ["--exit-status", "-f", HOLDS, ...flags, file], {
+    encoding: "utf8",
+  });
+  if (!Number.isInteger(status)) throw new Error(`jq did not run: ${error ?? stderr}`);
+  return status;
+};
+/**
  * What the verdict says of `report`, by how jq ended: with 0 its last word was `true`
  * ("holds"), with 1 it was `false` or `null` ("does not hold"), and with 4 or 5 it said
  * nothing or could not judge what it was given ("cannot be judged"). Whoever asks takes only
- * the first for a check that held. Any other end is jq not having run the verdict at all (not
- * there, or a verdict that is no program), which says nothing of a report and is an error here.
+ * the first for a check that held. Any other end is jq not having run the verdict at all (a
+ * verdict that is no program), which says nothing of a report and is an error here.
  */
 const SAID = { 0: "holds", 1: "does not hold", 4: "cannot be judged", 5: "cannot be judged" };
-const said = (report) => {
-  const file = join(scratch, "report.json");
-  writeFileSync(file, typeof report === "string" ? report : JSON.stringify(report));
-  const { status, stderr } = spawnSync("jq", ["--exit-status", "-f", HOLDS, file], { encoding: "utf8" });
-  if (!(status in SAID)) throw new Error(`jq did not run the verdict (${status}): ${stderr}`);
+const said = (report, ...flags) => {
+  const status = ended(typeof report === "string" ? report : JSON.stringify(report), ...flags);
+  if (!(status in SAID)) throw new Error(`jq did not run the verdict (${status})`);
   return SAID[status];
 };
 const holds = (report) => said(report) === "holds";
@@ -92,8 +104,59 @@ describe("memory benchmark: the verdict on a report of the grading acceptance ch
     expect(said([])).toBe("cannot be judged");
     expect(said("true")).toBe("cannot be judged");
     expect(said('"holds"')).toBe("cannot be judged");
-    // A file with nothing in it: no word is said at all.
+  });
+
+  it("judges one report, which has to be all there is in what it is given", () => {
+    const good = JSON.stringify(whole());
+    const bad = JSON.stringify({ ...whole(), status: "open", ok: false });
+    expect(said(good)).toBe("holds");
+    expect(said(`${good}\n`)).toBe("holds");
+    expect(said(bad)).toBe("does not hold");
+    // Nothing at all: no word is said.
     expect(said("")).toBe("cannot be judged");
+    expect(said(" \n\n")).toBe("cannot be judged");
+    // Two reports, in either order, and whether or not each would hold by itself. jq goes by
+    // what its last run said, so a report that holds after one that does not is the case that
+    // would be taken for a check that held.
+    expect(said(`${bad}\n${good}`)).toBe("does not hold");
+    expect(said(`${good}\n${bad}`)).toBe("does not hold");
+    expect(said(`${good}\n${good}`)).toBe("does not hold");
+    expect(said(`${bad}\n${bad}`)).toBe("does not hold");
+    expect(said(`${bad}\n${bad}\n${good}`)).toBe("does not hold");
+    expect(said(`${good}${good}`)).toBe("does not hold");
+    // A report that holds beside any other value, in either order.
+    for (const other of ["null", "false", "true", "0", '""', "[]", "{}"]) {
+      expect([other, said(`${other}\n${good}`)]).toEqual([other, "does not hold"]);
+      expect([other, said(`${good}\n${other}`)]).toEqual([other, "does not hold"]);
+    }
+    // And beside what is no JSON: jq ends in an error, with which number depends on its
+    // version, and never with 0.
+    for (const other of ["{", "}", "holds"]) {
+      expect([other, ended(`${other}\n${good}`) === 0]).toEqual([other, false]);
+      expect([other, ended(`${good}\n${other}`) === 0]).toEqual([other, false]);
+    }
+  });
+
+  it("judges one report when it is given more than one file, or is asked in another way", () => {
+    const good = JSON.stringify(whole());
+    const bad = JSON.stringify({ ...whole(), status: "open", ok: false });
+    const second = (text) => {
+      const file = join(scratch, "second.json");
+      writeFileSync(file, text);
+      return file;
+    };
+    // jq reads the files it is given one after the other, as one row of values.
+    expect(said(bad, second(good))).toBe("does not hold");
+    expect(said(good, second(bad))).toBe("does not hold");
+    expect(said(good, second(good))).toBe("does not hold");
+    expect(said(good, second(""))).toBe("holds");
+    // Asked to read nothing first, the verdict is on no report, and every value is one too many.
+    expect(said(good, "--null-input")).toBe("does not hold");
+    // Asked to take all values as one list, it is given a list and no report.
+    expect(said(good, "--slurp")).toBe("cannot be judged");
+    expect(said(`${bad}\n${good}`, "--slurp")).toBe("cannot be judged");
+    // A list that holds a report is no report either.
+    expect(said(`[${good}]`)).toBe("cannot be judged");
   });
 
   it("does not hold when any one result is not ok, or is ok in another way than `true`", () => {
