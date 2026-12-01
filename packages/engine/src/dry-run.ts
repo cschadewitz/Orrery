@@ -44,6 +44,7 @@
 import type { AgentSession } from "@orca/agents";
 import {
   capabilityManifestKey,
+  composeAgentPrompt,
   extractStructuredData,
   evaluateVars,
   OrcaError,
@@ -73,7 +74,7 @@ import {
 } from "@orca/core";
 import { memoryStores } from "@orca/store";
 import { agentInstructions, resolveNodeCapabilities } from "./capabilities.js";
-import { validateArtifact } from "./executors/agent-step.js";
+import { planDeliverables, validateArtifact } from "./executors/agent-step.js";
 import { decisionExecutor, endExecutor, setExecutor, startExecutor } from "./executors/basic.js";
 import { loopExecutor, parallelExecutor, subworkflowExecutor } from "./executors/containers.js";
 import {
@@ -305,11 +306,13 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
     if (a) views[ref.as ?? a.name] = a;
   });
   const vars = await evaluateVars(n.vars, (expr) => ctx.evaluate(expr));
+  const extra = { inputs: views, vars: { ...ctx.run.state.run.vars, ...vars } };
+  // The deliverables as live plans them - under the placeholder workspace - and the prompt as
+  // live composes it (#1380): the task, the fencing paragraph and the deliverables block.
+  const deliverables = await planDeliverables(ctx, n.agent, n.produces, extra);
   const pack = ctx.run.state.run.overrides?.templatePack;
   const body = n.template ? ctx.templates.get(n.template, pack ? { pack } : {}).body : (n.prompt ?? "");
-  const prompt = (
-    await ctx.render(body, { inputs: views, vars: { ...ctx.run.state.run.vars, ...vars }, deliverables: [] })
-  ).trim();
+  const prompt = composeAgentPrompt((await ctx.render(body, { ...extra, deliverables })).trim(), deliverables);
   if (fixture?.fail)
     return failed("DRY_RUN_AGENT_FAILED", `simulated failure of '${ctx.nodeId}': ${fixture.fail}`, {}, false, "none");
   const artifactIds: string[] = [];
@@ -349,6 +352,7 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
     artifactIds,
     data: {
       promptHash: sha256(prompt),
+      prompt,
       ...assumption(placeholders.length ? "default" : "fixture", `no agent ran; ${detail || "nothing to deliver"}`),
     },
   });
@@ -605,6 +609,7 @@ export async function dryRunReport(orchestrator: Orchestrator, runId: string): P
     unreachedNodes: [],
     assumptions: [],
     failures: [],
+    prompts: [],
     limits: DRY_RUN_LIMITS,
   };
   const queue = [root];
@@ -625,6 +630,8 @@ export async function dryRunReport(orchestrator: Orchestrator, runId: string): P
     for (const step of order) {
       const dry = (step.result?.data as { dryRun?: { assumption: string; detail: string } } | undefined)?.dryRun;
       if (dry) report.assumptions.push({ runId: id, nodeId: step.nodeId, ...dry });
+      const prompt = (step.result?.data as { prompt?: unknown } | undefined)?.prompt;
+      if (typeof prompt === "string") report.prompts?.push({ runId: id, nodeId: step.nodeId, text: prompt });
       if (step.status === "failed" && step.error)
         report.failures.push({ runId: id, nodeId: step.nodeId, code: step.error.code, message: step.error.message });
       for (const child of step.childRunIds) queue.push(await orchestrator.getState(child));

@@ -1,0 +1,1 @@
+- **app:** A dry run now shows the prompt each agent step would send, under **Prompts sent** in the editor's dry run panel: the step's rendered prompt with the instructions and deliverables list ORCA adds to it, exactly as a live run sends them. Over the protocol (2.15), the dry run report carries these as `prompts`.

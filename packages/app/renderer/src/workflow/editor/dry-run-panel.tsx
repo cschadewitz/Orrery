@@ -14,7 +14,7 @@
 import { useMemo, useState, type JSX } from "react";
 import type { DryRunFixtures, DryRunReport, WorkflowDraftDryRunResult } from "@orca/protocol";
 import { runUrl } from "../../route-table.js";
-import { Button, Menu, StatusChip, Text, counted, textClass } from "../../ui/index.js";
+import { Button, Menu, StatusChip, Text, Well, counted, textClass } from "../../ui/index.js";
 import type { EditorGraph } from "./draft-model.js";
 
 /** A gate, or a decision a person, an agent or the plan makes: what a dry run asks a fixture for. */
@@ -203,7 +203,38 @@ function DryRunResult({
       <DryRunList title="Not reached" items={unreached} empty="Every node was reached." />
       <DryRunList title="Assumed" items={report.assumptions.map((a) => `${a.nodeId}: ${a.detail}`)} />
       <DryRunList title="Failed" items={report.failures.map((f) => `${f.nodeId}: ${f.code} - ${f.message}`)} />
+      <DryRunPrompts prompts={report.prompts} root={report.runId} />
       <Text style="caption">{report.limits}</Text>
+    </div>
+  );
+}
+
+/**
+ * The prompt each agent step visit would have sent (#1380), exactly as the live turn composes
+ * it: the task, the paragraph the engine appends and the deliverables block. Collapsed, since a
+ * prompt is long; deliverable paths name the dry run's placeholder workspace. A daemon before
+ * protocol 2.15 sends none, and the section is left out.
+ */
+function DryRunPrompts({ prompts, root }: { prompts: DryRunReport["prompts"]; root: string }): JSX.Element | null {
+  if (prompts === undefined || prompts.length === 0) return null;
+  const visits = new Map<string, number>();
+  return (
+    <div className="orca-wfedit__dryrun-group">
+      <h3 className={textClass("eyebrow")}>Prompts sent</h3>
+      {prompts.map((entry, index) => {
+        const key = `${entry.runId}\u0000${entry.nodeId}`;
+        const visit = (visits.get(key) ?? 0) + 1;
+        visits.set(key, visit);
+        const name = `${entry.runId === root ? "" : "child run · "}${entry.nodeId}${visit > 1 ? ` · visit ${visit}` : ""}`;
+        return (
+          <details key={index} className="orca-wfedit__dryrun-prompt">
+            <summary className={textClass("mono-id")}>{name}</summary>
+            <Well style="mono-body" label={`Prompt for ${name}`}>
+              {entry.text}
+            </Well>
+          </details>
+        );
+      })}
     </div>
   );
 }

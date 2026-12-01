@@ -187,6 +187,14 @@ caller's own draft and answers once the tree has stopped, with the root's row an
 workflow's recorded versions. A dry run is driven only by the daemon that started it, so one
 left unfinished by a daemon that stopped is cancelled when the next one starts.
 
+An agent step of a dry run plans its deliverables and composes its prompt exactly as a live turn
+does (`composeAgentPrompt` in `core/src/template/deliverables.ts`: the rendered task, the
+paragraph that fences the turn to its inputs and output slot, and the deliverables block), with
+deliverable paths under the placeholder workspace. Its `step.completed` data keeps that text as
+`prompt` beside `promptHash`, and since protocol 2.15 (#1380) the report lists it per visit in
+`prompts` (`{ runId, nodeId, text }`), which the editor's dry run panel shows under "Prompts sent".
+A dry run recorded before that has `promptHash` of the task alone and no `prompt`.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):

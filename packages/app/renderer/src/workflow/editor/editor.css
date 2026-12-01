@@ -307,3 +307,16 @@
 .orca-wfedit__dryrun-group h3 {
   margin: var(--space-2) 0 0;
 }
+/* A dry run's prompts (#1380): collapsed by default; an open one wraps and scrolls on its own. */
+.orca-wfedit__dryrun-prompt {
+  padding: 0 var(--space-3);
+}
+.orca-wfedit__dryrun-prompt summary {
+  cursor: pointer;
+}
+.orca-wfedit__dryrun-prompt .orca-well {
+  max-height: var(--palette-max-height);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

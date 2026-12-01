@@ -5,7 +5,14 @@
 import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { OrcaError, parseWorkflow, type WorkflowDefinition } from "@orca/core";
+import {
+  composeAgentPrompt,
+  OrcaError,
+  parseDeliverablesBlock,
+  parseWorkflow,
+  sha256,
+  type WorkflowDefinition,
+} from "@orca/core";
 import {
   completed,
   dryRunReport,
@@ -145,6 +152,32 @@ describe("dry run (#183)", () => {
     });
     expect(report.assumptions).toContainEqual(expect.objectContaining({ nodeId: "design", assumption: "fixture" }));
     expect(report.untakenOptions).toContainEqual({ runId: handle.runId, nodeId: "spec-gate", options: ["approve"] });
+    await assertNothingReal(h, o, spies);
+  });
+
+  it("reports the prompt each agent visit would send, composed as the live turn composes it (#1380)", async () => {
+    const { h, o, spies } = await spied();
+    const definition = (await loadShippedWorkflows()).get("ai-sdlc");
+    const handle = await startDryRun(o, {
+      definition,
+      vars: { workItem },
+      fixtures: { choices: { "spec-gate": "reject" } },
+    });
+    const state = await handle.done;
+    const report = await dryRunReport(o, handle.runId);
+    const design = report.prompts?.find((p) => p.nodeId === "design");
+    expect(design).toBeDefined();
+    const step = Object.values(state.steps).find((s) => s.nodeId === "design")!;
+    // The task, then the paragraph and the deliverables block the engine appends.
+    const deliverables = parseDeliverablesBlock(design!.text);
+    const task = design!.text.split("\n\nUse only the explicitly")[0]!;
+    expect(design!.text.startsWith(composeAgentPrompt(task, []))).toBe(true);
+    expect(design!.text).toMatch(/\n## Deliverables\n[\s\S]*<!-- orca:deliverables[\s\S]*-->\n$/);
+    expect(design!.text).toContain(workItem.title);
+    expect(deliverables.map((d) => d.kind)).toContain("spec");
+    // Each visit's private output slot, under the placeholder workspace that names no directory.
+    for (const d of deliverables) expect(d.path).toContain(`.orca-attempts/${handle.runId}/${step.id}/`);
+    expect((step.result?.data as { promptHash?: string }).promptHash).toBe(sha256(design!.text));
     await assertNothingReal(h, o, spies);
   });
 

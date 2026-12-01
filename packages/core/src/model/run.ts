@@ -225,6 +225,12 @@ export const DryRunReportSchema = z.object({
   assumptions: z.array(z.object({ runId: z.string(), nodeId: z.string(), assumption: z.string(), detail: z.string() })),
   /** Steps that failed, unsupported nodes and invalid fixtures among them. */
   failures: z.array(z.object({ runId: z.string(), nodeId: z.string(), code: z.string(), message: z.string() })),
+  /**
+   * The prompt each agent step visit would have sent (#1380), in visit order: the rendered task,
+   * the paragraph the engine appends and the deliverables block, with paths under the dry run's
+   * placeholder workspace. Absent from a daemon before protocol 2.15.
+   */
+  prompts: z.array(z.object({ runId: z.string(), nodeId: z.string(), text: z.string() })).optional(),
   /** Read this before trusting a simulated success. */
   limits: z.string(),
 });
