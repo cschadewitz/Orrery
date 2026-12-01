@@ -90,11 +90,13 @@ pass.
 
 Every grade these tasks produce is **diagnostic** today. A check that runs the work has a
 probe of the task run it and a grader make the verdict from what came back, in another
-process ([Tasks](README.md#tasks)), but the probe is still a child of the harness with the
-harness's account, so the work could reach the harness. A report says so (`work-in-grader`
-under `diagnostic.grades`) and the gate counts no such report. The
-[design for provider keys and evidence](CREDENTIALS.md) says how a probe is run once that is
-built (#1392); the probes' runner changes with it, and the tasks do not.
+process ([Tasks](README.md#tasks)). Where the harness has no other account to run the probe
+as, it is a child of the harness with the harness's account, so the work could reach the
+harness, and a report says so (`work-in-grader` under `diagnostic.grades`). Where it has one,
+the probe runs as that account in a sandbox of its own, and the report still names
+`no-boundary-check`: the gate counts neither. The
+[design for provider keys and evidence](CREDENTIALS.md) says how a probe is run and what is
+still missing (#1392); the probes' runner changes with it, and the tasks do not.
 
 ## Changing a task
 

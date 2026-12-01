@@ -297,14 +297,16 @@ the report the gate reads.
 Until this check has passed on the hosted runner, a grade that came from running the work is
 diagnostic. After that, a job in which it did not pass stamps its report the same way.
 
-The split is built, and the boundary is not. Every check of the suite that runs the work is a
-`grader` check (`checks.js`): a probe of the task runs the work and prints what came back, and
-a grader makes the verdict from that value in the harness, without loading the work. What runs
-the probe is still the harness, as a child process with its own account, so a grade from it is
-diagnostic and a report says so (`work-in-grader`).
+The split is built. Every check of the suite that runs the work is a `grader` check
+(`checks.js`): a probe of the task runs the work and prints what came back, and a grader makes
+the verdict from that value in the harness, without loading the work. Where the harness has no
+account to run the work as (on a developer's machine, and in a pull request's tests), the probe
+is a child process of the harness with its own account, so a grade from it is diagnostic and a
+report says so (`work-in-grader`).
 
-The program that runs a probe as the list above says is built as well
-(`sandbox/run-work.js`), and the harness does not use it yet. Root runs it for one command:
+With the agents in a sandbox and an account for the work (`run.js --sandbox ...
+--work-account orca-work`), the harness has a probe run as the list above says, by a program
+that root runs for one command (`sandbox/run-work.js`):
 it makes a sandbox (the agents' kind, closed, with Node, `probing/`, the task's probes and
 the copy bound in read-only and nothing else of the checkout), starts the command in it as
 the work's account, and gives back the command's status and what it wrote, up to 1 MiB,
@@ -319,9 +321,21 @@ status, which is the command's to choose. Its tests
 could do: read the environment, the open files and the other processes, list and write the
 checkout, the tasks, the graders and a directory standing for the report's, connect to a
 listener of the harness, leave a process and a file behind, never end, and print without end.
-Run on the hosted runner, with the harness using it, they become the grading acceptance check
-below. What it does not have is a limit on memory or processors: work that uses up the machine
+What it does not have is a limit on memory or processors: work that uses up the machine
 fails its run, and changes no grade.
+
+What the probe runs on is the harness's copy of the workspace, the one its checks read. For a
+harness that was given the work's account, the copier makes that copy readable, and not
+writable, by the group of that account, and opens the copy's own directory to the group last,
+when the copy is whole. So the group has to hold the work's account and no other, and the
+account can be neither root, the agents' nor the harness's, nor of their groups: the harness
+refuses one that is. The harness asks `sudo` for the program, with `timeout` in front of it,
+and gives up on an answer that has not come a while after that: it then has no answer, which
+fails the run and is no failed check.
+
+A report made this way does not name `work-in-grader`. Its grades are still diagnostic, as
+everything in it is, by `no-boundary-check`: the grading acceptance check below is not yet a
+job on the hosted runner, and no report holds its result.
 
 **How the gate is kept to it.** The harness stamps each report with which measurements
 qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks
@@ -501,11 +515,12 @@ the agents can see. Three things carry it:
   ended, whatever session it put itself in.
 
 What this does not change, and why no report made this way qualifies either: the commits the
-leak detector reads are still what `git` says on the agents' side; a `grader` check's probe
-would still run as the harness, so a task that has one is refused on this side until step 4;
-no proxy is started by anything but a test; and the report holds no result of its job's
-boundary checks. A report says the first and the last of these itself (`commits-inside`,
-`no-boundary-check`: "How the gate is kept to it").
+leak detector reads are still what `git` says on the agents' side; no proxy is started by
+anything but a test; and the report holds no result of its job's boundary checks. A report says
+the first and the last of these itself (`commits-inside`, `no-boundary-check`: "How the gate is
+kept to it"). A `grader` check's probe is run as the work's account when the harness was given
+one ("Running the work to grade it"), and a task that has such a check is refused on this side
+when it was not.
 
 The tests that make a sandbox need root and are skipped where the suite is not root, as the
 sandbox's own are. What shows the arrangement on the hosted runner is a step of the job
@@ -513,7 +528,11 @@ sandbox's own are. What shows the arrangement on the hosted runner is a step of 
 own account, which is not root, with `orca-bench` inside, for the four tasks none of whose
 checks runs the work, under the stand-in agent, Claude Code and Codex and both baseline arms.
 The step fails unless the sandbox's eight checks held and all 24 runs completed. The
-harness's log goes to a file and is not printed into the job's log.
+harness's log goes to a file and is not printed into the job's log. A step after it runs the
+other eleven tasks, whose checks run the work, the same way under the stand-in agent and both
+arms, with a third account, `orca-work`, for the work. It fails unless all 22 runs completed
+(a probe that could not be run as that account is an error of its run) and the report names
+`no-boundary-check`, and nothing else, against its grades.
 
 ## What is left
 

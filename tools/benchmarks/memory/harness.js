@@ -27,8 +27,9 @@
  * harness's own account, and from a copy made outside when the agents are in a sandbox. A
  * path of a workspace that is a link, or leads through one, is not in such a copy, and a
  * check on it finds no file. A check that runs the work (a `grader` check's probe: checks.js)
- * starts it as a process of the harness's own account, which is no boundary, so a task that
- * has one is run only where that account is the agents' as well.
+ * has the side run it where the side has an account of its own for that (`work`), on the copy.
+ * Where it has none, the probe is a process of the harness's own account, which is no
+ * boundary, so a task that has one is then run only where that account is the agents' as well.
  *
  * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
  * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed
@@ -452,7 +453,14 @@ export async function runOne({
   let armContext;
   /** One entry per repository of the task; empty until the run's directory is made. */
   const sites = new Map();
-  const places = { task: task.dir };
+  // A check's probe is run by the side where it has a way of running the work as an account
+  // that is not this one, and otherwise as a child of this process (checks.js).
+  const places = {
+    task: task.dir,
+    ...(side.work
+      ? { work: (command, options) => side.work(command, { ...options, probes: join(task.dir, "probes") }) }
+      : {}),
+  };
   /**
    * Read a directory of the agents' side: `use` is given where to read it. The repository's own
    * `.git` is not part of what is read (the leak detector takes commits from `git`).
@@ -508,13 +516,14 @@ export async function runOne({
       home,
       agentHome,
     };
-    // The work is started by the harness, as the harness. That is only done where the work
-    // could do nothing as the harness that it could not do as itself.
+    // Where the side cannot run the work as an account of its own, it is started by the
+    // harness, as the harness. That is only done where the work could do nothing as the
+    // harness that it could not do as itself.
     const working = task.requests.flatMap((request) => request.checks).filter(runsWork);
-    if (side.kind !== "same-account" && working.length)
+    if (side.kind !== "same-account" && !side.work && working.length)
       throw new RunFailure(
         "setup",
-        `task ${task.id} has ${working.length} checks that run the work, and they are not run with the agents on another side than the harness's (#1392, step 4)`,
+        `task ${task.id} has ${working.length} checks that run the work, and the agents' side was given no account to run it as (#1392, step 4)`,
       );
     await files(side, [
       { op: "mkdir", path: daemonHome },
@@ -860,7 +869,8 @@ function diagnosticReasons({ side, definitions, runs }) {
   const ran = runs.flatMap((run) =>
     run.requests.filter((request) => request.status === "ran").map((request) => ({ run, request })),
   );
-  // A check that runs the work starts it as a process of this process's account (checks.js).
+  // A check that runs the work starts it as a process of this process's account (checks.js),
+  // on a side that has no other way of running it.
   const ranWork = ({ run, request }) =>
     definitions.tasks
       .get(run.key.task)
@@ -870,7 +880,7 @@ function diagnosticReasons({ side, definitions, runs }) {
     ...(side.kind === "same-account" ? ["same-account"] : []),
     "no-boundary-check",
     "commits-inside",
-    ...(ran.some(ranWork) ? ["work-in-grader"] : []),
+    ...(!side.work && ran.some(ranWork) ? ["work-in-grader"] : []),
   ];
 }
 

@@ -98,14 +98,19 @@ files and directories of the agents' account, so a check on a path that is a lin
 through one, finds no file. When a run is over, every process of the agents' account in the
 sandbox is ended.
 
-Two things stay as they were on that side. The commits the leak detector looks at come from
-`git` run on the agents' side, on that side's word. And a `grader` check starts its probe as
-a process of the harness, so a task that has one is refused there (the run is `incomplete`,
-with the reason `setup`) until probes run the work as an account of their own (step 4). Four
-tasks have no such check and run today: `smoke`, `probe-instruction-file`, `probe-own-memory`
-and `leak-other-repository`. The job "Memory benchmark agents" runs those four this way on the
+One thing stays as it was on that side: the commits the leak detector looks at come from `git`
+run on the agents' side, on that side's word.
+
+A `grader` check has the work run, and on that side it is run as a third account,
+`--work-account`: neither the agents' nor the harness's. Root runs each probe as that account in
+a sandbox made for that one execution (`sandbox/run-work.js`), on the harness's copy of the
+workspace, which the account's group can read and not write. Without `--work-account` a task
+that has such a check is refused there (the run is `incomplete`, with the reason `setup`): the
+harness does not start the work as itself where it is not the agents' account. Four tasks have
+no such check: `smoke`, `probe-instruction-file`, `probe-own-memory` and
+`leak-other-repository`. The job "Memory benchmark agents" runs those four this way on the
 hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
-Code and Codex.
+Code and Codex, and the other eleven with `--work-account`, under the stand-in agent.
 
 A report made on that side does not qualify either, and says why (`diagnostic`, under
 [The report](#the-report)): for the commits, and because nothing in it says the boundary
@@ -328,9 +333,11 @@ returns for those inputs. A probe that does not end with 0, is cut off at its li
 (`timeoutMs`, a minute when not said) or output (1 MiB), or whose last line is not such a
 value, fails its check. No check runs a command of the task's choosing.
 
-The probe is still a child process of the harness with the harness's account, which is no
-boundary: a report names that (`work-in-grader`), and running it as an account and in a sandbox
-of its own is the next part of step 4.
+What runs the probe depends on where the harness runs. By default it is a child process of
+the harness with the harness's account, which is no boundary, and a report names that
+(`work-in-grader`). With the agents in a sandbox and `--work-account`, it is run as that
+account in a sandbox of its own, and the report does not name it
+([CREDENTIALS.md](CREDENTIALS.md), "Running the work to grade it").
 
 The twelve tasks of the suite, what each one states and what it grades, are listed in
 [TASKS.md](TASKS.md).
@@ -426,8 +433,9 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     names this one, wherever it was made.
   - `commits-inside` (leaks): the commits the leak detector looked at are what `git` said on
     the agents' side. Every report names this one too.
-  - `work-in-grader` (grades): a check of a request that ran is a `grader` check, whose probe
-    runs the work as a process of the harness's account.
+  - `work-in-grader` (grades): a check of a request that ran is a `grader` check, and its
+    probe ran the work as a process of the harness's account, because the harness was given no
+    other account to run it as.
 
   So all three are `false` today (#1392 is the work that removes the reasons).
 

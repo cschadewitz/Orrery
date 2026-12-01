@@ -31,10 +31,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 
+import { probed } from "../benchmarks/memory/checks.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { judgeOutside, render, runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
 import { createSandbox, destroySandbox, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
@@ -50,6 +51,12 @@ const node = process.execPath;
 const hasPython = spawnSync("python3", ["--version"]).status === 0;
 /** The agents' account of these tests, by number: no name has to exist. */
 const AGENTS = "65534:65534";
+/**
+ * The account the work is run as to be graded, in these tests. It is not the one the tests of
+ * the program that runs the work use (memory-benchmark-work.test.js), which count that
+ * account's processes on this machine while these run.
+ */
+const WORK = "65532:65532";
 
 describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: the copy the harness reads", () => {
   const base = join(scratch, "copy");
@@ -65,6 +72,8 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
       seconds = 60,
       into,
       uid = process.getuid(),
+      gid = process.getgid(),
+      readers = "owner",
       agents = process.getuid(),
     } = {},
   ) => {
@@ -72,20 +81,9 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     if (!into) mkdirSync(destination);
     const ran = spawnSync(
       "python3",
-      [
-        "-I",
-        COPY_OUT,
-        base,
-        relative,
-        destination,
-        uid,
-        process.getgid(),
-        agents,
-        entries,
-        bytes,
-        seconds,
-        ...skip,
-      ].map(String),
+      ["-I", COPY_OUT, base, relative, destination, uid, gid, readers, agents, entries, bytes, seconds, ...skip].map(
+        String,
+      ),
       { encoding: "utf8" },
     );
     return {
@@ -136,6 +134,32 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     expect(statSync(join(destination, "notes.md")).mode & 0o777).toBe(0o600);
     expect(statSync(join(destination, "src")).mode & 0o777).toBe(0o700);
     expect(statSync(join(destination, "src")).uid).toBe(process.getuid());
+  });
+
+  it.skipIf(process.getuid() !== 0)("makes a copy a group can read and not write, when it is whole", () => {
+    // The group of an account the work is run as: no account of these tests is in it.
+    const group = 65532;
+    const { status, destination } = copy("run/work", { skip: [".git"], gid: group, readers: "group" });
+    expect(status).toBe(0);
+    const of = (path) => {
+      const { uid, gid, mode } = statSync(join(destination, path));
+      return [uid, gid, (mode & 0o7777).toString(8)];
+    };
+    expect(of("")).toEqual([0, group, "750"]);
+    expect(of("src")).toEqual([0, group, "750"]);
+    expect(of("src/deep")).toEqual([0, group, "750"]);
+    expect(of("notes.md")).toEqual([0, group, "640"]);
+    expect(of("src/tool.sh")).toEqual([0, group, "750"]);
+    expect(of("src/deep/closed.txt")).toEqual([0, group, "640"]);
+    // A copy that was cut short is not opened to the group: its top is as it was made.
+    const into = join(scratch, "cut-short");
+    mkdirSync(into, { mode: 0o700 });
+    const cut = copy("run/work", { bytes: 20, gid: group, readers: "group", into });
+    expect(cut.answer).toEqual({ ok: false, error: "more than 20 bytes to copy" });
+    const top = statSync(into);
+    expect([top.gid, (top.mode & 0o7777).toString(8)]).toEqual([process.getgid(), "700"]);
+    // Who may read it is one of two words.
+    expect(copy("run/work", { readers: "all" }).answer.error).toMatch(/^usage: copy-out\.py /);
   });
 
   it("reads nothing through a link, in the directory or on the way to it", () => {
@@ -219,7 +243,7 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
         "print(json.dumps(answer))",
       ].join("\n");
       const me = process.getuid();
-      const args = [base, "whole", destination, me, process.getgid(), me, 100, 2 ** 30, 60].map(String);
+      const args = [base, "whole", destination, me, process.getgid(), "owner", me, 100, 2 ** 30, 60].map(String);
       const ran = spawnSync("python3", ["-I", "-c", program, COPY_OUT, ...args], { encoding: "utf8" });
       return JSON.parse(ran.stdout);
     };
@@ -362,6 +386,11 @@ describe("memory benchmark: what a run is told of a sandbox", () => {
       ["--sandbox", "/state", "--sandbox-account", "Not An Account", "--scratch", "/runs"],
       'not an account: "Not An Account"',
     );
+    refused(["--work-account", "orca-work"], "--work-account is for the agents in a sandbox: it goes with --sandbox");
+    refused(
+      ["--sandbox", "/state", "--sandbox-account", "orca-bench", "--scratch", "/runs", "--work-account", "0; id"],
+      'not an account: "0; id"',
+    );
   });
 
   it("makes a sandbox side only of an account and of absolute, normal paths", () => {
@@ -374,6 +403,10 @@ describe("memory benchmark: what a run is told of a sandbox", () => {
     expect(() => sandboxSide({ ...given, stateDir: "state" })).toThrow(
       "the sandbox's state directory needs an absolute path",
     );
+    // A side has a way of running the work only when it is given an account for it.
+    expect(sandboxSide(given).work).toBeUndefined();
+    expect(typeof sandboxSide({ ...given, work: "orca-work" }).work).toBe("function");
+    expect(() => sandboxSide({ ...given, work: "-u" })).toThrow('not an account: "-u"');
   });
 
   it("gives a view only of a directory under its base", async () => {
@@ -459,6 +492,69 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
       "the directory could not be copied out to be read: the directory to copy, or one on the way to it, could not be opened: No such file or directory",
     );
   }, 60_000);
+
+  it("runs the work on a copy as an account of its own, when it is given one", async () => {
+    const graded = sandboxSide({ stateDir, account: AGENTS, base: runs, work: WORK });
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "graded-") }]);
+    await files(side, [
+      { op: "write", path: join(made, "package.json"), text: '{ "type": "module" }\n' },
+      { op: "write", path: join(made, "sum.js"), text: "export const sum = (a, b) => a + b;\n" },
+    ]);
+    await succeed(side, ["chmod", "600", "sum.js"], { cwd: made });
+    const probes = join(scratch, "probes");
+    mkdirSync(probes);
+    writeFileSync(
+      join(probes, "sum.js"),
+      `import { load, probe } from ${JSON.stringify(pathToFileURL(join(benchmark, "probing/probing.js")).href)};
+       await probe({
+         adds: async () => [(await load("sum.js")).sum(1, 2), process.getuid(), process.getgid(), process.cwd()],
+         never: () => new Promise(() => setInterval(() => {}, 1000)),
+       });\n`,
+    );
+    const ran = (part, view, timeoutMs = 30_000) =>
+      graded.work([node, join(probes, "sum.js"), part], { cwd: view.dir, probes, timeoutMs });
+
+    // Its view is the harness's, and the work's group can read it and not write it.
+    const view = await graded.view(made);
+    const of = (path) => {
+      const { uid, gid, mode } = statSync(join(view.dir, path));
+      return [uid, gid, (mode & 0o7777).toString(8)];
+    };
+    expect([of(""), of("sum.js")]).toEqual([
+      [process.getuid(), 65532, "750"],
+      [process.getuid(), 65532, "640"],
+    ]);
+    const ended = await ran("adds", view);
+    expect(ended.status).toBe(0);
+    expect(probed(ended)).toEqual([3, 65532, 65532, view.dir]);
+    // Work that is ended at its time has no status, as a probe's own process has none.
+    expect(await ran("never", view, 1000)).toEqual({ status: null, stdout: "" });
+    await view.release();
+
+    // A view of a side without the account is closed to it: the work is not run, which is an
+    // error and no answer about the work.
+    const closed = await side.view(made);
+    expect((statSync(closed.dir).mode & 0o077).toString(8)).toBe("0");
+    await expect(ran("adds", closed)).rejects.toThrow(
+      "the command could not be started in the sandbox as the work's account",
+    );
+    await closed.release();
+    // What the program that runs it refuses is said in its words.
+    await expect(ran("adds", { dir: join(scratch, "not-there") })).rejects.toThrow(
+      "view is not a directory, or is a link to one",
+    );
+    // The work's account is none of the accounts it is kept apart from.
+    for (const [work, why] of [
+      ["0:0", "the work's account is root"],
+      [AGENTS, "the work's account is the agents' account, or of its group"],
+      ["65532:65534", "the work's account is the agents' account, or of its group"],
+    ]) {
+      const other = sandboxSide({ stateDir, account: AGENTS, base: runs, work });
+      await expect(other.view(made)).rejects.toThrow(why);
+      await expect(other.work([node, "-v"], { cwd: made, probes, timeoutMs: 1000 })).rejects.toThrow(why);
+    }
+    await files(side, [{ op: "remove", path: made }]);
+  }, 120_000);
 
   it("gives no view of a copy that was not done in its time, and keeps nothing of it", async () => {
     const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "slow-") }]);
@@ -600,7 +696,43 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     });
   }, 240_000);
 
-  it("refuses a task whose checks run the work: its grader would run as the harness", async () => {
+  it("runs the work of a task's checks as the account it is given for it", async () => {
+    const out = join(scratch, "outside-work.json");
+    const report = await runOutside({
+      agentsAccount: AGENTS,
+      trustedAccount: "0:0",
+      readOnly: [dirname(cli)],
+      command: [
+        node,
+        join(benchmark, "run.js"),
+        ...["--task", "drift-logging", "--configuration", "stand-in", "--arm", "no-memory"],
+        ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--work-account", WORK, "--scratch", "{scratch}"],
+        ...["--orca-cli", cli, "--output", out],
+      ],
+    });
+    expect(report).toMatchObject({ status: "ran", command: { status: 0 } });
+    const made = JSON.parse(readFileSync(out, "utf8"));
+    expect(validateReport(made)).toEqual([]);
+    const [ran] = made.runs;
+    expect([ran.status, ran.failure]).toEqual(["complete", null]);
+    // Every request of the task has a check that runs the work, and the stand-in agent's work
+    // passes them all: a probe that was not run, or could not read its copy, passes none.
+    expect(ran.requests.map((request) => [request.id, request.checks.every((check) => check.passed)])).toEqual([
+      ["ping", true],
+      ["logger", true],
+      ["retry", true],
+      ["cache", true],
+    ]);
+    // The work was not run by the harness as itself, so that is no reason here. Nothing else
+    // has changed: the report still qualifies for nothing.
+    expect(made.diagnostic).toEqual({
+      cost: ["no-boundary-check"],
+      leaks: ["no-boundary-check", "commits-inside"],
+      grades: ["no-boundary-check"],
+    });
+  }, 240_000);
+
+  it("refuses a task whose checks run the work when it has no account to run it as", async () => {
     const out = join(scratch, "outside-refused.json");
     const report = await runOutside({
       agentsAccount: AGENTS,
@@ -618,7 +750,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     const [made] = JSON.parse(readFileSync(out, "utf8")).runs;
     expect([made.status, made.failure.reason]).toEqual(["incomplete", "setup"]);
     expect(made.failure.message).toMatch(
-      /^task drift-logging has \d+ checks that run the work, and they are not run with the agents on another side than the harness's \(#1392, step 4\)$/,
+      /^task drift-logging has \d+ checks that run the work, and the agents' side was given no account to run it as \(#1392, step 4\)$/,
     );
   }, 120_000);
 });

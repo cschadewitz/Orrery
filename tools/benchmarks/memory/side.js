@@ -6,7 +6,7 @@
  * ORCA daemon, running `git` and the ORCA CLI, asking an agent for its version, and every file
  * the harness makes, changes, lists or removes in the run's directory. A side is
  *
- *   { kind, path, spawn(command, { cwd, env, stdio, lasting, timeoutMs }), view(dir, options), sweep() }
+ *   { kind, path, spawn(command, { cwd, env, stdio, lasting, timeoutMs }), view(dir, options), sweep(), work? }
  *
  * `spawn` starts a process there and returns it as a child process; `env` is the whole
  * environment of that process, and `path` is the `PATH` to give it. `lasting` says that the
@@ -16,7 +16,10 @@
  * has to end it itself. `view` gives the harness a directory of that side to read, as
  * `{ dir, left, release() }`: `dir` is where to read it, `left` what of it is not there to be
  * read, and `release` ends the reading. `sweep` ends every process still running there when a
- * run is over.
+ * run is over. `work`, where a side has it, runs a command on such a view as an account that
+ * is neither the agents' nor the harness's: `async (command, { cwd, probes, timeoutMs })`
+ * resolves to `{ status, stdout }` as a check's probe is run (checks.js), and a side without
+ * it has no way of running the work but as the harness.
  *
  * Two sides ship here.
  *
@@ -32,7 +35,9 @@
  * it: at its time limit, or, for a lasting one, when its standard input is closed. A directory
  * is read from a copy made outside by a program that follows no link (sandbox/copy-out.py),
  * because in place every name, link and mode in it is the agents' account's. `sweep` ends
- * every process of the account inside.
+ * every process of the account inside. Given the work's account, its views can be read by
+ * that account's group, and `work` has root run the command on one as that account, in a
+ * sandbox made for that one execution (sandbox/run-work.js).
  *
  * Nothing else in the harness has to know which side it is on: it never touches the run's
  * directory with its own hands, so the same steps run on either.
@@ -55,6 +60,14 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FILES = join(HERE, "side-files.js");
 const LAUNCH = join(HERE, "sandbox", "launch.js");
 const COPY_OUT = join(HERE, "sandbox", "copy-out.py");
+const RUN_WORK = join(HERE, "sandbox", "run-work.js");
+/**
+ * The most the program that runs the work can answer with: what the work may write (1 MiB,
+ * run-work.js), as text in JSON, where one byte takes six at most, and the rest of its line.
+ */
+const WORK_ANSWER_BYTES = 6 * (1 << 20) + 4096;
+/** How long after the work's own time that program is given to make and end its sandbox, in seconds. */
+const WORK_SECONDS_MORE = 30;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 /** How much of a directory a view copies: names, and bytes of content. */
 const VIEW_ENTRIES = 200_000;
@@ -93,12 +106,15 @@ export function sameAccount() {
  * The agents' side as a sandbox and an account of its own. `stateDir` is where the sandbox's
  * handle is kept (sandbox.js `createSandbox`), `account` the agents' account, and `base` a
  * directory of that side that the account cannot rename or replace, with the runs' directories
- * in it: a view is opened from there, one name at a time.
+ * in it: a view is opened from there, one name at a time. `work` is the account the work is
+ * run as to be graded, for a side that can do that: not root, and neither the agents' account
+ * nor this process's.
  */
-export function sandboxSide({ stateDir, account, base, node = process.execPath, viewSeconds = VIEW_SECONDS }) {
+export function sandboxSide({ stateDir, account, base, work, node = process.execPath, viewSeconds = VIEW_SECONDS }) {
   // A name, or `uid:gid`, as the launcher takes it.
-  if (typeof account !== "string" || !/^(\d+:\d+|[a-z_][a-z0-9_-]*)$/.test(account))
-    throw new Error(`not an account: ${JSON.stringify(account)}`);
+  for (const given of work === undefined ? [account] : [account, work])
+    if (typeof given !== "string" || !/^(\d+:\d+|[a-z_][a-z0-9_-]*)$/.test(given))
+      throw new Error(`not an account: ${JSON.stringify(given)}`);
   for (const [what, path] of Object.entries({ "state directory": stateDir, base }))
     if (typeof path !== "string" || resolve(path) !== path)
       throw new Error(`the sandbox's ${what} needs an absolute path`);
@@ -116,6 +132,18 @@ export function sandboxSide({ stateDir, account, base, node = process.execPath, 
   /** The agents' account by number, asked of the system once, when it is first needed. */
   let ids;
   const agents = () => (ids ??= accountIds(account));
+  /** The work's account by number. It is none of the three accounts it is kept apart from. */
+  let workIds;
+  const working = () => {
+    if (workIds) return workIds;
+    const found = accountIds(work);
+    if (found.uid === 0 || found.gid === 0) throw new Error("the work's account is root");
+    if (found.uid === agents().uid || found.gid === agents().gid)
+      throw new Error("the work's account is the agents' account, or of its group");
+    if (found.uid === process.getuid() || found.gid === process.getgid())
+      throw new Error("the work's account is the harness's account, or of its group");
+    return (workIds = found);
+  };
   const side = {
     kind: "sandbox",
     path: `${dirname(node)}:/usr/bin:/bin`,
@@ -140,6 +168,8 @@ export function sandboxSide({ stateDir, account, base, node = process.execPath, 
       if (!within || isAbsolute(within) || within.split(sep).includes(".."))
         throw new Error("a directory to read is not under the sandbox side's base");
       const { uid } = agents();
+      // A copy the work is run on can be read by the work's account, through its group.
+      const readers = work === undefined ? [process.getgid(), "owner"] : [working().gid, "group"];
       const copy = await mkdtemp(join(tmpdir(), "orca-memory-bench-view-"));
       const release = () => rm(copy, { recursive: true, force: true });
       // The copier ends itself at its time, whatever it is doing, and this waits for its end:
@@ -155,7 +185,7 @@ export function sandboxSide({ stateDir, account, base, node = process.execPath, 
           within,
           copy,
           String(process.getuid()),
-          String(process.getgid()),
+          ...readers.map(String),
           String(uid),
           String(VIEW_ENTRIES),
           String(VIEW_BYTES),
@@ -192,6 +222,60 @@ export function sandboxSide({ stateDir, account, base, node = process.execPath, 
       await succeed(side, ["/bin/sh", "-c", "kill -KILL -1 2>/dev/null; true"], { timeoutMs: 10_000 });
     },
   };
+  if (work !== undefined)
+    side.work = (command, { cwd, probes, timeoutMs }) =>
+      new Promise((done, failed) => {
+        working();
+        // The program ends the work at its time and answers. Should the program itself not
+        // end, `timeout` ends it as root a while later, and its sandbox goes with it.
+        const seconds = Math.ceil(timeoutMs / 1000) + WORK_SECONDS_MORE;
+        const spec = JSON.stringify({ account: work, view: cwd, probes, command, timeoutMs });
+        const [program, ...args] = [...asRoot, "timeout", "--signal=KILL", String(seconds), node, RUN_WORK, spec];
+        const child = spawn(program, args, { stdio: ["ignore", "pipe", "ignore"], env: { PATH: ROOT_PATH } });
+        const chunks = [];
+        let bytes = 0;
+        let settled = false;
+        // No answer: the work could not be run, which says nothing about the work. It is
+        // settled here and now, and nothing more the program writes is read.
+        const none = (why) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(limit);
+          child.stdout.destroy();
+          failed(new Error(why));
+        };
+        const limit = setTimeout(
+          () => none(`the program that runs the work had not ended ${seconds + 10} seconds after it was started`),
+          (seconds + 10) * 1000,
+        );
+        child.stdout.on("data", (chunk) => {
+          bytes += chunk.length;
+          if (bytes > WORK_ANSWER_BYTES) none("the program that runs the work wrote more than its answer can be");
+          else chunks.push(chunk);
+        });
+        child.on("error", (error) => none(`the program that runs the work could not be started: ${error.message}`));
+        child.on("close", (status, signal) => {
+          if (settled) return;
+          let answer;
+          try {
+            answer = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          } catch {
+            answer = null;
+          }
+          if (answer?.ok === false && typeof answer.error === "string") return none(answer.error.slice(0, 500));
+          const whole =
+            status === 0 &&
+            answer?.ok === true &&
+            ["exit", "time", "output"].includes(answer.ended) &&
+            typeof answer.stdout === "string" &&
+            (answer.status === null || Number.isInteger(answer.status));
+          if (!whole) return none(`the program that runs the work ended with ${status ?? signal} and no answer`);
+          settled = true;
+          clearTimeout(limit);
+          // Work that was ended at a limit has no status, as a probe's own process has none.
+          done({ status: answer.ended === "exit" ? answer.status : null, stdout: answer.stdout });
+        });
+      });
   return side;
 }
 

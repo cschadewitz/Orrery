@@ -1,7 +1,8 @@
 """Copies a directory of the agents' side out of it, as data, for the harness to read (#1392).
 
     sudo -n python3 -I copy-out.py <base> <path under base> <destination> <uid> <gid> \
-        <agents' uid> <most entries> <most bytes> <seconds> [<name to leave out at the top>]...
+        <owner|group> <agents' uid> <most entries> <most bytes> <seconds> \
+        [<name to leave out at the top>]...
 
 The harness reads a workspace for its checks and for the leak detector. With the agents in a
 sandbox and as another account, the workspace is theirs: every name in it, every link and
@@ -29,6 +30,11 @@ such a directory is not one to grade.
 
 It runs as root, because a file of the agents' account can be closed to every other, and it
 gives the copy to `<uid>:<gid>`. `<destination>` has to be an empty directory of that account.
+With `owner` the copy is open to its owner and to no one else. With `group` it can also be
+read, and not written, by the group `<gid>`: that is for a copy the work is run on by an
+account that is neither the agents' nor the harness's (run-work.js), and `<gid>` is then that
+account's group. The destination itself is given to the group last, when the copy is whole:
+a copy that was cut short stays closed to it.
 It prints one line of JSON: `{"ok": true, "files", "directories", "bytes", "left": [...]}`,
 where `left` lists up to 100 paths that were not copied and why ("link", "other"), or
 `{"ok": false, "error"}`.
@@ -108,7 +114,9 @@ def directory(name, dir_fd, owner, what):
         os.close(handle)
 
 
-def copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes, skip):
+def copy(base, relative, destination, uid, gid, readers, agents, most_entries, most_bytes, skip):
+    # What the group may do with the copy: read it, or nothing.
+    shared = 0o050 if readers == "group" else 0
     count = {"files": 0, "directories": 0, "bytes": 0, "entries": 0}
     left = []
 
@@ -134,7 +142,8 @@ def copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes
     def file(handle, held, name, target):
         opened = reopen(handle, held, os.O_RDONLY)
         try:
-            mode = 0o700 if held.st_mode & 0o100 else 0o600
+            runs = held.st_mode & 0o100
+            mode = (0o700 if runs else 0o600) | (shared & (0o050 if runs else 0o040))
             out = os.open(name, NEW_FILE, mode, dir_fd=target)
             copied = 0
             try:
@@ -189,6 +198,7 @@ def copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes
                             made = directory(name, target, None, "a directory of the copy")
                             try:
                                 os.fchown(made, uid, gid)
+                                os.fchmod(made, 0o700 | shared)
                                 count["directories"] += 1
                                 walk(inner, made, path + "/", depth + 1)
                             finally:
@@ -205,6 +215,9 @@ def copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes
                     os.close(handle)
 
     walk(source, target, "", 0)
+    if shared:
+        os.fchown(target, uid, gid)
+        os.fchmod(target, 0o700 | shared)
     left.sort(key=lambda entry: entry["path"])
     return {
         "ok": True,
@@ -216,17 +229,18 @@ def copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes
 
 
 USAGE = (
-    "usage: copy-out.py <base> <path under base> <destination> <uid> <gid> <agents' uid> "
-    "<most entries> <most bytes> <seconds> [<name>]..."
+    "usage: copy-out.py <base> <path under base> <destination> <uid> <gid> <owner|group> "
+    "<agents' uid> <most entries> <most bytes> <seconds> [<name>]..."
 )
 
 
 def main(args):
-    if len(args) < 9:
+    if len(args) < 10 or args[5] not in ("owner", "group"):
         raise Stop(USAGE)
-    base, relative, destination = args[0], args[1], args[2]
-    uid, gid, agents, most_entries, most_bytes = (int(value) for value in args[3:8])
-    seconds = float(args[8])
+    base, relative, destination, readers = args[0], args[1], args[2], args[5]
+    uid, gid = int(args[3]), int(args[4])
+    agents, most_entries, most_bytes = (int(value) for value in args[6:9])
+    seconds = float(args[9])
     if not os.path.isabs(base) or not os.path.isabs(destination):
         raise Stop("the base and the destination are absolute paths")
     if not 0 < seconds <= 3600:
@@ -234,8 +248,8 @@ def main(args):
     # Not caught by anything here: when the time is over, the kernel ends this process.
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     signal.setitimer(signal.ITIMER_REAL, seconds)
-    skip = set(args[9:])
-    return copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes, skip)
+    skip = set(args[10:])
+    return copy(base, relative, destination, uid, gid, readers, agents, most_entries, most_bytes, skip)
 
 
 if __name__ == "__main__":

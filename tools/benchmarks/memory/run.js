@@ -5,8 +5,8 @@
  *   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory
  *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
  *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE]
- *     [--proxy provider=SOCKET,STATE]... [--sandbox STATE --sandbox-account ACCOUNT]
- *     [--summary] [--verbose]
+ *     [--proxy provider=SOCKET,STATE]... [--sandbox STATE --sandbox-account ACCOUNT
+ *     [--work-account ACCOUNT]] [--summary] [--verbose]
  *
  * `--task`, `--configuration` and `--arm` take comma-separated lists; every combination runs,
  * for every seed, one after another. The JSON report goes to --output (refusing to overwrite) or
@@ -28,6 +28,12 @@
  * the agents run as and `--scratch` a directory of that account that is writable inside. This
  * command then has to run outside that sandbox and in its network (sandbox/run-outside.js
  * starts it so). Without `--sandbox` the agents' side is this command's own account.
+ *
+ * `--work-account` is the account the work is run as when a check runs it, in a sandbox of its
+ * own for each execution (sandbox/run-work.js, which root runs: this command asks `sudo` for
+ * it). It is not root, not the agents' account and not this command's, and its group holds no
+ * other account: what this command copies out of the agents' side to read can be read by that
+ * group. Without it a task whose checks run the work is not run with `--sandbox`.
  *
  * Each run has its own directory under --scratch (the OS temp directory by default) for its
  * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
@@ -55,7 +61,7 @@ function usage(message) {
   process.stderr.write(
     `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
       `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] ` +
-      `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT] [--summary] [--verbose]\n`,
+      `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT [--work-account ACCOUNT]] [--summary] [--verbose]\n`,
   );
   process.exit(2);
 }
@@ -74,6 +80,7 @@ try {
       scratch: { type: "string" },
       sandbox: { type: "string" },
       "sandbox-account": { type: "string" },
+      "work-account": { type: "string" },
       keep: { type: "boolean", default: false },
       "request-timeout-ms": { type: "string" },
       "orca-cli": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
@@ -121,6 +128,8 @@ for (const entry of args.proxy) {
   proxies[provider] = { socketPath, stateFile };
 }
 let side;
+if (args["work-account"] !== undefined && args.sandbox === undefined)
+  usage("--work-account is for the agents in a sandbox: it goes with --sandbox");
 if (args.sandbox !== undefined || args["sandbox-account"] !== undefined) {
   if (!args.sandbox || !args["sandbox-account"]) usage("--sandbox and --sandbox-account are given together");
   // The runs' directories are made inside, so where they go has to be said: the default is
@@ -128,7 +137,12 @@ if (args.sandbox !== undefined || args["sandbox-account"] !== undefined) {
   if (!args.scratch) usage("--sandbox needs --scratch, a directory of the sandbox's account that is writable inside");
   if (!isAbsolute(args.sandbox) || !isAbsolute(args.scratch)) usage("--sandbox and its --scratch take absolute paths");
   try {
-    side = sandboxSide({ stateDir: args.sandbox, account: args["sandbox-account"], base: resolve(args.scratch) });
+    side = sandboxSide({
+      stateDir: args.sandbox,
+      account: args["sandbox-account"],
+      base: resolve(args.scratch),
+      work: args["work-account"],
+    });
   } catch (error) {
     usage(error.message);
   }
