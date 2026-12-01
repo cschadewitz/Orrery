@@ -10,8 +10,10 @@
  *     --hide "$HOME" [--offline] [--out report.json]
  *
  * It exits 0 only when every check holds, and a scheduled run does not reach the step that
- * has its secrets otherwise. `--render report.json` prints the results of a report written
- * with `--out` again.
+ * has its secrets otherwise. It exits 1 when a check does not hold and 2 when the check could
+ * not be made. `--expect-failure <start of a check's name>` turns it into a control: it then
+ * exits 0 only when that one check was made and did not hold. `--render report.json` prints
+ * the results of a report written with `--out` again.
  *
  * The probe only observes; the verdict is made here, outside the sandbox (`judge`). Checks
  * that would pass on a machine where nothing listens have a control first: the listeners the
@@ -25,7 +27,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { once } from "node:events";
-import { chownSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -235,8 +237,13 @@ export async function boundaryCheck({ agentsAccount, trustedAccount, work, hide 
   // directory is the agents'.
   const trustedDir = join(work, "trusted");
   const runDir = join(work, "run");
-  mkdirSync(trustedDir, { recursive: true, mode: 0o700 });
-  mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  // The work directory itself is only a way in: each account opens its own directory under it.
+  mkdirSync(work, { recursive: true });
+  chmodSync(work, 0o755);
+  for (const dir of [trustedDir, runDir]) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+  }
   chownSync(trustedDir, trusted.uid, trusted.gid);
   chownSync(runDir, agents.uid, agents.gid);
 
@@ -395,6 +402,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       offline: { type: "boolean", default: false },
       out: { type: "string" },
       render: { type: "string" },
+      "expect-failure": { type: "string" },
     },
   });
   if (values.render) {
@@ -407,14 +415,29 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       process.exit(2);
     }
   }
-  const { ok, results, observed } = await boundaryCheck({
-    agentsAccount: values["agents-account"],
-    trustedAccount: values["trusted-account"],
-    work: resolve(values.work),
-    hide: values.hide.map((dir) => resolve(dir)),
-    offline: values.offline,
-  });
+  let checked;
+  try {
+    checked = await boundaryCheck({
+      agentsAccount: values["agents-account"],
+      trustedAccount: values["trusted-account"],
+      work: resolve(values.work),
+      hide: values.hide.map((dir) => resolve(dir)),
+      offline: values.offline,
+    });
+  } catch (error) {
+    // A check that could not be made is neither a boundary that holds nor one that was found open.
+    process.stderr.write(`the boundary check could not be made: ${error.stack ?? error}\n`);
+    process.exit(2);
+  }
+  const { ok, results, observed } = checked;
   process.stdout.write(`${render(results)}\n\n${ok ? "The boundary holds." : "The boundary does not hold."}\n`);
   if (values.out) writeFileSync(values.out, `${JSON.stringify({ ok, results, observed }, null, 2)}\n`);
-  process.exit(ok ? 0 : 1);
+  if (values["expect-failure"] === undefined) process.exit(ok ? 0 : 1);
+  // A control: this sandbox was left open on purpose, and the check named has to be what says so.
+  const expected = results.filter((result) => result.check.startsWith(values["expect-failure"]));
+  const caught = expected.length === 1 && !expected[0].ok;
+  process.stdout.write(
+    `\nThe control ${caught ? "was caught by" : "was NOT caught by"}: ${values["expect-failure"]}\n`,
+  );
+  process.exit(caught ? 0 : 1);
 }

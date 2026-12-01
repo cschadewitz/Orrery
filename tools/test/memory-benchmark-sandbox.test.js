@@ -13,7 +13,7 @@
  * run uses.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -273,9 +273,12 @@ describe("the judge of a boundary check", () => {
 
 describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
   it("holds every check, with the accounts given by number and no name resolution", async () => {
+    // The trusted side is an account of its own and not root, as it is on a hosted runner, so
+    // it has to be able to walk to its directory.
+    chmodSync(scratch, 0o755);
     const { ok, results } = await boundaryCheck({
       agentsAccount: "65534:65534",
-      trustedAccount: "0:0",
+      trustedAccount: "1:1",
       work: join(scratch, "check"),
       offline: true,
     });

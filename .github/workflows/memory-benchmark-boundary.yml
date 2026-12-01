@@ -44,20 +44,17 @@ jobs:
         shell: bash
         run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
 
-      # The check can fail here: with the runner's home left in view, the trusted side's
-      # directory is there to be seen, and the check has to say so.
-      - name: Control, a sandbox with the runner's home in view does not pass
+      # The check can fail here: this run's directories are outside what the sandbox hides, so
+      # the trusted side's directory is there to be seen, and that check has to be the one that
+      # says so. A control that could not be made at all fails this step.
+      - name: Control, a sandbox with the trusted side's directory in view is caught
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
             --agents-account orca-bench --trusted-account "$USER" \
-            --work "$RUNNER_TEMP/orca-boundary-control" --out "$RUNNER_TEMP/boundary-control.json"
-          status=$?
-          if [[ $status -ne 1 ]]; then
-            echo "::error::the control ended with $status, not with the failure it has to end with"
-            exit 1
-          fi
+            --work /opt/orca-boundary-control --hide "$HOME" --out "$RUNNER_TEMP/boundary-control.json" \
+            --expect-failure "the trusted side's directories"
 
       - name: The boundary check
         shell: bash
