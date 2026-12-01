@@ -178,10 +178,12 @@ jobs:
       # The tasks whose checks run the work, arranged the same way, under the stand-in agent and
       # both baseline arms: 22 runs. The harness is given a third account, and has root run every
       # probe as that account in a sandbox of its own, and `git` for the commits the leak
-      # detector looks at. A probe or a `git` that could not be run is an error of its run, so 22
-      # complete runs are 22 runs in which every one of them was run that way and answered. The
-      # report must not say that the harness ran the work itself or took the commits on the
-      # agents' word, and it still says that it qualifies for nothing.
+      # detector looks at. A probe or a `git` that could not be run, or that was ended at its
+      # time or for what it wrote and so gave no answer, is an error of its run and no failed
+      # check: such a run does not complete. So 22 complete runs are 22 runs in which every one
+      # of them was run that way and ended by itself with an answer. The report must not say
+      # that the harness ran the work itself or took the commits on the agents' word, and it
+      # still says that it qualifies for nothing.
       - name: Create the work's account
         shell: bash
         run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-work

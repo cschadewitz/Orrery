@@ -352,9 +352,12 @@ part loads nothing of the work, so what it prints is what the files hold. A part
 the work prints the work's word, so a fact about the files is never asked of one.
 
 So whatever the work makes its probe print, the only line that passes is the one correct work
-returns for those inputs. A probe that does not end with 0, is cut off at its limit of time
-(`timeoutMs`, a minute when not said) or output (1 MiB), or whose last line is not such a
-value, fails its check. No check runs a command of the task's choosing.
+returns for those inputs. A probe that does not end with 0, or whose last line is not such a
+value, fails its check. One that is cut off at its limit of time (`timeoutMs`, a minute when
+not said) or output (1 MiB) fails its check where the harness runs it itself. Where it is run
+as the work's account in a sandbox of its own (`--work-account`), it has no answer: its run
+fails and does not complete, and no check passes or fails for it. No check runs a command of
+the task's choosing.
 
 What runs the probe depends on where the harness runs. By default it is a child process of
 the harness with the harness's account, which is no boundary, and a report names that

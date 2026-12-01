@@ -337,7 +337,12 @@ when the copy is whole. So the group has to hold the work's account and no other
 account can be neither root, the agents' nor the harness's, nor of their groups: the harness
 refuses one that is. The harness asks `sudo` for the program, with `timeout` in front of it,
 and gives up on an answer that has not come a while after that: it then has no answer, which
-fails the run and is no failed check.
+fails the run and is no failed check. A probe that was ended at its time, or because it wrote
+more than it may, has no answer either: nothing came back to judge, and a limit cannot tell the
+work's doing from the machine's. The run it is part of fails for it and does not complete, so
+it counts as a run of neither kind: it passed no check and failed none. Only a probe that ended
+by itself is judged, and one that ended badly, or returned what correct work would not, fails
+its check as before.
 
 A report made this way does not name `work-in-grader`. Its grades are still diagnostic, as
 everything in it is, by `no-boundary-check`: the grading acceptance check below is not yet a
