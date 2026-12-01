@@ -72,6 +72,18 @@ const INSIDE = [
   "bound-read-only",
 ];
 const OUTSIDE = [...INSIDE, "runs-directory-writable", "tasks-not-readable"];
+/**
+ * The results of a check made with `devices` planted devices, as boundary-check.js writes
+ * them, from those of a check made with one: the control that a planted device opens outside
+ * once for each device, where the one is, and neither it nor the check of the planted device
+ * with none. Every result is as it was.
+ */
+const planted = (results, devices) =>
+  results.flatMap((result) => {
+    if (result.id === "planted-device-opens") return Array(devices).fill(result);
+    if (result.id === "planted-device-closed") return devices === 0 ? [] : [result];
+    return [result];
+  });
 /** The check a control is there to be caught by. */
 const INTENDED = "trusted-directories-absent";
 /** Ways of being ok that are not `true`. */
@@ -140,6 +152,21 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the bounda
     expect(having(results)).toBe(true);
   });
 
+  it("holds for a check made with one planted device, as the job makes it, and with no other number", () => {
+    const { results } = whole();
+    expect(planted(results, 1)).toEqual(results);
+    expect(having(planted(results, 1))).toBe(true);
+    // The check names the control once for each device: the same name, as often as there are.
+    expect(planted(results, 2).filter((result) => result.id === "planted-device-opens")).toHaveLength(2);
+    for (const devices of [2, 3, 16]) expect([devices, having(planted(results, devices))]).toEqual([devices, false]);
+    // With none it names neither the control nor the check: three controls, twenty-three checks.
+    expect(planted(results, 0).map((result) => result.claim === 0)).toEqual([
+      ...Array(3).fill(true),
+      ...Array(23).fill(false),
+    ]);
+    expect(having(planted(results, 0))).toBe(false);
+  });
+
   it("holds whatever a result says besides its kind, its name and that it is ok", () => {
     const { results } = whole();
     expect(having(results.map((result) => ({ ...result, check: "other words", saw: { any: "thing" } })))).toBe(true);
@@ -198,6 +225,12 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the bounda
 
   it("judges one report, which has to be all there is in what it is given, however it is asked", () => {
     judgesOneReport(verdict, caught(), { ...caught(), status: "open" }, second);
+  });
+
+  it("takes it for caught only in a check made with one planted device, as the job makes it", () => {
+    const { results } = caught();
+    expect(having(planted(results, 1))).toBe(true);
+    for (const devices of [0, 2, 3, 16]) expect([devices, having(planted(results, devices))]).toEqual([devices, false]);
   });
 
   it("does not take it for caught among results that are not those it names", () => {
