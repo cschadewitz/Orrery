@@ -32,6 +32,8 @@ import { diffText, gutterFor } from "../../artifacts/diff.js";
 import { PaneSplitter } from "../../chrome/pane-splitter.js";
 import { useConnection, useWritability } from "../../chrome/use-connection.js";
 import { useOptionalConfig } from "../../config/config-context.js";
+import { agentChoices, defaultSelector, useTemplateIds } from "./step-choices.js";
+import { configUrl } from "../../route-table.js";
 import { catalogChoices, workflowScopeSupported } from "./capability-scope.js";
 import { Button, Menu, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
 import { changeCount, editorGraph, freshId, issuesAt, nestedSteps, newNode, type EditorGraph } from "./draft-model.js";
@@ -206,6 +208,9 @@ function Editor({
   const config = useOptionalConfig();
   const configData = config?.state.phase === "ready" ? config.state.data : undefined;
   const capabilityChoices = useMemo(() => catalogChoices(configData?.config.parsed), [configData]);
+  const stepChoices = useMemo(() => agentChoices(configData?.config.parsed), [configData]);
+  const templateIds = useTemplateIds();
+  const newStep = useMemo(() => ({ selector: defaultSelector(stepChoices) }), [stepChoices]);
   const daemonProtocol = useConnection().versions?.daemon;
   const inspector = useRef<InspectorHandle>(null);
   const palette = useRef<PaletteHandle>(null);
@@ -264,7 +269,7 @@ function Editor({
 
   const addAfterSelection = (type: string) => {
     const id = freshId(type, ids);
-    const node = newNode(type, { workflows });
+    const node = newNode(type, { workflows, agent: newStep });
     const from =
       selectedNode && selectedNode.state !== "removed" && selectedNode.type !== "end" ? selectedNode : undefined;
     let ops: DraftOperation[];
@@ -284,14 +289,14 @@ function Editor({
 
   const addAt = (type: string, at?: { x: number; y: number }) => {
     const id = freshId(type, ids);
-    const ops: DraftOperation[] = [{ op: "addNode", id, node: newNode(type, { workflows }) }];
+    const ops: DraftOperation[] = [{ op: "addNode", id, node: newNode(type, { workflows, agent: newStep }) }];
     if (at) ops.push({ op: "place", id, x: at.x, y: at.y });
     void apply(ops).then((ok) => ok && setSelection({ kind: "node", id }));
   };
 
   const insertOn = (type: string, edgeIndex: number) => {
     const id = freshId(type, ids);
-    void apply([{ op: "insertNode", id, node: newNode(type, { workflows }), edge: edgeIndex }]).then(
+    void apply([{ op: "insertNode", id, node: newNode(type, { workflows, agent: newStep }), edge: edgeIndex }]).then(
       (ok) => ok && setSelection({ kind: "node", id }),
     );
   };
@@ -758,6 +763,9 @@ function Editor({
             workflow={workflowFields(draft.document)}
             workflows={workflows}
             capabilityChoices={capabilityChoices}
+            agentChoices={stepChoices}
+            templateIds={templateIds}
+            onOpenConfig={onOpen ? () => onOpen(configUrl()) : undefined}
             workflowScope={workflowScopeSupported(daemonProtocol)}
             onApply={apply}
             onSelect={setSelection}

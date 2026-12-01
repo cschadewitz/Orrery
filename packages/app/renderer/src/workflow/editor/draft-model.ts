@@ -217,10 +217,22 @@ const innerGraph = () => ({
  * A new node of `type`, filled in enough to be recognisably that node. The placeholders are
  * deliberately plain - validation names whatever still needs a real value.
  */
-export function newNode(type: string, context: { workflows?: readonly string[] } = {}): RawNode {
+export function newNode(
+  type: string,
+  context: { workflows?: readonly string[]; agent?: { selector: unknown } } = {},
+): RawNode {
   switch (type) {
-    case "agent":
-      return { type, agent: { role: "builder" }, prompt: "Describe what this step should do." };
+    case "agent": {
+      // The selector comes from the configuration (#1374): its first role, else its first agent.
+      // With none configured the step has no agent, and validation says so, rather than naming
+      // a role nothing fills. Without the configuration it keeps the old placeholder.
+      const selector = context.agent ? context.agent.selector : { role: "builder" };
+      return {
+        type,
+        ...(selector === undefined ? {} : { agent: selector }),
+        prompt: "Describe what this step should do.",
+      };
+    }
     case "decision":
       return { type, source: { kind: "expression", expr: "true" }, options: ["yes", "no"] };
     case "gate":

@@ -31,6 +31,7 @@ import { nestedSteps, type EditorGraph, type EditorNode } from "./draft-model.js
 import type { EditorSelection } from "./editor-canvas.js";
 import { CapabilityScopeEditor } from "./capability-scope-editor.js";
 import { readScope, type CapabilityChoices } from "./capability-scope.js";
+import { readSelector, type AgentChoices } from "./step-choices.js";
 
 export interface InspectorHandle {
   /** F2: put the cursor in the selected node's name. */
@@ -53,6 +54,15 @@ export interface EditorInspectorProps {
   workflow: { name?: string; description?: string; capabilities?: unknown } | undefined;
   /** Catalog ids from the configuration, for capability scopes (#335); absent when unreadable. */
   capabilityChoices?: CapabilityChoices | undefined;
+  /** Configured roles and agent ids, for an agent step's Agent (#1374); absent when unreadable. */
+  agentChoices?: AgentChoices | undefined;
+  /** Registered template ids, for an agent step's Template (#1374); absent until the catalog is read. */
+  templateIds?: readonly string[] | undefined;
+  /**
+   * Opens Config, where an agent is connected today, from an agent step when none is configured
+   * (#1374). The draft lives on the daemon, so leaving the editor keeps it. Absent, no action.
+   */
+  onOpenConfig?: (() => void) | undefined;
   /** Whether the daemon takes a workflow-level capability scope (protocol 2.10). */
   workflowScope?: boolean;
   /** Registered workflow ids, for a subworkflow's target. */
@@ -74,7 +84,17 @@ interface FieldSpec {
   key: string;
   label: string;
   kind:
-    "text" | "textarea" | "number" | "choice" | "expression" | "yaml" | "list" | "agent" | "workflow" | "capabilities";
+    | "text"
+    | "textarea"
+    | "number"
+    | "choice"
+    | "expression"
+    | "yaml"
+    | "list"
+    | "agent"
+    | "template"
+    | "workflow"
+    | "capabilities";
   choices?: readonly string[];
   help?: string;
 }
@@ -90,8 +110,8 @@ const FIELDS: Record<string, readonly FieldSpec[]> = {
     {
       key: "template",
       label: "Template",
-      kind: "text",
-      help: "A registered prompt template id. Use this or a prompt.",
+      kind: "template",
+      help: "A registered prompt template id. Setting one replaces the inline prompt.",
     },
     { key: "prompt", label: "Prompt", kind: "textarea", help: "An inline prompt. Use this or a template." },
     { key: "inputs", label: "Inputs", kind: "yaml", help: "Artifacts this step reads." },
@@ -223,6 +243,9 @@ function NodeInspector({
   readOnly,
   workflows,
   capabilityChoices,
+  agentChoices,
+  templateIds,
+  onOpenConfig,
   onApply,
   onSelect,
   onDelete,
@@ -251,6 +274,12 @@ function NodeInspector({
         ? { op: "updateNode", id: node.id, unset: [key] }
         : { op: "updateNode", id: node.id, set: { [key]: value } },
     ]);
+  /* A step takes a template or an inline prompt, never both: setting a template drops the prompt
+     in the same operation, so the step stays valid and one undo brings the prompt back. */
+  const setTemplate = (value: unknown) =>
+    value === undefined || node.raw.prompt === undefined
+      ? set("template", value)
+      : onApply([{ op: "updateNode", id: node.id, set: { template: value }, unset: ["prompt"] }]);
 
   const targets: MenuItem[] = graph.nodes
     .filter((n) => n.id !== node.id && n.id !== graph.start && n.state !== "removed")
@@ -336,11 +365,14 @@ function NodeInspector({
             readOnly={locked}
             workflows={workflows}
             capabilityChoices={capabilityChoices}
+            agentChoices={agentChoices}
+            templateIds={templateIds}
+            onOpenConfig={onOpenConfig}
             owner={node.id}
             issue={nodeIssues.find(
               (issue) => issue.path.endsWith(`.${spec.key}`) || issue.path.includes(`.${spec.key}.`),
             )}
-            onCommit={(value) => void set(spec.key, value)}
+            onCommit={(value) => void (spec.key === "template" ? setTemplate(value) : set(spec.key, value))}
           />
         ))}
         {others.map((key) => (
@@ -637,6 +669,9 @@ function FieldEditor({
   readOnly,
   workflows,
   capabilityChoices,
+  agentChoices,
+  templateIds,
+  onOpenConfig,
   owner,
   issue,
   onCommit,
@@ -647,6 +682,9 @@ function FieldEditor({
   readOnly: boolean;
   workflows: readonly string[];
   capabilityChoices?: CapabilityChoices | undefined;
+  agentChoices?: AgentChoices | undefined;
+  templateIds?: readonly string[] | undefined;
+  onOpenConfig?: (() => void) | undefined;
   /** The node id, naming this field's controls. */
   owner?: string;
   issue: DraftIssue | undefined;
@@ -701,7 +739,26 @@ function FieldEditor({
               </Menu>
             );
           case "agent":
-            return <AgentControl control={control} value={value} readOnly={readOnly} onCommit={onCommit} />;
+            return (
+              <AgentControl
+                control={control}
+                value={value}
+                readOnly={readOnly}
+                choices={agentChoices}
+                onOpenConfig={onOpenConfig}
+                onCommit={onCommit}
+              />
+            );
+          case "template":
+            return (
+              <TemplateControl
+                control={control}
+                value={value}
+                readOnly={readOnly}
+                templates={templateIds}
+                onCommit={onCommit}
+              />
+            );
           case "number":
             return (
               <CommitInput
@@ -782,44 +839,126 @@ function FieldEditor({
   );
 }
 
-/** `{ role: builder }`, `{ id: codex }` or a bare string: which kind, and the value. */
+/**
+ * `{ role: builder }`, `{ id: codex }` or a bare string: which kind, and the value. Typed values
+ * still work; with the configuration read, a list offers its roles and agent ids (#1374). A
+ * value that matches none is the daemon validator's error on this field, before publish.
+ */
 function AgentControl({
   control,
   value,
   readOnly,
+  choices,
+  onOpenConfig,
   onCommit,
 }: {
   control: ConfigFieldControl;
   value: unknown;
   readOnly: boolean;
+  choices?: AgentChoices | undefined;
+  onOpenConfig?: (() => void) | undefined;
   onCommit: (value: unknown) => void;
 }): JSX.Element {
+  const selector = readSelector(value);
   const record = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
   const kind = record && typeof record.id === "string" ? "id" : "role";
   const current = typeof value === "string" ? value : record ? display(record[kind]) : "";
+  const offered: MenuItem[] = choices
+    ? [
+        ...choices.roles.map((role) => ({ id: `role:${role}`, label: role, hint: "role" })),
+        ...choices.agents.map((agent) => ({ id: `id:${agent}`, label: agent, hint: "agent" })),
+      ]
+    : [];
   return (
-    <span className="orca-wfedit__row">
-      {!readOnly && (
-        <Menu
-          label="Agent by"
-          items={[
-            { id: "role", label: "role" },
-            { id: "id", label: "agent id" },
-          ]}
-          onChoose={(item) => current && onCommit({ [item.id]: current })}
-          triggerClassName={`orca-input ${textClass("mono-body")}`}
-        >
-          {kind === "id" ? "agent id" : "role"}
-        </Menu>
+    <>
+      <span className="orca-wfedit__row">
+        {!readOnly && (
+          <Menu
+            label="Agent by"
+            items={[
+              { id: "role", label: "role" },
+              { id: "id", label: "agent id" },
+            ]}
+            onChoose={(item) => current && onCommit({ [item.id]: current })}
+            triggerClassName={`orca-input ${textClass("mono-body")}`}
+          >
+            {kind === "id" ? "agent id" : "role"}
+          </Menu>
+        )}
+        <CommitInput
+          control={control}
+          value={current}
+          mono
+          readOnly={readOnly}
+          onCommit={(text) => onCommit(text === "" ? undefined : { [kind]: text })}
+        />
+        {!readOnly && offered.length > 0 && (
+          <Menu
+            label="Choose an agent"
+            items={offered}
+            onChoose={(item) => {
+              const [by, ...rest] = item.id.split(":");
+              const name = rest.join(":");
+              if (selector?.kind !== by || selector?.name !== name) onCommit({ [by === "id" ? "id" : "role"]: name });
+            }}
+            triggerClassName={`orca-input ${textClass("body")}`}
+          >
+            Choose
+          </Menu>
+        )}
+      </span>
+      {choices !== undefined && offered.length === 0 && (
+        <>
+          <Text style="caption">No agents are configured yet. Add one in Config, then choose it here.</Text>
+          {onOpenConfig !== undefined && <Button onClick={onOpenConfig}>Open Config</Button>}
+        </>
       )}
-      <CommitInput
-        control={control}
-        value={current}
-        mono
-        readOnly={readOnly}
-        onCommit={(text) => onCommit(text === "" ? undefined : { [kind]: text })}
-      />
-    </span>
+    </>
+  );
+}
+
+/**
+ * A step's prompt template: typed, or chosen from the catalog (#1374). The inspector clears the
+ * inline prompt in the same operation, so choosing a template never leaves the step invalid.
+ */
+function TemplateControl({
+  control,
+  value,
+  readOnly,
+  templates,
+  onCommit,
+}: {
+  control: ConfigFieldControl;
+  value: unknown;
+  readOnly: boolean;
+  templates?: readonly string[] | undefined;
+  onCommit: (value: unknown) => void;
+}): JSX.Element {
+  return (
+    <>
+      <span className="orca-wfedit__row">
+        <CommitInput
+          control={control}
+          value={display(value)}
+          mono
+          readOnly={readOnly}
+          onCommit={(text) => onCommit(text === "" ? undefined : text)}
+        />
+        {!readOnly && templates !== undefined && templates.length > 0 && (
+          <Menu
+            label="Choose a template"
+            items={templates.map((id) => ({ id, label: id }))}
+            onChoose={(item) => item.id !== value && onCommit(item.id)}
+            triggerClassName={`orca-input ${textClass("body")}`}
+          >
+            Choose
+          </Menu>
+        )}
+      </span>
+      {templates !== undefined && templates.length === 0 && (
+        <Text style="caption">No prompt templates are registered yet.</Text>
+      )}
+    </>
   );
 }
 
