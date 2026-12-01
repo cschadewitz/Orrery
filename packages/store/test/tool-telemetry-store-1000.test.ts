@@ -135,12 +135,15 @@ describe.each(hostBackends)("tool telemetry store (%s)", (_name, make) => {
       record("run_a", "sess_1", 1, "2026-12-01T00:00:00.000Z"),
     ]);
     await store.append([record("run_b", "sess_2", 0, "2026-11-01T00:00:00.000Z")]);
-    expect(await store.prune(new Date("2026-11-23T00:00:00.000Z"))).toBe(2);
-    expect((await store.list({ runId: "run_a" })).map((r) => r.id)).toEqual(["sess_1:1"]);
-    expect(await store.runs()).toEqual(["run_a"]);
-    expect(await store.prune(new Date("2026-11-23T00:00:00.000Z"))).toBe(0);
+    // Every read is at the same fixed clock as the prunes: `list` and `runs` hide expired
+    // records against `now`, and today's date passed these fixtures' expiry on 2026-12-01.
+    const now = new Date("2026-11-23T00:00:00.000Z");
+    expect(await store.prune(now)).toBe(2);
+    expect((await store.list({ runId: "run_a" }, { now })).map((r) => r.id)).toEqual(["sess_1:1"]);
+    expect(await store.runs({ now })).toEqual(["run_a"]);
+    expect(await store.prune(now)).toBe(0);
     expect(await store.prune(new Date("2026-12-02T00:00:00.000Z"))).toBe(1);
-    expect(await store.runs()).toEqual([]);
+    expect(await store.runs({ now })).toEqual([]);
   });
 });
 
