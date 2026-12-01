@@ -312,7 +312,9 @@ as one line of JSON. It ends the sandbox as soon as the command has ended, so wh
 left running is killed and the answer does not wait for it; a command that has not ended at
 its time, or wrote more than its limit, is ended the same way and has no answer. The sandbox
 is tied to the program: the kernel ends it when the program is gone, killed or not. A command
-that could not be started at all is an error, not a failed check. Its tests
+that could not be started at all is an error, not a failed check, and whether it was started
+is said by the last step of the launch on an open file the command never holds: not by its
+status, which is the command's to choose. Its tests
 (`tools/test/memory-benchmark-work.test.js`, which need root) run probes that do what work
 could do: read the environment, the open files and the other processes, list and write the
 checkout, the tasks, the graders and a directory standing for the report's, connect to a

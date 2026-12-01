@@ -139,9 +139,12 @@ export function sandboxAt(stateDir) {
  *
  * The last step before the command is a part of sandbox.py, which a sandbox usually has in
  * view with the checkout. `inline` is for one that has not: the step is handed to `python3` as
- * text, read here, and nothing of this directory has to be there.
+ * text, read here, and nothing of this directory has to be there. `telling` is for a caller
+ * that has to know whether the command was started from something the command cannot write:
+ * the step is given a fourth open file by the caller, and what it says on it is `STARTED`
+ * exactly when the command was started (sandbox.py, `enter-telling`).
  */
-export function launchCommand(sandbox, { account, command, cwd = "/", env = {}, inline = false }) {
+export function launchCommand(sandbox, { account, command, cwd = "/", env = {}, inline = false, telling = false }) {
   const { uid, gid } = accountIds(account);
   if (uid === 0 || gid === 0) throw new Error("nothing is launched into the sandbox as root");
   for (const [name, value] of Object.entries(env)) {
@@ -168,7 +171,7 @@ export function launchCommand(sandbox, { account, command, cwd = "/", env = {}, 
     "python3",
     "-I",
     ...(inline ? ["-c", readFileSync(INSIDE, "utf8")] : [INSIDE]),
-    "enter",
+    telling ? "enter-telling" : "enter",
     cwd,
     String(entries.length),
     ...entries,
@@ -176,10 +179,13 @@ export function launchCommand(sandbox, { account, command, cwd = "/", env = {}, 
   ];
 }
 
+/** What the last step of a `telling` launch has said when the command was started. */
+export const STARTED = "exec\n";
+
 /** Start `command` inside `sandbox` as `account`. Returns the child process. */
-export function launch(sandbox, { account, command, cwd, env, inline, stdio = ["ignore", "pipe", "pipe"] }) {
+export function launch(sandbox, { account, command, cwd, env, inline, telling, stdio = ["ignore", "pipe", "pipe"] }) {
   mustBeAvailable();
-  const [file, ...args] = launchCommand(sandbox, { account, command, cwd, env, inline });
+  const [file, ...args] = launchCommand(sandbox, { account, command, cwd, env, inline, telling });
   // The launcher's own steps run with a fixed environment; the command gets `env` and no more.
   return spawn(file, args, { stdio, env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin" } });
 }

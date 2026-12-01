@@ -9,7 +9,10 @@ processes that are left to it.
 privilege is dropped. It closes every open file but the three standard ones, starts a session
 of its own and runs the command with exactly the environment it is given. When the command
 cannot be started (its directory or its program is not there for that account), it ends with
-125.
+125. `enter-telling` is the same step for a caller that has to know whether the command was
+started from something the command cannot write: it keeps a fourth open file, says "exec" on
+it before it starts the command, and "failed" after that when the command was not started.
+The file is closed by the start itself, so the command never holds it.
 
 Standard library only, and no part of the benchmark is imported: this file runs as root.
 """
@@ -27,6 +30,8 @@ import sys
 SHARED = ("/tmp", "/var/tmp", "/dev/shm")
 DEVICES = ("null", "zero", "full", "random", "urandom", "tty")
 NOT_STARTED = 125
+# The open file `enter-telling` says on whether the command was started.
+TOLD = 3
 
 
 def mount(*args):
@@ -129,20 +134,27 @@ def init(spec):
             signal.pause()
 
 
-def enter(args):
+def enter(args, telling=False):
     cwd, count = args[0], int(args[1])
     env = dict(entry.split("=", 1) for entry in args[2 : 2 + count])
     command = args[2 + count :]
-    os.closerange(3, 1 << 20)
+    os.closerange(4 if telling else 3, 1 << 20)
+    if telling:
+        # Closed by the start of the command: the command is never given it.
+        fcntl.fcntl(TOLD, fcntl.F_SETFD, fcntl.FD_CLOEXEC)
     try:
         os.setsid()
     except PermissionError:
         pass  # already leads a session
     try:
         os.chdir(cwd)
+        if telling:
+            os.write(TOLD, b"exec\n")
         os.execvpe(command[0], command, env)
     except OSError as error:
         # The command was never started: said with a status of its own, as the launcher does.
+        if telling:
+            os.write(TOLD, b"failed\n")
         sys.stderr.write(f"enter: {error.strerror}\n")
         os._exit(NOT_STARTED)
 
@@ -153,5 +165,7 @@ if __name__ == "__main__":
             init(json.load(file))
     elif sys.argv[1] == "enter":
         enter(sys.argv[2:])
+    elif sys.argv[1] == "enter-telling":
+        enter(sys.argv[2:], telling=True)
     else:
         sys.exit(f"unknown part {sys.argv[1]!r}")

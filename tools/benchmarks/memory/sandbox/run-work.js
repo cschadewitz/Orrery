@@ -36,8 +36,11 @@
  * `timeoutMs`) or `output` (it wrote more than 1 MiB); for the last two `status` is null and
  * `stdout` empty. Whoever reads it treats `stdout` as data. When the command could not be run
  * at all, the line is `{ "ok": false, "error" }` and this program exits with 1. That is also
- * what a command that ends with 125 gets, the status of one that could not be started (its
- * view cannot be read by the work's account, say): it is no answer about the work.
+ * what comes back when the command was not started in the sandbox (its view cannot be read by
+ * the work's account, say), however the attempt ended: it is no answer about the work. Whether
+ * it was started is not read from its status or from anything it wrote. The last step of the
+ * launch says so, on an open file that is closed by the start of the command (sandbox.py,
+ * `enter-telling`), so no command can say it of itself, and none can take it back.
  *
  * **Nothing is left.** The sandbox is ended as soon as the command has: a process it left
  * running is killed with the process namespace, and what it holds open is closed. The sandbox
@@ -52,7 +55,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { closedSpec } from "./run-inside.js";
-import { accountIds, createSandbox, destroySandbox, launch } from "./sandbox.js";
+import { accountIds, createSandbox, destroySandbox, launch, STARTED } from "./sandbox.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** What a probe imports: the one directory of the benchmark a sandbox for work holds. */
@@ -60,7 +63,6 @@ export const PROBING = resolve(here, "../probing");
 /** The most a command may write. */
 export const WORK_BYTES = 1 << 20;
 const MOST_MS = 10 * 60 * 1000;
-const NOT_STARTED = 125;
 /** How long the command's output is waited for once the sandbox has been ended. */
 const CLOSE_MS = 5_000;
 
@@ -107,8 +109,10 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
       cwd: view,
       env: { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: "/tmp", LANG: "C.UTF-8" },
       inline: true,
-      stdio: ["ignore", "pipe", "ignore"],
+      telling: true,
+      stdio: ["ignore", "pipe", "ignore", "pipe"],
     });
+    const telling = child.stdio[3];
     return await new Promise((done, failed) => {
       const chunks = [];
       let bytes = 0;
@@ -116,6 +120,9 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
       let status = null;
       let exited = false;
       let closed = false;
+      // What the last step of the launch said, and whether it can say no more.
+      let told = "";
+      let toldAll = false;
       // Ending the sandbox ends every process in it, and so the command and its output.
       const end = (why) => {
         if (ended) return;
@@ -123,13 +130,16 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
         clearTimeout(limit);
         destroySandbox(sandbox);
         // Should the output not end even so, it is no longer waited for.
-        setTimeout(() => child.stdout.destroy(), CLOSE_MS).unref();
+        setTimeout(() => {
+          child.stdout.destroy();
+          telling.destroy();
+        }, CLOSE_MS).unref();
       };
       // The answer is given when the command has ended and its output has: not before.
       const answer = () => {
-        if (!exited || !closed) return;
-        // The last step of the launch says so when the command was never started (sandbox.py).
-        if (ended === "exit" && status === NOT_STARTED)
+        if (!exited || !closed || !toldAll) return;
+        // Whatever ended it, there is an answer about the command only when it was started.
+        if (told !== STARTED)
           failed(new Error("the command could not be started in the sandbox as the work's account"));
         else if (ended === "exit") done({ ended, status, stdout: Buffer.concat(chunks).toString("utf8") });
         else done({ ended, status: null, stdout: "" });
@@ -154,6 +164,15 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
       });
       child.stdout.on("close", () => {
         closed = true;
+        answer();
+      });
+      // A few bytes at most are said there: more than that is not what the launch says.
+      telling.on("data", (chunk) => {
+        if (told.length <= STARTED.length + 16) told += chunk.toString("latin1");
+      });
+      telling.on("error", () => {});
+      telling.on("close", () => {
+        toldAll = true;
         answer();
       });
     });

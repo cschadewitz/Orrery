@@ -331,6 +331,14 @@ describe.skipIf(unavailable() !== null)("memory benchmark: work run to be graded
     writeFileSync(join(closed, "package.json"), '{ "type": "module" }\n');
     const given = { account: WORK, view: closed, probes, command: [node, probe, "answers"], timeoutMs: 30_000 };
     await expect(runWork(given)).rejects.toThrow("the command could not be started in the sandbox");
+    // Nor is a program that is not there a command that failed.
+    const ran = (command) => runWork({ account: WORK, view, probes, command, timeoutMs: 30_000 });
+    await expect(ran(["/no/such/program"])).rejects.toThrow("the command could not be started in the sandbox");
+    // A command cannot say of itself that it was not started: the status of one that was not
+    // is a status like any other, and a failed check.
+    const itself = await ran([node, "-e", "process.exit(125)"]);
+    expect(itself).toEqual({ ended: "exit", status: 125, stdout: "" });
+    expect(() => probed(itself)).toThrow("the probe did not end well");
     const task = loadDefinitions().tasks.get("preference-result-objects");
     const check = task.requests.find((candidate) => candidate.id === "port").checks[1];
     const work = (command, { cwd, timeoutMs }) =>
