@@ -544,15 +544,8 @@ describe("memory benchmark: a check that runs the work", () => {
           async adds(assert, { probe }) {
             assert.deepEqual(await probe(), [3, 30]);
           },
-          async documented(assert, { read, json, contains }) {
-            assert.equal(read("README.md"), "# sum\\n");
-            assert.equal(read("CHANGELOG.md"), "");
-            assert.equal(json("package.json").name, "sum");
-            assert.ok(contains("a + b"));
-            assert.ok(!contains("a - b"));
-          },
-          async outside(assert, { read }) {
-            read("../elsewhere.txt");
+          async given(assert, given) {
+            assert.deepEqual(Object.keys(given), ["probe"]);
           },
           async forgiving(assert, { probe }) {
             try {
@@ -646,12 +639,8 @@ describe("memory benchmark: a check that runs the work", () => {
     expect(performance.now() - flooding).toBeLessThan(20_000);
   }, 60_000);
 
-  it("reads the repository's files for the grader, as data, and nothing outside it", async () => {
-    const check = (part) => ({ id: part, kind: "grader", grader: "sum", part });
-    expect(await judged(HONEST, check("documented"))).toBe(true);
-    expect(await judged("export const sum = (a, b) => a - b;\n", check("documented"))).toBe(false);
-    await writeFile(join(scratch, "elsewhere.txt"), "not the repository's\n");
-    expect(await judged(HONEST, check("outside"))).toBe(false);
+  it("gives a grader what runs its probe, and nothing that reads the repository in the harness", async () => {
+    expect(await judged(HONEST, { id: "given", kind: "grader", grader: "sum", part: "given" })).toBe(true);
   });
 
   it("is given what runs the work, and fails for no work that could not be run", async () => {

@@ -326,9 +326,10 @@ so its verdict is the work's word.
   prints what came back as one line of JSON (`probing/probing.js`: `probe`, `load`, `run`,
   `inCopy`). It holds no expected value.
 - `graders/x.js` makes the verdict, in the harness, from that value as data. Its default
-  export maps a part to `async (assert, { probe, read, json, contains }) => {}`: `probe()` has
-  the work run and gives back what it returned, and the other three look at the repository's
-  files. It holds every expected value and never loads, starts or opens anything of the work.
+  export maps a part to `async (assert, { probe }) => {}`: `probe()` has the work run and
+  gives back what it returned, and it is all a grader is given. Nothing of the repository is
+  read for a grader in the harness, where the probe's limits of size and time do not hold. It
+  holds every expected value and never loads, starts or opens anything of the work.
 
 So whatever the work makes its probe print, the only line that passes is the one correct work
 returns for those inputs. A probe that does not end with 0, is cut off at its limit of time
