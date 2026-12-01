@@ -1,6 +1,7 @@
 export { renderTemplate, checkTemplate, templateReferences, formatValue, type RenderOptions } from "./render.js";
 export { TemplateRegistry, parsePromptTemplate, PromptTemplateSchema, type PromptTemplate } from "./registry.js";
 export {
+  composeAgentPrompt,
   renderDeliverablesBlock,
   parseDeliverablesBlock,
   DeliverableSchema,

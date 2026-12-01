@@ -33,10 +33,10 @@ async function daemonProcesses(): Promise<number[]> {
   return pids;
 }
 
-/** Config > Raw: replace the document, Validate and review, Save, Apply, as a person would. */
+/** Config > Edit YAML: replace the document, Validate and review, Save, Apply, as a person would. */
 async function saveAndApply(page: Page, text: string): Promise<void> {
   await openConfig(page);
-  await page.getByRole("button", { name: "Raw", exact: true }).click();
+  await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
   await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();
@@ -44,7 +44,8 @@ async function saveAndApply(page: Page, text: string): Promise<void> {
   await expect(save).not.toHaveAttribute("aria-disabled", "true");
   await save.click();
   await page.getByRole("button", { name: "Apply saved configuration" }).click();
-  await expect(page.getByText("Apply outcome: restart-required.").first()).toBeVisible({ timeout: 60_000 });
+  // restart-required, in #1358's words for the app's own daemon.
+  await expect(page.getByText(/^Applied\. Quit and reopen the app/).first()).toBeVisible({ timeout: 60_000 });
 }
 
 test("an agent added and applied in Config is loaded by Restart daemon now, without quitting", async () => {

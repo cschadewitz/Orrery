@@ -1522,7 +1522,7 @@ templates.variant   { target; key; expectedSourceRevision; expectedCatalogRevisi
                       expectedConfigGeneration; pack }    → { key; text }
 templates.create    { target; expectedCatalogRevision; expectedConfigGeneration; id; name;
                       from?: { key; expectedSourceRevision } }
-                                                          → { key; path; text }   // 2.16
+                                                          → { key; path; text }   // 2.17
 templates.save      { candidate: TemplateCandidate; candidateRevision }
                                                           → { status: "saved"; candidateRevision; snapshot: TemplateCatalog }
 templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration; key;
@@ -1538,7 +1538,7 @@ TemplateCatalog: { target; catalogRevision; contextRevision; configRevision; gen
                    assets: { key; id; revision; version; requires; partials; usedBy; source }[];
                    assignments: { key; workflowId; nodeId; revision; templateId? }[];
                    workflows: { id; version }[]; errors: TemplateDiagnostic[];
-                   createTarget?: { folder; covered; pattern? }; createRefused? }  // 2.16
+                   createTarget?: { folder; covered; pattern? }; createRefused? }  // 2.17
 ```
 
 Saving and activating stay apart, as `config.set` and `config.apply` do. `templates.save`
@@ -1552,7 +1552,7 @@ the config, catalog, source and generation revisions it names, and a moved one i
 given. `templates.history` lists digests of acknowledged saves and activations, never old
 bodies. See [template integration](../../docs/implementation/m21-config-template-integration.md#production-contracts).
 
-**A new template (protocol 2.16, #1379).** `create` derives the source of a template that does
+**A new template (protocol 2.17, #1379).** `create` derives the source of a template that does
 not exist yet and writes nothing: front matter with the `id` and `name` and a body skeleton, or
 `from` a catalog source, a copy under the new id and name. Its file is `<folder>/<id>.md` under
 the catalog's `createTarget.folder`. The result's `key` is held pending, like a pack variant's,

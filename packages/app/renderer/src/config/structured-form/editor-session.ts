@@ -311,7 +311,7 @@ export class StructuredEditorSession {
       this.errors =
         candidate.draftSequence === this.sequence ? this.ports.safeErrors(result.result.validation.errors) : [];
       this.phase = this.edits.length > 0 ? "editing" : active ? "active" : "saved";
-      this.message = `Apply outcome: ${result.result.outcome}.`;
+      this.message = this.ports.outcomeMessage?.(result.result.outcome) ?? `Apply outcome: ${result.result.outcome}.`;
       this.saved = undefined; // Any next attempt needs fresh authoritative generations.
     } catch {
       if (this.live(operation)) this.failure("RESPONSE_LOST", true, candidate.draftSequence);

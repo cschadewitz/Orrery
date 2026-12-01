@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentSpecSchema } from "@orca/core";
 import { FakeClock, OrcaError, TemplateRegistry, WorkflowRegistry, parseWorkflow, silentLogger } from "@orca/core";
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, runLeaseResource, startDryRun } from "@orca/engine";
 import {
@@ -41,13 +42,42 @@ edges:
   - { from: gate, to: held }
 `;
 
+/**
+ * Two agent steps: the second's prompt quotes the note the first delivered, so text from a
+ * fixture reaches a rendered prompt - what the caller may see, and nothing durable.
+ */
+const AGENTED = `id: agented
+name: Agented
+version: "1"
+start: s
+nodes:
+  s: { type: start }
+  draft:
+    type: agent
+    agent: { id: writer }
+    prompt: "Draft a note."
+    produces: [{ kind: note, path: "notes/note.md" }]
+  edit:
+    type: agent
+    agent: { id: writer }
+    inputs: [{ kind: note }]
+    prompt: "Edit this note: {{ inputs.note.content }}"
+  done: { type: end }
+edges:
+  - { from: s, to: draft }
+  - { from: draft, to: edit }
+  - { from: edit, to: done }
+`;
+
 function orchestratorOver(stores = memoryStores(new FakeClock())) {
   const clock = new FakeClock();
   const sessionFactory = vi.fn(() => Promise.reject(new Error("a dry run opened a session")));
   const orchestrator = new Orchestrator({
     stores,
-    agents: new AgentRegistry(clock).addHost(new LocalHost({ id: "local", type: "local" })),
-    workflows: new WorkflowRegistry().register(parseWorkflow(GATED)),
+    agents: new AgentRegistry(clock)
+      .addHost(new LocalHost({ id: "local", type: "local" }))
+      .addAgent(AgentSpecSchema.parse({ id: "writer", command: "x", hostId: "local" })),
+    workflows: new WorkflowRegistry().register(parseWorkflow(GATED)).register(parseWorkflow(AGENTED)),
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider("/tmp"),
     humanInput: new PausingHumanInput(),
@@ -64,6 +94,7 @@ async function harness() {
   await mkdir(join(dir, "workflows"));
   await writeFile(join(dir, "orca.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
   await writeFile(join(dir, "workflows", "gated.yaml"), GATED);
+  await writeFile(join(dir, "workflows", "agented.yaml"), AGENTED);
   const config = new ConfigModel({ configDir: dir });
   const readConfig = async () => {
     const view = await config.get();
@@ -137,6 +168,44 @@ describe("workflowDrafts.dryRun", () => {
     const again = await call(h.ctx, "runs.dryRunReport", { runId: result.runId });
     expect(again.ok, JSON.stringify(again.error)).toBe(true);
     expect(RunsDryRunReportResultSchema.parse(again.result).report).toEqual(result.report);
+  });
+
+  it("returns each simulated prompt to its caller only, and persists none of it (#1380)", async () => {
+    const h = await harness();
+    const draft = await h.drafts.open("agented", { principalId: "local", read: async () => {}, write: async () => {} });
+    const marker = "MARKER-7f3c-only-for-the-caller";
+
+    const res = await call(h.ctx, "workflowDrafts.dryRun", {
+      workflowId: "agented",
+      expectedRevision: draft.revision,
+      fixtures: { agents: { draft: { artifacts: { note: `A note about ${marker}.` } } } },
+    });
+    expect(res.ok, JSON.stringify(res.error)).toBe(true);
+    const result = WorkflowDraftDryRunResultSchema.parse(res.result);
+    const prompts = result.simulatedPrompts!;
+    expect(prompts.omitted).toBe(0);
+    expect(prompts.prompts.map((p) => [p.runId, p.nodeId])).toEqual([
+      [result.runId, "draft"],
+      [result.runId, "edit"],
+    ]);
+    // Composed as live: the task, then the paragraph and the deliverables block the engine appends.
+    expect(prompts.prompts[0]!.text).toMatch(
+      /^Draft a note\.\n\nUse only the explicitly supplied[\s\S]*## Deliverables/,
+    );
+    expect(prompts.prompts[1]!.text).toContain(`Edit this note: A note about ${marker}.`);
+    expect(h.sessionFactory).not.toHaveBeenCalled();
+
+    // Nothing durable holds the rendered text: not the report, not the event log, not a run view.
+    expect(JSON.stringify(result.report)).not.toContain(marker);
+    expect(JSON.stringify(await h.stores.events.read(result.runId))).not.toContain(marker);
+    for (const [method, params] of [
+      ["runs.get", { runId: result.runId }],
+      ["runs.dryRunReport", { runId: result.runId }],
+    ] as const) {
+      const read = await call(h.ctx, method, params);
+      expect(read.ok, JSON.stringify(read.error)).toBe(true);
+      expect(JSON.stringify(read.result)).not.toContain(marker);
+    }
   });
 
   it("refuses a revision the draft has moved past, and a workflow with no draft", async () => {

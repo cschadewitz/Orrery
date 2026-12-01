@@ -261,13 +261,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the app offers starters only to a 2.15 daemon; a 2.14 client strips the fields.
  */
 /**
- * 2.16 (#1379) adds `templates.create` (a `config.write` command: a new prompt template, held
+ * 2.16 (#1380) adds an optional `simulatedPrompts` on the `workflowDrafts.dryRun` result: the
+ * prompt each agent step visit would have sent, as the live turn composes it, bounded, and
+ * returned to that caller only (never persisted, so `runs.dryRunReport` has no such field). An
+ * optional field joining an existing result: a 2.15 client strips it.
+ */
+/**
+ * 2.17 (#1379) adds `templates.create` (a `config.write` command: a new prompt template, held
  * pending until `templates.save` creates its file exclusively) and optional `createTarget` and
- * `createRefused` on the template catalog. A new method name in `hello.methods`: a 2.15 client
- * never calls it, and the app offers New template only to a daemon that lists it; a 2.15 client
+ * `createRefused` on the template catalog. A new method name in `hello.methods`: a 2.16 client
+ * never calls it, and the app offers New template only to a daemon that lists it; a 2.16 client
  * strips the fields.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 16 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 17 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

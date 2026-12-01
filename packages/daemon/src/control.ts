@@ -567,6 +567,8 @@ export class ControlModel {
         runId: handle.runId,
         run: await this.runView(handle.runId),
         report: await dryRunReport(this.orc, handle.runId),
+        // Only this caller's answer carries the rendered prompts; nothing durable does (#1380).
+        simulatedPrompts: handle.simulatedPrompts(),
         asOf: this.clock.isoNow(),
       };
     } finally {
