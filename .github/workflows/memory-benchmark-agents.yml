@@ -557,4 +557,4 @@ jobs:
               "$RUNNER_TEMP/read-back-$artifact.json" > /dev/null 2>&1 \
               || { echo "the artifact $artifact did not read back as this run's"; exit 1; }
             echo "the artifact $artifact reads back, and gives its qualified report again"
-          done"
+          done
