@@ -246,6 +246,8 @@ describe("the fail-closed line around ORCA's program (#1026)", () => {
       child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
       child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
       child.on("close", (exitCode) => done({ exitCode, stdout, stderr }));
+      // A line that exits without reading stdin can close the pipe first: ignore EPIPE.
+      child.stdin.on("error", () => undefined);
       child.stdin.end("{}");
     });
   };
@@ -483,6 +485,7 @@ describe("installing it in Codex", () => {
             let stderr = "";
             child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
             child.on("close", (code) => done({ code, stderr }));
+            child.stdin.on("error", () => undefined);
             child.stdin.end(input);
           });
         // A call ORCA's rules deny, decided and blocked as usual.
