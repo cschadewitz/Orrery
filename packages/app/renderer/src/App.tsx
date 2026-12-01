@@ -40,10 +40,12 @@ import { GuidedLaunchProvider } from "./guided-launch/launch-context.js";
 import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
+import { PaletteConnectAgent } from "./agents/palette-connect.js";
 import {
   describeRoute,
   configUrl,
   launchUrl,
+  connectAgentUrl,
   gateUrl,
   resolveRoute,
   runUrl,
@@ -354,7 +356,11 @@ export function App(): JSX.Element {
           ) : activeSurface.id === "agents" ? (
             /* `onOpen` is the route table's, as everywhere else: the policy panel's link to
                the Config form is a link to another object and there is one resolver (#165). */
-            <AgentsSurface connection={connection.state} onOpen={navigate} />
+            <AgentsSurface
+              connection={connection.state}
+              onOpen={navigate}
+              {...(route?.kind === "connect" ? { connect: route } : {})}
+            />
           ) : activeSurface.id === "workflows" ? (
             /* Workflows has its own place in the rail since the editor (#181): with no
                workflow named it is the list of them, and `orca://workflow/…` - a link, the
@@ -389,6 +395,7 @@ export function App(): JSX.Element {
                   }
                 : {})}
               {...(route?.kind === "config" ? { open: route.document } : {})}
+              onConnectAgent={() => navigate(connectAgentUrl())}
             />
           ) : activeSurface.id === "machines" ? (
             /* Every daemon at once (#882). Only the focused one's objects open, through the
@@ -426,6 +433,7 @@ export function App(): JSX.Element {
           workflow, from wherever a person is standing (#178). */}
       {window.orca.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
       <PaletteStartRun onOpen={navigate} />
+      <PaletteConnectAgent onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one

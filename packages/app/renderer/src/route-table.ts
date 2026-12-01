@@ -61,6 +61,8 @@ export type Route =
   | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
   | { kind: "agent"; surface: "agents"; agentId: string }
   | { kind: "launch"; surface: "config" }
+  /** `orca://connect` (#1371): the Agents surface with "Connect an agent" open. */
+  | { kind: "connect"; surface: "agents" }
   | { kind: "config"; surface: "config"; document: ConfigDocument };
 
 /** `build.2` — the node, and the attempt when one is named. */
@@ -153,6 +155,8 @@ export function resolveRoute(url: string): Route | undefined {
       return first === undefined ? undefined : { kind: "agent", surface: "agents", agentId: first };
     case "launch":
       return first === undefined ? { kind: "launch", surface: "config" } : undefined;
+    case "connect":
+      return first === undefined ? { kind: "connect", surface: "agents" } : undefined;
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
@@ -175,6 +179,9 @@ export const surfaceFor = (route: Route): SurfaceId => route.surface;
 const path = (type: string, id: string): string => `orca://${type}/${encodeURIComponent(id)}`;
 
 export const launchUrl = (): string => "orca://launch";
+
+/** "Connect an agent" on the Agents surface (#1371). */
+export const connectAgentUrl = (): string => "orca://connect";
 
 export const runUrl = (runId: string): string => path("run", runId);
 
@@ -313,6 +320,8 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "agent", id: route.agentId };
     case "launch":
       return { type: "launch", id: "guided launch" };
+    case "connect":
+      return { type: "agent", id: "connect an agent" };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orca.permissions.json" }

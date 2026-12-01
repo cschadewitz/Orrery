@@ -98,6 +98,8 @@ import { ConnectionMachine } from "./connection-state.js";
 import { DeepLinkQueue, ORCA_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
 import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
+import { locateLocalCommand } from "./first-run/agent-preflight.js";
+import type { AgentCommandLookup } from "../agent-presets.js";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "./store-switch.js";
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
@@ -1846,6 +1848,31 @@ ipcMain.handle("orca:daemonRestart.dismiss", (event) => {
     return { ok: false, error: { code: "UPDATE", message: "Invalid request" } };
   return { ok: true, result: daemonRestart.dismiss() };
 });
+ipcMain.handle(
+  "orca:agentConnect.detect",
+  async (event, params: unknown): Promise<BridgeResult<AgentCommandLookup>> => {
+    const command = (params as { command?: unknown } | null)?.command;
+    if (
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof command !== "string" ||
+      command.trim() === "" ||
+      command.length > 4096 ||
+      command.includes("\0")
+    )
+      return { ok: false, error: { code: "CONFIG_INVALID", message: "Give a command to look for." } };
+    const found = await locateLocalCommand(command.trim());
+    return {
+      ok: true,
+      result:
+        found.state === "handshake-required" && found.path
+          ? { state: "found", path: found.path }
+          : {
+              state:
+                found.state === "architecture" ? "architecture" : found.state === "missing" ? "missing" : "unavailable",
+            },
+    };
+  },
+);
 ipcMain.on("orca:update.read", (event) => {
   event.returnValue = updates.state;
 });

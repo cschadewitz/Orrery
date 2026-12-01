@@ -1,5 +1,5 @@
 /** Recursive #333 controls over injected rich metadata, with explicit absence and ordered edit batches. */
-import { useLayoutEffect, useRef, useState, type JSX } from "react";
+import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { Button, Card, ConfigField, Menu, Text, textClass } from "../../ui/index.js";
 import type { DocumentPath, EditAccess, EditIntent, FieldError, FieldShape } from "./contracts.js";
 import {
@@ -26,6 +26,8 @@ export interface StructuredFormProps {
   rowKey: (path: DocumentPath, index: number) => string;
   onShowRaw?: (path: DocumentPath) => void;
   referenceChoices?: (path: DocumentPath) => readonly string[] | undefined;
+  /** An action shown beside a list's add action, for the list at this path (the agents list's "Connect an agent", #1371). */
+  addAction?: (path: DocumentPath) => ReactNode;
 }
 
 function Action({
@@ -308,6 +310,7 @@ function ArrayEntries({
           label={`Add ${form.label} entry`}
           editsFor={(value) => [{ kind: "insert", path: form.path, index: entries.length, value }]}
         />
+        {form.addAction?.(form.path)}
       </div>
     </div>
   );
