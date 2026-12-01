@@ -46,8 +46,13 @@ itself while a step, a recovery or the last action's outcome wants the person.
 The settings form a first run lands on is its short view (#1362): about fifteen controls, the
 agent's id, name, command, roles and default model and where work happens, each labelled in
 words. Everything else is one click deeper under **Advanced**, in named groups, and Edit YAML is
-there too. Hosts and Remote daemons are not drawn while only this computer is listed and no
+there too. SSH hosts and Remote daemons are not drawn while only this computer is listed and no
 remote daemon is set.
+
+Machines have one vocabulary in copy (#1365): an **SSH host** is a computer ORCA reaches over SSH
+to run agents and workspaces on (`hosts:`); a **connection profile** is how the app reaches a
+daemon, saved on Machines; a **remote daemon** is another ORCA daemon that delegating agents send
+steps to (`remotes:`).
 
 First-run setup prepares a workspace before there is a daemon to talk to. It covers:
 - choosing directories, then **reviewing** them before any file is created

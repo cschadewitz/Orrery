@@ -31,6 +31,8 @@
  *   link to a different object than "the configuration" — so the document is the path,
  *   defaulting to the YAML. There is no third form: a link to one *field* would be a link
  *   into a file whose keys change, and the palette's config rows name documents.
+ *   `orca://config/settings` (#1365) is the same YAML shown as the settings form, and
+ *   `orca://agent/<id>/permissions` opens that agent's permissions, where they are edited.
  */
 import type { ConfigDocument } from "@orca/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
@@ -63,10 +65,12 @@ export type Route =
   | { kind: "workflows"; surface: "workflows"; create?: boolean }
   /** `orca://prompts[/<template id>]` (#1380): the Prompts tab of Workflows, a template selected. */
   | { kind: "prompts"; surface: "workflows"; templateId?: string }
-  | { kind: "agent"; surface: "agents"; agentId: string }
+  /** `orca://agent/<id>/permissions` (#1365) opens that agent's permissions, where they are edited. */
+  | { kind: "agent"; surface: "agents"; agentId: string; permissions?: boolean }
   /** `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. */
   | { kind: "launch"; surface: "config"; workflowId?: string }
-  | { kind: "config"; surface: "config"; document: ConfigDocument };
+  /** `orca://config/settings` (#1365) is the settings form rather than the YAML. */
+  | { kind: "config"; surface: "config"; document: ConfigDocument; form?: boolean };
 
 /** `build.2` — the node, and the attempt when one is named. */
 function parseStep(segment: string): StepAddress {
@@ -155,7 +159,11 @@ export function resolveRoute(url: string): Route | undefined {
             ...(parsed.searchParams.has("edit") ? { edit: true } : {}),
           };
     case "agent":
-      return first === undefined ? undefined : { kind: "agent", surface: "agents", agentId: first };
+      if (first === undefined) return undefined;
+      if (second === undefined) return { kind: "agent", surface: "agents", agentId: first };
+      return second === "permissions" && third === undefined
+        ? { kind: "agent", surface: "agents", agentId: first, permissions: true }
+        : undefined;
     case "workflows":
       return first === undefined
         ? { kind: "workflows", surface: "workflows", ...(parsed.searchParams.has("new") ? { create: true } : {}) }
@@ -176,6 +184,9 @@ export function resolveRoute(url: string): Route | undefined {
          rather than silently landing on the YAML: `orca://config/agents` is somebody
          expecting a link this app does not have. */
       if (first === undefined) return { kind: "config", surface: "config", document: "config" };
+      // The settings form (#1365): where a link that means "change this setting" lands.
+      if (first === "settings" && second === undefined)
+        return { kind: "config", surface: "config", document: "config", form: true };
       return first === "permissions" || first === "config"
         ? { kind: "config", surface: "config", document: first }
         : undefined;
@@ -222,6 +233,12 @@ export function planUrl(mode?: string, focus?: string): string {
 }
 
 export const agentUrl = (agentId: string): string => path("agent", agentId);
+
+/** One agent's permissions on the Agents surface, the one place they are edited (#1365). */
+export const agentPermissionsUrl = (agentId: string): string => `${agentUrl(agentId)}/permissions`;
+
+/** The settings form on Config, rather than the YAML the bare config URL opens (#1365). */
+export const settingsUrl = (): string => "orca://config/settings";
 
 /** The Config surface. The YAML is the bare URL; the ADR 0009 sidecar names itself. */
 export const configUrl = (document: ConfigDocument = "config"): string =>

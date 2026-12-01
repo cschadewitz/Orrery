@@ -97,12 +97,16 @@ export interface AgentsSurfaceProps {
   connection: ConnectionState;
   /**
    * Open an `orca://` URL — the chrome's route table (#165). The policy panel uses it to
-   * send a person to the Config form, which is where a *configured* rule is edited.
+   * send a person to Configuration, where an edit to a *configured* rule is reviewed and saved.
    */
   onOpen?: (url: string) => void;
+  /** The agent whose permissions a link named (`orca://agent/<id>/permissions`, #1365). */
+  openPermissions?: string;
+  /** A new object per delivered link, so the same link opens the panel again after it was closed. */
+  openRequest?: object;
 }
 
-export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.Element {
+export function AgentsSurface({ connection, onOpen, openPermissions, openRequest }: AgentsSurfaceProps): JSX.Element {
   const feed = useAgents();
   const { state, reload } = feed;
   const live = connection === "live";
@@ -121,6 +125,9 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
   const claims = state.phase === "ready" ? state.claims : EMPTY_CLAIMS;
 
   const openPolicy = useCallback((agentId: string) => setPolicyFor(agentId), []);
+  useEffect(() => {
+    if (openPermissions !== undefined) setPolicyFor(openPermissions);
+  }, [openPermissions, openRequest]);
   usePaletteActions(agents, claims, canRelease, openPolicy, feed.releaseClaim);
 
   return (

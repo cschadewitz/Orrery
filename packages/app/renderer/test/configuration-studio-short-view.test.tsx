@@ -31,6 +31,7 @@ function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
   const Providers = h.Providers;
   const onEdit = vi.fn<(edits: readonly EditIntent[]) => void>();
   const onShowRaw = vi.fn();
+  const onOpenPermissions = vi.fn<(agentId: string) => void>();
   let current = initial;
   function Subject(): JSX.Element {
     const [value, setValue] = useState(initial);
@@ -49,6 +50,7 @@ function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
           setValue(current);
         }}
         onShowRaw={onShowRaw}
+        onOpenPermissions={onOpenPermissions}
         referenceChoices={(path) => configurationReferenceChoices(value, undefined, path)}
         presentation={PRESENTATION}
         spelling=""
@@ -60,7 +62,7 @@ function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
       <Subject />
     </Providers>,
   );
-  return { onEdit, onShowRaw, current: () => current };
+  return { onEdit, onShowRaw, onOpenPermissions, current: () => current };
 }
 
 /** What a person can operate: fields, menus and buttons, outside the collapsed groups' own toggles. */
@@ -112,12 +114,12 @@ describe("the short settings view (#1362)", () => {
 
   it("does not draw Hosts while only this computer is listed, nor Remote daemons while there are none", () => {
     renderShort({ ...FIRST_RUN, hosts: [{ id: "local", type: "local" }], remotes: [] });
-    expect(screen.queryByRole("button", { name: "Hosts" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "SSH hosts" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remote daemons" })).toBeNull();
-    expect(screen.getByText(/Hosts and Remote daemons are added in Edit YAML/)).toBeTruthy();
+    expect(screen.getByText(/SSH hosts and Remote daemons are added in Edit YAML/)).toBeTruthy();
     cleanup();
     renderShort({ ...FIRST_RUN, hosts: [{ id: "box", type: "ssh", host: "box.example" }] });
-    expect(screen.getByRole("button", { name: "Hosts" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "SSH hosts" })).toBeTruthy();
   });
 
   it("names values set only in the file, and keeps them through an edit", () => {
@@ -290,5 +292,19 @@ describe("one place per concept in the settings form (#1365)", () => {
     expect(form.onEdit).toHaveBeenLastCalledWith([{ kind: "set", path: ["roles", "builder"], value: "codex" }]);
     fireEvent.change(screen.getByLabelText(/^planner/), { target: { value: "" } });
     expect(form.onEdit).toHaveBeenLastCalledWith([{ kind: "remove", path: ["roles", "planner"] }]);
+  });
+
+  it("links an agent's permissions to Agents instead of drawing them as fields (#1365)", () => {
+    const form = renderShort(
+      { ...FIRST_RUN, agents: [{ ...FIRST_RUN.agents[0], permissions: { default: "ask", rules: [] } }] },
+      [{ path: ["agents", 0, "permissions", "default"], message: "Must be allow, ask or deny." }],
+    );
+    const extras = screen.getByRole("button", { name: "More agent settings" });
+    if (extras.getAttribute("aria-expanded") !== "true") fireEvent.click(extras);
+    const group = screen.getByRole("group", { name: "Permissions" });
+    expect(within(group).queryByRole("combobox")).toBeNull();
+    expect(within(group).getByText("agents[0].permissions.default: Must be allow, ask or deny.")).toBeTruthy();
+    fireEvent.click(within(group).getByRole("button", { name: "Edit permissions for claude" }));
+    expect(form.onOpenPermissions).toHaveBeenCalledWith("claude");
   });
 });

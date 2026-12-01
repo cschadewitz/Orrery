@@ -48,7 +48,7 @@ export interface FieldPresentation {
   /** What the add button of a list says, such as "Add agent". */
   readonly addLabel?: string;
   /** A control that edits the whole key at once in place of its keys one by one (#1365). */
-  readonly control?: "capabilities" | "role-overrides";
+  readonly control?: "capabilities" | "role-overrides" | "permissions-link";
   /** An advanced key drawn in another level's group, such as a per-agent cap under Concurrency limits (#1365). */
   readonly drawnIn?: PresentationGroup;
 }
@@ -56,7 +56,7 @@ export interface FieldPresentation {
 export const PRESENTATION_GROUPS: Readonly<Record<PresentationGroup, { readonly label: string }>> = {
   "agent-extras": { label: "More agent settings" },
   "workspace-extras": { label: "More workspace settings" },
-  hosts: { label: "Hosts" },
+  hosts: { label: "SSH hosts" },
   remotes: { label: "Remote daemons" },
   capabilities: { label: "Tools and skills" },
   credentials: { label: "Credentials" },
@@ -133,14 +133,18 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
     },
   ),
   "agents[].defaultModel": basic("Default model", "Used when a run chooses none. One of this agent's models."),
-  "agents[].type": advanced("agent-extras", "Agent kind", "A local agent process, or another ORCA daemon."),
+  "agents[].type": advanced(
+    "agent-extras",
+    "Agent kind",
+    "A local agent process, or a remote daemon that runs the step.",
+  ),
   "agents[].hostId": advanced("agent-extras", "Host", "Where this agent runs. This computer when not set."),
   "agents[].sessionMode": advanced("agent-extras", "Session", "One session for a whole run, or a fresh one per step.", {
     choices: { "per-step": "Fresh per step", "per-run": "One per run" },
   }),
   "agents[].turnTimeoutMs": advanced("agent-extras", "Turn time limit", "How long one turn may run.", { unit: "ms" }),
   "agents[].env": advanced("agent-extras", "Environment", "Variables the agent starts with."),
-  "agents[].permissions": advanced("agent-extras", "Permissions"),
+  "agents[].permissions": advanced("agent-extras", "Permissions", undefined, { control: "permissions-link" }),
   "agents[].permissions.default": advanced("agent-extras", "When no rule matches"),
   "agents[].permissions.rules": advanced("agent-extras", "Permission rules"),
   "agents[].capabilities": advanced("agent-extras", "Tools and skills for this agent", undefined, {
@@ -210,7 +214,9 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   "workspace.taskDir": hidden("Kepler task folder", "workspace-extras"),
 
   // Hosts.
-  hosts: advanced("hosts", "Hosts", "Machines agents and workspaces can run on.", { addLabel: "Add host" }),
+  hosts: advanced("hosts", "SSH hosts", "Computers ORCA reaches over SSH to run agents and workspaces on.", {
+    addLabel: "Add SSH host",
+  }),
   "hosts[].id": advanced("hosts", "Host id"),
   "hosts[].type": advanced("hosts", "Kind", undefined, { choices: { local: "This computer", ssh: "SSH host" } }),
   "hosts[].workspaceRoot": advanced("hosts", "Workspace folder"),
@@ -417,7 +423,7 @@ export function spellingOf(shape: FieldShape, path: DocumentPath, spelling = "")
 
 /**
  * Groups not drawn while they hold nothing a person set (#1362): Hosts while only this computer
- * is listed, Remote daemons while there are none. They are added in Edit YAML until then.
+ * is listed (SSH hosts), Remote daemons while there are none. They are added in Edit YAML until then.
  */
 export function emptyGroup(group: PresentationGroup, value: unknown): boolean {
   if (group === "hosts")

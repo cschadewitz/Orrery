@@ -15,6 +15,7 @@ import {
 } from "./presentation.js";
 import { CapabilityChecklist } from "./capability-checklist.js";
 import { RoleOverrides } from "./role-overrides.js";
+import { PermissionsLink } from "./permissions-link.js";
 import {
   initialValue,
   isObject,
@@ -51,6 +52,8 @@ export interface StructuredFormProps {
   group?: PresentationGroup;
   /** The whole draft, for controls that read across keys (role overrides, #1365). The root sets it. */
   document?: unknown;
+  /** Open an agent's permissions on Agents, the one place they are edited (#1365). */
+  onOpenPermissions?: (agentId: string) => void;
 }
 
 function Action({
@@ -222,6 +225,7 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
   if (presentation?.control === "capabilities" && !unavailable(shape)) return <CapabilityChecklist form={form} />;
   if (presentation?.control === "role-overrides" && !unavailable(shape))
     return <RoleOverrides form={form} document={form.document} />;
+  if (presentation?.control === "permissions-link") return <PermissionsLink form={form} />;
   if (unavailable(shape)) {
     // A withheld default key is named with the file-only keys around it instead (#1362).
     if (compact && shape.visibility === "withheld") return null;

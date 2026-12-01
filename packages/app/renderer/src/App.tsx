@@ -364,7 +364,13 @@ export function App(): JSX.Element {
           ) : activeSurface.id === "agents" ? (
             /* `onOpen` is the route table's, as everywhere else: the policy panel's link to
                the Config form is a link to another object and there is one resolver (#165). */
-            <AgentsSurface connection={connection.state} onOpen={navigate} />
+            <AgentsSurface
+              connection={connection.state}
+              onOpen={navigate}
+              {...(route?.kind === "agent" && route.permissions
+                ? { openPermissions: route.agentId, openRequest: route }
+                : {})}
+            />
           ) : activeSurface.id === "workflows" ? (
             /* Workflows has its own place in the rail since the editor (#181): with no
                workflow named it is the list of them, and `orca://workflow/…` - a link, the
@@ -403,6 +409,7 @@ export function App(): JSX.Element {
                Workflows surface above (#177, #181) rather than on a config document. */
             <ConfigSurface
               connection={connection.state}
+              onOpen={navigate}
               {...(window.orca.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
               {...(route?.kind === "launch"
                 ? {
@@ -410,7 +417,9 @@ export function App(): JSX.Element {
                     onCloseLaunch: closeLaunch,
                   }
                 : {})}
-              {...(route?.kind === "config" ? { open: route.document, openRequest: route } : {})}
+              {...(route?.kind === "config"
+                ? { open: route.document, openRequest: route, ...(route.form ? { openForm: true } : {}) }
+                : {})}
             />
           ) : activeSurface.id === "machines" ? (
             /* Every daemon at once (#882). Only the focused one's objects open, through the
