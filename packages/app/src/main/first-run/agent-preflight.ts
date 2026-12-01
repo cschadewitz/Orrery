@@ -25,34 +25,24 @@ export function machOArchitectureMismatch(header: Buffer, platform: string, arch
   const cpu = header.readUInt32LE(4);
   return cpu !== (arch === "arm64" ? 0x100000c : 0x1000007);
 }
-export async function inspectLocalTool(agent: {
-  id: string;
-  command: string;
-  args?: readonly string[];
-  env: Record<string, string>;
-}): Promise<FirstRunAgentCheck> {
-  const result = (state: FirstRunAgentCheck["state"]): FirstRunAgentCheck => ({
-    agentId: agent.id,
-    state,
-    evidence: {
-      configuredRoute: configuredRoute(agent.command, agent.args),
-      support: "unknown",
-      version: "unknown",
-      architecture: state === "architecture" ? "mismatch" : "unknown",
-      acp: "not-checked",
-      signIn: "unknown",
-      exactCommand: "unsupported",
-    },
-  });
-  const candidates = isAbsolute(agent.command)
-    ? [agent.command]
-    : agent.command.includes("/") || agent.command.includes("\\")
+/**
+ * Where `command` resolves on this computer, as the first-run check sees it: an absolute path
+ * as given, a bare name through `PATH` (the first 64 absolute entries), anything else nowhere.
+ * Reads at most a file's first eight bytes; never runs it.
+ */
+export async function locateLocalCommand(
+  command: string,
+  pathVariable: string | undefined = process.env.PATH,
+): Promise<{ state: FirstRunAgentCheck["state"]; path?: string }> {
+  const candidates = isAbsolute(command)
+    ? [command]
+    : command.includes("/") || command.includes("\\")
       ? []
-      : (agent.env.PATH ?? process.env.PATH ?? "")
+      : (pathVariable ?? "")
           .split(delimiter)
           .filter(isAbsolute)
           .slice(0, 64)
-          .map((path) => join(path, agent.command));
+          .map((path) => join(path, command));
   let state: FirstRunAgentCheck["state"] = "missing";
   for (const candidate of candidates) {
     try {
@@ -76,8 +66,8 @@ export async function inspectLocalTool(agent: {
           continue;
         }
         if (machOArchitectureMismatch(header.subarray(0, bytesRead), process.platform, process.arch))
-          return result("architecture");
-        return result("handshake-required");
+          return { state: "architecture", path: candidate };
+        return { state: "handshake-required", path: candidate };
       } finally {
         await file.close();
       }
@@ -86,5 +76,26 @@ export async function inspectLocalTool(agent: {
         state = "unavailable";
     }
   }
-  return result(state);
+  return { state };
+}
+export async function inspectLocalTool(agent: {
+  id: string;
+  command: string;
+  args?: readonly string[];
+  env: Record<string, string>;
+}): Promise<FirstRunAgentCheck> {
+  const { state } = await locateLocalCommand(agent.command, agent.env.PATH ?? process.env.PATH);
+  return {
+    agentId: agent.id,
+    state,
+    evidence: {
+      configuredRoute: configuredRoute(agent.command, agent.args),
+      support: "unknown",
+      version: "unknown",
+      architecture: state === "architecture" ? "mismatch" : "unknown",
+      acp: "not-checked",
+      signIn: "unknown",
+      exactCommand: "unsupported",
+    },
+  };
 }

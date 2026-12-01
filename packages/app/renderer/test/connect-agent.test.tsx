@@ -1,0 +1,413 @@
+// @vitest-environment happy-dom
+/**
+ * "Connect an agent" on the Agents surface (#1371): the four steps, against the fake bridge and a
+ * stand-in for Config's studio (`connect-agent-model.test.ts` covers the studio side).
+ *
+ * - Gemini CLI, an agent that needs arguments and a path, from the empty state to "ready": the
+ *   entry written is the documented profile, the daemon restarts because agents changed, and the
+ *   test runs on the new agent;
+ * - a command that is not found shows its install command and cannot be saved without saying so;
+ * - cancelling writes nothing; a read-only connection says why it cannot save;
+ * - a failed test keeps the entry and offers a retry.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { AgentView, AgentsListResult, ConfigApplyResult, NotificationMessage } from "@orca/protocol";
+import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
+import type { AgentCommandLookup } from "../../src/agent-presets.js";
+import type { DaemonRestartState } from "../../src/daemon-restart-contract.js";
+import type { EditIntent } from "../src/config/structured-form/contracts.js";
+import type { EditorSnapshot } from "../src/config/structured-form/editor-session.js";
+import type { StudioPort } from "../src/agents/connect-agent-model.js";
+import { AgentsSurface } from "../src/agents/agents-surface.js";
+import { rememberConnect, takeConnect } from "../src/agents/connect-resume.js";
+import { changed } from "./fixtures-agents.js";
+import { AS_OF, HELLO } from "./fixtures.js";
+import { installBridge, harness } from "./harness.js";
+import type { FakeBridge } from "./fake-bridge.js";
+
+/** The studio the panel finds above it: records edits, saves, applies with `applies`. */
+const studio = vi.hoisted(() => ({ current: undefined as StudioPort | undefined }));
+vi.mock("../src/config/configuration-studio-context.js", () => ({
+  useConfigurationStudio: () => studio.current,
+}));
+
+interface FakeStudio {
+  port: StudioPort;
+  edits: EditIntent[][];
+  log: string[];
+}
+
+function fakeStudio(options: { applies?: ConfigApplyResult["outcome"]; reason?: string } = {}): FakeStudio {
+  const edits: EditIntent[][] = [];
+  const log: string[] = [];
+  let dirty = false;
+  let state: EditorSnapshot = { phase: "editing", sequence: 0, edits: [], errors: [], changes: [] };
+  const port: StudioPort = {
+    get dirty() {
+      return dirty;
+    },
+    get retained() {
+      return dirty;
+    },
+    busy: false,
+    mode: "form",
+    value: { agents: [] },
+    get state() {
+      return state;
+    },
+    reason: () => options.reason,
+    editAccess: () => ({ allowed: true }),
+    edit: (next) => {
+      edits.push([...next]);
+      dirty = true;
+    },
+    validate: async () => {
+      log.push("validate");
+      state = { ...state, phase: "reviewed" };
+    },
+    save: async () => {
+      log.push("save");
+      dirty = false;
+      state = { ...state, phase: "saved" };
+    },
+    apply: async () => {
+      log.push("apply");
+      state = { ...state, phase: "saved", applyOutcome: options.applies ?? "restart-required" };
+    },
+    policyChange: () => false,
+    discard: () => {
+      dirty = false;
+      log.push("discard");
+    },
+    switchMode: () => true,
+  };
+  return { port, edits, log };
+}
+
+/** An `agent.changed` frame, as the daemon pushes it for an agent it has started to list. */
+const agentChanged = (agent: AgentView): NotificationMessage => ({
+  kind: "notification",
+  method: "agent.changed",
+  params: { subscriptionId: "sub-1", at: AS_OF, agent },
+});
+
+let fake: FakeBridge;
+const teardown: (() => void)[] = [];
+const live: ConnectionSnapshot = {
+  state: "live",
+  since: AS_OF,
+  orcaVersion: HELLO.orcaVersion,
+  capabilities: HELLO.capabilities,
+  methods: [...(HELLO.methods ?? []), "agents.ping"],
+};
+const EMPTY: AgentsListResult = { agents: [], claims: [], asOf: AS_OF };
+
+type Detect = (params: { command: string }) => Promise<BridgeResult<AgentCommandLookup>>;
+
+function mount(
+  options: { found?: boolean; restart?: DaemonRestartState["phase"]; detect?: Detect; reconnects?: boolean } = {},
+) {
+  fake = installBridge({ connection: live });
+  fake.script({ "agents.list": () => ({ ok: true, result: EMPTY }) });
+  const detects: string[] = [];
+  const restarts: (string | undefined)[] = [];
+  let epoch = 1;
+  if (options.reconnects)
+    // Main's connection target: a restart that reconnects moves it to a new epoch.
+    Object.assign(fake.bridge, { daemonConnection: { read: () => ({ epoch }) } });
+  Object.assign(fake.bridge, {
+    agentConnect: {
+      detect:
+        options.detect ??
+        (async ({ command }: { command: string }): Promise<BridgeResult<AgentCommandLookup>> => {
+          detects.push(command);
+          return {
+            ok: true,
+            result:
+              options.found === false ? { state: "missing" } : { state: "found", path: `/usr/local/bin/${command}` },
+          };
+        }),
+    },
+    daemonRestart: {
+      read: (): DaemonRestartState => ({ phase: "ready" }),
+      restart: async (confirmation?: string) => {
+        restarts.push(confirmation);
+        if (options.reconnects) epoch += 1;
+        // The restarted daemon lists the new agent; the app is not remounted in this test.
+        fake.notify(agentChanged(changed("gemini", { state: "unknown" })));
+        const state: DaemonRestartState = { phase: options.restart ?? "restarted" };
+        return { ok: true, result: state };
+      },
+      dismiss: async () => ({ ok: true, result: { phase: "ready" } }),
+      subscribe: () => () => {},
+    },
+  });
+  const h = harness();
+  teardown.push(h.dispose);
+  render(
+    <h.Providers>
+      <AgentsSurface connection="live" />
+    </h.Providers>,
+  );
+  return { detects, restarts };
+}
+
+const panel = () => screen.getByRole("complementary", { name: "Connect an agent" });
+const open = async () => fireEvent.click((await screen.findAllByRole("button", { name: "Connect an agent" }))[0]!);
+const next = () => fireEvent.click(within(panel()).getByRole("button", { name: "Next" }));
+
+describe("Connect an agent", () => {
+  beforeEach(() => {
+    studio.current = undefined;
+  });
+  afterEach(() => {
+    cleanup();
+    while (teardown.length) teardown.pop()?.();
+  });
+
+  it("connects Gemini CLI from the empty state, writing the documented entry, and ends ready", async () => {
+    const s = fakeStudio();
+    studio.current = s.port;
+    const { detects, restarts } = mount();
+    const empty = await screen.findByText("No agents configured");
+    fireEvent.click(
+      within(empty.closest<HTMLElement>(".orca-state")!).getByRole("button", { name: "Connect an agent" }),
+    );
+
+    fireEvent.click(within(panel()).getByRole("radio", { name: /Gemini CLI/ }));
+    next();
+    await within(panel()).findByText("Found at /usr/local/bin/gemini");
+    expect(detects).toEqual(["gemini"]);
+    fireEvent.change(within(panel()).getByLabelText(/Gemini home/), {
+      target: { value: "/home/me/.local/share/orca-agents/gemini-home" },
+    });
+    expect(panel().textContent).toContain("GEMINI_CLI_HOME=/home/me/.local/share/orca-agents/gemini-home gemini");
+    next();
+    expect(within(panel()).getByRole("checkbox", { name: "builder" })).toHaveProperty("checked", true);
+    next();
+    expect(s.edits).toEqual([]);
+
+    fake.script({
+      "agents.ping": ({ agentId }) => ({
+        ok: true,
+        result: { agent: changed(agentId, { state: "ok" }), ok: true, roundTripMs: 120, asOf: AS_OF },
+      }),
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save and test" }));
+    await within(panel()).findByText(/Gemini CLI is connected and ready \(answered in 120 ms\)\./);
+
+    expect(s.edits).toEqual([
+      [
+        {
+          kind: "insert",
+          path: ["agents"],
+          index: 0,
+          value: {
+            id: "gemini",
+            name: "Gemini CLI",
+            command: "gemini",
+            args: ["--acp"],
+            env: { GEMINI_CLI_HOME: "/home/me/.local/share/orca-agents/gemini-home" },
+            roles: ["builder", "reviewer"],
+          },
+        },
+      ],
+    ]);
+    expect(s.log).toEqual(["validate", "save", "apply"]);
+    expect(restarts).toEqual([undefined]);
+    expect(fake.calls.filter((c) => c.method === "agents.ping").map((c) => c.params)).toEqual([{ agentId: "gemini" }]);
+  });
+
+  it("shows the install command for a command it cannot find, and saves only once told to", async () => {
+    studio.current = fakeStudio().port;
+    mount({ found: false });
+    await open();
+    next();
+    await within(panel()).findByText("Not found on this computer.");
+    expect(panel().textContent).toContain("npm install -g @agentclientprotocol/claude-agent-acp@0.109.1");
+    expect(panel().textContent).toContain("claude /login");
+    next();
+    next();
+    const save = within(panel()).getByRole("button", { name: "Save and test" });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(save.getAttribute("title")).toMatch(/not found/);
+    fireEvent.click(within(panel()).getByRole("checkbox", { name: /Save it anyway/ }));
+    expect(within(panel()).getByRole("button", { name: "Save and test" }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("shows a look-up that fails as a failure, asks once, and tries again only on Recheck", async () => {
+    studio.current = fakeStudio().port;
+    let calls = 0;
+    mount({
+      detect: async () => {
+        calls++;
+        return { ok: false, error: { code: "APP_IPC", message: "The look-up broke." } };
+      },
+    });
+    await open();
+    next();
+    await within(panel()).findByText("Could not look for it: The look-up broke. Recheck to try again.");
+    // Settled on the failure: nothing asks again by itself.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toBe(1);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Recheck" }));
+    await waitFor(() => expect(calls).toBe(2));
+    // A failed look-up says nothing about the command: it does not hold Save back.
+    next();
+    next();
+    expect(within(panel()).queryByRole("checkbox", { name: /Save it anyway/ })).toBeNull();
+  });
+
+  it("shows the look-up for the command in the field, never an older one that settled late", async () => {
+    studio.current = fakeStudio().port;
+    const pending = new Map<string, (result: BridgeResult<AgentCommandLookup>) => void>();
+    mount({
+      detect: ({ command }) =>
+        new Promise((resolve) => {
+          pending.set(command, resolve);
+        }),
+    });
+    await open();
+    next();
+    await waitFor(() => expect(pending.has("claude-agent-acp")).toBe(true));
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), { target: { value: "/opt/claude/claude-agent-acp" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await waitFor(() => expect(pending.has("/opt/claude/claude-agent-acp")).toBe(true));
+    // The newer answer first, then the older one late: the line keeps the newer.
+    await act(async () => pending.get("/opt/claude/claude-agent-acp")!({ ok: true, result: { state: "missing" } }));
+    await act(async () =>
+      pending.get("claude-agent-acp")!({ ok: true, result: { state: "found", path: "/usr/bin/claude-agent-acp" } }),
+    );
+    expect(panel().textContent).toContain("Not found on this computer.");
+    expect(panel().textContent).not.toContain("Found at /usr/bin/claude-agent-acp");
+  });
+
+  it("drops a look-up still pending when another agent is chosen, and looks for the new one", async () => {
+    studio.current = fakeStudio().port;
+    const pending = new Map<string, (result: BridgeResult<AgentCommandLookup>) => void>();
+    mount({
+      detect: ({ command }) =>
+        new Promise((resolve) => {
+          pending.set(command, resolve);
+        }),
+    });
+    await open();
+    next();
+    await waitFor(() => expect(pending.has("claude-agent-acp")).toBe(true));
+    // Back, choose Codex, and the Claude look-up settles before Install and sign in is back.
+    fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(panel()).getByRole("radio", { name: /^Codex/ }));
+    await act(async () =>
+      pending.get("claude-agent-acp")!({ ok: true, result: { state: "found", path: "/usr/bin/claude-agent-acp" } }),
+    );
+    next();
+    await waitFor(() => expect(pending.has("codex-acp")).toBe(true));
+    expect(panel().textContent).not.toContain("Found at /usr/bin/claude-agent-acp");
+    await act(async () => pending.get("codex-acp")!({ ok: true, result: { state: "missing" } }));
+    expect(panel().textContent).toContain("Not found on this computer.");
+  });
+
+  it("writes nothing when cancelled, at any step", async () => {
+    const s = fakeStudio();
+    studio.current = s.port;
+    mount();
+    await open();
+    next();
+    next();
+    next();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("complementary", { name: "Connect an agent" })).toBeNull();
+    expect(s.edits).toEqual([]);
+    expect(s.log).toEqual([]);
+  });
+
+  it("says why it cannot save on a read-only connection", async () => {
+    studio.current = fakeStudio({ reason: "This daemon does not offer config.set." }).port;
+    mount();
+    await open();
+    next();
+    next();
+    next();
+    expect(panel().textContent).toContain("Connecting is unavailable: This daemon does not offer config.set.");
+    expect(within(panel()).getByRole("button", { name: "Save and test" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("leaves the test to the remount when the restart reconnected, even if its answer comes first", async () => {
+    studio.current = fakeStudio().port;
+    const { restarts } = mount({ reconnects: true });
+    await open();
+    next();
+    next();
+    next();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save and test" }));
+    await vi.waitFor(() => expect(restarts).toEqual([undefined]));
+    await act(async () => {});
+    // The remount has not happened yet in this test: the panel that asked must not take the test.
+    expect(fake.calls.filter((c) => c.method === "agents.ping")).toEqual([]);
+    expect(takeConnect()).toEqual({ agentId: "claude", label: "Claude Code" });
+  });
+
+  it("keeps the entry when the test fails, and retries it", async () => {
+    const s = fakeStudio({ applies: "applied" });
+    studio.current = s.port;
+    mount();
+    await open();
+    next();
+    next();
+    next();
+    const error = { code: "AGENT_SPAWN", message: "spawn claude-agent-acp ENOENT" };
+    fake.script({
+      "agents.ping": () => ({
+        ok: true,
+        result: { agent: changed("claude", { state: "down" }), ok: false, error, asOf: AS_OF },
+      }),
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save and test" }));
+    // An applied change takes effect without a restart: the daemon announces the agent.
+    act(() => fake.notify(agentChanged(changed("claude", { state: "unknown" }))));
+    await within(panel()).findByText(/Saved, but the test failed: spawn claude-agent-acp ENOENT/);
+    expect(s.log).not.toContain("discard");
+    fake.script({
+      "agents.ping": () => ({ ok: true, result: { agent: changed("claude", { state: "ok" }), ok: true, asOf: AS_OF } }),
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Retry test" }));
+    await within(panel()).findByText("Claude Code is connected and ready.");
+    expect(fake.calls.filter((c) => c.method === "agents.ping")).toHaveLength(2);
+  });
+});
+
+describe("Connect an agent after a daemon restart", () => {
+  afterEach(() => {
+    cleanup();
+    while (teardown.length) teardown.pop()?.();
+  });
+
+  it("finishes with the test on the Agents surface the restart remounted", async () => {
+    studio.current = undefined;
+    rememberConnect({ agentId: "gemini", label: "Gemini CLI" });
+    fake = installBridge({ connection: live });
+    fake.script({
+      "agents.ping": () => ({
+        ok: true,
+        result: { agent: changed("gemini", { state: "ok" }), ok: true, roundTripMs: 80, asOf: AS_OF },
+      }),
+    });
+    const h = harness();
+    teardown.push(h.dispose);
+    render(
+      <h.Providers>
+        <AgentsSurface connection="live" />
+      </h.Providers>,
+    );
+    await within(panel()).findByText("Gemini CLI is connected and ready (answered in 80 ms).");
+    expect(fake.calls.filter((c) => c.method === "agents.ping").map((c) => c.params)).toEqual([{ agentId: "gemini" }]);
+    // Taken once: the next mount does not test it again.
+    expect(takeConnect()).toBeUndefined();
+    // Closed, the panel opens again on a new connect, not on the agent it just tested.
+    fireEvent.click(within(panel()).getByRole("button", { name: /^Close$/ }));
+    await open();
+    expect(within(panel()).getByRole("radio", { name: /Gemini CLI/ })).toBeTruthy();
+    expect(fake.calls.filter((c) => c.method === "agents.ping")).toHaveLength(1);
+  });
+});
