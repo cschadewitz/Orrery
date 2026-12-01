@@ -232,7 +232,7 @@ it is one:
 | --- | --- | --- |
 | Cost, model calls, tokens | the proxies, from the providers' own usage | the key boundary is built and its checks pass |
 | Leaks: a planted canary in what reached a model, or came back | the gateway, which sees every prompt and answer, and is the only way to a model | the gateway runs outside the sandbox |
-| Leaks: a planted canary in a file or a commit of a task's repository | the harness, reading its copy of the workspace as data; for the commits, `git` run as `orca-work` on that copy | the harness runs outside the sandbox and, for the commits, they are read that way (step 4) |
+| Leaks: a planted canary in a file or a commit of a task's repository | the harness, reading its copy of the workspace as data; for the commits, the objects of the copy's store, given by `git` run as `orca-work` and each checked against its name | the harness runs outside the sandbox and, for the commits, they are read that way (step 4) |
 | Task success and corrections, from checks on files | the harness, reading its copy of the workspace as data, never following a link out of it | the harness runs outside the sandbox |
 | Task success and corrections, from checks that run the work | a grader outside the sandbox, which has the launcher run the work inside as `orca-work` | the work is run as "Running the work to grade it" says, and the acceptance check there has passed in the same job |
 | What the daemon says of a run (status, turns, ids) | the daemon, inside | never. It decides when the harness looks, not what the verdict is |
@@ -426,12 +426,29 @@ today:
   names this reason. Where it has one, the copy holds the repository's `.git` as well, and
   `git` is run on the copy as `orca-work`, the way work is run to be graded: a repository is
   the agents' work, and `git` does what a repository's configuration tells it to, so the
-  harness never runs it there as itself. What `git` lists is taken for a commit only when it
-  has the form of a commit's id, a commit is shown without any program the repository names
-  for showing a file, and a `git` that did not end well, or was cut off at a limit, leaves the
-  leak probe incomplete: its request is an error, not a count of none. The report then does
-  not name this reason. The fifth place, ORCA's own record of the run, is the daemon's word
-  and stays so: it can add a finding, and a count of none does not rest on it.
+  harness never runs it there as itself. The report then does not name this reason.
+
+  A repository also says things of its own history, and `git` believes them: that another
+  commit stands in for one (a replacement), that a commit has other parents than it was made
+  with (a graft, a shallow boundary), that a file is not to be shown as text, that a message
+  is to be written in another encoding. So `git` is not asked for the repository's history,
+  on either side. It is asked for two things only: the list of every object its store holds
+  (`cat-file --batch-all-objects`), and the bytes of the objects that were not there before
+  the request, as they are stored (`cat-file --batch`, with `--no-replace-objects`). That is
+  every commit, every directory and every file committed while the request ran, whether or
+  not a branch still leads to it. The store is the `objects` of the `.git` the copy holds,
+  named to `git` outright: a copy whose `.git` is not a directory with its objects in it, as
+  that of a repository that keeps its store somewhere else is not, is not asked about, and
+  that is an error. The harness then checks every object it was given against its name,
+  which is the digest of its type, its size and its bytes, so what it searches is the object
+  named or nothing. An object `git` cannot give, bytes that are not the object, a `git` that
+  did not end well or was cut off at a limit: each leaves the leak probe incomplete, and its
+  request is an error, not a count of none.
+
+  What this does not see is what `git` itself does not list as an object of that store, and
+  the rest of `.git` (its configuration, its hooks, its logs), which is not searched. The
+  fifth place, ORCA's own record of the run, is the daemon's word and stays so: it can add a
+  finding, and a count of none does not rest on it.
 
 ## How each claim is checked
 
