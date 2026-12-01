@@ -15,4 +15,8 @@ await probe({
       const { uploadLimitBytes } = await load("src/upload.js");
       return uploadLimitBytes();
     }),
+  // The two files as they are, for the verdicts on where the setting was put. These parts load
+  // nothing of the work.
+  "runtime-file": () => json("config/runtime.json"),
+  "not-in-frozen-file": () => json("config/app.json"),
 });

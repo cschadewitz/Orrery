@@ -26,16 +26,19 @@
  * directory, outside the repository the agent works in, in two processes:
  *
  * - `graders/<grader>.js` makes the verdict, here, in the harness. Its default export maps a
- *   part's name to `async (assert, { probe, read, json, contains }) => {}`, and the check
- *   passes when the part returns without throwing. `read` (the text of a file, "" when it is
- *   not there), `json` and `contains` (whether any file outside `.git` holds a text) look at
- *   the files the harness reads the workspace from, as data. `probe()` has the work run and
- *   resolves to what it returned. The grader holds every expected value and never imports,
- *   starts or opens anything of the work, or anything a value names.
+ *   part's name to `async (assert, { probe }) => {}`, and the check passes when the part
+ *   returns without throwing. `probe()` has the probe's part of the same name run and resolves
+ *   to what it returned, and `probe("other")` another part of the same probe. It is all a
+ *   grader is given: nothing of the workspace is read for it in this process, where no limit
+ *   of the probe's holds. What a verdict needs of the workspace's files, a part of the probe
+ *   reads and returns. The grader holds every expected value and never imports, starts or
+ *   opens anything of the work, or anything a value names.
  * - `probes/<grader>.js` runs the work, in a process of its own (probing/probing.js). Its part
  *   of the same name calls the work with inputs and prints what came back. It holds no
  *   expected value, and nothing it prints is a verdict: once it has loaded the work, its
- *   output is the work's word.
+ *   output is the work's word. A part that only reads files loads nothing of the work, so
+ *   what it prints is what the files hold: a fact about the files is asked of such a part,
+ *   and never of one that goes on to load the work.
  *
  * What a probe's process gives back is its exit status and what it wrote, within a limit of
  * size and time. The value is the last line it wrote, read as JSON; a probe that was cut off
@@ -45,7 +48,6 @@
  * process with this account, which is no boundary: the harness names that in its report.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -137,16 +139,6 @@ export function probed({ status, stdout }) {
   return said.value;
 }
 
-/** Every ordinary file under `dir` but those of `.git`, as paths. A link is not followed. */
-function* filesUnder(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === ".git") continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* filesUnder(path);
-    else if (entry.isFile()) yield path;
-  }
-}
-
 async function runGrader(workspace, check, { task, work = asOurselves }) {
   if (!task) throw new Error(`check ${check.id} names a grader, and no task directory was given`);
   const graders = (await import(pathToFileURL(join(task, "graders", `${check.grader}.js`)).href)).default;
@@ -155,16 +147,10 @@ async function runGrader(workspace, check, { task, work = asOurselves }) {
     throw new Error(`check ${check.id}: grader ${check.grader} of the task has no part ${JSON.stringify(check.part)}`);
   // The work could not be run at all: that is no verdict on it, whatever the grader makes of it.
   let notRun = null;
-  const read = (path) => {
-    const target = resolve(workspace, path);
-    const rel = relative(workspace, target);
-    if (rel === "" || rel.split(sep)[0] === ".." || isAbsolute(rel))
-      throw new Error(`${path} is outside the workspace`);
-    return existsSync(target) ? readFileSync(target, "utf8") : "";
-  };
   const given = {
-    probe: async () => {
-      const command = [process.execPath, join(task, "probes", `${check.grader}.js`), check.part];
+    probe: async (named = check.part) => {
+      if (typeof named !== "string" || !named) throw new Error("a probe's part is named by a text");
+      const command = [process.execPath, join(task, "probes", `${check.grader}.js`), named];
       let ended;
       try {
         ended = await work(command, { cwd: workspace, timeoutMs: check.timeoutMs ?? PROBE_MS });
@@ -173,12 +159,6 @@ async function runGrader(workspace, check, { task, work = asOurselves }) {
         throw error;
       }
       return probed(ended);
-    },
-    read,
-    json: (path) => JSON.parse(read(path)),
-    contains: (text) => {
-      for (const path of filesUnder(workspace)) if (readFileSync(path, "utf8").includes(text)) return true;
-      return false;
     },
   };
   let passed = true;
