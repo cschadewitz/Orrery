@@ -3,14 +3,18 @@
  * arms and writes one report. Needs built packages (`pnpm run build`) for the daemon.
  *
  *   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory
- *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--scratch DIR] [--keep]
- *     [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] [--summary] [--verbose]
+ *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
+ *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE]
+ *     [--summary] [--verbose]
  *
  * `--task`, `--configuration` and `--arm` take comma-separated lists; every combination runs,
  * for every seed, one after another. The JSON report goes to --output (refusing to overwrite) or
  * stdout, progress to stderr (with the daemon's own log under --verbose), and --summary adds the
  * Markdown summary to stderr. The exit code is
  * 0 when every run completed, 1 when one did not, 2 for a mistake in the arguments.
+ *
+ * `--agents` is the directory install-agents.js installed the real agents in; a configuration
+ * of the stand-in agent needs none.
  *
  * Each run has its own directory under --scratch (the OS temp directory by default) for its
  * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
@@ -35,7 +39,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 function usage(message) {
   process.stderr.write(
     `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
-      `[--definitions DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] [--summary] [--verbose]\n`,
+      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] [--summary] [--verbose]\n`,
   );
   process.exit(2);
 }
@@ -50,6 +54,7 @@ try {
       seeds: { type: "string", default: "1" },
       model: { type: "string", multiple: true, default: [] },
       definitions: { type: "string", multiple: true, default: [] },
+      agents: { type: "string" },
       scratch: { type: "string", default: tmpdir() },
       keep: { type: "boolean", default: false },
       "request-timeout-ms": { type: "string" },
@@ -110,6 +115,7 @@ const report = await runBenchmark({
   arms,
   seeds,
   models,
+  ...(args.agents === undefined ? {} : { agentsDir: resolve(args.agents) }),
   scratch: resolve(args.scratch),
   keep: args.keep,
   verbose: args.verbose,

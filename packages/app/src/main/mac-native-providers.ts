@@ -312,7 +312,7 @@ export function createManagedMacNativeProviders(options: {
       if (!(await keys.available()) || !options.storage.isEncryptionAvailable()) throw unavailable();
       const intentPath = join(options.appRoot, "admission-intents.enc"),
         before = await privateBytes(intentPath, 1048576);
-      const intent = options.intents.continuityHash(),
+      const intent = await options.intents.continuityHash(),
         after = await privateBytes(intentPath, 1048576);
       if (before?.toString("base64") !== after?.toString("base64")) throw unavailable();
       const wrapped: string[] = [],

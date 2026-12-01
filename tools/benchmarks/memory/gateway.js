@@ -18,8 +18,10 @@
  * secret on the strength of these tokens.
  *
  * Each agent has a backend, `{ name, handle({ agentId, requestIndex, path, headers, body }) }`
- * returning `{ status, body, model?, usage?: { input, output } }`. This file ships none, and
- * the only one there is, the stand-in model (stand-in/model.js), holds no credential. A backend
+ * returning `{ status, body, model?, usage?: { input, output } }`, or, for an agent that reads
+ * its answers as a stream, `{ status, events: [{ event, data }], model?, usage? }`, which is sent
+ * as server-sent events in that order. This file ships none, and the ones there are, the
+ * stand-in model and its two faces for real agents (stand-in/), hold no credential. A backend
  * that forwards to a hosted model would hold a provider key; none is added until how that key
  * is kept from the processes of a run has been designed and reviewed on its own (#1390, #1392).
  *
@@ -55,6 +57,11 @@ export async function startGateway({ backends, observe = () => {} }) {
       const text = JSON.stringify(body);
       res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
       res.end(text);
+    };
+    const stream = (status, events) => {
+      res.writeHead(status, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      for (const { event, data } of events) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      res.end();
     };
     const refuse = (status, message) => send(status, { type: "error", error: { type: "gateway", message } });
     const match = /^\/agent\/([A-Za-z0-9._-]+)(\/[^?]*)(?:\?.*)?$/.exec(req.url ?? "");
@@ -101,8 +108,9 @@ export async function startGateway({ backends, observe = () => {} }) {
             input: answer.usage?.input ?? 0,
             output: answer.usage?.output ?? 0,
           });
-          observe({ requestIndex: at, agentId, place: "output", text: JSON.stringify(answer.body) });
-          send(answer.status, answer.body);
+          observe({ requestIndex: at, agentId, place: "output", text: JSON.stringify(answer.events ?? answer.body) });
+          if (answer.events) stream(answer.status, answer.events);
+          else send(answer.status, answer.body);
         } catch (error) {
           calls.push({ agentId, requestIndex: at, status: 502, model: null, input: 0, output: 0 });
           refuse(502, `the ${backend.name} backend failed: ${error.message}`);

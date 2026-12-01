@@ -47,6 +47,7 @@ import { ProtocolVersionSchema } from "./version.js";
 import { InputAgentSchema, InputKindSchema } from "./inputs.js";
 import { LiveDecisionTargetSchema } from "./live-input.js";
 import { DisplayStatusSchema } from "./status.js";
+import { withoutTrailingSlashes } from "./url-text.js";
 import { ViewErrorSchema } from "./views.js";
 
 export const SUBSCRIBE_METHOD = "subscribe";
@@ -61,7 +62,7 @@ export const SOCKET_PATH = "/socket";
 
 /** The `http(s)://host:port` a client reads from turned into the socket URL beside it. */
 export function socketUrlFor(httpUrl: string): string {
-  return `${httpUrl.replace(/^http/, "ws").replace(/\/+$/, "")}${SOCKET_PATH}`;
+  return `${withoutTrailingSlashes(httpUrl.replace(/^http/, "ws"))}${SOCKET_PATH}`;
 }
 
 export const NOTIFICATION_METHODS = [

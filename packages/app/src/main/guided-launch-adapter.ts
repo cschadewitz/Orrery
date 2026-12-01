@@ -261,7 +261,7 @@ export class GuidedLaunchAdapter {
   private async connection(): Promise<GuidedIntentConnection> {
     const current = await this.current();
     const { captured, found, scope } = current;
-    const send = async (record: ReturnType<AdmissionIntents["guided"]>) => {
+    const send = async (record: Awaited<ReturnType<AdmissionIntents["guided"]>>) => {
       const command = record.guided!.review.command;
       const method = command.mode === "direct" ? "operator.admitRun" : "operator.submitRequest";
       if (!found.operations.includes(method)) refuse();
@@ -394,8 +394,8 @@ export class GuidedLaunchAdapter {
   }
   async load(id: string): Promise<ProtectedGuidedLaunch> {
     const current = await this.current();
-    const record = this.journal.guided(current.scope, id);
-    const intent = this.journal.guidedList(current.scope).find((entry) => entry.intentId === id);
+    const record = await this.journal.guided(current.scope, id);
+    const intent = (await this.journal.guidedList(current.scope)).find((entry) => entry.intentId === id);
     if (!intent) return refuse();
     current.captured.assertCurrent();
     return { intent, review: parseGuidedReview(record.guided!.review) };
@@ -403,12 +403,17 @@ export class GuidedLaunchAdapter {
   async resolve(raw: LaunchReview): Promise<RetainedLaunch | undefined> {
     const review = parseGuidedReview(raw);
     const current = await this.current();
-    const retained = this.journal.guidedList(current.scope).filter((item) => item.workflowId === review.workflowId);
-    const matched = retained.find(
-      (item) =>
-        canonicalGuidedValue(this.journal.guided(current.scope, item.intentId).guided!.review) ===
-        canonicalGuidedValue(review),
+    const retained = (await this.journal.guidedList(current.scope)).filter(
+      (item) => item.workflowId === review.workflowId,
     );
+    let matched: RetainedLaunch | undefined;
+    for (const item of retained) {
+      const held = await this.journal.guided(current.scope, item.intentId);
+      if (canonicalGuidedValue(held.guided!.review) === canonicalGuidedValue(review)) {
+        matched = item;
+        break;
+      }
+    }
     current.captured.assertCurrent();
     return matched;
   }

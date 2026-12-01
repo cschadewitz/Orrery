@@ -482,7 +482,7 @@ describe("production guided launch composition", () => {
     await expect(f.adapter.controller.submit(review)).rejects.toThrow("cannot verify");
     expect(f.calls.some((call) => call.method === "operator.admitRun")).toBe(false);
     expect(
-      f.journal.guidedList({
+      await f.journal.guidedList({
         target: `bundled:${f.dir}`,
         principalId: "changed-principal",
         workspaceId: review.target.workspaceId,

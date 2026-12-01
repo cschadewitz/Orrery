@@ -109,6 +109,9 @@ export class NativeSession {
   private weston: ChildProcess | undefined;
   private answering: Promise<void> | undefined;
   private nextAction: PromptAction = "cancel";
+  private holdMs = 0;
+  /** The keyring prompt window on screen at the watcher's last look, if any. */
+  private showing: string | undefined;
   private stopping = false;
 
   private constructor(root: string, env: Record<string, string>) {
@@ -265,8 +268,11 @@ export class NativeSession {
    * runs for the whole session; prompts are recorded in `this.prompts` so a spec can assert
    * the app asked (and how often).
    */
-  answerPrompts(action: PromptAction): void {
+  answerPrompts(action: PromptAction, options: { holdMs?: number } = {}): void {
     this.nextAction = action;
+    // Leave each new prompt up this long before answering it, so a spec can look at the app
+    // while the prompt is open (#1293).
+    this.holdMs = options.holdMs ?? 0;
     this.answering ??= this.watchPrompts();
   }
 
@@ -295,6 +301,7 @@ export class NativeSession {
         await sleep(PROMPT_POLL_MS);
         continue;
       }
+      this.showing = window;
       if (window !== current?.window) {
         if (current?.event) current.event.closedAfterMs = Date.now() - current.seen;
         current = window ? { window, seen: Date.now(), tries: 0 } : undefined;
@@ -302,7 +309,7 @@ export class NativeSession {
       if (current) {
         const due =
           current.sent === undefined
-            ? current.seen + PROMPT_SETTLE_MS
+            ? current.seen + Math.max(PROMPT_SETTLE_MS, this.holdMs)
             : current.sent + PROMPT_RESEND_MS[current.event!.action];
         if (Date.now() >= due) {
           const action = current.event?.action ?? this.nextAction;
@@ -321,6 +328,21 @@ export class NativeSession {
       }
       await sleep(PROMPT_POLL_MS);
     }
+  }
+
+  /** Wait until the watcher sees a keyring prompt on screen; its X window id. */
+  async promptShown(timeoutMs = 30_000): Promise<string> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.showing) return this.showing;
+      await sleep(PROMPT_POLL_MS);
+    }
+    throw new Error(`no keyring prompt within ${timeoutMs} ms`);
+  }
+
+  /** Is that prompt on screen right now? Looks again rather than trusting the watcher's last look. */
+  async promptOpen(window: string): Promise<boolean> {
+    return (await this.findPrompt()) === window;
   }
 
   private async answerPrompt(window: string, action: PromptAction, again: boolean) {
