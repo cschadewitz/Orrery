@@ -276,6 +276,31 @@ describe("Connect an agent", () => {
     expect(panel().textContent).not.toContain("Found at /usr/bin/claude-agent-acp");
   });
 
+  it("drops a look-up still pending when another agent is chosen, and looks for the new one", async () => {
+    studio.current = fakeStudio().port;
+    const pending = new Map<string, (result: BridgeResult<AgentCommandLookup>) => void>();
+    mount({
+      detect: ({ command }) =>
+        new Promise((resolve) => {
+          pending.set(command, resolve);
+        }),
+    });
+    await open();
+    next();
+    await waitFor(() => expect(pending.has("claude-agent-acp")).toBe(true));
+    // Back, choose Codex, and the Claude look-up settles before Install and sign in is back.
+    fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(panel()).getByRole("radio", { name: /^Codex/ }));
+    await act(async () =>
+      pending.get("claude-agent-acp")!({ ok: true, result: { state: "found", path: "/usr/bin/claude-agent-acp" } }),
+    );
+    next();
+    await waitFor(() => expect(pending.has("codex-acp")).toBe(true));
+    expect(panel().textContent).not.toContain("Found at /usr/bin/claude-agent-acp");
+    await act(async () => pending.get("codex-acp")!({ ok: true, result: { state: "missing" } }));
+    expect(panel().textContent).toContain("Not found on this computer.");
+  });
+
   it("writes nothing when cancelled, at any step", async () => {
     const s = fakeStudio();
     studio.current = s.port;

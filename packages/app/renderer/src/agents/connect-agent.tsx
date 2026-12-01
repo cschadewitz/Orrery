@@ -74,6 +74,14 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const [newRole, setNewRole] = useState("");
   const [model, setModel] = useState("");
   const [lookup, setLookup] = useState<Lookup | undefined>(undefined);
+  /* The newest look-up. One that settles after the command changed (typed, or replaced by
+     choosing another agent) or after a newer one started says nothing about the command now in
+     the field, and is dropped. */
+  const lookupFor = useRef(0);
+  const forgetLookup = () => {
+    lookupFor.current++;
+    setLookup(undefined);
+  };
   const [anyway, setAnyway] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | undefined>(
     resumed ? { phase: "test", agentId: resumed.agentId, label: resumed.label } : undefined,
@@ -96,7 +104,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
     setCommand(chosen.command);
     setValues({});
     setRoles(chosen.roles);
-    setLookup(undefined);
+    forgetLookup();
     setAnyway(false);
   };
 
@@ -105,9 +113,6 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const entry = agentEntry(preset, choices);
   const blocked = writeBlocked(studio) ?? (live ? undefined : "The daemon is not connected.");
 
-  /* The newest look-up: one that settles after the command changed, or after a newer one
-     started, says nothing about the command now in the field and is dropped. */
-  const lookupFor = useRef(0);
   const check = useCallback(async () => {
     const bridge = window.orca.agentConnect;
     const request = ++lookupFor.current;
@@ -324,8 +329,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                     value={command}
                     onChange={(next) => {
                       setCommand(next);
-                      lookupFor.current++;
-                      setLookup(undefined);
+                      forgetLookup();
                       setAnyway(false);
                     }}
                   />
