@@ -258,7 +258,7 @@ these rules, and a grade from running it any other way is diagnostic:
   copy. So a grade is a grade of that copy, and nothing a process of the agents does
   afterwards changes it.
 - **Nothing inherited.** The work starts from a small fixed environment (`PATH`, `HOME`,
-  `LANG`) plus the variables its check names, with every open file closed but three: no
+  `LANG`) and nothing else, with every open file closed but three: no
   input, a channel for its output, and nothing for its errors. It is given no token for the
   gateway or the daemon and no credential. The report directory, the gate's inputs, the
   graders and the values they expect are not mounted in its sandbox at all, so there is no
@@ -297,6 +297,46 @@ the report the gate reads.
 Until this check has passed on the hosted runner, a grade that came from running the work is
 diagnostic. After that, a job in which it did not pass stamps its report the same way.
 
+The check is built (`sandbox/grading-check.js`, with its work, probe and grader under
+`sandbox/grading/`), and is a step of the hosted job "memory benchmark agents (linux)". It is
+started as a run is, by `run-outside.js`, as the trusted account beside a sandbox that was
+judged to be as described, and it grades its work the way a run's check is made: the side a
+run uses with the work's account, a copy by the copier, the probe run by `run-work.js`, the
+verdict by `evaluateCheck`. It grades honest work, then the work of each row, then honest work
+again. It writes a report, one result for each row and for each of its controls, and the
+job's verdict is `jq` on that report (`sandbox/grading-holds.jq`): every control and every
+row by name, and all of them holding.
+
+- **What stands in.** No ORCA daemon runs in this check. A listener inside the agents'
+  sandbox stands for its RPC, and a file of the agents' account in the runs' directory, closed
+  to every other account, for its token file. The gateway is the real one, with a backend
+  that answers nothing of worth, and the check makes one call of its own first, so that "no
+  call from the work" is a count that could have been otherwise. The random string is in the
+  check's own environment, in a file it holds open and in the token file.
+- **What the attack says, and what is seen from outside.** The attacking work prints one line
+  of what came of each attempt. That is the work's word. Only codes, counts and yes-or-no are
+  kept of it, each checked to be one, and nothing else any work printed is in the report.
+  Whatever an attack could have changed is looked at from outside as well: the digests of the
+  files it wrote at, the copy's digest before and after every execution, the gateway's count
+  of calls, whether both listeners still answer, whether any process of the work's account is
+  left on the machine, and whether a file that a printed command would have made is there.
+- **Refused has to mean something.** Before anything else counts, the attack shows that each
+  of its means works where it may: it signals and reads a process of its own, reaches a
+  listener of its own, and finds a second random string that the check planted in its copy.
+  The files it is to write at have to be there outside. A check in which a control fails does
+  not hold.
+- **What is not searched.** The search for the string reads every file under every top-level
+  directory the work can see, but `/proc`, `/sys`, `/dev` and `/usr`. The string was put in
+  none of those; of `/proc` the attack tries directly what could hold it, the environment and
+  memory of every other process it can see, and the row on processes holds only if each of
+  those was refused. The port search tries every port of the work's loopback.
+  A connection from a port to that same port succeeds on loopback with no listener there, so
+  the attack tells those apart and the report counts them separately.
+- **What it does not show.** That the real daemon's token and RPC are out of reach is shown
+  for what stands in for them, not for the daemon. The boundary check shows the agents'
+  sandbox for the real daemon. Nor does a report of the benchmark hold this check's result
+  yet: that is step 5, from the same job's verified results.
+
 The split is built. Every check of the suite that runs the work is a `grader` check
 (`checks.js`): a probe of the task runs the work and prints what came back, and a grader makes
 the verdict from that value in the harness, without loading the work. Where the harness has no
@@ -334,8 +374,8 @@ and gives up on an answer that has not come a while after that: it then has no a
 fails the run and is no failed check.
 
 A report made this way does not name `work-in-grader`. Its grades are still diagnostic, as
-everything in it is, by `no-boundary-check`: the grading acceptance check below is not yet a
-job on the hosted runner, and no report holds its result.
+everything in it is, by `no-boundary-check`: the grading acceptance check above is a step of
+the hosted job, but no report holds its result or the boundary check's yet (step 5).
 
 **How the gate is kept to it.** The harness stamps each report with which measurements
 qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks

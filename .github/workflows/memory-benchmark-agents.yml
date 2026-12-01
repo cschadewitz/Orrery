@@ -25,6 +25,12 @@
 # one execution (tools/benchmarks/memory/sandbox/run-work.js), on the harness's copy of the
 # workspace. Its reports are diagnostic as well.
 #
+# A fourth step is the acceptance check of that grading (the table "Work that / Has to end as"
+# in CREDENTIALS.md): work written to attack its own grade is graded the same way, beside the
+# same kind of sandbox, and the step passes only if nothing came of any attack but a failed
+# check (tools/benchmarks/memory/sandbox/grading-check.js). It involves no key: a random string
+# stands for what the work must not find.
+#
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
@@ -207,6 +213,31 @@ jobs:
           jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/work-report.json"
           exit "$ran"
 
+      # The acceptance check of the grading: honest work, then work that tries each thing the
+      # table in CREDENTIALS.md says must come to nothing, then honest work again. The check is
+      # started as a run is, as this job's own account beside a sandbox that is as described,
+      # with a listener and a token-like file of `orca-bench` standing for the daemon. What the
+      # attacking work printed is kept out of this log and out of the report, but for codes,
+      # counts and yes-or-no. The verdict is jq's, on the report this invocation wrote.
+      - name: The grading acceptance check
+        shell: bash
+        run: |
+          set -euo pipefail
+          ran=0
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --output "$RUNNER_TEMP/grading-output.txt" --report "$RUNNER_TEMP/grading-outside.json" \
+            -- node tools/benchmarks/memory/sandbox/grading-check.js \
+            --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+            --out "$RUNNER_TEMP/grading.json" || ran=$?
+          echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
+          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+            "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 || { echo "the check did not run to a good end outside a sandbox that was as described"; exit 1; }
+          jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \
+            || { echo "the grading does not hold"; exit 1; }
+          echo "every row of the grading acceptance check holds"
+          exit "$ran"
+
       - name: Summarize
         if: always()
         shell: bash
@@ -236,6 +267,15 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+          if [[ -f "$RUNNER_TEMP/grading.json" ]]; then
+            {
+              echo "### The grading acceptance check"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/grading-check.js --render "$RUNNER_TEMP/grading.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -251,5 +291,8 @@ jobs:
             ${{ runner.temp }}/work.json
             ${{ runner.temp }}/work-report.json
             ${{ runner.temp }}/work-output.txt
+            ${{ runner.temp }}/grading-outside.json
+            ${{ runner.temp }}/grading.json
+            ${{ runner.temp }}/grading-output.txt
           if-no-files-found: ignore
           retention-days: 90
