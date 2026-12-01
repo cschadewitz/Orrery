@@ -182,7 +182,7 @@ function scheduled({
  * harness's own, and otherwise the rows that held, which the reasons follow from.
  */
 function evidenceOf(reasons) {
-  const fromQualify = ["no-grading-check", "no-count-comparison", "not-the-scheduled-job"];
+  const fromQualify = ["no-grading-check", "no-count-comparison", "no-provider-proxy", "not-the-scheduled-job"];
   if (reasons.includes("no-boundary-check") && !reasons.some((reason) => fromQualify.includes(reason))) return null;
   const boundary = !reasons.includes("no-boundary-check");
   const files = ["job", "boundary", "grading", "outside", "install", "report"];
@@ -207,6 +207,7 @@ function evidenceOf(reasons) {
       install: boundary,
       report: boundary,
       counts: !reasons.includes("no-count-comparison"),
+      provider: !reasons.includes("no-provider-proxy"),
     },
   };
 }

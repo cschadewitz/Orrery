@@ -212,7 +212,8 @@ when the run is over the proxy has to have counted exactly the calls the run han
 The run says what it handed over (`calls` in [The report](#the-report)). A proxy that is started
 in a job is given the job's file (`provider-proxy.js --job`) and names the job in its state
 file; the state it writes when it is closed says so (`closed`), and is one of the files a
-qualified report is made from. `run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
+qualified report is made from. A proxy's state also says whether it is a stand-in (`standIn`),
+which holds no key and whose calls no provider billed. `run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
 today uses the backends below and has no cost.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
@@ -489,8 +490,8 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   `<dir>`: `job.json`, `boundary.json`, `grading.json`, `outside.json` (what `run-outside.js`
   reported of the run), `install.json` (what `install-agents.js --locked --record` wrote),
   `report.json`, and the last state of each provider's proxy (`proxy-anthropic.json`,
-  `proxy-openai.json`), which have one row between them, `counts`. Each has a row that holds
-  or does not, and a file that is not there, is not
+  `proxy-openai.json`), which have two rows between them, `counts` and `provider`. Each has a
+  row that holds or does not, and a file that is not there, is not
   JSON or names another job than `job.json` is a row that does not. The verdicts on the
   boundary check, the grading acceptance check and the run outside the sandbox are made again
   from those files by the committed files of `jq` (`sandbox/boundary-holds.jq`,
@@ -510,6 +511,10 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     it counted exactly the calls those runs handed to it, each of which got a whole answer. A
     report with an agent that was not answered through a proxy (the stand-in model's, for one)
     has no comparison of counts.
+  - `no-provider-proxy` (cost) is named where the row `provider` does not hold. It holds where
+    the proxy's file of each provider a run has an agent of is there, in the same job, and says
+    that the proxy was not a stand-in. A stand-in proxy counts as a provider's does, so its
+    counts can be the gateway's, but what it priced was never billed, and the report says so.
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
   give the same report, byte for byte. No report counts for the gate today: no job starts a

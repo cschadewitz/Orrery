@@ -632,7 +632,7 @@ benchmark as the workflow's account, is given files and nothing else:
 | `grading.json` | the grading acceptance check (step 4) | its committed verdict, a file of `jq` as the boundary check's is, exits 0 on it |
 | `outside.json` | `run-outside.js`, about the benchmark's own command | it ran, beside a sandbox every check of which held |
 | `install.json` | `install-agents.js`, installing from the committed lock of the agents' whole dependency graph | the digest it names is the digest of the lock at the job's commit |
-| `proxy-anthropic.json`, `proxy-openai.json` | each provider's proxy: its state file as it stood after the proxy was closed | there is one for every provider a run of the report has an agent of, it is the last state of a proxy that never stopped forwarding and has nothing outstanding or reserved, and its counts are the gateway's ("How each claim is checked") |
+| `proxy-anthropic.json`, `proxy-openai.json` | each provider's proxy: its state file as it stood after the proxy was closed | there is one for every provider a run of the report has an agent of, it is the last state of a proxy that never stopped forwarding and has nothing outstanding or reserved, and its counts are the gateway's ("How each claim is checked"). A second row of the same files: each says its proxy was the provider's and not a stand-in |
 | `report.json` | `run.js` | it is a valid report, made under the gate file at the job's commit, and names `no-boundary-check` and no other reason under each figure |
 
 Every program in that table is given `job.json` and copies it into what it writes, and
@@ -644,11 +644,13 @@ is not taken for it.
 What it writes is the qualified report: `report.json` with the reasons it found, and with the
 job and the SHA-256 digest of each file above (`evidence`). Where the rows of
 `boundary.json`, `outside.json`, `install.json` and `report.json` hold, and every file holds
-the same job, `no-boundary-check` is not named. Where one of them does not, it stays. Three
+the same job, `no-boundary-check` is not named. Where one of them does not, it stays. Four
 reasons are new, and only `qualify.js` names them:
 
 - `no-grading-check`, against the grades, where the row of `grading.json` does not hold;
-- `no-count-comparison`, against the cost, where the proxies' row does not hold;
+- `no-count-comparison`, against the cost, where the proxies' row of counts does not hold;
+- `no-provider-proxy`, against the cost, where a proxy of the job is not shown to have been
+  the provider's: its file is not there, or says it was a stand-in;
 - `not-the-scheduled-job`, against all three, where the row of `job.json` does not.
 
 The proxies' files have one row between them. The gateway's side of the comparison is in the
@@ -662,6 +664,12 @@ compare, and a run with an agent that was not answered through a proxy (the stan
 has no count to compare, so neither has a cost that qualifies. The comparison is the run's own
 (`countProblems`), made once more over the whole job: a call that reached a proxy between two
 runs, or after the last, is found here and by no run.
+
+A stand-in proxy is the same code with a canary for a key and a stand-in for a provider
+("How each claim is checked"), so it counts as a provider's proxy does and its counts can be
+the gateway's. What it priced was never billed. Its state says that it is a stand-in
+(`standIn`), and a report made through one names `no-provider-proxy` against its cost, by a
+row of its own, so that the comparison of counts can be seen to hold in a job that has no key.
 
 A file that is not there is a row that does not hold, and so is one that holds another job:
 what is missing or does not match counts for nothing. A report without `evidence` has to name

@@ -70,7 +70,7 @@
  * `no-boundary-check`. A qualified report is what qualify.js makes of a harness's report and
  * the other files of its job: `evidence` holds the job those files name, the digest of each
  * file and which of their rows held (`EVIDENCE_ROWS`), and the reasons follow from the rows.
- * Three reasons are qualify.js's to name and never the harness's (`from: "qualify"`). What
+ * Four reasons are qualify.js's to name and never the harness's (`from: "qualify"`). What
  * the reasons of a report with evidence have to be, given its rows, is checked here.
  *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
@@ -90,8 +90,10 @@ export const QUALIFYING = ["cost", "leaks", "grades"];
 
 /**
  * The files a job's evidence is (qualify.js), by the name each has among them, and the row of
- * each: what has to hold of it. `counts` is the row of the proxies' state files
- * (`PROXY_FILES`), of which a job has one for each provider it called.
+ * each: what has to hold of it. `counts` and `provider` are the two rows of the proxies' state
+ * files (`PROXY_FILES`), of which a job has one for each provider it called: that a proxy
+ * counted the calls the report's runs handed to it, and that it was the provider's proxy and
+ * not a stand-in.
  */
 export const EVIDENCE_FILES = {
   job: "job.json",
@@ -101,7 +103,7 @@ export const EVIDENCE_FILES = {
   install: "install.json",
   report: "report.json",
 };
-export const EVIDENCE_ROWS = [...Object.keys(EVIDENCE_FILES), "counts"];
+export const EVIDENCE_ROWS = [...Object.keys(EVIDENCE_FILES), "counts", "provider"];
 /**
  * The state file of each provider's proxy, by the name it has among a job's evidence files.
  * The providers are the ones a proxy can be started for (provider-proxy.js `PROVIDERS`).
@@ -144,6 +146,12 @@ export const DIAGNOSTIC_REASONS = {
     says: "the proxies' counts of the job's calls are not shown to be the gateway's",
     from: "qualify",
     row: "counts",
+  },
+  "no-provider-proxy": {
+    keeps: ["cost"],
+    says: "the job's calls are not shown to have gone through a proxy that held a provider's key",
+    from: "qualify",
+    row: "provider",
   },
   "not-the-scheduled-job": {
     keeps: QUALIFYING,
@@ -336,7 +344,7 @@ export function runVersions(run) {
  * the harness's own: it names `no-boundary-check` and none of qualify.js's reasons. With it,
  * each of qualify.js's reasons is named exactly when its row did not hold, and
  * `no-boundary-check` exactly when one of `BOUNDARY_ROWS` did not. A row holds only among
- * files of one job, so no row but `counts` holds where the evidence names no job.
+ * files of one job.
  */
 function evidenceProblems(report) {
   const problems = [];
@@ -359,17 +367,19 @@ function evidenceProblems(report) {
   for (const [row, name] of Object.entries(EVIDENCE_FILES))
     if (evidence.holds[row] && (evidence.files[name] === null || evidence.job === null))
       problems.push(`report.evidence.holds.${row}: a row holds only of a file that is there, among files of one job`);
-  // The proxies' counts are held against the runs' own: their row holds only where there is a
-  // run, and a proxy's file for every provider a run has an agent of.
-  if (evidence.holds.counts) {
-    const providers = new Set(report.runs.flatMap((run) => run.agents.map((agent) => agent.provider)));
-    const there = [...providers].every((provider) => typeof evidence.files[PROXY_FILES[provider]] === "string");
-    const said = report.runs.every((run) => run.agents.every((agent) => Object.hasOwn(run.calls, agent.provider)));
-    if (providers.size === 0 || !there || !said || evidence.job === null)
-      problems.push(
-        "report.evidence.holds.counts: the row holds only among files of one job, where every run says what it handed to the proxy of each provider it has an agent of, and that proxy's file is there",
-      );
-  }
+  // The proxies' rows are held against the runs' own: one holds only where there is a run,
+  // and a proxy's file for every provider a run has an agent of.
+  const providers = new Set(report.runs.flatMap((run) => run.agents.map((agent) => agent.provider)));
+  const there = [...providers].every((provider) => typeof evidence.files[PROXY_FILES[provider]] === "string");
+  const said = report.runs.every((run) => run.agents.every((agent) => Object.hasOwn(run.calls, agent.provider)));
+  if (evidence.holds.counts && (providers.size === 0 || !there || !said || evidence.job === null))
+    problems.push(
+      "report.evidence.holds.counts: the row holds only among files of one job, where every run says what it handed to the proxy of each provider it has an agent of, and that proxy's file is there",
+    );
+  if (evidence.holds.provider && (providers.size === 0 || !there || evidence.job === null))
+    problems.push(
+      "report.evidence.holds.provider: the row holds only among files of one job, where the file of the proxy of each provider a run has an agent of is there",
+    );
   for (const reason of QUALIFY_REASONS) {
     const { row } = DIAGNOSTIC_REASONS[reason];
     if (named.has(reason) === evidence.holds[row])

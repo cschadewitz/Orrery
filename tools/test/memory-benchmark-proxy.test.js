@@ -1045,6 +1045,9 @@ describe("memory benchmark: the provider proxy", () => {
     // A proxy that was given no job names none, and one is given a job or nothing.
     const without = await proxyFor(upstream);
     expect(without.state()).toMatchObject({ job: null, closed: false });
+    // Every proxy of these tests is a stand-in, and its state says so.
+    expect(await written()).toMatchObject({ standIn: true });
+    expect(without.state().standIn).toBe(true);
     for (const job of [{}, { ...JOB, sha: "main" }, { ...JOB, more: "of it" }, "a job"])
       await expect(proxyFor(upstream, { job })).rejects.toThrow("not a job: ");
   });
@@ -1219,7 +1222,7 @@ describe("memory benchmark: the provider proxy", () => {
         written = JSON.parse(await readFile(files.state, "utf8"));
       }
       expect(written).toMatchObject({ forwarded: 1, spentMicroUsd: USAGE_COST, reservedMicroUsd: 0 });
-      expect(written).toMatchObject({ job: JOB, closed: false });
+      expect(written).toMatchObject({ job: JOB, closed: false, standIn: true });
     } finally {
       child.kill("SIGTERM");
       await once(child, "exit");

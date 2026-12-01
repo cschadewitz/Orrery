@@ -822,6 +822,10 @@ describe("a run that is given a proxy", () => {
       expect(validateReport(qualified)).toEqual([]);
       expect(qualified.evidence.holds.counts).toBe(true);
       expect(Object.values(qualified.diagnostic).flat()).not.toContain("no-count-comparison");
+      // The proxy was a stand-in, which its state says: no provider billed what it counted.
+      expect(last.standIn).toBe(true);
+      expect(qualified.evidence.holds.provider).toBe(false);
+      expect(qualified.diagnostic.cost).toContain("no-provider-proxy");
       // The cost was still read in the account that ran the agents, and the report says so.
       expect(qualified.qualifies.cost).toBe(false);
       expect(qualified.diagnostic.cost).toContain("same-account");

@@ -55,10 +55,10 @@ const qualified = (change = () => {}, job = JOB) => {
 
 const ALL_HOLD = { job: true, boundary: true, grading: true, outside: true, install: true, report: true };
 /** Today's qualified report where every row that is built holds. */
-const BEST = { cost: ["no-count-comparison"], leaks: [], grades: [] };
+const BEST = { cost: ["no-count-comparison", "no-provider-proxy"], leaks: [], grades: [] };
 /** The reasons of a report one of whose boundary rows did not hold. */
 const KEPT = {
-  cost: ["no-boundary-check", "no-count-comparison"],
+  cost: ["no-boundary-check", "no-count-comparison", "no-provider-proxy"],
   leaks: ["no-boundary-check"],
   grades: ["no-boundary-check"],
 };
@@ -70,7 +70,7 @@ describe("memory benchmark: the qualified report", () => {
     const report = qualify({ files, gate, lockSha256 });
     expect(validateReport(report)).toEqual([]);
     expect(report.evidence.job).toEqual(JOB);
-    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, counts: false });
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, counts: false, provider: false });
     for (const name of Object.values(EVIDENCE_FILES))
       expect(report.evidence.files[name]).toBe(`sha256:${createHash("sha256").update(files[name]).digest("hex")}`);
     // This job started no proxy, so its counts were compared with nothing: its cost is diagnostic.
@@ -88,7 +88,7 @@ describe("memory benchmark: the qualified report", () => {
   it("keeps a report of any other job from qualifying, by the job alone", () => {
     // Every other row holds: the files are of one job, and each is as its row asks.
     const fenced = {
-      cost: ["no-count-comparison", "not-the-scheduled-job"],
+      cost: ["no-count-comparison", "no-provider-proxy", "not-the-scheduled-job"],
       leaks: ["not-the-scheduled-job"],
       grades: ["not-the-scheduled-job"],
     };
@@ -111,7 +111,7 @@ describe("memory benchmark: the qualified report", () => {
       const job = { ...JOB, ...change };
       expect(scheduled(job), what).toBe(false);
       const report = qualified(() => {}, job);
-      expect(report.evidence.holds, what).toEqual({ ...ALL_HOLD, job: false, counts: false });
+      expect(report.evidence.holds, what).toEqual({ ...ALL_HOLD, job: false, counts: false, provider: false });
       expect(report.diagnostic, what).toEqual(fenced);
       expect(report.qualifies, what).toEqual({ cost: false, leaks: false, grades: false });
       expect(validateReport(report), what).toEqual([]);
@@ -132,7 +132,12 @@ describe("memory benchmark: the qualified report", () => {
       };
       for (const [what, change] of Object.entries(cases)) {
         const report = qualified(change);
-        expect(report.evidence.holds, `${row} ${what}`).toEqual({ ...ALL_HOLD, [row]: false, counts: false });
+        expect(report.evidence.holds, `${row} ${what}`).toEqual({
+          ...ALL_HOLD,
+          [row]: false,
+          counts: false,
+          provider: false,
+        });
         expect(report.diagnostic, `${row} ${what}`).toEqual(KEPT);
         expect(validateReport(report), `${row} ${what}`).toEqual([]);
       }
@@ -141,13 +146,13 @@ describe("memory benchmark: the qualified report", () => {
     // The grading check's file keeps the grades only, and by a reason of its own.
     for (const change of [(made) => void (made.grading = undefined), (made) => void (made.grading.job = another)]) {
       const report = qualified(change);
-      expect(report.evidence.holds).toEqual({ ...ALL_HOLD, grading: false, counts: false });
+      expect(report.evidence.holds).toEqual({ ...ALL_HOLD, grading: false, counts: false, provider: false });
       expect(report.diagnostic).toEqual({ ...BEST, grades: ["no-grading-check"] });
       expect(validateReport(report)).toEqual([]);
     }
     // A report of another job is still the report: it is qualified for nothing more.
     const report = qualified((made) => void (made.report.job = another));
-    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, report: false, counts: false });
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, report: false, counts: false, provider: false });
     expect(report.diagnostic).toEqual(KEPT);
     expect(report.job).toEqual(another);
     expect(report.evidence.job).toEqual(JOB);
@@ -164,9 +169,9 @@ describe("memory benchmark: the qualified report", () => {
     for (const change of cases) {
       const report = qualified(change);
       expect(report.evidence.job).toBeNull();
-      expect(report.evidence.holds).toEqual({ ...none, counts: false });
+      expect(report.evidence.holds).toEqual({ ...none, counts: false, provider: false });
       expect(report.diagnostic).toEqual({
-        cost: ["no-boundary-check", "no-count-comparison", "not-the-scheduled-job"],
+        cost: ["no-boundary-check", "no-count-comparison", "no-provider-proxy", "not-the-scheduled-job"],
         leaks: ["no-boundary-check", "not-the-scheduled-job"],
         grades: ["no-boundary-check", "no-grading-check", "not-the-scheduled-job"],
       });
@@ -212,7 +217,7 @@ describe("memory benchmark: the qualified report", () => {
     );
     expect(sameAccount.evidence.holds.report).toBe(false);
     expect(sameAccount.diagnostic).toEqual({
-      cost: ["same-account", "no-boundary-check", "no-count-comparison"],
+      cost: ["same-account", "no-boundary-check", "no-count-comparison", "no-provider-proxy"],
       leaks: ["same-account", "no-boundary-check"],
       grades: ["same-account", "no-boundary-check"],
     });
@@ -222,7 +227,7 @@ describe("memory benchmark: the qualified report", () => {
     expect(commits.evidence.holds.report).toBe(false);
     expect(commits.diagnostic.leaks).toEqual(["no-boundary-check", "commits-inside"]);
     // Nothing above was a fault of the row beside it.
-    expect(qualified().evidence.holds).toEqual({ ...ALL_HOLD, counts: false });
+    expect(qualified().evidence.holds).toEqual({ ...ALL_HOLD, counts: false, provider: false });
   });
 
   it("makes no report where there is none to qualify", () => {
@@ -251,12 +256,19 @@ describe("memory benchmark: the qualified report", () => {
     // A reason of qualify.js's is named exactly when its row did not hold.
     expect(changed((report) => void Object.assign(report, stamp([])))).toEqual([
       "report.diagnostic: no-count-comparison is named exactly when the row of counts did not hold",
+      "report.diagnostic: no-provider-proxy is named exactly when the row of provider did not hold",
+    ]);
+    expect(changed((report) => void Object.assign(report, stamp(["no-count-comparison"])))).toEqual([
+      "report.diagnostic: no-provider-proxy is named exactly when the row of provider did not hold",
     ]);
     expect(changed((report) => void (report.evidence.holds.grading = false))).toEqual([
       "report.diagnostic: no-grading-check is named exactly when the row of grading did not hold",
     ]);
     expect(
-      changed((report) => void Object.assign(report, stamp(["no-count-comparison", "not-the-scheduled-job"]))),
+      changed(
+        (report) =>
+          void Object.assign(report, stamp(["no-count-comparison", "no-provider-proxy", "not-the-scheduled-job"])),
+      ),
     ).toEqual(["report.diagnostic: not-the-scheduled-job is named exactly when the row of job did not hold"]);
     // `no-boundary-check` is named exactly when one of its rows did not.
     for (const row of ["boundary", "outside", "install", "report"])
@@ -264,7 +276,10 @@ describe("memory benchmark: the qualified report", () => {
         "report.diagnostic: no-boundary-check is named exactly when one of the rows of boundary, outside, install, report did not hold",
       ]);
     expect(
-      changed((report) => void Object.assign(report, stamp(["no-boundary-check", "no-count-comparison"]))),
+      changed(
+        (report) =>
+          void Object.assign(report, stamp(["no-boundary-check", "no-count-comparison", "no-provider-proxy"])),
+      ),
     ).toEqual([
       "report.diagnostic: no-boundary-check is named exactly when one of the rows of boundary, outside, install, report did not hold",
     ]);
@@ -287,7 +302,7 @@ describe("memory benchmark: the qualified report", () => {
 });
 
 describe("memory benchmark: the proxies' counts in a qualified report", () => {
-  const WITH_COUNTS = { ...ALL_HOLD, counts: true };
+  const WITH_COUNTS = { ...ALL_HOLD, counts: true, provider: true };
   /** The qualified report of every row holding, the proxies' among them, after `change`. */
   const compared = (change = () => {}, job = JOB) => {
     const made = contentWithProxies(job);
@@ -296,13 +311,19 @@ describe("memory benchmark: the proxies' counts in a qualified report", () => {
     expect(validateReport(report)).toEqual([]);
     return report;
   };
-  /** Whether the row of the counts holds after `change`, with every other row as it was. */
-  const counted = (change) => {
+  /** Which of the proxies' two rows hold after `change`, with every other row as it was. */
+  const rows = (change) => {
     const report = compared(change);
-    expect({ ...report.evidence.holds, counts: true }).toEqual(WITH_COUNTS);
-    expect(report.diagnostic.cost).toEqual(report.evidence.holds.counts ? [] : ["no-count-comparison"]);
-    return report.evidence.holds.counts;
+    const { counts, provider } = report.evidence.holds;
+    expect({ ...report.evidence.holds, counts: true, provider: true }).toEqual(WITH_COUNTS);
+    expect(report.diagnostic.cost).toEqual([
+      ...(counts ? [] : ["no-count-comparison"]),
+      ...(provider ? [] : ["no-provider-proxy"]),
+    ]);
+    return { counts, provider };
   };
+  /** Whether the row of the counts holds after `change`. */
+  const counted = (change) => rows(change).counts;
 
   it("lets the cost qualify where each proxy counted exactly the calls the runs handed to it", () => {
     const made = contentWithProxies();
@@ -370,6 +391,36 @@ describe("memory benchmark: the proxies' counts in a qualified report", () => {
     );
   });
 
+  it("says where a proxy was a stand-in's, whatever it counted", () => {
+    expect(rows(() => {})).toEqual({ counts: true, provider: true });
+    // A stand-in proxy holds no key, and no provider billed what it counted.
+    expect(rows((made) => void (made.proxies.openai.standIn = true))).toEqual({ counts: true, provider: false });
+    const fenced = compared((made) => void (made.proxies.anthropic.standIn = true));
+    expect(fenced.diagnostic).toEqual({ cost: ["no-provider-proxy"], leaks: [], grades: [] });
+    expect(fenced.qualifies).toEqual({ cost: false, leaks: true, grades: true });
+    expect(render(fenced)).toContain(
+      "  does not hold  the proxies are the providers' (proxy-anthropic.json, proxy-openai.json)\n",
+    );
+    // A state that does not say is not taken for a provider's proxy's.
+    expect(rows((made) => void delete made.proxies.openai.standIn)).toEqual({ counts: true, provider: false });
+    expect(rows((made) => void (made.proxies.openai.standIn = "false"))).toEqual({ counts: true, provider: false });
+    // Nor is one that is not there, is another job's or another provider's.
+    const neither = { counts: false, provider: false };
+    expect(rows((made) => void (made.proxies.openai = undefined))).toEqual(neither);
+    expect(rows((made) => void (made.proxies.anthropic.job = { ...JOB, runAttempt: "2" }))).toEqual(neither);
+    expect(rows((made) => void (made.proxies.openai = proxyState("anthropic", 3)))).toEqual(neither);
+    expect(rows((made) => void (made.report.runs = []))).toEqual(neither);
+    // A proxy that was the provider's and counted other calls than the runs made is that, and no more.
+    expect(rows((made) => void (made.proxies.anthropic.forwarded = 8))).toEqual({ counts: false, provider: true });
+    // A proxy of a provider no run has an agent of does not matter, stand-in or not.
+    expect(
+      rows((made) => {
+        made.report.runs = [runWith({ anthropic: 7 })];
+        made.proxies.openai = { ...proxyState("openai", 0), standIn: true };
+      }),
+    ).toEqual({ counts: true, provider: true });
+  });
+
   it("has no comparison where the counts are not the same", () => {
     const fails = (change) => counted(change) === false;
     // A call the proxy counted that no run of the report made, and one a run made that it did not count.
@@ -420,7 +471,7 @@ describe("memory benchmark: the proxies' counts in a qualified report", () => {
     expect(fails((made) => void (made.report.runs = []))).toBe(true);
     // The report the counts are held against has to be this job's.
     const other = compared((made) => void (made.report.job = { ...JOB, runAttempt: "2" }));
-    expect(other.evidence.holds).toMatchObject({ report: false, counts: false });
+    expect(other.evidence.holds).toMatchObject({ report: false, counts: false, provider: false });
   });
 
   it("holds a report to having a proxy's file for every provider its runs called", () => {
@@ -431,12 +482,14 @@ describe("memory benchmark: the proxies' counts in a qualified report", () => {
     };
     const said =
       "report.evidence.holds.counts: the row holds only among files of one job, where every run says what it handed to the proxy of each provider it has an agent of, and that proxy's file is there";
+    const provider =
+      "report.evidence.holds.provider: the row holds only among files of one job, where the file of the proxy of each provider a run has an agent of is there";
     expect(changed(() => {})).toEqual([]);
-    expect(changed((report) => void (report.evidence.files["proxy-openai.json"] = null))).toEqual([said]);
+    expect(changed((report) => void (report.evidence.files["proxy-openai.json"] = null))).toEqual([said, provider]);
     expect(changed((report) => void (report.runs[0].calls = { anthropic: report.runs[0].calls.anthropic }))).toEqual([
       said,
     ]);
-    expect(changed((report) => void (report.runs = []))).toEqual([said]);
+    expect(changed((report) => void (report.runs = []))).toEqual([said, provider]);
     expect(changed((report) => void (report.evidence.files["proxy-openai.json"] = "abc"))).toContain(
       "report.evidence.files: the digest of proxy-openai.json is not a SHA-256 digest",
     );
@@ -505,7 +558,9 @@ describe("memory benchmark: qualify.js", () => {
     expect(ran.stdout).toBe(`${render(expected)}\n`);
     expect(ran.stdout).toContain("  holds          boundary.json\n");
     expect(ran.stdout).toContain("  does not hold  the proxies' counts (no proxy's file is there)\n");
-    expect(ran.stdout).toContain("  cost: diagnostic (no-count-comparison)\n  leaks: qualifies\n  grades: qualifies\n");
+    expect(ran.stdout).toContain(
+      "  cost: diagnostic (no-count-comparison, no-provider-proxy)\n  leaks: qualifies\n  grades: qualifies\n",
+    );
     // It does not write over what is there.
     const again = run("--evidence", dir, "--out", out);
     expect(again.status).toBe(1);

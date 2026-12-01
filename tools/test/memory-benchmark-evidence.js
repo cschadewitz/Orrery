@@ -114,9 +114,13 @@ export const runWith = (calls, seed = 0) => ({
   volatile: { wallMs: 1 },
 });
 
-/** The last state of the proxy of `provider`, closed, having forwarded `forwarded` calls in the job `job`. */
+/**
+ * The last state of the proxy of `provider`, which held its key: closed, having forwarded
+ * `forwarded` calls in the job `job`.
+ */
 export const proxyState = (provider, forwarded, job = JOB) => ({
   provider,
+  standIn: false,
   job,
   ceilingMicroUsd: 50_000_000,
   stopped: null,

@@ -25,7 +25,9 @@
  *                  which got a whole answer. This row, `counts`, is one row for all of them:
  *                  it holds where every provider a run of the report has an agent of has
  *                  such a file. A report with no run, or with an agent that was not answered
- *                  through a proxy, has no comparison of counts.
+ *                  through a proxy, has no comparison of counts. The same files have a
+ *                  second row, `provider`: each says that its proxy was the provider's, and
+ *                  not a stand-in, which holds no key and whose calls no provider billed.
  *
  * A row but the first holds only of a file that names the same job as `job.json`. A file that
  * is not there, that cannot be read as JSON or that names another job is a row that does not
@@ -41,6 +43,7 @@
  *   no-grading-check       is named where the row of grading.json does not hold
  *   not-the-scheduled-job  is named where the row of job.json does not hold
  *   no-count-comparison    is named where the row of the proxies' counts does not hold
+ *   no-provider-proxy      is named where the row of the proxies' provider does not hold
  *
  * Qualifying is a function of the files and of this checkout (the gate file, the lock, the
  * files of `jq`): the same ones give the same report, byte for byte. Nothing in a file is run,
@@ -173,6 +176,21 @@ function countsHold(report, states, job) {
 }
 
 /**
+ * Whether the proxies were the providers': for every provider a run of a valid `report` has
+ * an agent of, the proxy's state, of this `job`, says that it was not a stand-in.
+ */
+function providersHold(report, states, job) {
+  const providers = [...new Set(report.runs.flatMap((run) => run.agents.map((agent) => agent.provider)))];
+  return (
+    providers.length > 0 &&
+    providers.every((provider) => {
+      const state = states[provider];
+      return isRecord(state) && sameJob(state.job, job) && state.provider === provider && state.standIn === false;
+    })
+  );
+}
+
+/**
  * The qualified report of `files`: `{ <name>: bytes or null }` for each name of
  * `EVIDENCE_FILES` and of `PROXY_FILES`, null for one that is not there. `gate` is the gate
  * in force (gate.js `loadGate`) and `lockSha256` the digest of the agents' lock
@@ -218,6 +236,7 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
       QUALIFYING.every((what) => same(report.diagnostic[what], ["no-boundary-check"])),
     // The counts are held against this report's own, so against a report of this job.
     counts: ofJob("report") && countsHold(report, proxies, job),
+    provider: ofJob("report") && providersHold(report, proxies, job),
   };
 
   const reasons = new Set(QUALIFYING.flatMap((what) => report.diagnostic[what]));
@@ -306,8 +325,9 @@ export function render(qualified) {
   const rows = EVIDENCE_ROWS.map((row) => {
     const name = EVIDENCE_FILES[row];
     const proxies = Object.values(PROXY_FILES).filter((file) => evidence.files[file] !== null);
-    const counted = `the proxies' counts (${proxies.length > 0 ? proxies.join(", ") : "no proxy's file is there"})`;
-    const what = name ? (evidence.files[name] === null ? `${name} (not there)` : name) : counted;
+    const of = proxies.length > 0 ? proxies.join(", ") : "no proxy's file is there";
+    const said = { counts: `the proxies' counts (${of})`, provider: `the proxies are the providers' (${of})` };
+    const what = name ? (evidence.files[name] === null ? `${name} (not there)` : name) : said[row];
     return `  ${evidence.holds[row] ? "holds        " : "does not hold"}  ${what}`;
   });
   const figures = QUALIFYING.map(

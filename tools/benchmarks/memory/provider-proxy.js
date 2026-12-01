@@ -62,8 +62,9 @@
  * given one. It never logs or stores a header or a body, and nothing it writes holds the key.
  * The state names the job the proxy was started in, where it was given one (`job`, `--job`:
  * job.js), and says whether the proxy has been closed (`closed`): a state file with `closed`
- * true is the last the proxy wrote, and its counts are of everything it was ever asked. It is
- * one of a job's evidence files (qualify.js).
+ * true is the last the proxy wrote, and its counts are of everything it was ever asked. It
+ * says as well whether the proxy is a stand-in (`standIn`), which holds no key and whose calls
+ * no provider billed. It is one of a job's evidence files (qualify.js).
  * It has no token of its own: one would have to be held in the account it is meant to keep
  * out. Its count of forwarded calls is compared with the gateway's instead.
  *
@@ -427,7 +428,7 @@ export async function startProviderProxy(options) {
   const { provider, key } = options;
   if (!PROVIDERS[provider]) throw new Error(`unknown provider ${JSON.stringify(provider)}`);
   if (typeof key !== "string" || key.length === 0) throw new Error(`the ${provider} proxy was given no key`);
-  return start({ ...options, credential: key, upstream: new URL(PROVIDERS[provider].host) });
+  return start({ ...options, credential: key, upstream: new URL(PROVIDERS[provider].host), standIn: false });
 }
 
 /**
@@ -444,7 +445,7 @@ export async function startStandInProxy(options) {
     throw new Error("a stand-in proxy sends a canary (orca-canary- and 32 hex digits) and nothing else as a key");
   if (typeof standInHost !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(standInHost))
     throw new Error("a stand-in host must be http://127.0.0.1:<port>");
-  return start({ ...options, credential: canary, upstream: new URL(standInHost) });
+  return start({ ...options, credential: canary, upstream: new URL(standInHost), standIn: true });
 }
 
 async function start({
@@ -456,6 +457,7 @@ async function start({
   socketPath,
   stateFile = null,
   job = null,
+  standIn,
 }) {
   if (job !== null && jobProblems(job).length > 0) throw new Error(`not a job: ${jobProblems(job).join("; ")}`);
   const rules = PROVIDERS[provider];
@@ -484,6 +486,7 @@ async function start({
 
   const state = () => ({
     provider,
+    standIn,
     job,
     ceilingMicroUsd,
     stopped,
