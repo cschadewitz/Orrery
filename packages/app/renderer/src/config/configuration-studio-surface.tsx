@@ -18,7 +18,8 @@ import { PRESENTATION } from "./structured-form/presentation.js";
 import { pathLabel } from "./structured-form/collection-model.js";
 import { RawView } from "./raw-view.js";
 import { CapabilityPreview } from "./capability-preview-view.js";
-import { PermissionsView } from "./permissions-view.js";
+import { PermissionsLinks } from "./permissions-links.js";
+import { agentPermissionsUrl } from "../route-table.js";
 import { PreferencesSection } from "./preferences-section.js";
 import { RemotesSection } from "./remotes-section.js";
 import { HostAgentsSection } from "./host-agents-section.js";
@@ -45,15 +46,21 @@ export function ConfigurationStudioSurface({
   connection,
   open,
   openRequest,
+  openForm,
+  onOpen,
   launch,
   onLaunch,
   onCloseLaunch,
   onConnectAgent,
 }: {
   connection: ConnectionState;
+  /** Open an `orca://` URL: an agent's permissions, which are edited on Agents (#1365). */
+  onOpen?: (url: string) => void;
   open?: ConfigDocument;
   /** A new object per delivered link, so a repeated `orca://config/permissions` lands again. */
   openRequest?: object;
+  /** `orca://config/settings` (#1365): the link means the settings form, not the YAML. */
+  openForm?: boolean;
   launch?: ReactNode;
   onLaunch?: () => void;
   /** Leaves Launch work for the configuration; the header's views call it first (#1112). */
@@ -82,9 +89,9 @@ export function ConfigurationStudioSurface({
     [studio],
   );
   useEffect(() => {
-    if (open === "config") switchMode("raw");
+    if (open === "config") switchMode(openForm ? "form" : "raw");
     // A repeated identical link is a new request: it lands again.
-  }, [open, openRequest, switchMode]);
+  }, [open, openForm, openRequest, switchMode]);
   const save = useRef(() => {
     void studio?.save(policyConfirmed);
   });
@@ -223,6 +230,9 @@ export function ConfigurationStudioSurface({
                       configurationReferenceChoices(studio.value, templateStudio?.adapter.current, path)
                     }
                     onShowRaw={() => switchMode("raw")}
+                    {...(onOpen
+                      ? { onOpenPermissions: (agentId: string) => onOpen(agentPermissionsUrl(agentId)) }
+                      : {})}
                     presentation={PRESENTATION}
                     spelling=""
                     {...(onConnectAgent
@@ -247,7 +257,7 @@ export function ConfigurationStudioSurface({
                   path={data.config.path}
                   text={studio.raw}
                   label="orca.config.yaml"
-                  autoFocus={open === "config"}
+                  autoFocus={open === "config" && !openForm}
                   {...(!studio.reason("validate") ? { onChange: (text: string) => studio.editRaw(text) } : {})}
                 />
               )}
@@ -409,11 +419,10 @@ export function ConfigurationStudioSurface({
           <Fragment key="settings">
             {permissions && (
               <>
-                <PermissionsView
+                {/* Edited on Agents › Permissions (#1365); here, where they are and a link there. */}
+                <PermissionsLinks
                   policies={agentPolicies(permissions.effective)}
-                  live={connection === "live"}
-                  path={permissions.permissions.path}
-                  exists={permissions.permissions.exists}
+                  {...(onOpen ? { onOpen: (agentId: string) => onOpen(agentPermissionsUrl(agentId)) } : {})}
                 />
                 <PermissionsFile
                   path={permissions.permissions.path}
