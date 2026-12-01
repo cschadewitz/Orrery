@@ -8,9 +8,19 @@
  * definition. The packages are installed with npm and without their install scripts, outside
  * the repository's workspace, so they never become dependencies of ORCA. A package two
  * definitions pin to different versions is an error: one directory holds one version of it.
+ *
+ * `<dir>` has to be a directory this script made, or one that is empty or not there yet: it
+ * writes a manifest of its own there and installs beside it. Anything else is refused and
+ * left as it was, so a mistyped path never has packages installed into someone's project.
+ *
+ * Only the packages a definition names are pinned. What they depend on is resolved by npm when
+ * this runs, so two installs can differ below the top. That is enough for runs with the
+ * stand-in model and no key, which is all there is. A run that holds a provider key, or whose
+ * report is to qualify for the gate, has to install the whole graph from a lock committed with
+ * the definitions instead; that lock and its install are not built.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -33,6 +43,44 @@ export function packagesOf(definitions) {
   return [...versions].map(([name, { version }]) => `${name}@${version}`).sort();
 }
 
+/** The name in the manifest this script writes, by which it knows a directory as its own. */
+export const AGENTS_PACKAGE = "orca-memory-benchmark-agents";
+
+/**
+ * Make `dir` a directory to install agents in, or find it to be one already. It is created
+ * when it is not there, and given this script's manifest when it is empty. A directory with
+ * that manifest is used as it is. Anything else throws, and is not changed: a path that is
+ * not a directory (a link to one among them), a directory with another package's manifest or
+ * one that cannot be read, and a directory with anything in it and no manifest.
+ */
+export function prepareAgentsDirectory(dir) {
+  const manifest = join(dir, "package.json");
+  let found;
+  try {
+    found = lstatSync(dir);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    mkdirSync(dir, { recursive: true });
+  }
+  if (found && !found.isDirectory()) throw new Error(`${dir} is not a directory`);
+  const entries = readdirSync(dir);
+  if (entries.includes("package.json")) {
+    let name;
+    try {
+      name = JSON.parse(readFileSync(manifest, "utf8"))?.name;
+    } catch {
+      name = undefined;
+    }
+    if (name !== AGENTS_PACKAGE)
+      throw new Error(`${dir} holds another package: agents are installed only into a directory of their own`);
+    return;
+  }
+  if (entries.length > 0)
+    throw new Error(`${dir} is not empty and is not a directory this script made: agents are not installed into it`);
+  // A manifest of its own, so npm installs here and not into a directory above.
+  writeFileSync(manifest, `${JSON.stringify({ name: AGENTS_PACKAGE, private: true }, null, 2)}\n`, { flag: "wx" });
+}
+
 function main() {
   let args;
   try {
@@ -50,13 +98,12 @@ function main() {
   }
   const dir = resolve(args.positionals[0]);
   const packages = packagesOf(loadDefinitions([BENCHMARK_DIR, ...args.values.definitions.map((d) => resolve(d))]));
-  mkdirSync(dir, { recursive: true });
-  // A manifest of its own, so npm installs here and not into a directory above.
-  if (!existsSync(join(dir, "package.json")))
-    writeFileSync(
-      join(dir, "package.json"),
-      `${JSON.stringify({ name: "orca-memory-benchmark-agents", private: true }, null, 2)}\n`,
-    );
+  try {
+    prepareAgentsDirectory(dir);
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(2);
+  }
   if (packages.length === 0) {
     process.stdout.write("No agent definition lists a package to install.\n");
     return;

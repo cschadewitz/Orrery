@@ -15,7 +15,7 @@
  * - a configuration added as a definition file runs under every arm with no harness change.
  */
 import { execFile } from "node:child_process";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -37,7 +37,7 @@ import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { loadGate } from "../benchmarks/memory/gate.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
-import { packagesOf } from "../benchmarks/memory/install-agents.js";
+import { AGENTS_PACKAGE, packagesOf, prepareAgentsDirectory } from "../benchmarks/memory/install-agents.js";
 import { decide } from "../benchmarks/memory/person.js";
 import { REPORT_SCHEMA_VERSION, stable, totalsOf, validateReport } from "../benchmarks/memory/report.js";
 import { TOOLS, workspacePath } from "../benchmarks/memory/stand-in/agent.js";
@@ -366,14 +366,43 @@ describe("memory benchmark: runs", () => {
         args: ["{agents}/node_modules/some-agent/index.js"],
         packages: ["some-agent@1.0.0"],
       },
+      // Probes that cannot say which version is there: a manifest that is missing, one without
+      // the field, and a command that fails. Each definition is written for one version.
+      "agents/not-there.json": {
+        ...standIn,
+        id: "not-there",
+        versions: {
+          agent: { packageJson: "{benchmark}/no-such-agent/package.json", expect: "1" },
+          adapter: standIn.versions.adapter,
+        },
+      },
+      "agents/no-field.json": {
+        ...standIn,
+        id: "no-field",
+        versions: {
+          agent: standIn.versions.agent,
+          adapter: { packageJson: "{benchmark}/gate.json", field: "noSuchField", expect: "1" },
+        },
+      },
+      "agents/silent.json": {
+        ...standIn,
+        id: "silent",
+        versions: {
+          agent: { command: ["{node}", "-e", "process.exit(3)"], expect: "1" },
+          adapter: standIn.versions.adapter,
+        },
+      },
       "configurations/moved-on.json": single("moved-on"),
       "configurations/from-npm.json": single("from-npm"),
+      "configurations/not-there.json": single("not-there"),
+      "configurations/no-field.json": single("no-field"),
+      "configurations/silent.json": single("silent"),
     });
     const started = [];
     const report = await runBenchmark({
       definitionDirs: [BENCHMARK_DIR, dir],
       tasks: ["smoke"],
-      configurations: ["moved-on", "from-npm"],
+      configurations: ["moved-on", "from-npm", "not-there", "no-field", "silent"],
       arms: ["no-memory"],
       seeds: [1],
       scratch: join(scratch, "versions-expected-runs"),
@@ -401,6 +430,11 @@ describe("memory benchmark: runs", () => {
             "agent from-npm is installed from npm and no agents directory was given: run install-agents.js and pass --agents",
         },
       ],
+      ...[
+        "agent not-there: its agent did not say which version it is, and its definition is for 1",
+        "agent no-field: its adapter did not say which version it is, and its definition is for 1",
+        "agent silent: its agent did not say which version it is, and its definition is for 1",
+      ].map((message) => ["incomplete", { request: null, reason: "setup", message }]),
     ]);
     // Neither got as far as a gateway or a daemon.
     expect(started).toEqual([]);
@@ -730,6 +764,51 @@ describe("memory benchmark: definitions", () => {
     expect(() => packagesOf(loadDefinitions([clash]))).toThrow(
       "runtime is pinned to 0.9.0 by agent one and to 0.9.1 by two",
     );
+  });
+
+  it("installs agents only into a directory of their own, and leaves any other as it was", async () => {
+    const root = join(scratch, "agents-directory");
+    mkdirSync(root);
+    const ours = `${JSON.stringify({ name: AGENTS_PACKAGE, private: true }, null, 2)}\n`;
+    // A directory that is not there yet, and one that is empty, get the manifest.
+    for (const name of ["new/nested", "empty"]) {
+      if (name === "empty") mkdirSync(join(root, name));
+      prepareAgentsDirectory(join(root, name));
+      expect(readdirSync(join(root, name))).toEqual(["package.json"]);
+      expect(readFileSync(join(root, name, "package.json"), "utf8")).toBe(ours);
+    }
+    // One this script made is used again as it is, with what npm has added to it since.
+    const used = `${JSON.stringify({ name: AGENTS_PACKAGE, private: true, dependencies: { runtime: "0.9.0" } })}\n`;
+    writeFileSync(join(root, "empty/package.json"), used);
+    mkdirSync(join(root, "empty/node_modules"));
+    prepareAgentsDirectory(join(root, "empty"));
+    expect(readFileSync(join(root, "empty/package.json"), "utf8")).toBe(used);
+
+    // Everything else is refused and not changed.
+    const project = join(root, "project");
+    mkdirSync(project);
+    const theirs = '{ "name": "someones-project", "dependencies": {} }\n';
+    writeFileSync(join(project, "package.json"), theirs);
+    expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
+    writeFileSync(join(project, "package.json"), "not json");
+    expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
+    writeFileSync(join(project, "package.json"), '"orca-memory-benchmark-agents"');
+    expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
+    writeFileSync(join(project, "package.json"), theirs);
+
+    const files = join(root, "files");
+    mkdirSync(files);
+    writeFileSync(join(files, "notes.txt"), "mine\n");
+    expect(() => prepareAgentsDirectory(files)).toThrow("is not empty and is not a directory this script made");
+    expect(() => prepareAgentsDirectory(join(files, "notes.txt"))).toThrow("is not a directory");
+    // A link is not followed into a directory that would be accepted.
+    symlinkSync(join(root, "empty"), join(root, "link"));
+    expect(() => prepareAgentsDirectory(join(root, "link"))).toThrow("is not a directory");
+
+    expect(readFileSync(join(project, "package.json"), "utf8")).toBe(theirs);
+    expect(readdirSync(project)).toEqual(["package.json"]);
+    expect(readdirSync(files)).toEqual(["notes.txt"]);
+    expect(readFileSync(join(root, "empty/package.json"), "utf8")).toBe(used);
   });
 });
 

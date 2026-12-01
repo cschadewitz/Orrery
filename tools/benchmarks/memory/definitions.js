@@ -27,7 +27,8 @@
  * in), `{home}` (the agent's home for the run), `{gatewayUrl}`, `{gatewayToken}` and `{model}`.
  * A version is `{ "command": [...] }` (its trimmed stdout), `{ "packageJson": "<path>" }` (its
  * `version`, or the field named by `field`) or `{ "value": "..." }` for an agent that has no
- * such part; with `expect`, a run whose agent is any other version does not start.
+ * such part; with `expect`, a run does not start when its agent is any other version or the
+ * probe cannot say which version it is.
  *
  * `memory.off` and `memory.on` say how the agent's own memory is switched for the arms that need
  * it either way: a `summary` in words, the `env` that does it, and for `on` the `features` that

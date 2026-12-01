@@ -137,8 +137,10 @@ it expects a base URL and a key, so no agent configuration holds a provider key 
 harness starts the daemon through the launcher, and reaches it over the same RPC as today.
 
 **Order of the job.** Check out and install as the workflow's account; create the two accounts;
-install the agents as `orca-bench` from the pinned list, while there is still a network to
-install from and no sandbox to protect; create the sandbox; run the boundary checks and the
+install the agents as `orca-bench` from a lock of their whole dependency graph committed with
+their definitions, while there is still a network to install from and no sandbox to protect
+(today `install-agents.js` pins only the packages a definition names, which is enough without
+a key and not with one); create the sandbox; run the boundary checks and the
 grading acceptance check; start the proxies (the one step with secrets); run the benchmark (no
 secrets); stop the proxies (`always()`); compare the counts; write the summary and keep the
 reports.

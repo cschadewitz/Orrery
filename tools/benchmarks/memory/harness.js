@@ -458,10 +458,13 @@ export async function runOne({
         entry.versions[part] = found;
         // A definition written for one version says nothing about another: its memory switches
         // and what its probes showed are that version's.
-        if (found !== null && probe.expect !== undefined && found !== probe.expect)
+        // A probe that cannot say which version is there has not shown it to be that one.
+        if (probe.expect !== undefined && found !== probe.expect)
           throw new RunFailure(
             "setup",
-            `${where}: its ${part} is version ${found}, and its definition is for ${probe.expect}`,
+            found === null
+              ? `${where}: its ${part} did not say which version it is, and its definition is for ${probe.expect}`
+              : `${where}: its ${part} is version ${found}, and its definition is for ${probe.expect}`,
           );
       }
     }

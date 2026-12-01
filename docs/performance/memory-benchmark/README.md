@@ -157,12 +157,19 @@ A real agent is installed, not vendored. Its definition lists the npm `packages`
 each at one exact version, and `node tools/benchmarks/memory/install-agents.js <dir>` installs
 every definition's packages into `<dir>` (with npm, without install scripts, outside the
 repository's workspace). `run.js --agents <dir>` is then what `{agents}` stands for. Two
-definitions that pin one package to different versions are an error.
+definitions that pin one package to different versions are an error. `<dir>` has to be a
+directory that script made, or one that is empty or not there yet; any other is refused and
+left as it was.
+
+Only the packages a definition names are pinned: what they depend on is resolved when the
+script runs. That is enough for runs with the stand-in model and no key. Before a run holds a
+provider key, or its report is to qualify for the gate, the whole dependency graph has to be
+installed from a lock committed with the definitions; that is not built.
 
 A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
-another field of a manifest than `version` (`"field"`). A run whose agent is any other version
-does not start: a definition's memory switches, and what was checked about them, are that
-version's. `permissions` is handed to ORCA as the agent's own; `{ "default": "allow" }` is for
+another field of a manifest than `version` (`"field"`). A run whose agent is any other version,
+or whose probe cannot say which version is there, does not start: a definition's memory
+switches, and what was checked about them, are that version's. `permissions` is handed to ORCA as the agent's own; `{ "default": "allow" }` is for
 an agent that is trusted with the run's throwaway workspace.
 
 Adding an agent or a configuration is adding a file. The self-test adds a second agent and a
