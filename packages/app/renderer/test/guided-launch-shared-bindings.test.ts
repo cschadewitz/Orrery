@@ -267,6 +267,9 @@ describe("shared guided-launch declaration bindings", () => {
     const first = controller.read().review!;
     await controller.submit();
     expect(controller.read().phase).toBe("admitted");
+    // Reopening Launch work refreshes the context, which moves the phase on; the admitted receipt is what counts.
+    controller.contextChanged(launchContext());
+    expect(controller.read().phase).not.toBe("admitted");
     await controller.newWork();
     // Main keeps the intent and decides: nothing is abandoned here, and the next review is a fresh one.
     expect(ports.abandon).not.toHaveBeenCalled();
