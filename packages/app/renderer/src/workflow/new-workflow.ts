@@ -38,23 +38,34 @@ export function workflowIdProblem(id: string, taken: ReadonlySet<string>): strin
   return undefined;
 }
 
+/** Protocol 2.15 (#1377): a daemon that takes `from: { kind: "starter" }`. */
+export function startersSupported(daemon: string | undefined): boolean {
+  if (daemon === undefined) return false;
+  const [major, minor] = daemon.split(".").map(Number);
+  if (major === undefined || minor === undefined || Number.isNaN(major) || Number.isNaN(minor)) return false;
+  return major > 2 || (major === 2 && minor >= 15);
+}
+
 export type RegisterOutcome = { ok: true; restart: boolean; message: string } | { ok: false; message: string };
 
-/** Add `pattern` to the configuration's `workflows` list and activate it. */
-export async function registerWorkflowFolder(pattern: string): Promise<RegisterOutcome> {
+/** Add `pattern` to the configuration's `workflows` (or, for a starter's templates, `templates`) list and activate it. */
+export async function registerWorkflowFolder(
+  pattern: string,
+  key: "workflows" | "templates" = "workflows",
+): Promise<RegisterOutcome> {
   const config = window.orca.config;
   const read = await config.get({});
   if (!read.ok) return { ok: false, message: `Could not read the configuration: ${read.error.message}` };
-  const parsed = read.result.config.parsed as { workflows?: unknown } | undefined;
-  const list = Array.isArray(parsed?.workflows) ? (parsed.workflows as unknown[]) : undefined;
+  const parsed = read.result.config.parsed as Record<string, unknown> | undefined;
+  const list = Array.isArray(parsed?.[key]) ? (parsed[key] as unknown[]) : undefined;
   if (list?.includes(pattern)) return activate(read.result.config.revision, read.result.generation?.activeGeneration);
   const saved = await config.set({
     document: "config",
     expectedRevision: read.result.config.revision,
     edits: [
       list === undefined
-        ? { kind: "set", path: ["workflows"], value: [pattern] }
-        : { kind: "insert", path: ["workflows"], index: list.length, value: pattern },
+        ? { kind: "set", path: [key], value: [pattern] }
+        : { kind: "insert", path: [key], index: list.length, value: pattern },
     ],
   });
   if (!saved.ok) return { ok: false, message: `Could not add ${pattern} to the configuration: ${saved.error.message}` };

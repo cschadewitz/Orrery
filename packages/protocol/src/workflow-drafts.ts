@@ -218,6 +218,15 @@ export const WorkflowDraftViewSchema = z.object({
       covered: z.boolean(),
       /** The pattern to add to `workflows` when it is not covered. */
       pattern: z.string().optional(),
+      /**
+       * Protocol 2.15 (#1377): a starter's templates. `kept` ones were already in the workspace
+       * and are left as they are; the rest are written beside the workflow when it publishes.
+       */
+      templates: z
+        .array(z.object({ id: z.string(), path: z.string(), kept: z.boolean(), covered: z.boolean() }))
+        .optional(),
+      /** The pattern to add to `templates` when a template to write is not covered. */
+      templatePattern: z.string().optional(),
     })
     .optional(),
 });
@@ -269,10 +278,36 @@ export const WorkflowCreateTargetSchema = z.object({
 });
 export type WorkflowCreateTarget = z.infer<typeof WorkflowCreateTargetSchema>;
 
-/** Where a new workflow starts from: a blank graph, or a copy of a registered workflow. */
+/** A prompt template id as a starter names it: a `/`-separated path of plain names, never `..`. */
+const starterTemplateId = z
+  .string()
+  .max(256)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)*$/);
+
+/**
+ * One prompt template a starter brings (#1377): its id, which is also its path under the
+ * templates folder, and its file's bytes.
+ */
+export const StarterTemplateSchema = z.strictObject({
+  id: starterTemplateId,
+  text: z.string().max(262_144),
+});
+export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
+
+/**
+ * Where a new workflow starts from: a blank graph, a copy of a registered workflow, or
+ * (protocol 2.15, #1377) one of the app's standard starters, sent whole with the templates it
+ * uses, so a daemon that does not ship them still creates it.
+ */
 export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("blank") }),
   z.strictObject({ kind: z.literal("workflow"), workflowId }),
+  z.strictObject({
+    kind: z.literal("starter"),
+    starterId: workflowId,
+    text: z.string().min(1).max(262_144),
+    templates: z.array(StarterTemplateSchema).max(64),
+  }),
 ]);
 export type WorkflowCreateSource = z.infer<typeof WorkflowCreateSourceSchema>;
 

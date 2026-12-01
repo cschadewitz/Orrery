@@ -79,6 +79,7 @@ import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
 import type { WorkflowDraftMethodName } from "../workflow-draft-bridge.js";
 import { callWorkflowDraft } from "../client/workflow-draft-client.js";
+import { loadStarters } from "../workflow-starters.js";
 import {
   daemonEndpoint,
   type DaemonConnectionRequest,
@@ -605,6 +606,14 @@ handle("orca:templates", (command: { method: TemplateMethod; params: unknown }) 
 handle("orca:workflowDrafts", (command: { method: WorkflowDraftMethodName; params: unknown }) =>
   callWorkflowDraft(client(), command.method, command.params),
 );
+// The starters (#1377) are this build's own files, read here rather than asked of a daemon.
+ipcMain.handle("orca:workflowStarters", async () => {
+  try {
+    return await loadStarters(starterRoot());
+  } catch {
+    return [];
+  }
+});
 handle("orca:config.get", (params: Parameters<DaemonClient["configGet"]>[0]) => client().configGet(params));
 handle("orca:config.apply", (params: Parameters<DaemonClient["configApply"]>[0]) => client().configApply(params));
 handle("orca:workflows.validateInputs", (params: Parameters<DaemonClient["workflowsValidateInputs"]>[0]) =>
@@ -1532,6 +1541,12 @@ ipcMain.handle("orca:profiles.useAutomaticSignIn", (_event, id: unknown) =>
  * setup and the adapter it installs are this build's own files: shipped beside app.asar, or
  * read from the checkout in development.
  */
+/** Where the starters (#1377) are: beside app.asar, or the checkout's root in development. */
+function starterRoot(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, "starters")
+    : fileURLToPath(new URL("../../../../", import.meta.url));
+}
 function serverSetupScripts(): string {
   return app.isPackaged
     ? join(process.resourcesPath, "server-setup")
