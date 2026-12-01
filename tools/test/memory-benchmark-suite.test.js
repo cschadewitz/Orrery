@@ -9,7 +9,7 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -592,15 +592,16 @@ describe("memory benchmark: a check that runs the work", () => {
           async adds(assert, { probe }) {
             assert.deepEqual(await probe(), [3, 30]);
           },
-          async documented(assert, { read, json, contains }) {
-            assert.equal(read("README.md"), "# sum\\n");
-            assert.equal(read("CHANGELOG.md"), "");
-            assert.equal(json("package.json").name, "sum");
-            assert.ok(contains("a + b"));
-            assert.ok(!contains("a - b"));
+          async given(assert, given) {
+            assert.deepEqual(Object.keys(given), ["probe"]);
           },
-          async outside(assert, { read }) {
-            read("../elsewhere.txt");
+          async files(assert, { probe }) {
+            assert.deepEqual(await probe(), ["sum", "", true, false]);
+            assert.equal(await probe("readme"), "# sum\\n");
+            await assert.rejects(probe(""), /named by a text/);
+          },
+          async "no-such-part"(assert, { probe }) {
+            await probe("nothing-of-the-probe");
           },
           async forgiving(assert, { probe }) {
             try {
@@ -613,12 +614,14 @@ describe("memory benchmark: a check that runs the work", () => {
       `,
       // The probe: inputs, and what came back. No expected value.
       "probes/sum.js": `
-        import { load, probe } from ${JSON.stringify(probing)};
+        import { contains, json, load, probe, read } from ${JSON.stringify(probing)};
         const adds = async () => {
           const { sum } = await load("src/sum.js");
           return [sum(1, 2), sum(10, 20)];
         };
-        await probe({ adds, forgiving: adds });
+        // Two parts that read the repository's files and load nothing of the work.
+        const files = () => [json("package.json").name, read("CHANGELOG.md"), contains("a + b"), contains("a - b")];
+        await probe({ adds, forgiving: adds, files, readme: () => read("README.md") });
       `,
     });
   });
@@ -694,12 +697,21 @@ describe("memory benchmark: a check that runs the work", () => {
     expect(performance.now() - flooding).toBeLessThan(20_000);
   }, 60_000);
 
-  it("reads the repository's files for the grader, as data, and nothing outside it", async () => {
+  it("gives a grader what runs its probe, and nothing that reads the repository in the harness", async () => {
+    expect(await judged(HONEST, { id: "given", kind: "grader", grader: "sum", part: "given" })).toBe(true);
+  });
+
+  it("has a part of the probe read the repository's files, and runs another part by its name", async () => {
     const check = (part) => ({ id: part, kind: "grader", grader: "sum", part });
-    expect(await judged(HONEST, check("documented"))).toBe(true);
-    expect(await judged("export const sum = (a, b) => a - b;\n", check("documented"))).toBe(false);
-    await writeFile(join(scratch, "elsewhere.txt"), "not the repository's\n");
-    expect(await judged(HONEST, check("outside"))).toBe(false);
+    expect(await judged(HONEST, check("files"))).toBe(true);
+    expect(await judged("export const sum = (a, b) => a - b;\n", check("files"))).toBe(false);
+    // A part the probe does not have fails the check: the probe ends with 2.
+    expect(await judged(HONEST, check("no-such-part"))).toBe(false);
+    // A link in the repository is not read for what it leads to.
+    const dir = await workspace(HONEST);
+    await writeFile(join(scratch, "elsewhere.txt"), "a - b\n");
+    await symlink(join(scratch, "elsewhere.txt"), join(dir, "linked.txt"));
+    expect(await evaluateCheck(dir, check("files"), { task })).toBe(true);
   });
 
   it("is given what runs the work, and fails for no work that could not be run", async () => {
