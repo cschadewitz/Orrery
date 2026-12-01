@@ -5,7 +5,7 @@
  * assignment form that writes a workflow file around the draft system.
  */
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TemplateCatalog, ConfigGetResult } from "@orca/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
@@ -30,6 +30,7 @@ function mount(
   errors: TemplateCatalog["errors"] = [],
   readOnly = false,
   templateId?: string,
+  text = source,
 ) {
   const opened: string[] = [];
   stubMatchMedia(1440);
@@ -96,7 +97,7 @@ function mount(
         requires: ["spec"],
         partials: [],
         usedBy: [],
-        source: { state: "available", text: source },
+        source: { state: "available", text },
       },
     ],
     assignments: [
@@ -393,6 +394,57 @@ it("applies only the catalog its save acknowledged: a refresh in between sends n
   await adapter.reviewPublication();
   expect((await adapter.applyPublication()).outcome).toBe("applied");
   expect(publishes()).toBe(2);
+});
+it("inserts a variable at the cursor from the Insert variable menu (#1380)", async () => {
+  mount();
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  await waitFor(() => expect(control.value).toBe(source));
+  const at = source.indexOf("Review ") + "Review ".length;
+  control.setSelectionRange(at, at);
+  fireEvent.click(screen.getByRole("button", { name: "Insert variable" }));
+  const menu = screen.getByRole("menu", { name: "Insert variable" });
+  // The artifact this template requires comes first.
+  expect(within(menu).getAllByRole("menuitem")[0]!.textContent).toContain("The spec artifact");
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /Work item title/ }));
+  await waitFor(() => expect(control.value).toBe(source.slice(0, at) + "{{ workItem.title }}" + source.slice(at)));
+  expect(screen.getByText("1 changed source")).toBeTruthy();
+});
+it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#1473 review)", async () => {
+  const crlf = source.replace(/\n/g, "\r\n");
+  const f = mount(false, false, [], false, undefined, crlf);
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  // A browser's textarea shows the CRLF source as LF and counts offsets in it; happy-dom keeps
+  // CRLF, so the textarea is given a browser's view here.
+  const shown = source;
+  const at = shown.indexOf("Review ") + "Review ".length;
+  const end = shown.indexOf("}}", at) + 2;
+  const browser = (value: string) => value.replace(/\r\n/g, "\n");
+  const native = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(control), "value")!;
+  Object.defineProperty(control, "value", {
+    configurable: true,
+    get: () => browser(native.get!.call(control) as string),
+    set: (value: string) => native.set!.call(control, value),
+  });
+  Object.defineProperty(control, "selectionStart", { configurable: true, get: () => at });
+  Object.defineProperty(control, "selectionEnd", { configurable: true, get: () => end });
+  fireEvent.click(screen.getByRole("button", { name: "Insert variable" }));
+  fireEvent.click(
+    within(screen.getByRole("menu", { name: "Insert variable" })).getByRole("menuitem", { name: /Work item title/ }),
+  );
+  const rawAt = crlf.indexOf("Review ") + "Review ".length;
+  const rawEnd = crlf.indexOf("}}", rawAt) + 2;
+  const expected = crlf.slice(0, rawAt) + "{{ workItem.title }}" + crlf.slice(rawEnd);
+  await waitFor(() => expect(control.value).toBe(expected.replace(/\r\n/g, "\n")));
+  // Saved as CRLF: the edit the review sends is the raw source with only the selection replaced.
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await waitFor(() => expect(f.calls.some((call) => call.method === "templates.validate")).toBe(true));
+  const validated = f.calls.find((call) => call.method === "templates.validate")!.params as { text: string };
+  expect(validated.text).toBe(expected);
+});
+it("offers no Insert variable on a source it cannot edit", async () => {
+  mount(false, false, [], true);
+  await screen.findByRole("textbox", { name: /^Template source/ });
+  expect(screen.queryByRole("button", { name: "Insert variable" })).toBeNull();
 });
 it("retains the template source through navigation and hides it when source authority is withdrawn", async () => {
   const f = mount();
