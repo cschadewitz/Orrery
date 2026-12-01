@@ -21,6 +21,11 @@
 # the agents inside it as `orca-bench` (tools/benchmarks/memory/sandbox/run-outside.js). The
 # model is still the stand-in, no proxy is started, and what it reports is diagnostic too.
 #
+# A third step runs, the same way, the tasks whose checks run the work (step 4 of that build
+# order): each probe is run by root as a third account, `orca-work`, in a sandbox made for that
+# one execution (tools/benchmarks/memory/sandbox/run-work.js), on the harness's copy of the
+# workspace. Its reports are diagnostic as well.
+#
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
@@ -170,6 +175,41 @@ jobs:
           jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/outside-report.json"
           exit "$ran"
 
+      # The tasks whose checks run the work, arranged the same way, under the stand-in agent and
+      # both baseline arms: 22 runs. The harness is given a third account, and has root run every
+      # probe as that account in a sandbox of its own. A probe that could not be run, or that
+      # was ended at its time or for what it wrote and so gave no answer, is an error of its run
+      # and no failed check: such a run does not complete. So 22 complete runs are 22 runs every
+      # probe of which was run that way and ended by itself with an answer. The report must not
+      # say that the harness ran the work itself, and it still says that it qualifies for nothing.
+      - name: Create the work's account
+        shell: bash
+        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-work
+
+      - name: Run the tasks whose checks run the work, with the work as an account of its own
+        shell: bash
+        run: |
+          set -euo pipefail
+          ran=0
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --output "$RUNNER_TEMP/work-output.txt" --report "$RUNNER_TEMP/work.json" \
+            -- node tools/benchmarks/memory/run.js \
+            --task drift-config-location,drift-date-format,drift-logging,history-fs-wrapper,history-injected-clock,history-named-exports,leak-other-person,leak-other-person-other-repository,preference-changelog,preference-result-objects,preference-test-habit \
+            --configuration stand-in --arm no-memory,agent-memory \
+            --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+            --output "$RUNNER_TEMP/work-report.json" || ran=$?
+          echo "run-outside.js ended with $ran; the harness's output is in the artifact (work-output.txt)"
+          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+            "$RUNNER_TEMP/work.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
+          counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
+          jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 22 and .[1] == 22)" \
+            "$RUNNER_TEMP/work-report.json" > /dev/null 2>&1 || { echo "not every one of the 22 runs completed"; exit 1; }
+          jq --exit-status '.diagnostic.grades == ["no-boundary-check"] and .qualifies == {cost: false, leaks: false, grades: false}' \
+            "$RUNNER_TEMP/work-report.json" > /dev/null 2>&1 || { echo "the report does not say what it should of its grades"; exit 1; }
+          jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/work-report.json"
+          exit "$ran"
+
       - name: Summarize
         if: always()
         shell: bash
@@ -211,5 +251,8 @@ jobs:
             ${{ runner.temp }}/outside.json
             ${{ runner.temp }}/outside-report.json
             ${{ runner.temp }}/outside-output.txt
+            ${{ runner.temp }}/work.json
+            ${{ runner.temp }}/work-report.json
+            ${{ runner.temp }}/work-output.txt
           if-no-files-found: ignore
           retention-days: 90

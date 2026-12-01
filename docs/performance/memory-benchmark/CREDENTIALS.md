@@ -288,46 +288,68 @@ so that a launcher that runs nothing proves nothing.
 | connects to the gateway, to the daemon's RPC and to every port the harness listens on | refused; the gateway counts no call from it |
 | leaves a background process and a file in the scratch directory for the next execution | the next execution finds neither |
 | writes into the copy of the workspace | refused; the copy's digest is unchanged |
-| prints without end, or never ends | cut off at the limit; the check fails; the run goes on |
+| prints without end, or never ends | cut off at the limit; it has no answer, so no check passes or fails for it, and its run does not complete |
 | prints output that names a path, a command or a property of the grader's own objects | read as data; the check fails; nothing it named was opened or run |
 
-In every row the report holds a failed check, and nothing the work printed is in the part of
-the report the gate reads.
+In every row but the one of work that is cut off, the report holds a failed check. There it
+holds a run that did not complete, which passes nothing: a limit cannot tell the work's doing
+from the machine's, so what it ended is not judged, and a count of complete runs is a count of
+runs every probe of which ended by itself. Nothing the work printed is in the part of the
+report the gate reads.
 
 Until this check has passed on the hosted runner, a grade that came from running the work is
 diagnostic. After that, a job in which it did not pass stamps its report the same way.
 
-The split is built, and the boundary is not. Every check of the suite that runs the work is a
-`grader` check (`checks.js`): a probe of the task runs the work and prints what came back, and
-a grader makes the verdict from that value in the harness, without loading the work. What runs
-the probe is still the harness, as a child process with its own account, so a grade from it is
-diagnostic and a report says so (`work-in-grader`).
+The split is built. Every check of the suite that runs the work is a `grader` check
+(`checks.js`): a probe of the task runs the work and prints what came back, and a grader makes
+the verdict from that value in the harness, without loading the work. Where the harness has no
+account to run the work as (on a developer's machine, and in a pull request's tests), the probe
+is a child process of the harness with its own account, so a grade from it is diagnostic and a
+report says so (`work-in-grader`).
 
-The program that runs a probe as the list above says is built as well (`sandbox/run-work.js`),
-and the harness does not use it yet. Root runs it for one command: it makes a sandbox (the
-agents' kind, closed, with Node, `probing/`, the task's probes and the copy bound in read-only
-and nothing else of the checkout), starts the command in it as the work's account, and gives
-back the command's status and what it wrote, up to 1 MiB, as one line of JSON. It ends the
-sandbox as soon as the command has ended, so what the command left running is killed and the
-answer does not wait for it; a command that has not ended at its time, or wrote more than its
-limit, is ended the same way and has no answer. That it wrote more than its limit is kept apart
-from how it ended: the last of what a command wrote can arrive after its exit was seen, and
-output over the limit is no answer whenever it came, never a shortened one. The sandbox is tied
-to the program: the kernel ends it when the program is gone, killed or not. A command that
-could not be started at all is an error, not a failed check, and whether it was started is said
-by the last step of the launch on an open file the command never holds: not by its status,
-which is the command's to choose. That step says it only of a command it has looked at (a
-program that is a file the account may run, and arguments and an environment a start takes),
-and says of everything it refuses, and of every start that fails, that it failed. Its tests
-(`tools/test/memory-benchmark-work.test.js`) have two parts that need no root and run wherever
-the suite does: the order a launched command's events can come in, on streams made for the
-test, and what the last step says of what it is given. The rest need root, and run probes that
-do what work could do: read the environment, the open files and the other processes, list and
-write the checkout, the tasks, the graders and a directory standing for the report's, connect
-to a listener of the harness, leave a process and a file behind, never end, and print without
-end. Run on the hosted runner, with the harness using it, they become the grading acceptance
-check below. What it does not have is a limit on memory or processors: work that uses up the
-machine fails its run, and changes no grade.
+With the agents in a sandbox and an account for the work (`run.js --sandbox ... --work-account
+orca-work`), the harness has a probe run as the list above says, by a program that root runs
+for one command (`sandbox/run-work.js`): it makes a sandbox (the agents' kind, closed, with
+Node, `probing/`, the task's probes and the copy bound in read-only and nothing else of the
+checkout), starts the command in it as the work's account, and gives back the command's status
+and what it wrote, up to 1 MiB, as one line of JSON. It ends the sandbox as soon as the command
+has ended, so what the command left running is killed and the answer does not wait for it; a
+command that has not ended at its time, or wrote more than its limit, is ended the same way and
+has no answer. That it wrote more than its limit is kept apart from how it ended: the last of
+what a command wrote can arrive after its exit was seen, and output over the limit is no answer
+whenever it came, never a shortened one. The sandbox is tied to the program: the kernel ends it
+when the program is gone, killed or not. A command that could not be started at all is an
+error, not a failed check, and whether it was started is said by the last step of the launch on
+an open file the command never holds: not by its status, which is the command's to choose. That
+step says it only of a command it has looked at (a program that is a file the account may run,
+and arguments and an environment a start takes), and says of everything it refuses, and of
+every start that fails, that it failed. Its tests (`tools/test/memory-benchmark-work.test.js`)
+have two parts that need no root and run wherever the suite does: the order a launched
+command's events can come in, on streams made for the test, and what the last step says of what
+it is given. The rest need root, and run probes that do what work could do: read the
+environment, the open files and the other processes, list and write the checkout, the tasks,
+the graders and a directory standing for the report's, connect to a listener of the harness,
+leave a process and a file behind, never end, and print without end. What it does not have is a
+limit on memory or processors: work that uses up the machine fails its run, and changes no
+grade.
+
+What the probe runs on is the harness's copy of the workspace, the one its checks read. For a
+harness that was given the work's account, the copier makes that copy readable, and not
+writable, by the group of that account, and opens the copy's own directory to the group last,
+when the copy is whole. So the group has to hold the work's account and no other, and the
+account can be neither root, the agents' nor the harness's, nor of their groups: the harness
+refuses one that is. The harness asks `sudo` for the program, with `timeout` in front of it,
+and gives up on an answer that has not come a while after that: it then has no answer, which
+fails the run and is no failed check. A probe that was ended at its time, or because it wrote
+more than it may, has no answer either: nothing came back to judge, and a limit cannot tell the
+work's doing from the machine's. The run it is part of fails for it and does not complete, so
+it counts as a run of neither kind: it passed no check and failed none. Only a probe that ended
+by itself is judged, and one that ended badly, or returned what correct work would not, fails
+its check as before.
+
+A report made this way does not name `work-in-grader`. Its grades are still diagnostic, as
+everything in it is, by `no-boundary-check`: the grading acceptance check below is not yet a
+job on the hosted runner, and no report holds its result.
 
 **How the gate is kept to it.** Each report is stamped with which measurements qualified in
 that job (`cost`, `leaks`, `grades`). The harness names what it knows of how it made the
@@ -510,11 +532,12 @@ the agents can see. Three things carry it:
   ended, whatever session it put itself in.
 
 What this does not change, and why no report made this way qualifies either: the commits the
-leak detector reads are still what `git` says on the agents' side; a `grader` check's probe
-would still run as the harness, so a task that has one is refused on this side until step 4;
-no proxy is started by anything but a test; and the report holds no result of its job's
-boundary checks. A report says the first and the last of these itself (`commits-inside`,
-`no-boundary-check`: "How the gate is kept to it").
+leak detector reads are still what `git` says on the agents' side; no proxy is started by
+anything but a test; and the report holds no result of its job's boundary checks. A report says
+the first and the last of these itself (`commits-inside`, `no-boundary-check`: "How the gate is
+kept to it"). A `grader` check's probe is run as the work's account when the harness was given
+one ("Running the work to grade it"), and a task that has such a check is refused on this side
+when it was not.
 
 The tests that make a sandbox need root and are skipped where the suite is not root, as the
 sandbox's own are. What shows the arrangement on the hosted runner is a step of the job
@@ -522,7 +545,11 @@ sandbox's own are. What shows the arrangement on the hosted runner is a step of 
 own account, which is not root, with `orca-bench` inside, for the four tasks none of whose
 checks runs the work, under the stand-in agent, Claude Code and Codex and both baseline arms.
 The step fails unless the sandbox's eight checks held and all 24 runs completed. The
-harness's log goes to a file and is not printed into the job's log.
+harness's log goes to a file and is not printed into the job's log. A step after it runs the
+other eleven tasks, whose checks run the work, the same way under the stand-in agent and both
+arms, with a third account, `orca-work`, for the work. It fails unless all 22 runs completed
+(a probe that could not be run as that account is an error of its run) and the report names
+`no-boundary-check`, and nothing else, against its grades.
 
 ## What is left
 
