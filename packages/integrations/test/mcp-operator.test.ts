@@ -205,7 +205,7 @@ describe("MCP operator adapter", () => {
     });
     expect(response.isError).toBe(true);
     expect(output(response)).toContain("NOT_SUPPORTED");
-    expect(output(response)).toContain("Answer the question in the ORCA app");
+    expect(output(response)).toContain("If this is an agent question, answer it in the ORCA app");
     expect(f.calls.some((c) => c.operation === "answer")).toBe(false);
     // An answer at the limit still goes through.
     const fits = JSON.stringify({ action: "accept", content: { notes: "" } });

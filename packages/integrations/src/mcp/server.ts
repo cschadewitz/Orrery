@@ -193,11 +193,11 @@ export function createOperatorServer(backend: AuthenticatedOperatorBackend): Ser
       const tool = OPERATOR_TOOLS.find((t) => t.name === request.params.name && allowed(t, discovery));
       if (!tool) return errorResult("NOT_SUPPORTED", "Tool is unavailable for the current caller and deployment");
       const raw = request.params.arguments ?? {};
-      // An agent question's answer can be longer than an operator answer; say where it goes (#1133).
+      // Shared by every answer; an agent question's answer can be longer, so say where it goes (#1133).
       if (tool.operation === "answer" && answerTooLong(raw))
         return errorResult(
           "NOT_SUPPORTED",
-          `The answer is over ${OPERATOR_ANSWER_CHARS} characters, more than this surface takes. Answer the question in the ORCA app; it stays open there while the agent's turn waits.`,
+          `The answer is over ${OPERATOR_ANSWER_CHARS} characters, more than this surface takes. If this is an agent question, answer it in the ORCA app, where it stays open while the agent's turn waits.`,
         );
       if (Buffer.byteLength(JSON.stringify(raw)) > 64 * 1024)
         return errorResult("PROTOCOL_MESSAGE", "Command exceeds 64 KiB");
