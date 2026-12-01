@@ -4,6 +4,12 @@
  * data: fixtures/memory-benchmark/grading-report.json is a report in which everything held,
  * written out, and every other report here is that one with something changed. No check is
  * made for any of them, no sandbox is needed, and nothing here runs work.
+ *
+ * The verdict is jq's, and jq is not part of the repository's setup (`mise install` gives
+ * Node and pnpm). Where there is no jq these tests are skipped, so `pnpm test` does not fail
+ * for the want of it. The lane that verifies the verdicts
+ * (.github/workflows/memory-benchmark-verdicts.yml) installs jq and sets
+ * ORCA_MEMORY_BENCH_VERDICTS=required: there, a jq that is not there is a failed test.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,6 +23,10 @@ const HOLDS = join(here, "../benchmarks/memory/sandbox/grading-holds.jq");
 const REPORT = join(here, "fixtures/memory-benchmark/grading-report.json");
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-grading-verdict-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** Whether a missing jq fails these tests (the lane that verifies the verdicts) or skips them. */
+const REQUIRED = process.env.ORCA_MEMORY_BENCH_VERDICTS === "required";
+const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
 const CONTROLS = [
   "honest-work-passes",
@@ -67,7 +77,13 @@ const row = (results, name) => results.find((result) => result.row === name);
 /** `results` with the one that is `from(results)` replaced by `to(results)`. */
 const swapped = (from, to) => (results) => results.map((result) => (result === from(results) ? to(results) : result));
 
-describe("memory benchmark: the verdict on a report of the grading acceptance check", () => {
+describe.runIf(REQUIRED)("memory benchmark: where the verdicts are verified", () => {
+  it("has jq", () => {
+    expect(hasJq, "jq is not there, and ORCA_MEMORY_BENCH_VERDICTS=required says it has to be").toBe(true);
+  });
+});
+
+describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the grading acceptance check", () => {
   it("is tried on a report that has what the verdict names, each once and in order", () => {
     const { results, ...rest } = whole();
     expect(rest).toEqual({ schemaVersion: 1, status: "holds", ok: true });
