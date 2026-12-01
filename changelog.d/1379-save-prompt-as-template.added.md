@@ -1,1 +1,1 @@
-- **app:** "Save as template…" on an agent step in the workflow editor turns its inline prompt into a new prompt template, saves and applies it, and switches the step to it in one undoable change.
+- **app:** "Save as prompt template…" on an agent step in the workflow editor turns its inline prompt into a new prompt template, saves and applies it, and switches the step to it in one undoable change.

@@ -110,12 +110,22 @@ const FIELDS: Record<string, readonly FieldSpec[]> = {
     { key: "agent", label: "Agent", kind: "agent", help: "A role from the configuration, or a specific agent id." },
     {
       key: "template",
-      label: "Template",
+      label: "Prompt template",
       kind: "template",
       help: "A registered prompt template id. Setting one replaces the inline prompt.",
     },
-    { key: "prompt", label: "Prompt", kind: "textarea", help: "An inline prompt. Use this or a template." },
-    { key: "inputs", label: "Inputs", kind: "yaml", help: "Artifacts this step reads." },
+    {
+      key: "prompt",
+      label: "Prompt",
+      kind: "textarea",
+      help: "The text this step sends, written here. Use this or a prompt template.",
+    },
+    {
+      key: "inputs",
+      label: "Step inputs",
+      kind: "yaml",
+      help: "Artifacts this step reads. Not the workflow's launch inputs, which are asked for when it is launched.",
+    },
     { key: "produces", label: "Produces", kind: "yaml", help: "Artifacts this step writes." },
     { key: "completion", label: "Completion", kind: "yaml" },
     { key: "vars", label: "Variables", kind: "yaml" },
@@ -282,7 +292,7 @@ function NodeInspector({
       ? set("template", value)
       : onApply([{ op: "updateNode", id: node.id, set: { template: value }, unset: ["prompt"] }]);
 
-  /* "Save as template…" (#1379): an inline prompt becomes a template this step then names. */
+  /* "Save as prompt template…" (#1379): an inline prompt becomes a template this step then names. */
   const saveAsReason = useSaveAsTemplateReason();
   const [savingAs, setSavingAs] = useState(false);
   /* Apply can take a while, and the editor may move on meanwhile: the step is switched only if this
@@ -418,7 +428,7 @@ function NodeInspector({
               disabled={saveAsReason !== undefined}
               {...(saveAsReason !== undefined ? { disabledReason: saveAsReason } : {})}
             >
-              Save as template…
+              Save as prompt template…
             </Button>
           </div>
         )}
@@ -1005,7 +1015,7 @@ function TemplateControl({
         />
         {!readOnly && templates !== undefined && templates.length > 0 && (
           <Menu
-            label="Choose a template"
+            label="Choose a prompt template"
             items={templates.map((id) => ({ id, label: id }))}
             onChoose={(item) => item.id !== value && onCommit(item.id)}
             triggerClassName={`orca-input ${textClass("body")}`}

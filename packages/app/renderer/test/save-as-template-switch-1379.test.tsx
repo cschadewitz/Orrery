@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * "Save as template…" (#1379) in the inspector, while Apply is still running: the step is switched
+ * "Save as prompt template…" (#1379) in the inspector, while Apply is still running: the step is switched
  * only if, when Apply finishes, the inspector is still on the same step and that step still holds
  * the prompt that was saved, and the switch is announced only when the draft accepted it. The
  * studio's own steps are covered in `save-as-template-1379.test.ts`; here they are a paused stand-in.
@@ -97,8 +97,8 @@ function mount(apply: boolean) {
     </h.Providers>
   );
   const rendered = render(view(graphOf("Plan the work."), "plan"));
-  fireEvent.click(screen.getByRole("button", { name: "Save as template…" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save as template" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save as prompt template…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save as prompt template" }));
   return {
     onApply,
     said,

@@ -289,14 +289,14 @@ function mount(
   return { calls, withdraw, external, opened, refuseApply, release: () => release?.() };
 }
 const edit = async () => {
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
   fireEvent.change(control, { target: { value: source + "Retained instruction\n" } });
   return control;
 };
 it("refreshes clean read-only sources and previews using the current catalog revision and generation", async () => {
   const f = mount(false, false, [], true);
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
   act(() => f.external(true));
   await waitFor(() => expect(control.value).toBe(source + "External change\n"));
@@ -367,7 +367,7 @@ it("says why a saved change was not applied, and applies it once fixed (#1380)",
 });
 it("applies only the catalog its save acknowledged: a refresh in between sends no Apply (#1465 review)", async () => {
   const f = mount();
-  await screen.findByRole("textbox", { name: /^Template source/ });
+  await screen.findByRole("textbox", { name: /^Prompt template text/ });
   const target = currentEditorTarget(window.orca)!;
   const adapter = new TemplateAdapter(target, window.orca, window.orca.templates!);
   await adapter.read();
@@ -397,7 +397,7 @@ it("applies only the catalog its save acknowledged: a refresh in between sends n
 });
 it("inserts a variable at the cursor from the Insert variable menu (#1380)", async () => {
   mount();
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
   const at = source.indexOf("Review ") + "Review ".length;
   control.setSelectionRange(at, at);
@@ -412,7 +412,7 @@ it("inserts a variable at the cursor from the Insert variable menu (#1380)", asy
 it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#1473 review)", async () => {
   const crlf = source.replace(/\n/g, "\r\n");
   const f = mount(false, false, [], false, undefined, crlf);
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   // A browser's textarea shows the CRLF source as LF and counts offsets in it; happy-dom keeps
   // CRLF, so the textarea is given a browser's view here.
   const shown = source;
@@ -443,7 +443,7 @@ it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#147
 });
 it("offers no Insert variable on a source it cannot edit", async () => {
   mount(false, false, [], true);
-  await screen.findByRole("textbox", { name: /^Template source/ });
+  await screen.findByRole("textbox", { name: /^Prompt template text/ });
   expect(screen.queryByRole("button", { name: "Insert variable" })).toBeNull();
 });
 it("retains the template source through navigation and hides it when source authority is withdrawn", async () => {
@@ -451,12 +451,12 @@ it("retains the template source through navigation and hides it when source auth
   await edit();
   fireEvent.click(screen.getByRole("button", { name: "Go to Runs" }));
   fireEvent.click(screen.getByRole("button", { name: "Back to Prompts" }));
-  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ }).value).toContain(
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ }).value).toContain(
     "Retained instruction",
   );
   act(() => f.withdraw());
   await waitFor(() =>
-    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ }).value).toBe(""),
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ }).value).toBe(""),
   );
   expect(screen.queryByText(/Retained instruction/)).toBeNull();
 });
@@ -490,7 +490,7 @@ it("observes same-config-revision external source changes and offers explicit re
 });
 it("lives on the Prompts tab: Config has no Templates view, and no assignment form writes a workflow file", async () => {
   const f = mount();
-  await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   // The list groups the catalog and marks the one on screen.
   const list = screen.getByRole("navigation", { name: "Prompt templates" });
   expect(list.querySelector('[aria-current="page"]')?.textContent).toContain("sdlc/review");
@@ -506,7 +506,7 @@ it("says a linked template is missing rather than opening another template's sou
   const f = mount(false, false, [], false, "sdlc/ghost");
   expect(await screen.findByText("No prompt template sdlc/ghost")).toBeTruthy();
   // Nothing is selected, and no source is open for editing under the stale link.
-  expect(screen.queryByRole("textbox", { name: /^Template source/ })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: /^Prompt template text/ })).toBeNull();
   expect(
     screen.getByRole("navigation", { name: "Prompt templates" }).querySelector('[aria-current="page"]'),
   ).toBeNull();
@@ -516,6 +516,6 @@ it("says a linked template is missing rather than opening another template's sou
 
 it("opens the template a link names", async () => {
   mount(false, false, [], false, "sdlc/review");
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
 });

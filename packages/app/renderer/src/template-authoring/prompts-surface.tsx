@@ -60,7 +60,9 @@ function Prompts({
       ? (state.base.createRefused ?? "This daemon does not offer new prompt templates.")
       : (state.blocked ??
         state.base.writeReason ??
-        (state.edits.length > 0 ? "Save or discard the open draft first; one source is saved at a time." : undefined));
+        (state.edits.length > 0
+          ? "Save or discard the open draft first; one prompt template is saved at a time."
+          : undefined));
   const creatable = studio.controller.ports.create !== undefined && state.base.createTarget !== undefined;
   useEffect(() => {
     if (createRequest !== undefined && creatable) setSheet({});
@@ -87,7 +89,7 @@ function Prompts({
       disabled={createReason !== undefined}
       {...(createReason !== undefined ? { disabledReason: createReason } : {})}
     >
-      New template
+      New prompt template
     </Button>
   ) : null;
   // The sheet keeps its place whichever body shows, so creating the first template, which
@@ -104,7 +106,7 @@ function Prompts({
               : "A prompt template is a Markdown file with front matter, under the paths the configuration's templates setting names (templates/ by default). Add one there, then restart the daemon."
           }
           {...(creatable && createReason === undefined
-            ? { action: { label: "New template", onClick: () => setSheet({}) } }
+            ? { action: { label: "New prompt template", onClick: () => setSheet({}) } }
             : {})}
         />
         {sheetView}

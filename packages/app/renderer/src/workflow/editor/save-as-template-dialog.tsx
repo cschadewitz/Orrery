@@ -1,5 +1,5 @@
 /**
- * "Save as template…" on an agent step (#1379): the dialog that names the template the step's
+ * "Save as prompt template…" on an agent step (#1379): the dialog that names the template the step's
  * inline prompt becomes. It shows where the file will be saved and that saving also applies the
  * saved prompt templates, then runs `saveAsTemplate` and hands the id back so the inspector
  * switches the step to it, dropping the prompt in the same operation (one undo restores it). The
@@ -25,7 +25,7 @@ export function useSaveAsTemplateReason(): string | undefined | null {
   const target = state.base.createTarget;
   if (target === undefined) return state.base.createRefused ?? null;
   if (!target.covered)
-    return `No configured templates path covers ${target.folder}/. Add one from the Prompts tab's New template first.`;
+    return `No configured templates path covers ${target.folder}/. Add one from the Prompts tab's New prompt template first.`;
   if (!window.orca.connection.read().methods?.includes("templates.publish"))
     return "This daemon cannot apply prompt templates from the app.";
   return (
@@ -109,7 +109,7 @@ export function SaveAsTemplateDialog({
         }}
       >
         <h2 id="save-as-template-title" className={`orca-dialog__title ${textClass("title")}`}>
-          Save prompt as template
+          Save as prompt template
         </h2>
         <ConfigField label="Name" path="name" {...(nameProblem ? { error: nameProblem } : {})}>
           {(control) => (
@@ -156,7 +156,7 @@ export function SaveAsTemplateDialog({
             Cancel
           </Button>
           <Button type="submit" tone="primary" disabled={busy} disabledReason="Saving the template">
-            {busy ? "Saving…" : "Save as template"}
+            {busy ? "Saving…" : "Save as prompt template"}
           </Button>
         </div>
       </form>

@@ -325,7 +325,7 @@ export class TemplateAuthoringController {
     if (from !== undefined && origin?.source.state !== "available")
       return { ok: false, message: "The template to copy is not available to read." };
     if (this.state.edits.length > 0)
-      return { ok: false, message: "Save or discard the open draft first; one source is saved at a time." };
+      return { ok: false, message: "Save or discard the open draft first; one prompt template is saved at a time." };
     const request = this.begin();
     if (!request) return { ok: false, message: this.state.blocked ?? this.state.base.writeReason ?? "Busy." };
     try {

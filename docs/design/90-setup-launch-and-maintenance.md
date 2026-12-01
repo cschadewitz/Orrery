@@ -87,7 +87,7 @@ and that this build does not collect production diagnostics. It also says when a
 export's outcome is unknown, and it never claims to have a complete export history. Report
 contents stay in the main process until they are saved. There is no in-app viewer.
 
-## Template studio
+## Prompt templates
 
 **Where:** `template-authoring/` (start at its `README.md`), the **Prompts** tab of the Workflows
 surface (`orca://prompts`, `template-authoring/prompts-surface.tsx`, #1380), and the **Prompt
@@ -95,7 +95,7 @@ templates** palette command. The tab's list groups the catalog as prompt templat
 id other templates include by exact id) and pack variants (`pack/id`, which replaces `id` for a
 run that names the pack), each with what uses it; the editor beside it shows the one selected.
 
-**A new template (#1379).** **New template** above the list, the empty catalog's action, the
+**A new prompt template (#1379).** **New prompt template** above the list, the empty catalog's action, the
 `orca://prompts?new` route and the **New prompt template** palette command open one sheet
 (`template-authoring/new-template-sheet.tsx`): a name, the id derived from it (a slash puts it
 in a folder), and a blank skeleton or a copy of a catalog template to start from. It says where
@@ -108,8 +108,9 @@ Save creates the file without overwriting one. The daemon's refusal (the id or a
 there) is shown as it says it, and the sheet stays open. Offered only where the daemon serves
 `templates.create` (protocol 2.17), and only while no other source is unsaved.
 
-The template studio is for authoring prompt templates. It has a catalog of template ids, each
-template's declared context, its versions and known uses, and editable Markdown with front
+The app calls them **prompt templates** everywhere (#1381): never "instruction template",
+"template source" or "templates and packs". The editor is for authoring prompt templates. It
+has a catalog of prompt template ids, each one's declared run context, its versions and known uses, and editable Markdown with front
 matter. It also has fixture inputs for a rendered preview, validation errors from the daemon,
 and a change review. **Insert variable** (`template-authoring/variables.ts`) puts what a template
 can read at the cursor: the artifacts it declares in `requires:` first, then the documented context

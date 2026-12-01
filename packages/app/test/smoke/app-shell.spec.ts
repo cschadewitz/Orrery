@@ -1108,17 +1108,17 @@ test("a new workflow is created, published as v1 and offered to Launch work (#13
 test("a new prompt template is created, saved and applied from the Prompts tab (#1379)", async () => {
   const pane = await gotoSurface("workflows");
   await pane.getByRole("group", { name: "Workflows view" }).getByRole("button", { name: "Prompts" }).click();
-  await page.getByRole("button", { name: "New template" }).first().click();
+  await page.getByRole("button", { name: "New prompt template" }).first().click();
   const sheet = page.getByRole("dialog", { name: "New prompt template" });
   await sheet.getByRole("textbox", { name: /Name/ }).fill("Smoke prompt");
   await expect(sheet.getByRole("textbox", { name: /Id/ })).toHaveValue("smoke-prompt");
   await expect(sheet).toContainText("Saved as smoke-templates/smoke-prompt.md");
-  await sheet.getByRole("button", { name: "Create template" }).click();
+  await sheet.getByRole("button", { name: "Create prompt template" }).click();
   await expect(sheet).toBeHidden();
 
   const list = page.getByRole("navigation", { name: "Prompt templates" });
   await expect(list.getByRole("button", { name: /smoke-prompt/ })).toContainText("draft");
-  const source = page.getByRole("textbox", { name: /^Template source/ });
+  const source = page.getByRole("textbox", { name: /^Prompt template text/ });
   await expect(source).toHaveValue(/id: "smoke-prompt"/);
   await source.fill((await source.inputValue()) + "Smoke instruction.\n");
   await page.getByRole("button", { name: "Validate and review" }).click();
@@ -1137,13 +1137,13 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
   const row = page.locator(".orca-wflist__table tbody tr", { hasText: "smoke-created" });
   await row.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("list", { name: "Nodes, in file order" }).getByRole("button", { name: /work/ }).click();
-  await page.getByRole("button", { name: "Save as template…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save prompt as template" });
+  await page.getByRole("button", { name: "Save as prompt template…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as prompt template" });
   await dialog.getByRole("textbox", { name: /Name/ }).fill("Smoke step prompt");
   await expect(dialog).toContainText("Saved as smoke-templates/smoke-step-prompt.md");
-  await dialog.getByRole("button", { name: "Save as template" }).click();
+  await dialog.getByRole("button", { name: "Save as prompt template" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("textbox", { name: /^Template/ })).toHaveValue("smoke-step-prompt");
+  await expect(page.getByRole("textbox", { name: /^Prompt template/ })).toHaveValue("smoke-step-prompt");
 
   const bar = page.getByRole("group", { name: "Workflow draft" });
   await bar.getByRole("button", { name: "Review and publish" }).click();

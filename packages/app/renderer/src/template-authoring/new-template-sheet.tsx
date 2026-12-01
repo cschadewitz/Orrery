@@ -225,7 +225,7 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
             Cancel
           </Button>
           <Button type="submit" tone="primary" disabled={busy} disabledReason="Creating the template">
-            {busy ? "Creating…" : "Create template"}
+            {busy ? "Creating…" : "Create prompt template"}
           </Button>
         </div>
       </form>

@@ -36,7 +36,7 @@ describe("launchSelectionLines", () => {
       "plan: agent codex (workflow.agent).",
       "plan: model provenance is unavailable for this review.",
       "Item workflow item (config.program.itemWorkflow).",
-      "Template pack focused (run.overrides.templatePack).",
+      "Prompt template pack focused (run.overrides.templatePack).",
     ]);
   });
 

@@ -218,7 +218,7 @@ describe("a new prompt template (#1379)", () => {
   it("on an empty catalog adds the templates path, creates, lists and saves the first template", async () => {
     const f = mount();
     expect(await screen.findByText("No prompt templates yet")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "New template" }));
+    fireEvent.click(screen.getByRole("button", { name: "New prompt template" }));
     const dialog = await screen.findByRole("dialog", { name: "New prompt template" });
     expect(dialog.textContent).toContain("templates/**/*.md");
     expect(within(dialog).getByRole<HTMLInputElement>("checkbox").checked).toBe(true);
@@ -227,7 +227,7 @@ describe("a new prompt template (#1379)", () => {
     });
     expect(within(dialog).getByRole<HTMLInputElement>("textbox", { name: /Id/ }).value).toBe("security-review");
     expect(dialog.textContent).toContain("Saved as templates/security-review.md when you save it.");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create template" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create prompt template" }));
     await waitFor(() => expect(f.opened).toContain(promptsUrl("security-review")));
     expect(f.set).toHaveBeenCalledWith({
       document: "config",
@@ -249,7 +249,7 @@ describe("a new prompt template (#1379)", () => {
     // Listed as a draft among the prompt templates and open in the editor.
     const list = screen.getByRole("navigation", { name: "Prompt templates" });
     expect(within(list).getByRole("button", { name: /security-review/ }).textContent).toContain("draft");
-    const source = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+    const source = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
     expect(source.value).toBe(skeleton("security-review", "Security review"));
     fireEvent.change(source, { target: { value: source.value + "Check for secrets.\n" } });
     fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
@@ -275,7 +275,7 @@ describe("a new prompt template (#1379)", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), {
       target: { value: "Security review" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Create template" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create prompt template" }));
     expect((await within(dialog).findByRole("alert")).textContent).toBe(message);
     expect(screen.getByRole("dialog", { name: "New prompt template" })).toBeTruthy();
   });
@@ -285,6 +285,6 @@ describe("a new prompt template (#1379)", () => {
       methods: ["config.get", "templates.get", "templates.validate", "templates.preview", "templates.save"],
     });
     expect(await screen.findByText("No prompt templates yet")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "New template" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New prompt template" })).toBeNull();
   });
 });
