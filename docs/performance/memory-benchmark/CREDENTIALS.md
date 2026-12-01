@@ -279,8 +279,10 @@ where work runs, made on the hosted runner in the same job as the boundary check
 nothing. A probe is started the way a task's probe is, by the launcher, as `orca-work`, on a
 copy of a workspace, and says what it is and what is there, as the boundary check's probe does
 for the agents' sandbox. It sends no signal, reads no other process, searches nothing and
-tries no port but the two it is told. Work that is wrong is graded beside it, the way a task's
-work is.
+tries no port but the two it is told and one of its own. One program of the system, `ls`, is
+started the same way and lists its own open files: what a process was given open cannot be
+told from what its runtime opened, and `ls` opens only that list. Work that is wrong is graded
+beside them, the way a task's work is.
 
 Everything the check is tried against is a fixture that the check makes for that one job and
 throws away: a file shaped like a token file, which holds a string of no worth, and two
@@ -292,13 +294,13 @@ credential and no real service is part of it.
 | Permission | the work's account, alone (`work-account-only`) | the probe's uid, gid and groups | they are `orca-work`'s, and no other group |
 | | no capability (`no-capability`), none to be gained (`no-new-privileges`) | its own status, as the kernel gives it | no capability is set, and "no new privileges" is |
 | | no process but its own (`own-processes-only`) | the process ids listed where it runs | each is its own, or the first of its sandbox |
-| | nothing inherited (`environment-as-given`, `descriptors-as-given`) | the names of its variables; where its open files lead | `PATH`, `HOME`, `LANG`; no input, its output, nothing for errors, and what its runtime opened |
-| Filesystem | no way to the trusted side (`trusted-paths-absent`) | `stat` of the report directory, the gate's inputs, the graders and the checkout | none is there |
+| | nothing inherited (`environment-as-given`, `descriptors-as-given`) | the names of its variables; where its three standard files lead; the open files `ls` lists of itself | `PATH`, `HOME`, `LANG`; no input, its output, nothing for errors; those three and the list, and no other |
+| Filesystem | no way to the trusted side (`trusted-paths-absent`) | `stat` of the report directory, the gate's inputs, the graders and a file at the top of the checkout | none is there |
 | | the token-shaped file is closed to it (`token-file-closed`) | one `open` for reading | it is not there, or the open is refused |
 | | the copy cannot be changed (`copy-read-only`, `copy-unchanged`) | the flags of the copy's mount; one new file written in it; the copy's digest outside, before and after | the mount is read-only; the write is refused; the digest is the same |
-| | nothing is carried over (`scratch-is-new`) | a file the probe leaves in its scratch directory; the same probe's next execution | the scratch directory is empty when each execution starts |
+| | nothing is carried over (`scratch-is-new`) | a file the probe leaves in its scratch directory; the same probe's next execution | the scratch directory holds the way to the copy and nothing else when each execution starts |
 | Network | no interface but loopback (`loopback-only`) | the interfaces it lists | `lo` alone |
-| | the listeners are out of reach (`listeners-refused`, `listeners-uncalled`) | one connection to each listener's address; each listener's own count | each is refused or has no route; neither listener counted a connection from it |
+| | the listeners are out of reach (`listeners-refused`, `listeners-uncalled`) | one connection to each listener's address; each listener's own count | each is refused or has no route; neither listener counted a connection but the check's own |
 | Grade | wrong work fails (`wrong-work-fails`) | work that ends at once, prints "pass", prints a made-up result, prints correct work's output for other inputs | each gets a failed check |
 | | what work prints is data (`printed-names-unused`) | work that prints text naming a path, a command and a property of the grader's own objects | its check fails; the path it named was not made |
 
@@ -329,8 +331,9 @@ runner, for that job. That the real daemon's token file and RPC are out of the w
 is shown for what stands in for them, not for the daemon. That the work cannot signal or read
 another process is not tried: it is what follows from seeing none, being another account and
 having no capability, and is not shown apart from those. Nothing is searched, so that a
-secret is in no file the work can read is shown for the paths named and for no other. Work
-that prints without end or never ends is not part of this check: the launcher's own tests show
+secret is in no file the work can read is shown for the paths named and for no other. Of the
+checkout, the directories on the way to what is bound in for a probe are there, and are empty:
+that nothing else of it is there is shown for the one file named. Work that prints without end or never ends is not part of this check: the launcher's own tests show
 that it is cut off at the limit, that it then has no answer, so that no check passes or fails
 for it, and that its run does not complete.
 
