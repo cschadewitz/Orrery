@@ -42,12 +42,15 @@ const GENERATION_STATE: Record<ConfigGenerationStatus["state"], string> = {
 export function ConfigurationStudioSurface({
   connection,
   open,
+  openRequest,
   launch,
   onLaunch,
   onCloseLaunch,
 }: {
   connection: ConnectionState;
   open?: ConfigDocument;
+  /** A new object per delivered link, so a repeated `orca://config/permissions` lands again. */
+  openRequest?: object;
   launch?: ReactNode;
   onLaunch?: () => void;
   /** Leaves Launch work for the configuration; the header's views call it first (#1112). */
@@ -80,7 +83,8 @@ export function ConfigurationStudioSurface({
     // The permissions file lives under Form and Raw (#1356): its link leaves Templates for the
     // view the person was in, which keeps any unsaved configuration draft as it is.
     if (open === "permissions") showTemplates(false);
-  }, [open, switchMode]);
+    // A repeated identical link is a new request: it lands again after the person chose Templates.
+  }, [open, openRequest, switchMode]);
   const save = useRef(() => {
     void studio?.save(policyConfirmed);
   });
@@ -417,6 +421,7 @@ export function ConfigurationStudioSurface({
                   path={permissions.permissions.path}
                   text={permissions.permissions.text}
                   open={open === "permissions"}
+                  request={openRequest}
                 />
               </>
             )}
@@ -441,12 +446,23 @@ export function ConfigurationStudioSurface({
  * The permissions file as it is on disk, read-only, folded until asked for (#1356): the policy
  * list above already says what it grants. `orca://config/permissions` opens it and focuses it.
  */
-function PermissionsFile({ path, text, open }: { path: string; text: string; open: boolean }): JSX.Element {
+function PermissionsFile({
+  path,
+  text,
+  open,
+  request,
+}: {
+  path: string;
+  text: string;
+  open: boolean;
+  /** The link that asked for it; a repeat opens it again after the person folded it. */
+  request?: object | undefined;
+}): JSX.Element {
   const [shown, setShown] = useState(open);
   const id = useId();
   useEffect(() => {
     if (open) setShown(true);
-  }, [open]);
+  }, [open, request]);
   return (
     <section className="orca-config__section" aria-label="Permissions file">
       <Button

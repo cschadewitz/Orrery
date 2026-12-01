@@ -72,6 +72,11 @@ export interface ConfigSurfaceProps {
    * element that is not in the document yet.
    */
   open?: ConfigDocument;
+  /**
+   * The navigation that named `open`: a new object for every delivered link, including a
+   * repeat of the same one, so landing on a document happens again after the person left it.
+   */
+  openRequest?: object;
   launch?: ReactNode;
   onLaunch?: () => void;
   onCloseLaunch?: () => void;
@@ -79,7 +84,14 @@ export interface ConfigSurfaceProps {
 
 type View = "form" | "raw";
 
-export function ConfigSurface({ connection, open, launch, onLaunch, onCloseLaunch }: ConfigSurfaceProps): JSX.Element {
+export function ConfigSurface({
+  connection,
+  open,
+  openRequest,
+  launch,
+  onLaunch,
+  onCloseLaunch,
+}: ConfigSurfaceProps): JSX.Element {
   const feed = useConfig();
   if (window.orca.daemonConnection || (feed.state.phase === "ready" && feed.state.data.formSchema !== undefined))
     return (
@@ -89,6 +101,7 @@ export function ConfigSurface({ connection, open, launch, onLaunch, onCloseLaunc
         {...(onLaunch ? { onLaunch } : {})}
         {...(onCloseLaunch ? { onCloseLaunch } : {})}
         {...(open ? { open } : {})}
+        {...(openRequest ? { openRequest } : {})}
       />
     );
   return <LegacyConfigSurface connection={connection} {...(open ? { open } : {})} />;

@@ -285,7 +285,7 @@ function setup({
         {config ? (
           <ConfigSurface
             connection="live"
-            {...(current.open ? { open: current.open } : {})}
+            {...(current.open ? { open: current.open, openRequest: current } : {})}
             {...(current.launch
               ? { launch: <section aria-label="Guided launch" />, onCloseLaunch: () => route({}) }
               : {})}
@@ -790,6 +790,25 @@ describe("the settings form comes first on Config (#1356)", () => {
     expect(command().value).toBe("retained-command");
     expect(screen.queryByRole("group", { name: "Replace configuration draft" })).toBeNull();
     expect(f.writes).toHaveLength(0);
+  });
+
+  it("lands on the permissions file again when the same link is repeated after choosing Templates", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    f.route({ open: "permissions" });
+    await screen.findByLabelText("orca.permissions.json");
+    // The earlier link does not hold the person in place: Templates still opens.
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    expect(screen.getByRole("button", { name: "Templates" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+    f.route({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    // And again after folding it by hand.
+    fireEvent.click(screen.getByRole("button", { name: "Hide orca.permissions.json" }));
+    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+    f.route({ open: "permissions" });
+    expect(await screen.findByLabelText("orca.permissions.json")).toBeTruthy();
   });
 
   it("reaches the permissions file from Launch work, keeping the config draft", async () => {
