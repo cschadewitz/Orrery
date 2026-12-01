@@ -528,7 +528,7 @@ benchmark as the workflow's account, is given files and nothing else:
 | `grading.json` | the grading acceptance check (step 4) | its committed verdict, a file of `jq` as the boundary check's is, exits 0 on it |
 | `outside.json` | `run-outside.js`, about the benchmark's own command | it ran, beside a sandbox every check of which held |
 | `install.json` | `install-agents.js`, installing from the committed lock of the agents' whole dependency graph | the digest it names is the digest of the lock at the job's commit |
-| each proxy's state file | the proxy | it stopped without a failure, and its counts are the gateway's ("How each claim is checked") |
+| each proxy's state file | the proxy | there is one for every provider the report has calls of, it stopped without a failure, and its counts are the gateway's ("How each claim is checked") |
 | `report.json` | `run.js` | it is a valid report, made under the gate file at the job's commit, and names `no-boundary-check` and no other reason under each figure |
 
 Every program in that table is given `job.json` and copies it into what it writes, and
@@ -544,33 +544,55 @@ the same job, `no-boundary-check` is not named. Where one of them does not, it s
 reasons are new, and only `qualify.js` names them:
 
 - `no-grading-check`, against the grades, where the row of `grading.json` does not hold;
-- `counts-differ`, against the cost, where a proxy's row does not;
-- `not-the-scheduled-job`, against all three, where the row of `job.json` does not. The pull
-  request job runs `qualify.js` too, on its stand-in run, and its report has to name exactly
-  this reason: the whole path is made on every pull request, and qualifies nothing there.
+- `no-count-comparison`, against the cost, where a proxy's row does not hold;
+- `not-the-scheduled-job`, against all three, where the row of `job.json` does not.
 
-A report without `evidence` has to name `no-boundary-check`, and a report that does not name
-it has to have `evidence`: the report's schema says so (`report.js`).
+A file that is not there is a row that does not hold, and so is one that holds another job:
+what is missing or does not match counts for nothing. A report without `evidence` has to name
+`no-boundary-check`, and a report that does not name it has to have `evidence`: the report's
+schema says so (`report.js`).
+
+The pull request job runs `qualify.js` too, on its stand-in run, so the whole path is made on
+every pull request. That report keeps every reason that is true of it: it is not the
+scheduled job's, and a run with the stand-in model has no proxy and so no comparison of
+counts. The job requires that it qualifies for nothing and names `not-the-scheduled-job`. It
+does not require that this is the only reason, which would ask the program to pass over what
+the run lacks. That the event alone keeps a report from qualifying is shown by a test, on a
+made-up set of files in which every other row holds.
 
 **The gate does not take the qualified report's word either.** Qualifying is a function of the
 files: the same files give the same report, byte for byte. The gate is given a run's whole
 artifact, makes the qualified report again from the files in it, and counts the run only when
 what it made is the report it was given. A qualified report without its files counts for
-nothing.
+nothing. What makes it again is the gate's own: `qualify.js`, the two files of `jq` and the
+schema of each file are taken from the checkout the gate runs from, chosen before any
+artifact is opened. An artifact is data. Nothing in one is run, and nothing in one says how
+it is to be judged. There is one implementation of each verdict, the reviewed file of `jq`,
+for the job's step, for `qualify.js` and for the gate.
 
 **Which run an artifact is of is GitHub's word, not the artifact's.** The gate's history is
 collected by a program (`history.js`) that asks the API for the completed runs of the
 scheduled workflow on `main`, newest first, and downloads the artifact each one uploaded. It
 requires `job.json` in the artifact to name the run the API listed the artifact under: the
-same run id, attempt, commit, branch and event. A run that has no artifact, whose artifact is
-of another run, or whose report does not come out the same is a run that did not pass: it is
-in the history, and it ends a count of runs in a row.
+same workflow, run id, attempt, commit, branch and event, none of which a later push or a
+re-run changes for that attempt. A run that has no artifact, whose artifact is of another run
+or attempt, or whose report does not come out the same is a run that did not pass: it is in
+the history, and it ends a count of runs in a row.
 
-**What this rests on.** The workflow file and the programs at the job's commit, which are
-reviewed code on `main`. The trusted side of the job: its account wrote every file in the
-table, and a fault in the harness is not found by any of this. GitHub, for which run made an
-artifact. It does not rest on anything a process of `orca-bench` or `orca-work` wrote, or on a
-claim a file makes about itself.
+**What this rests on, and its limit.** The boundary it serves is the one this page draws: the
+agents' account and the work's account are not trusted, and neither can read or write the
+files in the table or what the job uploads. Against them, making the report again from the
+files, with GitHub's word for which run made the artifact, is enough. It rests on the workflow
+file and the programs at the job's commit, which are reviewed code on `main`, and on GitHub
+for the run.
+
+It is not independent of the workflow's own account. That account wrote every file in the
+table and uploaded them, so if it is compromised, or the harness is at fault, every file can
+say what it likes and all of this agrees with it. A signature or an attestation made by that
+same account would not close the gap: it would vouch for what the account gave it. Closing it
+takes a producer of evidence that the job's account cannot write, protected separately. This
+design does not have one, and no report it qualifies is evidence against a compromised
+workflow account.
 
 **What a scheduled run needs before any figure of it qualifies**, beside the keys: the work's
 account and the grading acceptance check in the job (step 4), the agents installed from the
