@@ -5,7 +5,7 @@
  * assignment form that writes a workflow file around the draft system.
  */
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TemplateCatalog, ConfigGetResult } from "@orca/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
@@ -393,6 +393,25 @@ it("applies only the catalog its save acknowledged: a refresh in between sends n
   await adapter.reviewPublication();
   expect((await adapter.applyPublication()).outcome).toBe("applied");
   expect(publishes()).toBe(2);
+});
+it("inserts a variable at the cursor from the Insert variable menu (#1380)", async () => {
+  mount();
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  await waitFor(() => expect(control.value).toBe(source));
+  const at = source.indexOf("Review ") + "Review ".length;
+  control.setSelectionRange(at, at);
+  fireEvent.click(screen.getByRole("button", { name: "Insert variable" }));
+  const menu = screen.getByRole("menu", { name: "Insert variable" });
+  // The artifact this template requires comes first.
+  expect(within(menu).getAllByRole("menuitem")[0]!.textContent).toContain("The spec artifact");
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /Work item title/ }));
+  await waitFor(() => expect(control.value).toBe(source.slice(0, at) + "{{ workItem.title }}" + source.slice(at)));
+  expect(screen.getByText("1 changed source")).toBeTruthy();
+});
+it("offers no Insert variable on a source it cannot edit", async () => {
+  mount(false, false, [], true);
+  await screen.findByRole("textbox", { name: /^Template source/ });
+  expect(screen.queryByRole("button", { name: "Insert variable" })).toBeNull();
 });
 it("retains the template source through navigation and hides it when source authority is withdrawn", async () => {
   const f = mount();

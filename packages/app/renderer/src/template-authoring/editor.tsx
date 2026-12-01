@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type JSX } from "react";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
-import { Button, ConfigField, Text, counted, textClass } from "../ui/index.js";
+import { Button, ConfigField, Menu, Text, counted, textClass } from "../ui/index.js";
 import { TemplateAuthoringController } from "./controller.js";
 import { catalogErrors, resolveTemplate, type AuthoringSnapshot, type FixtureInputs } from "./model.js";
+import { insertAt, templateVariables } from "./variables.js";
 import "./editor.css";
 
 export interface TemplateAuthoringEditorProps {
@@ -96,6 +97,7 @@ export function TemplateAuthoringEditor({
   const asset = state.base.assets.find((entry) => entry.key === selected);
   const previewId = asset?.id ?? state.variants?.find((entry) => entry.key === selected)?.id;
   const source = controller.exportSource(selected);
+  const sourceRef = useRef<HTMLTextAreaElement>(null);
   const fixtures = parseFixtures(fixtureText);
   const resolved = asset ? resolveTemplate(state.base.assets, asset.id, pack || undefined) : undefined;
   const errors = [
@@ -103,6 +105,8 @@ export function TemplateAuthoringEditor({
     ...(state.errors ?? []),
   ];
   const writeReason = state.blocked ?? state.base.writeReason;
+  const editable = source !== undefined && writeReason === undefined;
+  const variables = templateVariables(asset, state.base.assets);
   const publicationReason = controller.publicationReason();
   const keyboard = useKeyboard();
   useEffect(() => {
@@ -226,14 +230,42 @@ export function TemplateAuthoringEditor({
         {(control) => (
           <textarea
             {...control}
+            ref={sourceRef}
             className={`orca-yaml ${textClass("mono-log")}`}
             value={source ?? ""}
-            readOnly={source === undefined || writeReason !== undefined}
+            readOnly={!editable}
             spellCheck={false}
             onChange={(event) => controller.edit(selected, event.target.value)}
           />
         )}
       </ConfigField>
+      {editable && (
+        <Menu
+          label="Insert variable"
+          items={variables.map((variable, index) => ({
+            id: String(index),
+            label: variable.label,
+            hint: variable.group,
+          }))}
+          note="Inserted at the cursor in the template source."
+          onChoose={(item) => {
+            const variable = variables[Number(item.id)];
+            const area = sourceRef.current;
+            if (!variable || source === undefined) return;
+            const at = area ? [area.selectionStart, area.selectionEnd] : [source.length, source.length];
+            const next = insertAt(source, variable.snippet, at[0]!, at[1]);
+            controller.edit(selected, next.text);
+            // Back to the source, the cursor after what went in, once the edit has rendered.
+            requestAnimationFrame(() => {
+              sourceRef.current?.focus();
+              sourceRef.current?.setSelectionRange(next.cursor, next.cursor);
+            });
+          }}
+          triggerClassName="orca-btn orca-btn--sm orca-btn--ghost"
+        >
+          Insert variable
+        </Menu>
+      )}
       {source === undefined && (
         <Text style="caption">Source is unavailable or protected. Editing and export are unavailable.</Text>
       )}
