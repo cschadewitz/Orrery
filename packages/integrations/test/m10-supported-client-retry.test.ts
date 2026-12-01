@@ -237,7 +237,7 @@ it("#331 app intent controller and real DaemonClient preserve identity across re
     principalId: "synthetic-app-client",
     workspaceId: observer.target.workspaceId,
   };
-  const originalIntent = journal().retain(scope, "gate");
+  const originalIntent = await journal().retain(scope, "gate");
   await f.readyStatus(observer, initial.runId, "waiting");
   const before = await counters(f.dir);
   const retained = (await controller().list())[0]!;
@@ -248,7 +248,7 @@ it("#331 app intent controller and real DaemonClient preserve identity across re
   expect(await counters(f.dir)).toEqual(before);
   issued = await f.issue({ principal: "synthetic-app-client", preset: "owner" });
   expect(await controller().start("gate")).toEqual(initial);
-  expect(journal().retain(scope, "gate").idempotencyKey).toBe(originalIntent.idempotencyKey);
+  expect((await journal().retain(scope, "gate")).idempotencyKey).toBe(originalIntent.idempotencyKey);
   expect(await counters(f.dir)).toEqual(before);
   const c = controller();
   expect(await c.abandon(retained.id, async () => false)).toEqual({ abandoned: false });
@@ -257,7 +257,7 @@ it("#331 app intent controller and real DaemonClient preserve identity across re
   expect(await counters(f.dir)).toEqual(before); // Abandon changes the app journal only.
   const fresh = await controller().start("gate");
   expect(fresh.runId).not.toBe(initial.runId);
-  const freshIntent = journal().retain(scope, "gate");
+  const freshIntent = await journal().retain(scope, "gate");
   expect(freshIntent.idempotencyKey).not.toBe(originalIntent.idempotencyKey);
   await f.readyStatus(observer, fresh.runId, "waiting");
   const after = await counters(f.dir);

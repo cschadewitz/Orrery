@@ -1,5 +1,6 @@
 /** Graph helpers shared by validation, the engine and the CLI. */
 import type { Edge, NodeDef, WorkflowGraph } from "../model/workflow.js";
+import { mermaidIds, mermaidString, mermaidTitle } from "../util/mermaid-text.js";
 
 export function outgoing(graph: WorkflowGraph, nodeId: string): Edge[] {
   return graph.edges.filter((e) => e.from === nodeId);
@@ -18,36 +19,45 @@ export function reachable(graph: WorkflowGraph): Set<string> {
   return seen;
 }
 
-function label(n: NodeDef, id: string): string {
+/** A node's shape around its name, which is user-authored text (#1315). */
+function shape(n: NodeDef, id: string, nodeId: string): string {
+  const text = (s: string) => mermaidString(s);
   const name = n.name ?? id;
   switch (n.type) {
     case "start":
-      return `${id}((start))`;
+      return `${nodeId}((${text("start")}))`;
     case "end":
-      return `${id}(((${name})))`;
+      return `${nodeId}(((${text(name)})))`;
     case "decision":
     case "gate":
-      return `${id}{${name}}`;
+      return `${nodeId}{${text(name)}}`;
     case "loop":
-      return `${id}[[loop: ${name}]]`;
+      return `${nodeId}[[${text(`loop: ${name}`)}]]`;
     case "parallel":
-      return `${id}[[parallel: ${name}]]`;
+      return `${nodeId}[[${text(`parallel: ${name}`)}]]`;
     case "subworkflow":
-      return `${id}[[sub: ${name}]]`;
+      return `${nodeId}[[${text(`sub: ${name}`)}]]`;
     default:
-      return `${id}[${name}]`;
+      return `${nodeId}[${text(name)}]`;
   }
 }
 
-/** Render a graph as Mermaid (flowchart TD) for docs, PR descriptions and UIs. */
+/**
+ * Render a graph as Mermaid (flowchart TD) for docs, PR descriptions and UIs. Node names, edge labels and
+ * conditions are text: each is written as a quoted Mermaid string (`mermaid-text.ts`), so punctuation, quotes and
+ * line breaks in them show as typed and never change the diagram's nodes or edges.
+ */
 export function toMermaid(graph: WorkflowGraph, title?: string): string {
   const lines: string[] = [];
-  if (title) lines.push("---", `title: ${title}`, "---");
+  if (title) lines.push("---", `title: ${mermaidTitle(title)}`, "---");
   lines.push("flowchart TD");
-  for (const [id, n] of Object.entries(graph.nodes)) lines.push(`  ${label(n, id)}`);
+  const idFor = mermaidIds(Object.keys(graph.nodes));
+  for (const [id, n] of Object.entries(graph.nodes)) lines.push(`  ${shape(n, id, idFor(id))}`);
   for (const e of graph.edges) {
     const text = e.label ?? e.when;
-    lines.push(text ? `  ${e.from} -->|${text.replace(/\|/g, "\\|")}| ${e.to}` : `  ${e.from} --> ${e.to}`);
+    const from = idFor(e.from);
+    const to = idFor(e.to);
+    lines.push(text ? `  ${from} -->|${mermaidString(text)}| ${to}` : `  ${from} --> ${to}`);
   }
   return lines.join("\n");
 }

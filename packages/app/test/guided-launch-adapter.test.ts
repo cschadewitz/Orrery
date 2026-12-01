@@ -558,7 +558,9 @@ describe("production guided launch composition", () => {
         );
         expect(f.calls.find((call) => call.params.collection === "runs")?.params.runId).toBe("run-1");
         expect(f.calls.some((call) => call.method === "operator.reconcileAdmission")).toBe(false);
-        expect(f.journal.guidedList(scopeOf(f, review)).map((r) => r.intentId)).toEqual([second.intent.intentId]);
+        expect((await f.journal.guidedList(scopeOf(f, review))).map((r) => r.intentId)).toEqual([
+          second.intent.intentId,
+        ]);
       },
     );
 
@@ -591,7 +593,9 @@ describe("production guided launch composition", () => {
         expect(f.runs()).toEqual(["run-1", "run-2"]);
         const sends = f.calls.filter((call) => call.method === "operator.admitRun");
         expect(new Set(sends.map((call) => JSON.stringify(call.params.retry))).size).toBe(2);
-        expect(f.journal.guidedList(scopeOf(f, original)).map((r) => r.intentId)).toEqual([second.intent.intentId]);
+        expect((await f.journal.guidedList(scopeOf(f, original))).map((r) => r.intentId)).toEqual([
+          second.intent.intentId,
+        ]);
         // A third fresh review is new work again.
         const third = await f.adapter.controller.submit(await relaunch(f, fresh));
         expect(third.response).toMatchObject({ receipt: { result: { runId: "run-3" } } });
@@ -610,7 +614,9 @@ describe("production guided launch composition", () => {
           "retained command changed",
         );
         expect(f.calls.filter((call) => call.method === "operator.admitRun")).toHaveLength(1);
-        expect(f.journal.guidedList(scopeOf(f, review)).map((r) => r.intentId)).toEqual([first.intent.intentId]);
+        expect((await f.journal.guidedList(scopeOf(f, review))).map((r) => r.intentId)).toEqual([
+          first.intent.intentId,
+        ]);
       },
     );
 
@@ -650,7 +656,7 @@ describe("production guided launch composition", () => {
     await expect(f.adapter.controller.submit(review)).rejects.toThrow("cannot verify");
     expect(f.calls.some((call) => call.method === "operator.admitRun")).toBe(false);
     expect(
-      f.journal.guidedList({
+      await f.journal.guidedList({
         target: `bundled:${f.dir}`,
         principalId: "changed-principal",
         workspaceId: review.target.workspaceId,

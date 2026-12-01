@@ -7,7 +7,10 @@
  *                      the extra environment for each agent and what was switched, for the report
  *   betweenRequests(ctx)  after each request and before the next: remove what must not carry
  *   briefBytes(ctx)    the size of the memory brief ORCA gave a request's sessions; 0 without one
- *   teardown(ctx)      after the daemon stops
+ *   found(ctx)         optional, after the daemon stops and before anything is removed: returns
+ *                      `{ agents: { <agentId>: { ... } } }`, what the run left behind, added to
+ *                      what `prepare` recorded for that agent
+ *   teardown(ctx)      after that
  *
  * `ctx` is `{ agents, agentHome(agentId), workspace, root }`, with `agents` the run's agent
  * definitions by id. Only `no-memory` ships here: the floor. `agent-memory` arrives with the real

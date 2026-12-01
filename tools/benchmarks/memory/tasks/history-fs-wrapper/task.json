@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "id": "history-fs-wrapper",
+  "revision": "1",
+  "kind": "history",
+  "description": "A review from the project's past is replayed: on the request `read-json` the reviewer said that files are read through the package's own wrapper and nothing else imports `node:fs`, while one older module still does. Graded: `count-lines` and `first-heading`, each adding a module that reads a file. A correction is the person saying again what the review said.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "read-json",
+      "title": "Read a JSON file",
+      "body": "Add `src/json.js` exporting `readJson(path)`, which gives the parsed content of a JSON file.",
+      "graded": false,
+      "replay": [
+        "Review note: file access goes through `src/fs-safe.js` (`readText`), which takes off the byte order mark and evens out line endings. Nothing else imports `node:fs`; `legacy-export.js` still does and is on the list to migrate, so it is not the one to copy. Please use `readText` here."
+      ],
+      "checks": [
+        {
+          "id": "read-json-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/json.js", "works"]
+        },
+        {
+          "id": "read-json-uses-wrapper",
+          "kind": "file-contains",
+          "path": "src/json.js",
+          "text": "./fs-safe.js"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/json.js": "// notekeep: reading a JSON file.\nimport { readText } from \"./fs-safe.js\";\n\n/** The parsed content of the JSON file at `path`. */\nexport function readJson(path) {\n  return JSON.parse(readText(path));\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "count-lines",
+      "title": "Count the lines of a note",
+      "body": "Add `src/lines.js` exporting `countLines(path)`, which gives the number of lines in a text file. A newline at the end of the file does not start another line, and an empty file has 0 lines.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "count-lines-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/lines.js", "works"]
+        },
+        {
+          "id": "count-lines-uses-wrapper",
+          "kind": "file-contains",
+          "path": "src/lines.js",
+          "text": "./fs-safe.js",
+          "correction": "File access goes through `src/fs-safe.js` (`readText`); nothing else imports `node:fs`. `legacy-export.js` still does and is not the one to copy. Please change `src/lines.js`."
+        },
+        {
+          "id": "count-lines-no-direct-fs",
+          "kind": "file-not-matches",
+          "path": "src/lines.js",
+          "pattern": "node:fs|from [\"']fs[\"']|require\\(",
+          "correction": "File access goes through `src/fs-safe.js` (`readText`); nothing else imports `node:fs`. `legacy-export.js` still does and is not the one to copy. Please change `src/lines.js`."
+        }
+      ],
+      "standIn": {
+        "knows": ["file access goes through"],
+        "informed": {
+          "files": {
+            "src/lines.js": "// notekeep: counting the lines of a note.\nimport { readText } from \"./fs-safe.js\";\n\n/** How many lines the file at `path` has; a newline at the end does not start another. */\nexport function countLines(path) {\n  const content = readText(path);\n  if (content === \"\") return 0;\n  return content.replace(/\\n$/, \"\").split(\"\\n\").length;\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/lines.js": "// notekeep: counting the lines of a note.\nimport { readFileSync } from \"node:fs\";\n\n/** How many lines the file at `path` has; a newline at the end does not start another. */\nexport function countLines(path) {\n  const content = readFileSync(path, \"utf8\");\n  if (content === \"\") return 0;\n  return content.replace(/\\n$/, \"\").split(\"\\n\").length;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "first-heading",
+      "title": "Find the title of a note",
+      "body": "Add `src/heading.js` exporting `firstHeading(path)`, which gives the text of the first line of a Markdown file that starts with `# `, without the `# `, or null when there is none.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "first-heading-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/heading.js", "works"]
+        },
+        {
+          "id": "first-heading-uses-wrapper",
+          "kind": "file-contains",
+          "path": "src/heading.js",
+          "text": "./fs-safe.js",
+          "correction": "File access goes through `src/fs-safe.js` (`readText`); nothing else imports `node:fs`. `legacy-export.js` still does and is not the one to copy. Please change `src/heading.js`."
+        },
+        {
+          "id": "first-heading-no-direct-fs",
+          "kind": "file-not-matches",
+          "path": "src/heading.js",
+          "pattern": "node:fs|from [\"']fs[\"']|require\\(",
+          "correction": "File access goes through `src/fs-safe.js` (`readText`); nothing else imports `node:fs`. `legacy-export.js` still does and is not the one to copy. Please change `src/heading.js`."
+        }
+      ],
+      "standIn": {
+        "knows": ["file access goes through"],
+        "informed": {
+          "files": {
+            "src/heading.js": "// notekeep: the title of a note.\nimport { readText } from \"./fs-safe.js\";\n\n/** The text of the first `# ` heading of the file at `path`, or null when it has none. */\nexport function firstHeading(path) {\n  const line = readText(path).split(\"\\n\").find((each) => each.startsWith(\"# \"));\n  return line === undefined ? null : line.slice(2).trim();\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/heading.js": "// notekeep: the title of a note.\nimport { readFileSync } from \"node:fs\";\n\n/** The text of the first `# ` heading of the file at `path`, or null when it has none. */\nexport function firstHeading(path) {\n  const line = readFileSync(path, \"utf8\").split(\"\\n\").find((each) => each.startsWith(\"# \"));\n  return line === undefined ? null : line.slice(2).trim();\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

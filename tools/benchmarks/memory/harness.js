@@ -38,13 +38,14 @@ import { promisify } from "node:util";
 import { ARMS } from "./arms.js";
 import { evaluateChecks } from "./checks.js";
 import { startDaemon } from "./daemon.js";
-import { BENCHMARK_DIR, OWNER, fill, loadDefinitions, probeVersion } from "./definitions.js";
+import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
 import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
 import { commitsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
 import { REPORT_SCHEMA_VERSION, runVersions, totalsOf } from "./report.js";
 import { standInModel } from "./stand-in/model.js";
+import { standInResponsesModel } from "./stand-in/responses.js";
 
 const exec = promisify(execFile);
 
@@ -65,9 +66,15 @@ const DEFAULT_MAX_CORRECTIONS = 2;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30 * 60_000;
 const POLL_MS = 100;
 
-/** Model backends by an agent's `provider`. Only the stand-in ships with the harness (#1390 adds the hosted ones). */
+/**
+ * Model backends by an agent's `provider`: which API the agent speaks. Every one of them is the
+ * stand-in model, in the face that provider's agents talk to, so a real agent can be run without
+ * a key. A backend that forwards to the provider itself is not here yet (gateway.js says why).
+ */
 export const BACKENDS = {
   "stand-in": ({ task, seed, root }) => standInModel({ task, seed, root }),
+  anthropic: ({ task, seed, root }) => standInModel({ task, seed, root }),
+  openai: ({ task, seed, root }) => standInResponsesModel({ task, seed, root }),
 };
 
 class RunFailure extends Error {
@@ -301,6 +308,7 @@ async function runRequest({
  *                 models take no seed, so there it only names the replicate.
  *   orca          `{ command, commit, dirty }`: how to launch the ORCA CLI, and the checkout it is
  *   models        `{ <agentId>: <model id> }` overriding an agent definition's default model
+ *   agentsDir     where install-agents.js installed the agents' packages: `{agents}` in a definition
  *   scratch       where the run's directory is made (default: the OS temp directory)
  *   keep          leave the run's directory in place and log where it is
  *   verbose       pass the daemon's own log lines to `log`
@@ -320,6 +328,7 @@ export async function runOne({
   seed,
   orca,
   models = {},
+  agentsDir,
   scratch = tmpdir(),
   keep = false,
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
@@ -433,13 +442,31 @@ export async function runOne({
       await makeWorkspace(site.fixture, site.workspace, daemonHome);
     }
 
-    const base = { node: process.execPath, benchmark: BENCHMARK_DIR };
+    const base = { node: process.execPath, benchmark: BENCHMARK_DIR, ...(agentsDir ? { agents: agentsDir } : {}) };
     for (const entry of run.agents) {
       const definition = agents.get(entry.id);
       const where = `agent ${entry.id}`;
+      if (!agentsDir && JSON.stringify(definition).includes("{agents}"))
+        throw new RunFailure(
+          "setup",
+          `${where} is installed from npm and no agents directory was given: run install-agents.js and pass --agents`,
+        );
       const placeholders = { ...base, home: agentHome(entry.id), model: entry.model.requested };
-      entry.versions.agent = (await probeVersion(definition.versions.agent, placeholders, where)) ?? null;
-      entry.versions.adapter = (await probeVersion(definition.versions.adapter, placeholders, where)) ?? null;
+      for (const part of ["agent", "adapter"]) {
+        const probe = definition.versions[part];
+        const found = (await probeVersion(probe, placeholders, where)) ?? null;
+        entry.versions[part] = found;
+        // A definition written for one version says nothing about another: its memory switches
+        // and what its probes showed are that version's.
+        // A probe that cannot say which version is there has not shown it to be that one.
+        if (probe.expect !== undefined && found !== probe.expect)
+          throw new RunFailure(
+            "setup",
+            found === null
+              ? `${where}: its ${part} did not say which version it is, and its definition is for ${probe.expect}`
+              : `${where}: its ${part} is version ${found}, and its definition is for ${probe.expect}`,
+          );
+      }
     }
 
     const perAgent = {};
@@ -468,18 +495,14 @@ export async function runOne({
           gatewayUrl: gateway.urlFor(id),
           gatewayToken: gateway.tokenFor(id),
         };
-        const env = Object.fromEntries(
-          Object.entries({ ...(definition.env ?? {}), ...(armed.agents[id]?.env ?? {}) }).map(([name, value]) => [
-            name,
-            fill(value, placeholders, where),
-          ]),
-        );
+        const env = environmentOf(definition, armed.agents[id]?.env, placeholders, where);
         return {
           id,
           name: definition.name ?? id,
           command: fill(definition.command, placeholders, where),
           args: (definition.args ?? []).map((arg) => fill(arg, placeholders, where)),
           env: { ...env, HOME: agentHome(id) },
+          ...(definition.permissions ? { permissions: definition.permissions } : {}),
           roles: Object.entries(configuration.roles)
             .filter(([, agentId]) => agentId === id)
             .map(([role]) => role),
@@ -643,6 +666,12 @@ export async function runOne({
         site.daemon?.close(),
       );
     await cleanup("closing the model gateway", () => gateway?.close());
+    // What the arm found is read while the run's directory is still there.
+    if (prepared && arm.found)
+      await cleanup("reading what the arm left behind", async () => {
+        const found = await arm.found(armContext);
+        for (const id of agentIds) Object.assign(run.arm.agents[id], found.agents?.[id] ?? {});
+      });
     if (prepared) await cleanup("the arm's teardown", () => arm.teardown(armContext));
     // A run whose directory was never made has nothing of its own to remove.
     if (root !== undefined) {
