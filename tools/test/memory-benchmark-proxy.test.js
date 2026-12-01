@@ -1,0 +1,953 @@
+/**
+ * The memory benchmark's provider proxy (#1392), held to a stand-in provider on loopback: what
+ * it forwards and what it adds, what never reaches the provider, how every answer is priced,
+ * how each call's worst case is reserved under the spend ceiling before it is sent, and when
+ * the proxy stops because it can no longer say what a run cost. No test here has a real key
+ * or calls a real provider: the "key" is a canary, and the tests look for it everywhere it
+ * must not be.
+ */
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { once } from "node:events";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+
+import {
+  PROVIDERS,
+  costMicroUsd,
+  priceProblems,
+  startProviderProxy,
+  worstCaseMicroUsd,
+} from "../benchmarks/memory/provider-proxy.js";
+
+const PROXY_FILE = fileURLToPath(new URL("../benchmarks/memory/provider-proxy.js", import.meta.url));
+const PRICE_FILE = fileURLToPath(new URL("../benchmarks/memory/prices.json", import.meta.url));
+const CANARY = "canary-key-7f3a91c2e5";
+const scratch = await mkdtemp(join(tmpdir(), "orca-memory-proxy-test-"));
+afterAll(() => rm(scratch, { recursive: true, force: true }));
+
+/**
+ * Prices in millionths of a dollar per million tokens, and the limits a call is bounded by, as
+ * round numbers to check by hand. The worst case of one call, in millionths of a dollar:
+ *
+ *   model-a       100,000 in at $8 (the 1-hour cache write) + 10,000 out at $20 = 1,000,000
+ *   model-tiered  200,000 in at $0.50 + 10,000 out at $2.50 (the long-prompt rates) = 125,000
+ *   model-plain   50,000 in at $1 + 5,000 out at $2 = 60,000
+ */
+const PRICES = {
+  "model-a": {
+    input: 4_000_000,
+    output: 20_000_000,
+    cacheRead: 200_000,
+    cacheWrite5m: 5_000_000,
+    cacheWrite1h: 8_000_000,
+    maxInputTokens: 100_000,
+    maxOutputTokens: 10_000,
+  },
+  "model-tiered": {
+    input: 100_000,
+    output: 500_000,
+    above: { promptTokens: 100_000, input: 500_000, output: 2_500_000 },
+    maxInputTokens: 200_000,
+    maxOutputTokens: 10_000,
+  },
+  "model-plain": { input: 1_000_000, output: 2_000_000, maxInputTokens: 50_000, maxOutputTokens: 5_000 },
+};
+/** The worst case of one call to model-a that sets no cap of its own. */
+const WORST = 1_000_000;
+const USAGE = { input_tokens: 1000, output_tokens: 100 };
+/** 1000 x $4 + 100 x $20 per million = $0.006. */
+const USAGE_COST = 6000;
+/** The dearest answer model-a's limits allow: all of the input a 1-hour cache write, all of the output. */
+const DEAREST = { input_tokens: 0, output_tokens: 10_000, cache_creation_input_tokens: 100_000 };
+
+const sse = (events) => events.map((data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+
+const open = [];
+afterEach(async () => {
+  for (const each of open.splice(0)) await each.close();
+});
+
+/**
+ * A stand-in provider. `answer(request)` returns `{ status?, headers?, body }` (JSON),
+ * `{ stream: [events], pauseMs?, breakAfter? }` for server-sent events, or `{ hangUp: true }`
+ * to take the request and never answer. `seen` is every request that reached it. Like a
+ * provider, it says in an answer with usage which model answered: the one that was asked for,
+ * unless the answer names one itself.
+ */
+async function provider(answer = () => ({ body: { usage: USAGE } })) {
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const request = { method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString() };
+    seen.push(request);
+    const given = await answer(request, seen.length);
+    if (given.hangUp) return req.socket.destroy();
+    let asked;
+    try {
+      asked = JSON.parse(request.body).model;
+    } catch {
+      asked = undefined;
+    }
+    if (given.stream) {
+      res.writeHead(200, { "content-type": "text/event-stream", "set-cookie": "session=1", ...given.headers });
+      const events = given.stream.map((event) =>
+        event.type === "message_start" ? { ...event, message: { model: asked, ...event.message } } : event,
+      );
+      const text = sse(events);
+      const half = Math.floor(text.length / 2);
+      res.write(text.slice(0, half));
+      await delay(given.pauseMs ?? 0);
+      if (given.breakAfter) return res.destroy();
+      return res.end(text.slice(half));
+    }
+    const named = given.body?.usage ? { model: asked, ...given.body } : given.body;
+    const text = typeof named === "string" ? named : JSON.stringify(named);
+    res.writeHead(given.status ?? 200, {
+      "content-type": "application/json",
+      "set-cookie": "session=1",
+      ...given.headers,
+    });
+    res.end(text);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const made = {
+    seen,
+    host: `http://127.0.0.1:${server.address().port}`,
+    close: async () => {
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+    },
+  };
+  open.push(made);
+  return made;
+}
+
+let sockets = 0;
+async function proxyFor(upstream, options = {}) {
+  const proxy = await startProviderProxy({
+    provider: "anthropic",
+    key: CANARY,
+    prices: PRICES,
+    ceilingMicroUsd: 10 * WORST,
+    socketPath: join(scratch, `proxy-${sockets++}.sock`),
+    host: upstream.host,
+    ...options,
+  });
+  open.push(proxy);
+  return proxy;
+}
+
+/** One call through the proxy's socket file. Resolves to `{ status, headers, text, json() }`. */
+function call(
+  proxy,
+  { path = "/v1/messages", method = "POST", headers = {}, body = { model: "model-a" }, signal } = {},
+) {
+  return new Promise((resolve, reject) => {
+    const sent = method === "POST" ? (typeof body === "string" ? body : JSON.stringify(body)) : "";
+    const outgoing = request(
+      {
+        socketPath: proxy.socketPath,
+        path,
+        method,
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(sent), ...headers },
+        signal,
+      },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => (text += chunk));
+        res.on("error", reject);
+        res.on("end", () =>
+          resolve({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) }),
+        );
+      },
+    );
+    outgoing.on("error", reject);
+    outgoing.end(sent);
+  });
+}
+const refusedAs = (response) => [response.status, response.json().error.type];
+const until = async (holds) => {
+  for (let i = 0; i < 200 && !holds(); i++) await delay(10);
+  expect(holds()).toBe(true);
+};
+
+describe("memory benchmark: the provider proxy", () => {
+  it("forwards the listed paths with the key, and only the headers it names", async () => {
+    const upstream = await provider(() => ({
+      body: { usage: USAGE },
+      headers: { "request-id": "req_1", "x-echo": "no" },
+    }));
+    const proxy = await proxyFor(upstream);
+    const response = await call(proxy, {
+      path: "/v1/messages?beta=true",
+      headers: {
+        host: "the-callers-own.example",
+        authorization: "Bearer the-callers-own",
+        "x-api-key": "the-callers-own",
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "one,two",
+        accept: "application/json",
+        "accept-encoding": "gzip",
+        "x-forwarded-for": "10.0.0.1",
+        cookie: "a=b",
+      },
+      body: { model: "model-a", messages: [], tools: [{ name: "Write", input_schema: {} }] },
+    });
+    expect(response.status).toBe(200);
+    expect(response.json()).toEqual({ model: "model-a", usage: USAGE });
+    // Of the provider's headers the caller gets the named ones.
+    expect(response.headers["request-id"]).toBe("req_1");
+    expect(response.headers["set-cookie"]).toBeUndefined();
+    expect(response.headers["x-echo"]).toBeUndefined();
+
+    expect(upstream.seen).toHaveLength(1);
+    const [got] = upstream.seen;
+    expect([got.method, got.url]).toEqual(["POST", "/v1/messages?beta=true"]);
+    // The body is the caller's, with the tier and the place every billed call is pinned to written in.
+    expect(JSON.parse(got.body)).toEqual({
+      model: "model-a",
+      messages: [],
+      tools: [{ name: "Write", input_schema: {} }],
+      service_tier: "standard_only",
+      inference_geo: "global",
+    });
+    const { host, connection, "content-length": length, ...headers } = got.headers;
+    expect(headers).toEqual({
+      "x-api-key": CANARY,
+      "content-type": "application/json",
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta": "one,two",
+      accept: "application/json",
+      "accept-encoding": "identity",
+    });
+    expect(host).toBe(new URL(upstream.host).host);
+    expect([connection, Number(length)]).toEqual(["keep-alive", got.body.length]);
+  });
+
+  it("sends an OpenAI key as a bearer token, on the Responses path only", async () => {
+    const upstream = await provider(() => ({ body: { usage: { input_tokens: 10, output_tokens: 1 } } }));
+    const proxy = await proxyFor(upstream, { provider: "openai" });
+    const response = await call(proxy, {
+      path: "/v1/responses",
+      headers: { authorization: "Bearer the-callers-own", "x-api-key": "the-callers-own" },
+      body: {
+        model: "model-plain",
+        input: [],
+        tools: [
+          { type: "function", name: "exec_command" },
+          { type: "custom", name: "apply_patch" },
+        ],
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(upstream.seen[0].headers.authorization).toBe(`Bearer ${CANARY}`);
+    expect(upstream.seen[0].headers["x-api-key"]).toBeUndefined();
+    expect(JSON.parse(upstream.seen[0].body).service_tier).toBe("default");
+    // The other provider's paths are not this proxy's.
+    expect(refusedAs(await call(proxy, { path: "/v1/messages" }))).toEqual([404, "not-forwarded"]);
+    expect(refusedAs(await call(proxy, { path: "/v1/responses?beta=true" }))).toEqual([404, "not-forwarded"]);
+    expect(upstream.seen).toHaveLength(1);
+  });
+
+  it("answers anything else itself, and the provider never hears of it", async () => {
+    const upstream = await provider();
+    const proxy = await proxyFor(upstream);
+    const notForwarded = [
+      { method: "GET" },
+      { method: "DELETE" },
+      { path: "/v1/models" },
+      { path: "/v1/messages/batches" },
+      { path: "/v1/files" },
+      { path: "/v1/organizations/api_keys" },
+      { path: "/v1/responses" },
+      { path: "/v1/messages/" },
+      { path: "//v1/messages" },
+      { path: "/v1/messages/../files" },
+      { path: "/v1/messages%2Fbatches" },
+      { path: "/v1/messages?beta=false" },
+      { path: "/v1/messages?beta=true&x=1" },
+      { path: "/v1/messages/count_tokens/x" },
+      { path: "/" },
+    ];
+    for (const each of notForwarded) expect(refusedAs(await call(proxy, each))).toEqual([404, "not-forwarded"]);
+
+    const refused = [
+      [{ body: "not json" }, "bad-request"],
+      [{ body: "null" }, "bad-request"],
+      [{ body: {} }, "bad-request"],
+      [{ body: { model: 7 } }, "bad-request"],
+      [{ body: { model: "model-a", tools: {} } }, "bad-request"],
+      [{ body: { model: "model-a", max_tokens: 0 } }, "bad-request"],
+      [{ body: { model: "model-a", max_tokens: "many" } }, "bad-request"],
+      [{ body: { model: "model-z" } }, "unpriced-model"],
+      [{ body: { model: "toString" } }, "unpriced-model"],
+      [{ body: { model: "model-a", tools: [{ type: "web_search_20260209", name: "web_search" }] } }, "unpriced-tool"],
+      [
+        {
+          body: { model: "model-a", tools: [{ name: "Write", input_schema: {} }, { type: "code_execution_20260521" }] },
+        },
+        "unpriced-tool",
+      ],
+      [{ path: "/v1/messages/count_tokens", body: { model: "model-z" } }, "unpriced-model"],
+      // A dearer way to be served is not asked for through this proxy.
+      [{ body: { model: "model-a", service_tier: "priority" } }, "unpriced-tier"],
+      [{ body: { model: "model-a", speed: "fast" } }, "unpriced-tier"],
+      [{ body: { model: "model-a", inference_geo: "us" } }, "unpriced-tier"],
+      // Nor is another model, whose prices and limits the call was not reserved at.
+      [{ body: { model: "model-a", fallbacks: "default" } }, "other-model"],
+      [{ body: { model: "model-a", fallbacks: [{ model: "model-plain" }] } }, "other-model"],
+    ];
+    for (const [each, type] of refused) expect(refusedAs(await call(proxy, each))).toEqual([400, type]);
+    expect(upstream.seen).toEqual([]);
+    expect(proxy.state()).toMatchObject({
+      forwarded: 0,
+      spentMicroUsd: 0,
+      reservedMicroUsd: 0,
+      refused: {
+        "not-forwarded": notForwarded.length,
+        "bad-request": 7,
+        "unpriced-model": 3,
+        "unpriced-tool": 2,
+        "unpriced-tier": 3,
+        "other-model": 2,
+      },
+    });
+
+    const openai = await proxyFor(upstream, { provider: "openai" });
+    for (const type of ["web_search", "tool_search", "image_generation", undefined])
+      expect(
+        refusedAs(await call(openai, { path: "/v1/responses", body: { model: "model-plain", tools: [{ type }] } })),
+      ).toEqual([400, "unpriced-tool"]);
+    for (const tier of ["priority", "flex", "scale"])
+      expect(
+        refusedAs(await call(openai, { path: "/v1/responses", body: { model: "model-plain", service_tier: tier } })),
+      ).toEqual([400, "unpriced-tier"]);
+    expect(upstream.seen).toEqual([]);
+  });
+
+  it("writes the standard tier and place into every billed call, whatever the caller left open", async () => {
+    const upstream = await provider((request) =>
+      request.url.endsWith("count_tokens") ? { body: { input_tokens: 1 } } : { body: { usage: USAGE } },
+    );
+    const proxy = await proxyFor(upstream);
+    await call(proxy, { body: { model: "model-a", service_tier: "auto", speed: "standard" } });
+    await call(proxy, { body: { model: "model-a", service_tier: "standard_only", inference_geo: "global" } });
+    // The path that is not billed is passed on as it came.
+    await call(proxy, { path: "/v1/messages/count_tokens", body: { model: "model-a", messages: [] } });
+    expect(upstream.seen.map((each) => JSON.parse(each.body))).toEqual([
+      { model: "model-a", service_tier: "standard_only", speed: "standard", inference_geo: "global" },
+      { model: "model-a", service_tier: "standard_only", inference_geo: "global" },
+      { model: "model-a", messages: [] },
+    ]);
+    const openai = await proxyFor(upstream, { provider: "openai" });
+    await call(openai, { path: "/v1/responses", body: { model: "model-plain", service_tier: "auto" } });
+    expect(JSON.parse(upstream.seen[3].body)).toEqual({ model: "model-plain", service_tier: "default" });
+  });
+
+  it("prices a body's usage, with cache reads and both kinds of cache write", async () => {
+    const usage = {
+      input_tokens: 1_000,
+      output_tokens: 500,
+      cache_read_input_tokens: 40_000,
+      cache_creation_input_tokens: 3_000,
+      cache_creation: { ephemeral_5m_input_tokens: 2_000, ephemeral_1h_input_tokens: 1_000 },
+      service_tier: "standard",
+    };
+    const upstream = await provider(() => ({ body: { usage } }));
+    const proxy = await proxyFor(upstream);
+    await call(proxy);
+    // 1000 x 4 + 500 x 20 + 40000 x 0.2 + 2000 x 5 + 1000 x 8 dollars per million tokens.
+    const cost =
+      (1_000 * 4_000_000 + 500 * 20_000_000 + 40_000 * 200_000 + 2_000 * 5_000_000 + 1_000 * 8_000_000) / 1e6;
+    expect(cost).toBe(40_000);
+    expect(proxy.state()).toMatchObject({
+      forwarded: 1,
+      answered: 1,
+      stopped: null,
+      spentMicroUsd: cost,
+      reservedMicroUsd: 0,
+      models: {
+        "model-a": {
+          calls: 1,
+          costMicroUsd: cost,
+          tokens: { input: 1_000, output: 500, cacheRead: 40_000, cacheWrite5m: 2_000, cacheWrite1h: 1_000 },
+        },
+      },
+    });
+    // A cache write with no split is counted at the dearer price.
+    expect(
+      costMicroUsd(PRICES["model-a"], { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 3_000 }),
+    ).toBe(24_000);
+    const unsplit = await provider(() => ({
+      body: { usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 3_000 } },
+    }));
+    const second = await proxyFor(unsplit);
+    await call(second);
+    expect(second.state().spentMicroUsd).toBe(24_000);
+  });
+
+  it("prices a stream's usage from its events, for both providers", async () => {
+    const claude = await provider(() => ({
+      stream: [
+        {
+          type: "message_start",
+          message: { usage: { input_tokens: 2_000, output_tokens: 1, cache_read_input_tokens: 10_000 } },
+        },
+        { type: "content_block_delta", delta: { type: "text_delta", text: "data: not an event\n\n" } },
+        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 300 } },
+        { type: "message_stop" },
+      ],
+    }));
+    const proxy = await proxyFor(claude);
+    const { text } = await call(proxy, { body: { model: "model-a", stream: true } });
+    expect(text).toContain("event: message_stop");
+    expect(proxy.state().models["model-a"].tokens).toEqual({
+      input: 2_000,
+      output: 300,
+      cacheRead: 10_000,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+    });
+    expect(proxy.state().spentMicroUsd).toBe(2_000 * 4 + 300 * 20 + 10_000 * 0.2);
+
+    const codex = await provider(() => ({
+      stream: [
+        { type: "response.created", response: { id: "r" } },
+        { type: "response.output_item.done", item: { type: "message" } },
+        {
+          type: "response.completed",
+          response: {
+            service_tier: "default",
+            usage: { input_tokens: 5_000, input_tokens_details: { cached_tokens: 4_000 }, output_tokens: 250 },
+          },
+        },
+      ],
+    }));
+    const plain = { "model-plain": { ...PRICES["model-plain"], cacheRead: 100_000 } };
+    const openai = await proxyFor(codex, { provider: "openai", prices: plain });
+    await call(openai, { path: "/v1/responses", body: { model: "model-plain" } });
+    // Cached input is part of input_tokens there: 1000 fresh, 4000 cached, 250 out.
+    expect(openai.state().models["model-plain"].tokens).toEqual({
+      input: 1_000,
+      output: 250,
+      cacheRead: 4_000,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+    });
+    expect(openai.state().spentMicroUsd).toBe(1_000 * 1 + 250 * 2 + 4_000 * 0.1);
+  });
+
+  it("ships a price file the proxies accept, with the worst case of a call worked out by hand", () => {
+    const shipped = JSON.parse(readFileSync(PRICE_FILE, "utf8"));
+    for (const provider of Object.keys(PROVIDERS)) expect(priceProblems(shipped[provider])).toEqual([]);
+    // Every model that can be called says where its figures were read, and when.
+    for (const provider of Object.keys(PROVIDERS)) {
+      const source = shipped.sources[provider];
+      if (Object.keys(shipped[provider]).length === 0) continue;
+      expect(source.read).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(source.pages.length).toBeGreaterThan(0);
+    }
+    // claude-opus-5-5: 1,000,000 tokens in at $8 (the 1-hour cache write) + 128,000 out at $20.
+    expect(worstCaseMicroUsd(shipped.anthropic["claude-opus-5-5"])).toBe(8_000_000 + 2_560_000);
+    // With the call's own cap of 32,000 tokens: $8 + $0.64.
+    expect(worstCaseMicroUsd(shipped.anthropic["claude-opus-5-5"], 32_000)).toBe(8_000_000 + 640_000);
+    // No OpenAI model is priced yet, so none is called.
+    expect(shipped.openai).toEqual({});
+  });
+
+  it("rounds each call up, and prices a long prompt at its own rates", () => {
+    const tokens = (input, output) => ({ input, output, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 });
+    expect(costMicroUsd(PRICES["model-plain"], tokens(1, 0))).toBe(1);
+    expect(costMicroUsd(PRICES["model-plain"], tokens(0, 0))).toBe(0);
+    expect(costMicroUsd(PRICES["model-tiered"], tokens(100_000, 1_000))).toBe(100_000 * 0.1 + 1_000 * 0.5);
+    expect(costMicroUsd(PRICES["model-tiered"], tokens(100_001, 1_000))).toBe(Math.ceil(100_001 * 0.5 + 1_000 * 2.5));
+    // A kind of token with no price is not priced at zero.
+    expect(costMicroUsd(PRICES["model-plain"], { ...tokens(1, 1), cacheRead: 1 })).toBeNull();
+
+    expect(priceProblems(PRICES)).toEqual([]);
+    expect(priceProblems([])).toEqual(["the prices are not an object"]);
+    const limits = { maxInputTokens: 1, maxOutputTokens: 1 };
+    expect(priceProblems({ m: { input: 1.5, output: 1, perCall: 2, ...limits } })).toEqual([
+      "m.perCall is not a price field",
+      "m.input must be whole millionths of a dollar per million tokens",
+    ]);
+    expect(
+      priceProblems({
+        m: { input: 1, ...limits },
+        n: null,
+        o: { input: 1, output: 1, above: { input: 2, output: 2 }, ...limits },
+      }),
+    ).toEqual([
+      "m.output must be whole millionths of a dollar per million tokens",
+      "n has no prices",
+      "o.above.promptTokens must be a positive count",
+    ]);
+    // A model without the limits its calls are bounded by has no worst case, so it is no model here.
+    expect(
+      priceProblems({
+        m: { input: 1, output: 1 },
+        n: { input: 1, output: 1, maxInputTokens: 0, maxOutputTokens: 1.5 },
+      }),
+    ).toEqual([
+      "m.maxInputTokens must be a positive count of tokens",
+      "m.maxOutputTokens must be a positive count of tokens",
+      "n.maxInputTokens must be a positive count of tokens",
+      "n.maxOutputTokens must be a positive count of tokens",
+    ]);
+  });
+
+  it("takes a call's worst case from the model's limits at its dearest prices, and from the call's own cap", () => {
+    expect(worstCaseMicroUsd(PRICES["model-a"])).toBe(WORST);
+    expect(worstCaseMicroUsd(PRICES["model-tiered"])).toBe(125_000);
+    expect(worstCaseMicroUsd(PRICES["model-plain"])).toBe(60_000);
+    // The call's own cap counts when it is the smaller one: 100,000 in at $8 + 100 out at $20.
+    expect(worstCaseMicroUsd(PRICES["model-a"], 100)).toBe(802_000);
+    expect(worstCaseMicroUsd(PRICES["model-a"], 1_000_000)).toBe(WORST);
+    // Rounded up to a whole millionth.
+    expect(worstCaseMicroUsd({ input: 1, output: 1, maxInputTokens: 1, maxOutputTokens: 1 })).toBe(1);
+    // No answer the limits allow costs more than the worst case.
+    for (const [input, write5m, write1h, read] of [
+      [100_000, 0, 0, 0],
+      [0, 100_000, 0, 0],
+      [0, 0, 100_000, 0],
+      [0, 0, 0, 100_000],
+      [25_000, 25_000, 25_000, 25_000],
+    ])
+      expect(
+        costMicroUsd(PRICES["model-a"], {
+          input,
+          output: 10_000,
+          cacheRead: read,
+          cacheWrite5m: write5m,
+          cacheWrite1h: write1h,
+        }),
+      ).toBeLessThanOrEqual(WORST);
+    expect(
+      costMicroUsd(PRICES["model-tiered"], {
+        input: 200_000,
+        output: 10_000,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+      }),
+    ).toBe(125_000);
+  });
+
+  it("does not bill the token count path or an error, and passes both on", async () => {
+    const upstream = await provider((request) =>
+      request.url.endsWith("count_tokens")
+        ? { body: { input_tokens: 1234 } }
+        : {
+            status: 429,
+            headers: { "retry-after": "7" },
+            body: { type: "error", error: { type: "rate_limit_error" } },
+          },
+    );
+    const proxy = await proxyFor(upstream);
+    const counted = await call(proxy, { path: "/v1/messages/count_tokens" });
+    expect([counted.status, counted.json()]).toEqual([200, { input_tokens: 1234 }]);
+    const limited = await call(proxy);
+    expect([limited.status, limited.headers["retry-after"]]).toEqual([429, "7"]);
+    expect(limited.json().error.type).toBe("rate_limit_error");
+    expect(proxy.state()).toMatchObject({
+      forwarded: 2,
+      answered: 2,
+      spentMicroUsd: 0,
+      reservedMicroUsd: 0,
+      stopped: null,
+    });
+  });
+
+  it("forwards a call only when its worst case fits under what is left of the ceiling", async () => {
+    const upstream = await provider();
+    // Room for one worst case and two answers: three calls, each of which costs far less than it could have.
+    const proxy = await proxyFor(upstream, { ceilingMicroUsd: WORST + 2 * USAGE_COST });
+    for (let i = 0; i < 3; i++) expect((await call(proxy)).status).toBe(200);
+    expect(proxy.state()).toMatchObject({ spentMicroUsd: 3 * USAGE_COST, reservedMicroUsd: 0 });
+    // What was spent is far under the ceiling, and the next call's worst case still does not fit.
+    const refused = await call(proxy);
+    expect(refused.headers["x-orca-provider-proxy"]).toBe("spend-ceiling");
+    expect(refusedAs(refused)).toEqual([403, "spend-ceiling"]);
+    expect(upstream.seen).toHaveLength(3);
+    // A call that caps its own output has a smaller worst case, and that one fits.
+    expect((await call(proxy, { body: { model: "model-a", max_tokens: 100 } })).status).toBe(200);
+    expect(upstream.seen).toHaveLength(4);
+    expect(proxy.state()).toMatchObject({ forwarded: 4, refused: { "spend-ceiling": 1 }, stopped: null });
+
+    // A model whose one call can never fit is named, and never called.
+    const small = await proxyFor(upstream, { ceilingMicroUsd: 100_000 });
+    expect(small.state().neverFits).toEqual(["model-a", "model-tiered"]);
+    expect(refusedAs(await call(small))).toEqual([403, "spend-ceiling"]);
+    expect((await call(small, { body: { model: "model-plain" } })).status).toBe(200);
+    // A ceiling of nothing forwards nothing.
+    const none = await proxyFor(upstream, { ceilingMicroUsd: 0 });
+    expect(refusedAs(await call(none))).toEqual([403, "spend-ceiling"]);
+    expect(upstream.seen).toHaveLength(5);
+  });
+
+  it("never has more in flight than the ceiling covers at the worst case, and never passes it", async () => {
+    for (const { usage, statuses } of [
+      // Every answer is the dearest the limits allow: three calls spend the whole ceiling.
+      { usage: DEAREST, statuses: [200, 200, 200, 403, 403, 403, 403, 403] },
+      // Every answer is cheap: the rest wait for room and all of them are served.
+      { usage: USAGE, statuses: [200, 200, 200, 200, 200, 200, 200, 200] },
+    ]) {
+      const made = {};
+      let now = 0;
+      let most = 0;
+      let highest = 0;
+      const look = () => {
+        const { spentMicroUsd, reservedMicroUsd } = made.proxy.state();
+        highest = Math.max(highest, spentMicroUsd + reservedMicroUsd);
+      };
+      const upstream = await provider(async () => {
+        most = Math.max(most, ++now);
+        look();
+        await delay(40);
+        look();
+        now--;
+        return { body: { usage } };
+      });
+      // The ceiling covers three worst cases. Eight calls arrive together.
+      const ceilingMicroUsd = 3 * WORST;
+      const proxy = (made.proxy = await proxyFor(upstream, { ceilingMicroUsd }));
+      const calls = Array.from({ length: 8 }, () => call(proxy));
+      await until(() => proxy.state().waiting === 5 && now === 3);
+      const got = (await Promise.all(calls)).map((response) => response.status);
+      look();
+      expect(most).toBe(3);
+      expect(got.sort()).toEqual(statuses);
+      expect(highest).toBeLessThanOrEqual(ceilingMicroUsd);
+      const served = statuses.filter((status) => status === 200).length;
+      expect(upstream.seen).toHaveLength(served);
+      expect(proxy.state()).toMatchObject({
+        forwarded: served,
+        reservedMicroUsd: 0,
+        waiting: 0,
+        spentMicroUsd: served * (usage === DEAREST ? WORST : USAGE_COST),
+        stopped: null,
+      });
+    }
+  });
+
+  it("lets waiting calls go in the order they came", async () => {
+    let release;
+    const held = new Promise((go) => (release = go));
+    const upstream = await provider(async (_, nth) => {
+      if (nth === 1) await held;
+      return { body: { usage: USAGE } };
+    });
+    const proxy = await proxyFor(upstream, { ceilingMicroUsd: WORST });
+    const first = call(proxy);
+    await until(() => upstream.seen.length === 1);
+    // Behind the call in flight: one that will not fit when its turn comes, then one that will.
+    const second = call(proxy);
+    await until(() => proxy.state().waiting === 1);
+    const third = call(proxy, { body: { model: "model-a", max_tokens: 100 } });
+    await until(() => proxy.state().waiting === 2);
+    expect(upstream.seen).toHaveLength(1);
+    release();
+    expect((await first).status).toBe(200);
+    // The second is refused only once nothing is outstanding that could have made room for it.
+    expect(refusedAs(await second)).toEqual([403, "spend-ceiling"]);
+    expect((await third).status).toBe(200);
+    expect(upstream.seen.map((each) => JSON.parse(each.body).max_tokens)).toEqual([undefined, 100]);
+  });
+
+  it("stops for good when it cannot say what an answer cost, and keeps the whole reservation", async () => {
+    const cases = [
+      [{ body: { content: [] } }, "the answer carried no usage"],
+      [{ body: "<html>ok</html>" }, "the answer carried no usage"],
+      [{ body: { usage: { input_tokens: 1 } } }, "the answer's usage has no token counts"],
+      [{ body: { usage: { ...USAGE, speed: "fast" } } }, 'the answer was served at speed "fast"'],
+      [{ body: { usage: { ...USAGE, service_tier: "priority" } } }, 'the answer was served at service_tier "priority"'],
+      // US-only inference is dearer, and a workspace can have it as its default.
+      [{ body: { usage: { ...USAGE, inference_geo: "us" } } }, 'the answer was served at inference_geo "us"'],
+      // A summary written on the server, or a second model, is a round of sampling of its own.
+      [
+        { body: { usage: { ...USAGE, iterations: [{ type: "compaction" }, { type: "message" }] } } },
+        "the answer's usage has more than one round of sampling, or one of another kind",
+      ],
+      [
+        { body: { usage: { ...USAGE, iterations: [{ type: "fallback_message" }] } } },
+        "the answer's usage has more than one round of sampling, or one of another kind",
+      ],
+      [
+        { body: { model: "model-dearer", usage: USAGE } },
+        'an answer came from model "model-dearer", not from model-a, which it was priced as',
+      ],
+      [
+        {
+          stream: [
+            { type: "message_start", message: { model: "model-dearer", usage: USAGE } },
+            { type: "message_stop" },
+          ],
+        },
+        'an answer came from model "model-dearer", not from model-a, which it was priced as',
+      ],
+      [
+        { body: { usage: { ...USAGE, server_tool_use: { web_search_requests: 1 } } } },
+        "the answer used the hosted tool count web_search_requests",
+      ],
+      [{ stream: [{ type: "message_stop" }] }, "the answer carried no usage"],
+      [
+        { stream: [{ type: "message_start", message: { usage: USAGE } }], breakAfter: true },
+        "an answer broke off before its usage could be read",
+      ],
+      [{ hangUp: true }, "a call was sent and never answered"],
+    ];
+    for (const [answer, reason] of cases) {
+      const upstream = await provider(() => answer);
+      const proxy = await proxyFor(upstream);
+      await call(proxy).catch(() => {});
+      await until(() => proxy.state().stopped !== null);
+      expect(proxy.state()).toMatchObject({ stopped: reason, spentMicroUsd: WORST, reservedMicroUsd: 0 });
+      expect(refusedAs(await call(proxy))).toEqual([403, "stopped"]);
+      // The path that is not billed is closed as well: the proxy forwards nothing any more.
+      expect(refusedAs(await call(proxy, { path: "/v1/messages/count_tokens" }))).toEqual([403, "stopped"]);
+      expect(upstream.seen).toHaveLength(1);
+    }
+    // A cache token the model has no price for.
+    const upstream = await provider(() => ({ body: { usage: { ...USAGE, cache_read_input_tokens: 5 } } }));
+    const proxy = await proxyFor(upstream);
+    await call(proxy, { body: { model: "model-plain" } });
+    expect(proxy.state()).toMatchObject({
+      stopped: "model model-plain has no price for a kind of token the answer used",
+      spentMicroUsd: 60_000,
+    });
+    // An OpenAI answer says which tier it was served at beside its usage.
+    const dearer = await provider(() => ({ body: { service_tier: "priority", usage: USAGE } }));
+    const openai = await proxyFor(dearer, { provider: "openai" });
+    await call(openai, { path: "/v1/responses", body: { model: "model-plain" } });
+    expect(openai.state().stopped).toBe('the answer was served at service_tier "priority"');
+    // Usage that is priced does not stop it: zero counts, a standard tier and place, one round.
+    const fine = await provider(() => ({
+      body: {
+        usage: {
+          ...USAGE,
+          speed: "standard",
+          inference_geo: "global",
+          iterations: [{ type: "message", ...USAGE }],
+          server_tool_use: { web_search_requests: 0 },
+        },
+      },
+    }));
+    const running = await proxyFor(fine);
+    await call(running);
+    expect(running.state()).toMatchObject({ stopped: null, spentMicroUsd: USAGE_COST });
+  });
+
+  it("stops when an answer cost more than its reservation: a pinned limit or price is wrong", async () => {
+    // The call capped its output at 100 tokens, and the answer bills 10,000.
+    const upstream = await provider(() => ({ body: { usage: DEAREST } }));
+    const proxy = await proxyFor(upstream);
+    expect((await call(proxy, { body: { model: "model-a", max_tokens: 100 } })).status).toBe(200);
+    expect(proxy.state()).toMatchObject({
+      stopped: "model model-a was billed more than its pinned limits and prices allow",
+      // What it cost is what is counted, not the smaller reservation.
+      spentMicroUsd: WORST,
+      reservedMicroUsd: 0,
+    });
+    expect(refusedAs(await call(proxy))).toEqual([403, "stopped"]);
+    expect(upstream.seen).toHaveLength(1);
+  });
+
+  it("refuses the calls that are waiting when it stops", async () => {
+    let release;
+    const held = new Promise((go) => (release = go));
+    const upstream = await provider(async () => {
+      await held;
+      return { body: { content: [] } };
+    });
+    const proxy = await proxyFor(upstream, { ceilingMicroUsd: WORST });
+    const first = call(proxy);
+    await until(() => upstream.seen.length === 1);
+    const waiting = [call(proxy), call(proxy)];
+    await until(() => proxy.state().waiting === 2);
+    release();
+    await first;
+    for (const each of waiting) expect(refusedAs(await each)).toEqual([403, "stopped"]);
+    expect(upstream.seen).toHaveLength(1);
+  });
+
+  it("does not count a call that never left, and says the provider could not be reached", async () => {
+    const upstream = await provider();
+    const proxy = await proxyFor(upstream);
+    await upstream.close();
+    const response = await call(proxy);
+    expect(refusedAs(response)).toEqual([502, "upstream-error"]);
+    expect(proxy.state()).toMatchObject({ stopped: null, spentMicroUsd: 0, reservedMicroUsd: 0 });
+  });
+
+  it("reads an answer to its end and counts it when the caller has gone", async () => {
+    const upstream = await provider(() => ({
+      pauseMs: 150,
+      stream: [
+        { type: "message_start", message: { usage: { input_tokens: 1_000, output_tokens: 1 } } },
+        { type: "message_delta", usage: { output_tokens: 100 } },
+      ],
+    }));
+    const proxy = await proxyFor(upstream);
+    expect((await call(proxy)).status).toBe(200);
+    const gone = new AbortController();
+    const reader = call(proxy, { signal: gone.signal }).catch(() => null);
+    await until(() => upstream.seen.length === 2);
+    gone.abort();
+    expect(await reader).toBeNull();
+    await until(() => proxy.state().answered === 2);
+    expect(proxy.state()).toMatchObject({
+      forwarded: 2,
+      answered: 2,
+      stopped: null,
+      spentMicroUsd: 2 * USAGE_COST,
+      reservedMicroUsd: 0,
+    });
+  });
+
+  it("writes its counts where it is told, and the key nowhere", async () => {
+    const upstream = await provider(() => ({ body: { usage: USAGE, echoed: "nothing" } }));
+    const stateFile = join(scratch, "state.json");
+    const proxy = await proxyFor(upstream, { stateFile });
+    const said = [];
+    for (const each of [{}, { method: "GET" }, { body: { model: "model-z" } }, { path: "/v1/messages/count_tokens" }]) {
+      const response = await call(proxy, each);
+      said.push(JSON.stringify(response.headers), response.text);
+    }
+    const written = await readFile(stateFile, "utf8");
+    expect(JSON.parse(written)).toEqual(proxy.state());
+    expect(JSON.parse(written)).toMatchObject({ provider: "anthropic", forwarded: 2, spentMicroUsd: USAGE_COST });
+    expect((await stat(stateFile)).mode & 0o777).toBe(0o600);
+    for (const text of [written, JSON.stringify(proxy.state()), ...said]) expect(text).not.toContain(CANARY);
+    // The key reached the provider, and only in its own header.
+    expect(upstream.seen.map((request) => request.headers["x-api-key"])).toEqual([CANARY, CANARY]);
+    for (const request of upstream.seen) {
+      const { "x-api-key": key, ...rest } = request.headers;
+      expect(key).toBe(CANARY);
+      expect(JSON.stringify([request.url, rest, request.body])).not.toContain(CANARY);
+    }
+  });
+
+  it("listens on a socket file only its own account can open, in a directory closed to every other", async () => {
+    const upstream = await provider();
+    const proxy = await proxyFor(upstream);
+    expect((await stat(proxy.socketPath)).isSocket()).toBe(true);
+    expect((await stat(proxy.socketPath)).mode & 0o777).toBe(0o600);
+    // A socket file left behind by a proxy that is gone is replaced.
+    const again = await proxyFor(upstream, { socketPath: proxy.socketPath });
+    expect((await call(again)).status).toBe(200);
+
+    const openDir = join(scratch, "open-to-others");
+    await mkdir(openDir);
+    for (const mode of [0o755, 0o750, 0o701]) {
+      await chmod(openDir, mode);
+      await expect(proxyFor(upstream, { socketPath: join(openDir, "proxy.sock") })).rejects.toThrow(
+        "the socket file's directory must belong to this account and be closed to every other (mode 700)",
+      );
+    }
+    await expect(proxyFor(upstream, { socketPath: "proxy.sock" })).rejects.toThrow(
+      "the socket file needs an absolute path",
+    );
+    await expect(proxyFor(upstream, { socketPath: undefined })).rejects.toThrow(
+      "the socket file needs an absolute path",
+    );
+  });
+
+  it("refuses to start without a key, with bad prices, or towards a host that is not its provider's", async () => {
+    const start = (options) =>
+      startProviderProxy({
+        provider: "anthropic",
+        key: CANARY,
+        prices: PRICES,
+        ceilingMicroUsd: 1,
+        socketPath: join(scratch, "never.sock"),
+        ...options,
+      });
+    await expect(start({ key: "" })).rejects.toThrow("the anthropic proxy was given no key");
+    await expect(start({ provider: "other" })).rejects.toThrow('unknown provider "other"');
+    await expect(start({ prices: { m: {} } })).rejects.toThrow("the anthropic prices: m.input must be");
+    await expect(start({ prices: { m: { input: 1, output: 1 } } })).rejects.toThrow(
+      "the anthropic prices: m.maxInputTokens must be a positive count of tokens",
+    );
+    await expect(start({ ceilingMicroUsd: 1.5 })).rejects.toThrow("the spend ceiling must be whole millionths");
+    for (const host of [
+      "https://example.com",
+      "http://example.com:80",
+      "http://127.0.0.1:80/x",
+      "http://localhost:80",
+      "http://127.0.0.1.example.com:80",
+    ])
+      await expect(start({ host })).rejects.toThrow("a stand-in host must be http://127.0.0.1:<port>");
+    // The hosts and paths are the file's, not a caller's or an option's.
+    expect(
+      Object.fromEntries(Object.entries(PROVIDERS).map(([id, each]) => [id, [each.host, Object.keys(each.paths)]])),
+    ).toEqual({
+      anthropic: ["https://api.anthropic.com", ["/v1/messages", "/v1/messages/count_tokens"]],
+      openai: ["https://api.openai.com", ["/v1/responses"]],
+    });
+  });
+
+  it("runs from the command line with the key in its environment and not in its arguments", async () => {
+    const upstream = await provider();
+    const files = { prices: join(scratch, "prices.json"), state: join(scratch, "cli-state.json") };
+    const socketPath = join(scratch, "cli.sock");
+    await writeFile(files.prices, JSON.stringify({ anthropic: PRICES, openai: {} }));
+    const args = ["--provider", "anthropic", "--prices", files.prices, "--ceiling-micro-usd", "10000000"];
+    const run = (env, more = []) =>
+      spawn(process.execPath, [PROXY_FILE, ...args, "--socket", socketPath, "--state-file", files.state, ...more], {
+        env: { PATH: process.env.PATH, ...env },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+
+    const keyless = run({});
+    let complaint = "";
+    keyless.stderr.on("data", (chunk) => (complaint += chunk));
+    const [code] = await once(keyless, "exit");
+    expect([code, complaint.trim()]).toEqual([2, "ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY is not set"]);
+
+    const child = run({ ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: CANARY }, ["--stand-in-host", upstream.host]);
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    try {
+      let listening = false;
+      for (let i = 0; i < 100 && !listening; i++) {
+        await delay(50);
+        listening = await stat(socketPath).then(
+          (found) => found.isSocket() && (found.mode & 0o777) === 0o600,
+          () => false,
+        );
+      }
+      expect(listening).toBe(true);
+      const response = await call({ socketPath });
+      expect(response.status).toBe(200);
+      expect(upstream.seen[0].headers["x-api-key"]).toBe(CANARY);
+      if (process.platform === "linux") {
+        expect(await readFile(`/proc/${child.pid}/cmdline`, "utf8")).not.toContain(CANARY);
+        // The key is taken out of the environment a later child would inherit; what the kernel
+        // shows of the process's first environment is closed to other accounts by the sandbox.
+      }
+      // The counts are written when the call has been settled, which is after its answer has gone out.
+      let written = {};
+      for (let i = 0; i < 100 && written.spentMicroUsd !== USAGE_COST; i++) {
+        await delay(20);
+        written = JSON.parse(await readFile(files.state, "utf8"));
+      }
+      expect(written).toMatchObject({ forwarded: 1, spentMicroUsd: USAGE_COST, reservedMicroUsd: 0 });
+    } finally {
+      child.kill("SIGTERM");
+      await once(child, "exit");
+    }
+    expect(output).not.toContain(CANARY);
+    for (const file of Object.values(files)) expect(await readFile(file, "utf8")).not.toContain(CANARY);
+  });
+});
