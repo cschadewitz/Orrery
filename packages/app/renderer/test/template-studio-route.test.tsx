@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-/** Production mounting retains drafts, fences current source authority and keeps Save separate from Apply. */
+/**
+ * Production mounting on the Prompts tab (#1380) retains drafts, fences current source authority
+ * and keeps Save separate from Apply. Config no longer offers a Templates view, and there is no
+ * assignment form that writes a workflow file around the draft system.
+ */
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +11,7 @@ import type { TemplateCatalog, ConfigGetResult } from "@orca/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
+import { PromptsSurface } from "../src/template-authoring/prompts-surface.js";
 import { fakeBridge } from "./fake-bridge.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 import { harness, stubMatchMedia } from "./harness.js";
@@ -199,11 +204,20 @@ function mount(holdSave = false, falseAssignment = false, errors: TemplateCatalo
   const h = harness();
   disposers.push(h.dispose);
   function Navigation() {
-    const [config, show] = useState(true);
+    const [view, show] = useState<"prompts" | "runs" | "config">("prompts");
     return (
       <>
-        <button onClick={() => show(!config)}>{config ? "Go to Runs" : "Back to Config"}</button>
-        {config ? <ConfigSurface connection="live" /> : <p>Runs</p>}
+        <button onClick={() => show(view === "prompts" ? "runs" : "prompts")}>
+          {view === "prompts" ? "Go to Runs" : "Back to Prompts"}
+        </button>
+        <button onClick={() => show("config")}>Go to Config</button>
+        {view === "prompts" ? (
+          <PromptsSurface onOpen={() => undefined} />
+        ) : view === "config" ? (
+          <ConfigSurface connection="live" />
+        ) : (
+          <p>Runs</p>
+        )}
       </>
     );
   }
@@ -245,7 +259,6 @@ function mount(holdSave = false, falseAssignment = false, errors: TemplateCatalo
   return { calls, withdraw, external, release: () => release?.() };
 }
 const edit = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Templates" }));
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
   await waitFor(() => expect(control.value).toBe(source));
   fireEvent.change(control, { target: { value: source + "Retained instruction\n" } });
@@ -253,7 +266,6 @@ const edit = async () => {
 };
 it("refreshes clean read-only sources and previews using the current catalog revision and generation", async () => {
   const f = mount(false, false, [], true);
-  fireEvent.click(await screen.findByRole("button", { name: "Templates" }));
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
   await waitFor(() => expect(control.value).toBe(source));
   act(() => f.external(true));
@@ -273,7 +285,6 @@ it("refreshes clean read-only sources and previews using the current catalog rev
 
 it("renders authoritative saved catalog diagnostics through the production adapter", async () => {
   mount(false, false, [{ code: "compatibility", message: "Saved pack changes the base instruction contract." }]);
-  fireEvent.click(await screen.findByRole("button", { name: "Templates" }));
   expect(await screen.findByText("Saved pack changes the base instruction contract.")).toBeTruthy();
 });
 
@@ -299,12 +310,11 @@ for (const theme of ["light", "dark"] as const)
       expect(document.querySelectorAll("[aria-live]").length).toBe(0);
     });
   });
-it("retains the template source through Config navigation and hides it when source authority is withdrawn", async () => {
+it("retains the template source through navigation and hides it when source authority is withdrawn", async () => {
   const f = mount();
   await edit();
   fireEvent.click(screen.getByRole("button", { name: "Go to Runs" }));
-  fireEvent.click(screen.getByRole("button", { name: "Back to Config" }));
-  fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to Prompts" }));
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ }).value).toContain(
     "Retained instruction",
   );
@@ -342,36 +352,16 @@ it("observes same-config-revision external source changes and offers explicit re
     screen.getByRole<HTMLButtonElement>("button", { name: "Save reviewed source" }).getAttribute("aria-disabled"),
   ).toBe("true");
 });
-it.each([false, true])(
-  "reviews labelled node assignment and checks the Save receipt (false receipt: %s)",
-  async (falseReceipt) => {
-    const f = mount(false, falseReceipt);
-    fireEvent.click(await screen.findByRole("button", { name: "Templates" }));
-    fireEvent.change(await screen.findByRole("combobox", { name: /^Workflow node/ }), {
-      target: { value: "workflow:review" },
-    });
-    fireEvent.change(screen.getByRole("combobox", { name: /^Instruction template/ }), {
-      target: { value: "sdlc/review" },
-    });
-    fireEvent.change(screen.getByRole("textbox", { name: /^New workflow version/ }), { target: { value: "2" } });
-    const save = screen.getByRole("button", { name: "Save reviewed template assignment" });
-    expect(save.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Review template assignment" }));
-    await waitFor(() => expect(save.getAttribute("aria-disabled")).not.toBe("true"));
-    fireEvent.click(save);
-    await screen.findByText(
-      falseReceipt
-        ? "Assignment refused or not acknowledged. Read current source and review again."
-        : "Instruction assignment saved. Review and Apply the catalog separately.",
-    );
-    const assignments = f.calls.filter((call) => call.method === "templates.assign");
-    expect(assignments).toHaveLength(2);
-    expect(assignments[1]?.params).toMatchObject({
-      candidateRevision: "assignment-2",
-      templateId: "sdlc/review",
-      version: "2",
-      validateOnly: false,
-    });
-    expect(f.calls.some((call) => call.method === "templates.publish")).toBe(false);
-  },
-);
+it("lives on the Prompts tab: Config has no Templates view, and no assignment form writes a workflow file", async () => {
+  const f = mount();
+  await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  // The list groups the catalog and marks the one on screen.
+  const list = screen.getByRole("navigation", { name: "Prompt templates" });
+  expect(list.querySelector('[aria-current="page"]')?.textContent).toContain("sdlc/review");
+  expect(screen.queryByRole("combobox", { name: /^Workflow node/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /template assignment/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go to Config" }));
+  await screen.findByRole("group", { name: "View" });
+  expect(screen.queryByRole("button", { name: "Templates" })).toBeNull();
+  expect(f.calls.some((call) => call.method === "templates.assign")).toBe(false);
+});

@@ -1,13 +1,21 @@
-/** Config-mounted production editor with deliberate source reconciliation, assignment and generation Apply. */
+/**
+ * The prompt template workbench: the editor with deliberate source reconciliation and generation
+ * Apply. It lives on the Prompts tab of Workflows (#1380); a step chooses its template in the
+ * workflow editor's inspector (#1374), so there is no separate assignment form that writes a
+ * workflow file around the draft system.
+ */
 import { useRef, useState, useSyncExternalStore, type JSX } from "react";
-import { TemplateAssignmentResultSchema, type TemplateAssignmentParams } from "@orca/protocol";
 import { Button, ConfigField, StateView, Text, textClass } from "../ui/index.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useUpdateDraft } from "../update-drafts.js";
-import { currentEditorTarget, sameEditorTarget } from "../config/configuration-adapter.js";
 import { useTemplateStudio, type TemplateStudio } from "./context.js";
 import { TemplateAuthoringEditor } from "./editor.js";
-export function TemplateStudioSurface(): JSX.Element {
+export interface TemplateSelection {
+  /** The asset key on screen; the Prompts list owns it. */
+  selection?: string | undefined;
+  onSelect?: ((key: string) => void) | undefined;
+}
+export function TemplateStudioSurface(props: TemplateSelection = {}): JSX.Element {
   const { studio, error } = useTemplateStudio();
   if (!studio)
     return (
@@ -17,9 +25,13 @@ export function TemplateStudioSurface(): JSX.Element {
         body={error ?? "This daemon or app bridge does not offer authorized template authoring."}
       />
     );
-  return <ConnectedTemplates studio={studio} />;
+  return <ConnectedTemplates studio={studio} {...props} />;
 }
-function ConnectedTemplates({ studio }: { studio: TemplateStudio }): JSX.Element {
+function ConnectedTemplates({
+  studio,
+  selection,
+  onSelect,
+}: { studio: TemplateStudio } & TemplateSelection): JSX.Element {
   const state = useSyncExternalStore(studio.controller.subscribe, studio.controller.getSnapshot);
   const [exported, setExported] = useState<{ key: string; text: string }>();
   const [reviewed, setReviewed] = useState<string>();
@@ -55,6 +67,8 @@ function ConnectedTemplates({ studio }: { studio: TemplateStudio }): JSX.Element
         saveLabel="Save reviewed source"
         onExport={(key, text) => setExported({ key, text })}
         embedded
+        {...(selection !== undefined ? { selection } : {})}
+        {...(onSelect !== undefined ? { onSelect } : {})}
       />
       {exported && studio.controller.exportSource(exported.key) !== undefined && (
         <ConfigField
@@ -152,12 +166,6 @@ function ConnectedTemplates({ studio }: { studio: TemplateStudio }): JSX.Element
         </Button>
         {message && <Text style="caption">{message}</Text>}
       </section>
-      {current && (
-        <TemplateAssignment
-          studio={studio}
-          available={available && Boolean(live.methods?.includes("templates.assign"))}
-        />
-      )}
       {current && live.methods?.includes("templates.history") && (
         <TemplateRevisionHistory
           key={`${current.catalogRevision}:${current.generation}`}
@@ -166,132 +174,6 @@ function ConnectedTemplates({ studio }: { studio: TemplateStudio }): JSX.Element
         />
       )}
     </div>
-  );
-}
-function TemplateAssignment({ studio, available }: { studio: TemplateStudio; available: boolean }): JSX.Element {
-  const catalog = studio.adapter.current!;
-  const [key, setKey] = useState("");
-  const [templateId, setTemplateId] = useState("");
-  const [version, setVersion] = useState("");
-  const [review, setReview] = useState<{ command: TemplateAssignmentParams; revision: string }>();
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const announce = useAnnounce();
-  useUpdateDraft(busy);
-  const assignment = catalog.assignments.find((choice) => choice.key === key);
-  const choose = (change: () => void) => {
-    setReview(undefined);
-    change();
-  };
-  const command: TemplateAssignmentParams | undefined =
-    assignment && templateId && version
-      ? {
-          target: catalog.target,
-          expectedCatalogRevision: catalog.catalogRevision,
-          expectedConfigGeneration: catalog.generation,
-          key,
-          expectedSourceRevision: assignment.revision,
-          templateId,
-          version,
-        }
-      : undefined;
-  const send = async (save: boolean) => {
-    if (!available || busy || !command || !window.orca.templates) return;
-    setBusy(true);
-    try {
-      const response = await window.orca.templates.call("templates.assign", {
-        ...command,
-        validateOnly: !save,
-        ...(save && review ? { candidateRevision: review.revision } : {}),
-      });
-      if (!response.ok) throw new Error("Assignment refused");
-      const result = TemplateAssignmentResultSchema.parse(response.result);
-      if (
-        !sameEditorTarget(studio.adapter.target, currentEditorTarget(window.orca)) ||
-        result.snapshot.target.workspaceId !== command.target.workspaceId ||
-        result.snapshot.target.instanceId !== command.target.instanceId ||
-        result.snapshot.generation !== command.expectedConfigGeneration ||
-        result.written !== save ||
-        (save &&
-          (result.candidateRevision !== review?.revision ||
-            !result.snapshot.assignments.some(
-              (choice) =>
-                choice.key === key && choice.revision === result.candidateRevision && choice.templateId === templateId,
-            ))) ||
-        (!save && result.snapshot.catalogRevision !== command.expectedCatalogRevision)
-      )
-        throw new Error("Assignment acknowledgement changed");
-      if (save) {
-        setReview(undefined);
-        setMessage("Instruction assignment saved. Review and Apply the catalog separately.");
-        announce("Template assignment saved; Apply separately.");
-        await studio.refresh();
-      } else {
-        setReview({ command, revision: result.candidateRevision });
-        setMessage("Review changes the node instruction template and workflow version. Agent role stays separate.");
-      }
-    } catch {
-      setReview(undefined);
-      setMessage("Assignment refused or not acknowledged. Read current source and review again.");
-      announce("Template assignment refused. Read current source and review again.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section aria-label="Workflow instruction assignment">
-      <Text style="heading" as="h3">
-        Assign an instruction template
-      </Text>
-      <ConfigField label="Workflow node" path="assignment.node">
-        {(control) => (
-          <select {...control} value={key} onChange={(event) => choose(() => setKey(event.target.value))}>
-            <option value="">Choose node</option>
-            {catalog.assignments.map((choice) => (
-              <option key={choice.key} value={choice.key}>
-                {choice.workflowId}: {choice.nodeId}
-              </option>
-            ))}
-          </select>
-        )}
-      </ConfigField>
-      <ConfigField label="Instruction template" path="assignment.template">
-        {(control) => (
-          <select {...control} value={templateId} onChange={(event) => choose(() => setTemplateId(event.target.value))}>
-            <option value="">Choose template</option>
-            {catalog.assets
-              .filter((asset) => asset.id)
-              .map((asset) => (
-                <option key={asset.key} value={asset.id}>
-                  {asset.id}
-                </option>
-              ))}
-          </select>
-        )}
-      </ConfigField>
-      <ConfigField label="New workflow version" path="assignment.version">
-        {(control) => (
-          <input {...control} value={version} onChange={(event) => choose(() => setVersion(event.target.value))} />
-        )}
-      </ConfigField>
-      <Button
-        disabled={!available || busy || !command}
-        onClick={() => {
-          void send(false);
-        }}
-      >
-        Review template assignment
-      </Button>
-      <Button
-        disabled={!available || busy || !review || JSON.stringify(command) !== JSON.stringify(review.command)}
-        onClick={() => {
-          void send(true);
-        }}
-      >
-        Save reviewed template assignment
-      </Button>
-      {message && <Text style="caption">{message}</Text>}
-    </section>
   );
 }
 function TemplateRevisionHistory({ studio, available }: { studio: TemplateStudio; available: boolean }): JSX.Element {

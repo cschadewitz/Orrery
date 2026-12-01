@@ -1,0 +1,131 @@
+/**
+ * The Prompts tab of Workflows (#1380): every prompt template in the catalog, grouped as
+ * prompt templates, partials and pack variants with what uses each, beside the editor for the
+ * one selected. It replaces the Templates view that sat in Config's header, so prompts live next
+ * to the workflows whose steps use them, and has its own route, `orca://prompts/<id>`.
+ *
+ * The list owns the selection: a row is a link through the route table, so a row, a pasted URL
+ * and the palette land on the same template. A route naming an id the catalog does not have
+ * selects nothing from it and shows the first template, without rewriting the route.
+ *
+ * Its own split layout: the list column and the editor column each scroll (AGENTS.md, "Say
+ * where your screen scrolls").
+ */
+import { useSyncExternalStore, type JSX } from "react";
+import { StateView, Text, textClass } from "../ui/index.js";
+import { promptsUrl } from "../route-table.js";
+import { useTemplateStudio, type TemplateStudio } from "./context.js";
+import { promptGroups, type PromptRow } from "./prompt-groups.js";
+import { TemplateStudioSurface } from "./surface.js";
+import "./prompts.css";
+
+export interface PromptsSurfaceProps {
+  /** The template the route names, if any. */
+  templateId?: string | undefined;
+  /** The route table's opener. */
+  onOpen: (url: string) => void;
+}
+
+export function PromptsSurface({ templateId, onOpen }: PromptsSurfaceProps): JSX.Element {
+  const { studio, error } = useTemplateStudio();
+  if (!studio)
+    return (
+      <StateView
+        kind="empty"
+        title="Prompt templates unavailable"
+        body={error ?? "This daemon does not offer prompt template editing, or its catalog has not been read yet."}
+      />
+    );
+  return <Prompts studio={studio} templateId={templateId} onOpen={onOpen} />;
+}
+
+function Prompts({ studio, templateId, onOpen }: { studio: TemplateStudio } & PromptsSurfaceProps): JSX.Element {
+  const state = useSyncExternalStore(studio.controller.subscribe, studio.controller.getSnapshot);
+  const groups = promptGroups(state.base.assets, state.variants ?? []);
+  const rows = [...groups.templates, ...groups.partials, ...groups.variants];
+  if (rows.length === 0)
+    return (
+      <StateView
+        kind="empty"
+        title="No prompt templates yet"
+        body="A prompt template is a Markdown file with front matter, under the paths the configuration's templates setting names (templates/ by default). Add one there, then restart the daemon."
+      />
+    );
+  const selected = rows.find((row) => row.id === templateId) ?? rows[0]!;
+  const choose = (row: PromptRow) => {
+    // A draft variant has no saved id to route to yet; it is selected through the editor.
+    if (row.key !== selected.key) onOpen(promptsUrl(row.id));
+  };
+  return (
+    <div className="orca-prompts">
+      <nav className="orca-prompts__list" aria-label="Prompt templates">
+        <Group title="Prompt templates" rows={groups.templates} selected={selected.key} onChoose={choose} />
+        <Group
+          title="Partials"
+          note="Included by exact id inside other templates."
+          rows={groups.partials}
+          selected={selected.key}
+          onChoose={choose}
+        />
+        <Group
+          title="Pack variants"
+          note="pack/id replaces id for a run that names the pack."
+          rows={groups.variants}
+          selected={selected.key}
+          onChoose={choose}
+        />
+      </nav>
+      <div className="orca-prompts__editor">
+        <TemplateStudioSurface
+          selection={selected.key}
+          onSelect={(key) => {
+            const row = rows.find((entry) => entry.key === key);
+            if (row) choose(row);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Group({
+  title,
+  note,
+  rows,
+  selected,
+  onChoose,
+}: {
+  title: string;
+  note?: string;
+  rows: readonly PromptRow[];
+  selected: string;
+  onChoose: (row: PromptRow) => void;
+}): JSX.Element | null {
+  if (rows.length === 0) return null;
+  return (
+    <section className="orca-prompts__group" aria-label={title}>
+      <Text style="label-strong" as="h2" className="orca-prompts__group-title">
+        {title}
+      </Text>
+      {note !== undefined && <Text style="caption">{note}</Text>}
+      <ul className="orca-tree orca-prompts__rows">
+        {rows.map((row) => (
+          <li key={row.key}>
+            <button
+              type="button"
+              className={`orca-tree-row orca-prompts__row${row.key === selected ? " orca-tree-row--selected" : ""}`}
+              aria-current={row.key === selected ? "page" : undefined}
+              title={row.usedBy.length ? `Used by ${row.usedBy.join(", ")}` : "Not used by any step"}
+              onClick={() => onChoose(row)}
+            >
+              <span className={`orca-tree-row__name ${textClass("mono-body")}`}>{row.id}</span>
+              <span className={`orca-tree-row__meta ${textClass("caption")}`}>
+                {row.draft ? "draft" : row.usedBy.length ? `used by ${row.usedBy.length}` : "unused"}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
