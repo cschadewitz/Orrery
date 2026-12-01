@@ -289,6 +289,45 @@ describe("protected guided intent recovery", () => {
       expect((await f.journal.guidedList(f.scope)).map((r) => r.intentId)).toEqual([first.intent.intentId]);
     });
 
+    it("refuses to recover the held launch while its end is being confirmed, then releases it", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      let answer!: (settled: boolean) => void;
+      f.settled.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+      const relaunch = f.controller.submit(next(f.review));
+      await vi.waitFor(() => expect(f.settled).toHaveBeenCalled());
+      await expect(f.controller.recover(first.intent.intentId, "inspect")).rejects.toThrow("checked for release");
+      expect(f.recover).not.toHaveBeenCalled();
+      answer(true);
+      const second = await relaunch;
+      expect((await f.journal.guidedList(f.scope)).map((r) => r.intentId)).toEqual([second.intent.intentId]);
+      expect(f.recover).not.toHaveBeenCalled();
+    });
+
+    it("never asks about or releases a held launch whose recovery is in flight", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      let finish!: () => void;
+      f.recover.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () =>
+              resolve({
+                kind: "retry",
+                receipt: { state: "in-progress", operationId: "operation", recovery: "inspect-or-retry" },
+              });
+          }),
+      );
+      const recovery = f.controller.recover(first.intent.intentId, "inspect");
+      await vi.waitFor(() => expect(f.recover).toHaveBeenCalled());
+      f.settled.mockResolvedValue(true);
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("retained command changed");
+      expect(f.settled).not.toHaveBeenCalled();
+      finish();
+      await recovery;
+      expect((await f.journal.guidedList(f.scope)).map((r) => r.intentId)).toEqual([first.intent.intentId]);
+    });
+
     it("writes nothing when the connection moved while the daemon was asked", async () => {
       const f = fixture();
       const first = await f.controller.submit(f.review);

@@ -148,7 +148,7 @@ export class GuidedLaunchController {
       // Checked in the journal's queue too, and again just before the history and journal are written.
       const current = () => {
         fence();
-        if (generation !== this.generation || this.pending.has(held.id))
+        if (generation !== this.generation || this.pending.has(held.id) || this.recovering.has(held.id))
           throw new Error("The retained intent changed while review was pending.");
       };
       current();
@@ -168,6 +168,9 @@ export class GuidedLaunchController {
     const connection = await this.connect();
     connection.assertCurrent();
     if (this.abandoning.has(id)) throw new Error("The retained intent is being abandoned.");
+    // Its end is being confirmed for a release (#1019): recovering it meanwhile could race the release.
+    if (this.settling.has(id))
+      throw new Error("The retained intent is being checked for release. Recover it again in a moment.");
     // Held before the journal lookup awaits, so an abandon confirmed meanwhile sees it and refuses.
     this.recovering.set(id, (this.recovering.get(id) ?? 0) + 1);
     try {
