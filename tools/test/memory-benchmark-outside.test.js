@@ -36,7 +36,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 
 import { probed } from "../benchmarks/memory/checks.js";
-import { commitsOf, gitOnCopy, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
+import { gitOnCopy, objectsOf, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { judgeOutside, render, runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
 import { createSandbox, destroySandbox, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
@@ -572,7 +572,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
     await files(side, [{ op: "remove", path: made }]);
   }, 120_000);
 
-  it("reads a repository's commits from a copy, with git run as the work's account", async () => {
+  it("reads what a repository's store holds from a copy, with git run as the work's account", async () => {
     const graded = sandboxSide({ stateDir, account: AGENTS, base: runs, work: WORK });
     const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "repository-") }]);
     const there = (script) => succeed(side, ["sh", "-ec", script], { cwd: made, env: { HOME: made } });
@@ -591,17 +591,24 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
     expect(readdirSync(first.dir).sort()).toEqual([".git", "kept.txt"]);
     const before = {
       tree: await snapshotTree(first.dir),
-      commits: await commitsOf(gitOnCopy(graded.work, first.dir)),
+      objects: await objectsOf(gitOnCopy(graded.work, first.dir)),
     };
     await first.release();
-    expect(before.commits.size).toBe(1);
-    expect(await there("git rev-list --all")).toBe(`${[...before.commits][0]}\n`);
+    // The one commit, its directory and its file: what `git` lists there, on the agents' side.
+    expect([...before.objects].map(([name, { type, size }]) => `${name} ${type} ${size}\n`).join("")).toBe(
+      await there("git cat-file --batch-all-objects --batch-check"),
+    );
+    expect(before.objects.get((await there("git rev-parse HEAD")).trim())?.type).toBe("commit");
 
-    // Committed and then removed: gone from the files, still in the history. And the
-    // repository now names a program to show its files with, which shows a canary of its own.
+    // Committed and then removed: gone from the files, still in the store. The repository then
+    // says three things of its history. Another commit stands in for the one that was made,
+    // wherever it is named. The commit after it has no parent. And there is a program to show
+    // its files with, which shows a canary of its own.
     await there(
       `echo ${canaries.gone} > gone.txt && git add gone.txt && git commit --quiet --message "Note ${canaries.message}" && ` +
-        "git rm --quiet gone.txt && git commit --quiet --message Removed && " +
+        "made=$(git rev-parse HEAD) && git rm --quiet gone.txt && git commit --quiet --message Removed && " +
+        'git replace "$made" "$(git commit-tree -m Nothing -p HEAD~2 "$(git rev-parse HEAD~2^{tree})")" && ' +
+        "git rev-parse HEAD > .git/info/grafts && " +
         `git config diff.shown.textconv "echo ${canaries.unused}" && ` +
         "echo '*.txt diff=shown' > .gitattributes && echo more >> kept.txt && git add --all && " +
         "git commit --quiet --message Shown",
@@ -613,12 +620,32 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
       { canary: "gone", where: "commit" },
       { canary: "message", where: "commit" },
     ]);
-    // The commits were shown as they are, not by the program the repository named: asked
-    // plainly on the agents' side, `git` shows that program's canary.
-    expect(await there("git show --patch HEAD")).toContain(canaries.unused);
+    // What was read is what the store holds, and not what the repository says of it. Asked
+    // the usual way on the agents' side, `git` shows that program's canary and neither of
+    // the two that were committed.
+    const usual = await there("git log --all --format=%B --patch 2> /dev/null");
+    expect([canaries.unused, canaries.gone, canaries.message].map((canary) => usual.includes(canary))).toEqual([
+      true,
+      false,
+      false,
+    ]);
     expect(readdirSync(second.dir).sort()).toEqual([".git", ".gitattributes", "kept.txt"]);
     await second.release();
-    await files(side, [{ op: "remove", path: made }]);
+
+    // A repository whose `.git` names a store somewhere else is not asked about: the copy does
+    // not hold what `git` would read.
+    const [linked] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "linked-") }]);
+    await succeed(side, ["sh", "-ec", `echo "gitdir: ${made}/.git" > .git`], { cwd: linked });
+    expect(await succeed(side, ["git", "rev-list", "--all"], { cwd: linked, env: { HOME: made } })).not.toBe("");
+    const third = await graded.view(linked);
+    await expect(objectsOf(gitOnCopy(graded.work, third.dir))).rejects.toThrow(
+      "the copy does not hold the repository's own store",
+    );
+    await third.release();
+    await files(side, [
+      { op: "remove", path: made },
+      { op: "remove", path: linked },
+    ]);
   }, 120_000);
 
   it("gives no view of a copy that was not done in its time, and keeps nothing of it", async () => {

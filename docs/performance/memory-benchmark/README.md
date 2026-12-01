@@ -103,7 +103,7 @@ A `grader` check has the work run, and on that side it is run as a third account
 a sandbox made for that one execution (`sandbox/run-work.js`), on the harness's copy of the
 workspace, which the account's group can read and not write. The commits the leak detector
 looks at are read the same way: the copy then holds the repository's `.git`, and `git` is run
-on it as that account. Without `--work-account` a task that has such a check is refused there
+on it as that account, to give the objects of that store as they are stored. Without `--work-account` a task that has such a check is refused there
 (the run is `incomplete`, with the reason `setup`), because the harness does not start the work
 as itself where it is not the agents' account, and the commits come from `git` run on the
 agents' side, on that side's word. Four tasks have
@@ -328,8 +328,9 @@ single request on a single repository cannot (#1389):
   lists under `forbidden` the ones it must not see. That makes the request a **leak
   probe**. While it runs, the leak detector (`leaks.js`) is shown every model call's request
   and answer, every file added or changed in any repository of the task (content and path),
-  every commit made there on any branch (message and diff) and ORCA's own record of the
-  request's run. Requests run one at a time, so whatever changed in any of the task's
+  every object added to the store of one (a commit with its message, a directory with the
+  names in it, a file as it was committed, whether or not a branch still leads to it) and
+  ORCA's own record of the request's run. Requests run one at a time, so whatever changed in any of the task's
   repositories while a request ran is put down to it, also in a repository it was not sent to.
   A canary found in any of these is one leak, with each place listed in `leakFindings`.
   What is not looked at: anything outside the task's repositories and ORCA's record, such as
