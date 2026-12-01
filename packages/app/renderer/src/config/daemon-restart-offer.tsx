@@ -14,6 +14,7 @@ import type { DaemonRestartState, DaemonRestartWork } from "../../../src/daemon-
 import { useAnnounce } from "../a11y/announce-context.js";
 import { Button, Text } from "../ui/index.js";
 import { counted } from "../ui/count.js";
+import { resumeOn } from "../chrome/resume-surface.js";
 
 /** How many items the confirmation names; the rest are counted. */
 const SHOWN = 10;
@@ -51,7 +52,11 @@ export function DaemonRestartOffer({
   if (!shown) return null;
   const busy = state.phase === "restarting";
   const restart = (confirmation?: string) => {
+    // The restart reconnects, which remounts the app: land back here to show how it ended.
+    resumeOn("config");
     void bridge.restart(confirmation).then((result) => {
+      // Only a restart that reconnected remounts the app (possibly after this answer arrives).
+      if (!result.ok || result.result.phase !== "restarted") resumeOn(undefined);
       if (!result.ok) announce(result.error.message);
       else setState(result.result);
     });

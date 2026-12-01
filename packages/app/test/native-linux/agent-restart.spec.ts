@@ -68,8 +68,18 @@ test("an agent added and applied in Config is loaded by Restart daemon now, with
     const section = page.getByRole("region", { name: "Daemon restart" });
     await expect(section).toContainText("Restart the daemon to load them");
     await section.getByRole("button", { name: "Restart daemon now" }).click();
-    await expect(section.getByText(/Daemon restarted and reconnected/)).toBeVisible({ timeout: 60_000 });
+    // Reconnecting remounts the app for the new connection; it lands back on Config to say how it ended.
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { orca: { daemonRestart: { read(): { phase: string } } } }).orca.daemonRestart.read()
+          .phase === "restarted",
+      undefined,
+      { timeout: 90_000 },
+    );
     await connected(page);
+    const outcome = page.getByRole("region", { name: "Daemon restart" });
+    await expect(outcome.getByText(/Daemon restarted and reconnected/)).toBeVisible({ timeout: 30_000 });
+    await expect(outcome.getByText("The applied configuration is active.")).toBeVisible({ timeout: 30_000 });
 
     const after = await daemonProcesses();
     expect(after).toHaveLength(1);

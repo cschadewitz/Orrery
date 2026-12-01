@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { Announcer } from "./a11y/announcer.js";
 import { SURFACES, type SurfaceId } from "./chrome/surfaces.js";
+import { takeResumeSurface } from "./chrome/resume-surface.js";
 import { Sidebar } from "./chrome/sidebar.js";
 import { TitleBar } from "./chrome/title-bar.js";
 import { StatusBar } from "./chrome/status-bar.js";
@@ -62,7 +63,7 @@ const DEFAULT_SURFACE: SurfaceId = "attention";
 const NO_CRUMBS: readonly Crumb[] = [];
 
 export function App(): JSX.Element {
-  const [active, setActive] = useState<SurfaceId>(DEFAULT_SURFACE);
+  const [active, setActive] = useState<SurfaceId>(() => takeResumeSurface() ?? DEFAULT_SURFACE);
   /* Where a URL led. The route table resolves every `orca://` URL — a cold start's, an
      `open-url`, a second launch's, and the palette's jump row — and this is the one place
      the answer is held, so all four select the same object (#165). */
