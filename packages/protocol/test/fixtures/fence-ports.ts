@@ -91,13 +91,22 @@ function bindable(port: number): Promise<boolean> {
  * autobind range, so a fixture in another worker can already be listening on one. The probe
  * rejects those; `chosen` rejects one picked here earlier and not yet bound. Only a fixture
  * in another worker selecting the same port in the moment between this probe and the bind
- * can still collide.
+ * can still collide. True when the ports are now claimed for the caller.
  */
-async function usable(identity: FenceIdentity, paths: readonly string[], fences: Fences): Promise<boolean> {
+export async function claimFencePorts(
+  identity: FenceIdentity,
+  paths: readonly string[] = [identity.path],
+  fences: Fences = UPDATE_WINDOW,
+  /** The probe; a test passes its own to hold both of two overlapping claims past it. */
+  free: (port: number) => Promise<boolean> = bindable,
+): Promise<boolean> {
   if (!clearOfAutobind(identity, paths, fences)) return false;
   const ports = [...new Set(portsOf(identity, paths, fences))];
   if (ports.some((port) => chosen.has(port))) return false;
-  if ((await heldPorts(identity, paths, fences)).length) return false;
+  for (const port of ports) if (!(await free(port))) return false;
+  // Checked again and claimed in one synchronous step: a selection that overlapped the probes
+  // above may have claimed one of these ports meanwhile.
+  if (ports.some((port) => chosen.has(port))) return false;
   for (const port of ports) chosen.add(port);
   return true;
 }
@@ -129,7 +138,7 @@ export async function selectFenceDirectory(
   const rejected: string[] = [];
   try {
     for (let attempt = 0; attempt < SELECTION_LIMIT; attempt++) {
-      if (await usable(fenceDirectory(path), [path, ...aliases], fences)) return;
+      if (await claimFencePorts(fenceDirectory(path), [path, ...aliases], fences)) return;
       const aside = `${path}.rejected-${attempt}`;
       await rename(path, aside);
       rejected.push(aside);
@@ -155,7 +164,7 @@ export async function copyToFenceDirectory(
     for (let attempt = 0; attempt < SELECTION_LIMIT; attempt++) {
       const candidate = `${path}.candidate-${attempt}`;
       await copy(source, candidate);
-      if (await usable(fenceDirectory(candidate), [path, ...aliases], UPDATE_WINDOW)) {
+      if (await claimFencePorts(fenceDirectory(candidate), [path, ...aliases], UPDATE_WINDOW)) {
         await rename(candidate, path);
         return;
       }

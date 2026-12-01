@@ -6,6 +6,7 @@ import { afterEach, expect, it } from "vitest";
 import { fenceDirectory, fencePort } from "@orca/protocol/first-run-fence";
 import {
   autobindRange,
+  claimFencePorts,
   clearOfAutobind,
   copyToFenceDirectory,
   fencePorts,
@@ -128,4 +129,39 @@ it("never selects ports an earlier selection in this process chose", async () =>
   // Selecting the very same directory again cannot keep its identity: its port is chosen.
   await selectFenceDirectory(workspace, [], { firstRun: true });
   expect(fencePort(fenceDirectory(workspace))).not.toBe(first);
+});
+
+it("gives one port to only one of two selections that overlap in this process", async () => {
+  // Both claims pass the probe before either claims: the claim must check again after it, not
+  // trust its first look. (Two real probes of one port can exclude each other by chance; this
+  // probe lets both through, as probes of different port sets sharing one port would.)
+  const root = await base();
+  const workspace = join(root, "workspace");
+  await mkdir(workspace, { mode: 0o700 });
+  const identity = fenceDirectory(workspace);
+  const fences = { firstRun: true } as const;
+  let arrived = 0;
+  let release: () => void = () => undefined;
+  const bothProbing = new Promise<void>((resolve) => (release = resolve));
+  const free = async () => {
+    if (++arrived === 2) release();
+    await bothProbing;
+    return true;
+  };
+  // Views of one inode under different paths hash to different ports: take one clear of
+  // autobind whose port no earlier test in this process claimed.
+  for (let n = 0; n < 256; n++) {
+    const at = { ...identity, path: join(root, `candidate-${n}`) };
+    if (!clearOfAutobind(at, [at.path], fences)) continue;
+    arrived = 0;
+    const claims = await Promise.race([
+      Promise.all([claimFencePorts(at, [at.path], fences, free), claimFencePorts(at, [at.path], fences, free)]),
+      // Already claimed earlier: both refuse before probing, so the probe is never reached.
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 100)),
+    ]);
+    if (!claims) continue;
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    return;
+  }
+  throw new Error("no unclaimed identity clear of autobind");
 });
