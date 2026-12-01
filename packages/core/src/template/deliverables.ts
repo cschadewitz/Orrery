@@ -44,6 +44,21 @@ export function renderDeliverablesBlock(items: Deliverable[]): string {
   return `## Deliverables\n\nWhen you are done, make sure these files exist with the described content. ORCA reads them to continue the workflow.\n\n${human}\n\n${OPEN}\n${stringifyYaml(items).trimEnd()}\n${CLOSE}\n`;
 }
 
+/**
+ * The prompt an agent turn sends (#1380): the rendered task, then the paragraph that fences the
+ * turn to its supplied inputs and private output slot, then the deliverables block. One function
+ * for the live turn and the dry run, so the text a dry run records is the text a live turn sends.
+ */
+export function composeAgentPrompt(task: string, deliverables: Deliverable[]): string {
+  return (
+    task +
+    "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
+    ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
+    "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
+    renderDeliverablesBlock(deliverables)
+  );
+}
+
 export function parseDeliverablesBlock(text: string): Deliverable[] {
   const start = text.lastIndexOf(OPEN);
   if (start < 0) return [];
