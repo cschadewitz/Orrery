@@ -23,6 +23,7 @@ import { RemotesSection } from "./remotes-section.js";
 import { HostAgentsSection } from "./host-agents-section.js";
 import { HostRepositoriesSection } from "./host-repositories-section.js";
 import { StorageSection } from "./storage-section.js";
+import { DaemonRestartOffer } from "./daemon-restart-offer.js";
 import { JudgeSetup } from "./judge-setup.js";
 import { agentPolicies } from "./config-model.js";
 import { ConfigDiagnostics } from "../diagnostics/diagnostics-section.js";
@@ -404,6 +405,8 @@ export function ConfigurationStudioSurface({
                   )}
                 </section>
               )}
+              {/* Restart daemon now, while an applied change waits for a restart (#1368). */}
+              <DaemonRestartOffer generation={generation} />
             </>
           )}
         </Fragment>

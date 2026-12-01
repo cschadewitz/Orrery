@@ -12,16 +12,24 @@
  * a workflow the daemon says is not editable here (a managed release, a file outside the
  * configuration directory) - the file-mode rule (docs/design/40). Where it is absent for a
  * reason the daemon gave, the row says the reason.
+ *
+ * **New workflow (#1373)** is in the header, is the empty list's action and is a palette
+ * command (`orca://workflows?new`); **Duplicate** on a row opens the same sheet starting from
+ * a copy. A workflow created and not yet published is its own row, "Draft, not published",
+ * whose only action is the editor; discarding the draft removes the row. All of it is absent
+ * where the daemon does not serve `workflowDrafts.create`, or says new workflows cannot be
+ * made here (a managed release).
  */
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type { ConnectionState } from "@orca/design";
-import type { ProtocolError, WorkflowSummaryView } from "@orca/protocol";
+import type { ProtocolError, WorkflowDraftListNewResult, WorkflowSummaryView } from "@orca/protocol";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { workflowEditUrl, workflowUrl } from "../route-table.js";
 import { Button, StateView, Text, counted, textClass, type Crumb } from "../ui/index.js";
 import "./workflow.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
+import { NewWorkflowSheet } from "./new-workflow-sheet.js";
 
 export interface WorkflowsSurfaceProps {
   connection: ConnectionState;
@@ -29,6 +37,11 @@ export interface WorkflowsSurfaceProps {
   onOpen: (url: string) => void;
   /** The chrome's header: this surface has no object, so it hands up none. */
   onHeader?: (header: { crumbs: readonly Crumb[]; actions: ReactNode }) => void;
+  /**
+   * `orca://workflows?new` (#1373): open the New workflow sheet. An object per navigation,
+   * so the palette command opens it again after it was closed.
+   */
+  createRequest?: object | undefined;
 }
 
 type ListState =
@@ -43,9 +56,13 @@ interface DraftFacts {
   draft?: { owner: string; you: boolean };
 }
 
-export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurfaceProps): JSX.Element {
+export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }: WorkflowsSurfaceProps): JSX.Element {
   const stream = useNotifications();
   const editing = useMethodPresent("workflowDrafts.open") && window.orca.workflowDrafts !== undefined;
+  const creating = useMethodPresent("workflowDrafts.create") && editing;
+  const [created, setCreated] = useState<WorkflowDraftListNewResult | undefined>(undefined);
+  /** The sheet, when open: `from` is Duplicate's workflow. */
+  const [sheet, setSheet] = useState<{ from?: string } | undefined>(undefined);
   const [state, setState] = useState<ListState>({ phase: "loading" });
   const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftFacts>>(new Map());
   const [attempt, setAttempt] = useState(0);
@@ -71,6 +88,29 @@ export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurf
 
   /* A publish, or an Apply that changed the workflow set, re-reads the list. */
   useEffect(() => stream.on("workflows.changed", () => reload()), [stream, reload]);
+  /* A changed configuration can change where a new workflow goes and whether it is covered. */
+  useEffect(() => stream.on("config.changed", () => reload()), [stream, reload]);
+
+  /* Where a new workflow goes and the drafts never published (#1373). */
+  useEffect(() => {
+    const bridge = window.orca.workflowDrafts;
+    if (!creating || !bridge) {
+      setCreated(undefined);
+      return;
+    }
+    let live = true;
+    void bridge.call("workflowDrafts.listNew", {}).then((result) => {
+      if (live) setCreated(result.ok ? result.result : undefined);
+    });
+    return () => {
+      live = false;
+    };
+  }, [creating, attempt]);
+
+  /* The palette's New workflow, once per navigation. */
+  useEffect(() => {
+    if (createRequest !== undefined) setSheet({});
+  }, [createRequest]);
 
   /* One `workflowDrafts.get` per workflow: whether it can be edited here, and whose draft is
      open. A handful of workflows is the expected case; the reads go out together. */
@@ -116,13 +156,46 @@ export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurf
     ) : (
       <NoDaemonView title="No daemon to list workflows from" onRetry={reload} />
     );
-  if (state.workflows.length === 0)
-    return (
-      <StateView
-        kind="empty"
-        title="No workflows are configured"
-        body="Add workflow files to the paths the configuration's workflows setting names, then Apply."
+  const target = creating ? created?.target : undefined;
+  const registeredIds = new Set(state.workflows.map((workflow) => workflow.id));
+  /* A draft whose id has since been registered by hand is that workflow's business, not a row. */
+  const newDrafts = (created?.drafts ?? []).filter((draft) => !registeredIds.has(draft.workflowId));
+  const taken = new Set([...registeredIds, ...(created?.drafts ?? []).map((draft) => draft.workflowId)]);
+  const sheetView =
+    sheet !== undefined && target !== undefined ? (
+      <NewWorkflowSheet
+        target={target}
+        taken={taken}
+        copyable={state.workflows.map((workflow) => ({ id: workflow.id, name: workflow.name }))}
+        from={sheet.from}
+        onClose={() => setSheet(undefined)}
+        onCreated={(workflowId) => {
+          setSheet(undefined);
+          onOpen(workflowEditUrl(workflowId));
+        }}
       />
+    ) : null;
+  const newButton = target !== undefined && (
+    <Button size="sm" tone="primary" className="orca-wflist__new" onClick={() => setSheet({})}>
+      New workflow
+    </Button>
+  );
+
+  if (state.workflows.length === 0 && newDrafts.length === 0)
+    return (
+      <>
+        <StateView
+          kind="empty"
+          title="No workflows are configured"
+          body={
+            target !== undefined
+              ? "Create one here, blank, and publish it from the editor. Or add workflow files to the paths the configuration's workflows setting names, then Apply."
+              : "Add workflow files to the paths the configuration's workflows setting names, then Apply."
+          }
+          {...(target !== undefined ? { action: { label: "New workflow", onClick: () => setSheet({}) } } : {})}
+        />
+        {sheetView}
+      </>
     );
 
   return (
@@ -130,6 +203,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurf
       <header className="orca-wflist__head">
         <h1 className={`orca-wflist__title ${textClass("heading")}`}>Workflows</h1>
         <Text style="caption">{counted(state.workflows.length, "workflow")}</Text>
+        {newButton}
       </header>
       <div className="orca-wflist__scroll">
         <table className="orca-table orca-wflist__table">
@@ -147,6 +221,39 @@ export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurf
             </tr>
           </thead>
           <tbody>
+            {newDrafts.map((draft) => (
+              <tr key={`new:${draft.workflowId}`}>
+                <td>
+                  <div className="orca-wflist__name">
+                    <span className={textClass("body-strong")}>{draft.name}</span>
+                    <span className={`orca-id ${textClass("mono-id")}`}>{draft.workflowId}</span>
+                  </div>
+                  <Text style="caption" className="orca-wflist__description">
+                    {draft.covered
+                      ? `Publishing creates ${draft.path}.`
+                      : `${draft.path} is not in a configured workflows path yet.`}
+                  </Text>
+                </td>
+                <td className={textClass("mono-id")}>—</td>
+                <td className={`orca-table__num ${textClass("mono-id")}`}>—</td>
+                <td>
+                  <Text style="caption">
+                    {draft.owner.you ? "Draft, not published" : `Draft by ${draft.owner.principalId}, not published`}
+                  </Text>
+                </td>
+                <td>
+                  <div className="orca-wflist__actions">
+                    <Button
+                      size="sm"
+                      tone={draft.owner.you ? "primary" : "default"}
+                      onClick={() => onOpen(workflowEditUrl(draft.workflowId))}
+                    >
+                      {draft.owner.you ? "Continue editing" : "View draft"}
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
             {state.workflows.map((workflow) => {
               const facts = drafts.get(workflow.id);
               const canEdit = editing && facts?.editable === true;
@@ -190,6 +297,11 @@ export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurf
                           {facts.draft?.you ? "Continue editing" : facts.draft ? "View draft" : "Edit"}
                         </Button>
                       )}
+                      {target !== undefined && (
+                        <Button size="sm" tone="ghost" onClick={() => setSheet({ from: workflow.id })}>
+                          Duplicate
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -198,6 +310,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader }: WorkflowsSurf
           </tbody>
         </table>
       </div>
+      {sheetView}
     </div>
   );
 }

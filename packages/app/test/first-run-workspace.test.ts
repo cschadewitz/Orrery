@@ -16,6 +16,7 @@ import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 import { refusalMessage, startFirstRunWorkspace } from "../src/main/first-run/ipc.js";
 import { Updates, UpdatePreflightRefusal } from "../src/main/updates.js";
+import { DaemonRestart, readRestartWork } from "../src/main/daemon-restart.js";
 import { compiledSourceFixture } from "./compiled-source-fixture.js";
 
 const selectedPath = resolve("/selected");
@@ -362,15 +363,45 @@ it.skipIf(typeof process.getuid !== "function")(
       "direct-child-terminal",
     );
     expect(await readdir(join(selected, ".orca-first-run-ownership", "000002"))).not.toContain("terminal.json");
+    // "Restart daemon now" (#1368) takes the same path on the real child: it reads the running
+    // work, stops the exact daemon and starts a fresh owned one from the saved receipt.
+    expect(owner.restartTarget).toBe("owned");
+    const states: string[] = [];
+    const restart = new DaemonRestart({
+      guards: {
+        prepareDrafts: async () => {},
+        prepareDaemon: (token) => owner.prepareUpdate(token),
+        stopDaemon: (token) => owner.stopForUpdate(token),
+        resume: (token) => owner.cancelUpdate(token),
+        releaseDrafts,
+      },
+      target: () =>
+        owner.restartTarget === "owned"
+          ? { kind: "owned", key: `${owner.connectionTarget.epoch}:${owner.connectionTarget.identity?.instanceId}` }
+          : undefined,
+      connected: () => `${owner.connectionTarget.epoch}:${owner.connectionTarget.identity?.instanceId}`,
+      activity: () => readRestartWork(owner.client),
+      changed: (state) => states.push(state.phase),
+    });
+    restart.refresh();
+    const before = (await owner.client.hello("before-restart", false)).processId;
+    expect(await restart.restart()).toMatchObject({ phase: "restarted" });
+    expect(states.filter((phase, i) => phase !== states[i - 1])).toEqual(["ready", "restarting", "restarted"]);
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(releaseDrafts).toHaveBeenCalledTimes(2);
+    expect(owner.currentFirstRun(selected)).toBe(true);
+    expect(owner.restartTarget).toBe("owned");
+    expect((await owner.client.hello("after-restart", false)).processId).not.toBe(before);
+    expect(await readFile(deps.receiptPath, "utf8")).toBe(receiptBefore);
     await expect(owner.cancelUpdate("stale")).rejects.toThrow("stale");
     await expect(owner.connect()).rejects.toThrow("reconciliation");
-    expect(start).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledTimes(3);
     // Ordinary, positively observed direct-child termination records a terminal marker.
     await owner.close();
     owner = new Workspace(workspaceDeps);
     ownerState.workspace = owner;
     await new FirstRunSetup(deps).connect(() => owner.assertEpoch(0));
-    expect(start).toHaveBeenCalledTimes(3);
+    expect(start).toHaveBeenCalledTimes(4);
     expect(owner.currentFirstRun(selected)).toBe(true);
     expect((await owner.client.hello("first-run-recreated", false)).processId).not.toBe(
       (await start.mock.results[0]!.value).pid,
@@ -663,6 +694,27 @@ it("reports the app's own store, and settles the stopped daemon for a store swit
   await expect(f.workspace.settleForStoreSwitch("other")).rejects.toThrow("not prepared");
   expect(await f.workspace.settleForStoreSwitch("owner")).toEqual({ path: selectedPath, claimHash: STOPPED.claimHash });
   await f.workspace.close();
+});
+
+it("offers Restart daemon now only for the app's own first-run daemon, and not while it is held (#1368)", async () => {
+  const f = rig();
+  expect(f.workspace.restartTarget).toBeUndefined();
+  (await f.workspace.prepareFirstRunConnection(selectedPath)).activate(hello());
+  expect(f.workspace.restartTarget).toBe("owned");
+  vi.spyOn(f.workspace.client, "maintenance")
+    .mockResolvedValueOnce({ ready: true, active: [] })
+    .mockResolvedValueOnce({ ready: false, active: [] });
+  await f.workspace.prepareUpdate("owner");
+  expect(f.workspace.restartTarget).toBeUndefined();
+  await f.workspace.cancelUpdate("owner");
+  expect(f.workspace.restartTarget).toBe("owned");
+  await f.workspace.close();
+  expect(f.workspace.restartTarget).toBeUndefined();
+  // A saved daemon URL is not the app's to restart: it says where instead.
+  const saved = rig({ savedUrl: "http://remote:6722" });
+  await saved.workspace.connect();
+  expect(saved.workspace.restartTarget).toBe("external");
+  await saved.workspace.close();
 });
 
 describe("automatic installs need the runtime idle proof (#566)", () => {

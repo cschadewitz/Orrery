@@ -59,8 +59,11 @@ export type Route =
   | { kind: "artifact"; surface: "runs"; name: string; version?: number; runId?: string }
   /** `?edit` opens the editor on the workflow's draft (#181) rather than the viewer. */
   | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
+  /** `orca://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
+  | { kind: "workflows"; surface: "workflows"; create?: boolean }
   | { kind: "agent"; surface: "agents"; agentId: string }
-  | { kind: "launch"; surface: "config" }
+  /** `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. */
+  | { kind: "launch"; surface: "config"; workflowId?: string }
   | { kind: "config"; surface: "config"; document: ConfigDocument };
 
 /** `build.2` — the node, and the attempt when one is named. */
@@ -151,8 +154,15 @@ export function resolveRoute(url: string): Route | undefined {
           };
     case "agent":
       return first === undefined ? undefined : { kind: "agent", surface: "agents", agentId: first };
-    case "launch":
-      return first === undefined ? { kind: "launch", surface: "config" } : undefined;
+    case "workflows":
+      return first === undefined
+        ? { kind: "workflows", surface: "workflows", ...(parsed.searchParams.has("new") ? { create: true } : {}) }
+        : undefined;
+    case "launch": {
+      if (first !== undefined) return undefined;
+      const workflowId = parsed.searchParams.get("workflow") ?? undefined;
+      return { kind: "launch", surface: "config", ...(workflowId ? { workflowId } : {}) };
+    }
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
@@ -174,7 +184,11 @@ export const surfaceFor = (route: Route): SurfaceId => route.surface;
 
 const path = (type: string, id: string): string => `orca://${type}/${encodeURIComponent(id)}`;
 
-export const launchUrl = (): string => "orca://launch";
+export const launchUrl = (workflowId?: string): string =>
+  workflowId === undefined ? "orca://launch" : `orca://launch?workflow=${encodeURIComponent(workflowId)}`;
+
+/** The Workflows list; `create` opens the New workflow sheet on it (#1373). */
+export const workflowsUrl = (create = false): string => (create ? "orca://workflows?new" : "orca://workflows");
 
 export const runUrl = (runId: string): string => path("run", runId);
 
@@ -311,8 +325,10 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "workflow", id: route.workflowId };
     case "agent":
       return { type: "agent", id: route.agentId };
+    case "workflows":
+      return { type: "workflows", id: route.create ? "new workflow" : "list" };
     case "launch":
-      return { type: "launch", id: "guided launch" };
+      return { type: "launch", id: route.workflowId ?? "guided launch" };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orca.permissions.json" }

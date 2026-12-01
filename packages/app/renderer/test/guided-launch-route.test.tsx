@@ -37,6 +37,7 @@ function setup({
   sample = false,
   choices = false,
   requestInput = false,
+  another = false,
 } = {}) {
   const workflowId = sample ? FIRST_RUN_SAMPLE.id : "safe-fixture";
   const workflowRevision = sample ? FIRST_RUN_SAMPLE.revision : "digest-1";
@@ -113,6 +114,17 @@ function setup({
               },
             },
           },
+          ...(another
+            ? [
+                {
+                  id: "other-flow",
+                  name: "Other flow",
+                  version: "1",
+                  revision: "digest-2",
+                  inputSchema: { fields: {} },
+                },
+              ]
+            : []),
         ],
   });
   let retainedReview: LaunchReview | undefined;
@@ -282,6 +294,32 @@ async function preview() {
   await screen.findByRole("checkbox", { name: /I reviewed the configured permission policy/ });
 }
 describe("mounted guided launch route", () => {
+  it("never replaces an unsent draft with work in it from a Launch link, and asks first (#1373)", async () => {
+    const f = setup({ prepared: true, another: true });
+    await enter();
+    act(() => f.fake.link(launchUrl("other-flow")));
+    const offer = await screen.findByRole("group", { name: "Launch link" });
+    expect(offer.textContent).toContain("Start a new launch of other-flow instead?");
+    expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
+    fireEvent.click(screen.getByRole("button", { name: "Keep my draft" }));
+    expect(screen.queryByRole("group", { name: "Launch link" })).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
+
+    // Following the link again asks again, and this time it starts over with its workflow.
+    act(() => f.fake.link(launchUrl("other-flow")));
+    fireEvent.click(await screen.findByRole("button", { name: "Start a launch of other-flow" }));
+    await waitFor(() => expect(screen.queryByLabelText(/^task/)).toBeNull());
+    expect(screen.queryByRole("group", { name: "Launch link" })).toBeNull();
+  });
+
+  it("chooses a Launch link's workflow at once when the unsent draft is empty (#1373)", async () => {
+    const f = setup({ prepared: true, another: true });
+    await screen.findByRole("button", { name: "Launch work" });
+    act(() => f.fake.link(launchUrl("safe-fixture")));
+    expect(await screen.findByLabelText(/^task/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Launch link" })).toBeNull();
+  });
+
   it("uses authorized Request selectors and reviews exact provenance without exposing a service-owned Request input", async () => {
     const f = setup({ choices: true, requestInput: true });
     await enter();

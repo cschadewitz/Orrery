@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { Announcer } from "./a11y/announcer.js";
 import { SURFACES, type SurfaceId } from "./chrome/surfaces.js";
+import { takeResumeSurface } from "./chrome/resume-surface.js";
 import { Sidebar } from "./chrome/sidebar.js";
 import { TitleBar } from "./chrome/title-bar.js";
 import { StatusBar } from "./chrome/status-bar.js";
@@ -39,6 +40,7 @@ import { GuidedLaunchProvider } from "./guided-launch/launch-context.js";
 import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
+import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import {
   describeRoute,
   configUrl,
@@ -62,7 +64,7 @@ const DEFAULT_SURFACE: SurfaceId = "attention";
 const NO_CRUMBS: readonly Crumb[] = [];
 
 export function App(): JSX.Element {
-  const [active, setActive] = useState<SurfaceId>(DEFAULT_SURFACE);
+  const [active, setActive] = useState<SurfaceId>(() => takeResumeSurface() ?? DEFAULT_SURFACE);
   /* Where a URL led. The route table resolves every `orca://` URL — a cold start's, an
      `open-url`, a second launch's, and the palette's jump row — and this is the one place
      the answer is held, so all four select the same object (#165). */
@@ -200,6 +202,12 @@ export function App(): JSX.Element {
     setActive(next.surface);
     setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
   }, []);
+
+  /* A Launch link's workflow (#1373), one object per followed link: following it again is a new request. */
+  const launchLink = useMemo(
+    () => (route?.kind === "launch" && route.workflowId !== undefined ? { workflowId: route.workflowId } : undefined),
+    [route],
+  );
 
   const closeLaunch = useCallback(() => {
     setRoute(undefined);
@@ -371,7 +379,12 @@ export function App(): JSX.Element {
                 onOpen={navigate}
               />
             ) : (
-              <WorkflowsSurface connection={connection.state} onOpen={navigate} onHeader={onWorkflowHeader} />
+              <WorkflowsSurface
+                connection={connection.state}
+                onOpen={navigate}
+                onHeader={onWorkflowHeader}
+                createRequest={route?.kind === "workflows" && route.create ? route : undefined}
+              />
             )
           ) : activeSurface.id === "config" ? (
             /* Its own header rather than the chrome's: the two documents Config shows are
@@ -425,6 +438,7 @@ export function App(): JSX.Element {
           workflow, from wherever a person is standing (#178). */}
       {window.orca.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
       <PaletteStartRun onOpen={navigate} />
+      <PaletteNewWorkflow onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one
@@ -448,7 +462,11 @@ export function App(): JSX.Element {
   return (
     <ArtifactPanelProvider onOpen={() => setPanelOpen(true)}>
       <ConfigProvider>
-        <GuidedLaunchProvider active={active === "config" && route?.kind === "launch"} onOpen={navigate}>
+        <GuidedLaunchProvider
+          active={active === "config" && route?.kind === "launch"}
+          onOpen={navigate}
+          preselect={launchLink}
+        >
           <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
         </GuidedLaunchProvider>
       </ConfigProvider>
