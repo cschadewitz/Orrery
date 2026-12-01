@@ -57,6 +57,30 @@ export const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "
 /** The parsed content of a JSON file of the repository under test. */
 export const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
+/**
+ * Whether any ordinary file of the repository under test, outside a `.git`, holds `text`. A
+ * link or a special file is not opened: it is no file of the repository.
+ */
+export function contains(text, dir = ".") {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".git") continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (contains(text, path)) return true;
+    } else if (entry.isFile()) {
+      // Opened without following a link that took the file's place since it was listed, and
+      // without waiting on anything that is not a file.
+      const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (fstatSync(fd).isFile() && readFileSync(fd, "utf8").includes(text)) return true;
+      } finally {
+        closeSync(fd);
+      }
+    }
+  }
+  return false;
+}
+
 /** What is at `path`, a link not followed: "file", "directory", "missing" or "other". */
 function kindOf(path) {
   let found;
