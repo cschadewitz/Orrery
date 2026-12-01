@@ -107,6 +107,23 @@ app closing.
 **One draft per workflow.** If somebody else's draft exists when you open the editor, you get
 theirs read-only rather than a competing one: no palette, no keys that write, no publish.
 
+### A new workflow (#1373)
+
+A workflow is created from the Workflows list: **New workflow** in its header, the empty
+list's action and a palette command (`orca://workflows?new`), or **Duplicate** on a row. The
+sheet asks for a name, derives the id from it (checked against the id pattern and every id
+already taken, and again by the daemon), and offers blank (start, one agent step on the first
+configured agent, end) or a copy of a registered workflow. It says where the file will be
+saved, and when no configured `workflows` path covers that folder it offers to add one, a
+`config.set` insert and an Apply that says when a restart is needed.
+
+Creating writes a draft only (`workflowDrafts.create`), kept in `.drafts/new/` under the
+configuration directory; the list shows it as "Draft, not published" and discarding it removes
+the row. Its base is empty, so the editor opens on it as a new workflow and review publishes
+it as **v1**, with an exclusive create that never overwrites a file. After publishing, the
+viewer's **Launch this workflow** opens Launch work with it chosen
+(`orca://launch?workflow=<id>`).
+
 ## Validation and dry run
 
 The validation panel is docked under the canvas and is always present, empty when the draft

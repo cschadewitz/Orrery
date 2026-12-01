@@ -41,6 +41,7 @@ import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
 import { PaletteConnectAgent } from "./agents/palette-connect.js";
+import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import {
   describeRoute,
   configUrl,
@@ -203,6 +204,12 @@ export function App(): JSX.Element {
     setActive(next.surface);
     setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
   }, []);
+
+  /* A Launch link's workflow (#1373), one object per followed link: following it again is a new request. */
+  const launchLink = useMemo(
+    () => (route?.kind === "launch" && route.workflowId !== undefined ? { workflowId: route.workflowId } : undefined),
+    [route],
+  );
 
   const closeLaunch = useCallback(() => {
     setRoute(undefined);
@@ -378,7 +385,12 @@ export function App(): JSX.Element {
                 onOpen={navigate}
               />
             ) : (
-              <WorkflowsSurface connection={connection.state} onOpen={navigate} onHeader={onWorkflowHeader} />
+              <WorkflowsSurface
+                connection={connection.state}
+                onOpen={navigate}
+                onHeader={onWorkflowHeader}
+                createRequest={route?.kind === "workflows" && route.create ? route : undefined}
+              />
             )
           ) : activeSurface.id === "config" ? (
             /* Its own header rather than the chrome's: the two documents Config shows are
@@ -434,6 +446,7 @@ export function App(): JSX.Element {
       {window.orca.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
       <PaletteStartRun onOpen={navigate} />
       <PaletteConnectAgent onOpen={navigate} />
+      <PaletteNewWorkflow onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one
@@ -457,7 +470,11 @@ export function App(): JSX.Element {
   return (
     <ArtifactPanelProvider onOpen={() => setPanelOpen(true)}>
       <ConfigProvider>
-        <GuidedLaunchProvider active={active === "config" && route?.kind === "launch"} onOpen={navigate}>
+        <GuidedLaunchProvider
+          active={active === "config" && route?.kind === "launch"}
+          onOpen={navigate}
+          preselect={launchLink}
+        >
           <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
         </GuidedLaunchProvider>
       </ConfigProvider>

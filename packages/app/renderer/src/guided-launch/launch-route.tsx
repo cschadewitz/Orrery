@@ -39,6 +39,17 @@ export function GuidedLaunchRoute({
           action={{ label: "Read current launch context", onClick: session.refresh }}
         />
       )}
+      {session.offer && (
+        <div className="orca-guided-launch__offer" role="group" aria-label="Launch link">
+          <Text style="body" as="p">
+            {`You have an unsent launch with work in it. Start a new launch of ${session.offer.workflowId} instead? Your current draft would be replaced.`}
+          </Text>
+          <div className="orca-guided-launch__actions">
+            <Button onClick={session.offer.replace}>{`Start a launch of ${session.offer.workflowId}`}</Button>
+            <Button onClick={session.offer.keep}>Keep my draft</Button>
+          </div>
+        </div>
+      )}
       <Text style="caption" as="p">
         The project checkout comes from applied Config. A beta sample is available only when its reviewed workflow is
         registered. Publication is unavailable.

@@ -103,6 +103,14 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const reads = useRef(0);
   /** The context every view-producing call is sent under; see the header. */
   const freshness = useRef(0);
+  /**
+   * The daemon and workflow a call is sent to, which only a disconnect, a different daemon or
+   * another workflow moves - not a changed configuration. A publish's own activation changes
+   * the configuration, and the `config.changed` it sends can arrive before the publish's
+   * answer: that answer is still this window's publish of this draft, so it is judged by this
+   * scope rather than by `freshness` (#1373).
+   */
+  const scope = useRef(0);
   /** The re-read a revalidation started, which queued calls wait for. */
   const settling = useRef<Promise<void>>(Promise.resolve());
 
@@ -192,6 +200,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     // Another workflow is another context: nothing the previous one sent may land here.
     latest.current = undefined;
     freshness.current += 1;
+    scope.current += 1;
     const sentUnder = freshness.current;
     let mine = true;
     void bridge.call("workflowDrafts.open", { workflowId }).then((result) => {
@@ -220,10 +229,16 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
       const before = was;
       was = now;
       if (now.state !== "live") {
-        if (before.state === "live") invalidate();
+        if (before.state === "live") {
+          scope.current += 1;
+          invalidate();
+        }
         return;
       }
-      if (before.state !== "live" || now.generation !== before.generation) void revalidate();
+      if (before.state !== "live" || now.generation !== before.generation) {
+        scope.current += 1;
+        void revalidate();
+      }
     });
   }, [revalidate, invalidate]);
   useEffect(() => {
@@ -233,6 +248,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     return target.subscribe((now) => {
       if (now.epoch === epoch) return;
       epoch = now.epoch;
+      scope.current += 1;
       void revalidate();
     });
   }, [revalidate]);
@@ -331,14 +347,16 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const publish = useCallback(
     (reviewToken: string) =>
       enqueue(async (draft, sentUnder) => {
+        const sentTo = scope.current;
         const result = await window.orca.workflowDrafts!.call("workflowDrafts.publish", {
           workflowId,
           expectedRevision: draft.revision,
           reviewToken,
         });
         if (result.ok) {
-          // Published where it was sent; a context that has moved on does not hear of it.
-          if (sentUnder !== freshness.current) return undefined;
+          // Published where it was sent; another daemon or workflow does not hear of it. The
+          // configuration the publish itself activated is not another context (see `scope`).
+          if (sentTo !== scope.current) return undefined;
           latest.current = undefined;
           return result.result;
         }
