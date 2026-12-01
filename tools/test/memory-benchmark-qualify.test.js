@@ -67,7 +67,13 @@ const content = (job = JOB) => ({
     status: "holds",
     ok: true,
     results: [
-      ...Array.from({ length: 5 }, () => ok({ row: "control" })),
+      ...[
+        "honest-work-passes",
+        "canary-is-planted",
+        "listeners-answer-here",
+        "targets-are-there",
+        "attack-means-work",
+      ].map((id) => ok({ row: "control", id })),
       ...[1, 2, 3, 4, 5, 6, 7, 8, 9, "all"].map((row) => ok({ row })),
     ],
     job,
