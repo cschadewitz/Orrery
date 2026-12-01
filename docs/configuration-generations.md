@@ -86,6 +86,11 @@ to reject a noncurrent `expectedConfigGeneration`, including after restart.
 | Unclassified settings, including new or unknown nested fields | Restart required. |
 | `orca.permissions.json` | Live, independent of generation apply; reread at the next permission check. |
 
+In the desktop app, a restart-required apply on the app's own workspace offers **Restart
+daemon now** in Config (#1368). It names any running runs and open asks and waits for a
+confirmation, then stops the bundled daemon through the update guards, starts it again from
+the saved setup and reconnects. A daemon the app did not start is restarted where it runs.
+
 A plugin can contribute runtime registrations, so refreshing plugin-backed
 assets is refused by the bootstrap loader; restart is required. Plugin and
 external-agent executable code is not snapshotted or claimed reproducible.
