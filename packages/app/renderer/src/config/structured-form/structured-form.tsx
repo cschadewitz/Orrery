@@ -126,6 +126,11 @@ function fieldNote(path: DocumentPath): string | undefined {
   return AGENT_FIELD_NOTES[path.slice(2).join(".")];
 }
 
+/** Whether leaving the field out gives a default (#1358): its reset then reads "Reset to default", else "Clear". */
+function hasDefault(shape: FieldShape): boolean {
+  return shape.default.state === "available" || shape.default.state === "withheld";
+}
+
 function defaultHelp(shape: FieldShape): string {
   if (shape.default.state === "withheld") return "Default not shown.";
   if (shape.default.state === "metadata-unavailable") return "Default metadata unavailable.";
@@ -187,8 +192,12 @@ export function StructuredForm(form: StructuredFormProps): JSX.Element {
       {fieldNote(path) !== undefined && <Text style="caption">{fieldNote(path)}</Text>}
       {error !== undefined && shape.kind !== "scalar" && <Text style="caption">{error}</Text>}
       {value !== undefined && shape.acceptsAbsent === true && (
-        <Action edits={[{ kind: "remove", path }]} form={form} aria-label={`Remove ${displayPath}`}>
-          Use absence
+        <Action
+          edits={[{ kind: "remove", path }]}
+          form={form}
+          aria-label={hasDefault(shape) ? `Reset ${displayPath} to default` : `Clear ${displayPath}`}
+        >
+          {hasDefault(shape) ? "Reset to default" : "Clear"}
         </Action>
       )}
       {value !== null && shape.acceptsNull === true && (

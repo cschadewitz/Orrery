@@ -91,6 +91,7 @@ function setup({
   variant = false,
   firstRun,
   applyOutcome = "applied",
+  source = "bundled",
 }: {
   metadata?: boolean;
   writable?: boolean;
@@ -99,6 +100,7 @@ function setup({
   variant?: boolean;
   firstRun?: FirstRunBridge;
   applyOutcome?: "applied" | "restart-required" | "invalid";
+  source?: DaemonTargetSnapshot["source"];
 } = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
@@ -107,7 +109,7 @@ function setup({
   let target: DaemonTargetSnapshot = {
     epoch: 1,
     url: "http://localhost:7331",
-    source: "bundled",
+    source,
     environmentOverride: false,
     ...(!deferIdentity ? { identity: { workspaceId: "workspace", instanceId: "daemon" } } : {}),
   };
@@ -594,14 +596,14 @@ describe("a disabled Apply names the reason it is disabled (#1210)", () => {
   });
 
   it.each([
-    ["restart-required", "Already applied. The daemon must restart before this revision takes effect."],
+    ["restart-required", "Applied. Quit and reopen the app to restart its daemon, and the change takes effect."],
     ["invalid", "The daemon refused this saved revision as invalid. Fix it and save a new revision before applying."],
   ] as const)(
     "says the saved revision was already applied after an Apply that came back %s",
     async (outcome, reason) => {
       const f = setup({ applyOutcome: outcome });
       fireEvent.click(await saveReviewed());
-      await screen.findByText(`Apply outcome: ${outcome}.`);
+      await screen.findByText(outcome === "restart-required" ? reason : `Apply outcome: ${outcome}.`);
       expect(f.applies()).toBe(1);
       const apply = screen.getByRole("button", { name: "Apply saved configuration" });
       expect(apply.getAttribute("aria-disabled")).toBe("true");
@@ -612,10 +614,26 @@ describe("a disabled Apply names the reason it is disabled (#1210)", () => {
     },
   );
 
+  it("names the step a restart-required change needs, for the app's own daemon and for orca serve (#1358)", async () => {
+    setup({ applyOutcome: "restart-required" });
+    fireEvent.click(await saveReviewed());
+    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
+    expect(document.body.textContent).not.toContain("restart-required");
+    expect(screen.getByText(/Saved source state: waiting for a daemon restart/)).toBeTruthy();
+    cleanup();
+    setup({ applyOutcome: "restart-required", source: "saved" });
+    fireEvent.click(await saveReviewed());
+    await screen.findByText("Applied. Restart orca serve where this daemon runs, and the change takes effect.");
+    expect(screen.getByRole("button", { name: "Apply saved configuration" }).getAttribute("title")).toBe(
+      "Applied. Restart orca serve where this daemon runs, and the change takes effect.",
+    );
+    expect(document.body.textContent).not.toContain("restart-required");
+  });
+
   it("says a read is in progress while Read current configuration is pending", async () => {
     const f = setup({ applyOutcome: "restart-required" });
     fireEvent.click(await saveReviewed());
-    await screen.findByText("Apply outcome: restart-required.");
+    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
     const release = f.fake.hold("config.get");
     fireEvent.click(screen.getByRole("button", { name: "Read current configuration" }));
     await waitFor(() =>
@@ -629,7 +647,7 @@ describe("a disabled Apply names the reason it is disabled (#1210)", () => {
   it("asks for a save only while an unsaved draft is retained", async () => {
     const f = setup({ applyOutcome: "restart-required" });
     fireEvent.click(await saveReviewed());
-    await screen.findByText("Apply outcome: restart-required.");
+    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
     fireEvent.change(command(), { target: { value: "newer-command" } });
     // The draft bar is back and Apply is gone: an edit is a new draft, not something to apply.
     await screen.findByRole("group", { name: "Unsaved configuration changes" });

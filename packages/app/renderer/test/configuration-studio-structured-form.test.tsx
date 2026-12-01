@@ -184,7 +184,7 @@ describe.each(THEMES)("structured forms in %s", (theme) => {
     expect(form.current()).toEqual({ text: "", flag: true, count: 1 });
     fireEvent.click(screen.getByRole("button", { name: "Set fixture.text to null" }));
     expect(form.current()).toEqual({ text: null, flag: true, count: 1 });
-    fireEvent.click(screen.getByRole("button", { name: "Remove fixture.text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset fixture.text to default" }));
     fireEvent.click(screen.getByRole("button", { name: "flag fixture.flag" }));
     fireEvent.change(input("count"), { target: { value: "0" } });
     expect(form.current()).toEqual({ flag: false, count: 0 });
@@ -200,7 +200,7 @@ describe.each(THEMES)("structured forms in %s", (theme) => {
       },
       null,
     );
-    expect(screen.queryByRole("button", { name: "Remove fixture" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Clear|Reset) fixture/ })).toBeNull();
     fireEvent.change(input("Fixture"), { target: { value: "explicit" } });
     expect(screen.getByRole("button", { name: "Set fixture to null" })).toBeTruthy();
   });
@@ -537,7 +537,7 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Open authorized raw view" }));
     expect(raw).toHaveBeenCalledWith(["fixture"]);
-    expect(screen.queryByRole("button", { name: "Remove fixture" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Clear|Reset) fixture/ })).toBeNull();
   });
 });
 
@@ -595,5 +595,28 @@ describe("array entry titles (#1357)", () => {
     renderForm({ ...meta, kind: "array", item: agent }, [{ id: "atlas" }, { id: "atlas" }]);
     expect(screen.getByRole("button", { name: "Delete atlas (1)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete atlas (2)" })).toBeTruthy();
+  });
+});
+
+describe("field reset reads as reset (#1358)", () => {
+  it("says Reset to default where leaving the field out gives a default, and Clear where it does not", () => {
+    const form = renderForm(
+      object({
+        model: { ...scalar(), default: { state: "available", value: "auto" } },
+        token: { ...scalar(), default: { state: "withheld" } },
+        note: scalar(),
+      }),
+      { model: "fast", token: "x", note: "hello" },
+    );
+    const reset = screen.getByRole("button", { name: "Reset fixture.model to default" });
+    expect(reset.textContent).toBe("Reset to default");
+    expect(screen.getByRole("button", { name: "Reset fixture.token to default" })).toBeTruthy();
+    const clear = screen.getByRole("button", { name: "Clear fixture.note" });
+    expect(clear.textContent).toBe("Clear");
+    expect(form.container.textContent).not.toContain("Use absence");
+    fireEvent.click(clear);
+    expect(form.current()).toEqual({ model: "fast", token: "x" });
+    fireEvent.click(reset);
+    expect(form.current()).toEqual({ token: "x" });
   });
 });

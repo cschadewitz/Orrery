@@ -1,6 +1,6 @@
 /** Actual Config route over the shared feed and merged #333 controls; Save and Apply stay separate. */
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import type { ConfigDocument } from "@orca/protocol";
+import type { ConfigDocument, ConfigGenerationStatus } from "@orca/protocol";
 import type { ConnectionState } from "@orca/design";
 import { useSurfaceDensity } from "../appearance-context.js";
 import { useKeyboard } from "../keyboard-context.js";
@@ -30,6 +30,14 @@ import type { ReopenBinding } from "../first-run/reopen-binding.js";
 import { TemplateStudioSurface } from "../template-authoring/surface.js";
 import { useTemplateStudio } from "../template-authoring/context.js";
 import { configurationReferenceChoices } from "./reference-choices.js";
+
+/** The saved source's generation state in words: the protocol's names are not for people (#1358). */
+const GENERATION_STATE: Record<ConfigGenerationStatus["state"], string> = {
+  active: "active",
+  pending: "pending",
+  "restart-required": "waiting for a daemon restart",
+  invalid: "invalid",
+};
 
 export function ConfigurationStudioSurface({
   connection,
@@ -238,7 +246,9 @@ export function ConfigurationStudioSurface({
                 {state.message && (
                   <Text style="body">
                     {state.message}
-                    {studio.reopenBinding?.state === "refused" && state.message.startsWith("Apply outcome:")
+                    {studio.reopenBinding?.state === "refused" &&
+                    state.applyOutcome !== undefined &&
+                    state.message === studio.applyMessage(state.applyOutcome)
                       ? " The saved configuration is not bound for reopening, so a restart will not open this workspace until it is."
                       : ""}
                   </Text>
@@ -364,8 +374,8 @@ export function ConfigurationStudioSurface({
                 {generation ? (
                   <>
                     <Text style="caption">
-                      Saved source state: {generation.state}. Apply is separate from Save; existing runs retain admitted
-                      configuration.
+                      Saved source state: {GENERATION_STATE[generation.state]}. Apply is separate from Save; existing
+                      runs retain admitted configuration.
                     </Text>
                     <Text style="mono-id">Saved revision: {generation.savedRevision}</Text>
                     <Text style="mono-id">Active generation: {generation.activeGeneration}</Text>

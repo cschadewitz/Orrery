@@ -947,7 +947,7 @@ async function configForm() {
   const applyCount = (await observation()).methods["config.apply"] ?? 0;
   await pressTwice(reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }));
   await waitUntil(async () => ((await observation()).methods["config.apply"] ?? 0) > applyCount);
-  await reviewGroup.getByText("Apply outcome: restart-required.", { exact: true }).waitFor();
+  await reviewGroup.getByText(/^Applied\. (Quit and reopen the app|Restart orca serve)/).waitFor();
   const refused = await rpc("config.get");
   check(
     refused.generation.state === "restart-required" &&
