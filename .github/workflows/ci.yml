@@ -11,12 +11,24 @@ on:
     branches: [main, "release/[0-9]*", "feature/**"]
   push:
     branches: [main, "release/[0-9]*", "feature/**"]
+  # The merge queue on main. Pull requests keep running their tests too (see TESTS_DEFERRED):
+  # the queue adds a full-suite run on the queued candidate, it doesn't replace the PR's.
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+    inputs:
+      full_tests:
+        description: "Run the full suite with coverage thresholds (skipped on a manual run otherwise)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# A manual run gets its own group, so a diagnostic dispatch never cancels the post-merge push
+# suite on the same ref (or is cancelled by it).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'workflow_dispatch' && 'dispatch-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,8 +37,9 @@ jobs:
   # Set the repository variable CI_FORCE_HOSTED to `true` to skip the self-hosted runners
   # (e.g. when a job queued on them); re-run the workflow to apply it.
   # Pull requests from forks always get GitHub-hosted runners: their code must not run
-  # on self-hosted machines. This is defense in depth only, because a fork can edit this
-  # file; the real gate is the repository's fork-PR approval setting (docs/ci-runners.md).
+  # on self-hosted machines. Merge-queue candidates do too: a `merge_group` event carries no
+  # pull request metadata to tell a fork apart, so they fail to hosted rather than to trusted.
+  # This is defense in depth only, because a fork can edit this file; the real gate is the repository's fork-PR approval setting (docs/ci-runners.md).
   runner:
     name: pick runner
     runs-on: ubuntu-slim
@@ -45,9 +58,13 @@ jobs:
           HEALTH_URL: ${{ secrets.CI_RUNNER_HEALTH_URL }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           THIS_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
         run: |
           idle=0
-          if [[ "$HEAD_REPO" != "$THIS_REPO" ]]; then
+          if [[ "$EVENT" == "merge_group" ]]; then
+            echo "merge queue candidate: using GitHub-hosted runners"
+            FORCE_HOSTED=true
+          elif [[ "$HEAD_REPO" != "$THIS_REPO" ]]; then
             echo "pull request from fork ${HEAD_REPO}: using GitHub-hosted runners"
             FORCE_HOSTED=true
           fi
@@ -97,6 +114,11 @@ jobs:
     env:
       # Worker cap from the picked runner (see the `runner` job); unset elsewhere means 2
       WORKERS_CAP: ${{ needs.runner.outputs.workers }}
+      # Only a manual run skips the test suite, unless `full_tests` is ticked. Pull requests
+      # into main keep running it: deferring their tests to the merge queue waits until a
+      # required queue is enforced on main and a real `merge_group` run has shown the full
+      # suite, coverage thresholds and every required check on a queued candidate.
+      TESTS_DEFERRED: ${{ github.event_name == 'workflow_dispatch' && !inputs.full_tests }}
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -267,10 +289,11 @@ jobs:
           console.log(`Retry acceptance: ${report.numPassedTests} tests passed in both named files; none skipped`);
           NODE
 
-      # Full/fallback PRs and every main push retain global/app coverage ratchets.
-      # Selected PRs do not produce or claim global coverage; main catches regressions.
+      # Full/fallback PRs, merge-queue candidates and every push retain global/app coverage
+      # ratchets. Selected PRs do not produce or claim global coverage; the queue (once
+      # enforced) and main catch regressions.
       - name: Test selected files
-        if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode == 'targeted'
+        if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode == 'targeted' && env.TESTS_DEFERRED != 'true'
         run: node tools/ci-shadow/execute.js run
         env:
           SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
@@ -279,7 +302,7 @@ jobs:
           ORCA_MCP_REQUIRE_PRODUCTION: "1"
 
       - name: Test with coverage
-        if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted'
+        if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
         # Explicit `run` forwards reporter flags to Vitest through pnpm.
         run: pnpm run test:coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
         env:
