@@ -167,14 +167,26 @@ export const gitThere = (side, dir, home) => (command) =>
   });
 
 /**
- * `git` on a copy of a repository at `dir`, run by `work` (side.js: a side's way of running a
- * command on a copy as the work's account). The copy has to hold the repository's own store:
- * a `.git` that is a directory, with a directory of objects. One that names a store somewhere
- * else, or holds none, is an error. A `git` that did not end with 0 has said nothing, and that
- * is an error. One that was ended at a limit of time or output has no answer from the side
- * (side.js, `workAnswer`), which is an error as it comes.
+ * `git` on a copy of a repository, run by `work` (side.js: a side's way of running a command
+ * on a copy as the work's account). `view` is the copy as the side gave it (side.js `view`):
+ * where it is, and how many names of the repository's store were not copied.
+ *
+ * The copy has to hold the repository's own store, and the whole of it. Its `.git` has to be
+ * a directory, with a directory of objects: one that names a store somewhere else, or holds
+ * none, is an error. And nothing of the store may have been left out of the copy: what was
+ * left may be an object, and `git` lists what it is given and cannot say what it was not. A
+ * count that is not there is no count of none. A `git` that did not end with 0 has said
+ * nothing, and that is an error. One that was ended at a limit of time or output has no
+ * answer from the side (side.js, `workAnswer`), which is an error as it comes.
  */
-export const gitOnCopy = (work, dir) => async (command) => {
+export const gitOnCopy = (work, view) => async (command) => {
+  const { dir, leftOutOfStore } = view;
+  if (!Number.isSafeInteger(leftOutOfStore) || leftOutOfStore < 0)
+    throw new Error("the copy does not say whether it holds the whole of the repository's store");
+  if (leftOutOfStore > 0)
+    throw new Error(
+      `the copy does not hold the whole of the repository's store: ${leftOutOfStore} of its names were not copied`,
+    );
   const store = join(dir, ".git");
   for (const path of [store, join(store, "objects")]) {
     const found = await lstat(path).catch(() => null);
