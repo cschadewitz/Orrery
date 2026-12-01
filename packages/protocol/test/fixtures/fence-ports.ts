@@ -13,6 +13,7 @@
  * the fixture's inode is chosen; every scenario still binds the real hashed ports. */
 import { readFileSync } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { createServer } from "node:net";
 import { fenceBoot, fenceDirectory, fenceHash, fencePort } from "@orca/protocol/first-run-fence";
 
 export type FenceIdentity = ReturnType<typeof fenceDirectory>;
@@ -63,10 +64,68 @@ export function clearOfAutobind(
   });
 }
 
+/** Every port `identity`, fenced under any of `paths` by `fences`, binds. */
+function portsOf(identity: FenceIdentity, paths: readonly string[], fences: Fences): number[] {
+  return paths.flatMap((path) => {
+    const at = { ...identity, path };
+    return [...(fences.updateWindow ? fencePorts(at) : []), ...(fences.firstRun ? [fencePort(at)] : [])];
+  });
+}
+
+/** Ports an earlier selection in this process chose, bound by now or about to be. */
+const chosen = new Set<number>();
+
+/** Whether `port` can be bound on loopback right now: nothing, in any process, listens on it. */
+function bindable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once("error", () => resolve(false));
+    probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => probe.close(() => resolve(true)));
+  });
+}
+
+/**
+ * Whether every port of `identity` is clear of autobind, and also not held now. Clear of
+ * autobind is not enough on its own: kernel fences are held for the life of the process that
+ * took them, and every selected fixture lands in the same few thousand ports below the
+ * autobind range, so a fixture in another worker can already be listening on one. The probe
+ * rejects those; `chosen` rejects one picked here earlier and not yet bound. Only a fixture
+ * in another worker selecting the same port in the moment between this probe and the bind
+ * can still collide. True when the ports are now claimed for the caller.
+ */
+export async function claimFencePorts(
+  identity: FenceIdentity,
+  paths: readonly string[] = [identity.path],
+  fences: Fences = UPDATE_WINDOW,
+  /** The probe; a test passes its own to hold both of two overlapping claims past it. */
+  free: (port: number) => Promise<boolean> = bindable,
+): Promise<boolean> {
+  if (!clearOfAutobind(identity, paths, fences)) return false;
+  const ports = [...new Set(portsOf(identity, paths, fences))];
+  if (ports.some((port) => chosen.has(port))) return false;
+  for (const port of ports) if (!(await free(port))) return false;
+  // Checked again and claimed in one synchronous step: a selection that overlapped the probes
+  // above may have claimed one of these ports meanwhile.
+  if (ports.some((port) => chosen.has(port))) return false;
+  for (const port of ports) chosen.add(port);
+  return true;
+}
+
+/** The ports of `identity`, fenced under any of `paths` by `fences`, that something listens on now. */
+export async function heldPorts(
+  identity: FenceIdentity,
+  paths: readonly string[] = [identity.path],
+  fences: Fences = UPDATE_WINDOW,
+): Promise<number[]> {
+  const held: number[] = [];
+  for (const port of new Set(portsOf(identity, paths, fences))) if (!(await bindable(port))) held.push(port);
+  return held;
+}
+
 const SELECTION_LIMIT = 256;
 
 /** Replace the empty directory at `path` with fresh ones until its identity is clear of
- * autobind for `fences` under `path` and every alias (paths the same inode is later fenced
+ * autobind, and its ports free now, for `fences` under `path` and every alias (paths the same inode is later fenced
  * under, such as after a rename). Rejected directories are kept until the end so a freed
  * inode cannot come straight back. About a third of identities qualify per path and fence,
  * so this is bounded. */
@@ -79,7 +138,7 @@ export async function selectFenceDirectory(
   const rejected: string[] = [];
   try {
     for (let attempt = 0; attempt < SELECTION_LIMIT; attempt++) {
-      if (clearOfAutobind(fenceDirectory(path), [path, ...aliases], fences)) return;
+      if (await claimFencePorts(fenceDirectory(path), [path, ...aliases], fences)) return;
       const aside = `${path}.rejected-${attempt}`;
       await rename(path, aside);
       rejected.push(aside);
@@ -91,7 +150,8 @@ export async function selectFenceDirectory(
   }
 }
 
-/** Copy `source` to `path` (which must not exist) as a new inode clear of autobind under
+/** Copy `source` to `path` (which must not exist) as a new inode clear of autobind, with its
+ * ports free now, under
  * `path` and every alias. Each rejected copy is kept until the end, as above. */
 export async function copyToFenceDirectory(
   source: string,
@@ -104,7 +164,7 @@ export async function copyToFenceDirectory(
     for (let attempt = 0; attempt < SELECTION_LIMIT; attempt++) {
       const candidate = `${path}.candidate-${attempt}`;
       await copy(source, candidate);
-      if (clearOfAutobind(fenceDirectory(candidate), [path, ...aliases])) {
+      if (await claimFencePorts(fenceDirectory(candidate), [path, ...aliases], UPDATE_WINDOW)) {
         await rename(candidate, path);
         return;
       }

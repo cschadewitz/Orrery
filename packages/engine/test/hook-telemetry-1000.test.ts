@@ -58,6 +58,11 @@ const line = (over: Partial<HookTelemetryLine> = {}): HookTelemetryLine => ({
   ...over,
 });
 
+// The runs' fake clock. Reads pass it too: the store drops what has expired by the time it is
+// read, and against the real date a fixed clock's records expire some days later.
+const NOW = "2026-11-23T10:00:00.000Z";
+const AT = { now: new Date(NOW) };
+
 async function setup(diagnostics: Record<string, unknown> | undefined) {
   const root = await mkdtemp(join(tmpdir(), "orca-hook-telemetry-"));
   dirs.push(root);
@@ -87,7 +92,7 @@ async function setup(diagnostics: Record<string, unknown> | undefined) {
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
     secretUse: async () => {},
-    clock: new FakeClock(Date.parse("2026-11-23T10:00:00.000Z")),
+    clock: new FakeClock(Date.parse(NOW)),
     sessionFactory: async (o: OpenSessionOptions) => {
       o.onSecretValues?.([VALUE]);
       // What the hook session does when the agent keeps tool calls: a spool before the agent
@@ -135,8 +140,8 @@ describe.runIf(process.platform !== "win32")("hook telemetry through a run", () 
       const { run } = await orchestrator.startAndRun({ workflowId: "single" });
       await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
       expect(spools).toHaveLength(1);
-      expect(await stores.toolTelemetry!.list({ runId: run.id })).toEqual([]);
-      expect(await stores.toolTelemetry!.runs()).toEqual([]);
+      expect(await stores.toolTelemetry!.list({ runId: run.id }, AT)).toEqual([]);
+      expect(await stores.toolTelemetry!.runs(AT)).toEqual([]);
     }
   });
 
@@ -145,7 +150,7 @@ describe.runIf(process.platform !== "win32")("hook telemetry through a run", () 
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });
     expect(run.status).toBe("completed");
     await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
-    const records = await stores.toolTelemetry!.list({ runId: run.id });
+    const records = await stores.toolTelemetry!.list({ runId: run.id }, AT);
     expect(records.map((r) => [r.seq, r.tool.text, r.decision])).toEqual([
       [0, "Bash", "ask"],
       [1, "Read", "allow"],
@@ -271,7 +276,7 @@ describe.runIf(process.platform !== "win32")("redaction matches the session logg
       templates: new TemplateRegistry(),
       workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
       secretUse: async () => {},
-      clock: new FakeClock(Date.parse("2026-11-23T10:00:00.000Z")),
+      clock: new FakeClock(Date.parse(NOW)),
       sessionFactory: async (o: OpenSessionOptions) => {
         // What `openAcpSession` hands on: the agent's env values and its MCP servers' values,
         // every one the session resolved, before anything else happens.
@@ -308,7 +313,7 @@ describe.runIf(process.platform !== "win32")("redaction matches the session logg
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });
     expect(run.status).toBe("completed");
     await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
-    const [record] = await stores.toolTelemetry!.list({ runId: run.id });
+    const [record] = await stores.toolTelemetry!.list({ runId: run.id }, AT);
     const logged = lines.find((l) => l.includes('"msg":"tool call"'))!;
     for (const secret of [AGENT_SECRET, MCP_SECRET]) {
       expect(JSON.stringify(record)).not.toContain(secret);

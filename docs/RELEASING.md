@@ -258,6 +258,42 @@ yet". Check with
 Dry runs build no server bundle: a rehearsed ref is untrusted and is never signed.
 linux-arm64 is deferred; the bundle is linux-x64 only.
 
+#### The Windows server bundle (incubating, #1238)
+
+From the 0.9 release line (`WIN_SERVER_FROM=0.9.0` in `tools/deploy/release-attach.sh`) a
+release may also carry the headless server for Windows x64 hosts, behind the incubating
+`tailnet-hosts` work: `orca-server-X.Y.Z-win-x64.zip` (the same layout as the Linux bundle,
+with `runtime/node.exe`, Node's own Windows x64 build of the same Node version, checked against
+nodejs.org's `SHASUMS256.txt`), its `.manifest.json` (`platform: win-x64`) and its
+`.manifest.json.sigstore.json`.
+
+**Release (Windows server bundle)** (`release-server-bundle-windows.yml`) produces them the same
+way as the Linux bundle, with its own identity
+(`https://github.com/cschadewitz/Project_Orca/.github/workflows/release-server-bundle-windows.yml@refs/heads/main`):
+Release (publish) dispatches it beside the Linux bundle, and its own reconcile every 6 hours
+retries a release without its record. Its clean-host job runs on a fresh GitHub-hosted Windows
+machine: the pinned cosign for Windows (`cosign-windows-amd64.exe`, checked against its digest)
+verifies the signature, the archive must match the signed manifest, Windows' `Expand-Archive`
+unpacks it, and `tools/deploy/server-bundle-smoke.mjs` runs it with its own `node.exe` (version,
+demo, `validate` and a temporary daemon's hello). Its record is
+`<!-- orca-server-win-x64-run: RUN archive manifest signature -->`, and its receipt job is named
+`windows server bundle receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
+`orca-server-receipt/1 platform=win-x64 release=ID version=X.Y.Z sha=SHA files=A M S`. The
+server commands of `release-attach.sh` work on it with `SERVER_PLATFORM=win-x64`.
+
+While Windows hosts incubate, the Windows bundle is **optional** on a release: a final is
+published without it, or with all three files, their record and its receipt, never with only
+part of it. Release (publish final) checks that receipt exactly as it checks the Linux one.
+An attach interrupted before it wrote its record leaves some or all of the Windows files with
+no record: nothing vouched for them, and since that attach and publishing share one queue,
+nothing is still writing them. Publishing removes exactly those files (each after a fresh read
+that the draft still has no Windows record) and publishes without the Windows bundle, so an
+interrupted attach never holds up a final. A **recorded** Windows bundle is never removed: if
+its files or receipt do not match, publishing stops, and the fix is by hand as for the Linux
+bundle. A
+Windows bundle that arrives after the final is published is not attached (a final is only
+written while it is a draft); the next release carries one.
+
 ## The artifacts
 
 Two, both from the merge commit that gets tagged, so their protocol versions agree by
@@ -460,10 +496,19 @@ Dry runs are unchanged: they rehearse any ref and never tag, sign or feed.
 | `main` | everything, including the next minor's work | feature and fix pull requests |
 | `release/X.Y` | the `X.Y` line: its patches only | fix and backport pull requests, and the line's release pull requests |
 
-**Getting a fix onto a line.** Merge the fix to `main` as usual, then cherry-pick it onto
-`release/X.Y` in a pull request whose description names the issue (`Fixes #N`, plus `Backport
-of #PR` when it is a copy). The issue must be in a patch milestone of that line (`0.7.1`). A
-fix for code that only exists on the line goes straight to the line the same way.
+**Getting a fix onto a line.** Merge the fix to `main` as usual with a `backport:X.Y` label
+(before or after the merge). **Backport** (`backport.yml`, `tools/backport.js`) cherry-picks the
+pull request's complete change (its merge commit, its squash commit, or every commit of a
+rebase merge, matched against the pull request's own diff) onto `release/X.Y` in the branch `backport/<pr>-X.Y` and opens a pull request into
+the line named `[X.Y] <title>`, whose description says `Backport of #PR` and repeats the
+original's `Fixes #N` lines, and asks Cal to review it. The issue must be in a milestone of
+that line (`0.7.1`, or `X.Y.0` while the line is stabilizing), so the release line guard passes
+it. A cherry-pick that does not apply opens nothing: the original pull request gets a comment
+listing the conflicting files and the `backport-conflict` label, and its owner cherry-picks by
+hand into a pull request with the same description. The same happens when the complete change
+cannot be established, and when a `backport/<pr>-X.Y` branch exists without a pull request but
+is not exactly the expected picks; a branch that is gets its pull request opened on the rerun. A fix for code that only exists on the
+line goes straight to the line the same way.
 
 **What keeps minor work off a line.** Two gates, both automatic:
 
@@ -546,7 +591,7 @@ required check):
 4. Rehearse with a **Release (publish)** dry run of the release pull request's head, then
    retarget that pull request to the line, update its branch, and merge it.
 
-**Not yet covered.** Automatic backport pull requests from a label, and publishing a patch of
+**Not yet covered.** Publishing a patch of
 an older line after a newer minor is Latest (publish-final and the upgrade check compare with
 Latest), are later work.
 
@@ -587,6 +632,10 @@ says what that asks of a fragment.
 The point is that a pull request creates a file instead of editing a shared list, so two
 pull requests in flight cannot conflict over the changelog — and a dropped fragment is a
 missing file rather than a lost merge. `changelog.d/README.md` is the reference.
+
+Fragments for work behind an incubating flag live in `changelog.d/incubating/<flag>/`, which
+`prepare` does not read; `node tools/release.js promote <flag>` moves them up when the flag is
+promoted (docs/WORKSTREAMS.md).
 
 `prepare` renders the fragments into the dated section. For a final it deletes them, so the
 deletions land in the `release: vX.Y.Z` pull request beside the section they became. A

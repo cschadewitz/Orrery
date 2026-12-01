@@ -228,12 +228,27 @@ describe("the run board", () => {
     await openBoard();
     await waitFor(() => expect(card("Document the rollout").textContent).toContain("Held on build-box"));
     const snapshot = fake.connection;
-    let answer: ((r: { ok: true; result: RunsGetResult }) => void) | undefined;
+    // The new generation can ask for run-gate more than once (the reload, then the refresh),
+    // and on a slow runner the second request may not have gone out yet when the first is
+    // seen. Hold every request and answer them all, and answer any that come later at once,
+    // so the test never resolves only a request the board has already superseded.
+    const other = withOperations("run-gate")!;
+    const reply: { ok: true; result: RunsGetResult } = {
+      ok: true,
+      result: {
+        ...other,
+        run: { ...other.run, name: "A different run", operations: { ...other.run.operations!, owner: undefined } },
+      },
+    };
+    const held: ((r: typeof reply) => void)[] = [];
+    let answered = false;
     fake.script({
       "runs.get": ({ runId }) =>
         new Promise((resolve) => {
-          if (runId === "run-gate") answer = resolve;
-          else resolve({ ok: false, error: { code: "RUN_NOT_FOUND", message: `no run ${runId}` } });
+          if (runId !== "run-gate")
+            resolve({ ok: false, error: { code: "RUN_NOT_FOUND", message: `no run ${runId}` } });
+          else if (answered) resolve(reply);
+          else held.push(resolve);
         }),
     });
     // Re-pointed at another daemon behind the same display path: main resets (no quiet window,
@@ -247,17 +262,9 @@ describe("the run board", () => {
     rerender("live");
     // The list reloads for the new generation; whatever is on screen, the old owner is not.
     expect(document.body.textContent).not.toContain("build-box");
-    await waitFor(() => expect(answer).toBeDefined());
-    const other = withOperations("run-gate")!;
-    act(() =>
-      answer!({
-        ok: true,
-        result: {
-          ...other,
-          run: { ...other.run, name: "A different run", operations: { ...other.run.operations!, owner: undefined } },
-        },
-      }),
-    );
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    answered = true;
+    act(() => held.splice(0).forEach((answer) => answer(reply)));
     await waitFor(() => expect(card("A different run").getAttribute("aria-label")).toContain("Live"));
     expect(board().textContent).not.toContain("build-box");
   });
