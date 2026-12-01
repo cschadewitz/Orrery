@@ -5,6 +5,7 @@ import {
   TemplatePreviewSchema,
   TemplateSaveResultSchema,
   TemplateVariantResultSchema,
+  TemplateCreateResultSchema,
   TemplateHistoryResultSchema,
   ConfigApplyResultSchema,
   type TemplateCatalog,
@@ -14,7 +15,7 @@ import {
 import type { OrcaBridge } from "../../../src/bridge.js";
 import type { TemplateBridge } from "../../../src/template-bridge.js";
 import { currentEditorTarget, sameEditorTarget } from "../config/configuration-adapter.js";
-import type { AuthoringPorts, AuthoringSnapshot, AuthoringCandidate } from "./model.js";
+import { CreateRefused, type AuthoringPorts, type AuthoringSnapshot, type AuthoringCandidate } from "./model.js";
 const emptyRevision = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 export class TemplateAdapter implements AuthoringPorts {
   onAuthorityRefusal?: () => void;
@@ -50,6 +51,12 @@ export class TemplateAdapter implements AuthoringPorts {
       errors: catalog.errors.map(({ key, ...error }) => ({ ...error, ...(key === undefined ? {} : { key }) })),
       ...(!this.bridge.connection.read().methods?.includes("templates.save")
         ? { writeReason: "This daemon does not offer prompt template saves." }
+        : {}),
+      ...(this.bridge.connection.read().methods?.includes("templates.create")
+        ? {
+            ...(catalog.createTarget ? { createTarget: catalog.createTarget } : {}),
+            ...(catalog.createRefused !== undefined ? { createRefused: catalog.createRefused } : {}),
+          }
         : {}),
     };
   }
@@ -202,6 +209,31 @@ export class TemplateAdapter implements AuthoringPorts {
       throw new Error("Variant derivation refused.");
     }
     return TemplateVariantResultSchema.parse(response.result);
+  };
+  /** A new template (#1379): the daemon derives its source; a refusal keeps the daemon's reason. */
+  create: NonNullable<AuthoringPorts["create"]> = async (id, name, from) => {
+    this.assert("templates.create");
+    const catalog = this.catalog!;
+    const origin = from ? catalog.assets.find((item) => item.key === from.key) : undefined;
+    if (from && !origin) throw new CreateRefused("The template to copy is no longer in the catalog.");
+    const response = await this.transport.call("templates.create", {
+      target: catalog.target,
+      expectedCatalogRevision: catalog.catalogRevision,
+      expectedConfigGeneration: catalog.generation,
+      id,
+      name,
+      ...(origin ? { from: { key: origin.key, expectedSourceRevision: origin.revision } } : {}),
+    });
+    this.assert("templates.create");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new CreateRefused(
+        response.error.code === "CONFIG_STALE"
+          ? "The prompt templates changed while this was open. Try again."
+          : response.error.message,
+      );
+    }
+    return TemplateCreateResultSchema.parse(response.result);
   };
   /**
    * Validate the saved catalog for Apply. With `receipt` - the snapshot a save acknowledged - it

@@ -7,7 +7,8 @@
  * - A **partial** is an id some other asset includes by exact id, and that no step uses directly.
  * - Everything else is a **prompt template**.
  *
- * Draft variants (created in this session and not yet saved) join the pack variants.
+ * Draft variants (created in this session and not yet saved) join the pack variants; a new
+ * template (#1379), which has a `path`, joins the prompt templates.
  */
 import type { TemplateAsset } from "./model.js";
 
@@ -28,7 +29,7 @@ export interface PromptGroups {
 
 export function promptGroups(
   assets: readonly TemplateAsset[],
-  drafts: readonly { key: string; id: string }[] = [],
+  drafts: readonly { key: string; id: string; path?: string }[] = [],
 ): PromptGroups {
   const ids = new Set(assets.map((asset) => asset.id));
   const included = new Set(assets.flatMap((asset) => asset.partials));
@@ -43,7 +44,12 @@ export function promptGroups(
   }
   for (const draft of drafts)
     if (!assets.some((asset) => asset.key === draft.key))
-      groups.variants.push({ key: draft.key, id: draft.id, usedBy: [], draft: true });
+      (draft.path !== undefined ? groups.templates : groups.variants).push({
+        key: draft.key,
+        id: draft.id,
+        usedBy: [],
+        draft: true,
+      });
   groups.templates.sort(byId);
   groups.partials.sort(byId);
   groups.variants.sort(byId);
