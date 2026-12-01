@@ -5,6 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  agentPermissionsUrl,
+  settingsUrl,
   agentUrl,
   connectAgentUrl,
   artifactUrl,
@@ -106,6 +108,18 @@ describe("resolveRoute", () => {
     });
     // Not a document: somebody expecting a link into the file, which this app does not have.
     expect(resolveRoute("orca://config/agents")).toBeUndefined();
+  });
+
+  it("resolves the settings form and an agent's permissions, the places a setting is changed (#1365)", () => {
+    expect(resolveRoute(settingsUrl())).toEqual({ kind: "config", surface: "config", document: "config", form: true });
+    expect(resolveRoute(agentPermissionsUrl("claude local"))).toEqual({
+      kind: "agent",
+      surface: "agents",
+      agentId: "claude local",
+      permissions: true,
+    });
+    expect(resolveRoute("orca://agent/claude/claims")).toBeUndefined();
+    expect(resolveRoute("orca://config/settings/agents")).toBeUndefined();
   });
 
   it("answers nothing for a URL it does not know, rather than guessing a surface", () => {

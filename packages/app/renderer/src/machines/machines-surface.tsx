@@ -130,7 +130,7 @@ function Machines({
 
   const items: MenuItem[] = [
     ...unwatched.map((profile) => ({ id: profile.id, label: profile.name, hintMachine: profile.destination })),
-    { id: "\u0000new", label: "New SSH profile…" },
+    { id: "\u0000new", label: "New connection profile…" },
   ];
 
   return (
@@ -150,7 +150,7 @@ function Machines({
             else void watch(item.id, true);
           }}
           triggerClassName={`orca-btn orca-btn--sm ${textClass("caption")}`}
-          {...(unwatched.length === 0 ? { note: "Every saved profile is already on this screen." } : {})}
+          {...(unwatched.length === 0 ? { note: "Every saved connection profile is already on this screen." } : {})}
         >
           Watch a machine…
         </Menu>
