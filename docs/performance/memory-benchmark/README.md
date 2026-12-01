@@ -117,8 +117,29 @@ job makes a control first, a sandbox with the trusted side's directory left in v
 on only when the report says the check that is there to catch it did not hold and every
 other one did. The check opens no device file it finds: it reads the flags of the mount each
 one is on. `--planted-device` names the one exception, a copy of the null device the caller
-put outside `/dev`, which has to be found and refused. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
-account described above.
+put outside `/dev`, which has to be found and refused.
+
+One thing runs in the sandbox today: the suite that starts the real agents
+(`tools/test/memory-benchmark-agents.test.js`, in the workflow `memory-benchmark-agents.yml`).
+The agents are given every permission their own settings have, so it is the sandbox that
+confines them. `run-inside.js` makes one for a single command and ends it with the command:
+
+```
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js --account orca-bench \
+  --read-only /tmp/memory-benchmark-agents --env ORCA_MEMORY_BENCH_AGENTS=/tmp/memory-benchmark-agents \
+  -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js --configLoader runner
+```
+
+That sandbox is closed further than the check's. Of the machine's top-level directories only
+`/usr`, `/etc`, `/proc` and `/sys` stay in view; the checkout, `node` and each `--read-only`
+directory are bound back in; all of it is read-only. `/tmp`, `/run` and `/dev` are the
+sandbox's own, the environment is the one the command is given, and the only network is the
+sandbox's own loopback. A probe in that same sandbox has to find all of this so before the
+command is started, and what the command writes is gone with the sandbox but for the files
+named with `--collect`. The harness, the daemons, the agents and the stand-in model are all
+processes of that command, so the sandbox confines the agents and is not yet the boundary
+between the agents and a key: any other benchmark run is still the processes of one account
+described above.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a

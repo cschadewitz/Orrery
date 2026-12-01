@@ -35,7 +35,10 @@ back.
 
 `tools/test/memory-benchmark-agents.test.js` runs both probes with both agents under both
 arms, and the workflow `memory-benchmark-agents.yml` runs that suite on every pull request
-that touches the benchmark, and weekly. Statements below that end in "(checked by hand)" were
+that touches the benchmark, and weekly. There the suite runs inside the benchmark's sandbox
+(`tools/benchmarks/memory/sandbox/run-inside.js`): the agents have full access by their own
+settings, and the sandbox gives them no network but its own loopback and nothing of the runner
+to write. Statements below that end in "(checked by hand)" were
 observed the same way while this was written, on 2026-12-01, and are not in that suite.
 
 ## The result

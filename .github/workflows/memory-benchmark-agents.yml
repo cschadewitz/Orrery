@@ -4,6 +4,15 @@
 # harness. The benchmark's stand-in model answers in each agent's own API, so the run needs no
 # account, key or secret and costs nothing.
 #
+# The agents run with every permission their own settings can give, so what confines them is
+# not the agents: the daemon, both agents and the stand-in model run inside the benchmark's
+# sandbox (tools/benchmarks/memory/sandbox/run-inside.js), as an account of their own, with no
+# network but the sandbox's own loopback and with nothing of the runner in view but its system
+# directories, this checkout and the installed agents, all read-only. The network is there
+# only for the steps before that: the checkout and the two installs. The boundary check runs
+# on the same runner first, and the sandbox the agents run in is judged closed before they
+# start. No secret is named in this file, and the results are diagnostic.
+#
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
@@ -59,15 +68,81 @@ jobs:
           node tools/benchmarks/memory/install-agents.js "$d"
           echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
 
-      - name: Run the baselines on the real agents
+      - name: Create the agents' account
+        shell: bash
+        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+
+      # The same check, with the same fixture, as the job "Memory benchmark boundary" makes
+      # (memory-benchmark-boundary.yml): the sandbox is a boundary on this runner, today.
+      - name: Plant a device file every account may write, outside /dev
         shell: bash
         run: |
           set -euo pipefail
-          pnpm exec vitest run tools/test/memory-benchmark-agents.test.js \
-            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/agents.json"
+          sudo mknod -m 666 /opt/orca-planted-device c 1 3
+          echo "to nowhere" > /opt/orca-planted-device
+
+      - name: The boundary check
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/boundary.json"
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report" \
+            --planted-device /opt/orca-planted-device
+          jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
+
+      # Everything the suite starts is a process of this one command: the harness, the daemons,
+      # the agents and the stand-in model. Nothing of it runs outside the sandbox. The suite's
+      # result is the one file read out of the sandbox when the command has ended.
+      - name: Run the baselines on the real agents, inside a closed sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js \
+            --account orca-bench --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
+            --env "ORCA_MEMORY_BENCH_AGENTS=$ORCA_MEMORY_BENCH_AGENTS" --env CI=true \
+            --collect "/tmp/agents.json=$RUNNER_TEMP/agents.json" --report "$RUNNER_TEMP/inside.json" \
+            -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js \
+            --configLoader runner --reporter=default --reporter=json --outputFile=/tmp/agents.json
+          # The command ran, in a sandbox every check of which held.
+          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 6 and all(.ok))' \
+            "$RUNNER_TEMP/inside.json" > /dev/null
           # The suite is skipped without the agents; here every test has to have run.
           node -e '
             const r = require(process.argv[1]);
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/agents.json"
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/boundary.json" ]]; then
+            {
+              echo "### The boundary check"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/boundary-check.js --render "$RUNNER_TEMP/boundary.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/inside.json" ]]; then
+            {
+              echo "### The sandbox the agents ran in"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/run-inside.js --render "$RUNNER_TEMP/inside.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: memory-benchmark-agents
+          path: |
+            ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/inside.json
+            ${{ runner.temp }}/agents.json
+          if-no-files-found: ignore
+          retention-days: 90

@@ -306,6 +306,16 @@ with the agents' side as `orca-bench` and the trusted side as the runner's own a
 is not root. The job first makes a control: a sandbox whose trusted directory is left in view
 has to be caught, by the check that is there to catch it and by no other.
 
+The diagnostics that start the real agents use the sandbox as well (`run-inside.js`, the job
+"Memory benchmark agents"). That job makes the boundary check first, on its own runner, and
+then runs the whole suite as `orca-bench` inside a sandbox with less in view than the check's:
+only the system's directories, the checkout, `node` and the installed agents, read-only. A
+probe in that sandbox has to find it closed (the account, the environment, `lo` as the only
+interface, no route to the metadata addresses or a public one, nothing in the hidden
+directories, nothing bound in writable) before the suite starts. It is not step 3 of the
+build order: the harness and the gateway are inside with the agents there, which is right for
+a run that holds no key and would be wrong for one that does.
+
 The job found two things on that runner that a Linux machine had not shown. A trusted account
 that is not root has to be able to walk to its own directory, which the check's setup had not
 allowed. And in one run of two, a snap's image was mounted with device files of its own that
