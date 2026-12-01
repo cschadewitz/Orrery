@@ -97,7 +97,7 @@ import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
 import { DeepLinkQueue, ORCA_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
-import { DaemonRestart, restartWork } from "./daemon-restart.js";
+import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "./store-switch.js";
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
@@ -1779,11 +1779,20 @@ ipcMain.handle("orca:storeSwitch.restart", async (event) => {
   return { ok: true, result: await storeSwitch.restart() };
 });
 /* "Restart daemon now" after a change that needs a restart, such as an agent change (#1368). */
+/** The exact daemon a restart confirmation is bound to: this connection epoch and its verified instance. */
+function connectedDaemonKey(): string | undefined {
+  const target = workspace.connectionTarget;
+  const identity = target.identity;
+  return identity?.instanceId ? `${target.epoch}:${identity.workspaceId}:${identity.instanceId}` : undefined;
+}
 const daemonRestart = new DaemonRestart({
   guards: updateGuards,
   target: () => {
     const kind = workspace.restartTarget;
-    if (kind === "owned") return { kind };
+    if (kind === "owned") {
+      const key = connectedDaemonKey();
+      return key ? { kind, key } : undefined;
+    }
     if (kind === "relaunch")
       return { kind: "external", command: "Quit and reopen ORCA to restart the daemon it started." };
     if (kind !== "external") return undefined;
@@ -1795,14 +1804,10 @@ const daemonRestart = new DaemonRestart({
         : "ORCA did not start this daemon. Where it runs, stop `orca serve` and start it again in the same workspace.",
     };
   },
+  connected: connectedDaemonKey,
   activity: async () => {
     await workspace.ready();
-    const client = workspace.client;
-    const [runs, inputs] = await Promise.all([
-      client.runsList({ status: ["running"], dryRuns: "include", limit: 500 }),
-      client.inputsList({}),
-    ]);
-    return restartWork(runs, inputs);
+    return readRestartWork(workspace.client);
   },
   changed: (state) => send("orca:daemonRestart", state),
 });
@@ -1811,7 +1816,7 @@ daemonRestart.refresh();
 ipcMain.on("orca:daemonRestart.read", (event) => {
   event.returnValue = daemonRestart.state;
 });
-ipcMain.handle("orca:daemonRestart.restart", async (event, confirmed: unknown) => {
+ipcMain.handle("orca:daemonRestart.restart", async (event, confirmation: unknown) => {
   if (
     updates.state.phase === "restarting" ||
     linuxRestart?.state?.phase === "restarting" ||
@@ -1820,15 +1825,18 @@ ipcMain.handle("orca:daemonRestart.restart", async (event, confirmed: unknown) =
     firstRun.isBusy ||
     !BrowserWindow.getAllWindows().some((win) => win.webContents === event.sender) ||
     event.senderFrame !== event.sender.mainFrame ||
-    !Array.isArray(confirmed) ||
-    confirmed.length > 1_000 ||
-    !confirmed.every((id) => typeof id === "string" && id.length > 0 && id.length <= 1024)
+    (confirmation !== undefined &&
+      confirmation !== null &&
+      (typeof confirmation !== "string" || confirmation.length === 0 || confirmation.length > 64))
   )
     return {
       ok: false,
       error: { code: "UPDATE", message: "Restarting the daemon is not available right now" },
     };
-  return { ok: true, result: await daemonRestart.restart(confirmed as string[]) };
+  return {
+    ok: true,
+    result: await daemonRestart.restart(typeof confirmation === "string" ? confirmation : undefined),
+  };
 });
 ipcMain.handle("orca:daemonRestart.dismiss", (event) => {
   if (event.senderFrame !== event.sender.mainFrame)

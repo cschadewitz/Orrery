@@ -319,12 +319,12 @@ export interface OrcaBridge {
   };
   /**
    * "Restart daemon now" after a change that needs a restart (#1368): main decides whether the
-   * connected daemon is the app's to restart and runs it. `restart` takes the ids of the running
-   * work the person confirmed; work they were not shown turns it into a `confirm` instead.
+   * connected daemon is the app's to restart and runs it. `restart` takes only the opaque token of
+   * a `confirm` main issued; main keeps what it was bound to (the exact daemon and the work).
    */
   daemonRestart?: {
     read(): DaemonRestartState;
-    restart(confirmed?: readonly string[]): Promise<BridgeResult<DaemonRestartState>>;
+    restart(confirmation?: string): Promise<BridgeResult<DaemonRestartState>>;
     dismiss(): Promise<BridgeResult<DaemonRestartState>>;
     subscribe(listener: (state: DaemonRestartState) => void): () => void;
   };

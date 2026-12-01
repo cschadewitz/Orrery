@@ -31,7 +31,7 @@ function mount(
   const fake = installBridge({ platform: "linux" });
   const h = harness("linux");
   let push!: (state: DaemonRestartState) => void;
-  const restart = vi.fn((_confirmed?: readonly string[]) => Promise.resolve({ ok: true as const, result }));
+  const restart = vi.fn((_confirmation?: string) => Promise.resolve({ ok: true as const, result }));
   const ready: DaemonRestartState = { phase: "ready" };
   const dismiss = vi.fn(() => Promise.resolve({ ok: true as const, result: ready }));
   fake.bridge.daemonRestart = {
@@ -65,16 +65,17 @@ it("offers Restart daemon now for an applied agent change and asks main with not
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Restart daemon now" }));
   });
-  expect(restart).toHaveBeenCalledExactlyOnceWith([]);
+  expect(restart).toHaveBeenCalledExactlyOnceWith(undefined);
   expect(screen.getByRole("button", { name: "Restarting daemon" }).getAttribute("aria-disabled")).toBe("true");
 });
 
-it("names the running work and restarts only on a confirmation that sends back those ids", async () => {
+it("names the running work and restarts only by sending back main's confirmation token", async () => {
   const work = Array.from({ length: 12 }, (_, i) => ({ id: `run-${i}`, kind: "run" as const, label: `Run ${i}` }));
   const { restart, dismiss, push } = mount({ phase: "ready" });
   push({
     phase: "confirm",
     work: [{ id: "ask-1", kind: "ask", label: "Release: Allow npm test?", live: true }, ...work],
+    confirmation: "token-1",
   });
   const group = screen.getByRole("group", { name: "Confirm daemon restart" });
   expect(group.textContent).toMatch(/13\sitems are in progress/);
@@ -85,7 +86,7 @@ it("names the running work and restarts only on a confirmation that sends back t
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Restart anyway" }));
   });
-  expect(restart).toHaveBeenCalledExactlyOnceWith(["ask-1", ...work.map((w) => w.id)]);
+  expect(restart).toHaveBeenCalledExactlyOnceWith("token-1");
   push({ phase: "confirm", work: [work[0]!] });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep running" }));

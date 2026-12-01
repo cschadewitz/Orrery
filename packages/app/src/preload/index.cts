@@ -194,7 +194,7 @@ const bridge: OrcaBridge = {
   },
   daemonRestart: {
     read: () => ipcRenderer.sendSync("orca:daemonRestart.read") as DaemonRestartState,
-    restart: (confirmed) => call("orca:daemonRestart.restart", [...(confirmed ?? [])]),
+    restart: (confirmation) => call("orca:daemonRestart.restart", confirmation),
     dismiss: () => call("orca:daemonRestart.dismiss"),
     subscribe: (listener) => {
       const forward = (_event: unknown, state: DaemonRestartState) => listener(state);

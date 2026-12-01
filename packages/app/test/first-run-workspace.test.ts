@@ -16,7 +16,7 @@ import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 import { refusalMessage, startFirstRunWorkspace } from "../src/main/first-run/ipc.js";
 import { Updates, UpdatePreflightRefusal } from "../src/main/updates.js";
-import { DaemonRestart, restartWork } from "../src/main/daemon-restart.js";
+import { DaemonRestart, readRestartWork } from "../src/main/daemon-restart.js";
 import { compiledSourceFixture } from "./compiled-source-fixture.js";
 
 const selectedPath = resolve("/selected");
@@ -375,9 +375,12 @@ it.skipIf(typeof process.getuid !== "function")(
         resume: (token) => owner.cancelUpdate(token),
         releaseDrafts,
       },
-      target: () => (owner.restartTarget === "owned" ? { kind: "owned" } : undefined),
-      activity: async () =>
-        restartWork(await owner.client.runsList({ status: ["running"] }), await owner.client.inputsList({})),
+      target: () =>
+        owner.restartTarget === "owned"
+          ? { kind: "owned", key: `${owner.connectionTarget.epoch}:${owner.connectionTarget.identity?.instanceId}` }
+          : undefined,
+      connected: () => `${owner.connectionTarget.epoch}:${owner.connectionTarget.identity?.instanceId}`,
+      activity: () => readRestartWork(owner.client),
       changed: (state) => states.push(state.phase),
     });
     restart.refresh();

@@ -5,8 +5,8 @@
  * and reconnects; for any other daemon it says what to run where that daemon runs.
  *
  * The renderer never decides whether the daemon may be restarted or which one: main does, and it
- * reads the running work itself. When there is any, main answers `confirm` with that work, and the
- * restart waits for a confirmation that names it. The confirmation sends back only those ids.
+ * reads the running work itself. When there is any, main answers `confirm` with that work and an
+ * opaque token bound to it and to the exact daemon; the confirmation sends back only that token.
  */
 import { useEffect, useState, type JSX } from "react";
 import type { ConfigGenerationStatus } from "@orca/protocol";
@@ -50,8 +50,8 @@ export function DaemonRestartOffer({
   const shown = waiting || ["confirm", "restarting", "restarted", "error"].includes(state.phase);
   if (!shown) return null;
   const busy = state.phase === "restarting";
-  const restart = (confirmed: readonly string[] = []) => {
-    void bridge.restart(confirmed).then((result) => {
+  const restart = (confirmation?: string) => {
+    void bridge.restart(confirmation).then((result) => {
       if (!result.ok) announce(result.error.message);
       else setState(result.result);
     });
@@ -113,7 +113,7 @@ export function DaemonRestartOffer({
               </li>
             )}
           </ul>
-          <Button tone="primary" size="sm" onClick={() => restart(state.work!.map((item) => item.id))}>
+          <Button tone="primary" size="sm" onClick={() => restart(state.confirmation)}>
             Restart anyway
           </Button>
           <Button tone="ghost" size="sm" onClick={dismiss}>

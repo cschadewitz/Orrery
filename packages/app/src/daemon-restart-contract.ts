@@ -22,13 +22,17 @@ export interface DaemonRestartState {
   /**
    * `unavailable`: nothing to offer (no daemon, or a read-only store). `external`: the app did not
    * start this daemon; `command` says what to run instead. `ready`: the button may be shown.
-   * `confirm`: work is in progress; `work` names it and the restart waits for a confirmation that
-   * names the same work. `restarting`: in progress. `restarted`: the daemon came back and the app
+   * `confirm`: work is in progress; `work` names it and the restart waits for this confirmation. `restarting`: in progress. `restarted`: the daemon came back and the app
    * reconnected. `error`: it did not restart, or did not come back; `message` says what to do.
    */
   phase: "unavailable" | "external" | "ready" | "confirm" | "restarting" | "restarted" | "error";
   /** For `confirm`: all the work the restart would interrupt; a view may list the first few. */
   work?: DaemonRestartWork[];
+  /**
+   * For `confirm`: an opaque token for this confirmation, owned by main and bound to the exact
+   * daemon and the work listed. A restart passes it back; it is spent by that attempt.
+   */
+  confirmation?: string;
   /** For `error`: the daemon is held stopped; only quitting and reopening ORCA continues. */
   held?: boolean;
   /** For `external`: what to run where the daemon runs. */

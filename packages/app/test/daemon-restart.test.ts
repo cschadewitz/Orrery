@@ -1,10 +1,18 @@
 /** "Restart daemon now" after a change that needs a restart (#1368): the offer, the confirmation and the restart. */
 import { describe, expect, it, vi } from "vitest";
 import type { InputsListResult, RunsListResult } from "@orca/protocol";
-import { DaemonRestart, restartWork, type DaemonRestartTarget } from "../src/main/daemon-restart.js";
+import {
+  DaemonRestart,
+  IncompleteRestartWork,
+  RESTART_RUN_PAGES,
+  readRestartWork,
+  restartWork,
+  type DaemonRestartTarget,
+} from "../src/main/daemon-restart.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "../src/main/updates.js";
 import type { DaemonRestartState, DaemonRestartWork } from "../src/daemon-restart-contract.js";
 
+const OWNED: DaemonRestartTarget = { kind: "owned", key: "1:ws:inst-a" };
 const RUN: DaemonRestartWork = { id: "run-1", kind: "run", label: "Fix the login page" };
 const ASK: DaemonRestartWork = { id: "ask-1", kind: "ask", label: "Fix the login page: Allow npm test?", live: true };
 
@@ -24,12 +32,13 @@ function rig(
     releaseDrafts: vi.fn(() => void calls.push("releaseDrafts")),
     ...options.guards,
   };
-  let target: DaemonRestartTarget = "target" in options ? options.target : { kind: "owned" };
+  let target: DaemonRestartTarget = "target" in options ? options.target : OWNED;
   const work = options.work ?? [];
   const states: DaemonRestartState[] = [];
   const restart = new DaemonRestart({
     guards,
     target: () => target,
+    connected: () => (target?.kind === "owned" ? target.key : undefined),
     activity: typeof work === "function" ? work : async () => work,
     changed: (state) => states.push(state),
   });
@@ -66,34 +75,82 @@ describe("DaemonRestart", () => {
     expect(f.restart.state.phase).toBe("external");
   });
 
-  it("does not start a restart over running work until that exact work is confirmed", async () => {
+  it("does not start a restart over running work until main's own confirmation of that work comes back", async () => {
     let work = [RUN, ASK];
     const f = rig({ work: async () => work });
     const asked = await f.restart.restart();
-    expect(asked).toEqual({ phase: "confirm", work: [RUN, ASK] });
+    expect(asked).toMatchObject({ phase: "confirm", work: [RUN, ASK], confirmation: expect.any(String) });
     expect(f.calls).toEqual([]);
-    // Confirming only part of it is not a confirmation.
-    expect((await f.restart.restart([RUN.id])).phase).toBe("confirm");
+    // Without the token, or with one main never issued, nothing is consent: a new confirmation.
+    const again = await f.restart.restart("forged");
+    expect(again.phase).toBe("confirm");
+    expect(again.confirmation).not.toBe(asked.confirmation);
+    // The first token was retired when the second was issued.
+    expect((await f.restart.restart(asked.confirmation)).phase).toBe("confirm");
     expect(f.calls).toEqual([]);
     // Work that appeared after the confirmation is asked about again.
     const late: DaemonRestartWork = { id: "run-2", kind: "run", label: "Second run" };
+    const current = f.restart.state.confirmation;
     work = [RUN, ASK, late];
-    expect(await f.restart.restart([RUN.id, ASK.id])).toEqual({ phase: "confirm", work: [RUN, ASK, late] });
+    const third = await f.restart.restart(current);
+    expect(third).toMatchObject({ phase: "confirm", work: [RUN, ASK, late] });
     expect(f.calls).toEqual([]);
     // Work that finished meanwhile needs no new confirmation.
     work = [RUN];
-    expect((await f.restart.restart([RUN.id, ASK.id, late.id])).phase).toBe("restarted");
+    expect((await f.restart.restart(third.confirmation)).phase).toBe("restarted");
     expect(f.calls).toContain("stopDaemon");
+  });
+
+  it("retires a confirmation when the connected daemon changes, even back to an owned one", async () => {
+    const f = rig({ work: [RUN] });
+    const asked = await f.restart.restart();
+    f.setTarget({ kind: "owned", key: "2:ws:inst-b" });
+    f.restart.refresh();
+    expect(f.restart.state).toEqual({ phase: "ready" });
+    const next = await f.restart.restart(asked.confirmation);
+    expect(next.phase).toBe("confirm");
+    expect(f.calls).toEqual([]);
+    // A token is also bound without a refresh in between.
+    f.setTarget({ kind: "owned", key: "3:ws:inst-c" });
+    expect((await f.restart.restart(next.confirmation)).phase).toBe("confirm");
+    expect(f.calls).toEqual([]);
+  });
+
+  it("refuses at the stop when the daemon changed after admission closed, and reopens admission", async () => {
+    const f = rig();
+    vi.mocked(f.guards.prepareDaemon).mockImplementation(async () => {
+      f.calls.push("prepareDaemon");
+      f.setTarget({ kind: "owned", key: "9:ws:other" });
+    });
+    const state = await f.restart.restart();
+    expect(state.message).toMatch(/daemon changed/);
+    expect(f.calls).toEqual(["prepareDrafts", "prepareDaemon", "resume", "releaseDrafts"]);
+  });
+
+  it("asks again when work appears while drafts are prepared, before closing admission", async () => {
+    let work: DaemonRestartWork[] = [];
+    const f = rig({ work: async () => work });
+    vi.mocked(f.guards.prepareDrafts).mockImplementation(async () => {
+      f.calls.push("prepareDrafts");
+      work = [RUN];
+    });
+    const state = await f.restart.restart();
+    expect(state).toMatchObject({ phase: "confirm", work: [RUN] });
+    expect(f.calls).toEqual(["prepareDrafts", "releaseDrafts"]);
+    expect((await f.restart.restart(state.confirmation)).phase).toBe("restarted");
   });
 
   it("keeps a pending confirmation across a refresh and withdraws it on dismiss", async () => {
     const f = rig({ work: [RUN] });
-    await f.restart.restart();
+    const asked = await f.restart.restart();
     f.restart.refresh();
     expect(f.restart.state.phase).toBe("confirm");
     expect(f.restart.dismiss()).toEqual({ phase: "ready" });
     expect(f.calls).toEqual([]);
-    expect((await f.restart.restart([RUN.id])).phase).toBe("restarted");
+    // Dismissed is retired.
+    const fresh = await f.restart.restart(asked.confirmation);
+    expect(fresh.phase).toBe("confirm");
+    expect((await f.restart.restart(fresh.confirmation)).phase).toBe("restarted");
     expect(f.restart.dismiss()).toEqual({ phase: "ready" });
   });
 
@@ -206,6 +263,67 @@ describe("DaemonRestart", () => {
   });
 });
 
+describe("readRestartWork", () => {
+  const page = (ids: string[], total: number, nextCursor?: string) =>
+    ({
+      runs: ids.map((id) => ({ id, name: id })),
+      total,
+      asOf: "",
+      ...(nextCursor ? { nextCursor } : {}),
+    }) as unknown as RunsListResult;
+  const noAsks = { inputs: [], waiting: 0, asOf: "" } as unknown as InputsListResult;
+
+  it("reads every page of running runs by cursor, then the asks", async () => {
+    const runsList = vi
+      .fn()
+      .mockResolvedValueOnce(page(["a", "b"], 3, "c1"))
+      .mockResolvedValueOnce(page(["c"], 3));
+    const work = await readRestartWork({ runsList, inputsList: async () => noAsks });
+    expect(work.map((w) => w.id)).toEqual(["a", "b", "c"]);
+    expect(runsList.mock.calls[0]![0]).toMatchObject({ status: ["running"], dryRuns: "include" });
+    expect(runsList.mock.calls[0]![0]).not.toHaveProperty("cursor");
+    expect(runsList.mock.calls[1]![0]).toMatchObject({ cursor: "c1" });
+  });
+
+  it("refuses an inventory it cannot show complete", async () => {
+    const endless = vi.fn(async (params: { cursor?: string }) => page(["x"], 1, `${params.cursor ?? ""}n`));
+    await expect(readRestartWork({ runsList: endless, inputsList: async () => noAsks })).rejects.toBeInstanceOf(
+      IncompleteRestartWork,
+    );
+    expect(endless).toHaveBeenCalledTimes(RESTART_RUN_PAGES);
+    // A page that ends short of its own total, or a cursor that does not move.
+    await expect(
+      readRestartWork({ runsList: async () => page(["a"], 2), inputsList: async () => noAsks }),
+    ).rejects.toBeInstanceOf(IncompleteRestartWork);
+    await expect(
+      readRestartWork({
+        runsList: vi
+          .fn()
+          .mockResolvedValueOnce(page(["a"], 2, "same"))
+          .mockResolvedValue(page(["b"], 2, "same")),
+        inputsList: async () => noAsks,
+      }),
+    ).rejects.toBeInstanceOf(IncompleteRestartWork);
+    // An ask list that disagrees with its own count.
+    await expect(
+      readRestartWork({
+        runsList: async () => page([], 0),
+        inputsList: async () => ({ ...noAsks, waiting: 1 }),
+      }),
+    ).rejects.toBeInstanceOf(IncompleteRestartWork);
+  });
+
+  it("refuses a restart on an incomplete inventory", async () => {
+    const f = rig({
+      work: async () => {
+        throw new IncompleteRestartWork("short");
+      },
+    });
+    expect((await f.restart.restart()).message).toMatch(/could not be listed completely/);
+    expect(f.calls).toEqual([]);
+  });
+});
+
 describe("restartWork", () => {
   it("names running runs and open asks, and marks the asks a restart cancels", () => {
     const runs = {
@@ -222,7 +340,7 @@ describe("restartWork", () => {
       waiting: 3,
       asOf: "2026-12-01T00:00:00Z",
     } as unknown as InputsListResult;
-    const work = restartWork(runs, inputs);
+    const work = restartWork(runs.runs, inputs.inputs);
     expect(work.slice(0, 3)).toEqual([
       { id: "r1", kind: "run", label: "Fix the login page" },
       { id: "i1", kind: "ask", label: "Fix the login page: Allow npm test?", live: true },
