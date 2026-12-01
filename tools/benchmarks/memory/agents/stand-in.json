@@ -12,10 +12,19 @@
   },
   "model": "orca-memory-bench-stand-in-1",
   "versions": {
-    "agent": { "command": ["{node}", "{benchmark}/stand-in/agent.js", "--version"] },
-    "adapter": { "value": "built-in" }
+    "agent": {
+      "command": ["{node}", "{benchmark}/stand-in/agent.js", "--version"]
+    },
+    "adapter": {
+      "value": "built-in"
+    }
   },
   "memory": {
-    "off": { "summary": "The stand-in agent keeps no memory of its own, so there is nothing to switch." }
+    "off": {
+      "summary": "The stand-in agent keeps no memory of its own, so there is nothing to switch."
+    },
+    "on": {
+      "summary": "The stand-in agent keeps no memory of its own, so there is nothing to switch."
+    }
   }
 }

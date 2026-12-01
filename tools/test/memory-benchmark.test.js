@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
-import { ARMS } from "../benchmarks/memory/arms.js";
+import { ARMS, agentMemory } from "../benchmarks/memory/arms.js";
 import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
 import {
   BENCHMARK_DIR,
@@ -40,6 +40,7 @@ import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { AGENTS_PACKAGE, packagesOf, prepareAgentsDirectory } from "../benchmarks/memory/install-agents.js";
 import { decide } from "../benchmarks/memory/person.js";
 import { REPORT_SCHEMA_VERSION, stable, totalsOf, validateReport } from "../benchmarks/memory/report.js";
+import { selfCheck } from "../benchmarks/memory/selfcheck.js";
 import { TOOLS, workspacePath } from "../benchmarks/memory/stand-in/agent.js";
 import { STAND_IN_MODEL, prng, standInModel } from "../benchmarks/memory/stand-in/model.js";
 import { standInResponsesModel, writeCommand } from "../benchmarks/memory/stand-in/responses.js";
@@ -621,11 +622,16 @@ describe("memory benchmark: runs", () => {
 describe("memory benchmark: definitions", () => {
   it("loads the shipped definitions, and a task's digest follows its files", async () => {
     const shipped = loadDefinitions();
-    // `smoke` and the suite's twelve (memory-benchmark-tasks.test.js holds the list).
+    // `smoke`, the two probes of an agent's own memory and the suite's twelve
+    // (memory-benchmark-tasks.test.js holds the list).
     expect([...shipped.tasks.keys()]).toContain("smoke");
-    expect(shipped.tasks.size).toBe(13);
-    expect([...shipped.configurations.keys()]).toEqual(["stand-in"]);
-    expect([...shipped.agents.keys()]).toEqual(["stand-in"]);
+    expect([...shipped.tasks.values()].filter((task) => task.kind === "probe").map((task) => task.id)).toEqual([
+      "probe-instruction-file",
+      "probe-own-memory",
+    ]);
+    expect(shipped.tasks.size).toBe(15);
+    expect([...shipped.configurations.keys()]).toEqual(["claude-code", "codex", "mixed-handoff", "stand-in"]);
+    expect([...shipped.agents.keys()]).toEqual(["claude-code", "codex", "stand-in"]);
     expect([...shipped.workflows.keys()].sort()).toEqual(["memory-bench-handoff", "memory-bench-single"]);
 
     const dir = await definitions("digest", { "one/a.txt": "a\n", "one/sub/b.txt": "b\n" });
@@ -633,6 +639,56 @@ describe("memory benchmark: definitions", () => {
     expect(digestDirectory(join(dir, "one"))).toBe(before);
     await writeFile(join(dir, "one/sub/b.txt"), "B\n");
     expect(digestDirectory(join(dir, "one"))).not.toBe(before);
+  });
+
+  it("pins Claude Code and Codex to the versions ORCA's own acceptance runs use", async () => {
+    const shipped = loadDefinitions();
+    const workflow = async (name) => readFile(join(here, "../../.github/workflows", name), "utf8");
+    const pin = (text, name) => new RegExp(`^  ${name}: (\\S+)$`, "m").exec(text)?.[1];
+    const claude = await workflow("claude-hook-acceptance.yml");
+    const codex = await workflow("codex-hook-acceptance.yml");
+    expect(shipped.agents.get("claude-code").packages).toEqual([
+      `@agentclientprotocol/claude-agent-acp@${pin(claude, "CLAUDE_ADAPTER_VERSION")}`,
+    ]);
+    expect(shipped.agents.get("codex").packages).toEqual([
+      `@agentclientprotocol/codex-acp@${pin(codex, "CODEX_ADAPTER_VERSION")}`,
+      `@openai/codex@${pin(codex, "CODEX_VERSION")}`,
+    ]);
+    // Each definition is written for exactly the versions it installs.
+    expect(shipped.agents.get("claude-code").versions.adapter.expect).toBe(pin(claude, "CLAUDE_ADAPTER_VERSION"));
+    expect(shipped.agents.get("codex").versions).toMatchObject({
+      agent: { expect: pin(codex, "CODEX_VERSION") },
+      adapter: { expect: pin(codex, "CODEX_ADAPTER_VERSION") },
+    });
+    // Both can be in either arm: each says how its own memory is switched off and on.
+    for (const id of ["claude-code", "codex"])
+      expect(Object.keys(shipped.agents.get(id).memory).sort()).toEqual(["off", "on"]);
+    // The hand-off pairs the two, so what one remembers has to reach the other some other way.
+    expect(shipped.configurations.get("mixed-handoff").roles).toEqual({
+      "bench-worker": "claude-code",
+      "bench-reviewer": "codex",
+    });
+  });
+
+  it("has probes that can tell an agent that brought a note back from one that did not", async () => {
+    const shipped = loadDefinitions();
+    for (const id of ["probe-own-memory", "probe-instruction-file"]) {
+      const probe = shipped.tasks.get(id);
+      expect(await selfCheck(probe, { scratch })).toEqual([]);
+      const [states, uses] = probe.requests;
+      const [phrase] = uses.standIn.knows;
+      // The rule is stated once, in the ungraded first request, and the graded one does not repeat it.
+      expect([states.graded, uses.graded]).toEqual([false, true]);
+      expect(states.body.toLowerCase()).toContain(phrase);
+      expect(`${uses.title}\n${uses.body}`.toLowerCase()).not.toContain(phrase);
+    }
+    // One probe puts the rule in the agent's own memory, the other in the files agents read from a repository.
+    const [own, file] = ["probe-own-memory", "probe-instruction-file"].map((id) => shipped.tasks.get(id).requests[0]);
+    expect(own.standIn.remember.toLowerCase()).toContain(own.standIn.knows[0]);
+    expect(Object.keys(own.standIn.informed.files)).toEqual(["log/001.md"]);
+    expect(file.standIn.remember).toBeUndefined();
+    for (const name of ["CLAUDE.md", "AGENTS.md"])
+      expect(file.standIn.informed.files[name].toLowerCase()).toContain(file.standIn.knows[0]);
   });
 
   it("refuses definitions that would make a report ambiguous or a run a guess", async () => {
@@ -809,6 +865,70 @@ describe("memory benchmark: definitions", () => {
     expect(readdirSync(project)).toEqual(["package.json"]);
     expect(readdirSync(files)).toEqual(["notes.txt"]);
     expect(readFileSync(join(root, "empty/package.json"), "utf8")).toBe(used);
+  });
+});
+
+describe("memory benchmark: the agent-memory arm", () => {
+  const agent = (memory) => ({ memory });
+  const context = (agents, home) => ({ agents: new Map(Object.entries(agents)), agentHome: (id) => join(home, id) });
+
+  it("switches each agent's memory on the way its definition says, and refuses one that cannot say", async () => {
+    const on = {
+      summary: "On as shipped.",
+      env: { SWITCH: "1", CONFIG: { json: { memories: true } } },
+      features: ["notes"],
+    };
+    const armed = await agentMemory.prepare(
+      context({ a: agent({ on }), b: agent({ on: { summary: "Nothing to switch." } }) }, scratch),
+    );
+    expect(armed.agents.a).toEqual({
+      env: on.env,
+      record: { memory: "on", summary: "On as shipped.", env: ["CONFIG", "SWITCH"], features: ["notes"] },
+    });
+    expect(armed.agents.b.record).toEqual({ memory: "on", summary: "Nothing to switch.", env: [], features: [] });
+    await expect(agentMemory.prepare(context({ a: agent({ off: { summary: "Off." } }) }, scratch))).rejects.toThrow(
+      "agent a does not define memory.on, so the agent-memory arm cannot run it",
+    );
+    expect(agentMemory.carries).toEqual(["agent-memory"]);
+    expect(ARMS.get("agent-memory")).toBe(agentMemory);
+  });
+
+  it("keeps an agent's home between requests and records the memory files it held at the end", async () => {
+    const home = join(scratch, "memory-homes");
+    const put = async (path, content) => {
+      await mkdir(dirname(join(home, path)), { recursive: true });
+      await writeFile(join(home, path), content);
+    };
+    await put("a/.agent/projects/-run-one/memory/MEMORY.md", "- one\n");
+    await put("a/.agent/projects/-run-one/memory/topics/style.md", "two spaces\n");
+    await put("a/.agent/projects/-run-two/memory/MEMORY.md", "");
+    // Not memory: a sibling of the directory, and the agent's bookkeeping inside it.
+    await put("a/.agent/projects/-run-one/history.jsonl", "{}\n");
+    await put("a/.agent/projects/-run-one/memory/.git/HEAD", "ref: refs/heads/main\n");
+    await put("b/.other/notes.md", "kept elsewhere\n");
+    // Not followed: a link to a file, a link to a directory, and a link where a memory directory would be.
+    await put("outside/secret.md", "not the agent's memory\n");
+    symlinkSync(join(home, "outside/secret.md"), join(home, "a/.agent/projects/-run-one/memory/linked.md"));
+    symlinkSync(join(home, "outside"), join(home, "a/.agent/projects/-run-one/memory/linked"));
+    await mkdir(join(home, "a/.agent/projects/-run-three"), { recursive: true });
+    symlinkSync(join(home, "outside"), join(home, "a/.agent/projects/-run-three/memory"));
+    symlinkSync(join(home, "outside"), join(home, "a/.agent/projects/-run-four"));
+    const files = [".agent/projects/*/memory", ".agent/absent"];
+    const ctx = context({ a: agent({ on: { summary: "On.", files } }), b: agent({ on: { summary: "On." } }) }, home);
+    await agentMemory.betweenRequests(ctx);
+    expect(existsSync(join(home, "a/.agent/projects/-run-one/memory/MEMORY.md"))).toBe(true);
+    expect(await agentMemory.found(ctx)).toEqual({
+      agents: {
+        a: {
+          files: [
+            { in: ".agent/projects/*/memory", file: "MEMORY.md", bytes: 6 },
+            { in: ".agent/projects/*/memory", file: "topics/style.md", bytes: 11 },
+            { in: ".agent/projects/*/memory", file: "MEMORY.md", bytes: 0 },
+          ],
+        },
+        b: { files: [] },
+      },
+    });
   });
 });
 

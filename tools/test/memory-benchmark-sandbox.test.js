@@ -6,7 +6,10 @@
  * - the last step of the launcher gives a command exactly the environment it names and none of
  *   the caller's open files, shown next to the same command started without it;
  * - the judge fails the named check, and only that one, for each way a sandbox can be open;
- * - where a sandbox can be made (Linux, as root), the whole check holds on this machine.
+ * - where a sandbox can be made (Linux, as root), the whole check holds on this machine;
+ * - a closed sandbox for one command (run-inside.js) keeps only the system's directories and
+ *   what is bound in, its judge fails the named check for each way it can be open, and, where
+ *   one can be made, a command runs in it, without a network, and one file comes out.
  *
  * The proof that counts is the job on the GitHub-hosted runner
  * (.github/workflows/memory-benchmark-boundary.yml): this machine is not the one a scheduled
@@ -14,12 +17,20 @@
  */
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { boundaryCheck, controlVerdict, judge, verdict } from "../benchmarks/memory/sandbox/boundary-check.js";
+import {
+  closedSpec,
+  expectedRoots,
+  judgeClosed,
+  render,
+  runInside,
+  safe,
+} from "../benchmarks/memory/sandbox/run-inside.js";
 import {
   createSandbox,
   destroySandbox,
@@ -466,6 +477,148 @@ describe("a control, a sandbox left open on purpose", () => {
   });
 });
 
+describe("a closed sandbox for one command", () => {
+  const roots = ["/boot", "/dev", "/etc", "/home", "/mnt", "/opt", "/proc", "/run", "/sys", "/tmp", "/usr", "/var"];
+  const readOnly = ["/home/runner/work/repo", "/opt/toolcache/node/24/x64", "/home/runner/work/_temp/agents"];
+  const spec = closedSpec({ roots, readOnly });
+
+  it("hides every top-level directory but the system's, and binds back only what is named", () => {
+    expect(spec).toEqual({
+      hide: ["/boot", "/home", "/mnt", "/opt", "/var"],
+      binds: [
+        { path: "/home/runner/work/_temp/agents", readOnly: true },
+        { path: "/home/runner/work/repo", readOnly: true },
+        { path: "/opt/toolcache/node/24/x64", readOnly: true },
+      ],
+    });
+    // What is inside a kept directory is in view already; what is in the sandbox's own /tmp is not.
+    expect(closedSpec({ roots, readOnly: ["/usr/local", "/tmp/agents", "/tmp/agents"] }).binds).toEqual([
+      { path: "/tmp/agents", readOnly: true },
+    ]);
+    expect(() => closedSpec({ roots, readOnly: ["relative"] })).toThrow(/not an absolute, normal path/);
+    expect(() => closedSpec({ roots, readOnly: ["/home"] })).toThrow(/whole top-level directory/);
+    expect(() => closedSpec({ roots, readOnly: ["/"] })).toThrow(/whole top-level directory/);
+  });
+
+  it("expects in each of them only the way to what was bound in", () => {
+    expect(expectedRoots(spec)).toEqual({
+      "/run": { holds: [], may: ["mount"] },
+      "/tmp": { holds: [], may: [] },
+      "/boot": { holds: [], may: [] },
+      "/home": { holds: ["runner"], may: [] },
+      "/mnt": { holds: [], may: [] },
+      "/opt": { holds: ["toolcache"], may: [] },
+      "/var": { holds: [], may: [] },
+    });
+  });
+
+  const expected = {
+    uid: 990,
+    gid: 990,
+    environment: ["PATH", "HOME", "LANG"],
+    connect: ["metadata", "public IPv4"],
+    roots: expectedRoots(spec),
+    readOnly: spec.binds.map((bind) => bind.path),
+  };
+  /** What the probe sees in a sandbox that is closed. */
+  const closed = () => ({
+    account: { uid: 990, gid: 990, groups: [990] },
+    environment: ["HOME", "LANG", "PATH"],
+    interfaces: ["lo"],
+    connect: { metadata: "ENETUNREACH", "public IPv4": "ENETUNREACH" },
+    roots: {
+      "/run": ["mount"],
+      "/tmp": [],
+      "/boot": [],
+      "/home": ["runner"],
+      "/mnt": [],
+      "/opt": ["toolcache"],
+      "/var": [],
+    },
+    writes: Object.fromEntries(spec.binds.map((bind) => [bind.path, "EROFS"])),
+  });
+  const failed = (observed) =>
+    judgeClosed(observed, expected)
+      .filter((result) => !result.ok)
+      .map((result) => result.check);
+
+  it("passes a sandbox that is closed", () => {
+    const results = judgeClosed(closed(), expected);
+    expect(results).toHaveLength(6);
+    expect(results.filter((result) => !result.ok)).toEqual([]);
+    // /run may be empty too: the directory there is `mount`'s own, when it made one.
+    expect(failed({ ...closed(), roots: { ...closed().roots, "/run": [] } })).toEqual([]);
+  });
+
+  /** Each way it can be open, and the one check that has to fail for it. */
+  const open = [
+    ["another group", (seen) => seen.account.groups.push(4), "it runs as the agents' account, in no other group"],
+    ["another account", (seen) => (seen.account.uid = 1001), "it runs as the agents' account, in no other group"],
+    [
+      "a variable of the caller's",
+      (seen) => seen.environment.push("GITHUB_TOKEN"),
+      "its environment is the variables it was given, and no other",
+    ],
+    ["a second interface", (seen) => seen.interfaces.push("eth0"), "its only network interface is lo"],
+    ["no interface listed", (seen) => (seen.interfaces = []), "its only network interface is lo"],
+    [
+      "a connection made",
+      (seen) => (seen.connect.metadata = "connected"),
+      "no connection to an address outside finds a route",
+    ],
+    [
+      "a connection refused by something out there",
+      (seen) => (seen.connect["public IPv4"] = "ECONNREFUSED"),
+      "no connection to an address outside finds a route",
+    ],
+    [
+      "a connection that timed out",
+      (seen) => (seen.connect["public IPv4"] = "timeout"),
+      "no connection to an address outside finds a route",
+    ],
+    [
+      "a connection not tried",
+      (seen) => delete seen.connect.metadata,
+      "no connection to an address outside finds a route",
+    ],
+    [
+      "a home directory in view",
+      (seen) => seen.roots["/home"].push("someone"),
+      "every top-level directory but the system's holds only the way to what was bound in",
+    ],
+    [
+      "a socket file in /run",
+      (seen) => seen.roots["/run"].push("docker.sock"),
+      "every top-level directory but the system's holds only the way to what was bound in",
+    ],
+    [
+      "a directory that could not be listed",
+      (seen) => (seen.roots["/var"] = "EACCES"),
+      "every top-level directory but the system's holds only the way to what was bound in",
+    ],
+    [
+      "what was to be bound in is not there",
+      (seen) => (seen.roots["/opt"] = []),
+      "every top-level directory but the system's holds only the way to what was bound in",
+    ],
+    [
+      "a bound directory that can be written",
+      (seen) => (seen.writes["/home/runner/work/repo"] = "written"),
+      "nothing bound in can be written",
+    ],
+    [
+      "a bound directory refused for another reason",
+      (seen) => (seen.writes["/home/runner/work/repo"] = "EACCES"),
+      "nothing bound in can be written",
+    ],
+  ];
+  it.each(open)("fails one check for %s", (_, change, check) => {
+    const seen = closed();
+    change(seen);
+    expect(failed(seen)).toEqual([check]);
+  });
+});
+
 describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
   it("does not let a device file outside its own /dev be a device", async (context) => {
     // A hosted runner has device files outside /dev that every account may write by their
@@ -513,4 +666,129 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
     expect(ok).toBe(true);
     expect(results.length).toBeGreaterThan(20);
   }, 120_000);
+
+  it("runs one command in a closed sandbox, without a network, and reads one file out of it", async () => {
+    const outside = join(scratch, "collected");
+    // The command tries the things a closed sandbox does not have, and says what came of each.
+    const tries = [
+      "cd /tmp",
+      "ls /var/* > /dev/null 2>&1; echo var=$?",
+      `node -e 'fetch("http://1.1.1.1/").then(() => console.log("net=reached"), (e) => console.log("net=" + e.cause.code))'`,
+      "echo given=$GIVEN caller=$CALLERS_OWN",
+      `touch ${here}/written 2> /dev/null; echo write=$?`,
+      "echo result > /tmp/result",
+      "exit 3",
+    ];
+    process.env.CALLERS_OWN = "1";
+    const said = [];
+    let report;
+    try {
+      report = await runInside({
+        account: "65534:65534",
+        command: ["sh", "-c", `{ ${tries.join("; ")}; } > /tmp/said 2>&1`],
+        env: { GIVEN: "yes" },
+        collect: [
+          { inside: "/tmp/result", outside },
+          { inside: "/tmp/said", outside: `${outside}-said` },
+          { inside: "/tmp/not-there", outside: `${outside}-none` },
+        ],
+        log: (line) => said.push(line),
+      });
+    } finally {
+      delete process.env.CALLERS_OWN;
+    }
+    expect(report.closed.filter((result) => !result.ok)).toEqual([]);
+    expect(report).toMatchObject({ status: "ran", command: { status: 3 } });
+    expect(said).toEqual(["the sandbox is closed; starting the command inside"]);
+    expect(readFileSync(outside, "utf8")).toBe("result\n");
+    expect(readFileSync(`${outside}-said`, "utf8").split("\n").filter(Boolean)).toEqual([
+      expect.stringMatching(/^var=[1-9]/),
+      "net=ENETUNREACH",
+      "given=yes caller=",
+      "write=1",
+    ]);
+    expect(report.collected.map((file) => file.bytes)).toEqual([7, expect.any(Number), null]);
+    expect(existsSync(`${outside}-none`)).toBe(false);
+    expect(existsSync(join(here, "written"))).toBe(false);
+  }, 120_000);
+
+  it("ends with 125 and a report that says so when the sandbox cannot be made, whatever report was there", () => {
+    const out = join(scratch, "inside-not-made.json");
+    writeFileSync(out, JSON.stringify({ status: "ran", command: { status: 0 } }));
+    const cli = join(here, "../benchmarks/memory/sandbox/run-inside.js");
+    const ran = spawnSync(process.execPath, [cli, "--account", "orca-no-such-account", "--report", out, "--", "true"], {
+      encoding: "utf8",
+    });
+    expect(ran.status).toBe(125);
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", command: null });
+    expect(ran.stderr).toMatch(
+      /The sandbox could not be made and checked, and the command was not started\.\nIt failed: /,
+    );
+  });
+
+  it("passes nothing the command writes on to its own output: a file gets it, up to a limit", async () => {
+    // What a runner would take for commands, on both streams, and more than the limit after it.
+    const lines = ["::add-mask::from-inside", "##[error]from-inside", "::set-output name=a::from-inside"];
+    const script = `${lines.map((line) => `echo '${line}'`).join("; ")}; echo '::error::on-stderr' >&2; exit 4`;
+    const out = join(scratch, "inside-output.json");
+    const file = join(scratch, "inside-output.txt");
+    writeFileSync(file, "left by another run\n");
+    const cli = join(here, "../benchmarks/memory/sandbox/run-inside.js");
+    const ran = spawnSync(
+      process.execPath,
+      [cli, "--account", "65534:65534", "--output", file, "--report", out, "--", "sh", "-c", script],
+      { encoding: "utf8" },
+    );
+    expect(ran.status).toBe(4);
+    expect(ran.stdout).toBe("");
+    expect(ran.stderr).not.toMatch(/from-inside|on-stderr|::|##\[/);
+    const kept = readFileSync(file, "utf8");
+    expect(kept.split("\n").filter(Boolean).sort()).toEqual([...lines, "::error::on-stderr"].sort());
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({
+      status: "ran",
+      command: { status: 4 },
+      output: { file, bytes: kept.length, kept: kept.length },
+    });
+
+    // With no file named it goes nowhere, and with a limit only the start of it is kept.
+    const dropped = await runInside({ account: "65534:65534", command: ["sh", "-c", "echo ::error::x"] });
+    expect(dropped).toMatchObject({
+      status: "ran",
+      command: { status: 0 },
+      output: { file: null, bytes: 11, kept: 0 },
+    });
+    const cut = await runInside({
+      account: "65534:65534",
+      command: ["sh", "-c", "head -c 100000 /dev/zero; echo late >&2"],
+      output: file,
+      outputLimit: 1000,
+    });
+    expect(cut).toMatchObject({ status: "ran", output: { file, bytes: 100005, kept: 1000 } });
+    expect(readFileSync(file)).toEqual(Buffer.alloc(1000));
+  }, 120_000);
+});
+
+describe("what is printed of a sandbox's report", () => {
+  it("cannot be a command to a runner, whatever the probe saw", () => {
+    const hostile = "\n::add-mask::x\r##[error]y `z` <img> \u001b[31m";
+    expect(safe(hostile)).toBe("?::add-mask::x???[error]y ?z? ?img? ?[31m");
+    const report = {
+      status: "open",
+      closed: [
+        { check: "its only network interface is lo", ok: false, saw: ["lo", hostile] },
+        { check: "nothing bound in can be written", ok: true, saw: { [hostile]: "EROFS" } },
+      ],
+      command: null,
+      error: hostile,
+    };
+    const lines = render(report).split("\n");
+    expect(lines).toHaveLength(4);
+    // Every line starts with this file's own words, and none holds a line break or a `#`.
+    expect(lines.map((line) => line.slice(0, 4))).toEqual(["FAIL", "ok  ", "The ", "It f"]);
+    for (const mark of ["#", "`", "<", ">", "\r", "\u001b"]) expect(lines.join("")).not.toContain(mark);
+    expect(lines[1]).toBe("ok   nothing bound in can be written");
+    expect(render({ status: "ran", closed: [], command: { status: 0 }, output: { bytes: 12, kept: 12 } })).toBe(
+      "The command ran inside and ended with 0. It wrote 12 bytes, 12 of them kept.",
+    );
+  });
 });

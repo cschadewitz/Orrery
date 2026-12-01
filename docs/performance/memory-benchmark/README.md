@@ -7,13 +7,14 @@ related requests on one repository) under a **configuration** (a workflow and wh
 each of its steps) and a **memory arm** (what is allowed to carry from one request to the
 next), and writes one JSON report.
 
-What is here today is the harness, its interfaces, the `no-memory` arm, a stand-in agent and
-model for tests, a two-request smoke task, and the [gate](GATE.md) with the code that
-computes its verdict (#1391). The tasks themselves (#1389; what a task can say is
-[below](#tasks)), the Claude
-Code and Codex agents with the agent-memory arm (#1390), the scheduled runs
-(#1392) and the ORCA arms (#1400) are separate changes that add definition files and arms to
-it. Nothing here reads or changes production code, and no flag is needed to run it.
+What is here today is the harness, its interfaces, a stand-in agent and model for tests, a
+two-request smoke task, the [gate](GATE.md) with the code that computes its verdict (#1391),
+the [twelve tasks](TASKS.md) (#1389), and the two baselines (#1390): the `no-memory` and
+`agent-memory` arms, with Claude Code and Codex as agents and
+[what each remembers on its own](AGENT-MEMORY.md). Every model call is still answered by the
+stand-in model. The scheduled runs against hosted models (#1392) and the ORCA arms (#1400)
+are separate changes. Nothing here reads or changes production code, and no flag is needed to
+run it.
 
 Code: `tools/benchmarks/memory/`. Self-test: `tools/test/memory-benchmark.test.js` (runs the
 smoke task on every push, with the stand-in model). Linux and macOS; a run needs `git` on the
@@ -39,6 +40,17 @@ argument.
 
 `node tools/benchmarks/memory/summarize.js report.json ...` prints the table for reports
 already written.
+
+To run the real agents, install them first, at the versions their definitions pin:
+
+```sh
+node tools/benchmarks/memory/install-agents.js /tmp/memory-benchmark-agents
+node tools/benchmarks/memory/run.js --agents /tmp/memory-benchmark-agents \
+  --task probe-own-memory --configuration claude-code,codex --arm no-memory,agent-memory --summary
+```
+
+The configurations are `claude-code`, `codex` and `mixed-handoff` (Claude Code does each
+request, Codex reviews and finishes it), beside `stand-in`.
 
 ## How a run works
 
@@ -105,8 +117,31 @@ job makes a control first, a sandbox with the trusted side's directory left in v
 on only when the report says the check that is there to catch it did not hold and every
 other one did. The check opens no device file it finds: it reads the flags of the mount each
 one is on. `--planted-device` names the one exception, a copy of the null device the caller
-put outside `/dev`, which has to be found and refused. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
-account described above.
+put outside `/dev`, which has to be found and refused.
+
+One thing runs in the sandbox today: the suite that starts the real agents
+(`tools/test/memory-benchmark-agents.test.js`, in the workflow `memory-benchmark-agents.yml`).
+The agents are given every permission their own settings have, so it is the sandbox that
+confines them. `run-inside.js` makes one for a single command and ends it with the command:
+
+```
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js --account orca-bench \
+  --read-only /tmp/memory-benchmark-agents --env ORCA_MEMORY_BENCH_AGENTS=/tmp/memory-benchmark-agents \
+  -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js --configLoader runner
+```
+
+That sandbox is closed further than the check's. Of the machine's top-level directories only
+`/usr`, `/etc`, `/proc` and `/sys` stay in view; the checkout, `node` and each `--read-only`
+directory are bound back in; all of it is read-only. `/tmp`, `/run` and `/dev` are the
+sandbox's own, the environment is the one the command is given, and the only network is the
+sandbox's own loopback. A probe in that same sandbox has to find all of this so before the
+command is started, and what the command writes is gone with the sandbox but for the files
+named with `--collect`. What comes out is data: the command's output goes to the `--output`
+file, up to 8 MiB, and is never printed, because a job's log is read for commands by the
+runner that keeps it. The harness, the daemons, the agents and the stand-in model are all
+processes of that command, so the sandbox confines the agents and is not yet the boundary
+between the agents and a key: any other benchmark run is still the processes of one account
+described above.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
@@ -250,8 +285,11 @@ added to the arm's record of each agent) and `teardown`.
 | Arm | Carries | How |
 |---|---|---|
 | `no-memory` | Nothing but the repository. | Each agent's own memory is switched off the way its definition says, and its home directory is replaced before every request after the first. An agent whose definition cannot say how to switch memory off cannot run under this arm. |
+| `agent-memory` | What each agent keeps for itself. | Each agent's own memory is on the way its definition says, and its home directory is kept for the whole sequence. The arm records the features that were on and the files the agent's memory held at the end. An agent whose definition cannot say how its memory is on cannot run under this arm. |
 
-`agent-memory` arrives with #1390 and the ORCA arms with #1400, each as one more entry.
+What that means for Claude Code and for Codex, checked on the pinned versions, is in
+[AGENT-MEMORY.md](AGENT-MEMORY.md). The stand-in agent keeps no memory of its own, so under
+either arm it carries nothing. The ORCA arms arrive with #1400, each as one more entry.
 
 ## The report
 
