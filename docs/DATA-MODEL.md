@@ -192,7 +192,7 @@ does (`composeAgentPrompt` in `core/src/template/deliverables.ts`: the rendered 
 paragraph that fences the turn to its inputs and output slot, and the deliverables block), with
 deliverable paths under the placeholder workspace. Its `step.completed` data keeps only
 `promptHash` of that text (before #1380, a hash of the task alone). The text itself is never
-persisted: the simulation holds it in memory, and since protocol 2.15 the `workflowDrafts.dryRun`
+persisted: the simulation holds it in memory, and since protocol 2.16 the `workflowDrafts.dryRun`
 answer, and only that answer, returns it as `simulatedPrompts` (`{ prompts: [{ runId, nodeId,
 text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most 64 KiB as
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past

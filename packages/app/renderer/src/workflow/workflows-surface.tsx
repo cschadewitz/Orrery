@@ -30,6 +30,9 @@ import { Button, StateView, Text, counted, textClass, type Crumb } from "../ui/i
 import "./workflow.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import { NewWorkflowSheet } from "./new-workflow-sheet.js";
+import { startersSupported } from "./new-workflow.js";
+import { useConnection } from "../chrome/use-connection.js";
+import type { WorkflowStarter } from "../../../src/workflow-starters.js";
 
 export interface WorkflowsSurfaceProps {
   connection: ConnectionState;
@@ -63,6 +66,24 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   const [created, setCreated] = useState<WorkflowDraftListNewResult | undefined>(undefined);
   /** The sheet, when open: `from` is Duplicate's workflow. */
   const [sheet, setSheet] = useState<{ from?: string } | undefined>(undefined);
+  /* The standard workflows this app ships (#1377), offered only to a daemon that takes them. */
+  const takesStarters = startersSupported(useConnection().versions?.daemon);
+  const [starters, setStarters] = useState<readonly WorkflowStarter[]>([]);
+  useEffect(() => {
+    const load = window.orca.workflowDrafts?.starters;
+    if (!creating || !takesStarters || !load) {
+      setStarters([]);
+      return;
+    }
+    let live = true;
+    void load().then(
+      (list) => live && setStarters(list),
+      () => live && setStarters([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [creating, takesStarters]);
   const [state, setState] = useState<ListState>({ phase: "loading" });
   const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftFacts>>(new Map());
   const [attempt, setAttempt] = useState(0);
@@ -168,6 +189,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
         taken={taken}
         copyable={state.workflows.map((workflow) => ({ id: workflow.id, name: workflow.name }))}
         from={sheet.from}
+        starters={starters}
         onClose={() => setSheet(undefined)}
         onCreated={(workflowId) => {
           setSheet(undefined);

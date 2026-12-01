@@ -53,7 +53,7 @@ export const WorkflowDraftDryRunResultSchema = z.object({
   run: RunSummaryViewSchema,
   report: DryRunReportSchema,
   /**
-   * Protocol 2.15 (#1380): what each agent visit would have sent, for this caller only. Not part
+   * Protocol 2.16 (#1380): what each agent visit would have sent, for this caller only. Not part
    * of the report, which `runs.dryRunReport` reads again from the log: the rendered text is never
    * persisted, so a later read has the hashes alone.
    */
