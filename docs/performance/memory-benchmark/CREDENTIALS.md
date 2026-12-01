@@ -327,9 +327,12 @@ provider's. A check that fails stops the job before the step that has the secret
 | 7 | The key job runs only on `refs/heads/main` and its environment's deployment branches are `main`; the pull request job has no `environment` and names no secret. |
 | 8 | The report directory and the gate's inputs are not mounted in the sandbox. The grading acceptance check under "Running the work to grade it" passes. A report whose boundary checks or acceptance check did not all pass is stamped as not qualifying, and the gate's tests show it does not count. |
 
-After the run, the workflow's account compares each proxy's count of forwarded calls with the
-gateway's count for that provider's agents. They have to be equal: the proxies can only be
-reached by the gateway.
+After the run, the workflow's account compares each proxy's count of the calls that reached it
+(those it forwarded and those it refused) with the counts of the gateway's backend for that
+provider: the calls it handed to the socket, those the proxy began to answer, and those whose
+answer arrived whole. Every call handed over has to have an answer that arrived whole, and the
+proxy has to have counted that many: the proxies can only be reached by the gateway. A call
+that got no answer and an answer that broke off are each a finding of their own.
 
 The sandbox, its launcher and the checks that need neither a proxy nor the grading sandbox are
 built (`tools/benchmarks/memory/sandbox/`): those of claims 1, 2 and 3 that are made from inside
@@ -385,9 +388,21 @@ price file has one model, `claude-opus-5-5`, with the figures Anthropic publishe
 128,000 output tokens, $10.56 a call, so a ceiling below that forwards nothing. It has no
 OpenAI model, because that provider's published prices and limits have not been read, so the
 OpenAI proxy refuses every call. Every proxy those tests start is a stand-in proxy; none has
-been started with a key or towards a provider, and outside the tests nothing starts one. The gateway's hosted backends, which are what would call
-through a proxy's socket, are not built, so a report's cost does not qualify yet
-(`qualifies.cost` stays `false`).
+been started with a key or towards a provider, and outside the tests nothing starts one.
+
+The gateway's backend for a hosted model is built too (`tools/benchmarks/memory/hosted-backend.js`,
+held to a stand-in proxy and provider by `tools/test/memory-benchmark-hosted.test.js`). It hands
+an agent's call to a proxy's socket file with the provider's own headers and nothing else of
+the agent's, gives the proxy's answer back whole, and holds no key and no host. A call has a
+limit of its own until the proxy's answer begins and another until it has arrived whole, and
+can be cancelled by the gateway; one that fails in any of those ways is a 502 to the agent, is
+not made again, and leaves what the proxy reserved for it to the proxy. One of its
+tests runs a whole benchmark run through gateway, backend, proxy and a stand-in provider, and
+finds the report equal to the stand-in model's own and the proxy's tokens equal to the
+report's. The comparison of counts above is `countProblems` there. What is not built: nothing
+starts a proxy for a run or gives a run its socket, and a report does not take its cost from a
+proxy, so a report's cost is still not measured and does not qualify (`costMicroUsd` stays
+null and `qualifies.cost` stays `false`).
 
 ## What is left
 
