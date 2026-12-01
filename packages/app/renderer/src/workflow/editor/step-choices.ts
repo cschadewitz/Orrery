@@ -8,6 +8,7 @@
  * explicit `roles:` mapping to a configured agent, or the first agent that lists the role.
  */
 import { useEffect, useState } from "react";
+import { currentEditorTarget } from "../../config/configuration-adapter.js";
 
 export interface AgentChoices {
   /** Roles some configured agent fills, sorted. */
@@ -55,25 +56,55 @@ export function defaultSelector(choices: AgentChoices | undefined): unknown {
 }
 
 /**
- * Template ids from the catalog, read once when the daemon offers `templates.get`. Undefined
- * while unread or unavailable: the Template field then offers no list and takes a typed id.
+ * What a template list was read for: the daemon target (workspace, instance, epoch), the
+ * connection's authority, and whether it is live and offers `templates.get`. A list belongs to
+ * exactly one of these; when any part changes the list is dropped and read again.
+ */
+function catalogScope(): string | undefined {
+  const connection = window.orca.connection.read();
+  if (connection.state !== "live" || !connection.methods?.includes("templates.get") || !window.orca.templates)
+    return undefined;
+  const target = currentEditorTarget(window.orca);
+  return JSON.stringify([target?.workspaceId, target?.instanceId, target?.epoch, connection.authority]);
+}
+
+/**
+ * Template ids from the catalog of the daemon the editor is connected to now. Undefined while
+ * unread or unavailable: the Template field then offers no list and takes a typed id.
+ *
+ * Scoped to the live target and its read access (#1413 review): the catalog is read when
+ * `templates.get` is offered, including when a reconnect advertises it after the editor
+ * mounted; a change of target, epoch, authority or capability drops the old ids at once and
+ * reads again; and an answer that arrives after its scope changed is discarded.
  */
 export function useTemplateIds(): readonly string[] | undefined {
-  const [ids, setIds] = useState<readonly string[] | undefined>(undefined);
+  const [held, setHeld] = useState<{ scope: string; ids: readonly string[] } | undefined>(undefined);
+  const [scope, setScope] = useState<string | undefined>(catalogScope);
   useEffect(() => {
-    let live = true;
+    const observe = () => setScope(catalogScope());
+    const off = [window.orca.connection.subscribe(observe), window.orca.daemonConnection?.subscribe(observe)];
+    observe();
+    return () => off.forEach((unsubscribe) => unsubscribe?.());
+  }, []);
+  useEffect(() => {
     const transport = window.orca.templates;
-    if (!transport || !window.orca.connection.read().methods?.includes("templates.get")) return;
+    if (scope === undefined || !transport) return;
+    let live = true;
     void transport
       .call("templates.get", {})
       .then((result) => {
-        if (live && result.ok)
-          setIds([...new Set(result.result.assets.map((asset) => asset.id).filter((id) => id !== ""))].sort());
+        // A late answer for a scope that has since changed belongs to another daemon or access.
+        if (live && result.ok && catalogScope() === scope)
+          setHeld({
+            scope,
+            ids: [...new Set(result.result.assets.map((asset) => asset.id).filter((id) => id !== ""))].sort(),
+          });
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, []);
-  return ids;
+  }, [scope]);
+  // Ids read for an earlier scope are never shown, even before the new read answers.
+  return held !== undefined && held.scope === scope ? held.ids : undefined;
 }
