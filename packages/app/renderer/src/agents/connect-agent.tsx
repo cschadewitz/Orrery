@@ -73,7 +73,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const [roles, setRoles] = useState<readonly string[]>(preset.roles);
   const [newRole, setNewRole] = useState("");
   const [model, setModel] = useState("");
-  const [lookup, setLookup] = useState<AgentCommandLookup | "checking" | undefined>(undefined);
+  const [lookup, setLookup] = useState<Lookup | undefined>(undefined);
   const [anyway, setAnyway] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | undefined>(
     resumed ? { phase: "test", agentId: resumed.agentId, label: resumed.label } : undefined,
@@ -105,18 +105,31 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const entry = agentEntry(preset, choices);
   const blocked = writeBlocked(studio) ?? (live ? undefined : "The daemon is not connected.");
 
+  /* The newest look-up: one that settles after the command changed, or after a newer one
+     started, says nothing about the command now in the field and is dropped. */
+  const lookupFor = useRef(0);
   const check = useCallback(async () => {
     const bridge = window.orca.agentConnect;
+    const request = ++lookupFor.current;
     if (!bridge || command.trim() === "") return setLookup(undefined);
     setLookup("checking");
-    const result = await bridge.detect({ command: command.trim() });
-    setLookup(result.ok ? result.result : undefined);
+    const settle = (next: Lookup) => {
+      if (request === lookupFor.current) setLookup(next);
+    };
+    try {
+      const result = await bridge.detect({ command: command.trim() });
+      settle(result.ok ? result.result : { state: "error", message: result.error.message });
+    } catch {
+      settle({ state: "error", message: "The app could not look for the command." });
+    }
   }, [command]);
   useEffect(() => {
-    if (step === 1 && lookup === undefined && command.trim() !== "") void check();
+    if (step === 1 && lookup === undefined && command.trim() !== "" && window.orca.agentConnect) void check();
   }, [step, lookup, command, check]);
 
-  const missing = lookup !== undefined && lookup !== "checking" && lookup.state !== "found";
+  /* Not found, or not runnable here. A look-up that failed is neither: it says nothing about the
+     command, so it neither blocks saving nor shows the install command as if it were missing. */
+  const missing = lookup !== undefined && lookup !== "checking" && lookup.state !== "found" && lookup.state !== "error";
 
   const test = useCallback(
     (agentId: string, label: string) => {
@@ -311,14 +324,15 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                     value={command}
                     onChange={(next) => {
                       setCommand(next);
+                      lookupFor.current++;
                       setLookup(undefined);
                       setAnyway(false);
                     }}
                   />
                 )}
               </ConfigField>
-              <Lookup lookup={lookup} onRecheck={() => void check()} />
-              {preset.install && (missing || lookup === undefined) && (
+              <LookupLine lookup={lookup} onRecheck={() => void check()} />
+              {preset.install && lookup !== "checking" && lookup?.state !== "found" && (
                 <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
               )}
               {!preset.install && (
@@ -504,6 +518,9 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   }
 }
 
+/** What looking for the command came to: the bridge's answer, a look-up in flight, or a failed look-up. */
+type Lookup = AgentCommandLookup | "checking" | { state: "error"; message: string };
+
 function labelOf(entry: Record<string, unknown>): string {
   return (entry.name as string | undefined) ?? (entry.id as string);
 }
@@ -555,26 +572,22 @@ function Input({
   );
 }
 
-function Lookup({
-  lookup,
-  onRecheck,
-}: {
-  lookup: AgentCommandLookup | "checking" | undefined;
-  onRecheck: () => void;
-}): JSX.Element | null {
+function LookupLine({ lookup, onRecheck }: { lookup: Lookup | undefined; onRecheck: () => void }): JSX.Element | null {
   if (!window.orca.agentConnect) return null;
   const text =
     lookup === undefined
       ? "Not looked for yet."
       : lookup === "checking"
         ? "Looking for it on this computer…"
-        : lookup.state === "found"
-          ? `Found at ${lookup.path}`
-          : lookup.state === "architecture"
-            ? "Found, but built for another processor."
-            : lookup.state === "unavailable"
-              ? "Found something there, but not a file this computer can run."
-              : "Not found on this computer.";
+        : lookup.state === "error"
+          ? `Could not look for it: ${lookup.message} Recheck to try again.`
+          : lookup.state === "found"
+            ? `Found at ${lookup.path}`
+            : lookup.state === "architecture"
+              ? "Found, but built for another processor."
+              : lookup.state === "unavailable"
+                ? "Found something there, but not a file this computer can run."
+                : "Not found on this computer.";
   return (
     <div className="orca-connect__row" role="status">
       <Text

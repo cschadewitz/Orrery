@@ -11,9 +11,10 @@
  * - a failed test keeps the entry and offers a retry.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AgentView, AgentsListResult, ConfigApplyResult, NotificationMessage } from "@orca/protocol";
-import type { ConnectionSnapshot } from "../../src/bridge.js";
+import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
+import type { AgentCommandLookup } from "../../src/agent-presets.js";
 import type { DaemonRestartState } from "../../src/daemon-restart-contract.js";
 import type { EditIntent } from "../src/config/structured-form/contracts.js";
 import type { EditorSnapshot } from "../src/config/structured-form/editor-session.js";
@@ -102,21 +103,25 @@ const live: ConnectionSnapshot = {
 };
 const EMPTY: AgentsListResult = { agents: [], claims: [], asOf: AS_OF };
 
-function mount(options: { found?: boolean; restart?: DaemonRestartState["phase"] } = {}) {
+type Detect = (params: { command: string }) => Promise<BridgeResult<AgentCommandLookup>>;
+
+function mount(options: { found?: boolean; restart?: DaemonRestartState["phase"]; detect?: Detect } = {}) {
   fake = installBridge({ connection: live });
   fake.script({ "agents.list": () => ({ ok: true, result: EMPTY }) });
   const detects: string[] = [];
   const restarts: (string | undefined)[] = [];
   Object.assign(fake.bridge, {
     agentConnect: {
-      detect: async ({ command }: { command: string }) => {
-        detects.push(command);
-        return {
-          ok: true,
-          result:
-            options.found === false ? { state: "missing" } : { state: "found", path: `/usr/local/bin/${command}` },
-        };
-      },
+      detect:
+        options.detect ??
+        (async ({ command }: { command: string }): Promise<BridgeResult<AgentCommandLookup>> => {
+          detects.push(command);
+          return {
+            ok: true,
+            result:
+              options.found === false ? { state: "missing" } : { state: "found", path: `/usr/local/bin/${command}` },
+          };
+        }),
     },
     daemonRestart: {
       read: (): DaemonRestartState => ({ phase: "ready" }),
@@ -222,6 +227,53 @@ describe("Connect an agent", () => {
     expect(save.getAttribute("title")).toMatch(/not found/);
     fireEvent.click(within(panel()).getByRole("checkbox", { name: /Save it anyway/ }));
     expect(within(panel()).getByRole("button", { name: "Save and test" }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("shows a look-up that fails as a failure, asks once, and tries again only on Recheck", async () => {
+    studio.current = fakeStudio().port;
+    let calls = 0;
+    mount({
+      detect: async () => {
+        calls++;
+        return { ok: false, error: { code: "APP_IPC", message: "The look-up broke." } };
+      },
+    });
+    await open();
+    next();
+    await within(panel()).findByText("Could not look for it: The look-up broke. Recheck to try again.");
+    // Settled on the failure: nothing asks again by itself.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toBe(1);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Recheck" }));
+    await waitFor(() => expect(calls).toBe(2));
+    // A failed look-up says nothing about the command: it does not hold Save back.
+    next();
+    next();
+    expect(within(panel()).queryByRole("checkbox", { name: /Save it anyway/ })).toBeNull();
+  });
+
+  it("shows the look-up for the command in the field, never an older one that settled late", async () => {
+    studio.current = fakeStudio().port;
+    const pending = new Map<string, (result: BridgeResult<AgentCommandLookup>) => void>();
+    mount({
+      detect: ({ command }) =>
+        new Promise((resolve) => {
+          pending.set(command, resolve);
+        }),
+    });
+    await open();
+    next();
+    await waitFor(() => expect(pending.has("claude-agent-acp")).toBe(true));
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), { target: { value: "/opt/claude/claude-agent-acp" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await waitFor(() => expect(pending.has("/opt/claude/claude-agent-acp")).toBe(true));
+    // The newer answer first, then the older one late: the line keeps the newer.
+    await act(async () => pending.get("/opt/claude/claude-agent-acp")!({ ok: true, result: { state: "missing" } }));
+    await act(async () =>
+      pending.get("claude-agent-acp")!({ ok: true, result: { state: "found", path: "/usr/bin/claude-agent-acp" } }),
+    );
+    expect(panel().textContent).toContain("Not found on this computer.");
+    expect(panel().textContent).not.toContain("Found at /usr/bin/claude-agent-acp");
   });
 
   it("writes nothing when cancelled, at any step", async () => {
