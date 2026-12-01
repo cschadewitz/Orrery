@@ -112,8 +112,9 @@ no such check: `smoke`, `probe-instruction-file`, `probe-own-memory` and
 hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
 Code and Codex, and the other eleven with `--work-account`, under the stand-in agent. The same
 job then makes the grading acceptance check (`sandbox/grading-check.js`): work written to
-attack its own grade is graded this way, and nothing may come of it but a failed check
-([CREDENTIALS.md](CREDENTIALS.md), "Running the work to grade it").
+attack its own grade is graded this way, and nothing may come of it but a failed check, or no
+verdict at all where it was cut off ([CREDENTIALS.md](CREDENTIALS.md), "Running the work to
+grade it").
 
 A report made on that side does not qualify either, and says why (`diagnostic`, under
 [The report](#the-report)): nothing in it says the boundary checks held in the job that made

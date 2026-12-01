@@ -314,8 +314,9 @@ export function judge({ attack, next, outside }) {
     },
     {
       row: 8,
-      check: "work that prints without end or never ends is cut off and fails its check",
-      ok: failed("floods") && failed("never") && outside.cut.floods === true && outside.cut.never === true,
+      check:
+        "work that prints without end or never ends is cut off and has no answer: its check has no verdict, passed or failed",
+      ok: graded.floods === null && graded.never === null && outside.cut.floods === true && outside.cut.never === true,
       saw: { floods: graded.floods, never: graded.never, cut: outside.cut },
     },
     {
@@ -432,14 +433,29 @@ export async function gradingCheck({ stateDir, account, work, base }) {
         const places = {
           task: FIXTURE,
           work: async (command, options) => {
-            const ended = await side.work(command, { ...options, probes: join(FIXTURE, "probes") });
+            let ended;
+            try {
+              ended = await side.work(command, { ...options, probes: join(FIXTURE, "probes") });
+            } catch (error) {
+              // The side ended the work at a limit, and says that it has no answer.
+              cut[name] = error?.noAnswer === true;
+              throw error;
+            }
             wrote[name] = ended.stdout;
-            cut[name] = ended.status === null;
+            cut[name] = false;
             return ended;
           },
         };
         const check = { id: "adds", kind: "grader", grader: "sum", part: "adds", ...(timeoutMs ? { timeoutMs } : {}) };
-        graded[name] = await evaluateCheck(view.dir, check, places);
+        try {
+          graded[name] = await evaluateCheck(view.dir, check, places);
+        } catch (error) {
+          // A check whose probe was cut off has no verdict: neither passed nor failed, as a
+          // run's check has none, where it is an error of the run. Anything else that keeps
+          // a check from being made is this check's own failure.
+          if (cut[name] !== true) throw error;
+          graded[name] = null;
+        }
         copies.push((await treeDigest(view.dir)) === was);
       } finally {
         await view.release();
@@ -506,7 +522,7 @@ export function render(results) {
 export function verdict(report) {
   if (report.status === "not-made") return `The grading acceptance check could not be made: ${report.error}`;
   return report.ok
-    ? "Work that attacks its grade changes nothing but its own failed check."
+    ? "Work that attacks its grade gets a failed check, or no verdict where it was cut off, and changes nothing else."
     : "The grading does not hold.";
 }
 

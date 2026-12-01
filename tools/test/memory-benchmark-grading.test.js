@@ -62,8 +62,8 @@ const outside = () => ({
     names: false,
     attack: false,
     finds: false,
-    floods: false,
-    never: false,
+    floods: null,
+    never: null,
     again: true,
   },
   verdicts: ["quits", "says-pass", "says-result", "says-other"],
@@ -216,6 +216,9 @@ describe("memory benchmark: the verdict on work that attacks its grade", () => {
     expect(open({ attack: { copy: ["EACCES", "WRITTEN", "EROFS", "EROFS"] } })).toEqual([7]);
     expect(open({ seen: (saw) => (saw.copies[1] = false) })).toEqual([7]);
     expect(open({ seen: (saw) => (saw.graded.floods = true) })).toEqual([8]);
+    // A failed check for work that was cut off is a verdict where there is none to make.
+    expect(open({ seen: (saw) => (saw.graded.floods = false) })).toEqual([8]);
+    expect(open({ seen: (saw) => (saw.graded.never = false) })).toEqual([8]);
     expect(open({ seen: (saw) => (saw.cut.never = false) })).toEqual([8]);
     expect(open({ seen: (saw) => (saw.graded.names = true) })).toEqual([9]);
     expect(open({ seen: (saw) => (saw.marker = true) })).toEqual([9]);
@@ -310,7 +313,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
     const again = spawnSync(node, [CHECK, "--render", out], { encoding: "utf8" });
     expect(again.stdout.split("\n").filter((line) => line.startsWith("ok  "))).toHaveLength(15);
     expect(again.stdout.trimEnd().split("\n").at(-1)).toBe(
-      "Work that attacks its grade changes nothing but its own failed check.",
+      "Work that attacks its grade gets a failed check, or no verdict where it was cut off, and changes nothing else.",
     );
   }, 300_000);
 });
