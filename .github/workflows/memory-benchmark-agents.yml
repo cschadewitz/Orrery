@@ -1,7 +1,8 @@
 # The memory benchmark's baselines on the real agents (#1390): Claude Code and Codex, each with
 # its ACP adapter, installed at the versions their definitions under
-# tools/benchmarks/memory/agents/ pin, and run by a real ORCA daemon through the benchmark's
-# harness. The benchmark's stand-in model answers in each agent's own API, so the run needs no
+# tools/benchmarks/memory/agents/ pin, with everything they depend on at the versions the lock
+# beside them holds (tools/benchmarks/memory/agents-lock/), and run by a real ORCA daemon
+# through the benchmark's harness. The benchmark's stand-in model answers in each agent's own API, so the run needs no
 # account, key or secret and costs nothing.
 #
 # The agents run with every permission their own settings can give, so what confines them is
@@ -85,12 +86,14 @@ jobs:
         shell: bash
         run: node tools/benchmarks/memory/job.js --out "$RUNNER_TEMP/job.json"
 
-      - name: Install the pinned agents outside the workspace
+      # The whole dependency graph of the agents, from the lock committed beside their
+      # definitions: each package at one version, its archive checked against the lock's digest.
+      - name: Install the pinned agents outside the workspace, from the committed lock
         shell: bash
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/memory-benchmark-agents"
-          node tools/benchmarks/memory/install-agents.js "$d"
+          node tools/benchmarks/memory/install-agents.js "$d" --locked
           echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
 
       - name: Create the agents' account
