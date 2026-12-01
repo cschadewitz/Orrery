@@ -4,7 +4,7 @@ import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
 import { Button, ConfigField, Text, counted, textClass } from "../ui/index.js";
 import { TemplateAuthoringController } from "./controller.js";
-import { catalogErrors, resolveTemplate, type FixtureInputs } from "./model.js";
+import { catalogErrors, resolveTemplate, type AuthoringSnapshot, type FixtureInputs } from "./model.js";
 import "./editor.css";
 
 export interface TemplateAuthoringEditorProps {
@@ -25,7 +25,7 @@ export interface TemplateAuthoringEditorProps {
    * Called once a save is acknowledged as the draft on screen, so a host can carry the same press
    * on to Apply (the Prompts tab's Save and apply, #1380).
    */
-  onSaved?: () => void;
+  onSaved?: (receipt: AuthoringSnapshot) => void;
 }
 
 function parseFixtures(text: string): FixtureInputs | undefined {
@@ -62,8 +62,8 @@ export function TemplateAuthoringEditor({
   onSaved,
 }: TemplateAuthoringEditorProps): JSX.Element {
   const save = (): void => {
-    void controller.publish().then((saved) => {
-      if (saved) onSaved?.();
+    void controller.publish().then((receipt) => {
+      if (receipt) onSaved?.(receipt);
     });
   };
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);

@@ -10,6 +10,7 @@ import { useAnnounce } from "../a11y/announce-context.js";
 import { useUpdateDraft } from "../update-drafts.js";
 import { useTemplateStudio, type TemplateStudio } from "./context.js";
 import { TemplateAuthoringEditor } from "./editor.js";
+import type { AuthoringSnapshot } from "./model.js";
 export interface TemplateSelection {
   /** The asset key on screen; the Prompts list owns it. */
   selection?: string | undefined;
@@ -58,11 +59,12 @@ function ConnectedTemplates({
    * Apply the saved catalog to future launches: its validation and its activation as one act
    * (#1380). It follows a save in the same press, and stands alone for a catalog saved earlier.
    */
-  const apply = async (after: string): Promise<void> => {
+  const apply = async (after: string, receipt?: AuthoringSnapshot): Promise<void> => {
     if (busy) return;
     setBusy(true);
     try {
-      await studio.adapter.reviewPublication();
+      // After a save, only the catalog that save acknowledged may be applied by the same press.
+      await studio.adapter.reviewPublication(receipt);
       const result = await studio.adapter.applyPublication();
       const outcome =
         result.outcome === "applied" || result.outcome === "unchanged"
@@ -75,7 +77,7 @@ function ConnectedTemplates({
       await studio.refresh();
     } catch (error) {
       const reason = error instanceof Error && error.message ? error.message : "Apply was refused.";
-      setMessage(`${after}Not applied: ${reason} Fix it, then Apply saved templates.`);
+      setMessage(`${after}Not applied: ${reason} Review the saved templates, then Apply all saved templates.`);
       announce("Template not applied.");
     } finally {
       setBusy(false);
@@ -90,7 +92,7 @@ function ConnectedTemplates({
       <TemplateAuthoringEditor
         controller={studio.controller}
         saveLabel="Save and apply"
-        onSaved={() => void apply("Saved. ")}
+        onSaved={(receipt) => void apply("Saved. ", receipt)}
         onExport={(key, text) => setExported({ key, text })}
         embedded
         {...(selection !== undefined ? { selection } : {})}
@@ -156,8 +158,9 @@ function ConnectedTemplates({
       )}
       <section aria-label="Template publication">
         <Text style="body">
-          Saved templates that were not applied, after a refusal or from elsewhere, can be applied here. Future launches
-          use them; admitted runs keep their captured instructions.
+          Apply all saved templates activates the whole saved template catalog, every template and partial, not only the
+          one selected: use it for saves that were not applied, here or elsewhere. Future launches use it; admitted runs
+          keep their captured instructions.
         </Text>
         <Button
           disabled={!publicationAvailable || busy}
@@ -165,7 +168,7 @@ function ConnectedTemplates({
             void apply("");
           }}
         >
-          Apply saved templates
+          Apply all saved templates
         </Button>
         {message && (
           <Text style="caption" role="status">

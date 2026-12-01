@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { TemplateCatalog, ConfigGetResult } from "@orca/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
 import { ConfigProvider } from "../src/config/config-context.js";
+import { currentEditorTarget } from "../src/config/configuration-adapter.js";
+import { TemplateAdapter } from "../src/template-authoring/adapter.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
 import { PromptsSurface } from "../src/template-authoring/prompts-surface.js";
 import { fakeBridge } from "./fake-bridge.js";
@@ -352,15 +354,45 @@ it("says why a saved change was not applied, and applies it once fixed (#1380)",
   await waitFor(() =>
     expect(
       screen.getByText(
-        "Saved. Not applied: templates: Template 'build' requires an unknown partial 'missing'. Fix it, then Apply saved templates.",
+        "Saved. Not applied: templates: Template 'build' requires an unknown partial 'missing'. Review the saved templates, then Apply all saved templates.",
       ),
     ).toBeTruthy(),
   );
   expect(f.calls.filter((call) => call.method === "templates.publish")).toHaveLength(1);
   f.refuseApply([]);
-  fireEvent.click(screen.getByRole("button", { name: "Apply saved templates" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply all saved templates" }));
   await waitFor(() => expect(screen.getByText(/^Applied: future launches use it\./)).toBeTruthy());
   expect(f.calls.filter((call) => call.method === "templates.publish")).toHaveLength(3);
+});
+it("applies only the catalog its save acknowledged: a refresh in between sends no Apply (#1465 review)", async () => {
+  const f = mount();
+  await screen.findByRole("textbox", { name: /^Template source/ });
+  const target = currentEditorTarget(window.orca)!;
+  const adapter = new TemplateAdapter(target, window.orca, window.orca.templates!);
+  await adapter.read();
+  const candidate = {
+    target,
+    expectedRevision: "catalog-1",
+    expectedGeneration: "generation-1",
+    sequence: 1,
+    edits: [{ key: "review", text: source + "Saved sentence\n" }],
+  };
+  const review = await adapter.validate(candidate);
+  const saved = await adapter.publish(candidate, review.candidateRevision);
+  if (saved.status !== "saved") throw new Error("not saved");
+  const receipt = saved.snapshot;
+  expect(receipt).toMatchObject({ revision: "catalog-2", generation: "generation-1" });
+  expect(receipt.configRevision).toBeDefined();
+  // A refresh replaces the catalog the adapter holds before the same press reaches Apply.
+  act(() => f.external());
+  await adapter.read();
+  const publishes = () => f.calls.filter((call) => call.method === "templates.publish").length;
+  await expect(adapter.reviewPublication(receipt)).rejects.toThrow(/changed before Apply/);
+  expect(publishes()).toBe(0);
+  // The source stays saved; an explicit Apply of the catalog now held still works.
+  await adapter.reviewPublication();
+  expect((await adapter.applyPublication()).outcome).toBe("applied");
+  expect(publishes()).toBe(2);
 });
 it("retains the template source through navigation and hides it when source authority is withdrawn", async () => {
   const f = mount();

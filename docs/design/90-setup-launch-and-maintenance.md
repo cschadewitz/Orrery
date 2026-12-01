@@ -100,9 +100,12 @@ review and one confirmation (#1380):
    and activates it for future launches, in the same press. Other edits are kept until their
    source is saved or explicitly discarded. Admitted runs keep the instructions they captured.
 
-When the save lands but Apply does not, the message says so with the daemon's own reason, and
-**Apply saved templates** applies the saved catalog once it is fixed. The same button applies
-templates saved earlier or elsewhere.
+The automatic Apply is bound to the save's receipt: it validates and applies only the catalog that
+save acknowledged (same target, catalog revision, configuration revision and generation), and
+sends nothing if a refresh replaced it in between. When the save lands but Apply does not, the
+message says so with the reason, and **Apply all saved templates** applies the saved catalog once
+reviewed. That button activates the whole saved template catalog, every template and partial,
+not only the one selected, so it also applies templates saved earlier or elsewhere.
 
 The isolated editor's **Publish reviewed template revision** label is not used on the mounted
 surface. A change to the source, the target or write authority invalidates the review and any
