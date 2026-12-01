@@ -73,6 +73,9 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
   let runPageFails = false;
   const calls: { method: string; params: Record<string, unknown>; token: string }[] = [];
   const operationId = "retry_33333333-3333-4333-8333-333333333333";
+  /** Retry keys in the order the daemon first admitted them; admission n has run-n. */
+  const admissions: string[] = [];
+  const operationIds = () => admissions.map((_, i) => (i === 0 ? operationId : `${operationId}-${i + 1}`));
   const config: ConfigGetResult = {
     ...structuredClone(CONFIG_GET),
     config: {
@@ -158,12 +161,14 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
         restartRequired: false,
         truncated: false,
         items:
-          request.params.runId === "run-1"
+          typeof request.params.runId === "string" &&
+          /^run-\d+$/.test(request.params.runId) &&
+          Number(request.params.runId.slice(4)) <= Math.max(1, admissions.length)
             ? [
                 {
-                  id: "run-1",
+                  id: request.params.runId,
                   kind: "run",
-                  runId: "run-1",
+                  runId: request.params.runId,
                   workflowId,
                   workflowVersion: "1",
                   ...(runStatus === undefined ? {} : { status: runStatus }),
@@ -237,22 +242,30 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       const command = request.params.command as { title?: string } | undefined;
       if (command) admittedMode = command.title ? "request" : "direct";
       const mode = admittedMode;
+      // One admission per retry key, as the daemon keeps them: the first key is admission 1 with run-1, and a
+      // replay of a key, or a lookup of its operation, answers with the same admission.
+      const key = (request.params.retry as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+      if (key !== undefined && !admissions.includes(key)) admissions.push(key);
+      const n =
+        key !== undefined
+          ? admissions.indexOf(key) + 1
+          : Math.max(1, operationIds().indexOf(request.params.operationId as string) + 1);
       result = {
         state: "resolved",
-        operationId,
+        operationId: operationIds()[n - 1] ?? operationId,
         replayed: request.method.includes("Admission"),
         result: failure
           ? {
               state: "recoverable-failure",
-              admissionId: "admission-1",
-              ...(mode === "request" ? { requestId: "request-1" } : {}),
+              admissionId: `admission-${n}`,
+              ...(mode === "request" ? { requestId: `request-${n}` } : {}),
               failure: { code: "RUN_STATE", recovery: "reconcile" },
             }
           : {
               state: "accepted",
-              admissionId: "admission-1",
-              ...(mode === "request" ? { requestId: "request-1" } : {}),
-              runId: "run-1",
+              admissionId: `admission-${n}`,
+              ...(mode === "request" ? { requestId: `request-${n}` } : {}),
+              runId: `run-${n}`,
             },
       };
     }
@@ -281,7 +294,10 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString("utf8");
     },
   };
-  const journalPath = join(dir, "intent.enc");
+  // App data lives outside the checkout, as it does in the app: a journal write never changes checkout evidence.
+  const appData = mkdtempSync(join(tmpdir(), "orca-launch-adapter-app-"));
+  dirs.push(appData);
+  const journalPath = join(appData, "intent.enc");
   const journal = new AdmissionIntents(journalPath, encryption);
   const make = () =>
     new GuidedLaunchAdapter(new AdmissionIntents(journalPath, encryption), () => {
@@ -361,6 +377,8 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     runStatus: (next: string | undefined) => {
       runStatus = next;
     },
+    /** Admitted runs, one per distinct retry key the daemon was sent. */
+    runs: () => admissions.map((_, i) => `run-${i + 1}`),
     runPageFails: () => {
       runPageFails = true;
     },
@@ -539,6 +557,34 @@ describe("production guided launch composition", () => {
         expect(f.calls.find((call) => call.params.collection === "runs")?.params.runId).toBe("run-1");
         expect(f.calls.some((call) => call.method === "operator.reconcileAdmission")).toBe(false);
         expect(f.journal.guidedList(scopeOf(f, review)).map((r) => r.intentId)).toEqual([second.intent.intentId]);
+      },
+    );
+
+    it.skipIf(typeof process.getuid !== "function")(
+      "launches the sample again after it succeeded: one new run, and a retry of either review sends nothing new",
+      async () => {
+        // The #1019 repro: the harmless sample through Launch work, succeeded, then Launch work again.
+        const f = fixture({ workflowId: FIRST_RUN_SAMPLE.id, workflowRevision: FIRST_RUN_SAMPLE.revision, runs: true });
+        const original = await f.review();
+        const first = await f.adapter.controller.submit(original);
+        f.runStatus("succeeded");
+        // A retry of the original review is the same command: it reuses its intent and key, and nothing is released.
+        const retried = await f.adapter.controller.submit(original);
+        expect(retried.intent.intentId).toBe(first.intent.intentId);
+        expect(f.runs()).toEqual(["run-1"]);
+        expect(f.calls.some((call) => call.method === "operator.admission")).toBe(false);
+        // A fresh review of the same sample is new work: the finished launch is released and one new run admitted.
+        const fresh = await relaunch(f, original);
+        const second = await f.adapter.controller.submit(fresh);
+        expect(second.intent.intentId).not.toBe(first.intent.intentId);
+        expect(second.response).toMatchObject({ receipt: { result: { state: "accepted", runId: "run-2" } } });
+        expect(f.runs()).toEqual(["run-1", "run-2"]);
+        // Retrying the fresh review, even after its run ended too, replays its own key: still no third run.
+        await f.adapter.controller.submit(fresh);
+        expect(f.runs()).toEqual(["run-1", "run-2"]);
+        const sends = f.calls.filter((call) => call.method === "operator.admitRun");
+        expect(new Set(sends.map((call) => JSON.stringify(call.params.retry))).size).toBe(2);
+        expect(f.journal.guidedList(scopeOf(f, original)).map((r) => r.intentId)).toEqual([second.intent.intentId]);
       },
     );
 

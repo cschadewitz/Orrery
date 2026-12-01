@@ -75,7 +75,12 @@ export class GuidedLaunchController {
     await connection.verifyReview(review);
     connection.assertCurrent();
     if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
-    await this.releaseSettled(connection, review);
+    // Releasing reads the daemon, so the connection and the journal are checked again before any local write:
+    // the only movement allowed meanwhile is this attempt's own release (#1019 review).
+    const released = await this.releaseSettled(connection, review);
+    connection.assertCurrent();
+    if (this.generation !== generation + (released ? 1 : 0))
+      throw new Error("The retained intent changed while review was pending.");
     const record = this.journal.retainGuided(connection.scope, review);
     const existing = this.pending.get(record.id);
     if (existing) return existing;
@@ -106,21 +111,21 @@ export class GuidedLaunchController {
    * A retained launch of the same workflow stands in the way of new work only while its work may still be created
    * or running (#1019). Once the daemon confirms its run is terminal it is released, so a relaunch is new work and
    * needs no abandon. A launch that is pending here, being recovered, or not proven ended is kept, and the launch
-   * is refused as before.
+   * is refused as before. True when this call released one.
    */
-  private async releaseSettled(connection: GuidedIntentConnection, review: LaunchReview): Promise<void> {
+  private async releaseSettled(connection: GuidedIntentConnection, review: LaunchReview): Promise<boolean> {
     const held = this.journal.heldOtherGuided(connection.scope, review);
-    if (!held || this.pending.has(held.id) || this.recovering.has(held.id)) return;
+    if (!held || this.pending.has(held.id) || this.recovering.has(held.id) || this.settling.has(held.id)) return false;
     const generation = this.generation;
-    if (this.settling.has(held.id)) return;
     // Marked while the daemon is read, so it cannot be abandoned or released twice meanwhile.
     this.settling.add(held.id);
     try {
-      if (!(await connection.settled(held))) return;
+      if (!(await connection.settled(held))) return false;
       connection.assertCurrent();
-      if (generation !== this.generation || this.pending.has(held.id)) return;
+      if (generation !== this.generation || this.pending.has(held.id)) return false;
       this.journal.settleGuided(connection.scope, held);
       this.generation += 1;
+      return true;
     } finally {
       this.settling.delete(held.id);
     }

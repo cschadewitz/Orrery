@@ -225,6 +225,42 @@ describe("protected guided intent recovery", () => {
       expect(f.journal.guidedList(f.scope).map((r) => r.intentId)).toEqual([first.intent.intentId]);
     });
 
+    it("writes nothing when the connection moved while the daemon was asked", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      let moved = false;
+      f.connection.assertCurrent = () => {
+        if (moved) throw new Error("stale connection");
+      };
+      f.settled.mockImplementationOnce(async () => {
+        moved = true;
+        return false;
+      });
+      // Refused by the connection check before any local write, not later by the journal or the send.
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("stale connection");
+      expect(f.journal.guidedList(f.scope).map((r) => r.intentId)).toEqual([first.intent.intentId]);
+      expect(f.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("writes nothing when the journal generation moved while the daemon was asked", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      // Another workflow's retained launch, abandoned while this attempt waits on the daemon.
+      const other = {
+        ...f.review,
+        workflowId: "other",
+        command: { ...f.review.command, params: { ...f.review.command.params, workflowId: "other" } },
+      } as LaunchReview;
+      const otherLaunch = await f.controller.submit(other);
+      f.settled.mockImplementationOnce(async () => {
+        await f.controller.abandon(otherLaunch.intent.intentId, async () => true);
+        return true;
+      });
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("changed while review was pending");
+      expect(f.journal.guidedList(f.scope).map((r) => r.intentId)).toEqual([first.intent.intentId]);
+      expect(f.send).toHaveBeenCalledTimes(2);
+    });
+
     it("does not ask about a launch whose send is still pending here", async () => {
       const f = fixture();
       let release!: (value: LaunchResponse) => void;
