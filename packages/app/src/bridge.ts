@@ -40,6 +40,8 @@ import type {
   SearchResult,
   AgentsListParams,
   AgentsListResult,
+  AgentsPingParams,
+  AgentsPingResult,
   ArtifactsGetParams,
   ArtifactsGetResult,
   ArtifactsListParams,
@@ -513,10 +515,19 @@ export interface OrcaBridge {
     /**
      * Every configured agent with its handshake health, and what is claimed right now.
      * A read: health is in the daemon's memory rather than in a log, so an agent nothing
-     * has contacted answers `unknown` rather than being missing (#222). `agents.ping` is a
-     * read too, but it is a button (#176) and is not on the bridge yet.
+     * has contacted answers `unknown` rather than being missing (#222).
      */
     list: (params?: Params<AgentsListParams>) => Promise<BridgeResult<AgentsListResult>>;
+    /**
+     * Test one agent's connection (#1361): the daemon spawns it, completes the ACP handshake,
+     * closes it and records the health, which it also pushes as `agent.changed`. No run is
+     * started. A failed handshake answers `ok: true` with `result.ok: false` and the error, so
+     * the card can say why; an agent that uses secret references is not started at all.
+     *
+     * Optional so an older preload is a missing button rather than a broken one; the card asks
+     * `hello.methods` for `agents.ping` as well.
+     */
+    ping?: (params: AgentsPingParams) => Promise<BridgeResult<AgentsPingResult>>;
   };
   /**
    * The workspace's configuration, as two documents: `orca.config.yaml` and the ADR 0009
