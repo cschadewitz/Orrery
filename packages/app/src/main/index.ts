@@ -97,6 +97,7 @@ import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
 import { DeepLinkQueue, ORCA_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
+import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "./store-switch.js";
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
@@ -933,6 +934,8 @@ let alertsEpoch = 0;
  */
 /** "Switch to SQLite" and back for the app's own workspace (#339); created with the update guards below. */
 const storeSwitchRef: { current?: StoreSwitchRestart } = {};
+/** "Restart daemon now" (#1368); created with the update guards below. */
+const daemonRestartRef: { current?: DaemonRestart } = {};
 const storeSwitchRequestFile = join(app.getPath("userData"), "store-switch", "request.json");
 // Offered to people only after the native signed/installed switch and rollback acceptance
 // (#339); until then only that acceptance turns it on.
@@ -1053,6 +1056,7 @@ const workspace = new Workspace({
   onSnapshot: (snapshot) => {
     send("orca:workspace", snapshot);
     storeSwitchRef.current?.refresh();
+    daemonRestartRef.current?.refresh();
   },
   // A chosen store whose daemon would not start is not connected to anything (#269). The
   // machine's own input for "there is no daemon" is the one to use, so the status bar reads
@@ -1061,6 +1065,7 @@ const workspace = new Workspace({
   onDaemonGone: () => {
     connection.daemonExited();
     storeSwitchRef.current?.refresh();
+    daemonRestartRef.current?.refresh();
   },
   onError: (message, cause) => {
     // The window still opens, on a status bar that reads disconnected. A desktop app that
@@ -1087,6 +1092,7 @@ const workspace = new Workspace({
     }
     send("orca:daemon.target", target);
     syncFocus();
+    daemonRestartRef.current?.refresh();
   },
   explicitUrl: process.env.ORCA_DAEMON_URL,
   defaultUrl: DEFAULT_DAEMON_URL,
@@ -1774,6 +1780,71 @@ ipcMain.handle("orca:storeSwitch.restart", async (event) => {
       error: { code: "UPDATE", message: "Switching the workspace storage is not available right now" },
     };
   return { ok: true, result: await storeSwitch.restart() };
+});
+/* "Restart daemon now" after a change that needs a restart, such as an agent change (#1368). */
+/** The exact daemon a restart confirmation is bound to: this connection epoch and its verified instance. */
+function connectedDaemonKey(): string | undefined {
+  const target = workspace.connectionTarget;
+  const identity = target.identity;
+  return identity?.instanceId ? `${target.epoch}:${identity.workspaceId}:${identity.instanceId}` : undefined;
+}
+const daemonRestart = new DaemonRestart({
+  guards: updateGuards,
+  target: () => {
+    const kind = workspace.restartTarget;
+    if (kind === "owned") {
+      const key = connectedDaemonKey();
+      return key ? { kind, key } : undefined;
+    }
+    if (kind === "relaunch")
+      return { kind: "external", command: "Quit and reopen ORCA to restart the daemon it started." };
+    if (kind !== "external") return undefined;
+    const profile = workspace.connectionTarget.profile;
+    return {
+      kind: "external",
+      command: profile
+        ? `ORCA did not start this daemon. On ${profile.destination}, stop \`orca serve\` and start it again.`
+        : "ORCA did not start this daemon. Where it runs, stop `orca serve` and start it again in the same workspace.",
+    };
+  },
+  connected: connectedDaemonKey,
+  activity: async () => {
+    await workspace.ready();
+    return readRestartWork(workspace.client);
+  },
+  changed: (state) => send("orca:daemonRestart", state),
+});
+daemonRestartRef.current = daemonRestart;
+daemonRestart.refresh();
+ipcMain.on("orca:daemonRestart.read", (event) => {
+  event.returnValue = daemonRestart.state;
+});
+ipcMain.handle("orca:daemonRestart.restart", async (event, confirmation: unknown) => {
+  if (
+    updates.state.phase === "restarting" ||
+    linuxRestart?.state?.phase === "restarting" ||
+    storeSwitch.state.phase === "restarting" ||
+    macUpdateWindows.active ||
+    firstRun.isBusy ||
+    !BrowserWindow.getAllWindows().some((win) => win.webContents === event.sender) ||
+    event.senderFrame !== event.sender.mainFrame ||
+    (confirmation !== undefined &&
+      confirmation !== null &&
+      (typeof confirmation !== "string" || confirmation.length === 0 || confirmation.length > 64))
+  )
+    return {
+      ok: false,
+      error: { code: "UPDATE", message: "Restarting the daemon is not available right now" },
+    };
+  return {
+    ok: true,
+    result: await daemonRestart.restart(typeof confirmation === "string" ? confirmation : undefined),
+  };
+});
+ipcMain.handle("orca:daemonRestart.dismiss", (event) => {
+  if (event.senderFrame !== event.sender.mainFrame)
+    return { ok: false, error: { code: "UPDATE", message: "Invalid request" } };
+  return { ok: true, result: daemonRestart.dismiss() };
 });
 ipcMain.on("orca:update.read", (event) => {
   event.returnValue = updates.state;

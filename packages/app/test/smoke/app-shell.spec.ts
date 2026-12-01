@@ -258,6 +258,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "config",
     "connection",
     "daemonConnection",
+    // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
+    // opaque confirmation token main issued. Main alone decides whether and what it restarts.
+    "daemonRestart",
     "deepLink",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were

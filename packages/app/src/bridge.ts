@@ -25,6 +25,7 @@ import type { UpdateAction, UpdateSnapshot } from "./update-contract.js";
 import type { MacUpdateCommand, MacUpdateView } from "./mac-update-contract.js";
 import type { LinuxRestartState, LinuxUpdateAction, LinuxUpdateNotice } from "./linux-update-contract.js";
 import type { StoreSwitchState } from "./store-switch-contract.js";
+import type { DaemonRestartState } from "./daemon-restart-contract.js";
 import type {
   CheckoutEvidence,
   LaunchReview,
@@ -317,6 +318,17 @@ export interface OrcaBridge {
     read(): StoreSwitchState;
     restart(): Promise<BridgeResult<StoreSwitchState>>;
     subscribe(listener: (state: StoreSwitchState) => void): () => void;
+  };
+  /**
+   * "Restart daemon now" after a change that needs a restart (#1368): main decides whether the
+   * connected daemon is the app's to restart and runs it. `restart` takes only the opaque token of
+   * a `confirm` main issued; main keeps what it was bound to (the exact daemon and the work).
+   */
+  daemonRestart?: {
+    read(): DaemonRestartState;
+    restart(confirmation?: string): Promise<BridgeResult<DaemonRestartState>>;
+    dismiss(): Promise<BridgeResult<DaemonRestartState>>;
+    subscribe(listener: (state: DaemonRestartState) => void): () => void;
   };
   guidedLaunch?: {
     snapshot(): Promise<BridgeResult<GuidedLaunchSnapshot>>;

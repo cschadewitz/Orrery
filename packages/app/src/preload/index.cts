@@ -48,6 +48,7 @@ import type { ServerUpdateOutcome, ServerUpdateProgress, ServerUpdatePreview } f
 import type { MacUpdateView } from "../mac-update-contract.js";
 import type { LinuxRestartState, LinuxUpdateNotice } from "../linux-update-contract.js";
 import type { StoreSwitchState } from "../store-switch-contract.js";
+import type { DaemonRestartState } from "../daemon-restart-contract.js";
 import type { DiagnosticsResult, DiagnosticsStatus } from "../diagnostics-contract.js";
 import type { Preferences } from "../preferences/schema.js";
 import type { NotificationMessage } from "@orca/protocol";
@@ -188,6 +189,18 @@ const bridge: OrcaBridge = {
       ipcRenderer.on("orca:storeSwitch", forward);
       return () => {
         ipcRenderer.off("orca:storeSwitch", forward);
+      };
+    },
+  },
+  daemonRestart: {
+    read: () => ipcRenderer.sendSync("orca:daemonRestart.read") as DaemonRestartState,
+    restart: (confirmation) => call("orca:daemonRestart.restart", confirmation),
+    dismiss: () => call("orca:daemonRestart.dismiss"),
+    subscribe: (listener) => {
+      const forward = (_event: unknown, state: DaemonRestartState) => listener(state);
+      ipcRenderer.on("orca:daemonRestart", forward);
+      return () => {
+        ipcRenderer.off("orca:daemonRestart", forward);
       };
     },
   },
