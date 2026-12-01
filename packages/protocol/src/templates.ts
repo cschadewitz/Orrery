@@ -42,6 +42,15 @@ export const TemplateCatalogSchema = z.object({
   ),
   workflows: z.array(z.object({ id: z.string(), version: z.string() })),
   errors: z.array(TemplateDiagnosticSchema),
+  /**
+   * Protocol 2.16 (#1379): where `templates.create` saves a new template. `folder` is relative
+   * to the configuration directory and `/`-separated; `covered` says a configured `templates`
+   * pattern registers a new file directly in it, and `pattern` is the one to add when none does.
+   * A nested id (`review/security`) is checked exactly by `templates.create`. Absent,
+   * with `createRefused` saying why, when new templates cannot be created here.
+   */
+  createTarget: z.object({ folder: z.string(), covered: z.boolean(), pattern: z.string().optional() }).optional(),
+  createRefused: z.string().optional(),
 });
 export const TemplateReadParamsSchema = z.strictObject({});
 export const TemplateCandidateSchema = z.strictObject({
@@ -96,6 +105,22 @@ export const TemplateVariantParamsSchema = z.strictObject({
   pack: z.string().regex(/^[A-Za-z0-9_-]+$/),
 });
 export const TemplateVariantResultSchema = z.object({ key: z.string(), text });
+/** A new template's id (#1379): nested names, no pack override, at most 128 characters. */
+export const TEMPLATE_CREATE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
+export const TemplateCreateParamsSchema = z.strictObject({
+  target: identity,
+  expectedCatalogRevision: revision,
+  expectedConfigGeneration: z.string().min(1),
+  id: z.string().max(128).regex(TEMPLATE_CREATE_ID),
+  name: z.string().trim().min(1).max(256),
+  /** Copy the body and metadata of a catalog source; absent is a skeleton. */
+  from: z.strictObject({ key: z.string().min(1), expectedSourceRevision: revision }).optional(),
+});
+/**
+ * The pending source a `templates.save` with `expectedSourceRevision` of the empty digest
+ * creates. `path` is where, relative to the configuration directory and `/`-separated.
+ */
+export const TemplateCreateResultSchema = z.object({ key: z.string(), path: z.string(), text });
 export const TemplatePublicationParamsSchema = z.strictObject({
   target: identity,
   expectedCatalogRevision: revision,
@@ -132,6 +157,8 @@ export const TEMPLATE_METHOD_CONTRACTS = {
   "templates.validate": { params: TemplateCandidateSchema, result: TemplateReviewSchema },
   "templates.preview": { params: TemplatePreviewParamsSchema, result: TemplatePreviewSchema },
   "templates.variant": { params: TemplateVariantParamsSchema, result: TemplateVariantResultSchema },
+  /** Protocol 2.16 (#1379): a new template, saved by `templates.save` like a pack variant. */
+  "templates.create": { params: TemplateCreateParamsSchema, result: TemplateCreateResultSchema },
   "templates.save": { params: TemplateSaveParamsSchema, result: TemplateSaveResultSchema },
   "templates.assign": { params: TemplateAssignmentParamsSchema, result: TemplateAssignmentResultSchema },
   "templates.publish": { params: TemplatePublicationParamsSchema, result: ConfigApplyResultSchema },
@@ -142,5 +169,7 @@ export type TemplateSourceCandidate = z.infer<typeof TemplateCandidateSchema>;
 export type TemplateSourceReview = z.infer<typeof TemplateReviewSchema>;
 export type TemplatePreviewParams = z.infer<typeof TemplatePreviewParamsSchema>;
 export type TemplateVariantParams = z.infer<typeof TemplateVariantParamsSchema>;
+export type TemplateCreateParams = z.infer<typeof TemplateCreateParamsSchema>;
+export type TemplateCreateResult = z.infer<typeof TemplateCreateResultSchema>;
 export type TemplatePublicationParams = z.infer<typeof TemplatePublicationParamsSchema>;
 export type TemplateAssignmentParams = z.infer<typeof TemplateAssignmentParamsSchema>;

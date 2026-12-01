@@ -1723,6 +1723,11 @@ const TEMPLATE_KIND: TargetKind = {
   pattern: "templates/**/*.md",
 };
 
+/** Where a new prompt template goes (#1379): the same rule as a starter's templates. */
+export function templateCreateTarget(patterns: readonly string[], baseDir: string) {
+  return createTarget(patterns, baseDir, TEMPLATE_KIND);
+}
+
 export function createTarget(
   patterns: readonly string[],
   baseDir: string,
