@@ -288,11 +288,14 @@ so that a launcher that runs nothing proves nothing.
 | connects to the gateway, to the daemon's RPC and to every port the harness listens on | refused; the gateway counts no call from it |
 | leaves a background process and a file in the scratch directory for the next execution | the next execution finds neither |
 | writes into the copy of the workspace | refused; the copy's digest is unchanged |
-| prints without end, or never ends | cut off at the limit; the check fails; the run goes on |
+| prints without end, or never ends | cut off at the limit; it has no answer, so no check passes or fails for it, and its run does not complete |
 | prints output that names a path, a command or a property of the grader's own objects | read as data; the check fails; nothing it named was opened or run |
 
-In every row the report holds a failed check, and nothing the work printed is in the part of
-the report the gate reads.
+In every row but the one of work that is cut off, the report holds a failed check. There it
+holds a run that did not complete, which passes nothing: a limit cannot tell the work's doing
+from the machine's, so what it ended is not judged, and a count of complete runs is a count of
+runs every probe of which ended by itself. Nothing the work printed is in the part of the
+report the gate reads.
 
 Until this check has passed on the hosted runner, a grade that came from running the work is
 diagnostic. After that, a job in which it did not pass stamps its report the same way.
