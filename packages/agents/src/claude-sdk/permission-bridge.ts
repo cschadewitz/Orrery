@@ -34,6 +34,8 @@ import type * as acp from "@agentclientprotocol/sdk";
 import type { CanUseTool, HookCallback, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import {
   HOOK_TELEMETRY_LINE_VERSION,
+  type ElicitationAnswer,
+  type ElicitationForm,
   type ConfiguredPermissionPolicy,
   type HookTelemetryLine,
   type JudgedDecision,
@@ -54,6 +56,7 @@ import {
 } from "../permissions.js";
 import type { PolicyCall } from "../policy-call.js";
 import { claudeLabel } from "./config-options.js";
+import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
 
 /** How many tool uses' workspace records a session keeps; past it the oldest is forgotten. */
 const WORKSPACE_SCOPE_LIMIT = 1024;
@@ -92,6 +95,12 @@ export const CLAUDE_SDK_DENIALS = {
   askedSince:
     "ORCA's permission policy now asks a person about this tool call, and nobody has answered it; it was denied.",
   failed: "ORCA could not decide this tool call; it was denied.",
+  /** Claude's question (#1135): nobody in this run answers questions. */
+  noQuestion: "Nobody can answer questions in this run; the question was not asked.",
+  /** Claude's question is beyond the form ORCA shows. */
+  questionRefused: "ORCA could not show this question to a person; it was not asked.",
+  /** Claude's question, asked, with no answer (the run went unattended, or the ask was retired). */
+  questionUnanswered: "Nobody answered the question.",
 } as const;
 
 /** The turn an ask belongs to, while it is live (not ended, not cancelled). */
@@ -116,6 +125,18 @@ export interface ClaudeSdkPermissionBridgeOptions {
         invocation?: PermissionInvocation,
         judged?: JudgedDecision,
       ) => Promise<string | undefined>)
+    | undefined;
+  /**
+   * Puts Claude's question (`AskUserQuestion`, #1135) to a person, as the ACP route does an
+   * agent's form (#1133); undefined is no answer. Absent, Claude's questions are refused unasked.
+   * The policy, its rules and the judge never answer a question.
+   */
+  askElicitation?:
+    | ((
+        form: ElicitationForm,
+        invocation: PermissionInvocation,
+        about: { toolCallId?: string },
+      ) => Promise<ElicitationAnswer | undefined>)
     | undefined;
   /** Each decision, for the run log. */
   onPermission?:
@@ -258,6 +279,15 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       call,
     });
     if (STATE_ONLY_TOOLS.has(toolName)) return gated({}, "allow", "state-only");
+    // Claude's question (#1135) is a person's to answer, never the policy's: it goes to Claude's
+    // ask, where `canUseTool` puts it to a person, in a live turn only.
+    if (toolName === CLAUDE_ASK_USER_QUESTION) {
+      if (!o.liveTurn()) {
+        record(call, toolUseId, "gate:no-turn");
+        return gated(deny(CLAUDE_SDK_DENIALS.noTurn), "deny", "no-turn");
+      }
+      return gated(askClaude("ORCA puts this question to a person."), "ask", "question");
+    }
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) {
       record(call, toolUseId, "gate:deny:search");
       return gated(deny(CLAUDE_SDK_DENIALS.search), "deny", "search");
@@ -349,6 +379,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
     const turn = o.liveTurn();
     if (!turn || ctx.signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
+    if (toolName === CLAUDE_ASK_USER_QUESTION) return question(toolInput, toolUseId, turn, ctx.signal, refuse);
     // A person's note with their answer (#1122): told to the model only with their decline.
     let answerNote: string | undefined;
     const invocation: PermissionInvocation = {
@@ -442,6 +473,52 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
                 ? CLAUDE_SDK_DENIALS.unanswered
                 : CLAUDE_SDK_DENIALS.failed;
     return refuse(decision, message, false, rule);
+  };
+
+  /**
+   * Claude's question (#1135), put to a person as the ACP route puts an agent's form. Answered,
+   * the tool runs with the person's answer in its input, this call only; anything else denies it.
+   */
+  const question = async (
+    toolInput: unknown,
+    toolUseId: string,
+    turn: ClaudeSdkLiveTurn,
+    signal: AbortSignal,
+    refuse: (decision: string, message: string, interrupt?: boolean) => Awaited<ReturnType<CanUseTool>>,
+  ): Promise<Awaited<ReturnType<CanUseTool>>> => {
+    if (!o.askElicitation) return refuse("question:no-answerer", CLAUDE_SDK_DENIALS.noQuestion);
+    const shown = askUserQuestionForm(toolInput);
+    if ("refused" in shown) {
+      o.logger.debug("Claude's question not shown", { reason: shown.refused });
+      return refuse("question:refused", CLAUDE_SDK_DENIALS.questionRefused);
+    }
+    const invocation: PermissionInvocation = {
+      sessionId: o.sessionId,
+      turnId: turn.id,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any([turn.signal, signal]),
+    };
+    const live = () => o.liveTurn()?.id === turn.id && !invocation.signal.aborted;
+    let answer: ElicitationAnswer | undefined;
+    try {
+      answer = await o.askElicitation(shown.form, invocation, { toolCallId: toolUseId });
+    } catch (error) {
+      // As for a permission ask: a retired question has nothing left to fail; a live one fails its turn.
+      if (live()) o.onAskFailed?.(turn.id, error);
+      return refuse("question:failed", CLAUDE_SDK_DENIALS.failed, !live());
+    }
+    if (!live()) return refuse("question:turn-ended", CLAUDE_SDK_DENIALS.cancelled, true);
+    if (!answer) return refuse("question:unanswered", CLAUDE_SDK_DENIALS.questionUnanswered);
+    o.onPermission?.({
+      toolCallId: toolUseId,
+      title: describe(CLAUDE_ASK_USER_QUESTION, toolInput).title,
+      decision: `question:${answer.action}`,
+    });
+    return {
+      behavior: "allow",
+      updatedInput: answeredAskUserQuestion(asInput(toolInput), shown.questions, answer),
+      toolUseID: toolUseId,
+    };
   };
 
   /**

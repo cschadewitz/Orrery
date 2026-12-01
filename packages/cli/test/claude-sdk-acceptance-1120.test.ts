@@ -20,6 +20,8 @@
  *   again; one they decline does not run and the model is told why, and a note they write with
  *   the decline through ORCA's live answer path (#1122) reaches the model with it; a rule's ask reaches them
  *   for a read Claude would have run by itself;
+ * - Claude's `AskUserQuestion` (#1135) reaches the person as the form the ACP route shows, and
+ *   the answer given through ORCA's live answer path reaches the model as Claude Code's own;
  * - a closed session resumed by its id (#1121) continues its transcript: the model sees the
  *   earlier turn; a required resume of an unknown id is refused as a failed load;
  * - a checkout's `.claude/settings.json` and `settings.local.json` do not load (#1126): its
@@ -58,6 +60,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AgentSpecSchema,
   configOptionValues,
+  encodeElicitationAnswer,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
@@ -441,6 +444,100 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         await expect(readFile(marker, "utf8")).rejects.toThrow(/ENOENT/);
         const told = JSON.stringify(model.requests.slice(before).map((r) => r.messages.at(-1)));
         expect(told).toContain(`The person declined this tool call. Their note: ${note}`);
+      } finally {
+        port.close();
+        await done.catch(() => undefined);
+      }
+    }, 180_000);
+
+    it("puts Claude's question to the person and gives the model their answer (#1135)", async () => {
+      const agent = AgentSpecSchema.parse({
+        id: "claude",
+        driver: "claude-agent-sdk",
+        command: CLAUDE,
+        env: {
+          ANTHROPIC_BASE_URL: model.url,
+          ANTHROPIC_API_KEY: "sk-orca-1120-test",
+          CLAUDE_CONFIG_DIR: join(root, "claude-config"),
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        },
+      });
+      const question = "Which database should the service use?";
+      const ask = `CALL:${JSON.stringify({
+        name: "AskUserQuestion",
+        input: {
+          questions: [
+            {
+              question,
+              header: "Database",
+              multiSelect: false,
+              options: [
+                { label: "Postgres", description: "Relational" },
+                { label: "SQLite", description: "Embedded" },
+              ],
+            },
+          ],
+        },
+      })}`;
+      await mkdir(join(root, "runs-1135"), { recursive: true });
+      const port = new LiveHumanInput("boot");
+      const orc = new Orchestrator({
+        stores: memoryStores(),
+        agents: new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(agent),
+        workflows: new WorkflowRegistry().register(
+          parseWorkflow(`
+id: ask
+name: ask
+start: s
+nodes:
+  s: {type: start}
+  work: {type: agent, agent: claude, prompt: ${JSON.stringify(ask)}}
+  end: {type: end}
+edges: [{from: s, to: work}, {from: work, to: end}]
+`),
+        ),
+        templates: new TemplateRegistry(),
+        sessionFactory: makeSessionFactory({ configDir: join(root, "orca"), storeDir: ".orca" }, () =>
+          Promise.reject(new Error("ACP opened")),
+        ),
+        workspaceProvider: new LocalWorkspaceProvider(join(root, "runs-1135")),
+        liveInput: { port, executionSignal: () => new AbortController().signal },
+      });
+      const reads = new ReadModel({ orchestrator: orc });
+      const control = new ControlModel({ orchestrator: orc, reads });
+      const runId = await orc.startRun({ workflowId: "ask" });
+      const done = orc.run(runId);
+      void done.catch(() => undefined);
+      try {
+        await expect.poll(async () => (await reads.inputsList({ runId })).inputs.length, { timeout: 60_000 }).toBe(1);
+        const input = (await reads.inputsList({ runId })).inputs[0]!;
+        expect(input.kind).toBe("question");
+        const form = (input.context as { elicitation: { fields: { key: string; kind: string }[] } }).elicitation;
+        expect(form.fields.map((f) => [f.key, f.kind])).toEqual([
+          ["question_0", "choice"],
+          ["question_0_custom", "text"],
+        ]);
+        const before = model.requests.length;
+        const actor = { principalId: "alice" };
+        await control.answerInput(
+          {
+            runId,
+            requestId: input.id,
+            optionId: encodeElicitationAnswer({
+              action: "accept",
+              content: { question_0: "Postgres", question_0_custom: "with pgvector" },
+            }),
+            live: input.live!.target,
+            resume: true,
+          },
+          actor,
+          { actor, authorize: async () => {} },
+        );
+        expect((await done).run.status).toBe("completed");
+        // Claude Code's own tool result for the answer, as the model reads it.
+        const told = JSON.stringify(model.requests.slice(before).map((r) => r.messages.at(-1)));
+        expect(told).toContain(`\\"${question}\\"=\\"Postgres\\"`);
+        expect(told).toContain("with pgvector");
       } finally {
         port.close();
         await done.catch(() => undefined);

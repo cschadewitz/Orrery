@@ -370,6 +370,20 @@ why it asks, the path it was blocked on, and for a subagent's call, the tool cal
 the subagent. A note reaches Claude only from an answer given while the turn is live. The ACP
 route has no place for one in its permission response, so there it is only recorded.
 
+### Claude's questions
+
+When Claude asks you something with its `AskUserQuestion` tool (#1135), ORCA shows the same
+question card as for Claude over ACP (`docs/agent-questions.md`): each question's options, and
+an optional box beside each to type your own answer or a note on the option you picked. Your
+answer runs the tool with it filled in, as Claude Code's own question UI would, for that one
+call. **Decline** tells Claude you did not answer.
+
+Only a person answers a question: the permission rules and the judge never do, and a run with
+nobody to ask (`humanInput.mode: auto`) or a question left unanswered when the turn ends is
+denied, so Claude carries on without the answer. A question ORCA cannot show whole is denied
+without asking anybody. An option's preview is not shown. Plan approval (`ExitPlanMode`) and
+MCP servers' own forms are not yet put to a person on this route.
+
 ### ORCA's tool hook
 
 On this route ORCA's native tool hook (#1123) is a `PreToolUse` callback inside the daemon,

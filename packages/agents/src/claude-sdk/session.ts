@@ -86,7 +86,7 @@ import {
   type ClaudeEffort,
 } from "./config-options.js";
 import type { ClaudeSdkPreflight } from "./launch.js";
-import { claudeSdkPermissionBridge } from "./permission-bridge.js";
+import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
 import { inProcessHookTelemetry } from "./tool-telemetry.js";
 import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
@@ -133,6 +133,11 @@ export interface ClaudeSdkSessionOptions {
         judged?: JudgedDecision,
       ) => Promise<string | undefined>)
     | undefined;
+  /**
+   * Puts Claude's question (`AskUserQuestion`) to a person (#1135); see the bridge's
+   * `askElicitation`. Absent, Claude's questions are refused unasked.
+   */
+  askElicitation?: ClaudeSdkPermissionBridgeOptions["askElicitation"];
   /** Each permission decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -428,6 +433,7 @@ async function openClaudeSdkProcess(
     protectedPaths: options.protectedPaths,
     permissionFiles: options.permissionFiles,
     askPermission: options.askPermission,
+    askElicitation: options.askElicitation,
     onPermission: options.onPermission,
     liveTurn: () =>
       activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
