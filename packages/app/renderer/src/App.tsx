@@ -373,6 +373,7 @@ export function App(): JSX.Element {
                 ? { openPermissions: route.agentId, openRequest: route }
                 : {})}
               {...(route?.kind === "connect" ? { connect: route } : {})}
+              {...(route?.kind === "agent" ? { focus: route } : {})}
             />
           ) : activeSurface.id === "workflows" ? (
             /* Workflows has its own place in the rail since the editor (#181): with no
@@ -428,6 +429,7 @@ export function App(): JSX.Element {
                 ? { open: route.document, openRequest: route, ...(route.form ? { openForm: true } : {}) }
                 : {})}
               onConnectAgent={() => navigate(connectAgentUrl())}
+              {...(route?.kind === "agent-settings" ? { agentEntry: route } : {})}
             />
           ) : activeSurface.id === "machines" ? (
             /* Every daemon at once (#882). Only the focused one's objects open, through the

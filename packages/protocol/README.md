@@ -1348,11 +1348,16 @@ params: {}
 result: { agents: AgentView[]; claims: ClaimView[]; asOf }
 ```
 
-Every *configured* agent in config order, contacted or not. `AgentView`: `id`, `hostId`,
+Every *configured* agent in config order, contacted or not. `AgentView`: `id`, `name?`,
+`kind?`, `command?`, `defaultModel?` (since 2.18, #1369), `hostId`,
 `hostType?` (`local` | `ssh`, since 1.5), `roles`, `state` (`unknown` | `ok` | `degraded` |
 `down`), `lastHandshakeAt?`, `lastSeenAt?`, `roundTripMs?`, `consecutiveFailures`,
 `lastError?`. `hostType` is absent only when the host has left the config under the agent —
-the transport is not guessed. Health is in-process and does not
+the transport is not guessed. `kind` is the product the command starts, read from the
+command's file name by `agentKindOf` (`claude`, `codex`, `gemini`, `copilot`, `cline`,
+`opencode`, `pi`), `orca-daemon` for a delegating agent, or `custom`; a plain string, so a
+newer daemon's kind parses. `command` is the configured executable only: no argument or
+environment value is on this view. Health is in-process and does not
 survive a restart, so a freshly started daemon says `unknown` for all of them rather than
 claiming `ok`; `degraded` means the handshake worked but only after one failed, and there is
 deliberately no latency rule.

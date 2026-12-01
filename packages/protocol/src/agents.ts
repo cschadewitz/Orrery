@@ -44,9 +44,94 @@ export const AGENT_HOST_TYPES = ["local", "ssh"] as const;
 export const AgentHostTypeSchema = z.enum(AGENT_HOST_TYPES);
 export type AgentHostType = z.infer<typeof AgentHostTypeSchema>;
 
+/**
+ * What kind of agent a card is (#1369): the product its command starts, read from the
+ * command's file name, or `orca-daemon` for an agent that delegates to another daemon, or
+ * `custom` for a command ORCA does not recognise. The daemon derives it (`agentKindOf`) so a
+ * client never needs the command's arguments to tell. A plain string on the wire, so a newer
+ * daemon's kind still parses; a client that does not know one shows it as `custom`.
+ */
+export const AGENT_KINDS = [
+  "claude",
+  "codex",
+  "gemini",
+  "copilot",
+  "cline",
+  "opencode",
+  "pi",
+  "orca-daemon",
+  "custom",
+] as const;
+export type AgentKind = (typeof AGENT_KINDS)[number];
+
+/** Each kind's name, as a card says it. */
+export const AGENT_KIND_LABELS: Record<AgentKind, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  gemini: "Gemini CLI",
+  copilot: "GitHub Copilot CLI",
+  cline: "Cline",
+  opencode: "OpenCode",
+  pi: "pi",
+  "orca-daemon": "Another ORCA daemon",
+  custom: "Custom command",
+};
+
+/** The documented ACP launch command of each product, by file name without an extension. */
+const KIND_BY_COMMAND: Readonly<Record<string, AgentKind>> = {
+  "claude-agent-acp": "claude",
+  "claude-code-acp": "claude",
+  claude: "claude",
+  "codex-acp": "codex",
+  codex: "codex",
+  gemini: "gemini",
+  copilot: "copilot",
+  cline: "cline",
+  opencode: "opencode",
+  "pi-acp": "pi",
+  pi: "pi",
+};
+
+/**
+ * An agent's kind from its type and command alone (#1369). Only the command's file name is
+ * read, never its arguments or environment: `/opt/tools/codex-acp` and `codex-acp.exe` are
+ * both Codex, and anything unrecognised is `custom`.
+ */
+export function agentKindOf(type: string, command: string): AgentKind {
+  if (type === "orca-daemon") return "orca-daemon";
+  const file = command.trim().split(/[\\/]/).pop() ?? "";
+  const name = file.toLowerCase().replace(/\.(exe|cmd|bat|ps1|js|mjs)$/, "");
+  // Own properties only: a file name such as `constructor` or `__proto__` must not reach the
+  // object's prototype and come back as something other than a kind.
+  return Object.hasOwn(KIND_BY_COMMAND, name) ? KIND_BY_COMMAND[name]! : "custom";
+}
+
+/** A kind's label, with an unknown kind from a newer daemon read as a custom command. */
+export const agentKindLabel = (kind: string | undefined): string | undefined =>
+  kind === undefined
+    ? undefined
+    : Object.hasOwn(AGENT_KIND_LABELS, kind)
+      ? AGENT_KIND_LABELS[kind as AgentKind]
+      : AGENT_KIND_LABELS.custom;
+
 /** One configured agent as a card renders it: who it is, where it runs, how it is. */
 export const AgentViewSchema = z.object({
   id: z.string(),
+  /**
+   * The display name `agents[].name` sets, when it sets one (#1369). Absent from a daemon
+   * before 2.18 and for an agent with no name: the card shows the id alone.
+   */
+  name: z.string().optional(),
+  /** What it is (`agentKindOf`), for a card's kind line (#1369). Absent from a daemon before 2.18. */
+  kind: z.string().optional(),
+  /**
+   * The executable `agents[].command` names, exactly as configured and without its arguments
+   * or environment, which are never on this view (#1369). Absent for an `orca-daemon` agent,
+   * which has no process of its own, and from a daemon before 2.18.
+   */
+  command: z.string().optional(),
+  /** `agents[].defaultModel`: the model a run gets when it chooses none (#1369). */
+  defaultModel: z.string().optional(),
   /** The host it is spawned on - `local`, or an ssh host's id. */
   hostId: z.string(),
   /**

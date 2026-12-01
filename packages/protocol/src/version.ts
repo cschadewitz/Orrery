@@ -273,7 +273,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * never calls it, and the app offers New template only to a daemon that lists it; a 2.16 client
  * strips the fields.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 17 };
+/**
+ * 2.18 (#1369) adds optional `name`, `kind`, `command` and `defaultModel` to `AgentView`, so an
+ * agent card can say what the agent is. `command` is the configured executable only; no
+ * argument or environment value joins the view. Optional fields joining an existing view: a
+ * 2.17 client strips them, and a 2.18 client shows the id alone when an older daemon sends none.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 18 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
