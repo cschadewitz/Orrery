@@ -281,8 +281,26 @@ function pinsOf(gate, report, arm) {
   );
 }
 
-/** One scheduled run against the gate: for each candidate arm, whether it passed and why not. */
+/**
+ * A run of the history that has no report to count, and why: its artifact is missing, is of
+ * another run, or does not hold a qualified report its files give again (qualify.js). It is in
+ * the history as a run that passed for no arm, so it ends a count of runs in a row.
+ */
+export const uncounted = (why) => ({ uncounted: String(why) });
+
+/**
+ * One scheduled run against the gate: for each candidate arm, whether it passed and why not.
+ * `report` is the run's report, or `uncounted(why)` for a run that has none.
+ */
 export function evaluateRun(gate, report) {
+  if (typeof report?.uncounted === "string") {
+    const reasons = [`the run has no report that counts: ${report.uncounted}`];
+    return {
+      arms: Object.fromEntries(
+        gate.arms.candidates.map((arm) => [arm, { pass: false, reasons, configurations: {}, pins: null }]),
+      ),
+    };
+  }
   const stamped = report.gate?.digest === gate.digest;
   const arms = {};
   for (const arm of gate.arms.candidates) {
@@ -309,7 +327,8 @@ export function evaluateRun(gate, report) {
 }
 
 /**
- * The verdict over `history`, the scheduled runs' reports oldest first. An arm passes when the
+ * The verdict over `history`, the scheduled runs oldest first: each one's report, or
+ * `uncounted(why)` for a run that has none. An arm passes when the
  * latest `consecutiveRuns` reports each pass for it and share their pins; the gate passes when
  * a candidate arm does. `streak` counts back from the latest report and stops at the first
  * report that did not pass or was pinned differently.

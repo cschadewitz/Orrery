@@ -401,8 +401,7 @@ today:
   acceptance check found, and does not give its word for them. The second half of the stamp
   is another program's, `qualify.js`, which takes the reason off from the files of the job:
   [The job's evidence](#the-jobs-evidence). It is built but for the comparison of the proxies'
-  counts, so no cost qualifies and no report counts for the gate. The gate making a qualified
-  report again from a run's artifact is not built either.
+  counts, so no cost qualifies and no report counts for the gate.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
@@ -604,8 +603,11 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 of a locked install, and `qualify.js` with every row of the table but the proxies', which
 never holds: `no-count-comparison` is named in every qualified report. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
-for nothing. Not built: the row of the proxies' counts, the gate making a qualified report
-again from an artifact, `history.js`, and the scheduled workflow itself.**
+for nothing. Also built: reading the files out of a run's artifact as data (`artifact.js`),
+making the qualified report again from them (`qualify.js --again`, `madeAgain`), and a place
+in the gate's history for a run that has no report to count (`gate.js`, `uncounted`). Not
+built: the row of the proxies' counts, `history.js`, which is what asks GitHub which run an
+artifact is of, and the scheduled workflow itself.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it

@@ -499,8 +499,19 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
   give the same report, byte for byte. No report counts for the gate today, since none has a
-  cost that qualifies. Before one can, the gate has to make it again from the run's artifact,
-  which is not built ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence").
+  cost that qualifies.
+
+  A qualified report is not taken at its word either. A run uploads the files, in `evidence/`,
+  and the qualified report beside them, `qualified.json`, as one artifact.
+  `qualify.js --again <artifact.zip>` (`madeAgain`) reads the files out of that archive, makes
+  the report again with the gate file, the lock and the files of `jq` of its own checkout, and
+  gives the report only where what it made is, byte for byte, the one the archive holds. The
+  archive is data (`artifact.js`): a file is read from it by its whole name, as the bytes the
+  archive's directory describes, and nothing in it is written to a disk or run. A run whose
+  artifact gives no report is in the gate's history as one that passed for no arm
+  (`uncounted(why)`), and ends a count of runs in a row. Which run an artifact is of is asked
+  of GitHub, by a program that is not built yet ([CREDENTIALS.md](CREDENTIALS.md), "The job's
+  evidence").
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes

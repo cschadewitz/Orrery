@@ -45,6 +45,17 @@
  * 1 when there is no report to qualify (`report.json` is not there or is not a valid report
  * of the harness's) or a verdict could not be made; and with 2 when it was not called as
  * above. It does not write over a file.
+ *
+ *   node tools/benchmarks/memory/qualify.js --again <artifact.zip>
+ *
+ * **Making it again.** A qualified report is not taken at its word either. A run uploads its
+ * evidence files and its qualified report as one artifact (`ARTIFACT`: the files in
+ * `evidence/`, the report beside it), and `madeAgain` is given that archive: it reads the
+ * files out of it (artifact.js), qualifies them here, with this checkout's gate file, lock
+ * and files of `jq`, and gives the report only where what it made is, byte for byte, the
+ * qualified report the archive holds. A qualified report without its files, with other files
+ * than it was made from, or made under another gate or lock than this checkout's, is no
+ * report. `--again` says which it is, and exits with 0 or 1.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -53,6 +64,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { filesOf } from "./artifact.js";
 import { loadGate } from "./gate.js";
 import { readLock } from "./install-agents.js";
 import { JOB_FIELDS, jobProblems, sameJob } from "./job.js";
@@ -88,6 +100,9 @@ const isRecord = (value) => value !== null && typeof value === "object" && !Arra
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const digestOf = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
+/** A verdict that could not be made: a fault of this side, and no finding about any file. */
+export class VerdictError extends Error {}
+
 /**
  * Whether the verdict of `row` holds of `value`: `jq` runs the committed file on it and says
  * yes (status 0) or anything else. Throws where `jq` did not get as far as a verdict (it is
@@ -101,10 +116,12 @@ export function jqVerdict(row, value) {
     stdio: ["pipe", "ignore", "ignore"],
     timeout: 60_000,
   });
-  if (ran.error) throw new Error(`jq could not be run for the verdict of ${row}: ${ran.error.message}`);
+  if (ran.error) throw new VerdictError(`jq could not be run for the verdict of ${row}: ${ran.error.message}`);
   // 2 is a mistake in how jq was called and 3 a program that does not compile (jq's manual).
   if (ran.status === null || ran.status === 2 || ran.status === 3)
-    throw new Error(`jq made no verdict of ${row} (${ran.status === null ? `signal ${ran.signal}` : ran.status})`);
+    throw new VerdictError(
+      `jq made no verdict of ${row} (${ran.status === null ? `signal ${ran.signal}` : ran.status})`,
+    );
   return ran.status === 0;
 }
 
@@ -204,6 +221,44 @@ export function readEvidence(dir) {
   return files;
 }
 
+/** Where a run's artifact holds the files of its evidence, and its qualified report. */
+export const ARTIFACT = { evidence: "evidence/", qualified: "qualified.json" };
+
+/**
+ * The qualified report of the artifact `zip` (an archive's bytes), made again from the
+ * evidence files in it: `{ report }` where that is, byte for byte, the qualified report the
+ * artifact holds, and `{ problem }`, a sentence, where it is not or none could be made.
+ * `gate`, `lockSha256` and `verdict` are `qualify`'s, and this side's own.
+ */
+export function madeAgain({ zip, gate, lockSha256, verdict = jqVerdict }) {
+  const names = Object.values(EVIDENCE_FILES);
+  let read;
+  try {
+    read = filesOf(zip, [ARTIFACT.qualified, ...names.map((name) => `${ARTIFACT.evidence}${name}`)], {
+      limit: EVIDENCE_BYTES,
+    });
+  } catch (error) {
+    return { problem: `the artifact could not be read: ${error.message}` };
+  }
+  const given = read[ARTIFACT.qualified];
+  if (given === null) return { problem: `the artifact holds no ${ARTIFACT.qualified}` };
+  let made;
+  try {
+    made = qualify({
+      files: Object.fromEntries(names.map((name) => [name, read[`${ARTIFACT.evidence}${name}`]])),
+      gate,
+      lockSha256,
+      verdict,
+    });
+  } catch (error) {
+    if (error instanceof VerdictError) throw error;
+    return { problem: `the artifact's files give no qualified report: ${error.message}` };
+  }
+  return Buffer.from(bytesOf(made), "utf8").equals(given)
+    ? { report: made }
+    : { problem: "the artifact's qualified report is not the one its files give" };
+}
+
 /** A qualified report's evidence and reasons as lines. Everything printed is this file's own words. */
 export function render(qualified) {
   const { evidence, diagnostic, qualifies } = qualified;
@@ -218,16 +273,36 @@ export function render(qualified) {
   return ["The rows of the job's evidence:", ...rows, "What the report's figures are:", ...figures].join("\n");
 }
 
+/** What a message says, with nothing in it that a job's log would read as a command. */
+const plain = (message) => String(message).replace(/[^A-Za-z0-9 _.,:;/"'()[\]=+-]/g, "?");
+
 function main() {
   let values;
   try {
-    ({ values } = parseArgs({ options: { evidence: { type: "string" }, out: { type: "string" } } }));
+    ({ values } = parseArgs({
+      options: { evidence: { type: "string" }, out: { type: "string" }, again: { type: "string" } },
+    }));
   } catch {
     values = {};
   }
-  if (!values.evidence || !values.out) {
-    process.stderr.write("usage: qualify.js --evidence <dir> --out <file>\n");
+  const asked = values.again ? !values.evidence && !values.out : values.evidence && values.out;
+  if (!asked) {
+    process.stderr.write("usage: qualify.js --evidence <dir> --out <file> | qualify.js --again <artifact.zip>\n");
     process.exit(2);
+  }
+  if (values.again) {
+    let again;
+    try {
+      again = madeAgain({ zip: readFileSync(values.again), gate: loadGate(), lockSha256: readLock().sha256 });
+    } catch (error) {
+      again = { problem: error.message };
+    }
+    if (again.report) {
+      process.stdout.write(`The artifact's qualified report is the one its files give.\n${render(again.report)}\n`);
+      return;
+    }
+    process.stderr.write(`The artifact holds no report that counts: ${plain(again.problem)}\n`);
+    process.exit(1);
   }
   try {
     const qualified = qualify({
@@ -239,8 +314,7 @@ function main() {
     process.stdout.write(`${render(qualified)}\n`);
   } catch (error) {
     // A message may hold a value of a file, and a job's log is read for commands.
-    const plain = String(error.message).replace(/[^A-Za-z0-9 _.,:;/"'()[\]=+-]/g, "?");
-    process.stderr.write(`No qualified report was made: ${plain}\n`);
+    process.stderr.write(`No qualified report was made: ${plain(error.message)}\n`);
     process.exit(1);
   }
 }

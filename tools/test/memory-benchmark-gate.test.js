@@ -10,7 +10,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { GATE_FILE, evaluateGate, evaluateRun, gateProblems, loadGate } from "../benchmarks/memory/gate.js";
+import { GATE_FILE, evaluateGate, evaluateRun, gateProblems, loadGate, uncounted } from "../benchmarks/memory/gate.js";
 import { REPORT_SCHEMA_VERSION, stamp as stampOf, totalsOf, validateReport } from "../benchmarks/memory/report.js";
 
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-gate-test-"));
@@ -422,6 +422,23 @@ describe("memory benchmark: the gate verdict", () => {
       passing(),
     ]);
     expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 2 });
+    // So does a run that has no report to count: it is in the history, and passed for no arm.
+    const none = uncounted("the run uploaded no artifact");
+    expect(evaluateRun(gate, none).arms["orca-memory"]).toEqual({
+      pass: false,
+      reasons: ["the run has no report that counts: the run uploaded no artifact"],
+      configurations: {},
+      pins: null,
+    });
+    const broken = evaluateGate(gate, [passing(), passing(), passing(), none, passing(), passing()]);
+    expect(broken).toMatchObject({ pass: false, runs: 6 });
+    expect(broken.arms["orca-memory"]).toMatchObject({ pass: false, streak: 2 });
+    const last = evaluateGate(gate, [passing(), passing(), passing(), none]);
+    expect(last.arms["orca-memory"]).toMatchObject({
+      pass: false,
+      streak: 0,
+      latest: { pass: false, reasons: ["the run has no report that counts: the run uploaded no artifact"] },
+    });
     // A report that does not say is not taken to qualify.
     const silent = passing();
     delete silent.qualifies;

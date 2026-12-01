@@ -15,9 +15,20 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { zipOf } from "./memory-benchmark-zip.js";
+
 import { loadGate } from "../benchmarks/memory/gate.js";
 import { installRecord, readLock } from "../benchmarks/memory/install-agents.js";
-import { bytesOf, qualify, readEvidence, render, scheduled } from "../benchmarks/memory/qualify.js";
+import {
+  ARTIFACT,
+  VerdictError,
+  bytesOf,
+  madeAgain,
+  qualify,
+  readEvidence,
+  render,
+  scheduled,
+} from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, REPORT_SCHEMA_VERSION, stamp, validateReport } from "../benchmarks/memory/report.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -410,7 +421,122 @@ describe("memory benchmark: qualify.js", () => {
     for (const args of [[], ["--evidence", dir], ["--out", none], ["--evidence", dir, "--out", none, "--force"]]) {
       const usage = run(...args);
       expect(usage.status).toBe(2);
-      expect(usage.stderr).toBe("usage: qualify.js --evidence <dir> --out <file>\n");
+      expect(usage.stderr).toBe(
+        "usage: qualify.js --evidence <dir> --out <file> | qualify.js --again <artifact.zip>\n",
+      );
+    }
+  });
+});
+
+describe("memory benchmark: a qualified report made again from its artifact", () => {
+  /** The artifact of a run: its evidence files under `evidence/`, and the qualified report beside them. */
+  const artifact = (made, { report = bytesOf(qualify({ files: filesOf(made), gate, lockSha256 })), also = [] } = {}) =>
+    zipOf([
+      ...Object.entries(filesOf(made))
+        .filter(([, bytes]) => bytes)
+        .map(([name, bytes]) => ({ name: `${ARTIFACT.evidence}${name}`, bytes })),
+      ...(report === null ? [] : [{ name: ARTIFACT.qualified, bytes: Buffer.from(report) }]),
+      ...also,
+    ]);
+  const again = (zip, under = gate) => madeAgain({ zip, gate: under, lockSha256 });
+
+  it("gives the report where the files give the same one, byte for byte", () => {
+    const made = content();
+    const expected = qualify({ files: filesOf(made), gate, lockSha256 });
+    expect(again(artifact(made))).toEqual({ report: expected });
+    // Whatever else the run uploaded is not looked at.
+    const also = [{ name: "work-output.txt", bytes: Buffer.from("what the agents printed\n") }];
+    expect(again(artifact(made, { also }))).toEqual({ report: expected });
+    // A run of another job, or one with a file missing, has a report as well: it qualifies for less.
+    const other = content({ ...JOB, event: "pull_request" });
+    other.install = undefined;
+    expect(again(artifact(other)).report.diagnostic.leaks).toEqual(["no-boundary-check", "not-the-scheduled-job"]);
+  });
+
+  it("gives no report where the one in the artifact is not the one its files give", () => {
+    const made = content();
+    const honest = qualify({ files: filesOf(made), gate, lockSha256 });
+    const different = { problem: "the artifact's qualified report is not the one its files give" };
+    // A qualified report that says more than its files do.
+    const better = { ...honest, ...stamp([]), evidence: { ...honest.evidence, holds: { ...ALL_HOLD, counts: true } } };
+    expect(validateReport(better)).toEqual([]);
+    expect(again(artifact(made, { report: bytesOf(better) }))).toEqual(different);
+    // The same report written another way is not the same bytes.
+    expect(again(artifact(made, { report: JSON.stringify(honest) }))).toEqual(different);
+    expect(again(artifact(made, { report: `${bytesOf(honest)}\n` }))).toEqual(different);
+    // Files that were changed after the report was made, or are not the ones it was made from.
+    const changed = content();
+    changed.boundary.results[5].ok = false;
+    expect(again(artifact(changed, { report: bytesOf(honest) }))).toEqual(different);
+    const dropped = content();
+    dropped.grading = undefined;
+    expect(again(artifact(dropped, { report: bytesOf(honest) }))).toEqual(different);
+    const moved = content({ ...JOB, runAttempt: "2" });
+    expect(again(artifact(moved, { report: bytesOf(honest) }))).toEqual(different);
+    // The same artifact under another gate file than the one it was made under.
+    const under = { ...gate, digest: `sha256:${"0".repeat(64)}` };
+    expect(again(artifact(made), under)).toEqual(different);
+    expect(madeAgain({ zip: artifact(made), gate, lockSha256: "0".repeat(64) })).toEqual(different);
+  });
+
+  it("gives no report where the artifact has none, or cannot be read", () => {
+    const made = content();
+    expect(again(artifact(made, { report: null }))).toEqual({ problem: "the artifact holds no qualified.json" });
+    // The qualified report alone, without the files it was made from.
+    const alone = zipOf([{ name: ARTIFACT.qualified, bytes: Buffer.from(bytesOf(qualified())) }]);
+    expect(again(alone)).toEqual({
+      problem: "the artifact's files give no qualified report: report.json is not there, or is not JSON",
+    });
+    // The files at the top of the archive are not the files of its evidence.
+    const flat = zipOf(
+      Object.entries(filesOf(made))
+        .map(([name, bytes]) => ({ name, bytes }))
+        .concat([{ name: ARTIFACT.qualified, bytes: Buffer.from(bytesOf(qualified())) }]),
+    );
+    expect(again(flat).problem).toContain("report.json is not there");
+    const twice = artifact(made, { also: [{ name: ARTIFACT.qualified, bytes: Buffer.from("{}") }] });
+    expect(again(twice)).toEqual({
+      problem: 'the artifact could not be read: the archive holds "qualified.json" more than once',
+    });
+    expect(again(Buffer.from("not an archive, only words of some length"))).toEqual({
+      problem: "the artifact could not be read: the archive does not end with the record of its directory",
+    });
+    // A verdict that could not be made is a fault of this side, and is not a finding about the artifact.
+    const broken = () => {
+      throw new VerdictError("jq could not be run");
+    };
+    expect(() => madeAgain({ zip: artifact(made), gate, lockSha256, verdict: broken })).toThrow("jq could not be run");
+  });
+
+  it("says which it is, as a program", () => {
+    const made = content();
+    const good = join(scratch, "good.zip");
+    writeFileSync(good, artifact(made));
+    const ran = spawnSync(process.execPath, [program, "--again", good], { encoding: "utf8" });
+    expect(ran.stderr).toBe("");
+    expect(ran.status).toBe(0);
+    expect(ran.stdout).toBe(
+      `The artifact's qualified report is the one its files give.\n${render(qualify({ files: filesOf(made), gate, lockSha256 }))}\n`,
+    );
+    const bad = join(scratch, "bad.zip");
+    writeFileSync(bad, artifact(made, { report: "{}\n" }));
+    const refused = spawnSync(process.execPath, [program, "--again", bad], { encoding: "utf8" });
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toBe("");
+    expect(refused.stderr).toBe(
+      "The artifact holds no report that counts: the artifact's qualified report is not the one its files give\n",
+    );
+    const missing = spawnSync(process.execPath, [program, "--again", join(scratch, "nowhere.zip")], {
+      encoding: "utf8",
+    });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toMatch(/^The artifact holds no report that counts: ENOENT[ -~]+\n$/);
+    for (const args of [
+      ["--again", good, "--out", join(scratch, "x.json")],
+      ["--again", good, "--evidence", scratch],
+    ]) {
+      const usage = spawnSync(process.execPath, [program, ...args], { encoding: "utf8" });
+      expect(usage.status).toBe(2);
     }
   });
 });
