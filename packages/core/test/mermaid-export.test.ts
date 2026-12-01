@@ -168,3 +168,24 @@ describe("Mermaid export (#1315)", () => {
     expect(md.split("\n")[1]).toBe('title: "x: y"');
   });
 });
+
+describe("Mermaid titles on one line (#1315 review)", () => {
+  const title = (t: string) => toMermaid(graph({}, []), t);
+  it.each([
+    ["a\nb", "title: a b"],
+    ["a \t\n\t b", "title: a b"],
+    ["a\r\nb\rc", "title: a b c"],
+    ["a\n\n\nb", "title: a b"],
+    ["a  b", "title: a  b"],
+    ["\n a", 'title: " a"'],
+  ])("%j is written as %j", (input, expected) => {
+    expect(title(input).split("\n")[1]).toBe(expected);
+  });
+
+  it("does linear work on long runs of whitespace", () => {
+    const started = performance.now();
+    title(`a${" ".repeat(200_000)}b`);
+    title(`a${" \n".repeat(100_000)}b`);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});

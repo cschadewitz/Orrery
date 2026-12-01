@@ -85,7 +85,29 @@ export function mermaidIds(ids: Iterable<string>): (id: string) => string {
 
 /** A diagram title for the `title:` line of Mermaid's front matter: plain text as it is, anything else quoted. */
 export function mermaidTitle(title: string): string {
-  const oneLine = title.replace(/\s*(?:\r\n|\r|\n)\s*/g, " ");
-  if (/^[\p{L}\p{N}][\p{L}\p{N} .,()/+_-]*$/u.test(oneLine) && !/ $/.test(oneLine)) return oneLine;
+  const oneLine = joinLines(title);
+  if (/^[\p{L}\p{N}][\p{L}\p{N} .,()/+_-]*$/u.test(oneLine) && !oneLine.endsWith(" ")) return oneLine;
   return JSON.stringify(oneLine);
+}
+
+const WHITESPACE = /\s/u;
+/**
+ * `text` on one line: each line break, with the whitespace around it, becomes one space. A single pass, each
+ * character read once and moved at most once, so its work is linear in `text` even for long runs of whitespace.
+ */
+function joinLines(text: string): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (ch !== "\n" && ch !== "\r") {
+      out.push(ch);
+      i++;
+      continue;
+    }
+    while (out.length > 0 && WHITESPACE.test(out[out.length - 1]!)) out.pop();
+    out.push(" ");
+    while (i < text.length && WHITESPACE.test(text[i]!)) i++;
+  }
+  return out.join("");
 }
