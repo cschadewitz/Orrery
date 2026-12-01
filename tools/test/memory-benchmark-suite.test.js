@@ -503,13 +503,15 @@ describe("memory benchmark: the leak detector", () => {
       "git rev-list on the copy ended with 128",
     );
     await expect(onCopy({ status: null, stdout: "" })("show", id)).rejects.toThrow(
-      "git show on the copy was ended at a limit",
+      "git show on the copy ended with no status",
     );
-    // A `git` that could not be run at all is an error as it comes.
-    const none = gitOnCopy(async () => {
-      throw new Error("no sandbox");
-    }, "/copy");
-    await expect(commitsOf(none)).rejects.toThrow("no sandbox");
+    // A `git` that could not be run at all, or was ended at a limit, is an error as it comes.
+    for (const why of ["no sandbox", "the work had not ended after 60000 ms, and was ended"]) {
+      const none = gitOnCopy(async () => {
+        throw new Error(why);
+      }, "/copy");
+      await expect(commitsOf(none)).rejects.toThrow(why);
+    }
   });
 });
 
