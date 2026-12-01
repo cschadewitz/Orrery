@@ -297,9 +297,11 @@ diagnostic. After that, a job in which it did not pass stamps its report the sam
 suite's graders (#1389) import the work into their own process today, so their results are
 diagnostic until they are changed.
 
-**How the gate is kept to it.** The harness stamps each report with which measurements
-qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks
-and of the grading acceptance check. `grades` qualifies only when every check of the report
+**How the gate is kept to it.** Each report is stamped with which measurements qualified in
+that job (`cost`, `leaks`, `grades`). The harness names what it knows of how it made the
+report. The results of the job's boundary checks and of the grading acceptance check are not
+the harness's to state: they reach a report as [The job's evidence](#the-jobs-evidence) says.
+`grades` qualifies only when every check of the report
 does: one grade from work that was loaded or started by a trusted process makes the report's
 grades diagnostic.
 A report from a pull request, a developer's machine or a job where a check did not run says
@@ -317,7 +319,8 @@ every report today:
 - `no-boundary-check`. The second half is not built: nothing tells the harness which job it
   runs in or what that job's boundary checks and acceptance check found, so no report holds
   those results, and none can qualify for anything. That is for the scheduled workflow
-  (step 5) to supply, and what it supplies is reviewed with it.
+  (step 5) to supply, and what it supplies is reviewed with it: the design is
+  [The job's evidence](#the-jobs-evidence).
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git` on the agents' side, so a count of none is that side's word
@@ -500,6 +503,100 @@ harness's log goes to a file and is not printed into the job's log.
 - **Other systems.** Scheduled runs are on GitHub-hosted Linux runners only (one job per
   machine, discarded after). The job refuses to start anywhere else. Windows and macOS are not
   covered.
+
+## The job's evidence
+
+**Status: a design, not built. It is the second half of the report's stamp ("How the gate is
+kept to it"), and part of step 5.**
+
+The harness knows how it made a report: which account it ran as, how the work was run, where
+the commits were read. It names those reasons itself. It does not know whether the sandbox it
+ran beside was a boundary, or whether the grading holds against work that attacks it. Two
+other programs of the job found that out (the boundary check and the grading acceptance
+check), and a report that said "they held" would be giving its own word for another program's
+finding. So the
+harness names `no-boundary-check` in every report it writes, and goes on doing so. No option of
+`run.js` takes the reason off.
+
+**A program of its own takes it off, from files.** `qualify.js`, which the job runs after the
+benchmark as the workflow's account, is given files and nothing else:
+
+| File | Written by | What has to hold |
+| --- | --- | --- |
+| `job.json` | the job's first step, from the runner's own variables: workflow, run id, run attempt, commit, branch, event | the workflow is the scheduled one, the branch is `main`, the event is `schedule` or `workflow_dispatch` |
+| `boundary.json` | `boundary-check.js` | the committed `boundary-holds.jq` exits 0 on it |
+| `grading.json` | the grading acceptance check (step 4) | its committed verdict, a file of `jq` as the boundary check's is, exits 0 on it |
+| `outside.json` | `run-outside.js`, about the benchmark's own command | it ran, beside a sandbox every check of which held |
+| `install.json` | `install-agents.js`, installing from the committed lock of the agents' whole dependency graph | the digest it names is the digest of the lock at the job's commit |
+| each proxy's state file | the proxy | there is one for every provider the report has calls of, it stopped without a failure, and its counts are the gateway's ("How each claim is checked") |
+| `report.json` | `run.js` | it is a valid report, made under the gate file at the job's commit, and names `no-boundary-check` and no other reason under each figure |
+
+Every program in that table is given `job.json` and copies it into what it writes, and
+`qualify.js` requires each file to hold the same one, so that a file of another run is never
+taken for this run's. The verdict on `boundary.json` and `grading.json` is made again here, by
+the same files of `jq` the job's own steps use, from the rows: a `status` or an `ok` in a file
+is not taken for it.
+
+What it writes is the qualified report: `report.json` with the reasons it found, and with the
+job and the SHA-256 digest of each file above (`evidence`). Where the rows of
+`boundary.json`, `outside.json`, `install.json` and `report.json` hold, and every file holds
+the same job, `no-boundary-check` is not named. Where one of them does not, it stays. Three
+reasons are new, and only `qualify.js` names them:
+
+- `no-grading-check`, against the grades, where the row of `grading.json` does not hold;
+- `no-count-comparison`, against the cost, where a proxy's row does not hold;
+- `not-the-scheduled-job`, against all three, where the row of `job.json` does not.
+
+A file that is not there is a row that does not hold, and so is one that holds another job:
+what is missing or does not match counts for nothing. A report without `evidence` has to name
+`no-boundary-check`, and a report that does not name it has to have `evidence`: the report's
+schema says so (`report.js`).
+
+The pull request job runs `qualify.js` too, on its stand-in run, so the whole path is made on
+every pull request. That report keeps every reason that is true of it: it is not the
+scheduled job's, and a run with the stand-in model has no proxy and so no comparison of
+counts. The job requires that it qualifies for nothing and names `not-the-scheduled-job`. It
+does not require that this is the only reason, which would ask the program to pass over what
+the run lacks. That the event alone keeps a report from qualifying is shown by a test, on a
+made-up set of files in which every other row holds.
+
+**The gate does not take the qualified report's word either.** Qualifying is a function of the
+files: the same files give the same report, byte for byte. The gate is given a run's whole
+artifact, makes the qualified report again from the files in it, and counts the run only when
+what it made is the report it was given. A qualified report without its files counts for
+nothing. What makes it again is the gate's own: `qualify.js`, the two files of `jq` and the
+schema of each file are taken from the checkout the gate runs from, chosen before any
+artifact is opened. An artifact is data. Nothing in one is run, and nothing in one says how
+it is to be judged. There is one implementation of each verdict, the reviewed file of `jq`,
+for the job's step, for `qualify.js` and for the gate.
+
+**Which run an artifact is of is GitHub's word, not the artifact's.** The gate's history is
+collected by a program (`history.js`) that asks the API for the completed runs of the
+scheduled workflow on `main`, newest first, and downloads the artifact each one uploaded. It
+requires `job.json` in the artifact to name the run the API listed the artifact under: the
+same workflow, run id, attempt, commit, branch and event, none of which a later push or a
+re-run changes for that attempt. A run that has no artifact, whose artifact is of another run
+or attempt, or whose report does not come out the same is a run that did not pass: it is in
+the history, and it ends a count of runs in a row.
+
+**What this rests on, and its limit.** The boundary it serves is the one this page draws: the
+agents' account and the work's account are not trusted, and neither can read or write the
+files in the table or what the job uploads. Against them, making the report again from the
+files, with GitHub's word for which run made the artifact, is enough. It rests on the workflow
+file and the programs at the job's commit, which are reviewed code on `main`, and on GitHub
+for the run.
+
+It is not independent of the workflow's own account. That account wrote every file in the
+table and uploaded them, so if it is compromised, or the harness is at fault, every file can
+say what it likes and all of this agrees with it. A signature or an attestation made by that
+same account would not close the gap: it would vouch for what the account gave it. Closing it
+takes a producer of evidence that the job's account cannot write, protected separately. This
+design does not have one, and no report it qualifies is evidence against a compromised
+workflow account.
+
+**What a scheduled run needs before any figure of it qualifies**, beside the keys: the work's
+account and the grading acceptance check in the job (step 4), the agents installed from the
+lock, and this.
 
 ## Considered and not chosen
 
