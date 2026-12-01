@@ -37,7 +37,15 @@ import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { loadGate } from "../benchmarks/memory/gate.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
-import { AGENTS_PACKAGE, packagesOf, prepareAgentsDirectory } from "../benchmarks/memory/install-agents.js";
+import {
+  AGENTS_PACKAGE,
+  lockProblems,
+  manifestOf,
+  packagesOf,
+  prepareAgentsDirectory,
+  prepareLockedDirectory,
+  readLock,
+} from "../benchmarks/memory/install-agents.js";
 import { decide } from "../benchmarks/memory/person.js";
 import {
   DIAGNOSTIC_REASONS,
@@ -879,6 +887,150 @@ describe("memory benchmark: definitions", () => {
     expect(readdirSync(project)).toEqual(["package.json"]);
     expect(readdirSync(files)).toEqual(["notes.txt"]);
     expect(readFileSync(join(root, "empty/package.json"), "utf8")).toBe(used);
+  });
+
+  it("makes a locked install only into a directory it makes itself, and writes over nothing", async () => {
+    const root = join(scratch, "locked-directory");
+    mkdirSync(root);
+    const lock = { text: { manifest: '{ "name": "the-manifest" }\n', lock: '{ "lockfileVersion": 3 }\n' } };
+    // A directory that is not there is made, with the two files and nothing else.
+    prepareLockedDirectory(join(root, "new/nested"), lock);
+    expect(readdirSync(join(root, "new/nested")).sort()).toEqual(["package-lock.json", "package.json"]);
+    expect(readFileSync(join(root, "new/nested/package.json"), "utf8")).toBe(lock.text.manifest);
+    expect(readFileSync(join(root, "new/nested/package-lock.json"), "utf8")).toBe(lock.text.lock);
+
+    // Anything that is there already is refused: the directory it has just made, an empty
+    // one, one the other way of installing made, a file, and a link to a directory or to nothing.
+    const ours = join(root, "ours");
+    prepareAgentsDirectory(ours);
+    const manifest = readFileSync(join(ours, "package.json"), "utf8");
+    const theirLock =
+      '{ "lockfileVersion": 3, "packages": { "": {}, "node_modules/other": { "version": "9.9.9" } } }\n';
+    writeFileSync(join(ours, "package-lock.json"), theirLock);
+    mkdirSync(join(root, "empty"));
+    writeFileSync(join(root, "file"), "mine\n");
+    symlinkSync(join(root, "empty"), join(root, "link"));
+    symlinkSync(join(root, "nowhere"), join(root, "dangling"));
+    for (const name of ["new/nested", "ours", "empty", "file", "link", "dangling"])
+      expect(() => prepareLockedDirectory(join(root, name), lock)).toThrow(
+        "is there already: a locked install is made only into a directory it makes itself",
+      );
+    expect(readdirSync(join(root, "empty"))).toEqual([]);
+    expect(readFileSync(join(root, "file"), "utf8")).toBe("mine\n");
+    expect(existsSync(join(root, "nowhere"))).toBe(false);
+
+    // The installer itself, asked to install from the lock into a directory the other way of
+    // installing made: it refuses before anything is installed, and both files are as they were.
+    const installer = fileURLToPath(new URL("../benchmarks/memory/install-agents.js", import.meta.url));
+    const refused = await exec(process.execPath, [installer, ours, "--locked"]).then(
+      () => null,
+      (error) => error,
+    );
+    expect(refused?.code).toBe(2);
+    expect(refused.stderr).toContain(`${ours} is there already`);
+    expect(readdirSync(ours).sort()).toEqual(["package-lock.json", "package.json"]);
+    expect(readFileSync(join(ours, "package.json"), "utf8")).toBe(manifest);
+    expect(readFileSync(join(ours, "package-lock.json"), "utf8")).toBe(theirLock);
+  });
+
+  it("has a committed lock of the whole graph of the agents its own definitions name", () => {
+    const packages = packagesOf(loadDefinitions([BENCHMARK_DIR]));
+    const committed = readLock();
+    expect(lockProblems(packages, committed)).toEqual([]);
+    expect(committed.manifest).toEqual(manifestOf(packages));
+    expect(committed.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // More than the packages named: what they depend on is in it too.
+    expect(Object.keys(committed.lock.packages).length - 1).toBeGreaterThan(packages.length);
+  });
+
+  it("takes a lock only for the packages named, each package of it an archive of the registry with its digest", () => {
+    const packages = ["@scope/adapter@1.2.3", "runtime@0.9.0"];
+    const integrity = `sha512-${"A".repeat(86)}==`;
+    const entry = (name, version) => ({
+      version,
+      resolved: `https://registry.npmjs.org/${name}/-/${name.split("/").at(-1)}-${version}.tgz`,
+      integrity,
+    });
+    const good = () => ({
+      manifest: manifestOf(packages),
+      lock: {
+        name: AGENTS_PACKAGE,
+        lockfileVersion: 3,
+        packages: {
+          "": { name: AGENTS_PACKAGE, dependencies: { "@scope/adapter": "1.2.3", runtime: "0.9.0" } },
+          "node_modules/@scope/adapter": entry("@scope/adapter", "1.2.3"),
+          "node_modules/runtime": entry("runtime", "0.9.0"),
+          "node_modules/below": entry("below", "3.0.0"),
+        },
+      },
+    });
+    expect(manifestOf(packages)).toEqual({
+      name: AGENTS_PACKAGE,
+      private: true,
+      dependencies: { "@scope/adapter": "1.2.3", runtime: "0.9.0" },
+    });
+    expect(lockProblems(packages, good())).toEqual([]);
+    const changed = (change) => {
+      const lock = good();
+      change(lock);
+      return lockProblems(packages, lock);
+    };
+    // A definition moved to another version, or names another package, since the lock was made.
+    expect(lockProblems(["@scope/adapter@1.2.4", "runtime@0.9.0"], good())).toEqual([
+      "the lock's manifest does not name the packages the definitions name, each at its version",
+      "the lock was not made for the packages the definitions name",
+      "the lock does not hold @scope/adapter at 1.2.4",
+    ]);
+    expect(lockProblems([...packages, "third@1.0.0"], good())).toHaveLength(3);
+    expect(lockProblems(["runtime@0.9.0"], good())).toHaveLength(2);
+    // The manifest and the lock have to agree with the definitions each by itself.
+    expect(changed(({ manifest }) => void (manifest.dependencies.runtime = "^0.9.0"))).toEqual([
+      "the lock's manifest does not name the packages the definitions name, each at its version",
+    ]);
+    expect(changed(({ manifest }) => void (manifest.scripts = { postinstall: "id" }))).toEqual([
+      "the lock's manifest does not name the packages the definitions name, each at its version",
+    ]);
+    expect(changed(({ lock }) => void (lock.packages[""].dependencies.other = "1.0.0"))).toEqual([
+      "the lock was not made for the packages the definitions name",
+    ]);
+    expect(changed(({ lock }) => void (lock.packages["node_modules/runtime"].version = "0.9.1"))).toEqual([
+      "the lock does not hold runtime at 0.9.0",
+    ]);
+    // Every package of the graph: a version, an archive of the registry, a digest of it.
+    expect(changed(({ lock }) => void (lock.lockfileVersion = 2))).toEqual([
+      "the lock is not an npm lock of version 3",
+    ]);
+    expect(changed(({ lock }) => void delete lock.packages["node_modules/below"].version)).toEqual([
+      "node_modules/below has no version",
+    ]);
+    for (const resolved of [
+      undefined,
+      "https://example.com/below.tgz",
+      "git+ssh://git@github.com/a/below.git#abc",
+      "file:../below",
+    ])
+      expect(changed(({ lock }) => void (lock.packages["node_modules/below"].resolved = resolved))).toEqual([
+        "node_modules/below is not an archive on the npm registry",
+      ]);
+    for (const digest of [undefined, "sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=", "sha512-short"])
+      expect(changed(({ lock }) => void (lock.packages["node_modules/below"].integrity = digest))).toEqual([
+        "node_modules/below has no SHA-512 digest of its archive",
+      ]);
+    expect(changed(({ lock }) => void (lock.packages["../elsewhere"] = entry("elsewhere", "1.0.0")))).toEqual([
+      "../elsewhere: the lock holds something that is not a package",
+    ]);
+    expect(
+      changed(({ lock }) => void (lock.packages["node_modules/linked"] = { resolved: "../linked", link: true })),
+    ).toEqual(["node_modules/linked has no version"]);
+    expect(
+      lockProblems(packages, { manifest: manifestOf(packages), lock: { lockfileVersion: 3, packages: {} } }),
+    ).toEqual([
+      "the lock was not made for the packages the definitions name",
+      "the lock holds no package",
+      "the lock does not hold @scope/adapter at 1.2.3",
+      "the lock does not hold runtime at 0.9.0",
+    ]);
+    expect(lockProblems(packages, {})).toContain("the lock is not an npm lock of version 3");
   });
 });
 
