@@ -2,14 +2,23 @@
 
 The Agents surface's **Connect an agent** (also in the command palette, and beside "Add agents
 entry" in Config's form) adds an agent in four steps: choose it, check that its command is
-installed and sign it in yourself, pick its roles and an optional default model, then save and
+installed and sign it in, pick its roles and an optional default model, then save and
 test. It writes the same `agents:` entry you would write by hand, through Config's own validate,
 save and apply, restarts the daemon when the change needs it, and runs **Test connection**.
 Cancelling before the last step writes nothing.
 
-The app installs nothing and signs in to nothing. It shows the install and sign-in commands
-below for you to run in a terminal, and looks for the command on the computer running the app
-(the daemon starts the agent where it runs, so Test connection is the check that counts).
+The app installs nothing. It shows the install and sign-in commands below for you to run in a
+terminal, and looks for the command on the computer running the app (the daemon starts the agent
+where it runs, so Test connection is the check that counts).
+
+Codex and GitHub Copilot CLI can also be signed in from the app (#1372). **Sign in to Codex**
+(or Copilot) runs the agent's own device-code sign-in on this computer: `codex login
+--device-auth`, from the `codex` installed beside `codex-acp`, or `<command> login --device-code`
+with the profile's `COPILOT_HOME`. The panel shows the code to enter and **Open sign-in page**,
+which opens the agent's page (only one on `auth.openai.com` or `github.com`) in your browser, and
+says when the agent reports it is signed in. **Cancel sign-in**, leaving the step or closing the
+panel stops the sign-in. The agent keeps its credential where it always does; the app stores and
+sends none, and keeps none of what the agent prints. The other agents' sign-ins are run yourself.
 
 Each choice is the documented launch profile, listed here. `packages/app/src/agent-presets.ts`
 holds the same values, and `packages/app/test/agent-presets-docs.test.ts` fails if the two differ
