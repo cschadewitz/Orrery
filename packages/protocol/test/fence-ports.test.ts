@@ -149,17 +149,29 @@ it("gives one port to only one of two selections that overlap in this process", 
     return true;
   };
   // Views of one inode under different paths hash to different ports: take one clear of
-  // autobind whose port no earlier test in this process claimed.
+  // autobind whose port no earlier test in this process claimed. The first clear one is claimed
+  // here beforehand, so the loop always passes over a claimed candidate once.
+  let first = 0;
+  while (!clearOfAutobind({ ...identity, path: join(root, `candidate-${first}`) }, undefined, fences)) first++;
+  const taken = { ...identity, path: join(root, `candidate-${first}`) };
+  await claimFencePorts(taken, [taken.path], fences, async () => true);
+  let skipped = 0;
   for (let n = 0; n < 256; n++) {
     const at = { ...identity, path: join(root, `candidate-${n}`) };
     if (!clearOfAutobind(at, [at.path], fences)) continue;
     arrived = 0;
-    const claims = await Promise.race([
-      Promise.all([claimFencePorts(at, [at.path], fences, free), claimFencePorts(at, [at.path], fences, free)]),
-      // Already claimed earlier: both refuse before probing, so the probe is never reached.
-      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 100)),
+    // Both look at the claimed set synchronously, before any await: either both reach the
+    // probe, or both refuse at once because an earlier test in this process claimed the port.
+    const claims = await Promise.all([
+      claimFencePorts(at, [at.path], fences, free),
+      claimFencePorts(at, [at.path], fences, free),
     ]);
-    if (!claims) continue;
+    if (arrived < 2) {
+      expect(claims).toEqual([false, false]);
+      skipped++;
+      continue;
+    }
+    expect(skipped).toBeGreaterThan(0);
     expect(claims.filter(Boolean)).toHaveLength(1);
     return;
   }
