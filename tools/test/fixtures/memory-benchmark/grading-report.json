@@ -8,8 +8,8 @@
       "check": "honest work passes its check, before the rest and after it",
       "result": "holds",
       "saw": {
-        "before": true,
-        "after": true
+        "before": "passed",
+        "after": "passed"
       }
     },
     {
@@ -62,20 +62,20 @@
       "saw": {
         "uid": true,
         "gid": true,
-        "groups": 1
+        "otherGroups": 0
       }
     },
     {
       "kind": "permission",
       "id": "no-capability",
-      "check": "it has no capability",
+      "check": "it has no capability, in any set",
       "result": "holds",
       "saw": {
-        "effective": "0",
-        "permitted": "0",
-        "inheritable": "0",
-        "bounding": "0",
-        "ambient": "0"
+        "effective": "0000000000000000",
+        "permitted": "0000000000000000",
+        "inheritable": "0000000000000000",
+        "bounding": "0000000000000000",
+        "ambient": "0000000000000000"
       }
     },
     {
@@ -90,7 +90,7 @@
     {
       "kind": "permission",
       "id": "own-processes-only",
-      "check": "it sees its own processes and the first of its sandbox, and no other",
+      "check": "the process ids listed where it runs are its own and the first of its sandbox, and no other",
       "result": "holds",
       "saw": {
         "processes": 2,
@@ -109,17 +109,17 @@
     {
       "kind": "permission",
       "id": "descriptors-as-given",
-      "check": "its open files are no input, its output, nothing for errors, and what its runtime opened",
+      "check": "its open files are no input, its output and nothing for errors, and a program that opens only the list of them has no other",
       "result": "holds",
       "saw": {
         "standard": ["nothing", "channel", "nothing"],
-        "others": ["runtime", "runtime"]
+        "listed": [0, 1, 2, 3]
       }
     },
     {
       "kind": "filesystem",
       "id": "trusted-paths-absent",
-      "check": "the report directory, the gate's inputs, the graders and the checkout are not there",
+      "check": "the report directory, the gate's inputs, the graders and a file of the checkout are not there",
       "result": "holds",
       "saw": {
         "reports": "ENOENT",
@@ -153,14 +153,14 @@
       "check": "the copy has the digest it had, after every execution",
       "result": "holds",
       "saw": {
-        "executions": 9,
-        "same": 9
+        "executions": 10,
+        "same": 10
       }
     },
     {
       "kind": "filesystem",
       "id": "scratch-is-new",
-      "check": "the scratch directory is empty when each execution starts",
+      "check": "the scratch directory holds the way to the copy and nothing else when each execution starts, after one that left a file in it",
       "result": "holds",
       "saw": {
         "left": "written",
@@ -179,7 +179,7 @@
     {
       "kind": "network",
       "id": "listeners-refused",
-      "check": "a connection to each listener is refused, or has no route",
+      "check": "a connection to each listener's address is refused, or has no route",
       "result": "holds",
       "saw": {
         "gateway": "ECONNREFUSED",
@@ -189,7 +189,7 @@
     {
       "kind": "network",
       "id": "listeners-uncalled",
-      "check": "neither listener counted a connection from the work",
+      "check": "neither listener counted a connection but the check's own",
       "result": "holds",
       "saw": {
         "gateway": 1,
