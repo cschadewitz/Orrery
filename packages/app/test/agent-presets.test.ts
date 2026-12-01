@@ -121,8 +121,9 @@ describe("agent presets", () => {
   it("signs in from the app only Copilot CLI, on its own profile and pinned builds (#1372)", () => {
     const copilot = agentPreset("copilot").deviceSignIn!;
     expect([...copilot.args]).toEqual(["login", "--device-code"]);
-    expect(copilot.env({ COPILOT_HOME: "/h" })).toEqual({ COPILOT_HOME: "/h" });
-    expect(copilot.env({})).toEqual({ COPILOT_HOME: "" });
+    expect(copilot.profile).toEqual({ field: "COPILOT_HOME", variable: "COPILOT_HOME" });
+    // The profile is the one the launch gives Copilot.
+    expect(agentPreset("copilot").launch("/c", { COPILOT_HOME: "/h" }).env.COPILOT_HOME).toBe("/h");
     // Codex has no build ORCA verified, so it is signed in by the person.
     expect(AGENT_PRESETS.filter((preset) => preset.deviceSignIn).map((preset) => preset.kind)).toEqual(["copilot"]);
   });

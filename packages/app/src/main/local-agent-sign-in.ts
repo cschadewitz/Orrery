@@ -13,6 +13,13 @@
  * - After that yes, the executable is copied into a new private directory, hashing the very
  *   bytes written, and only that copy runs, and only if it still hashes to the pin. A file
  *   changed at the path after the check, or during the dialog, is refused, not run.
+ * - The sign-in writes the account to the agent's profile directory (`COPILOT_HOME`), so that
+ *   destination is checked as well: a canonical absolute path with no link on it, every
+ *   directory on the way the person's or root's and closed to other writers, and the profile
+ *   itself the person's own and private (no access for group or others). It is named in the
+ *   confirmation. A missing profile is created private after the yes; an existing one must be
+ *   the same directory after the yes as before it. Anything else is refused before the spawn,
+ *   and the agent is given only that checked path.
  *
  * The agent prints a link and a code; only a link on one of the preset's origins is taken (the
  * same reader as a managed server's sign-in, #1236), and the output is otherwise neither kept
@@ -26,8 +33,9 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { basename, join } from "node:path";
+import type { Stats } from "node:fs";
+import { chmod, lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -52,6 +60,8 @@ export interface LocalSignInPlan {
   label: string;
   program: string;
   args: readonly string[];
+  /** Where the sign-in writes the account: the variable the agent reads, and the checked path. */
+  profile: { variable: string; path: string };
 }
 
 export interface LocalSignInOptions {
@@ -137,6 +147,65 @@ export async function stageExecutable(source: string, root: string): Promise<Sta
   }
 }
 
+const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "error";
+
+/** Every directory from `dir` up to the root: no link, the person's or root's, closed to others. */
+async function pathProblem(dir: string, what: string): Promise<string | undefined> {
+  const uid = process.getuid?.();
+  for (let path = dir; ; path = dirname(path)) {
+    let info: Stats;
+    try {
+      info = await lstat(path);
+    } catch (error) {
+      return `${path}, on the way to ${what}, cannot be checked (${errorCode(error)}).`;
+    }
+    if (info.isSymbolicLink()) return `${path}, on the way to ${what}, is a link. Give the path without links.`;
+    if (!info.isDirectory()) return `${path}, on the way to ${what}, is not a folder.`;
+    if (info.uid !== 0 && info.uid !== uid) return `${path}, on the way to ${what}, belongs to another user.`;
+    // A root-owned sticky folder such as /tmp is closed: no one else can replace an entry in it.
+    if (info.mode & 0o022 && !(info.uid === 0 && info.mode & 0o1000))
+      return `${path}, on the way to ${what}, can be changed by other users.`;
+    if (path === dirname(path)) return undefined;
+  }
+}
+
+/** The profile as it is now: its identity when it is a private folder of the person's, or why not. */
+export async function checkProfile(
+  path: string,
+  label: string,
+): Promise<{ missing: true } | { missing: false; dev: number; ino: number } | { refused: string }> {
+  const what = `${label} ${path}`;
+  if (!isAbsolute(path) || resolve(path) !== path)
+    return { refused: `${what} must be written as a plain absolute path (${resolve(path)}).` };
+  let info: Stats;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") return { refused: `${what} cannot be checked (${errorCode(error)}).` };
+    // Where it would be created: the nearest folder that exists must pass the same checks.
+    let parent = dirname(path);
+    for (;;) {
+      try {
+        await lstat(parent);
+        break;
+      } catch (missing) {
+        if (errorCode(missing) !== "ENOENT" || parent === dirname(parent))
+          return { refused: `${parent}, where ${what} would be created, cannot be checked (${errorCode(missing)}).` };
+        parent = dirname(parent);
+      }
+    }
+    const problem = await pathProblem(parent, what);
+    return problem ? { refused: problem } : { missing: true };
+  }
+  if (info.isSymbolicLink()) return { refused: `${what} is a link. Give the folder itself.` };
+  if (!info.isDirectory()) return { refused: `${what} is not a folder.` };
+  if (info.uid !== process.getuid?.()) return { refused: `${what} belongs to another user.` };
+  if (info.mode & 0o077)
+    return { refused: `${what} can be opened by other users. Make it private to you (chmod 700) and try again.` };
+  const problem = await pathProblem(dirname(path), what);
+  return problem ? { refused: problem } : { missing: false, dev: info.dev, ino: info.ino };
+}
+
 /**
  * Run the sign-in and resolve once the agent reports success. `onPrompt` gets the link and code
  * as soon as the agent has printed them, then again only when they change, and never after the
@@ -171,11 +240,32 @@ export async function signInLocalAgent(
       `${path} is not the ${preset.label} build ORCA verified for this computer, so the app will not run it. Run its sign-in yourself.`,
     );
   if (!pinned || (await sha256File(path).catch(() => undefined)) !== pinned) throw unverified();
+  const profileLabel = preset.fields.find((field) => field.key === device.profile.field)?.label ?? "Profile";
+  const home = values[device.profile.field] ?? "";
+  const before = await checkProfile(home, profileLabel);
+  if ("refused" in before) throw new ConnectionRefusal(`${before.refused} ${preset.label} was not signed in.`);
   const cancelled = () => new ConnectionRefusal(`${preset.label}'s sign-in was cancelled.`);
   if (signal.aborted) throw cancelled();
-  const plan: LocalSignInPlan = { label: preset.label, program: path, args: [...device.args] };
+  const plan: LocalSignInPlan = {
+    label: preset.label,
+    program: path,
+    args: [...device.args],
+    profile: { variable: device.profile.variable, path: home },
+  };
   if (!(await options.confirm(plan))) throw new ConnectionRefusal(`${preset.label}'s sign-in was not run.`);
   if (signal.aborted) throw cancelled();
+  // The destination the person confirmed, and no other: created private now if it was missing,
+  // else the very folder that was checked.
+  if (before.missing) await mkdir(home, { recursive: true, mode: 0o700 }).catch(() => undefined);
+  const after = await checkProfile(home, profileLabel);
+  if (
+    "refused" in after ||
+    after.missing ||
+    (!before.missing && (after.dev !== before.dev || after.ino !== before.ino))
+  )
+    throw new ConnectionRefusal(
+      `${profileLabel} ${home} changed after it was checked, so ${preset.label} was not signed in. Try again.`,
+    );
 
   // What runs is a private copy whose own bytes hash to the pin, not whatever is at the path now.
   const staged = await stageExecutable(path, options.stageRoot).catch(() => undefined);
@@ -185,7 +275,7 @@ export async function signInLocalAgent(
     throw signal.aborted ? cancelled() : unverified();
   }
   try {
-    await runStaged(staged.path, plan, preset.label, device.origins, device.env(values), onPrompt, signal, options);
+    await runStaged(staged.path, plan, preset.label, device.origins, onPrompt, signal, options);
   } finally {
     await staged.dispose().catch(() => undefined);
   }
@@ -197,7 +287,6 @@ async function runStaged(
   plan: LocalSignInPlan,
   label: string,
   origins: readonly string[],
-  env: Record<string, string>,
   onPrompt: (prompt: HostAgentLoginPrompt) => void,
   signal: AbortSignal,
   options: LocalSignInOptions,
@@ -209,7 +298,8 @@ async function runStaged(
   try {
     // Its own process group, so that ending it ends what it started.
     child = (options.spawn ?? spawn)(file, plan.args, {
-      env: { ...process.env, TERM: "dumb", NO_COLOR: "1", ...env },
+      // Only the checked profile; nothing else from the request reaches the environment.
+      env: { ...process.env, TERM: "dumb", NO_COLOR: "1", [plan.profile.variable]: plan.profile.path },
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     });

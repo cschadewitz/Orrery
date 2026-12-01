@@ -41,8 +41,12 @@ export interface AgentLaunch {
 export interface AgentDeviceSignIn {
   /** Arguments to the entry's own command. */
   args: readonly string[];
-  /** The profile variables the sign-in needs, the same the launch sets. */
-  env(values: Readonly<Record<string, string>>): Record<string, string>;
+  /**
+   * The field naming the agent's profile directory, passed under the same variable the launch
+   * sets. The sign-in writes there, so main checks it is private to the person and shows it in
+   * the confirmation.
+   */
+  profile: { field: string; variable: string };
   /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
   origins: readonly string[];
   /**
@@ -221,7 +225,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       `COPILOT_HOME=${word(values, "COPILOT_HOME", "<Copilot profile>")} ${commandWord(command)} login`,
     deviceSignIn: {
       args: ["login", "--device-code"],
-      env: (values) => ({ COPILOT_HOME: values.COPILOT_HOME ?? "" }),
+      profile: { field: "COPILOT_HOME", variable: "COPILOT_HOME" },
       origins: ["https://github.com"],
       verifiedSha256: {
         "linux-x64": "990cc6cf4e171ef88b6e3c873f7b62c0dc044b223a7ace518ac284baf2578fc6",

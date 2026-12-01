@@ -1917,7 +1917,7 @@ ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promi
       cancelId: 0,
       noLink: true,
       message: `Run ${plan.label}'s sign-in on this computer?`,
-      detail: `The app will run the ${plan.label} build it verified, from:\n\n${plan.program} ${plan.args.join(" ")}\n\nIt shows a code to enter on ${plan.label}'s sign-in page. ${plan.label} keeps what it signs in with; the app stores none of it.`,
+      detail: `The app will run the ${plan.label} build it verified, from:\n\n${plan.program} ${plan.args.join(" ")}\n\nIt signs in to this profile, and only this one:\n\n${plan.profile.variable}=${plan.profile.path}\n\nIt shows a code to enter on ${plan.label}'s sign-in page. ${plan.label} keeps what it signs in with in that profile; the app stores none of it.`,
     };
     const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
     return response === 1;

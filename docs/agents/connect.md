@@ -18,7 +18,12 @@ before every session); any other executable is not run. Before anything runs, th
 its own dialog, naming the exact executable and arguments. After you confirm, it copies that
 executable into a private folder of its own, checks that the copy still hashes to the pinned
 build, and runs only the copy, which it removes afterwards; a file changed in the meantime is
-refused. The panel shows the code to enter and **Open sign-in page**, which opens the agent's
+refused. The sign-in writes your account to the Copilot profile, so the dialog names that
+folder too, and the app signs in only to a profile that is private to you: a plain absolute path
+with no link on it, every folder on the way yours or root's and closed to other users, and the
+profile itself yours with no access for anyone else (`chmod 700`). A missing profile is created
+that way after you confirm, and an existing one must still be the same folder after you confirm.
+Copilot is given that path and no other. For any other profile, run the sign-in yourself. The panel shows the code to enter and **Open sign-in page**, which opens the agent's
 page (only one on `github.com`) in your browser, and says when the agent reports it is signed
 in. **Cancel sign-in**, leaving the step, closing the panel or a 15-minute timeout stops the
 sign-in's whole process group, and nothing it prints from then on is shown. The agent keeps its
