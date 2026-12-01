@@ -5,9 +5,9 @@
  *   (Codex has none: no build is pinned), only its own fields, only a pinned build, only after
  *   the person's confirmation of that very executable, and then only a private copy whose own
  *   bytes hash to the pin, so a file changed after the check is refused;
- * - the profile the sign-in writes to is named in the confirmation, must be a private folder of
- *   the person's on a path no one else can change, is created private when missing, must be the
- *   same folder after the yes, and is the only one the agent is given;
+ * - the profile the sign-in writes to is named in the confirmation, must be an existing private
+ *   folder of the person's on a path no one else can change (the app creates none), must be the
+ *   same folder right before the spawn, and is the only one the agent is given;
  * - the link and code reach the prompt, only a link on the preset's origins is offered, the
  *   profile variables reach the agent, and a failure says nothing the agent printed;
  * - cancelling or the timeout stops the agent and what it started, a process that ignores
@@ -212,18 +212,24 @@ describe.runIf(posix)("local agent sign-in", () => {
     await mkdir(open, { mode: 0o755 });
     await chmod(open, 0o755);
     await expect(attempt(open)).rejects.toThrow(/can be opened by other users/);
+    await mkdir(join(open, "inside"), { mode: 0o700 });
     await symlink(open, join(base, "link"));
     await expect(attempt(join(base, "link"))).rejects.toThrow(/is a link/);
     await expect(attempt(join(base, "link", "inside"))).rejects.toThrow(/on the way to .* is a link/);
     const shared = join(base, "shared");
     await mkdir(shared);
     await chmod(shared, 0o777);
+    await mkdir(join(shared, "profile"), { mode: 0o700 });
     await expect(attempt(join(shared, "profile"))).rejects.toThrow(/can be changed by other users/);
     await writeFile(join(base, "file"), "");
     await expect(attempt(join(base, "file"))).rejects.toThrow(/is not a folder/);
+    // A missing profile is not created by the app: the person makes it private themselves.
+    const missing = join(base, "missing", "profile");
+    await expect(attempt(missing)).rejects.toThrow(/does not exist\. Create it private to you/);
+    await expect(stat(join(base, "missing"))).rejects.toThrow();
     if (process.getuid?.() === 0) {
       const theirs = join(base, "theirs");
-      await mkdir(theirs, { mode: 0o700 });
+      await mkdir(join(theirs, "profile"), { recursive: true, mode: 0o700 });
       await chown(theirs, 4321, 4321);
       await expect(attempt(theirs)).rejects.toThrow(/belongs to another user/);
       await expect(attempt(join(theirs, "profile"))).rejects.toThrow(/belongs to another user/);
@@ -256,10 +262,10 @@ describe.runIf(posix)("local agent sign-in", () => {
     expect(await staged()).toBe(0);
   });
 
-  it("creates a missing profile private, names it, and gives the agent only that one", async () => {
+  it("names the confirmed profile, and gives the agent only that one", async () => {
     const seen = join(dir, "seen-home");
-    const copilot = await script("copilot-new-profile", `echo "$COPILOT_HOME" > '${seen}'`);
-    const home = join(await mkdtemp(join(dir, "new-")), "orca-agents", "copilot-cli", "profile");
+    const copilot = await script("copilot-own-profile", `echo "$COPILOT_HOME" > '${seen}'`);
+    const home = await mkdtemp(join(dir, "own-profile-"));
     const opts = options();
     const previous = process.env.COPILOT_HOME;
     process.env.COPILOT_HOME = join(dir, "not-this-one");
@@ -276,7 +282,6 @@ describe.runIf(posix)("local agent sign-in", () => {
     }
     expect(opts.plans.map((plan) => plan.profile)).toEqual([{ variable: "COPILOT_HOME", path: home }]);
     expect((await readFile(seen, "utf8")).trim()).toBe(home);
-    expect((await stat(home)).mode & 0o777).toBe(0o700);
   });
 
   it("makes a private copy of the verified bytes, and removes it", async () => {
@@ -443,15 +448,16 @@ describe.runIf(posix)("local agent sign-in", () => {
     cancelled.abort();
     const ok = await script("copilot-ok", "exit 0");
     const pinned = await pinnedCopilot(ok);
+    const own = { COPILOT_HOME: await mkdtemp(join(dir, "copilot-home-")) };
     await expect(
-      signInLocalAgent({ preset: pinned, command: ok, values }, () => {}, cancelled.signal, options()),
+      signInLocalAgent({ preset: pinned, command: ok, values: own }, () => {}, cancelled.signal, options()),
     ).rejects.toThrow(/cancelled/);
     // Cancelled while the person was still deciding: nothing runs after their yes.
     const spawn = vi.fn();
     const deciding = new AbortController();
     await expect(
       signInLocalAgent(
-        { preset: pinned, command: ok, values },
+        { preset: pinned, command: ok, values: own },
         () => {},
         deciding.signal,
         options({

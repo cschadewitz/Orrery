@@ -17,9 +17,10 @@
  *   destination is checked as well: a canonical absolute path with no link on it, every
  *   directory on the way the person's or root's and closed to other writers, and the profile
  *   itself the person's own and private (no access for group or others). It is named in the
- *   confirmation. A missing profile is created private after the yes; an existing one must be
- *   the same directory after the yes as before it. Anything else is refused before the spawn,
- *   and the agent is given only that checked path.
+ *   confirmation. It must already exist (the app creates no folder for it: the person makes it
+ *   private themselves), and it is checked again right before the spawn, after the executable
+ *   is staged, and must still be the very folder checked before the yes. Anything else is
+ *   refused, and the agent is given only that checked path.
  *
  * The agent prints a link and a code; only a link on one of the preset's origins is taken (the
  * same reader as a managed server's sign-in, #1236), and the output is otherwise neither kept
@@ -169,11 +170,11 @@ async function pathProblem(dir: string, what: string): Promise<string | undefine
   }
 }
 
-/** The profile as it is now: its identity when it is a private folder of the person's, or why not. */
+/** The profile as it is now: its identity when it is an existing private folder of the person's, or why not. */
 export async function checkProfile(
   path: string,
   label: string,
-): Promise<{ missing: true } | { missing: false; dev: number; ino: number } | { refused: string }> {
+): Promise<{ dev: number; ino: number } | { refused: string }> {
   const what = `${label} ${path}`;
   if (!isAbsolute(path) || resolve(path) !== path)
     return { refused: `${what} must be written as a plain absolute path (${resolve(path)}).` };
@@ -181,21 +182,10 @@ export async function checkProfile(
   try {
     info = await lstat(path);
   } catch (error) {
-    if (errorCode(error) !== "ENOENT") return { refused: `${what} cannot be checked (${errorCode(error)}).` };
-    // Where it would be created: the nearest folder that exists must pass the same checks.
-    let parent = dirname(path);
-    for (;;) {
-      try {
-        await lstat(parent);
-        break;
-      } catch (missing) {
-        if (errorCode(missing) !== "ENOENT" || parent === dirname(parent))
-          return { refused: `${parent}, where ${what} would be created, cannot be checked (${errorCode(missing)}).` };
-        parent = dirname(parent);
-      }
-    }
-    const problem = await pathProblem(parent, what);
-    return problem ? { refused: problem } : { missing: true };
+    // The app creates no folder: a path-based create could land somewhere other than confirmed.
+    if (errorCode(error) === "ENOENT")
+      return { refused: `${what} does not exist. Create it private to you (mkdir -m 700 ${path}) and try again.` };
+    return { refused: `${what} cannot be checked (${errorCode(error)}).` };
   }
   if (info.isSymbolicLink()) return { refused: `${what} is a link. Give the folder itself.` };
   if (!info.isDirectory()) return { refused: `${what} is not a folder.` };
@@ -203,7 +193,7 @@ export async function checkProfile(
   if (info.mode & 0o077)
     return { refused: `${what} can be opened by other users. Make it private to you (chmod 700) and try again.` };
   const problem = await pathProblem(dirname(path), what);
-  return problem ? { refused: problem } : { missing: false, dev: info.dev, ino: info.ino };
+  return problem ? { refused: problem } : { dev: info.dev, ino: info.ino };
 }
 
 /**
@@ -254,19 +244,6 @@ export async function signInLocalAgent(
   };
   if (!(await options.confirm(plan))) throw new ConnectionRefusal(`${preset.label}'s sign-in was not run.`);
   if (signal.aborted) throw cancelled();
-  // The destination the person confirmed, and no other: created private now if it was missing,
-  // else the very folder that was checked.
-  if (before.missing) await mkdir(home, { recursive: true, mode: 0o700 }).catch(() => undefined);
-  const after = await checkProfile(home, profileLabel);
-  if (
-    "refused" in after ||
-    after.missing ||
-    (!before.missing && (after.dev !== before.dev || after.ino !== before.ino))
-  )
-    throw new ConnectionRefusal(
-      `${profileLabel} ${home} changed after it was checked, so ${preset.label} was not signed in. Try again.`,
-    );
-
   // What runs is a private copy whose own bytes hash to the pin, not whatever is at the path now.
   const staged = await stageExecutable(path, options.stageRoot).catch(() => undefined);
   if (!staged) throw new ConnectionRefusal(`${path} could not be read, so ${preset.label} was not signed in.`);
@@ -275,6 +252,13 @@ export async function signInLocalAgent(
     throw signal.aborted ? cancelled() : unverified();
   }
   try {
+    // The destination the person confirmed, and no other: checked again right before the spawn,
+    // and still the very folder checked before the yes.
+    const now = await checkProfile(home, profileLabel);
+    if ("refused" in now || now.dev !== before.dev || now.ino !== before.ino)
+      throw new ConnectionRefusal(
+        `${profileLabel} ${home} changed after it was checked, so ${preset.label} was not signed in. Try again.`,
+      );
     await runStaged(staged.path, plan, preset.label, device.origins, onPrompt, signal, options);
   } finally {
     await staged.dispose().catch(() => undefined);
