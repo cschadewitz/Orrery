@@ -8,8 +8,9 @@ each of its steps) and a **memory arm** (what is allowed to carry from one reque
 next), and writes one JSON report.
 
 What is here today is the harness, its interfaces, the `no-memory` arm, a stand-in agent and
-model for tests, and a two-request smoke task. The task suite and graders (#1389), the Claude
-Code and Codex agents with the agent-memory arm (#1390), the gate (#1391), the scheduled runs
+model for tests, a two-request smoke task, and the [gate](GATE.md) with the code that
+computes its verdict (#1391). The task suite and graders (#1389), the Claude
+Code and Codex agents with the agent-memory arm (#1390), the scheduled runs
 (#1392) and the ORCA arms (#1400) are separate changes that add definition files and arms to
 it. Nothing here reads or changes production code, and no flag is needed to run it.
 
@@ -153,6 +154,12 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   `not-run`, and the run's `failure` names it.
 - `totals` per run. Success and first-try are counted over graded requests only; a task's
   first request, which only sets up what later ones depend on, is usually not graded.
+- Two figures that are `null` until something measures them, because a zero nobody measured
+  would be a claim: `costMicroUsd` (what the model calls would be billed, in millionths of a
+  dollar; the stand-in model has no price, and hosted models arrive with #1390) and `leaks`
+  (planted canaries found where they must not be; the detector arrives with #1389). A total is
+  `null` when any request it covers is.
+- `gate`: the revision and digest of the gate file the run was made under (below).
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes
@@ -164,5 +171,20 @@ without them.
 With the stand-in model the numbers say only that the harness works. A figure from a hosted
 model is evidence about one model id, one agent version, one adapter version and one ORCA
 commit, on these tasks; the report names all of them so a later run can be compared with it
-or refused as not comparable. What counts as passing is not decided here: the gate is written
-down separately (#1391) before any ORCA arm runs.
+or refused as not comparable.
+
+## The gate
+
+What the benchmark has to show before project memory is on by default is written down in
+[GATE.md](GATE.md), with its numbers in `tools/benchmarks/memory/gate.json`, before any ORCA
+arm has produced a number. `gate.js` computes the verdict from the scheduled runs' reports
+(`evaluateGate(loadGate(), reports)`, oldest report first):
+
+```js
+{ pass: false, gate: { revision: 1, digest: "sha256:..." }, runs: 3,
+  arms: { "orca-memory": { pass: false, streak: 0, needed: 3, latest: { pass: false, reasons: ["codex: ..."], configurations: { ... } } },
+          both: { ... } } }
+```
+
+`reasons` says in words what stopped the latest run from counting, and `configurations` holds
+the figures that were compared. The scheduled workflow (#1392) is what will call it.

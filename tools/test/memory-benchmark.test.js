@@ -27,6 +27,7 @@ import { ARMS } from "../benchmarks/memory/arms.js";
 import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
 import { BENCHMARK_DIR, digestDirectory, fill, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startDaemon } from "../benchmarks/memory/daemon.js";
+import { loadGate } from "../benchmarks/memory/gate.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { decide } from "../benchmarks/memory/person.js";
@@ -93,6 +94,9 @@ describe("memory benchmark: runs", () => {
       first = JSON.parse(await readFile(output, "utf8"));
       expect(validateReport(first)).toEqual([]);
       expect(first.schemaVersion).toBe(REPORT_SCHEMA_VERSION);
+      // Stamped with the gate file in force, so a verdict can tell which thresholds a run was made under.
+      const gate = loadGate();
+      expect(first.gate).toEqual({ revision: gate.revision, digest: gate.digest });
       const [run] = first.runs;
       expect(run.key).toEqual({ task: "smoke", configuration: "stand-in", arm: "no-memory", seed: 7 });
       expect(run.status).toBe("complete");
@@ -124,6 +128,8 @@ describe("memory benchmark: runs", () => {
       ]);
       expect(farewell.tokens.input).toBeGreaterThan(greeting.tokens.input);
       expect(run.totals).toMatchObject({ requests: 2, ran: 2, graded: 1, succeeded: 1, firstTry: 0, corrections: 1 });
+      // Nothing prices the stand-in model and nothing looks for leaks yet: not measured, not zero.
+      expect(run.totals).toMatchObject({ costMicroUsd: null, leaks: null });
       expect(stderr).toContain("| stand-in | no-memory | 1 of 1 complete | 1 | 100.0% | 0.0% |");
       // The command leaves nothing behind.
       expect(await readdir(join(scratch, "command"))).toEqual([]);
@@ -789,6 +795,8 @@ describe("memory benchmark: the report", () => {
     modelCalls: 2,
     turns: 1,
     briefBytes: 0,
+    costMicroUsd: null,
+    leaks: null,
     volatile: { wallMs: 1, runId: "run_1", requestId: "req_1" },
     ...extra,
   });
@@ -813,6 +821,7 @@ describe("memory benchmark: the report", () => {
     return {
       schemaVersion: REPORT_SCHEMA_VERSION,
       benchmark: "memory",
+      gate: { revision: 1, digest: "sha256:0" },
       runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
       volatile: {
         recordedAt: "2026-12-01T00:00:00.000Z",
@@ -896,7 +905,14 @@ describe("memory benchmark: the report", () => {
       modelCalls: 6,
       turns: 4,
       briefBytes: 0,
+      costMicroUsd: null,
+      leaks: null,
     });
+    // Cost and leaks total only when every request that ran measured them.
+    const priced = [request(0, { costMicroUsd: 1200, leaks: 0 }), request(1, { costMicroUsd: 800, leaks: 1 })];
+    expect(totalsOf(priced)).toMatchObject({ costMicroUsd: 2000, leaks: 1 });
+    expect(totalsOf([...priced, request(2)])).toMatchObject({ costMicroUsd: null, leaks: null });
+    expect(totalsOf([])).toMatchObject({ costMicroUsd: null, leaks: null });
     const summary = summarize([report(), report((run) => void (run.key.seed = run.seed = 2))]);
     expect(summary).toContain("| c | no-memory | 2 of 2 complete | 4 | 100.0% | 100.0% | 0.00 | 15 | 1.00 | 0 |");
     expect(summary).toContain("- c: ORCA 0.8.0 at `abc`; a 1 (adapter 2, model m)");

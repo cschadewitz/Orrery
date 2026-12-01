@@ -12,11 +12,17 @@
  * timings, the machine, ORCA's generated ids. Strip those (`stable`) and two runs of the same
  * task, configuration, arm and seed against the stand-in model are equal.
  *
+ * Two figures are null until something measures them, because a zero nobody measured would be
+ * a claim: `costMicroUsd` (what the model calls would be billed, in millionths of a dollar; the
+ * stand-in model has no price) and `leaks` (planted canaries found where they must not be; the
+ * detector arrives with the task suite, #1389). A total is null when any request it covers is.
+ * The report is also stamped with the gate file it was made under (gate.js, #1391).
+ *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
  * an object of fields; a field ending in `?` may be null. `validateReport` checks a report
  * against it strictly (an unknown field is a problem) and then checks what a shape cannot say.
  */
-export const REPORT_SCHEMA_VERSION = 1;
+export const REPORT_SCHEMA_VERSION = 2;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -29,6 +35,7 @@ const tokens = { input: "count", output: "count" };
 export const REPORT_SHAPE = {
   schemaVersion: oneOf(REPORT_SCHEMA_VERSION),
   benchmark: oneOf("memory"),
+  gate: { revision: "count", digest: "string" },
   runs: listOf({
     key: { task: "string", configuration: "string", arm: "string", seed: "count" },
     status: oneOf(...RUN_STATUSES),
@@ -57,6 +64,8 @@ export const REPORT_SHAPE = {
       modelCalls: "count",
       turns: "count",
       briefBytes: "count",
+      "costMicroUsd?": "count",
+      "leaks?": "count",
       volatile: { wallMs: "number", "runId?": "string", "requestId?": "string" },
     }),
     cleanupFailures: listOf("string"),
@@ -71,6 +80,8 @@ export const REPORT_SHAPE = {
       modelCalls: "count",
       turns: "count",
       briefBytes: "count",
+      "costMicroUsd?": "count",
+      "leaks?": "count",
     },
     volatile: { wallMs: "number" },
   }),
@@ -168,11 +179,16 @@ export function validateReport(report) {
   return problems;
 }
 
-/** The totals of a run's requests. Success and first-try counts are over graded requests only. */
+/**
+ * The totals of a run's requests. Success and first-try counts are over graded requests only;
+ * cost and leaks are over the requests that ran, and null unless every one of them measured it.
+ */
 export function totalsOf(requests) {
   const ran = requests.filter((request) => request.status === "ran");
   const graded = ran.filter((request) => request.graded);
   const sum = (pick) => requests.reduce((n, request) => n + pick(request), 0);
+  const measured = (pick) =>
+    ran.length > 0 && ran.every((request) => pick(request) !== null) ? ran.reduce((n, r) => n + pick(r), 0) : null;
   return {
     requests: requests.length,
     ran: ran.length,
@@ -184,6 +200,8 @@ export function totalsOf(requests) {
     modelCalls: sum((request) => request.modelCalls),
     turns: sum((request) => request.turns),
     briefBytes: sum((request) => request.briefBytes),
+    costMicroUsd: measured((request) => request.costMicroUsd),
+    leaks: measured((request) => request.leaks),
   };
 }
 

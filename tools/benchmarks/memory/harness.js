@@ -32,6 +32,7 @@ import { ARMS } from "./arms.js";
 import { evaluateChecks } from "./checks.js";
 import { startDaemon } from "./daemon.js";
 import { BENCHMARK_DIR, fill, loadDefinitions, probeVersion } from "./definitions.js";
+import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
 import { decide } from "./person.js";
 import { REPORT_SCHEMA_VERSION, runVersions, totalsOf } from "./report.js";
@@ -85,6 +86,9 @@ function emptyRequest(request, index) {
     modelCalls: 0,
     turns: 0,
     briefBytes: 0,
+    // Not measured yet: a price for the model's calls (#1390) and the leak detector (#1389).
+    costMicroUsd: null,
+    leaks: null,
     volatile: { wallMs: 0, runId: null, requestId: null },
   };
 }
@@ -505,6 +509,7 @@ export async function runOne({
 /**
  * Run every combination of tasks, configurations, arms and seeds, one after another, and return
  * the report. Options are `runOne`'s, with lists: `tasks`, `configurations`, `arms`, `seeds`.
+ * The report is stamped with `gate`, the gate file in force (gate.js).
  */
 export async function runBenchmark({
   definitionDirs,
@@ -512,6 +517,7 @@ export async function runBenchmark({
   configurations,
   arms: armIds,
   seeds,
+  gate = loadGate(),
   log = () => {},
   ...options
 }) {
@@ -549,6 +555,7 @@ export async function runBenchmark({
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
+    gate: { revision: gate.revision, digest: gate.digest },
     runs,
     volatile: {
       recordedAt: new Date().toISOString(),
