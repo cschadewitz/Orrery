@@ -462,13 +462,14 @@ export async function runOne({
       : {}),
   };
   /**
-   * Read a directory of the agents' side: `use` is given where to read it. The repository's own
-   * `.git` is part of what is read only where `git` is asked about that copy (`gitFor`).
+   * Read a directory of the agents' side: `use` is given where to read it, and the view itself,
+   * which says what of the directory is not there. The repository's own `.git` is part of what
+   * is read only where `git` is asked about that copy (`gitFor`), and there it has to be whole.
    */
   const reading = async (dir, use) => {
     const view = await side.view(dir, { skip: side.work ? [] : [".git"] });
     try {
-      return await use(view.dir);
+      return await use(view.dir, view);
     } finally {
       await view.release();
     }
@@ -490,9 +491,10 @@ export async function runOne({
     const daemonHome = join(home, "daemon");
     const agentHome = (id) => join(home, "agents", id);
     // Who is asked for the objects of a repository. Where the side runs the work as an account
-    // of its own, `git` is run as that account on the copy at `dir`, which then holds the
+    // of its own, `git` is run as that account on the copy `view`, which then holds the
     // repository's `.git`. Otherwise it is run on the agents' side, on that side's word.
-    const gitFor = (site, dir) => (side.work ? gitOnCopy(side.work, dir) : gitThere(side, site.workspace, daemonHome));
+    const gitFor = (site, view) =>
+      side.work ? gitOnCopy(side.work, view) : gitThere(side, site.workspace, daemonHome);
     // One ORCA workspace and daemon per repository of the task. They share the daemon's home and
     // the agents' homes, as two projects of one person on one machine do.
     for (const [name, { fixture }] of Object.entries(task.workspaces))
@@ -681,9 +683,9 @@ export async function runOne({
         for (const each of sites.values())
           before.set(
             each,
-            await reading(each.workspace, async (dir) => ({
+            await reading(each.workspace, async (dir, view) => ({
               tree: await snapshotTree(dir),
-              objects: await objectsOf(gitFor(each, dir)),
+              objects: await objectsOf(gitFor(each, view)),
             })),
           );
       gateway.setRequest(index);
@@ -720,7 +722,7 @@ export async function runOne({
         // every repository of the task, and ORCA's record of the request's run.
         for (const [each, was] of before)
           try {
-            await reading(each.workspace, (dir) => seeChanges(watch, dir, gitFor(each, dir), was));
+            await reading(each.workspace, (dir, view) => seeChanges(watch, dir, gitFor(each, view), was));
           } catch (error) {
             notLookedAt(`the changes in ${each.name} could not be read: ${error.message}`);
           }
