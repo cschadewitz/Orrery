@@ -508,7 +508,7 @@ describe.skipIf(process.platform !== "linux" || !python)("memory benchmark: the 
   const INSIDE = join(here, "../benchmarks/memory/sandbox/sandbox.py");
   const NOT_STARTED = 125;
   /** Run the step as the launcher does, with a fourth open file, and give what it said there. */
-  const enter = (args, { part = "enter-telling", inline = false } = {}) => {
+  const enter = (args, { part = "enter-telling", inline = false, from = undefined } = {}) => {
     const step = spawnSync(
       "python3",
       ["-I", ...(inline ? ["-c", readFileSync(INSIDE, "utf8")] : [INSIDE]), part, ...args],
@@ -516,6 +516,7 @@ describe.skipIf(process.platform !== "linux" || !python)("memory benchmark: the 
         stdio: ["ignore", "pipe", "pipe", "pipe"],
         encoding: "utf8",
         env: { PATH: "/usr/bin:/bin" },
+        cwd: from,
       },
     );
     return { status: step.status, stdout: step.output[1], told: step.output[3] };
@@ -533,6 +534,45 @@ describe.skipIf(process.platform !== "linux" || !python)("memory benchmark: the 
     const named = enter([dir, "1", `PATH=${dirname(node)}`, "node", "-e", "process.exit(7)"]);
     expect([named.status, named.told]).toEqual([7, STARTED]);
     expect(enter([dir, "0", ...says], { part: "enter" })).toMatchObject({ status: 0, told: "" });
+  });
+
+  it("finds a program, and a place of its path, that is given relative to the command's directory there", () => {
+    // Two directories with a program each. The step is run from one for a command in the other.
+    const [inside, outside] = ["inside", "outside"].map((name) => {
+      const made = join(dir, name);
+      mkdirSync(join(made, "bin"), { recursive: true });
+      for (const tool of ["tool", "bin/tool"])
+        writeFileSync(join(made, tool), `#!/bin/sh\necho ${name}/${tool}\n`, { mode: 0o755 });
+      return made;
+    });
+    writeFileSync(join(outside, "only-outside"), "#!/bin/sh\necho outside\n", { mode: 0o755 });
+    mkdirSync(join(inside, "own"));
+    for (const tool of ["only-inside", "own/only-inside"])
+      writeFileSync(join(inside, tool), `#!/bin/sh\necho ${tool}\n`, { mode: 0o755 });
+    for (const part of ["enter-telling", "enter"]) {
+      const told = part === "enter" ? "" : STARTED;
+      for (const inline of [false, true]) {
+        const given = { part, inline, from: outside };
+        // A program that is in the command's directory, and not where the step was run from.
+        expect(enter([inside, "0", "./only-inside"], given)).toEqual({ status: 0, stdout: "only-inside\n", told });
+        expect(enter([inside, "1", "PATH=own", "only-inside"], given)).toEqual({
+          status: 0,
+          stdout: "own/only-inside\n",
+          told,
+        });
+        expect(enter([inside, "0", "./tool"], given)).toEqual({ status: 0, stdout: "inside/tool\n", told });
+        expect(enter([inside, "0", "bin/tool"], given)).toEqual({ status: 0, stdout: "inside/bin/tool\n", told });
+        expect(enter([inside, "1", "PATH=bin", "tool"], given)).toEqual({
+          status: 0,
+          stdout: "inside/bin/tool\n",
+          told,
+        });
+        expect(enter([inside, "1", "PATH=", "tool"], given)).toEqual({ status: 0, stdout: "inside/tool\n", told });
+        // What is only where the step was run from is not the command's.
+        const elsewhere = enter([inside, "0", "./only-outside"], given);
+        expect(elsewhere).toEqual({ status: NOT_STARTED, stdout: "", told: part === "enter" ? "" : "failed\n" });
+      }
+    }
   });
 
   it("says of nothing it refuses that it was started, and ends with a status of its own", () => {

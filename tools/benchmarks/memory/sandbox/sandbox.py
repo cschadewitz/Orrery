@@ -181,12 +181,14 @@ def enter(args, telling=False):
             raise Refused("not an environment variable")
         env = dict(entry.split("=", 1) for entry in entries)
         command = args[2 + count :]
-        program = program_of(command, env)
         try:
             os.setsid()
         except PermissionError:
             pass  # already leads a session
         os.chdir(cwd)
+        # Looked at from the command's own directory, where a start looks: a program or a
+        # place of its path that is given relative to it is found there and nowhere else.
+        program = program_of(command, env)
         if telling:
             os.write(TOLD, b"exec\n")
         os.execve(program, command, env)
