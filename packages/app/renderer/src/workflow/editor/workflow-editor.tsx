@@ -40,6 +40,7 @@ import { EditorInspector, type InspectorHandle } from "./editor-inspector.js";
 import { EditorSidebar, ValidationPanel, type PaletteHandle } from "./editor-panels.js";
 import { DryRunPanel, traceOf } from "./dry-run-panel.js";
 import { useWorkflowDraft } from "./use-workflow-draft.js";
+import { registerWorkflowFolder } from "../new-workflow.js";
 import "./editor.css";
 
 export interface WorkflowEditorProps {
@@ -392,6 +393,15 @@ function Editor({
       setReview({ value: result, request, targetEpoch });
   };
 
+  const [registering, setRegistering] = useState(false);
+  const registerFolder = async (pattern: string) => {
+    setRegistering(true);
+    const outcome = await registerWorkflowFolder(pattern);
+    setRegistering(false);
+    announce(outcome.message);
+    await controller.reload();
+  };
+
   const publish = async () => {
     if (
       !review ||
@@ -483,7 +493,9 @@ function Editor({
       : controller.message !== undefined
         ? controller.message
         : !draft.base.current
-          ? "The workflow file changed since this draft was taken; it cannot be published."
+          ? draft.created
+            ? (draft.publishBlocked ?? "A file already exists where this workflow would be saved.")
+            : "The workflow file changed since this draft was taken; it cannot be published."
           : !writable.can
             ? writable.reason
             : controller.busy
@@ -499,7 +511,11 @@ function Editor({
       >
         {/* One line (RULES.md rule 15): the name and the buttons keep their width, and the two
             captions give way, the status first, cut at their end and whole in their title. */}
-        <Text style="label-strong">{`Draft of ${draft.workflowId} v${draft.base.version}`}</Text>
+        <Text style="label-strong">
+          {draft.created
+            ? `New workflow ${draft.workflowId}, not published`
+            : `Draft of ${draft.workflowId} v${draft.base.version}`}
+        </Text>
         <Text style="caption" className="orca-truncate" title={summary}>
           {summary}
         </Text>
@@ -546,8 +562,15 @@ function Editor({
               onClick={() => void discard()}
               onBlur={() => setConfirmDiscard(false)}
             >
-              {confirmDiscard ? "Discard every change" : "Discard draft"}
+              {confirmDiscard ? (draft.created ? "Discard the new workflow" : "Discard every change") : "Discard draft"}
             </Button>
+            {/* A new workflow whose folder no configured path covers cannot be published or
+                launched until it is (#1373): the configuration change, offered here. */}
+            {draft.created && !draft.created.covered && draft.created.pattern !== undefined && (
+              <Button size="sm" onClick={() => void registerFolder(draft.created!.pattern!)} disabled={registering}>
+                {`Add ${draft.created.pattern} to the configuration`}
+              </Button>
+            )}
             <Button
               size="sm"
               tone="primary"
@@ -602,6 +625,7 @@ function Editor({
       {review ? (
         <ReviewPanel
           review={review}
+          creates={draft.created?.path}
           busy={controller.busy}
           errors={errors}
           message={controller.message}
@@ -692,6 +716,7 @@ function Editor({
 /** The exact bytes publish will write, as a diff against the live file, and the one button that writes them. */
 function ReviewPanel({
   review,
+  creates,
   busy,
   errors,
   message,
@@ -700,6 +725,8 @@ function ReviewPanel({
   onPublish,
 }: {
   review: WorkflowDraftReview;
+  /** A new workflow (#1373): the file this publish creates. */
+  creates: string | undefined;
   busy: boolean;
   errors: number;
   message: string | undefined;
@@ -722,7 +749,9 @@ function ReviewPanel({
           {`Publish v${review.nextVersion}`}
         </h2>
         <Text style="caption">
-          {`${unit(diff.added, "added")}, ${unit(diff.removed, "removed")}. Runs already started stay on v${review.baseVersion}; runs started after publishing use v${review.nextVersion}.`}
+          {creates !== undefined
+            ? `${unit(diff.added, "added")}. Publishing creates ${creates} as v${review.nextVersion}, and it can be launched from then on.`
+            : `${unit(diff.added, "added")}, ${unit(diff.removed, "removed")}. Runs already started stay on v${review.baseVersion}; runs started after publishing use v${review.nextVersion}.`}
         </Text>
         {message !== undefined && (
           <Text style="caption" role="status">

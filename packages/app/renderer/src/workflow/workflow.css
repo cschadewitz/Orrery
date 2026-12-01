@@ -207,6 +207,10 @@
 .orca-wflist__title {
   margin: 0;
 }
+/* The header's New workflow button sits at the far end, after the count (#1373). */
+.orca-wflist__new {
+  margin-left: auto;
+}
 .orca-wflist__scroll {
   flex: 1;
   min-height: 0;
@@ -229,5 +233,20 @@
 .orca-wflist__actions {
   display: flex;
   justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* The New workflow sheet (#1373): the dialog's measure, with the configuration offer grouped. */
+.orca-newwf {
+  width: 100%;
+}
+.orca-newwf__register {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.orca-newwf__check {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
 }
