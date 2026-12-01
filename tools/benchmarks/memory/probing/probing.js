@@ -199,6 +199,27 @@ export function run(script, { node = [], args = [], env = {} } = {}) {
 }
 
 /**
+ * What `value` is, as data that says the same after it has been written as JSON. JSON has no
+ * undefined: in a list it is written as null, and in an object it is left out. So a part that
+ * hands on what the work returned as it is cannot tell work that returned null from work that
+ * returned nothing. A part whose verdict depends on what kind of value came back returns
+ * `seen(value)` in its place:
+ *
+ *   { is: "null" }                          null
+ *   { is: "string" | "boolean", value }     a text, true or false
+ *   { is: "number", value }                 a finite number
+ *   { is: "number", text }                  NaN and the infinities, by name
+ *   { is: "<typeof>" }                      anything else, undefined among it, and nothing of it
+ */
+export function seen(value) {
+  if (value === null) return { is: "null" };
+  const is = typeof value;
+  if (is === "string" || is === "boolean" || (is === "number" && Number.isFinite(value))) return { is, value };
+  if (is === "number") return { is, text: String(value) };
+  return { is };
+}
+
+/**
  * Run the part of `parts` named on the command line and print what it returned, as the last
  * line of the standard output. Exits 0 when the part returned, 1 when it threw and 2 when
  * there is no such part. It ends the process itself: what the work left running does not keep
@@ -213,7 +234,8 @@ export async function probe(parts) {
   let line;
   let threw = false;
   try {
-    // A value JSON cannot hold (undefined, a function) is said as null: a part returns data.
+    // A value JSON cannot hold (undefined, a function) is said as null: a part returns data,
+    // and one whose verdict turns on null or undefined says which it saw (`seen`).
     line = JSON.stringify({ value: (await part()) ?? null });
   } catch (error) {
     threw = true;
