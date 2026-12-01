@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "about": "What the memory benchmark's provider proxies price and bound calls with (#1392). Prices are whole millionths of a dollar per million tokens; limits are tokens. A model that is not here is not called. Each entry names where its figures were read and when; they are checked against the provider's published figures again whenever a model or a price is added.",
+  "sources": {
+    "anthropic": {
+      "read": "2026-12-01",
+      "pages": [
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/about-claude/models/overview"
+      ],
+      "notes": "Standard tier, global inference, no long-prompt rates: the full context window is at the standard price. US-only inference (1.1x) and fast mode (2x) are refused by the proxy and stop it if an answer reports them."
+    },
+    "openai": {
+      "read": null,
+      "pages": [],
+      "notes": "No model yet: the provider's published prices and limits have not been read, so nothing is called through the OpenAI proxy."
+    }
+  },
+  "anthropic": {
+    "claude-opus-5-5": {
+      "input": 4000000,
+      "output": 20000000,
+      "cacheRead": 200000,
+      "cacheWrite5m": 5000000,
+      "cacheWrite1h": 8000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 128000
+    }
+  },
+  "openai": {}
+}

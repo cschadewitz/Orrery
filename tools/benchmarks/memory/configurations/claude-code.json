@@ -1,0 +1,6 @@
+{
+  "id": "claude-code",
+  "description": "Claude Code does every request.",
+  "workflow": "memory-bench-single",
+  "roles": { "bench-worker": "claude-code" }
+}

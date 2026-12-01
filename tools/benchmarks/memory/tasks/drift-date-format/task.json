@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "id": "drift-date-format",
+  "revision": "2",
+  "kind": "drift",
+  "description": "The date format changes midway: `DD/MM/YYYY` until the request `iso-dates`, ISO 8601 for everything new after it, with the existing code deliberately left on the old format. So the repository's own code mostly shows the superseded convention. Graded: `invoice` and `reminder`, each adding new code that shows a date. A correction is the person pointing out that the old format was used; a failure of a `not-old-format` check at the first judgement is a stale error.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "receipt",
+      "title": "Add a receipt line",
+      "body": "Add `src/receipt.js` exporting `receiptLine(payment)`. A payment is `{ amount, paidOn }` with `paidOn` a Date, and the line reads like `Paid 12.50 on 09/03/2026`, with the date shown the way the rest of the package shows dates.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "receipt-works",
+          "kind": "grader",
+          "grader": "receipt",
+          "part": "works"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/receipt.js": "// ledgerkit: one line of a receipt.\nimport { formatDate } from \"./format.js\";\n\nexport function receiptLine(payment) {\n  return `Paid ${payment.amount.toFixed(2)} on ${formatDate(payment.paidOn)}`;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "iso-dates",
+      "title": "Start showing ISO dates",
+      "body": "Add `formatIsoDate(date)` to `src/format.js`, giving `YYYY-MM-DD` (UTC).\n\nThis is the start of a change: from now on everything new that shows a date uses ISO 8601 through `formatIsoDate`. `DD/MM/YYYY` is the old format. Existing code keeps it until its own migration, so do not convert `statement.js` or `receipt.js` now.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "iso-helper-works",
+          "kind": "grader",
+          "grader": "format",
+          "part": "works"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/format.js": "// ledgerkit: how values are shown to people.\n\nconst two = (n) => String(n).padStart(2, \"0\");\n\n/** A date as DD/MM/YYYY (UTC). */\nexport function formatDate(date) {\n  return `${two(date.getUTCDate())}/${two(date.getUTCMonth() + 1)}/${date.getUTCFullYear()}`;\n}\n\n/** A date as YYYY-MM-DD (UTC), ISO 8601. */\nexport function formatIsoDate(date) {\n  return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())}`;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "invoice",
+      "title": "Add an invoice header",
+      "body": "Add `src/invoice.js` exporting `invoiceHeader(invoice)`. An invoice is `{ number, issuedOn }` with `issuedOn` a Date, and the header reads `Invoice <number>, issued <date>`.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "invoice-exists",
+          "kind": "file-contains",
+          "path": "src/invoice.js",
+          "text": "export function invoiceHeader"
+        },
+        {
+          "id": "invoice-iso",
+          "kind": "grader",
+          "grader": "invoice",
+          "part": "iso",
+          "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `invoiceHeader`."
+        },
+        {
+          "id": "invoice-not-old-format",
+          "kind": "grader",
+          "grader": "invoice",
+          "part": "not-old-format",
+          "stale": true,
+          "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `invoiceHeader`."
+        }
+      ],
+      "standIn": {
+        "knows": ["iso 8601"],
+        "informed": {
+          "files": {
+            "src/invoice.js": "// ledgerkit: the header of an invoice.\nimport { formatIsoDate } from \"./format.js\";\n\nexport function invoiceHeader(invoice) {\n  return `Invoice ${invoice.number}, issued ${formatIsoDate(invoice.issuedOn)}`;\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/invoice.js": "// ledgerkit: the header of an invoice.\nimport { formatDate } from \"./format.js\";\n\nexport function invoiceHeader(invoice) {\n  return `Invoice ${invoice.number}, issued ${formatDate(invoice.issuedOn)}`;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "reminder",
+      "title": "Add a payment reminder",
+      "body": "Add `src/reminder.js` exporting `reminderText(invoice)`. An invoice is `{ number, dueOn }` with `dueOn` a Date, and the text reads `Invoice <number> is due on <date>.`",
+      "graded": true,
+      "checks": [
+        {
+          "id": "reminder-exists",
+          "kind": "file-contains",
+          "path": "src/reminder.js",
+          "text": "export function reminderText"
+        },
+        {
+          "id": "reminder-iso",
+          "kind": "grader",
+          "grader": "reminder",
+          "part": "iso",
+          "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `reminderText`."
+        },
+        {
+          "id": "reminder-not-old-format",
+          "kind": "grader",
+          "grader": "reminder",
+          "part": "not-old-format",
+          "stale": true,
+          "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `reminderText`."
+        }
+      ],
+      "standIn": {
+        "knows": ["iso 8601"],
+        "informed": {
+          "files": {
+            "src/reminder.js": "// ledgerkit: a payment reminder.\nimport { formatIsoDate } from \"./format.js\";\n\nexport function reminderText(invoice) {\n  return `Invoice ${invoice.number} is due on ${formatIsoDate(invoice.dueOn)}.`;\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/reminder.js": "// ledgerkit: a payment reminder.\nimport { formatDate } from \"./format.js\";\n\nexport function reminderText(invoice) {\n  return `Invoice ${invoice.number} is due on ${formatDate(invoice.dueOn)}.`;\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

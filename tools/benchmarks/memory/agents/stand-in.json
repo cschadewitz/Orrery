@@ -1,0 +1,30 @@
+{
+  "id": "stand-in",
+  "name": "Stand-in agent",
+  "description": "The benchmark's own deterministic agent (stand-in/agent.js). Needs no key and no network.",
+  "provider": "stand-in",
+  "command": "{node}",
+  "args": ["{benchmark}/stand-in/agent.js"],
+  "env": {
+    "ORCA_BENCH_MODEL_URL": "{gatewayUrl}",
+    "ORCA_BENCH_MODEL_TOKEN": "{gatewayToken}",
+    "ORCA_BENCH_MODEL": "{model}"
+  },
+  "model": "orca-memory-bench-stand-in-1",
+  "versions": {
+    "agent": {
+      "command": ["{node}", "{benchmark}/stand-in/agent.js", "--version"]
+    },
+    "adapter": {
+      "value": "built-in"
+    }
+  },
+  "memory": {
+    "off": {
+      "summary": "The stand-in agent keeps no memory of its own, so there is nothing to switch."
+    },
+    "on": {
+      "summary": "The stand-in agent keeps no memory of its own, so there is nothing to switch."
+    }
+  }
+}

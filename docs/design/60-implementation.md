@@ -720,10 +720,13 @@ YAML** to see the exact candidate bytes that Save will send. A change to permiss
 one checkbox, "Confirm the reviewed permission-policy changes", and Save stays disabled until it
 is ticked. Save is `config.set` and only saves. Once a save lands, **Apply saved configuration**
 (`config.apply`) is offered on its own, gated by the method being in `hello.methods`. The
-studio prints the saved source's generation state (`active`, `pending`, `restart-required`,
-`invalid`), the saved revision and the active generation in `mono-id`, and says that Apply is
-separate from Save; with no generation it says activation status is unavailable rather than
-claiming one. "Takes effect on the next `orca serve`" below is the fallback's sentence,
+studio prints the saved source's generation state in words (active, pending, waiting for a
+daemon restart, invalid), the saved revision and the active generation in `mono-id`, and says
+that Apply is separate from Save; with no generation it says activation status is unavailable
+rather than claiming one. An Apply that needs a restart names the step instead of the outcome
+(#1358): "Quit and reopen the app" for the app's own daemon, "Restart orca serve" for any other.
+A field's reset reads "Reset to default" when leaving it out gives a default and "Clear" when
+it does not. "Takes effect on the next `orca serve`" below is the fallback's sentence,
 not the studio's.
 
 **A refusal keeps the edits, not the review.** A stale target, a refused write or an

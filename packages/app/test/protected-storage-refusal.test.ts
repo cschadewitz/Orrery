@@ -63,6 +63,8 @@ function fixture(storage: { available: boolean; backend?: string }) {
   const review: LaunchReview = {
     target,
     draftSequence: 1,
+    reviewId: "00000000-0000-4000-8000-0000000000aa",
+    reviewedAt: Date.now(),
     workflowId: "orca-beta-local-check", // rename-keep: the first-run sample's id, kept so existing workspaces still match
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",
@@ -81,6 +83,7 @@ function fixture(storage: { available: boolean; backend?: string }) {
     verifyReview: vi.fn(async () => {}),
     verifyRecovery: vi.fn(async () => {}),
     send,
+    settled: vi.fn(async () => false),
     recover: vi.fn(),
   };
   const controller = new GuidedLaunchController(journal, async () => connection);
@@ -179,7 +182,7 @@ describe("protected-storage refusal (#857)", () => {
     });
     expect(f.send).toHaveBeenCalledTimes(1);
     f.state.available = true;
-    expect(f.journal.guidedList(f.scope)).toHaveLength(1);
+    expect(await f.journal.guidedList(f.scope)).toHaveLength(1);
   });
   it("marks a refused read of retained intents as unconfirmed, without a no-run claim", async () => {
     const f = fixture({ available: true, backend: "gnome_libsecret" });
@@ -193,7 +196,7 @@ describe("protected-storage refusal (#857)", () => {
   });
   it("keeps a refused read of an existing journal unconfirmed at submit", async () => {
     const f = fixture({ available: true, backend: "gnome_libsecret" });
-    f.journal.retain(f.scope, "other-workflow");
+    await f.journal.retain(f.scope, "other-workflow");
     f.state.available = false;
     const error = await refusal(f.controller.submit(f.review));
     expect(error.stage).toBe("unconfirmed");
@@ -227,7 +230,7 @@ describe("protected-storage refusal (#857)", () => {
   );
   it("is before-send once the existing journal was read and holds nothing for this work", async () => {
     const f = fixture({ available: true, backend: "gnome_libsecret" });
-    f.journal.retain(f.scope, "other-workflow");
+    await f.journal.retain(f.scope, "other-workflow");
     f.encryptString.mockImplementationOnce(() => {
       throw new Error("Error while encrypting the text provided to safeStorage.encryptString.");
     });

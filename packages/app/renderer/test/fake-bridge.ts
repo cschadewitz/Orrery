@@ -35,6 +35,8 @@ import type {
   SearchResult,
   AgentsListParams,
   AgentsListResult,
+  AgentsPingParams,
+  AgentsPingResult,
   ArtifactsGetParams,
   ArtifactsGetResult,
   ArtifactsListParams,
@@ -111,7 +113,7 @@ import type {
 } from "../../src/bridge.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
-import { AGENTS_LIST } from "./fixtures-agents.js";
+import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
 import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
 import { ARTIFACTS, ARTIFACTS_BY_ID } from "./fixtures-artifacts.js";
 import { CONFIG_GET } from "./fixtures-config.js";
@@ -146,6 +148,7 @@ export type MethodName =
   | "workflows.list"
   | "workflows.get"
   | "agents.list"
+  | "agents.ping"
   | "inputs.answer"
   | "runs.cancel"
   | "runs.resume"
@@ -188,6 +191,7 @@ export interface Handlers {
   "workflows.list": (params: Params<WorkflowsListParams>) => Answer<WorkflowsListResult>;
   "workflows.get": (params: WorkflowsGetParams) => Answer<WorkflowsGetResult>;
   "agents.list": (params: Params<AgentsListParams>) => Answer<AgentsListResult>;
+  "agents.ping": (params: AgentsPingParams) => Answer<AgentsPingResult>;
   search: (params: Params<SearchParams> & { query: string }) => Answer<SearchResult>;
   "inputs.answer": (
     params: Params<InputsAnswerParams> & { requestId: string; optionId: string },
@@ -479,6 +483,27 @@ const defaults: Handlers = {
   // `agents.list` takes no parameters: every configured agent comes back, contacted or not,
   // and the daemon does no filtering for the surface to mirror here.
   "agents.list": () => ok(AGENTS_LIST),
+
+  // Test connection (#1361): every fixture agent answers the handshake, the way a daemon whose
+  // agents all start would. Not in `HELLO.methods`, so only a test that lists it presses it.
+  "agents.ping": ({ agentId }) => {
+    const agent = AGENTS.find((a) => a.id === agentId);
+    if (!agent) return err("AGENT_NOT_FOUND", `no agent '${agentId}'`);
+    const { lastError: _gone, ...rest } = agent;
+    return ok({
+      agent: {
+        ...rest,
+        state: "ok",
+        lastHandshakeAt: AS_OF,
+        lastSeenAt: AS_OF,
+        roundTripMs: 90,
+        consecutiveFailures: 0,
+      },
+      ok: true,
+      roundTripMs: 90,
+      asOf: AS_OF,
+    });
+  },
 
   /* The three that write. They answer and change nothing: the fixture store is a constant,
      and a fake that quietly removed an answered input would hide the thing a screen test
@@ -866,7 +891,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       get: (params) => call("workflows.get", params) as Promise<BridgeResult<WorkflowsGetResult>>,
     },
     search: { query: (params) => call("search", params) as Promise<BridgeResult<SearchResult>> },
-    agents: { list: (params = {}) => call("agents.list", params) as Promise<BridgeResult<AgentsListResult>> },
+    agents: {
+      list: (params = {}) => call("agents.list", params) as Promise<BridgeResult<AgentsListResult>>,
+      ping: (params) => call("agents.ping", params) as Promise<BridgeResult<AgentsPingResult>>,
+    },
     config: {
       get: (params = {}) => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>,
       set: (params) => call("config.set", params) as Promise<BridgeResult<ConfigSetResult>>,

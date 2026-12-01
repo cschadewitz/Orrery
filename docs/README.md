@@ -77,6 +77,7 @@ the [archive](archive/README.md).
 | [CI runners](ci-runners.md) | see how CI picks self-hosted or hosted runners |
 | [CI shadow selection](ci-shadow-selection.md) | understand advisory test selection |
 | [Performance evidence](performance/persistence-baseline/README.md) | read the synthetic performance baselines |
+| [Memory benchmark](performance/memory-benchmark/README.md) | run a sequence of related requests under a memory arm and an agent configuration, and read the report (#1387) |
 
 ## Design and decisions
 
