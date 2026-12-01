@@ -289,6 +289,16 @@ describe.skipIf(!hasJq).each([
       expect(having([])).toBe(false);
     });
 
+    it("does not hold for a report that names an error, though the command ended with 0 and every check held", () => {
+      // What went wrong after the command ran (a file that could not be collected, say) is
+      // written beside everything that was found out by then.
+      for (const error of ["the file could not be collected", "", false, 0, [], {}])
+        expect([error, holds({ ...whole(), error })]).toEqual([error, false]);
+      // No error is one that is not named, or is named as none.
+      expect(holds({ ...whole(), error: null })).toBe(true);
+      expect("error" in whole()).toBe(false);
+    });
+
     it("never holds for what is no report: it does not hold, or cannot be judged", () => {
       expect(said({})).toBe("does not hold");
       expect(said("null")).toBe("does not hold");
