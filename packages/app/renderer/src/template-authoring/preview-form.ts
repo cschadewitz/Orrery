@@ -22,50 +22,88 @@ export interface PreviewField {
 
 /** Words of the expression language that are not paths. */
 const KEYWORDS = new Set(["true", "false", "null", "in"]);
+/** Names that would reach an object's prototype; a preview never asks for them. */
+const UNSAFE = new Set(["__proto__", "prototype", "constructor"]);
 
-const TAG = /\{\{\s*([\s\S]*?)\s*\}\}/g;
+/** Bounds on the scan, which runs on every editor render (#1476 review). */
+export const PREVIEW_SCAN_LIMITS = { bodies: 64, text: 131_072, fields: 200 } as const;
+
 const PATH = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/g;
+const PARTIAL = /^>\s*(\S+)$/;
+
+const safe = (path: string) => !path.split(".").some((part) => UNSAFE.has(part));
+
+/** The inside of each `{{ }}` tag, in order, in one pass; an unclosed tag ends the scan. */
+function tags(body: string): string[] {
+  const found: string[] = [];
+  let at = 0;
+  for (;;) {
+    const open = body.indexOf("{{", at);
+    if (open < 0) break;
+    const close = body.indexOf("}}", open + 2);
+    if (close < 0) break;
+    found.push(body.slice(open + 2, close).trim());
+    at = close + 2;
+  }
+  return found;
+}
 
 /**
  * The bodies a preview renders: the template's own, then each partial it reaches by exact ID,
- * once each. `partial` gives a partial's source by ID, or nothing when it is not readable.
+ * once each. `partial` gives a partial's source by ID, or nothing when it is not readable. At most
+ * `PREVIEW_SCAN_LIMITS.bodies` bodies and `.text` characters in all; the rest is not scanned.
  */
 export function previewBodies(body: string, partial: (id: string) => string | undefined): string[] {
-  const bodies = [body];
+  const bodies = [body.slice(0, PREVIEW_SCAN_LIMITS.text)];
+  let length = bodies[0]!.length;
   const seen = new Set<string>();
-  for (let i = 0; i < bodies.length && bodies.length < 64; i++) {
-    for (const [, id = ""] of bodies[i]!.matchAll(/\{\{\s*>\s*([^\s}]+)\s*\}\}/g)) {
-      if (seen.has(id)) continue;
+  for (let i = 0; i < bodies.length; i++) {
+    for (const inner of tags(bodies[i]!)) {
+      if (bodies.length >= PREVIEW_SCAN_LIMITS.bodies || length >= PREVIEW_SCAN_LIMITS.text) return bodies;
+      const id = PARTIAL.exec(inner)?.[1];
+      if (id === undefined || seen.has(id)) continue;
       seen.add(id);
-      const text = partial(id);
-      if (text !== undefined) bodies.push(text);
+      const text = partial(id)?.slice(0, PREVIEW_SCAN_LIMITS.text - length);
+      if (text === undefined) continue;
+      bodies.push(text);
+      length += text.length;
     }
   }
   return bodies;
 }
 
-/** The fields a template body asks for, artifacts first, in the order they first appear. */
+/**
+ * The fields a template body asks for, artifacts first, in the order they first appear. At most
+ * `PREVIEW_SCAN_LIMITS.fields` fields, from at most `.text` characters.
+ */
 export function previewFields(bodies: string | readonly string[], requires: readonly string[] = []): PreviewField[] {
-  const body = typeof bodies === "string" ? bodies : bodies.join("\n");
-  const artifacts = new Set(requires);
+  const body = (typeof bodies === "string" ? bodies : bodies.join("\n")).slice(0, PREVIEW_SCAN_LIMITS.text);
+  const inners = tags(body);
+  const artifacts = new Set(requires.filter(safe));
   const values = new Map<string, PreviewField["kind"]>();
+  const full = () => artifacts.size + values.size >= PREVIEW_SCAN_LIMITS.fields;
   // Names a loop binds (`as criterion, i`) are not context.
-  const aliases = new Set(
-    [...body.matchAll(/\{\{\s*#each\s+[\s\S]+?\s+as\s+([\w$]+)(?:\s*,\s*([\w$]+))?/g)].flatMap((m) =>
-      m.slice(1).filter((name): name is string => name !== undefined),
-    ),
-  );
-  for (const [, inner = ""] of body.matchAll(TAG)) {
+  const aliases = new Set<string>();
+  for (const inner of inners) {
+    const bound = /^#each\s+[\s\S]+?\s+as\s+([\w$]+)(?:\s*,\s*([\w$]+))?/.exec(inner);
+    if (bound) for (const name of bound.slice(1)) if (name !== undefined) aliases.add(name);
+  }
+  const call = /\s*\(/y;
+  for (const inner of inners) {
+    if (full()) break;
     if (/^(!|>|\/|else\b)/.test(inner)) continue;
     const each = /^#each\s+([\s\S]+?)\s+as\s+/.exec(inner);
     const expression = each ? each[1]! : inner.replace(/^#if\s+/, "");
     // Literals are not paths.
     const code = expression.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, " ");
     for (const match of code.matchAll(PATH)) {
+      if (full()) break;
       const path = match[0];
+      if (!safe(path)) continue;
       const [root, second] = path.split(".");
       // A function call, `default(x, "")`, names no context.
-      if (/^\s*\(/.test(code.slice(match.index + path.length))) continue;
+      call.lastIndex = match.index + path.length;
+      if (call.test(code)) continue;
       if (root === "artifacts") {
         if (second) artifacts.add(second);
         continue;
@@ -78,15 +116,20 @@ export function previewFields(bodies: string | readonly string[], requires: read
     }
   }
   // A path another one reads into (`workItem` beside `workItem.title`) is set by the deeper one.
-  const paths = [...values.keys()];
-  const leaves = paths.filter((path) => !paths.some((other) => other.startsWith(`${path}.`)));
+  const parents = new Set<string>();
+  for (const path of values.keys()) {
+    for (let dot = path.indexOf("."); dot >= 0; dot = path.indexOf(".", dot + 1)) parents.add(path.slice(0, dot));
+  }
   return [
     ...[...artifacts].map((path): PreviewField => ({ kind: "artifact", path })),
-    ...leaves.map((path): PreviewField => ({ kind: values.get(path)!, path })),
+    ...[...values].filter(([path]) => !parents.has(path)).map(([path, kind]): PreviewField => ({ kind, path })),
   ];
 }
 
-/** The fixtures the form's answers make: artifact bodies by name, values nested by path. */
+/**
+ * The fixtures the form's answers make: artifact bodies by name, values nested by path. Only own
+ * properties are read or written, and a path through a prototype name is dropped.
+ */
 export function previewFixtures(
   fields: readonly PreviewField[],
   answers: Readonly<Record<string, string>>,
@@ -94,7 +137,8 @@ export function previewFixtures(
   const artifacts: Record<string, string> = {};
   const values: Record<string, unknown> = {};
   for (const field of fields) {
-    const answer = answers[key(field)] ?? "";
+    if (!safe(field.path)) continue;
+    const answer = Object.hasOwn(answers, key(field)) ? answers[key(field)]! : "";
     if (field.kind === "artifact") {
       artifacts[field.path] = answer;
       continue;
@@ -102,7 +146,7 @@ export function previewFixtures(
     const parts = field.path.split(".");
     let at = values;
     for (const part of parts.slice(0, -1)) {
-      const next = at[part];
+      const next = Object.hasOwn(at, part) ? at[part] : undefined;
       at = (next !== null && typeof next === "object" && !Array.isArray(next) ? next : (at[part] = {})) as Record<
         string,
         unknown

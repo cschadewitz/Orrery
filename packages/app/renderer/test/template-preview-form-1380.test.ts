@@ -1,6 +1,12 @@
 /** The preview form (#1380): fields from what a template reads, and the fixtures they make. */
 import { describe, expect, it } from "vitest";
-import { key, previewBodies, previewFields, previewFixtures } from "../src/template-authoring/preview-form.js";
+import {
+  PREVIEW_SCAN_LIMITS,
+  key,
+  previewBodies,
+  previewFields,
+  previewFixtures,
+} from "../src/template-authoring/preview-form.js";
 
 const body = `---
 id: sdlc/review
@@ -61,5 +67,47 @@ describe("previewFixtures", () => {
     const bodies = previewBodies("{{ task }} {{> partials/context }} {{> partials/missing }}", (id) => partials[id]);
     expect(bodies).toHaveLength(3);
     expect(previewFields(bodies).map((field) => field.path)).toEqual(["task", "workItem.title", "marker"]);
+  });
+
+  it("never reads or writes through a prototype (#1476 review)", () => {
+    const template = [
+      "{{ __proto__.polluted }}",
+      "{{ constructor.prototype.polluted }}",
+      "{{ toString.polluted }}",
+      "{{ valueOf }}",
+      "{{ artifacts.__proto__.content }}",
+    ].join("\n");
+    const fields = previewFields(template, ["__proto__", "constructor"]);
+    expect(fields.map((field) => field.path)).toEqual(["toString.polluted", "valueOf"]);
+    const answers = Object.fromEntries(fields.map((field) => [key(field), "x"]));
+    const fixtures = previewFixtures(
+      [...fields, { kind: "value", path: "__proto__.polluted" }, { kind: "artifact", path: "__proto__" }],
+      answers,
+    );
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.getPrototypeOf(fixtures.values)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(fixtures.artifacts)).toBe(Object.prototype);
+    expect(fixtures.values).toEqual({ toString: { polluted: "x" }, valueOf: "x" });
+    expect(fixtures.artifacts).toEqual({});
+  });
+
+  it("bounds the partials, text and fields it scans", () => {
+    const siblings = Array.from({ length: 500 }, (_, i) => `{{> p${i} }}`).join("");
+    const read: string[] = [];
+    const bodies = previewBodies(siblings, (id) => {
+      read.push(id);
+      return `{{ ${id}.value }}`;
+    });
+    expect(bodies.length).toBeLessThanOrEqual(PREVIEW_SCAN_LIMITS.bodies);
+    expect(read.length).toBeLessThan(PREVIEW_SCAN_LIMITS.bodies);
+    const big = previewBodies("{{> big }}{{> other }}", () => "x".repeat(PREVIEW_SCAN_LIMITS.text));
+    expect(big.reduce((total, text) => total + text.length, 0)).toBeLessThanOrEqual(PREVIEW_SCAN_LIMITS.text);
+    const many = Array.from({ length: 5000 }, (_, i) => `{{ v${i}.a }}{{ v${i} }}`).join("");
+    const started = performance.now();
+    const fields = previewFields(many);
+    expect(fields.length).toBeLessThanOrEqual(PREVIEW_SCAN_LIMITS.fields);
+    expect(fields.every((field) => field.path.endsWith(".a"))).toBe(true);
+    expect(previewFields("{{ a".repeat(20_000))).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
