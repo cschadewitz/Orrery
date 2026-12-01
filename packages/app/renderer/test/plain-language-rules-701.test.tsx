@@ -18,7 +18,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { JUDGED_RULE_CRITERION_MAX, PermissionPolicyFileSchema, type ConfigGetResult } from "@orca/protocol";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { PolicyPanel } from "../src/config/policy-editor.js";
-import { PermissionsView } from "../src/config/permissions-view.js";
 import { agentPolicies } from "../src/config/config-model.js";
 import {
   handJudgedRule,
@@ -356,15 +355,7 @@ describe("the Config surface's list", () => {
       ["config:2", "config", "search in the workspace"],
       ["sidecar:1", "sidecar", "read under docs"],
     ]);
-    render(<PermissionsView policies={policies} live={false} path="orca.permissions.json" exists />);
-    const list = screen.getByLabelText("Plain-language rules");
-    const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(2);
-    expect(items[1]!.textContent).toContain("Reading the docs.");
-    expect(items[1]!.textContent).toContain("expires");
-    // Active in this build; the list says what it takes before a rule decides anything (#701).
-    expect(list.textContent).toContain("Until the judge is set up");
-    expect(list.textContent).not.toContain("Not active in this version of ORCA");
+    // The list itself is drawn by Agents › Permissions, tested above (#1367 retired the read-only view).
     // The typed rules' numbering is untouched by them.
     expect(agentPolicies(CONFIG_GET.effective)[0]!.judged).toEqual([]);
   });

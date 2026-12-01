@@ -195,7 +195,7 @@ export function useConfigFeed(): ConfigFeed {
   useEffect(() => {
     let live = true;
     const target = currentEditorTarget(window.orca);
-    void window.orca.config.get().then((result) => {
+    void window.orca.config.get({ flatSchema: false }).then((result) => {
       if (!live) return;
       const currentTarget = currentEditorTarget(window.orca);
       if ((target || currentTarget) && !sameEditorTarget(target, currentTarget)) return;
@@ -336,7 +336,7 @@ export function useConfigFeed(): ConfigFeed {
       ): Promise<BridgeResult<ConfigSetResult> | undefined> => {
         if (result.ok || result.error.code !== "CONFIG_STALE" || sent.kind !== "grants" || retries === 0) return result;
         const target = currentEditorTarget(window.orca);
-        const read = await window.orca.config.get();
+        const read = await window.orca.config.get({ flatSchema: false });
         const currentTarget = currentEditorTarget(window.orca);
         if (!read.ok || ((target || currentTarget) && !sameEditorTarget(target, currentTarget))) return result;
         hold(read.result, target);

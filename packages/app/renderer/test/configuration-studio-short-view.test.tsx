@@ -31,7 +31,7 @@ afterEach(() => {
   h = undefined;
 });
 
-function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
+function renderShort(initial: unknown, errors: readonly FieldError[] = [], formShape: FieldShape = shape) {
   h = harness();
   const Providers = h.Providers;
   const onEdit = vi.fn<(edits: readonly EditIntent[]) => void>();
@@ -42,7 +42,7 @@ function renderShort(initial: unknown, errors: readonly FieldError[] = []) {
     const [value, setValue] = useState(initial);
     return (
       <StructuredForm
-        shape={shape}
+        shape={formShape}
         value={value}
         path={[]}
         label="Configuration"
@@ -359,5 +359,65 @@ describe("one place per concept in the settings form (#1365)", () => {
     expect(within(group).getByText("agents[0].permissions.default: Must be allow, ask or deny.")).toBeTruthy();
     fireEvent.click(within(group).getByRole("button", { name: "Edit permissions for claude" }));
     expect(form.onOpenPermissions).toHaveBeenCalledWith("claude");
+  });
+});
+
+/** The schema as a daemon from before #1367 describes it: no presentation on any node. */
+function withoutPresentation(node: FieldShape): FieldShape {
+  const { presentation: _dropped, ...rest } = node;
+  switch (rest.kind) {
+    case "object":
+      return {
+        ...rest,
+        fields: Object.fromEntries(Object.entries(rest.fields).map(([k, f]) => [k, withoutPresentation(f)])),
+      };
+    case "array":
+      return { ...rest, item: withoutPresentation(rest.item) };
+    case "record":
+      return { ...rest, value: withoutPresentation(rest.value) };
+    case "union":
+      return {
+        ...rest,
+        branches: Object.fromEntries(Object.entries(rest.branches).map(([k, b]) => [k, withoutPresentation(b)])),
+      };
+    default:
+      return rest;
+  }
+}
+
+/** Every label and control name on screen, in order. */
+const drawn = (): string[] =>
+  [...document.querySelectorAll<HTMLElement>("label, button, [aria-label]")].map(
+    (element) => element.getAttribute("aria-label") ?? element.textContent ?? "",
+  );
+
+describe("presentation from the daemon (#1367)", () => {
+  it("draws the same settings from the daemon's presentation as from the app's own table", () => {
+    renderShort(FIRST_RUN);
+    const fromDaemon = drawn();
+    cleanup();
+    renderShort(FIRST_RUN, [], withoutPresentation(shape));
+    expect(drawn()).toEqual(fromDaemon);
+    expect(fromDaemon.some((text) => text.startsWith("Command"))).toBe(true);
+  });
+
+  it("takes the daemon's label and tier over the app's, so the daemon names its own keys", () => {
+    const renamed = structuredClone(shape);
+    if (renamed.kind !== "object") throw new Error("Expected an object root.");
+    const agents = renamed.fields.agents;
+    if (agents?.kind !== "array") throw new Error("Expected the agents list.");
+    const item = agents.item;
+    const local = item.kind === "union" ? item.branches.local : item;
+    if (local?.kind !== "object" || !local.fields.command?.presentation) throw new Error("Expected a command field.");
+    // A clone of the daemon's answer, so its nodes are ours to change.
+    Object.assign(local.fields.command, {
+      presentation: { ...local.fields.command.presentation, label: "Launch command" },
+    });
+    Object.assign(local.fields.name!, {
+      presentation: { ...local.fields.name!.presentation!, tier: "hidden", group: "agents" },
+    });
+    renderShort(FIRST_RUN, [], renamed);
+    expect(screen.getByLabelText(/^Launch command/)).toBeTruthy();
+    expect(screen.queryByLabelText(/^Display name/)).toBeNull();
   });
 });

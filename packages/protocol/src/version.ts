@@ -273,7 +273,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * never calls it, and the app offers New template only to a daemon that lists it; a 2.16 client
  * strips the fields.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 17 };
+/**
+ * 2.18 (#1367) adds an optional `presentation` on each node of `config.get`'s `formSchema`: a
+ * key's label, tier, group and help (`CONFIG_PRESENTATION`), so no client keeps its own table.
+ * And `flatSchema` on `ConfigGetParams`: `false` leaves the flat `schema` out of the result,
+ * which only a client older than the form schema reads. Additions by this file's rule: a 2.17
+ * client strips `presentation` and never sends `flatSchema`, so it gets `schema` as before; a
+ * 2.17 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
+ * for that reason, and the flat describer stays in the daemon until the next major.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 18 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

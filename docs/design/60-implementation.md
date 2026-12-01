@@ -702,11 +702,9 @@ and is resolved through the route table, like every other way of arriving at an 
 
 ## Config surface (as built, 0.7.0)
 
-**The configuration studio is the surface; the v0.5.0 form is its fallback.** With the
-authenticated daemon connection, or a `config.get` that carries a `formSchema`, Config is
-`ConfigurationStudioSurface` (`config/configuration-studio-surface.tsx`); only an older daemon
-gets the v0.5.0 surface described in the next section, which `config/config-surface.tsx` keeps
-as `LegacyConfigSurface`. The studio's object header holds **Launch work** (guided launch, see
+**The configuration studio is the surface.** Config is `ConfigurationStudioSurface`
+(`config/configuration-studio-surface.tsx`); the v0.5.0 form that was its fallback was removed
+in #1367 (next section). The studio's object header holds **Launch work** (guided launch, see
 `90-setup-launch-and-maintenance.md`), then a segmented control of **Form** and **Raw**. Prompt templates moved to the Prompts tab
 of Workflows (#1380). Under the header, before the document, sit the first-run project setup and the local
 diagnostics sections (also in that file); the permission sidecar and the application preferences
@@ -726,98 +724,41 @@ that Apply is separate from Save; with no generation it says activation status i
 rather than claiming one. An Apply that needs a restart names the step instead of the outcome
 (#1358): "Quit and reopen the app" for the app's own daemon, "Restart orca serve" for any other.
 A field's reset reads "Reset to default" when leaving it out gives a default and "Clear" when
-it does not. "Takes effect on the next `orca serve`" below is the fallback's sentence,
-not the studio's.
+it does not.
 
 **A refusal keeps the edits, not the review.** A stale target, a refused write or an
 unacknowledged write leaves the person's edits in the draft, but a review is only good for the
 exact candidate and target it was made against. A target change clears the review, a failed
 raw save leaves the draft blocked, and reconciling the form after **Read current
 configuration** invalidates the adapter's review. In each case the next Save needs a fresh
-**Validate and review** of the edits as they now stand. The bar is the same `.orca-draftbar` class as the fallback's. It is
-drawn inline, not through `DraftBar`, so the fallback's `returnFocus` rule is not wired here
-yet: that is a known gap, not a design choice.
+**Validate and review** of the edits as they now stand. The bar is the `.orca-draftbar` class
+the workflow editor also uses. It is drawn inline, not through `DraftBar`, so `DraftBar`'s
+`returnFocus` rule is not wired here yet: that is a known gap, not a design choice. `⌘S` saves a
+reviewed draft, registered in the `config` scope once there is a review to save.
 
-## Config surface (as built, v0.5.0 — the fallback)
+## Config surface: the retired v0.5.0 form (#1367)
 
-**Two documents, one screen** (#175, #266). `config.get` answers with `orca.config.yaml` and
-the ADR 0009 permission sidecar beside it, each with its own path, its own content-hash
-`revision` and its raw `text`, plus a flat schema description and the effective permission
-policy per agent. The YAML is drawn twice — as a form over the schema and as the bytes in a
-`textarea` styled by `.orca-yaml` — switched by a segmented control in the object header. The
-sidecar is drawn as the effective rules in evaluation order and as its own raw JSON, and is
-**read-only here**: grants are edited from the Agents surface's policy panel (below).
+The v0.5.0 surface (`LegacyConfigSurface`, its flat form `config-form.tsx` and the read-only
+`permissions-view.tsx`) was removed in 0.9.0, because every shipped app takes the studio path.
+What it established and the studio keeps:
 
-**The draft is edits, not a copy, and it is one of two kinds.** A form draft is a map of
-dotted path to value and is sent as `patch`, which edits the YAML document in place and keeps
-its comments; a raw draft is the bytes and is sent as `text`. There is no merge of the two
-that is not a guess, so editing in one view drops the other's draft — **last edited wins**,
-and the bar says so before it happens. An edit back to the file's own value is not a change,
-which is what makes "N changes" a count of what would be written. Clearing an optional field
-sends a patch entry with no `value`, which deletes the key so its default comes back.
+**The draft model is mounted above the surface switch** (`config/config-context.tsx`). `App`
+unmounts Config like every other screen, so the configuration is read once in a
+`ConfigProvider` that Config and the Agents surface's policy panel both read, and a draft
+survives a trip to another surface.
 
-**Staleness is a refusal, and a refusal never costs a draft.** `expectedRevision` is the
-revision the draft was made against; a daemon whose bytes have moved answers `CONFIG_STALE`,
-and the bar turns `--blocked`, says the file changed and offers **Reload**. The draft is
-still there afterwards, to be sent against the new revision.
+**Nothing polls.** One `config.get`, then `config.changed`; a push whose revision is one the
+screen already holds is its own write coming back and is dropped.
 
-**Nothing polls.** One `config.get` on mount, then `config.changed`; a push whose revision is
-one the screen already holds is its own write coming back and is dropped. A write that lands
-is followed by one read, because the effective policy is computed over both files and
-`config.set` answers with neither.
+**What the surface cannot soften.** Nothing in either document is redacted in Edit YAML:
+`config.get` hands over the bytes, SSH hosts and command lines included, because an editor
+of a file has to show the file and a redacted `text` written back would destroy what it hid.
 
-**The draft model is mounted above the surface switch** (`config/config-context.tsx`).
-`App` unmounts Config like every other screen, so a draft held inside it disappeared the
-moment somebody looked at a run; the hook now runs once in a `ConfigProvider` and both
-consumers — this surface and the Agents surface's policy panel — read the one model. That
-is one `config.get` for the app rather than one per mounting, it is one answer to "what is
-unsaved", and closing the policy panel no longer discards the grant edits it was holding.
-
-**The save bar is `.orca-draftbar`, and it is the one the workflow editor reuses** — the
-editor adds **Validate all** and **Publish** to it rather than drawing a second bar
-(70-workflow-editing.md). `⌘S` saves, registered in the `config` scope so the palette lists
-it. The bar is **absent** where there is no `config.set` to call — file mode, a `--read-only`
-daemon, or any daemon whose `hello.methods` does not list it — and the form goes read-only
-with it. The gate is the method rather than the `runs.control` capability: the capability is
-one word over four dispatch tables, and a daemon serving a store outside a workspace drives
-runs and has no configuration to write (`methodsFor`). `ConnectionSnapshot` carries
-`methods` from the handshake for exactly this, since a `HelloResult` never crosses the
-bridge. **Disconnected and reconnecting keep the bar**, dimmed values and all, with the
-change count still on it and `writability()`'s reason on Validate and Save — those are a
-daemon that would take the write if it were answering, and 40-connection-states.md asks for
-the reason on the control rather than for a control that vanishes with the draft.
-
-**The bar is one line and hands focus back when it goes.** Its count keeps its width and is one
-unit ("4 changes"); its note, message and conflict give way, cut at their end and whole in their
-`title` (rule 15). The Save or Discard that empties the draft unmounts the bar with the button
-pressed, so `DraftBar` takes `returnFocus`: if it held focus as it left, focus goes to what the
-draft was editing — on this surface the form's first section, or the YAML in the raw view; in
-the policy panel, its written grants — and focus a person had already moved stays where it is.
-
-**Nothing on the screen speaks.** A field's error is `aria-describedby` text, not an alert:
-it is on the control the person is editing, and rule 11 keeps interruption for what a person
-is not already looking at. What is announced, once, into the app's one live region is the
-*result* — "Config saved", or the first error's sentence after a Validate or a Save that
-came back with one.
-
-**A saved configuration takes effect on the next `orca serve`.** The daemon reads the
-configuration when it boots and keeps what it read, so a save changes the file and not the
-process answering it. The surface says so in one line beside the bar rather than leaving it
-to be discovered.
-
-**Three deviations from what #175 asked for, recorded rather than quietly shipped.** The raw
-view is *editable*, although the issue described it as read-only: a form over a schema
-cannot express every key a person may need to write, and a read-only view of the bytes would
-send them to an editor outside the app. The notification tiers (#162) are in the preferences
-file and are not on this screen, because their surface is the Attention side of the app and
-a tier list here would be the second place they are set. And there is no stub section for
-#140: a section that names a feature and does nothing is a promise the screen cannot keep
-(rule 12).
-
-**What the surface cannot soften.** Nothing in either document is redacted: `config.get`
-hands over the bytes, ssh hosts and command lines included, because a form that edits a file
-has to show the file and a redacted `text` written back would destroy what it hid. The raw
-view says so in one line rather than leaving a person to discover it.
+**Where field labels come from.** The daemon sends each field's label, tier, group and help on
+the form schema (protocol 2.18, `packages/protocol/src/config-presentation.ts`), so every
+client draws the same settings; the app falls back to the same table for an older daemon.
+`config.get` still sends the flat schema description to a client that does not pass
+`flatSchema: false`, which today's app does, until the next protocol major removes it.
 
 ## Agents write (as built, v0.5.0)
 

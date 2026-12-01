@@ -307,7 +307,7 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
 
           {/* The configured half (#1365): edited here, as edits on the settings draft, and saved
               through Configuration's review so a permission change is confirmed before it is
-              written. Without a settings draft to edit (a read-only daemon, the legacy surface),
+              written. Without a settings draft to edit (a read-only daemon, or no daemon target yet),
               it is the effective policy's list, read-only. */}
           <ConfiguredRules
             agentId={agentId}
@@ -1019,8 +1019,8 @@ interface ChoiceProps {
  * offers **Any**, which clears the key rather than writing a word the schema would reject.
  *
  * The `Menu` is its own accessible name (its `label` names the trigger and the list), so the
- * field's ids go on the read-only rendering and not onto the trigger — the same division
- * `config-form.tsx` makes, and for the same reason: the trigger belongs to the primitive.
+ * field's ids go on the read-only rendering and not onto the trigger, because the trigger
+ * belongs to the primitive.
  */
 function Choice({
   label,

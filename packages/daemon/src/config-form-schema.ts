@@ -1,6 +1,7 @@
 /** Authoritative rich form metadata; no renderer schema copy and no plugin execution. */
 import { EnvValueSchema, OrcaConfigSchema } from "@orca/core";
 import type { ConfigFieldMetadata, ConfigFieldShape, ConfigFormSchema, ConfigFieldType } from "@orca/protocol";
+import { withConfigPresentation } from "@orca/protocol";
 import type { z } from "zod";
 import { configFieldVisibility } from "./config-form-visibility.js";
 
@@ -26,7 +27,8 @@ const unknown = "metadata-unavailable";
 
 /** Only audited core schemas enter this walker; callbacks/plugins are not discovered. */
 export function describeConfigFormSchema(): ConfigFormSchema {
-  return { version: 1, root: describeFormNode(OrcaConfigSchema) };
+  // Each key's label, tier, group and help ride on the schema (#1367), so no client keeps a table.
+  return { version: 1, root: withConfigPresentation(describeFormNode(OrcaConfigSchema)) };
 }
 
 /** Exported for focused schema input-semantics tests; callers supply trusted Zod nodes. */
