@@ -605,9 +605,11 @@ never holds: `no-count-comparison` is named in every qualified report. The hoste
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
 for nothing. Also built: reading the files out of a run's artifact as data (`artifact.js`),
 making the qualified report again from them (`qualify.js --again`, `madeAgain`), and a place
-in the gate's history for a run that has no report to count (`gate.js`, `uncounted`). Not
-built: the row of the proxies' counts, `history.js`, which is what asks GitHub which run an
-artifact is of, and the scheduled workflow itself.**
+in the gate's history for a run that has no report to count (`gate.js`, `uncounted`), and
+`history.js`, which asks GitHub which run an artifact is of and gives the gate its history.
+The hosted job reads its own artifact back through the API that way. Not built: the row of
+the proxies' counts, and the scheduled workflow itself, so `history.js` has no run to list
+yet.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -678,6 +680,18 @@ same workflow, run id, attempt, commit, branch and event, none of which a later 
 re-run changes for that attempt. A run that has no artifact, whose artifact is of another run
 or attempt, or whose report does not come out the same is a run that did not pass: it is in
 the history, and it ends a count of runs in a row.
+
+GitHub lists an artifact under a run, with the run's commit, and does not say which attempt
+uploaded it. So two things are asked for the attempt. The artifact has to have been made
+after the run's latest attempt began, by GitHub's times for both: what an earlier attempt
+uploaded is not the latest attempt's. And `job.json` has to name that attempt. Where a run
+has several artifacts of the name, the newest is the one looked at. The archive that is
+downloaded has to have the digest GitHub lists for it. The token is sent to GitHub's API and
+nowhere else: the archive is fetched from the address the API redirects to, without it.
+
+Making a report again uses the lock of the gate's own checkout, as it uses its gate file. So
+a change of the agents' lock, like a change of the gate file, starts the count again: the
+runs before it name another lock than the checkout's.
 
 **What this rests on, and its limit.** The boundary it serves is the one this page draws: the
 agents' account and the work's account are not trusted, and neither can read or write the

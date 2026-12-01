@@ -15,10 +15,10 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { JOB, artifactOf, content, filesOf, gate, lockSha256 } from "./memory-benchmark-evidence.js";
 import { zipOf } from "./memory-benchmark-zip.js";
 
-import { loadGate } from "../benchmarks/memory/gate.js";
-import { installRecord, readLock } from "../benchmarks/memory/install-agents.js";
+import { installRecord } from "../benchmarks/memory/install-agents.js";
 import {
   ARTIFACT,
   VerdictError,
@@ -29,88 +29,13 @@ import {
   render,
   scheduled,
 } from "../benchmarks/memory/qualify.js";
-import { EVIDENCE_FILES, REPORT_SCHEMA_VERSION, stamp, validateReport } from "../benchmarks/memory/report.js";
+import { EVIDENCE_FILES, stamp, validateReport } from "../benchmarks/memory/report.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const program = join(here, "../benchmarks/memory/qualify.js");
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-qualify-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-const gate = loadGate();
-const lockSha256 = readLock().sha256;
-
-/** A job of the scheduled workflow on the main branch. */
-const JOB = {
-  repository: "someone/Some.Repo",
-  workflow: "someone/Some.Repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
-  runId: "46654791303",
-  runAttempt: "1",
-  sha: "985cbf4e5d6c7b8a9f0e1d2c3b4a5968778695a4",
-  ref: "refs/heads/main",
-  event: "schedule",
-};
-
-const ok = (fields) => ({ ...fields, ok: true });
-/** The content of each file of a job in which every row holds, by its row. */
-const content = (job = JOB) => ({
-  job,
-  boundary: {
-    status: "holds",
-    results: [
-      ...Array.from({ length: 4 }, (_, i) => ok({ claim: 0, check: `control ${i}` })),
-      ...Array.from({ length: 24 }, (_, i) => ok({ claim: 1 + (i % 3), check: `check ${i}` })),
-    ],
-    job,
-  },
-  grading: {
-    schemaVersion: 1,
-    status: "holds",
-    ok: true,
-    results: [
-      ...Array.from({ length: 5 }, () => ok({ row: "control" })),
-      ...[1, 2, 3, 4, 5, 6, 7, 8, 9, "all"].map((row) => ok({ row })),
-    ],
-    job,
-  },
-  outside: {
-    status: "ran",
-    sandbox: null,
-    closed: Array.from({ length: 8 }, (_, i) => ok({ check: `check ${i}` })),
-    command: { status: 0 },
-    output: null,
-    job,
-  },
-  install: installRecord({
-    lock: { sha256: lockSha256, lock: { packages: { "": {}, "node_modules/runtime": {} } } },
-    packages: ["runtime@0.9.0"],
-    job,
-  }),
-  report: {
-    schemaVersion: REPORT_SCHEMA_VERSION,
-    benchmark: "memory",
-    gate: { revision: gate.revision, digest: gate.digest },
-    job,
-    evidence: null,
-    ...stamp(["no-boundary-check"]),
-    runs: [],
-    volatile: {
-      recordedAt: "2026-12-01T00:00:00.000Z",
-      wallMs: 1,
-      machine: { platform: "linux", release: "6", node: "v24.0.0", cpu: null, cpus: 4 },
-    },
-  },
-});
-
-/** The files of `made` (rows to content): a row that is undefined is a file that is not there. */
-const filesOf = (made) =>
-  Object.fromEntries(
-    Object.entries(EVIDENCE_FILES).map(([row, name]) => [
-      name,
-      made[row] === undefined
-        ? null
-        : Buffer.from(typeof made[row] === "string" ? made[row] : JSON.stringify(made[row])),
-    ]),
-  );
 /** The qualified report of every row holding, after `change` has been made to the content. */
 const qualified = (change = () => {}, job = JOB) => {
   const made = content(job);
@@ -429,15 +354,7 @@ describe("memory benchmark: qualify.js", () => {
 });
 
 describe("memory benchmark: a qualified report made again from its artifact", () => {
-  /** The artifact of a run: its evidence files under `evidence/`, and the qualified report beside them. */
-  const artifact = (made, { report = bytesOf(qualify({ files: filesOf(made), gate, lockSha256 })), also = [] } = {}) =>
-    zipOf([
-      ...Object.entries(filesOf(made))
-        .filter(([, bytes]) => bytes)
-        .map(([name, bytes]) => ({ name: `${ARTIFACT.evidence}${name}`, bytes })),
-      ...(report === null ? [] : [{ name: ARTIFACT.qualified, bytes: Buffer.from(report) }]),
-      ...also,
-    ]);
+  const artifact = artifactOf;
   const again = (zip, under = gate) => madeAgain({ zip, gate: under, lockSha256 });
 
   it("gives the report where the files give the same one, byte for byte", () => {

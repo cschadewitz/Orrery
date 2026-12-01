@@ -378,3 +378,46 @@ jobs:
             ${{ runner.temp }}/qualified.txt
           if-no-files-found: ignore
           retention-days: 90
+
+  # What the job above uploaded, read back the way the gate's history is to read a scheduled
+  # run (tools/benchmarks/memory/history.js): the artifact GitHub lists under this run is
+  # downloaded through the API, its files are read out of the archive as data, the qualified
+  # report is made again from them, and the job the files name is held against what GitHub
+  # lists of the run. The archive has to give its report again. For a run a schedule or a
+  # person started, every field of the job has to be GitHub's. A pull request's job runs on a
+  # merge commit that the listing does not name, so there the workflow's ref, the commit and
+  # the ref differ, and nothing else may: such a run is never one the gate counts. This job
+  # reads an artifact of its own attempt only, so a re-run has to be of the whole run.
+  read-back:
+    name: memory benchmark artifact, read back (linux)
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Read this run's artifact back through the API
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node tools/benchmarks/memory/history.js --run "$GITHUB_RUN_ID" --artifact memory-benchmark-agents \
+            --out "$RUNNER_TEMP/read-back.json"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            differs='["workflow","sha","ref"]'
+          else
+            differs='[]'
+          fi
+          jq --exit-status --argjson differs "$differs" \
+            '.artifact.read == true and .again == true and .differs == $differs' \
+            "$RUNNER_TEMP/read-back.json" > /dev/null 2>&1 \
+            || { echo "the artifact did not read back as this run's"; exit 1; }
+          echo "the artifact reads back, and gives its qualified report again"

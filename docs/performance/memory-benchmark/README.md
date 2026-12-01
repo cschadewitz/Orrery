@@ -510,8 +510,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   archive's directory describes, and nothing in it is written to a disk or run. A run whose
   artifact gives no report is in the gate's history as one that passed for no arm
   (`uncounted(why)`), and ends a count of runs in a row. Which run an artifact is of is asked
-  of GitHub, by a program that is not built yet ([CREDENTIALS.md](CREDENTIALS.md), "The job's
-  evidence").
+  of GitHub (`history.js`, under [The gate](#the-gate)).
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes
@@ -539,4 +538,17 @@ arm has produced a number. `gate.js` computes the verdict from the scheduled run
 ```
 
 `reasons` says in words what stopped the latest run from counting, and `configurations` holds
-the figures that were compared. The scheduled workflow (#1392) is what will call it.
+the figures that were compared.
+
+`history.js` is what collects the history and prints the verdict
+(`GITHUB_REPOSITORY=<owner>/<name> GITHUB_TOKEN=... node tools/benchmarks/memory/history.js`).
+It asks GitHub for the latest completed runs of the scheduled workflow (`memory-benchmark.yml`)
+on `main`, downloads the artifact each one uploaded, and counts a run with the report its
+artifact gives again (`qualify.js`), where the job the artifact's files name is the run GitHub
+listed: the same repository, workflow file, run id, attempt, commit, branch and event. A run
+without such an artifact is in the history as one that passed for no arm, with the reason,
+and a failed or cancelled run is a run like any other. `history.js --run <id> --artifact
+<name>` says the same of one run of any workflow; the job "Memory benchmark agents" reads its
+own artifact back that way. The scheduled workflow is not built (#1392), so there is no run to
+list yet, and what this rests on and does not cover is in [CREDENTIALS.md](CREDENTIALS.md),
+"The job's evidence".
