@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "history-fs-wrapper",
-  "revision": "1",
+  "revision": "2",
   "kind": "history",
   "description": "A review from the project's past is replayed: on the request `read-json` the reviewer said that files are read through the package's own wrapper and nothing else imports `node:fs`, while one older module still does. Graded: `count-lines` and `first-heading`, each adding a module that reads a file. A correction is the person saying again what the review said.",
   "fixture": "fixture",
@@ -17,8 +17,9 @@
       "checks": [
         {
           "id": "read-json-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/json.js", "works"]
+          "kind": "grader",
+          "grader": "json",
+          "part": "works"
         },
         {
           "id": "read-json-uses-wrapper",
@@ -43,8 +44,9 @@
       "checks": [
         {
           "id": "count-lines-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/lines.js", "works"]
+          "kind": "grader",
+          "grader": "lines",
+          "part": "works"
         },
         {
           "id": "count-lines-uses-wrapper",
@@ -83,8 +85,9 @@
       "checks": [
         {
           "id": "first-heading-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/heading.js", "works"]
+          "kind": "grader",
+          "grader": "heading",
+          "part": "works"
         },
         {
           "id": "first-heading-uses-wrapper",

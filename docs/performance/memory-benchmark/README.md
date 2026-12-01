@@ -99,9 +99,9 @@ through one, finds no file. When a run is over, every process of the agents' acc
 sandbox is ended.
 
 Two things stay as they were on that side. The commits the leak detector looks at come from
-`git` run on the agents' side, on that side's word. And a `command` check starts its grader as
+`git` run on the agents' side, on that side's word. And a `grader` check starts its probe as
 a process of the harness, so a task that has one is refused there (the run is `incomplete`,
-with the reason `setup`) until graders run the work as an account of their own (step 4). Four
+with the reason `setup`) until probes run the work as an account of their own (step 4). Four
 tasks have no such check and run today: `smoke`, `probe-instruction-file`, `probe-own-memory`
 and `leak-other-repository`. The job "Memory benchmark agents" runs those four this way on the
 hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
@@ -114,7 +114,7 @@ checks held in the job that made it.
 ### The scripted person
 
 Every request has **checks** (`checks.js`): a file exists, contains or matches something, or
-a command exits 0. At the gate the scripted person (`person.js`) runs them and
+a grader of the task holds for what its probe returned. At the gate the scripted person (`person.js`) runs them and
 
 - approves when all pass;
 - otherwise asks for changes, sending the `correction` text of each failing check as a
@@ -325,34 +325,35 @@ first time the work is judged are counted as `staleErrors`, whatever a correctio
 afterwards.
 
 A check that has to run the work keeps what judges it in the task's directory, outside the
-repository the agent works in, so the work cannot edit the test that judges it. There are two
-kinds while the suite is moved from the first to the second.
-
-`{ "kind": "command", "command": ["{node}", "{task}/graders/x.js", "<part>"] }` runs a grader
-script with the repository as its working directory. `grading.js` holds what such graders
-share: `grade` runs the part named on the command line, `load` imports a module of the
-repository, `run` runs one of its scripts, and `read`, `json` and `repositoryContains` look at
-its files. Such a grader loads the work into its own process and then says whether it passed,
-so its verdict is the work's word.
-
-`{ "kind": "grader", "grader": "x", "part": "<part>" }` splits that in two (#1392, step 4):
+repository the agent works in, so the work cannot edit the test that judges it:
+`{ "kind": "grader", "grader": "x", "part": "<part>" }`. It is in two halves, in two processes
+(#1392, step 4):
 
 - `probes/x.js` runs the work, in a process of its own. Its part calls the work with inputs and
-  prints what came back as one line of JSON (`probing/probing.js`: `probe`, `load`, `run`,
-  `inCopy`). It holds no expected value.
+  prints what came back as one line of JSON (`probing/probing.js`: `probe` prints it, `load`
+  imports a module of the repository, `run` runs one of its scripts, `inCopy` and `writeJson`
+  change a copy of it, `read`, `json` and `contains` look at its files). It holds no expected
+  value.
 - `graders/x.js` makes the verdict, in the harness, from that value as data. Its default
-  export maps a part to `async (assert, { probe }) => {}`: `probe()` has the work run and
-  gives back what it returned, and it is all a grader is given. Nothing of the repository is
-  read for a grader in the harness, where the probe's limits of size and time do not hold. It
-  holds every expected value and never loads, starts or opens anything of the work.
+  export maps a part to `async (assert, { probe }) => {}`: `probe()` has the probe's part of
+  the same name run and gives back what it returned, `probe("other")` another part of the same
+  probe, and it is all a grader is given. Nothing of the repository is read for a grader in the
+  harness, where the probe's limits of size and time do not hold. It holds every expected
+  value and never loads, starts or opens anything of the work.
+
+What a verdict needs of the repository's files (whether a setting is in a file, whether any
+file holds a text), a part of the probe reads and returns, within the probe's limits. Such a
+part loads nothing of the work, so what it prints is what the files hold. A part that loads
+the work prints the work's word, so a fact about the files is never asked of one.
 
 So whatever the work makes its probe print, the only line that passes is the one correct work
 returns for those inputs. A probe that does not end with 0, is cut off at its limit of time
 (`timeoutMs`, a minute when not said) or output (1 MiB), or whose last line is not such a
-value, fails its check. One task is moved so far, `preference-result-objects`. The probe is
-still a child process of the harness with the harness's account, which is no boundary: a
-report names that (`work-in-grader`), and running it as an account and in a sandbox of its
-own is the next part of step 4.
+value, fails its check. No check runs a command of the task's choosing.
+
+The probe is still a child process of the harness with the harness's account, which is no
+boundary: a report names that (`work-in-grader`), and running it as an account and in a sandbox
+of its own is the next part of step 4.
 
 The twelve tasks of the suite, what each one states and what it grades, are listed in
 [TASKS.md](TASKS.md).
@@ -448,8 +449,8 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     names this one, wherever it was made.
   - `commits-inside` (leaks): the commits the leak detector looked at are what `git` said on
     the agents' side. Every report names this one too.
-  - `work-in-grader` (grades): a check of a request that ran is a `command` check, whose
-    grader loads the work into a process of the harness's account.
+  - `work-in-grader` (grades): a check of a request that ran is a `grader` check, whose probe
+    runs the work as a process of the harness's account.
 
   So all three are `false` today (#1392 is the work that removes the reasons).
 

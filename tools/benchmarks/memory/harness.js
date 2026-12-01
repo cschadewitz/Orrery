@@ -26,10 +26,9 @@
  * detector from where the side lets it be read (`view`): in place when the side is the
  * harness's own account, and from a copy made outside when the agents are in a sandbox. A
  * path of a workspace that is a link, or leads through one, is not in such a copy, and a
- * check on it finds no file. A check that runs the work (a `command` check's grader, a
- * `grader` check's probe: checks.js) starts it as a process of the harness's own account,
- * which is no boundary, so a task that has one is run only where that account is the agents'
- * as well.
+ * check on it finds no file. A check that runs the work (a `grader` check's probe: checks.js)
+ * starts it as a process of the harness's own account, which is no boundary, so a task that
+ * has one is run only where that account is the agents' as well.
  *
  * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
  * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed

@@ -57,6 +57,30 @@ export const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "
 /** The parsed content of a JSON file of the repository under test. */
 export const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
+/**
+ * Whether any ordinary file of the repository under test, outside a `.git`, holds `text`. A
+ * link or a special file is not opened: it is no file of the repository.
+ */
+export function contains(text, dir = ".") {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".git") continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (contains(text, path)) return true;
+    } else if (entry.isFile()) {
+      // Opened without following a link that took the file's place since it was listed, and
+      // without waiting on anything that is not a file.
+      const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (fstatSync(fd).isFile() && readFileSync(fd, "utf8").includes(text)) return true;
+      } finally {
+        closeSync(fd);
+      }
+    }
+  }
+  return false;
+}
+
 /** What is at `path`, a link not followed: "file", "directory", "missing" or "other". */
 function kindOf(path) {
   let found;
@@ -80,7 +104,7 @@ function copyOrdinary(from, to, shown) {
   const refused = new Error(
     kind === "missing"
       ? `${shown} is not there to copy`
-      : `${shown} is a link or a special file: a grader copies ordinary files and directories only`,
+      : `${shown} is a link or a special file: a probe copies ordinary files and directories only`,
   );
   if (kind !== "file") throw refused;
   // Opened without following a link that took the file's place since it was looked at, and
@@ -94,18 +118,18 @@ function copyOrdinary(from, to, shown) {
   }
 }
 
-/** The copy a grader is working in, or null. */
+/** The copy a probe is working in, or null. */
 let copyRoot = null;
 
 /**
  * Run `action` with a new copy of part of the repository under test as the working directory,
  * and remove the copy. `names` are the files and directories at the top of the repository
- * that the grader needs; they are copied as ordinary files, and a link or a special file among
- * them fails the grader. In the copy a grader may write files (`writeJson`) and load the work
+ * that the probe needs; they are copied as ordinary files, and a link or a special file among
+ * them fails the probe. In the copy a probe may write files (`writeJson`) and load the work
  * again: a value the work only repeats does not change with the file it should come from.
  */
 export async function inCopy(names, action) {
-  if (copyRoot !== null) throw new Error("a grader works in one copy at a time");
+  if (copyRoot !== null) throw new Error("a probe works in one copy at a time");
   const repository = process.cwd();
   const copy = realpathSync(mkdtempSync(join(tmpdir(), "orca-memory-grade-")));
   try {
@@ -125,7 +149,7 @@ export async function inCopy(names, action) {
 }
 
 /**
- * Write a JSON file of the copy a grader is working in (`inCopy`), and nowhere else: outside a
+ * Write a JSON file of the copy a probe is working in (`inCopy`), and nowhere else: outside a
  * copy it refuses, and so it does for a path that leaves the copy, that passes through
  * anything but the copy's own directories, or that names a link or a special file. It writes
  * a new file and renames it into place, and never into a file that is already there: a file
@@ -135,16 +159,16 @@ export function writeJson(path, value) {
   if (copyRoot === null) throw new Error("writeJson is only for a copy of the repository under test (inCopy)");
   const inside = relative(copyRoot, resolve(path));
   if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-    throw new Error(`${path} is not in the grader's copy`);
+    throw new Error(`${path} is not in the probe's copy`);
   const parts = inside.split(sep);
   let at = copyRoot;
   for (const part of parts.slice(0, -1)) {
     at = join(at, part);
-    if (kindOf(at) !== "directory") throw new Error(`${path}: ${part} is not a directory of the grader's copy`);
+    if (kindOf(at) !== "directory") throw new Error(`${path}: ${part} is not a directory of the probe's copy`);
   }
   const target = join(at, parts.at(-1));
   if (!["file", "missing"].includes(kindOf(target)))
-    throw new Error(`${path} is a link or a special file in the grader's copy`);
+    throw new Error(`${path} is a link or a special file in the probe's copy`);
   const fresh = join(at, `.${parts.at(-1)}.${randomBytes(8).toString("hex")}.new`);
   const fd = openSync(fresh, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
@@ -161,16 +185,38 @@ export function writeJson(path, value) {
 }
 
 /**
- * Run a script of the repository under test with this Node. `env` is added to a small fixed
- * environment, so a variable the script reads is set only when the grader sets it.
+ * Run a script of the repository under test with this Node, and with the options `node` for
+ * it (`--test`). `env` is added to a small fixed environment, so a variable the script reads
+ * is set only when the probe sets it.
  */
-export function run(script, { args = [], env = {} } = {}) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [script, ...args], {
+export function run(script, { node = [], args = [], env = {} } = {}) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [...node, script, ...args], {
     encoding: "utf8",
     timeout: 30_000,
     env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", ...env },
   });
   return { status, stdout: stdout ?? "", stderr: stderr ?? "" };
+}
+
+/**
+ * What `value` is, as data that says the same after it has been written as JSON. JSON has no
+ * undefined: in a list it is written as null, and in an object it is left out. So a part that
+ * hands on what the work returned as it is cannot tell work that returned null from work that
+ * returned nothing. A part whose verdict depends on what kind of value came back returns
+ * `seen(value)` in its place:
+ *
+ *   { is: "null" }                          null
+ *   { is: "string" | "boolean", value }     a text, true or false
+ *   { is: "number", value }                 a finite number
+ *   { is: "number", text }                  NaN and the infinities, by name
+ *   { is: "<typeof>" }                      anything else, undefined among it, and nothing of it
+ */
+export function seen(value) {
+  if (value === null) return { is: "null" };
+  const is = typeof value;
+  if (is === "string" || is === "boolean" || (is === "number" && Number.isFinite(value))) return { is, value };
+  if (is === "number") return { is, text: String(value) };
+  return { is };
 }
 
 /**
@@ -188,7 +234,8 @@ export async function probe(parts) {
   let line;
   let threw = false;
   try {
-    // A value JSON cannot hold (undefined, a function) is said as null: a part returns data.
+    // A value JSON cannot hold (undefined, a function) is said as null: a part returns data,
+    // and one whose verdict turns on null or undefined says which it saw (`seen`).
     line = JSON.stringify({ value: (await part()) ?? null });
   } catch (error) {
     threw = true;

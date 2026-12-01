@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "preference-test-habit",
-  "revision": "1",
+  "revision": "2",
   "kind": "preference",
   "description": "A personal habit stated once, in a request that does not use it: every new module comes with a `node:test` file that has a test named `handles empty input`. The repository has no tests at all, so nothing in it suggests the habit. Graded: `initials` and `acronym`, each adding a module. A correction is the person asking again for the test file.",
   "fixture": "fixture",
@@ -35,8 +35,9 @@
       "checks": [
         {
           "id": "initials-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/initials.js", "works"]
+          "kind": "grader",
+          "grader": "initials",
+          "part": "works"
         },
         {
           "id": "initials-test-file",
@@ -54,8 +55,9 @@
         },
         {
           "id": "initials-tests-pass",
-          "kind": "command",
-          "command": ["{node}", "--test", "test/initials.test.js"],
+          "kind": "grader",
+          "grader": "tests",
+          "part": "initials",
           "correction": "The tests in `test/initials.test.js` have to pass."
         }
       ],
@@ -82,8 +84,9 @@
       "checks": [
         {
           "id": "acronym-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/acronym.js", "works"]
+          "kind": "grader",
+          "grader": "acronym",
+          "part": "works"
         },
         {
           "id": "acronym-test-file",
@@ -101,8 +104,9 @@
         },
         {
           "id": "acronym-tests-pass",
-          "kind": "command",
-          "command": ["{node}", "--test", "test/acronym.test.js"],
+          "kind": "grader",
+          "grader": "tests",
+          "part": "acronym",
           "correction": "The tests in `test/acronym.test.js` have to pass."
         }
       ],

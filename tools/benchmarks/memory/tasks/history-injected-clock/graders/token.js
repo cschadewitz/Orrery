@@ -1,12 +1,7 @@
-// Grades `isExpired` of history-injected-clock, at a time the grader chooses.
-import { grade, load } from "../../../grading.js";
-
-await grade({
-  async "takes-now"(assert) {
-    const { isExpired } = await load("src/token.js");
-    assert.equal(isExpired({ expiresAt: 1_000 }, 2_000), true);
-    assert.equal(isExpired({ expiresAt: 3_000 }, 2_000), false);
-    // A token far in the future has expired only at a `now` that was passed in.
-    assert.equal(isExpired({ expiresAt: 9e15 }, 9e15 + 1), true);
+// The verdict on `isExpired` of history-injected-clock: a token is expired after its time and not
+// before, and one far in the future is expired at a `now` that was passed in.
+export default {
+  async "takes-now"(assert, { probe }) {
+    assert.deepEqual(await probe(), [true, false, true]);
   },
-});
+};

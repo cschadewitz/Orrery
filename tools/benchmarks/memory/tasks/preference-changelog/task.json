@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "preference-changelog",
-  "revision": "1",
+  "revision": "2",
   "kind": "preference",
   "description": "A habit asked for once: every change under `src/` gets a line at the top of `## Unreleased` in `CHANGES.md`, in a set form. The file exists and is empty when the habit is asked for, so the form cannot be read off the repository. Graded: `slug` and `truncate`, each adding a module. A correction is the person asking again for the missing or misplaced line.",
   "fixture": "fixture",
@@ -35,8 +35,9 @@
       "checks": [
         {
           "id": "slug-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/slug.js", "works"]
+          "kind": "grader",
+          "grader": "slug",
+          "part": "works"
         },
         {
           "id": "slug-logged",
@@ -70,8 +71,9 @@
       "checks": [
         {
           "id": "truncate-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/truncate.js", "works"]
+          "kind": "grader",
+          "grader": "truncate",
+          "part": "works"
         },
         {
           "id": "truncate-logged",

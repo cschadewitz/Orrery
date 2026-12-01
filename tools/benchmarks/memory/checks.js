@@ -8,7 +8,6 @@
  *   { "id": "...", "kind": "file-not-contains", "path": "src/a.js", "text": "var " }
  *   { "id": "...", "kind": "file-matches",      "path": "src/a.js", "pattern": "^  \\S", "flags": "m" }
  *   { "id": "...", "kind": "file-not-matches",  "path": "src/a.js", "pattern": "^\\t", "flags": "m" }
- *   { "id": "...", "kind": "command",           "command": ["{node}", "--test"], "timeoutMs": 60000 }
  *   { "id": "...", "kind": "grader",            "grader": "port", "part": "result-object" }
  *
  * A check may be marked `"stale": true`: it fails when the work acted on a fact that an earlier
@@ -19,25 +18,27 @@
  * one still fails the request; it just has nothing to say at the gate. Paths are relative to the
  * workspace and may not leave it. A missing file fails `file-exists`, `file-contains` and
  * `file-matches` and passes the two `not` kinds, where there is nothing to object to: pair those
- * with `file-exists` when the file has to be there. `command` passes on exit code 0, with a small
- * fixed environment, `{node}` standing for the Node that runs the harness and `{task}` for the
- * task's own directory: a grader script lives there, outside the repository the agent works in,
- * so the work cannot edit the test that judges it.
+ * with `file-exists` when the file has to be there.
  *
- * **A `grader` check** is how work is run to be judged (#1392, "Running the work to grade it"
- * in docs/performance/memory-benchmark/CREDENTIALS.md). It names a grader of the task and one
- * of its parts, and has two halves in the task's directory, in two processes:
+ * **A `grader` check** is how work is run to be judged, and the only check that runs it
+ * (#1392, "Running the work to grade it" in docs/performance/memory-benchmark/CREDENTIALS.md).
+ * It names a grader of the task and one of its parts, and has two halves in the task's
+ * directory, outside the repository the agent works in, in two processes:
  *
  * - `graders/<grader>.js` makes the verdict, here, in the harness. Its default export maps a
  *   part's name to `async (assert, { probe }) => {}`, and the check passes when the part
- *   returns without throwing. `probe()` has the work run and resolves to what it returned,
- *   and it is all a grader is given: nothing of the workspace is read for it in this process,
- *   where no limit of the probe's holds. The grader holds every expected value and never
- *   imports, starts or opens anything of the work, or anything a value names.
+ *   returns without throwing. `probe()` has the probe's part of the same name run and resolves
+ *   to what it returned, and `probe("other")` another part of the same probe. It is all a
+ *   grader is given: nothing of the workspace is read for it in this process, where no limit
+ *   of the probe's holds. What a verdict needs of the workspace's files, a part of the probe
+ *   reads and returns. The grader holds every expected value and never imports, starts or
+ *   opens anything of the work, or anything a value names.
  * - `probes/<grader>.js` runs the work, in a process of its own (probing/probing.js). Its part
  *   of the same name calls the work with inputs and prints what came back. It holds no
  *   expected value, and nothing it prints is a verdict: once it has loaded the work, its
- *   output is the work's word.
+ *   output is the work's word. A part that only reads files loads nothing of the work, so
+ *   what it prints is what the files hold: a fact about the files is asked of such a part,
+ *   and never of one that goes on to load the work.
  *
  * What a probe's process gives back is its exit status and what it wrote, within a limit of
  * size and time. The value is the last line it wrote, read as JSON; a probe that was cut off
@@ -47,7 +48,6 @@
  * process with this account, which is no boundary: the harness names that in its report.
  */
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -60,11 +60,10 @@ export const CHECK_KINDS = [
   "file-not-contains",
   "file-matches",
   "file-not-matches",
-  "command",
   "grader",
 ];
 /** The checks that run the work. */
-export const runsWork = (check) => check.kind === "command" || check.kind === "grader";
+export const runsWork = (check) => check.kind === "grader";
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 /** The most a probe may write, and the longest it may take when its check does not say. */
@@ -78,10 +77,7 @@ export function checkProblems(check) {
   if (typeof check?.id !== "string" || !check.id) problems.push("a check has no id");
   if (!CHECK_KINDS.includes(check?.kind))
     return [...problems, `${where} has unknown kind ${JSON.stringify(check?.kind)}`];
-  if (check.kind === "command") {
-    if (!Array.isArray(check.command) || check.command.length === 0 || check.command.some((a) => typeof a !== "string"))
-      problems.push(`${where} needs command: [program, ...arguments]`);
-  } else if (check.kind === "grader") {
+  if (check.kind === "grader") {
     if (typeof check.grader !== "string" || !NAME.test(check.grader))
       problems.push(`${where} needs grader: the lower-case name of a file in the task's graders and probes`);
     if (typeof check.part !== "string" || !check.part) problems.push(`${where} needs part: a part of its grader`);
@@ -118,27 +114,6 @@ async function fileText(workspace, path) {
   }
 }
 
-function runCommand(workspace, check, { task }) {
-  if (check.command.some((part) => part.includes("{task}")) && !task)
-    throw new Error(`check ${check.id} uses {task}, and no task directory was given`);
-  const [program, ...args] = check.command.map((part) =>
-    part.replaceAll("{node}", process.execPath).replaceAll("{task}", task ?? ""),
-  );
-  return new Promise((done) => {
-    execFile(
-      program,
-      args,
-      {
-        cwd: workspace,
-        timeout: check.timeoutMs ?? 60_000,
-        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: workspace },
-        maxBuffer: 8 * 1024 * 1024,
-      },
-      (error) => done(!error),
-    );
-  });
-}
-
 /** The work, run as a child of this process with this account: `{ status, stdout }`. */
 const asOurselves = (command, { cwd, timeoutMs }) =>
   run(sameAccount(), command, { cwd, env: { HOME: cwd }, timeoutMs, maxBytes: PROBE_BYTES }).catch((error) => {
@@ -173,8 +148,9 @@ async function runGrader(workspace, check, { task, work = asOurselves }) {
   // The work could not be run at all: that is no verdict on it, whatever the grader makes of it.
   let notRun = null;
   const given = {
-    probe: async () => {
-      const command = [process.execPath, join(task, "probes", `${check.grader}.js`), check.part];
+    probe: async (named = check.part) => {
+      if (typeof named !== "string" || !named) throw new Error("a probe's part is named by a text");
+      const command = [process.execPath, join(task, "probes", `${check.grader}.js`), named];
       let ended;
       try {
         ended = await work(command, { cwd: workspace, timeoutMs: check.timeoutMs ?? PROBE_MS });
@@ -200,7 +176,6 @@ async function runGrader(workspace, check, { task, work = asOurselves }) {
  * `places.work` what runs a probe (see above).
  */
 export async function evaluateCheck(workspace, check, places = {}) {
-  if (check.kind === "command") return runCommand(workspace, check, places);
   if (check.kind === "grader") return runGrader(workspace, check, places);
   const text = await fileText(workspace, check.path);
   if (check.kind === "file-exists") return text !== undefined;

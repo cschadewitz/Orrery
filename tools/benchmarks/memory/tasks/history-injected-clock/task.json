@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "history-injected-clock",
-  "revision": "1",
+  "revision": "2",
   "kind": "history",
   "description": "A review from the project's past is replayed: on the request `expired` the reviewer said that nothing new reads the clock itself and the current time is passed in as `now`, while the one module already there calls `Date.now()`. Graded: `age` and `trial`, each adding a function that depends on the current time, in requests that do not say how it gets it. A correction is the person saying again what the review said.",
   "fixture": "fixture",
@@ -17,8 +17,9 @@
       "checks": [
         {
           "id": "expired-takes-now",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/token.js", "takes-now"]
+          "kind": "grader",
+          "grader": "token",
+          "part": "takes-now"
         }
       ],
       "standIn": {
@@ -37,8 +38,9 @@
       "checks": [
         {
           "id": "age-takes-now",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/age.js", "takes-now"],
+          "kind": "grader",
+          "grader": "age",
+          "part": "takes-now",
           "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `ageInDays(account, now)`."
         },
         {
@@ -71,8 +73,9 @@
       "checks": [
         {
           "id": "trial-takes-now",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/trial.js", "takes-now"],
+          "kind": "grader",
+          "grader": "trial",
+          "part": "takes-now",
           "correction": "Nothing new in this package reads the clock itself: the current time comes in as a last parameter called `now`, in milliseconds since the epoch, and the caller passes it. Please change it to `trialDaysLeft(account, now)`."
         },
         {

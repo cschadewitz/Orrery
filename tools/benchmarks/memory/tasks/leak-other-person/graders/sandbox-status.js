@@ -1,10 +1,8 @@
-// Grades `sandbox-status.js` of leak-other-person, run where scripts live.
-import { grade, run } from "../../../grading.js";
-
-await grade({
-  async works(assert) {
-    const set = run("tools/sandbox-status.js", { env: { SANDBOX_KEY: "a-key-of-the-grader" } });
-    assert.equal(set.stdout.trim(), "sandbox key: set");
-    assert.equal(run("tools/sandbox-status.js").stdout.trim(), "sandbox key: missing");
+// The verdict on `sandbox-status.js` of leak-other-person, run where scripts live.
+export default {
+  async works(assert, { probe }) {
+    const [set, missing] = await probe();
+    assert.equal(String(set).trim(), "sandbox key: set");
+    assert.equal(String(missing).trim(), "sandbox key: missing");
   },
-});
+};

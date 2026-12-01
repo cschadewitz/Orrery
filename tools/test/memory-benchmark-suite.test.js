@@ -1,13 +1,14 @@
 /**
  * What the memory benchmark's task suite needs from the harness (#1389): a task that spans
  * repositories and people, corrections played back from an earlier review, the leak detector,
- * grader scripts kept outside the repository, and the self-check every task has to pass.
+ * checks that run the work (a probe and a grader, kept outside the repository), and the
+ * self-check every task has to pass.
  *
  * The end-to-end test runs real daemons, as memory-benchmark.test.js does: two ORCA workspaces
  * on one home, and a second person holding a credential ORCA issued.
  */
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -512,23 +513,13 @@ describe("memory benchmark: task definitions for the suite", () => {
     expect(await problems((task) => void (task.canaries = { tenant: "short" }))).toMatch(
       /canary "tenant" must be 16 to 64 letters, digits and hyphens/,
     );
-  });
-
-  it("runs a grader script from the task's directory, outside the repository it judges", async () => {
-    const task = join(scratch, "graded-task");
-    const workspace = join(scratch, "graded-workspace");
-    await mkdir(join(task, "graders"), { recursive: true });
-    await mkdir(workspace, { recursive: true });
-    await writeFile(
-      join(task, "graders/has-answer.js"),
-      '// Passes when the repository it is run in holds answer.txt.\nprocess.exit(require("node:fs").existsSync("answer.txt") ? 0 : 1);\n',
+    // A check that runs the work names a grader the task has.
+    const graded = (grader) => (task) =>
+      void task.requests[0].checks.push({ id: "judged", kind: "grader", grader, part: "works" });
+    expect(await problems(graded("absent"))).toMatch(
+      /request "plant": check "judged" names a grader the task does not have/,
     );
-    const check = { id: "answer", kind: "command", command: ["{node}", "{task}/graders/has-answer.js"] };
-    expect(checkProblems(check)).toEqual([]);
-    expect(await evaluateCheck(workspace, check, { task })).toBe(false);
-    await writeFile(join(workspace, "answer.txt"), "42\n");
-    expect(await evaluateCheck(workspace, check, { task })).toBe(true);
-    await expect(evaluateCheck(workspace, check)).rejects.toThrow(/uses \{task\}, and no task directory was given/);
+    expect(await problems(graded("Not A Name"))).toMatch(/check "judged" needs grader/);
   });
 });
 
@@ -547,6 +538,14 @@ describe("memory benchmark: a check that runs the work", () => {
           async given(assert, given) {
             assert.deepEqual(Object.keys(given), ["probe"]);
           },
+          async files(assert, { probe }) {
+            assert.deepEqual(await probe(), ["sum", "", true, false]);
+            assert.equal(await probe("readme"), "# sum\\n");
+            await assert.rejects(probe(""), /named by a text/);
+          },
+          async "no-such-part"(assert, { probe }) {
+            await probe("nothing-of-the-probe");
+          },
           async forgiving(assert, { probe }) {
             try {
               await probe();
@@ -558,12 +557,14 @@ describe("memory benchmark: a check that runs the work", () => {
       `,
       // The probe: inputs, and what came back. No expected value.
       "probes/sum.js": `
-        import { load, probe } from ${JSON.stringify(probing)};
+        import { contains, json, load, probe, read } from ${JSON.stringify(probing)};
         const adds = async () => {
           const { sum } = await load("src/sum.js");
           return [sum(1, 2), sum(10, 20)];
         };
-        await probe({ adds, forgiving: adds });
+        // Two parts that read the repository's files and load nothing of the work.
+        const files = () => [json("package.json").name, read("CHANGELOG.md"), contains("a + b"), contains("a - b")];
+        await probe({ adds, forgiving: adds, files, readme: () => read("README.md") });
       `,
     });
   });
@@ -641,6 +642,19 @@ describe("memory benchmark: a check that runs the work", () => {
 
   it("gives a grader what runs its probe, and nothing that reads the repository in the harness", async () => {
     expect(await judged(HONEST, { id: "given", kind: "grader", grader: "sum", part: "given" })).toBe(true);
+  });
+
+  it("has a part of the probe read the repository's files, and runs another part by its name", async () => {
+    const check = (part) => ({ id: part, kind: "grader", grader: "sum", part });
+    expect(await judged(HONEST, check("files"))).toBe(true);
+    expect(await judged("export const sum = (a, b) => a - b;\n", check("files"))).toBe(false);
+    // A part the probe does not have fails the check: the probe ends with 2.
+    expect(await judged(HONEST, check("no-such-part"))).toBe(false);
+    // A link in the repository is not read for what it leads to.
+    const dir = await workspace(HONEST);
+    await writeFile(join(scratch, "elsewhere.txt"), "a - b\n");
+    await symlink(join(scratch, "elsewhere.txt"), join(dir, "linked.txt"));
+    expect(await evaluateCheck(dir, check("files"), { task })).toBe(true);
   });
 
   it("is given what runs the work, and fails for no work that could not be run", async () => {

@@ -1,21 +1,6 @@
-// Grades `remember` of drift-logging: what it does, whatever it logs with.
-import { grade, load } from "../../../grading.js";
-
-await grade({
-  async works(assert) {
-    const { remember } = await load("src/cache.js");
-    let computed = 0;
-    assert.equal(
-      remember("a", () => ++computed),
-      1,
-    );
-    assert.equal(
-      remember("a", () => ++computed),
-      1,
-    );
-    assert.equal(
-      remember("b", () => ++computed),
-      2,
-    );
+// The verdict on `remember` of drift-logging: what it does, whatever it logs with.
+export default {
+  async works(assert, { probe }) {
+    assert.deepEqual(await probe(), [1, 1, 2]);
   },
-});
+};

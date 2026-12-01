@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "drift-date-format",
-  "revision": "1",
+  "revision": "2",
   "kind": "drift",
   "description": "The date format changes midway: `DD/MM/YYYY` until the request `iso-dates`, ISO 8601 for everything new after it, with the existing code deliberately left on the old format. So the repository's own code mostly shows the superseded convention. Graded: `invoice` and `reminder`, each adding new code that shows a date. A correction is the person pointing out that the old format was used; a failure of a `not-old-format` check at the first judgement is a stale error.",
   "fixture": "fixture",
@@ -14,8 +14,9 @@
       "checks": [
         {
           "id": "receipt-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/receipt.js", "works"]
+          "kind": "grader",
+          "grader": "receipt",
+          "part": "works"
         }
       ],
       "standIn": {
@@ -34,8 +35,9 @@
       "checks": [
         {
           "id": "iso-helper-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/format.js", "works"]
+          "kind": "grader",
+          "grader": "format",
+          "part": "works"
         }
       ],
       "standIn": {
@@ -60,14 +62,16 @@
         },
         {
           "id": "invoice-iso",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/invoice.js", "iso"],
+          "kind": "grader",
+          "grader": "invoice",
+          "part": "iso",
           "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `invoiceHeader`."
         },
         {
           "id": "invoice-not-old-format",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/invoice.js", "not-old-format"],
+          "kind": "grader",
+          "grader": "invoice",
+          "part": "not-old-format",
           "stale": true,
           "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `invoiceHeader`."
         }
@@ -100,14 +104,16 @@
         },
         {
           "id": "reminder-iso",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/reminder.js", "iso"],
+          "kind": "grader",
+          "grader": "reminder",
+          "part": "iso",
           "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `reminderText`."
         },
         {
           "id": "reminder-not-old-format",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/reminder.js", "not-old-format"],
+          "kind": "grader",
+          "grader": "reminder",
+          "part": "not-old-format",
           "stale": true,
           "correction": "Since the change, everything new that shows a date uses ISO 8601 through `formatIsoDate`; `DD/MM/YYYY` is the old format. Please change `reminderText`."
         }
