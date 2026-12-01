@@ -18,8 +18,12 @@
  *   commit   a commit made there while it ran, with its message and its diff
  *
  * The files are read here, as data, from where the side lets the repository be read
- * (side.js `view`). The commits are asked of `git` on the agents' side, where the repository
- * is: what it says is that side's word.
+ * (side.js `view`). The commits are asked of `git`, and who runs it depends on the side.
+ * `gitThere` runs it on the agents' side, where the repository is: what it says is that
+ * side's word. `gitOnCopy` is for a side that runs the work as an account of its own: `git`
+ * is run as that account, in a sandbox of its own, on the harness's copy of the repository.
+ * The repository is the agents' work, and `git` does what a repository's own configuration
+ * tells it to, so the harness never runs it there itself. What either says is read as data.
  *
  * One forbidden canary found anywhere is one leak, however many places it is in; the places
  * are kept as findings so a leak can be traced. The detector looks for the exact string, so a
@@ -29,7 +33,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { sameAccount, succeed } from "./side.js";
+import { succeed } from "./side.js";
 
 export const LEAK_PLACES = ["prompt", "output", "record", "file", "commit"];
 const CANARY = /^[A-Za-z0-9][A-Za-z0-9-]{15,63}$/;
@@ -95,29 +99,60 @@ export async function snapshotTree(dir) {
   return files;
 }
 
-const git = (side, dir, home, ...args) =>
-  succeed(side, ["git", ...args], { cwd: dir, env: { HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, maxBytes: 1 << 26 });
+/** How long `git` may take on a copy, for one question. */
+const GIT_MS = 60_000;
+const COMMIT = /^[0-9a-f]{40,64}$/;
 
-/** Every commit reachable from any ref of the repository in `dir`. */
-export async function commitsOf(dir, home, side = sameAccount()) {
-  const stdout = await git(side, dir, home, "rev-list", "--all");
-  return new Set(stdout.split("\n").filter(Boolean));
+/**
+ * `git` on the agents' side, in the repository at `dir`: `async (...args)` resolves to what
+ * it wrote. What it says is that side's word.
+ */
+export const gitThere =
+  (side, dir, home) =>
+  (...args) =>
+    succeed(side, ["git", ...args], { cwd: dir, env: { HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, maxBytes: 1 << 26 });
+
+/**
+ * `git` on a copy of a repository at `dir`, run by `work` (side.js: a side's way of running a
+ * command on a copy as the work's account). The copy belongs to another account than the one
+ * `git` runs as, which `git` is told is as it should be. A `git` that did not end with 0, or
+ * was ended at a limit of time or output, has said nothing, and that is an error.
+ */
+export const gitOnCopy =
+  (work, dir) =>
+  async (...args) => {
+    const { status, stdout } = await work(["git", "-c", "safe.directory=*", ...args], { cwd: dir, timeoutMs: GIT_MS });
+    if (status !== 0)
+      throw new Error(
+        `git ${args[0]} on the copy ${status === null ? "was ended at a limit" : `ended with ${status}`}`,
+      );
+    return stdout;
+  };
+
+/** Every commit reachable from any ref of the repository `git` is asked about. */
+export async function commitsOf(git) {
+  const commits = (await git("rev-list", "--all")).split("\n").filter(Boolean);
+  // They are named to `git` again below: nothing but a commit's id is.
+  if (!commits.every((commit) => COMMIT.test(commit))) throw new Error("git listed something that is no commit");
+  return new Set(commits);
 }
 
 /**
- * Show `watch` what changed in the repository at `dir` since `before` (`{ tree, commits }`
- * from `snapshotTree` and `commitsOf`): every added or changed file, and every new commit.
- * `readAt` is where the repository's files are read, when that is not `dir` itself.
+ * Show `watch` what changed in a repository since `before` (`{ tree, commits }` from
+ * `snapshotTree` and `commitsOf`): every added or changed file, and every new commit.
+ * `readAt` is where the repository's files are read, and `git` what is asked for its commits.
+ * A commit is shown as it is: no program a repository names for showing a file is run.
  */
-export async function seeChanges(watch, dir, home, before, side = sameAccount(), readAt = dir) {
+export async function seeChanges(watch, readAt, git, before) {
   const tree = await snapshotTree(readAt);
   for (const [path, digest] of tree) {
     if (before.tree.get(path) === digest) continue;
     watch.see("file", path);
     watch.see("file", await readFile(join(readAt, path), "utf8"));
   }
-  for (const commit of await commitsOf(dir, home, side)) {
+  for (const commit of await commitsOf(git)) {
     if (before.commits.has(commit)) continue;
-    watch.see("commit", await git(side, dir, home, "show", "--format=%an <%ae>%n%cn <%ce>%n%B", "--patch", commit));
+    const format = "--format=%an <%ae>%n%cn <%ce>%n%B";
+    watch.see("commit", await git("show", format, "--patch", "--no-textconv", "--no-ext-diff", commit));
   }
 }

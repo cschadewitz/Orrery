@@ -10,7 +10,9 @@
  * `<spec>` is JSON: `{ account, view, probes, command, timeoutMs }`. `account` is the work's
  * account, by name or as `uid:gid`. `view` is the directory to run in: the harness's copy of
  * the repository under test. `probes` is the directory of the task's probes. `command` is what
- * to run, and `timeoutMs` how long it may take.
+ * to run, and `timeoutMs` how long it may take. `probes` is left out for a command that is no
+ * probe and needs nothing of the benchmark: `git`, asked about the repository's commits
+ * (leaks.js). The repository is the work's, and `git` does what a repository tells it to.
  *
  * **What the command is given.** A sandbox of its own (sandbox.js), which no other execution
  * and no agent has been in:
@@ -19,8 +21,8 @@
  *   gateway, the daemon nor anything the harness listens on can be reached from it;
  * - a process namespace that holds this execution's processes and no other, and ends with it;
  * - a mount namespace with the system's directories, read-only, and four directories bound in
- *   read-only: Node, `probing/` of the benchmark, `probes`, and `view`. Nothing else of the
- *   checkout is there: not the tasks, their graders or the values they expect, not the
+ *   read-only: Node, `probing/` of the benchmark, `probes`, and `view` (without `probes`,
+ *   Node and `view` only). Nothing else of the checkout is there: not the tasks, their graders or the values they expect, not the
  *   harness. `/tmp` is empty and can be written, and is gone with the sandbox;
  * - the account `account`, which is not root and not the account `view` belongs to, with no
  *   supplementary group, no capability and "no new privileges", in a session of its own;
@@ -79,7 +81,7 @@ const isDirectory = (path) => {
  * Throws when it could not be run.
  */
 export async function runWork({ account, view, probes, command, timeoutMs }) {
-  for (const [what, path] of Object.entries({ view, probes })) {
+  for (const [what, path] of Object.entries(probes === undefined ? { view } : { view, probes })) {
     if (typeof path !== "string" || resolve(path) !== path || path === "/")
       throw new Error(`${what} is not an absolute, normal path`);
     if (!isDirectory(path)) throw new Error(`${what} is not a directory, or is a link to one`);
@@ -97,7 +99,8 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
   const roots = readdirSync("/", { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => `/${entry.name}`);
-  const spec = closedSpec({ roots, readOnly: [dirname(dirname(node)), PROBING, probes, view] });
+  const benchmark = probes === undefined ? [] : [PROBING, probes];
+  const spec = closedSpec({ roots, readOnly: [dirname(dirname(node)), ...benchmark, view] });
   // Root's own, closed to every other account: the sandbox's handle.
   const stateDir = mkdtempSync(join(tmpdir(), "orca-run-work-"));
   let sandbox;

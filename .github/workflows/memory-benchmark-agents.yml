@@ -174,10 +174,11 @@ jobs:
 
       # The tasks whose checks run the work, arranged the same way, under the stand-in agent and
       # both baseline arms: 22 runs. The harness is given a third account, and has root run every
-      # probe as that account in a sandbox of its own. A probe that could not be run is an error
-      # of its run and no failed check, so 22 complete runs are 22 runs every probe of which was
-      # run that way and answered. The report must not say that the harness ran the work itself,
-      # and it still says that it qualifies for nothing.
+      # probe as that account in a sandbox of its own, and `git` for the commits the leak
+      # detector looks at. A probe or a `git` that could not be run is an error of its run, so 22
+      # complete runs are 22 runs in which every one of them was run that way and answered. The
+      # report must not say that the harness ran the work itself or took the commits on the
+      # agents' word, and it still says that it qualifies for nothing.
       - name: Create the work's account
         shell: bash
         run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-work
@@ -201,8 +202,8 @@ jobs:
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 22 and .[1] == 22)" \
             "$RUNNER_TEMP/work-report.json" > /dev/null 2>&1 || { echo "not every one of the 22 runs completed"; exit 1; }
-          jq --exit-status '.diagnostic.grades == ["no-boundary-check"] and .qualifies == {cost: false, leaks: false, grades: false}' \
-            "$RUNNER_TEMP/work-report.json" > /dev/null 2>&1 || { echo "the report does not say what it should of its grades"; exit 1; }
+          jq --exit-status '.diagnostic == {cost: ["no-boundary-check"], leaks: ["no-boundary-check"], grades: ["no-boundary-check"]} and .qualifies == {cost: false, leaks: false, grades: false}' \
+            "$RUNNER_TEMP/work-report.json" > /dev/null 2>&1 || { echo "the report does not say what it should of its figures"; exit 1; }
           jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/work-report.json"
           exit "$ran"
 

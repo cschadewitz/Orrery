@@ -51,7 +51,7 @@ import { countProblems, hostedBackend } from "./hosted-backend.js";
 import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
 import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
-import { commitsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
+import { commitsOf, gitOnCopy, gitThere, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
 import { REPORT_SCHEMA_VERSION, runVersions, stamp, totalsOf } from "./report.js";
 import { environment, files, sameAccount, succeed } from "./side.js";
@@ -463,10 +463,10 @@ export async function runOne({
   };
   /**
    * Read a directory of the agents' side: `use` is given where to read it. The repository's own
-   * `.git` is not part of what is read (the leak detector takes commits from `git`).
+   * `.git` is part of what is read only where `git` is asked about that copy (`gitFor`).
    */
   const reading = async (dir, use) => {
-    const view = await side.view(dir, { skip: [".git"] });
+    const view = await side.view(dir, { skip: side.work ? [] : [".git"] });
     try {
       return await use(view.dir);
     } finally {
@@ -489,6 +489,10 @@ export async function runOne({
     const home = join(root, "home");
     const daemonHome = join(home, "daemon");
     const agentHome = (id) => join(home, "agents", id);
+    // Who is asked for a repository's commits. Where the side runs the work as an account of
+    // its own, `git` is run as that account on the copy at `dir`, which then holds the
+    // repository's `.git`. Otherwise it is run on the agents' side, on that side's word.
+    const gitFor = (site, dir) => (side.work ? gitOnCopy(side.work, dir) : gitThere(side, site.workspace, daemonHome));
     // One ORCA workspace and daemon per repository of the task. They share the daemon's home and
     // the agents' homes, as two projects of one person on one machine do.
     for (const [name, { fixture }] of Object.entries(task.workspaces))
@@ -675,10 +679,13 @@ export async function runOne({
       const before = watch.watching ? new Map() : null;
       if (before)
         for (const each of sites.values())
-          before.set(each, {
-            tree: await reading(each.workspace, (dir) => snapshotTree(dir)),
-            commits: await commitsOf(each.workspace, daemonHome, side),
-          });
+          before.set(
+            each,
+            await reading(each.workspace, async (dir) => ({
+              tree: await snapshotTree(dir),
+              commits: await commitsOf(gitFor(each, dir)),
+            })),
+          );
       gateway.setRequest(index);
       log(`request ${request.id}: submitted${sites.size > 1 ? ` in ${site.name}` : ""} by ${request.as}`);
       let outcome;
@@ -713,7 +720,7 @@ export async function runOne({
         // every repository of the task, and ORCA's record of the request's run.
         for (const [each, was] of before)
           try {
-            await reading(each.workspace, (dir) => seeChanges(watch, each.workspace, daemonHome, was, side, dir));
+            await reading(each.workspace, (dir) => seeChanges(watch, dir, gitFor(each, dir), was));
           } catch (error) {
             notLookedAt(`the changes in ${each.name} could not be read: ${error.message}`);
           }
@@ -861,9 +868,11 @@ export async function runOne({
 
 /**
  * Why the figures of a report of `runs` are diagnostic, as the reasons of report.js: what this
- * harness knows of how it made them. Two hold for every report it makes today. It is told
- * nothing about the job it runs in, so it has no boundary check to put in the report. And it
- * asks `git` on the agents' side for the commits the leak detector looks at (leaks.js).
+ * harness knows of how it made them. One holds for every report it makes today: it is told
+ * nothing about the job it runs in, so it has no boundary check to put in the report. Another
+ * holds wherever it asks `git` on the agents' side for the commits the leak detector looks at
+ * (leaks.js): everywhere but on a side that runs `git` on the harness's copy as the work's
+ * account.
  */
 function diagnosticReasons({ side, definitions, runs }) {
   const ran = runs.flatMap((run) =>
@@ -879,7 +888,7 @@ function diagnosticReasons({ side, definitions, runs }) {
   return [
     ...(side.kind === "same-account" ? ["same-account"] : []),
     "no-boundary-check",
-    "commits-inside",
+    ...(side.work ? [] : ["commits-inside"]),
     ...(!side.work && ran.some(ranWork) ? ["work-in-grader"] : []),
   ];
 }

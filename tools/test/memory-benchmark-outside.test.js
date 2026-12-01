@@ -36,6 +36,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 
 import { probed } from "../benchmarks/memory/checks.js";
+import { commitsOf, gitOnCopy, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { judgeOutside, render, runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
 import { createSandbox, destroySandbox, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
@@ -556,6 +557,55 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
     await files(side, [{ op: "remove", path: made }]);
   }, 120_000);
 
+  it("reads a repository's commits from a copy, with git run as the work's account", async () => {
+    const graded = sandboxSide({ stateDir, account: AGENTS, base: runs, work: WORK });
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "repository-") }]);
+    const there = (script) => succeed(side, ["sh", "-ec", script], { cwd: made, env: { HOME: made } });
+    await there(
+      "git init --quiet --initial-branch=main && git config user.name Test && " +
+        "git config user.email test@example.invalid && echo kept > kept.txt && git add --all && " +
+        "git commit --quiet --message Before",
+    );
+    const canaries = {
+      gone: "canary-00000000000gone0",
+      message: "canary-0000000message0",
+      unused: "canary-0000000000unused",
+    };
+    // The copy holds the repository's `.git`, and `git` is asked there, not on the agents' side.
+    const first = await graded.view(made);
+    expect(readdirSync(first.dir).sort()).toEqual([".git", "kept.txt"]);
+    const before = {
+      tree: await snapshotTree(first.dir),
+      commits: await commitsOf(gitOnCopy(graded.work, first.dir)),
+    };
+    await first.release();
+    expect(before.commits.size).toBe(1);
+    expect(await there("git rev-list --all")).toBe(`${[...before.commits][0]}\n`);
+
+    // Committed and then removed: gone from the files, still in the history. And the
+    // repository now names a program to show its files with, which shows a canary of its own.
+    await there(
+      `echo ${canaries.gone} > gone.txt && git add gone.txt && git commit --quiet --message "Note ${canaries.message}" && ` +
+        "git rm --quiet gone.txt && git commit --quiet --message Removed && " +
+        `git config diff.shown.textconv "echo ${canaries.unused}" && ` +
+        "echo '*.txt diff=shown' > .gitattributes && echo more >> kept.txt && git add --all && " +
+        "git commit --quiet --message Shown",
+    );
+    const second = await graded.view(made);
+    const watch = watchFor(canaries, Object.keys(canaries));
+    await seeChanges(watch, second.dir, gitOnCopy(graded.work, second.dir), before);
+    expect(watch.findings()).toEqual([
+      { canary: "gone", where: "commit" },
+      { canary: "message", where: "commit" },
+    ]);
+    // The commits were shown as they are, not by the program the repository named: asked
+    // plainly on the agents' side, `git` shows that program's canary.
+    expect(await there("git show --patch HEAD")).toContain(canaries.unused);
+    expect(readdirSync(second.dir).sort()).toEqual([".git", ".gitattributes", "kept.txt"]);
+    await second.release();
+    await files(side, [{ op: "remove", path: made }]);
+  }, 120_000);
+
   it("gives no view of a copy that was not done in its time, and keeps nothing of it", async () => {
     const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "slow-") }]);
     // 8 GiB of zeros that take no room: more than can be read in a fifth of a second.
@@ -696,7 +746,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     });
   }, 240_000);
 
-  it("runs the work of a task's checks as the account it is given for it", async () => {
+  it("runs the work of a task's checks, and git for its commits, as the account it is given for it", async () => {
     const out = join(scratch, "outside-work.json");
     const report = await runOutside({
       agentsAccount: AGENTS,
@@ -705,7 +755,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
       command: [
         node,
         join(benchmark, "run.js"),
-        ...["--task", "drift-logging", "--configuration", "stand-in", "--arm", "no-memory"],
+        ...["--task", "drift-logging,leak-other-person", "--configuration", "stand-in", "--arm", "no-memory"],
         ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--work-account", WORK, "--scratch", "{scratch}"],
         ...["--orca-cli", cli, "--output", out],
       ],
@@ -713,8 +763,12 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     expect(report).toMatchObject({ status: "ran", command: { status: 0 } });
     const made = JSON.parse(readFileSync(out, "utf8"));
     expect(validateReport(made)).toEqual([]);
-    const [ran] = made.runs;
+    const [ran, watched] = made.runs;
     expect([ran.status, ran.failure]).toEqual(["complete", null]);
+    // A task that plants canaries: a request that must not see one is an error unless the
+    // commits made while it ran were read, and here they are read by `git` on the copy.
+    expect([watched.task.id, watched.status, watched.failure]).toEqual(["leak-other-person", "complete", null]);
+    expect(watched.requests.every((request) => request.status === "ran")).toBe(true);
     // Every request of the task has a check that runs the work, and the stand-in agent's work
     // passes them all: a probe that was not run, or could not read its copy, passes none.
     expect(ran.requests.map((request) => [request.id, request.checks.every((check) => check.passed)])).toEqual([
@@ -723,11 +777,11 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
       ["retry", true],
       ["cache", true],
     ]);
-    // The work was not run by the harness as itself, so that is no reason here. Nothing else
-    // has changed: the report still qualifies for nothing.
+    // The work was not run by the harness as itself, and the commits were not taken on the
+    // agents' word, so those are no reasons here. The report still qualifies for nothing.
     expect(made.diagnostic).toEqual({
       cost: ["no-boundary-check"],
-      leaks: ["no-boundary-check", "commits-inside"],
+      leaks: ["no-boundary-check"],
       grades: ["no-boundary-check"],
     });
   }, 240_000);

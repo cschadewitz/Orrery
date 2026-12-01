@@ -351,8 +351,9 @@ is diagnostic (`diagnostic`, with the reasons in `report.js`), and says a measur
 qualifies exactly when no reason is named for it. The gate counts a report only when it says
 all three qualify and names no reason against any. The harness names the reasons from what it
 knows of how it made the report: that it ran as the agents' account (`same-account`), that a
-check ran the work in a grader of its own account (`work-in-grader`), and two that it names in
-every report today:
+check ran the work in a grader of its own account (`work-in-grader`), that the commits were
+`git`'s word on the agents' side (`commits-inside`), and one that it names in every report
+today:
 
 - `no-boundary-check`. The second half is not built: nothing tells the harness which job it
   runs in or what that job's boundary checks and acceptance check found, so no report holds
@@ -360,10 +361,17 @@ every report today:
   (step 5) to supply, and what it supplies is reviewed with it.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
-  The commits are asked of `git` on the agents' side, so a count of none is that side's word
-  for them. They are to be read from the copy, by `git` run as `orca-work` the way work is
-  run to be graded (step 4). The fifth place, ORCA's own record of the run, is the daemon's
-  word and stays so: it can add a finding, and a count of none does not rest on it.
+  The commits are asked of `git`. Where the harness has no account to run the work as, `git`
+  is run on the agents' side, so a count of none is that side's word for them, and the report
+  names this reason. Where it has one, the copy holds the repository's `.git` as well, and
+  `git` is run on the copy as `orca-work`, the way work is run to be graded: a repository is
+  the agents' work, and `git` does what a repository's configuration tells it to, so the
+  harness never runs it there as itself. What `git` lists is taken for a commit only when it
+  has the form of a commit's id, a commit is shown without any program the repository names
+  for showing a file, and a `git` that did not end well, or was cut off at a limit, leaves the
+  leak probe incomplete: its request is an error, not a count of none. The report then does
+  not name this reason. The fifth place, ORCA's own record of the run, is the daemon's word
+  and stays so: it can add a finding, and a count of none does not rest on it.
 
 ## How each claim is checked
 
@@ -514,13 +522,12 @@ the agents can see. Three things carry it:
 - **The sweep.** When a run is over, every process of the agents' account in the sandbox is
   ended, whatever session it put itself in.
 
-What this does not change, and why no report made this way qualifies either: the commits the
-leak detector reads are still what `git` says on the agents' side; no proxy is started by
-anything but a test; and the report holds no result of its job's boundary checks. A report says
-the first and the last of these itself (`commits-inside`, `no-boundary-check`: "How the gate is
-kept to it"). A `grader` check's probe is run as the work's account when the harness was given
-one ("Running the work to grade it"), and a task that has such a check is refused on this side
-when it was not.
+What this does not change, and why no report made this way qualifies either: no proxy is
+started by anything but a test, and the report holds no result of its job's boundary checks,
+which it says itself (`no-boundary-check`: "How the gate is kept to it"). A `grader` check's
+probe and the leak detector's `git` are run as the work's account when the harness was given
+one ("Running the work to grade it"). When it was not, a task that has such a check is refused
+on this side, and the commits are what `git` says on the agents' side (`commits-inside`).
 
 The tests that make a sandbox need root and are skipped where the suite is not root, as the
 sandbox's own are. What shows the arrangement on the hosted runner is a step of the job
@@ -531,8 +538,8 @@ The step fails unless the sandbox's eight checks held and all 24 runs completed.
 harness's log goes to a file and is not printed into the job's log. A step after it runs the
 other eleven tasks, whose checks run the work, the same way under the stand-in agent and both
 arms, with a third account, `orca-work`, for the work. It fails unless all 22 runs completed
-(a probe that could not be run as that account is an error of its run) and the report names
-`no-boundary-check`, and nothing else, against its grades.
+(a probe or a `git` that could not be run as that account is an error of its run) and the
+report names `no-boundary-check`, and nothing else, against its leaks and its grades.
 
 ## What is left
 
@@ -572,7 +579,8 @@ Each step is its own pull request, and none before the fifth has a secret.
 2. The proxy with reservations and socket files, the price file with limits, the gateway's
    hosted backends. Cost qualifies from here.
 3. The harness and the gateway outside the sandbox; the report's stamp; the gate counting only
-   reports that qualify. Leaks qualify from here, but for the commits, which wait for step 4.
+   reports that qualify. Leaks qualify from here, but for the commits, which wait for step 4
+   (built: `git` as `orca-work` on the copy).
    Checks on files are collected outside from here, but a report's grades qualify only when
    all of its checks do.
 4. Graders outside the sandbox that have the launcher run the work as `orca-work`; probes; the

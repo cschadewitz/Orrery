@@ -264,6 +264,16 @@ describe.skipIf(unavailable() !== null)("memory benchmark: work run to be graded
       expect(readdirSync(dir)).not.toContain("written-by-the-work");
   });
 
+  it("runs a command that is no probe with its view, and nothing of the benchmark at all", async () => {
+    // What `git` is run as on a copy of a repository (leaks.js): no probes are named.
+    const sees = `ls -d ${view} ${probes} ${PROBING} ${repo} 2>/dev/null; id -u; git --version`;
+    const ended = await runWork({ account: WORK, view, command: ["sh", "-c", sees], timeoutMs: 30_000 });
+    expect(ended).toMatchObject({ ended: "exit", status: 0 });
+    const [first, uid, version, ...rest] = ended.stdout.trimEnd().split("\n");
+    expect([first, uid, rest]).toEqual([view, String(WORK_UID), []]);
+    expect(version).toMatch(/^git version /);
+  });
+
   it("ends what the work left running, and gives the next execution an empty place", async () => {
     const started = performance.now();
     // The answer does not wait for the process that still holds the output.

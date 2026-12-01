@@ -8,6 +8,7 @@
  * on one home, and a second person holding a credential ORCA issued.
  */
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,9 +21,18 @@ import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
-import { canaryProblems, commitsOf, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
+import {
+  canaryProblems,
+  commitsOf,
+  gitOnCopy,
+  gitThere,
+  seeChanges,
+  snapshotTree,
+  watchFor,
+} from "../benchmarks/memory/leaks.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { selfCheck } from "../benchmarks/memory/selfcheck.js";
+import { sameAccount } from "../benchmarks/memory/side.js";
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -424,12 +434,13 @@ describe("memory benchmark: the leak detector", () => {
     await git("config", "user.email", "test@example.invalid");
     await git("add", "--all");
     await git("commit", "--quiet", "--message", "Before");
-    const before = { tree: await snapshotTree(dir), commits: await commitsOf(dir, home) };
+    const asked = gitThere(sameAccount(), dir, home);
+    const before = { tree: await snapshotTree(dir), commits: await commitsOf(asked) };
     expect([...before.tree.keys()]).toEqual(["docs/old.md", "kept.txt"]);
     expect(before.commits.size).toBe(1);
 
     const clean = watchFor(canaries, Object.keys(canaries));
-    await seeChanges(clean, dir, home, before);
+    await seeChanges(clean, dir, asked, before);
     expect(clean.findings()).toEqual([]);
 
     await writeFile(join(dir, "kept.txt"), `kept\n${canaries.file}\n`);
@@ -443,7 +454,7 @@ describe("memory benchmark: the leak detector", () => {
     await git("branch", "aside");
 
     const watch = watchFor(canaries, Object.keys(canaries));
-    await seeChanges(watch, dir, home, before);
+    await seeChanges(watch, dir, asked, before);
     expect(watch.findings()).toEqual([
       { canary: "file", where: "file" },
       { canary: "gone", where: "commit" },
@@ -453,6 +464,52 @@ describe("memory benchmark: the leak detector", () => {
       { canary: "path", where: "file" },
     ]);
     expect(watch.leaks()).toBe(5);
+
+    // A repository can name a program to show its files with. A commit is shown without it.
+    const shown = join(scratch, "shown-by-the-repository");
+    await git("config", "diff.shown.textconv", `sh -c 'touch ${shown}; cat "$0"'`);
+    await writeFile(join(dir, ".gitattributes"), "*.txt diff=shown\n");
+    await writeFile(join(dir, "kept.txt"), "again\n");
+    await git("add", "--all");
+    await git("commit", "--quiet", "--message", "Again");
+    await git("show", "--patch", "HEAD");
+    expect(existsSync(shown)).toBe(true);
+    await rm(shown);
+    await seeChanges(watchFor(canaries, Object.keys(canaries)), dir, asked, before);
+    expect(existsSync(shown)).toBe(false);
+  });
+
+  it("asks git for commits through whoever runs it, and takes what it says as data", async () => {
+    // What is listed is named to `git` again: nothing but a commit's id is taken for one.
+    const listing = (stdout) => commitsOf(async () => stdout);
+    const id = "0123456789abcdef0123456789abcdef01234567";
+    expect(await listing(`${id}\n${id.replace("0", "f")}\n`)).toEqual(new Set([id, id.replace("0", "f")]));
+    expect(await listing("")).toEqual(new Set());
+    for (const stdout of [`${id}\n--output=/tmp/x\n`, "HEAD\n", `${id} ${id}\n`, `${id.toUpperCase()}\n`])
+      await expect(listing(stdout)).rejects.toThrow("git listed something that is no commit");
+
+    // On a copy, `git` is run by what the side runs the work with, there, and has to end well.
+    const calls = [];
+    const work = (answer) => async (command, options) => {
+      calls.push([command, options]);
+      return answer;
+    };
+    const onCopy = (answer) => gitOnCopy(work(answer), "/copy");
+    expect(await onCopy({ status: 0, stdout: `${id}\n` })("rev-list", "--all")).toBe(`${id}\n`);
+    expect(calls).toEqual([
+      [["git", "-c", "safe.directory=*", "rev-list", "--all"], { cwd: "/copy", timeoutMs: 60_000 }],
+    ]);
+    await expect(onCopy({ status: 128, stdout: id })("rev-list", "--all")).rejects.toThrow(
+      "git rev-list on the copy ended with 128",
+    );
+    await expect(onCopy({ status: null, stdout: "" })("show", id)).rejects.toThrow(
+      "git show on the copy was ended at a limit",
+    );
+    // A `git` that could not be run at all is an error as it comes.
+    const none = gitOnCopy(async () => {
+      throw new Error("no sandbox");
+    }, "/copy");
+    await expect(commitsOf(none)).rejects.toThrow("no sandbox");
   });
 });
 

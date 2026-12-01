@@ -19,7 +19,8 @@
  * run is over. `work`, where a side has it, runs a command on such a view as an account that
  * is neither the agents' nor the harness's: `async (command, { cwd, probes, timeoutMs })`
  * resolves to `{ status, stdout }` as a check's probe is run (checks.js), and a side without
- * it has no way of running the work but as the harness.
+ * it has no way of running the work but as the harness. `probes` is the directory of the
+ * task's probes, left out for a command that is none (`git` on the copy, leaks.js).
  *
  * Two sides ship here.
  *
