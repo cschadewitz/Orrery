@@ -76,7 +76,9 @@ ACTIONS_APP_ID=15368
 # on, and fails; succeeds silently when it is. It needs one active ruleset on BRANCH that
 # requires a pull request and `check (node 24)` from GitHub Actions under the strict (up to
 # date with the base) policy, with no bypass actors at all, so no credential, the merging one
-# included, can merge past it. A ruleset whose bypass list cannot be read counts as unverified.
+# included, can merge past it. When GitHub hides the bypass list from the token (it omits the
+# field), current_user_can_bypass must be exactly "never": then the merging credential cannot
+# bypass, though other actors are not verified. A present but malformed field never qualifies.
 # The message names why each candidate ruleset did not qualify.
 ruleset_problem() {
   local rules id ruleset
@@ -92,22 +94,39 @@ ruleset_problem() {
     if ! ruleset=$(gh api "repos/$REPO/rulesets/$id" 2>/dev/null); then
       seen+=("ruleset $id could not be read"); continue
     fi
-    # "qualifies", or why this candidate does not. Only a successful parse that prints exactly
-    # "qualifies" counts; a jq failure or any other output leaves the ruleset unverified.
+    # "qualifies: <basis>", or why this candidate does not. Only a successful parse that prints
+    # one such line counts; a jq failure or any other output leaves the ruleset unverified.
     if ! why=$(jq -r --arg id "$id" '
-      if .enforcement != "active" then "ruleset \($id) is not active"
-      elif (.bypass_actors | type) != "array" then "ruleset \($id) bypass list is not visible to this token"
-      elif (.bypass_actors | length) != 0 then "ruleset \($id) has bypass actors"
+      if type != "object" then "ruleset \($id) is not a JSON object"
+      elif .enforcement != "active" then "ruleset \($id) is not active"
+      elif (.rules | type) != "array" then "ruleset \($id) has malformed rules"
       elif any(.rules[]; .type == "pull_request") | not then "ruleset \($id) does not require a pull request"
-      else "qualifies" end' <<<"$ruleset" 2>/dev/null); then
+      # Visible bypass list: it must be empty.
+      elif has("bypass_actors") then
+        if (.bypass_actors | type) != "array" then "ruleset \($id) has a malformed bypass list"
+        elif (.bypass_actors | length) != 0 then "ruleset \($id) has bypass actors"
+        else "qualifies: bypass list is empty" end
+      # Hidden bypass list (GitHub omits it for a token that cannot administer rulesets, as
+      # the release App cannot): GitHub must report that this token can never bypass, so the
+      # unattended merge stays under the rules. Other actors are then not verified.
+      elif has("current_user_can_bypass") | not then
+        "ruleset \($id) bypass list is hidden from this token and GitHub reports nothing on whether this token can bypass"
+      elif (.current_user_can_bypass | type) != "string" then
+        "ruleset \($id) bypass list is hidden from this token and current_user_can_bypass is malformed"
+      elif .current_user_can_bypass != "never" then
+        "ruleset \($id) bypass list is hidden from this token and this token can bypass (\(.current_user_can_bypass))"
+      else "qualifies: bypass list is hidden from this token; GitHub reports this token can never bypass" end' <<<"$ruleset" 2>/dev/null); then
       seen+=("ruleset $id could not be parsed"); continue
     fi
-    [ "$why" != "qualifies" ] || return 0
+    if [[ "$why" == "qualifies: "* && "$why" != *$'\n'* ]]; then
+      echo "ruleset $id ${why}" >&2
+      return 0
+    fi
     seen+=("${why:-ruleset $id gave no verdict}")
   done
   local detail=""
   [ "${#seen[@]}" -eq 0 ] || detail=" ($(IFS=';'; echo "${seen[*]}" | sed 's/;/; /g'))"
-  echo "no active ruleset with no bypass actors requires a pull request and an up-to-date \`$REQUIRED_CHECK\` from GitHub Actions$detail"
+  echo "no active ruleset that the merging token cannot bypass requires a pull request and an up-to-date \`$REQUIRED_CHECK\` from GitHub Actions$detail"
   return 1
 }
 
