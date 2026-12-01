@@ -195,13 +195,13 @@ export function StructuredForm(form: StructuredFormProps): JSX.Element {
         <Action
           edits={[{ kind: "remove", path }]}
           form={form}
-          aria-label={hasDefault(shape) ? `Reset ${displayPath} to default` : `Clear ${displayPath}`}
+          aria-label={hasDefault(shape) ? `Reset to default: ${displayPath}` : `Clear: ${displayPath}`}
         >
           {hasDefault(shape) ? "Reset to default" : "Clear"}
         </Action>
       )}
       {value !== null && shape.acceptsNull === true && (
-        <Action edits={[{ kind: "set", path, value: null }]} form={form} aria-label={`Set ${displayPath} to null`}>
+        <Action edits={[{ kind: "set", path, value: null }]} form={form} aria-label={`Set null: ${displayPath}`}>
           Set null
         </Action>
       )}
@@ -316,7 +316,7 @@ function ArrayEntries({
               <Action
                 edits={[{ kind: "remove", path: [...form.path, index] }]}
                 form={actionForm}
-                aria-label={`Delete ${named}`}
+                aria-label={`Delete entry: ${named}`}
               >
                 Delete entry
               </Action>
@@ -324,7 +324,7 @@ function ArrayEntries({
                 <Action
                   edits={[{ kind: "move", path: form.path, from: index, to: index - 1 }]}
                   form={actionForm}
-                  aria-label={`Move ${named} up`}
+                  aria-label={`Move up: ${named}`}
                 >
                   Move up
                 </Action>
@@ -333,7 +333,7 @@ function ArrayEntries({
                 <Action
                   edits={[{ kind: "move", path: form.path, from: index, to: index + 1 }]}
                   form={actionForm}
-                  aria-label={`Move ${named} down`}
+                  aria-label={`Move down: ${named}`}
                 >
                   Move down
                 </Action>
@@ -501,7 +501,7 @@ function RecordEntries({
               <Action
                 edits={[{ kind: "remove", path: [...path, entryKey] }]}
                 form={deletionForm}
-                aria-label={`Delete ${pathLabel([...path, entryKey])}`}
+                aria-label={`Delete entry: ${pathLabel([...path, entryKey])}`}
               >
                 Delete entry
               </Action>
@@ -620,7 +620,7 @@ function EnvEntries({
                   <Action
                     edits={[{ kind: "remove", path: [...path, variable] }]}
                     form={form}
-                    aria-label={`Delete ${pathLabel([...path, variable])}`}
+                    aria-label={`Delete variable: ${pathLabel([...path, variable])}`}
                   >
                     Delete variable
                   </Action>
