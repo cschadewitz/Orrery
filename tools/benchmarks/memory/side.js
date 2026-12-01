@@ -10,11 +10,14 @@
  *
  * `spawn` starts a process there and returns it as a child process; `env` is the whole
  * environment of that process, and `path` is the `PATH` to give it. `lasting` says that the
- * caller will stop the process itself (`kill`), as it does a daemon.
+ * caller will stop the process itself (`kill`), as it does a daemon. For any other command,
+ * ending it is the side's to do: the child's `kill` ends the command and as much of what it
+ * started as the side can contain.
  *
  * This file ships one side, `sameAccount`: the agents' side is the harness's own account and
- * machine, so `spawn` is `spawn`. That is every run made today, and it is why every report is
- * diagnostic. The side that puts those processes in the sandbox, as another account, is the
+ * machine. A command there leads a process group of its own and `kill` signals the group, so
+ * it contains what stayed in the group and not a process that left it. That is every run made
+ * today, and it is why every report is diagnostic. The side that puts those processes in the sandbox, as another account, is the
  * next part of step 3. Nothing else in the harness has to know which side it is on: it never
  * touches the run's directory with its own hands, so the same steps run on either.
  *
@@ -36,7 +39,22 @@ export function sameAccount() {
   return {
     kind: "same-account",
     path: process.env.PATH ?? "",
-    spawn: ([program, ...args], { cwd, env, stdio }) => spawn(program, args, { cwd, env, stdio }),
+    spawn([program, ...args], { cwd, env, stdio, lasting = false }) {
+      // A command that is not a lasting one leads a process group of its own, and ending it
+      // ends the group: what it started goes with it, unless that left the group itself.
+      const child = spawn(program, args, { cwd, env, stdio, detached: !lasting });
+      if (lasting) return child;
+      const itself = child.kill.bind(child);
+      child.kill = (signal) => {
+        try {
+          process.kill(-child.pid, signal);
+          return true;
+        } catch {
+          return itself(signal);
+        }
+      };
+      return child;
+    },
   };
 }
 
@@ -47,6 +65,12 @@ export const environment = (side, extra = {}) => ({ PATH: side.path, LANG: "C.UT
  * Run `command` on `side` to its end. Resolves to `{ status, signal, stdout, stderr }`, whatever
  * the status; rejects when the command could not be started, did not end within `timeoutMs`,
  * or wrote more than `maxBytes`. `env` is added to `environment(side)`.
+ *
+ * A command has ended when its output has: a process it started that still holds its output
+ * is part of it. At either limit the promise is settled there and then. The command is ended
+ * through the side (`kill`), which ends as much of what it started as the side can reach, and
+ * its output is no longer read, so a process the side could not reach holds nothing of the
+ * harness's and is waited for by no one.
  */
 export function run(side, command, { cwd = "/", env = {}, input = "", timeoutMs = 30_000, maxBytes = 8 << 20 } = {}) {
   return new Promise((resolve, reject) => {
@@ -55,8 +79,12 @@ export function run(side, command, { cwd = "/", env = {}, input = "", timeoutMs 
     let bytes = 0;
     let ended = null;
     const end = (why) => {
-      ended ??= why;
+      if (ended) return;
+      ended = why;
+      clearTimeout(limit);
       child.kill("SIGKILL");
+      for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
+      reject(new Error(`${command[0]} ${ended}`));
     };
     const limit = setTimeout(() => end(`did not end within ${timeoutMs} ms`), timeoutMs);
     for (const name of ["stdout", "stderr"])
@@ -71,7 +99,7 @@ export function run(side, command, { cwd = "/", env = {}, input = "", timeoutMs 
     });
     child.on("close", (status, signal) => {
       clearTimeout(limit);
-      if (ended) return reject(new Error(`${command[0]} ${ended}`));
+      if (ended) return;
       resolve({
         status,
         signal,

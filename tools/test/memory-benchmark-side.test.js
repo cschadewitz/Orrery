@@ -68,6 +68,54 @@ describe("memory benchmark: a command on the agents' side", () => {
     ).rejects.toThrow(`${node} wrote more than ${1 << 20} bytes`);
     await expect(run(side, [join(scratch, "no-such-program")])).rejects.toThrow(/ENOENT/);
   });
+
+  it("settles at its limit though a process the command started still holds its output", async () => {
+    // The helper is in a session of its own, where ending the command does not reach it, and
+    // keeps the command's output open for a few seconds.
+    const holder =
+      'require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], ' +
+      '{ detached: true, stdio: ["ignore", "inherit", "inherit"] }).unref();';
+    const within = async (ms, attempt) => {
+      const started = performance.now();
+      await attempt();
+      expect(performance.now() - started).toBeLessThan(ms);
+    };
+    // The command stays, or is gone at once and only its helper holds the output: either way
+    // the answer comes at the limit, not when the helper lets go.
+    for (const rest of ["setInterval(() => {}, 1000)", ""])
+      await within(3000, () =>
+        expect(run(side, [node, "-e", `${holder} ${rest}`], { timeoutMs: 300 })).rejects.toThrow(
+          `${node} did not end within 300 ms`,
+        ),
+      );
+    const flood = 'setInterval(() => process.stdout.write("x".repeat(65536)), 1)';
+    await within(3000, () =>
+      expect(run(side, [node, "-e", `${holder} ${flood}`], { maxBytes: 1 << 20 })).rejects.toThrow(
+        `${node} wrote more than ${1 << 20} bytes`,
+      ),
+    );
+  });
+
+  it.skipIf(process.platform !== "linux")("ends with a command what it started and left in its group", async () => {
+    const noted = join(scratch, "helper.pid");
+    // The helper outlives the command by a minute unless something ends it.
+    const starts =
+      'const helper = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], ' +
+      `{ stdio: ["ignore", "inherit", "inherit"] }); require("node:fs").writeFileSync(${JSON.stringify(noted)}, String(helper.pid));`;
+    await expect(run(side, [node, "-e", starts], { timeoutMs: 1000 })).rejects.toThrow("did not end within 1000 ms");
+    const pid = Number(readFileSync(noted, "utf8"));
+    expect(pid).toBeGreaterThan(1);
+    /** Gone, or ended and not yet collected by whoever inherited it. */
+    const ended = () => {
+      try {
+        return /^\d+ \(.*\) Z /s.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+      } catch {
+        return true;
+      }
+    };
+    for (let tries = 0; tries < 50 && !ended(); tries++) await new Promise((done) => setTimeout(done, 100));
+    expect(ended()).toBe(true);
+  });
 });
 
 describe("memory benchmark: the file work on the agents' side", () => {
