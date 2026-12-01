@@ -49,8 +49,11 @@ const OLD: AgentView = {
   consecutiveFailures: 0,
 };
 
-function renderAgents(props: { onOpen?: (url: string) => void; focus?: { agentId: string } } = {}) {
-  fake.script({ "agents.list": () => ({ ok: true, result: { ...AGENTS_LIST, agents: [NAMED, MISSING, OLD] } }) });
+function renderAgents(
+  props: { onOpen?: (url: string) => void; focus?: { agentId: string } } = {},
+  agents: AgentView[] = [NAMED, MISSING, OLD],
+) {
+  fake.script({ "agents.list": () => ({ ok: true, result: { ...AGENTS_LIST, agents } }) });
   const h = harness();
   teardown.push(h.dispose);
   const { Providers } = h;
@@ -91,6 +94,19 @@ describe("agent cards (#1369)", () => {
     expect(older.querySelector(".orca-agent__about")).toBeNull();
     expect(older.querySelector(".orca-agent__command")).toBeNull();
     expect(older.getAttribute("aria-label")).toBe("unknown, older");
+  });
+
+  it("call a kind this app does not know, or an Object.prototype name, Custom command", async () => {
+    const odd = ["constructor", "toString", "__proto__", "hasOwnProperty", "kind-from-a-newer-daemon"];
+    renderAgents(
+      {},
+      odd.map((kind, i) => ({ ...OLD, id: `odd-${i}`, kind })),
+    );
+    await waitFor(() => expect(card("odd-0")).toBeTruthy());
+    odd.forEach((_, i) => {
+      expect(card(`odd-${i}`).querySelector(".orca-agent__about")?.textContent).toBe("Custom command");
+      expect(card(`odd-${i}`).getAttribute("aria-label")).toBe(`unknown, odd-${i}, Custom command`);
+    });
   });
 
   it("lead Command not found to that agent's entry in Config", async () => {

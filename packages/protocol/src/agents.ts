@@ -101,12 +101,18 @@ export function agentKindOf(type: string, command: string): AgentKind {
   if (type === "orca-daemon") return "orca-daemon";
   const file = command.trim().split(/[\\/]/).pop() ?? "";
   const name = file.toLowerCase().replace(/\.(exe|cmd|bat|ps1|js|mjs)$/, "");
-  return KIND_BY_COMMAND[name] ?? "custom";
+  // Own properties only: a file name such as `constructor` or `__proto__` must not reach the
+  // object's prototype and come back as something other than a kind.
+  return Object.hasOwn(KIND_BY_COMMAND, name) ? KIND_BY_COMMAND[name]! : "custom";
 }
 
 /** A kind's label, with an unknown kind from a newer daemon read as a custom command. */
 export const agentKindLabel = (kind: string | undefined): string | undefined =>
-  kind === undefined ? undefined : (AGENT_KIND_LABELS[kind as AgentKind] ?? AGENT_KIND_LABELS.custom);
+  kind === undefined
+    ? undefined
+    : Object.hasOwn(AGENT_KIND_LABELS, kind)
+      ? AGENT_KIND_LABELS[kind as AgentKind]
+      : AGENT_KIND_LABELS.custom;
 
 /** One configured agent as a card renders it: who it is, where it runs, how it is. */
 export const AgentViewSchema = z.object({

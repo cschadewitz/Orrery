@@ -20,6 +20,14 @@ describe("agentKindOf", () => {
     expect(agentKindOf("orca-daemon", "")).toBe("orca-daemon");
   });
 
+  it("never reads an inherited property: a command named like one is a custom command", () => {
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+      expect(agentKindOf("acp", name), name).toBe("custom");
+      expect(agentKindOf("acp", `/usr/bin/${name}.exe`), name).toBe("custom");
+      expect(agentKindLabel(name), name).toBe("Custom command");
+    }
+  });
+
   it("labels a kind, and reads one it does not know as a custom command", () => {
     expect(agentKindLabel("codex")).toBe("Codex");
     expect(agentKindLabel("some-future-agent")).toBe("Custom command");
