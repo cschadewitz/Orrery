@@ -5,8 +5,8 @@
  * One serial story over one profile, workspace and unlocked login keyring:
  *
  * 1. First-run setup, then the sample through Launch work: one run, and it succeeds.
- * 2. Launch work again in the same window, the sample again: a second run, and it succeeds,
- *    with no "unavailable" refusal on the way.
+ * 2. Launch work again in the same window, Start explicit new work (no abandon prompt), the
+ *    sample again: a second run, and it succeeds, with no "unavailable" refusal on the way.
  * 3. Quit and reopen, Launch work, the sample once more: a third run. Reopening leaves the
  *    earlier runs as they were, and nothing is admitted twice.
  */
@@ -79,6 +79,11 @@ test("the sample succeeds, and Launch work launches it again in the same window"
   await test.info().attach("first-launch", { body: await page.screenshot(), contentType: "image/png" });
 
   await openLaunchWork(page);
+  // The window still shows the first launch; new work clears it here without abandoning it in main.
+  await page
+    .getByRole("region", { name: "Guided launch" })
+    .getByRole("button", { name: "Start explicit new work" })
+    .click();
   await launchSample(page);
   first = await succeededRuns(page, 2);
   expect(first).toEqual(expect.arrayContaining(one));

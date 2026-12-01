@@ -226,6 +226,11 @@ or recovery still pending in this process, or a moved connection. Nothing is sen
 retried or reconciled by the check, and an abandon is refused while it runs. A launch of
 the same command still reuses its retained intent.
 
+In Launch work, "Start explicit new work" after an admitted direct launch clears that
+window's handle without the abandon confirmation: main keeps the intent and applies the
+rules above to the next fresh review. Any other held launch (a Request, or one not yet
+admitted) still needs the explicit abandon.
+
 Headless Linux without a secure keyring and macOS with an unavailable keychain have a
 tested blocked state; no runner image/security settings are changed. Electron end-to-end
 smoke must distinguish that refusal from successful durable admission, and remains a

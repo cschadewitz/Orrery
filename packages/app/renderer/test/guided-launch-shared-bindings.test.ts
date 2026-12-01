@@ -256,6 +256,31 @@ describe("shared guided-launch declaration bindings", () => {
     expect(controller.read().intent).toEqual({ id: "shared-intent" });
     expect(controller.read().phase).toBe("admitted");
   });
+  it("starts new work after an admitted direct launch without abandoning it (#1019)", async () => {
+    const launch = vi.fn<NonNullable<LaunchPorts["launch"]>>().mockResolvedValue({
+      intent: { id: "first" },
+      response: { state: "accepted", operationId: "op", admissionId: "ad", runId: "run" },
+    });
+    const { retain: _retain, ...ports } = launchPorts();
+    const controller = new GuidedLaunchController(launchContext(), launchDraft(), { ...ports, launch });
+    await controller.preview();
+    const first = controller.read().review!;
+    await controller.submit();
+    expect(controller.read().phase).toBe("admitted");
+    await controller.newWork();
+    // Main keeps the intent and decides: nothing is abandoned here, and the next review is a fresh one.
+    expect(ports.abandon).not.toHaveBeenCalled();
+    expect(controller.read().intent).toBeUndefined();
+    expect(controller.read().message).toContain("only once its run has ended");
+    launch.mockResolvedValue({
+      intent: { id: "second" },
+      response: { state: "accepted", operationId: "op-2", admissionId: "ad-2", runId: "run-2" },
+    });
+    await controller.preview();
+    await controller.submit();
+    expect(launch.mock.calls[1]![0].reviewId).not.toBe(first.reviewId);
+    expect(controller.read().intent).toEqual({ id: "second" });
+  });
   it("preserves exact original review on atomic acknowledgement loss and never invents a handle", async () => {
     const launch = vi.fn<NonNullable<LaunchPorts["launch"]>>().mockRejectedValue(new Error("response lost"));
     const { retain: _retain, ...ports } = launchPorts();
