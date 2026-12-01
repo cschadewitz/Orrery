@@ -12,6 +12,7 @@ import {
   shellWord,
   type AgentConnectChoices,
 } from "../src/agent-presets.js";
+import { COPILOT_CLI_VERIFIED_BUILDS } from "../../agents/src/providers/copilot-cli.js";
 
 const FILLED: Record<string, string> = {
   ANTHROPIC_API_KEY: "anthropic-key",
@@ -115,5 +116,21 @@ describe("agent presets", () => {
     expect(
       agentChoiceProblems(gemini, choices({ values: { GEMINI_CLI_HOME: "/h", GEMINI_API_KEY: "sk-abc def" } }), []),
     ).toEqual(["API key secret must be a secret's id, not a key."]);
+  });
+
+  it("signs in from the app only Copilot CLI, on its own profile and pinned builds (#1372)", () => {
+    const copilot = agentPreset("copilot").deviceSignIn!;
+    expect([...copilot.args]).toEqual(["login", "--device-code"]);
+    expect(copilot.profile).toEqual({ field: "COPILOT_HOME", variable: "COPILOT_HOME" });
+    // The profile is the one the launch gives Copilot.
+    expect(agentPreset("copilot").launch("/c", { COPILOT_HOME: "/h" }).env.COPILOT_HOME).toBe("/h");
+    // Codex has no build ORCA verified, so it is signed in by the person.
+    expect(AGENT_PRESETS.filter((preset) => preset.deviceSignIn).map((preset) => preset.kind)).toEqual(["copilot"]);
+  });
+
+  it("runs only the Copilot CLI builds @orca/agents verifies before every session", () => {
+    expect(agentPreset("copilot").deviceSignIn!.verifiedSha256).toEqual(
+      Object.fromEntries(COPILOT_CLI_VERIFIED_BUILDS.map((build) => [build.platform, build.sha256])),
+    );
   });
 });
