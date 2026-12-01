@@ -98,14 +98,19 @@ run that names the pack), each with what uses it; the editor beside it shows the
 The template studio is for authoring prompt templates. It has a catalog of template ids, each
 template's declared context, its versions and known uses, and editable Markdown with front
 matter. It also has fixture inputs for a rendered preview, validation errors from the daemon,
-and a change review. The mounted flow (`template-authoring/surface.tsx`) has three steps, each a
-separate act:
-1. **Save reviewed source** saves one template source at a time. Other edits are kept until that
-   source is saved or explicitly discarded. Saving changes the source only.
-2. **Review saved catalog for Apply** validates the saved catalog.
-3. **Apply reviewed template catalog** activates it for future launches. It is enabled only for
-   the catalog revision that was just reviewed. Admitted runs keep the instructions they
-   captured.
+and a change review. The mounted flow (`template-authoring/surface.tsx`) changes a template in one
+review and one confirmation (#1380):
+1. **Validate and review** has the daemon check the draft and list its changes. It writes nothing.
+2. **Save and apply** saves that exact reviewed source, then validates the saved catalog for Apply
+   and activates it for future launches, in the same press. Other edits are kept until their
+   source is saved or explicitly discarded. Admitted runs keep the instructions they captured.
+
+The automatic Apply is bound to the save's receipt: it validates and applies only the catalog that
+save acknowledged (same target, catalog revision, configuration revision and generation), and
+sends nothing if a refresh replaced it in between. When the save lands but Apply does not, the
+message says so with the reason, and **Apply all saved templates** applies the saved catalog once
+reviewed. That button activates the whole saved template catalog, every template and partial,
+not only the one selected, so it also applies templates saved earlier or elsewhere.
 
 The isolated editor's **Publish reviewed template revision** label is not used on the mounted
 surface. A change to the source, the target or write authority invalidates the review and any
