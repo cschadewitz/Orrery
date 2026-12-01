@@ -401,7 +401,8 @@ today:
   acceptance check found, and does not give its word for them. The second half of the stamp
   is another program's, `qualify.js`, which takes the reason off from the files of the job:
   [The job's evidence](#the-jobs-evidence). It is built but for the scheduled workflow itself:
-  no job starts a proxy yet, so no cost qualifies and no report counts for the gate.
+  no job starts a proxy that holds a key yet, so no cost qualifies and no report counts for
+  the gate.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
@@ -522,9 +523,8 @@ proxy's state cannot be read, or when a proxy counted other calls than the run's
 handed to it. A run's report says what its backend counted for each proxy (`calls`), and a
 proxy names the job it was started in and writes a last state when it is closed, so that the
 comparison above can be made again from files over the whole job
-([The job's evidence](#the-jobs-evidence)). What is not built: no job starts a proxy, and the harness that reads the state
-file is still a process of the account that runs the agents, so a report's cost does not
-qualify (`qualifies.cost` stays `false`).
+([The job's evidence](#the-jobs-evidence)). What is not built: no job starts a proxy that
+holds a key, so no report's cost qualifies (`qualifies.cost` stays `false`).
 
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
@@ -609,9 +609,11 @@ the report qualifies for nothing. Also built: reading the files out of a run's a
 making the qualified report again from them (`qualify.js --again`, `madeAgain`), and a place
 in the gate's history for a run that has no report to count (`gate.js`, `uncounted`), and
 `history.js`, which asks GitHub which run an artifact is of and gives the gate its history.
-The hosted job reads its own artifact back through the API that way. Not built: the scheduled
-workflow itself, so no job starts a proxy, no report has a cost that qualifies, and
-`history.js` has no run to list yet.**
+The hosted job reads its own artifact back through the API that way. The steps of the
+scheduled job are built too, as local actions, and a job of the pull request workflow takes
+them with a stand-in provider and a canary ("as scheduled"). Not built: the scheduled
+workflow itself, with the one step that has the secrets. So no job starts a proxy that holds
+a key, no report has a cost that qualifies, and `history.js` has no run to list yet.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -683,6 +685,21 @@ counts. The job requires that it qualifies for nothing and names `not-the-schedu
 does not require that this is the only reason, which would ask the program to pass over what
 the run lacks. That the event alone keeps a report from qualifying is shown by a test, on a
 made-up set of files in which every other row holds.
+
+**The scheduled job's path is taken with no key as well.** The steps of "Order of the job" are
+written once, as three local actions (`.github/actions/memory-benchmark-prepare`, `-run` and
+`-finish`), and none of them names a secret: what a job does before its run, the run with
+every agent answered through its provider's proxy, and what it does after, which stops the
+proxies and makes the qualified report from the files. Between the first and the second a job
+has one step of its own, which starts the proxies. In the scheduled job that is the step with
+the secrets. In the job "as scheduled" of the pull request workflow it makes a random canary
+and starts a stand-in provider (`stand-in/provider.js`) and a stand-in proxy with it. So what
+that job shows on the hosted runner is shown of the steps the scheduled job runs: the real
+Claude Code agent's calls pass the proxy and are priced, the proxy's last state is among the
+evidence, its counts are the gateway's, and every call it forwarded reached the provider with
+the canary where a key goes. Its report qualifies for nothing and says why, by two reasons
+that are true of it: it is not the scheduled job's, and its proxy was a stand-in
+(`no-provider-proxy`).
 
 **The gate does not take the qualified report's word either.** Qualifying is a function of the
 files: the same files give the same report, byte for byte. The gate is given a run's whole

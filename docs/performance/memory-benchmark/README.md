@@ -213,8 +213,20 @@ The run says what it handed over (`calls` in [The report](#the-report)). A proxy
 in a job is given the job's file (`provider-proxy.js --job`) and names the job in its state
 file; the state it writes when it is closed says so (`closed`), and is one of the files a
 qualified report is made from. A proxy's state also says whether it is a stand-in (`standIn`),
-which holds no key and whose calls no provider billed. `run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
-today uses the backends below and has no cost.
+which holds no key and whose calls no provider billed. `run.js` starts no proxy and is given
+no key.
+
+No workflow starts a proxy that holds a key. One job starts a stand-in proxy: "as scheduled",
+in the workflow `memory-benchmark-agents.yml`, takes the path the scheduled job is to take, by
+the same steps (`.github/actions/memory-benchmark-prepare`, `-run` and `-finish`), with a
+random canary for the key and a **stand-in provider** for the provider's host
+(`stand-in/provider.js`). That is a process of its own on the runner's loopback, which answers
+the calls a proxy forwards as the stand-in model below does for a task with no request: under
+the model that was asked for, writing the files a step is asked to deliver and nothing of any
+task. It counts what reached it and how many calls carried the canary where a key goes. The
+real Claude Code is answered through it, so its calls are bounded and priced by the price
+file, and the report of that job has costs that no provider billed, which it says
+(`no-provider-proxy`). Every other run made today uses the backends below and has no cost.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
@@ -518,7 +530,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
   give the same report, byte for byte. No report counts for the gate today: no job starts a
-  proxy yet, and there is no scheduled workflow for a report to be the job of.
+  proxy that holds a key yet, and there is no scheduled workflow for a report to be the job of.
 
   A qualified report is not taken at its word either. A run uploads the files, in `evidence/`,
   and the qualified report beside them, `qualified.json`, as one artifact.
