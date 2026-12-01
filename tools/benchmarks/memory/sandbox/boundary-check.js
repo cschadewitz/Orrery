@@ -11,9 +11,17 @@
  *
  * It exits 0 only when every check holds, and a scheduled run does not reach the step that
  * has its secrets otherwise. It exits 1 when a check does not hold and 2 when the check could
- * not be made. `--expect-failure <start of a check's name>` turns it into a control: it then
- * exits 0 only when that one check was made and did not hold. `--render report.json` prints
- * the results of a report written with `--out` again.
+ * not be made, which is neither: nothing was found out about the boundary.
+ *
+ * `--expect-failure <start of a check's name>` turns it into a control, for a sandbox left
+ * open on purpose. It then exits 0 only when the whole check was made, that one check did not
+ * hold, and every other one did, the outside controls among them (`controlVerdict`): a setup
+ * that broke, or a failure of anything else, is not the control being caught.
+ *
+ * `--out report.json` is the report of this invocation and of no other: a file already there
+ * is removed first, and the file is written whatever the outcome, with `status` one of
+ * `holds`, `open`, `control-caught`, `control-missed` and `not-made`. `--render report.json`
+ * prints such a report again.
  *
  * The probe only observes; the verdict is made here, outside the sandbox (`judge`). Checks
  * that would pass on a machine where nothing listens have a control first: the listeners the
@@ -27,7 +35,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { once } from "node:events";
-import { chmodSync, chownSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -382,6 +390,22 @@ export async function boundaryCheck({ agentsAccount, trustedAccount, work, hide 
   }
 }
 
+/**
+ * Whether a sandbox left open on purpose was caught as it has to be. The check whose name
+ * starts with `expects` was made and did not hold, and every other result held: the outside
+ * controls, so the fixtures and listeners were really there to be found, and the other checks,
+ * so nothing else is what failed. Returns `{ expects, caught, problems }`.
+ */
+export function controlVerdict(results, expects) {
+  const named = results.filter((result) => result.check.startsWith(expects));
+  const problems = [];
+  if (named.length !== 1) problems.push(`${named.length} checks have a name that starts with "${expects}"`);
+  else if (named[0].ok) problems.push(`"${named[0].check}" held`);
+  for (const result of results)
+    if (!result.ok && !named.includes(result)) problems.push(`"${result.check}" did not hold`);
+  return { expects, caught: problems.length === 0, problems };
+}
+
 /** The results as lines of text, failures marked. */
 export function render(results) {
   return results
@@ -390,6 +414,19 @@ export function render(results) {
         `${result.ok ? "ok  " : "FAIL"} ${result.claim ? `claim ${result.claim}` : "       "}  ${result.check}${result.ok ? "" : `\n       saw ${JSON.stringify(result.saw)}`}`,
     )
     .join("\n");
+}
+
+/** What a report says, in a sentence or two. */
+export function verdict(report) {
+  if (report.status === "not-made") return `The boundary check could not be made: ${report.error}`;
+  const boundary = report.ok ? "The boundary holds." : "The boundary does not hold.";
+  if (!report.control) return boundary;
+  return (
+    `${boundary}\n` +
+    (report.control.caught
+      ? `The control was caught by "${report.control.expects}" and by nothing else.`
+      : `The control was NOT caught as it has to be: ${report.control.problems.join("; ")}.`)
+  );
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -406,15 +443,24 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     },
   });
   if (values.render) {
-    process.stdout.write(`${render(JSON.parse(readFileSync(values.render, "utf8")).results)}\n`);
+    const report = JSON.parse(readFileSync(values.render, "utf8"));
+    process.stdout.write(`${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`);
     process.exit(0);
   }
+  // The report is this invocation's: one left by another is not there to be read in its place.
+  if (values.out) rmSync(values.out, { force: true });
   for (const name of ["agents-account", "trusted-account", "work"]) {
     if (!values[name]) {
       process.stderr.write(`--${name} is required\n`);
       process.exit(2);
     }
   }
+  const finish = (report, status) => {
+    if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
+    process.stdout.write(`${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`);
+    process.exit(status);
+  };
+  const expects = values["expect-failure"];
   let checked;
   try {
     checked = await boundaryCheck({
@@ -425,19 +471,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       offline: values.offline,
     });
   } catch (error) {
-    // A check that could not be made is neither a boundary that holds nor one that was found open.
-    process.stderr.write(`the boundary check could not be made: ${error.stack ?? error}\n`);
-    process.exit(2);
+    // A check that could not be made is neither a boundary that holds nor one that was found
+    // open, and not a control that was caught either.
+    process.stderr.write(`${error.stack ?? error}\n`);
+    finish({ status: "not-made", error: String(error.message ?? error), ok: false, control: null, results: [] }, 2);
   }
   const { ok, results, observed } = checked;
-  process.stdout.write(`${render(results)}\n\n${ok ? "The boundary holds." : "The boundary does not hold."}\n`);
-  if (values.out) writeFileSync(values.out, `${JSON.stringify({ ok, results, observed }, null, 2)}\n`);
-  if (values["expect-failure"] === undefined) process.exit(ok ? 0 : 1);
+  if (expects === undefined)
+    finish({ status: ok ? "holds" : "open", ok, control: null, results, observed }, ok ? 0 : 1);
   // A control: this sandbox was left open on purpose, and the check named has to be what says so.
-  const expected = results.filter((result) => result.check.startsWith(values["expect-failure"]));
-  const caught = expected.length === 1 && !expected[0].ok;
-  process.stdout.write(
-    `\nThe control ${caught ? "was caught by" : "was NOT caught by"}: ${values["expect-failure"]}\n`,
+  const control = controlVerdict(results, expects);
+  finish(
+    { status: control.caught ? "control-caught" : "control-missed", ok, control, results, observed },
+    control.caught ? 0 : 1,
   );
-  process.exit(caught ? 0 : 1);
 }

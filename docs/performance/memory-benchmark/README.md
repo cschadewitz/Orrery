@@ -95,9 +95,14 @@ sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
   --agents-account orca-bench --trusted-account "$USER" --work /tmp/orca-boundary --hide "$HOME"
 ```
 
-It needs Linux, root, `python3` and util-linux, and it is the workflow
-`memory-benchmark-boundary.yml` that shows it on the runner scheduled runs will use. Nothing
-runs in the sandbox yet: a benchmark run is still the processes of one account described above.
+It needs Linux, root, `python3` and util-linux. It ends with 0 when every check held, 1 when
+one did not, and 2 when the check could not be made, which says nothing about the boundary;
+`--out` writes the report of that one invocation, with a `status` that says which. The
+workflow `memory-benchmark-boundary.yml` shows it on the runner scheduled runs will use. That
+job makes a control first, a sandbox with the trusted side's directory left in view, and goes
+on only when the report says the check that is there to catch it did not hold and every
+other one did. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
+account described above.
 
 Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
 function of the task, the seed and the prompt. It reads the deliverables from the prompt and,

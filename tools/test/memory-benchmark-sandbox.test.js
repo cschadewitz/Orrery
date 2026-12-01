@@ -13,12 +13,12 @@
  * run uses.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { boundaryCheck, judge } from "../benchmarks/memory/sandbox/boundary-check.js";
+import { boundaryCheck, controlVerdict, judge, verdict } from "../benchmarks/memory/sandbox/boundary-check.js";
 import { launchCommand, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -268,6 +268,80 @@ describe("the judge of a boundary check", () => {
     const observed = closed();
     observed.processes[1].canaries.push("d".repeat(64));
     expect(failed(observed)).toEqual([]);
+  });
+});
+
+describe("a control, a sandbox left open on purpose", () => {
+  const INTENDED = "the trusted side's directories";
+  const result = (check, ok, claim = 2) => ({ claim, check, ok, saw: null });
+  const results = (change = {}) =>
+    [
+      result("control: the runner's loopback service is reached from outside", true, 0),
+      result("it runs as the agents' account, in no other group", true),
+      result("the trusted side's directories (keys, reports) are not there", false, 8),
+      result("the benchmark's tasks, with their graders, are not there to read", true, 8),
+    ].map((each) => (each.check in change ? { ...each, ok: change[each.check] } : each));
+
+  it("is caught when the intended check, and only it, did not hold", () => {
+    expect(controlVerdict(results(), INTENDED)).toEqual({ expects: INTENDED, caught: true, problems: [] });
+  });
+
+  it("is not caught when the intended check held", () => {
+    const all = results({ "the trusted side's directories (keys, reports) are not there": true });
+    expect(controlVerdict(all, INTENDED)).toMatchObject({
+      caught: false,
+      problems: ['"the trusted side\'s directories (keys, reports) are not there" held'],
+    });
+  });
+
+  it("is not caught when an outside control did not hold: the fixture was not there to be found", () => {
+    const name = "control: the runner's loopback service is reached from outside";
+    expect(controlVerdict(results({ [name]: false }), INTENDED)).toMatchObject({
+      caught: false,
+      problems: [`"${name}" did not hold`],
+    });
+  });
+
+  it("is not caught when another check did not hold as well", () => {
+    const name = "it runs as the agents' account, in no other group";
+    expect(controlVerdict(results({ [name]: false }), INTENDED).problems).toEqual([`"${name}" did not hold`]);
+  });
+
+  it("is not caught when the intended check was not made, or the name fits more than one", () => {
+    expect(controlVerdict([], INTENDED).caught).toBe(false);
+    expect(controlVerdict(results().slice(0, 2), INTENDED).problems).toEqual([
+      `0 checks have a name that starts with "${INTENDED}"`,
+    ]);
+    expect(controlVerdict(results(), "the ").problems[0]).toBe('2 checks have a name that starts with "the "');
+  });
+
+  it("says in the report's verdict which of the five outcomes it is", () => {
+    expect(verdict({ status: "holds", ok: true, control: null })).toBe("The boundary holds.");
+    expect(verdict({ status: "open", ok: false, control: null })).toBe("The boundary does not hold.");
+    expect(verdict({ status: "control-caught", ok: false, control: controlVerdict(results(), INTENDED) })).toBe(
+      `The boundary does not hold.\nThe control was caught by "${INTENDED}" and by nothing else.`,
+    );
+    expect(verdict({ status: "control-missed", ok: true, control: controlVerdict([], INTENDED) })).toMatch(
+      /^The boundary holds\.\nThe control was NOT caught as it has to be: 0 checks have a name/,
+    );
+    expect(verdict({ status: "not-made", error: "no such account" })).toBe(
+      "The boundary check could not be made: no such account",
+    );
+  });
+
+  it("ends with 2 and a report that says so when the check cannot be made, whatever report was there", () => {
+    const out = join(scratch, "not-made.json");
+    writeFileSync(out, JSON.stringify({ status: "control-caught", ok: false, results: [] }));
+    const cli = join(here, "../benchmarks/memory/sandbox/boundary-check.js");
+    const args = ["--agents-account", "orca-no-such-account", "--trusted-account", "0:0"];
+    const ran = spawnSync(
+      process.execPath,
+      [cli, ...args, "--work", join(scratch, "not-made"), "--out", out, "--expect-failure", INTENDED],
+      { encoding: "utf8" },
+    );
+    expect(ran.status).toBe(2);
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", control: null, results: [] });
+    expect(ran.stdout).toMatch(/^The boundary check could not be made: /);
   });
 });
 

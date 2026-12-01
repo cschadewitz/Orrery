@@ -45,24 +45,30 @@ jobs:
         run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
 
       # The check can fail here: this run's directories are outside what the sandbox hides, so
-      # the trusted side's directory is there to be seen, and that check has to be the one that
-      # says so. A control that could not be made at all fails this step.
+      # the trusted side's directory is there to be seen. The step passes only on this run's own
+      # report, when that report says the check that is there to catch it did not hold and
+      # everything else did, the outside controls among them. A check that could not be made
+      # ends with 2 and a report that says "not-made", and fails the step.
       - name: Control, a sandbox with the trusted side's directory in view is caught
         shell: bash
         run: |
           set -euo pipefail
+          report="$RUNNER_TEMP/boundary-control.json"
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
             --agents-account orca-bench --trusted-account "$USER" \
-            --work /opt/orca-boundary-control --hide "$HOME" --out "$RUNNER_TEMP/boundary-control.json" \
+            --work /opt/orca-boundary-control --hide "$HOME" --out "$report" \
             --expect-failure "the trusted side's directories"
+          jq --exit-status -f tools/benchmarks/memory/sandbox/control-caught.jq "$report" > /dev/null
 
       - name: The boundary check
         shell: bash
         run: |
           set -euo pipefail
+          report="$RUNNER_TEMP/boundary.json"
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
             --agents-account orca-bench --trusted-account "$USER" \
-            --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$RUNNER_TEMP/boundary.json"
+            --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report"
+          jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
 
       - name: Summarize
         if: always()
