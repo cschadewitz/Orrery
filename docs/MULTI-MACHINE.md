@@ -389,9 +389,20 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
   which runs as SYSTEM at startup, whenever a network connects and every minute. It brings the
   adapter rule up to the adapters there are, and stops `sshd` when it cannot. The task carries its
   script itself, so there is no file anyone else could change, and nothing in it needs maintaining.
-  It is a repair, not a guarantee: between an adapter appearing and the task's next run (usually
-  within a minute, though Windows does not promise when), only the address rule applies to that
-  adapter, and `sshd`, which starts by itself at boot, does not wait for the task.
+- It is best-effort repair, for a machine you trust on the networks it joins, not a
+  Tailscale-only boundary. It says so before it asks and again once `sshd` is on:
+  - Setup blocks the adapters there are at the time; the task updates that list later. At
+    startup, or when an adapter appears, `sshd` (which starts by itself at boot) can be running
+    before the task has run.
+  - Until then only the address rule covers the new adapter. That rule checks the address a
+    connection comes from, which is not the same as checking that it arrived over Tailscale.
+  - The task runs about every minute, but Windows does not promise when, so the minute is not a
+    deadline.
+- When the task cannot keep the block, it stops `sshd`. Its last result in Task Scheduler says
+  which way that went: `1` when `sshd` was stopped (or is not installed), `3` when it could not
+  confirm `sshd` stopped. On `3`, stop it yourself (`Stop-Service sshd` in an administrator
+  PowerShell). To recover either way, run the setup line again: it puts the rules and the task
+  back and starts `sshd` only once the block holds.
 - It refuses, changing nothing, outside an administrator session, without the Tailscale
   adapter, on a Windows too old to have the feature (before Windows 10 1809 or Windows Server
   2019), or when the block would not hold: a firewall profile that is off or does not block

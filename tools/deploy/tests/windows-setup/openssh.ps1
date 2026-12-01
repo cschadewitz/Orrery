@@ -458,6 +458,7 @@ try {
     $text = & $all
     Assert ($text -like "*Install the OpenSSH Server Windows feature*Add the firewall rule*only over the Tailscale adapter*; add the firewall rule*ORCA: Block OpenSSH Server on other network adapters*on every network adapter but Tailscale's (Ethernet, Wi-Fi)*; add the scheduled task \ORCA\orca-ssh-guard, which runs as SYSTEM*stops sshd when it cannot*; add the firewall rule*ORCA: Block OpenSSH Server outside Tailscale*from every address outside Tailscale's (100.64.0.0/10 and fd7a:115c:a1e0::/48)*disable the rule the feature adds for every network (OpenSSH-Server-In-TCP)*Check that SSH is blocked on every other network adapter and from every address outside Tailscale's, then set the sshd service to start automatically and start it*") "the steps are not all listed in order: $text"
     Assert ($text -like "*Windows Update maintains it*") "it does not say who maintains it: $text"
+    Assert ($text -like "*Windows Update maintains it*What this does not promise:*sshd can be running before the task has run*not that it arrived over Tailscale*Windows does not promise when*last result is 1 when sshd was stopped*3 when it could not confirm sshd stopped*run this setup again*") "it does not say what it does not promise before asking: $text"
     Assert ($script:said[-1] -eq "Nothing was changed.") "the last line is '$($script:said[-1])'"
   }
 
@@ -466,7 +467,8 @@ try {
     $code = Invoke-Case (New-State $false $false $false) $answer
     Assert ($code -eq 0) "answer '$answer': exit $code"
     Assert (($script:changed -join ",") -eq "feature,firewall,service") "answer '$answer': changed $($script:changed -join ',')"
-    Assert ($script:said[-1] -like "The OpenSSH Server is on. SSH is blocked on every network adapter but Tailscale's*The scheduled task \ORCA\orca-ssh-guard adds adapters that appear later to that block, usually within a minute, and stops sshd when it cannot.*") "the last line is '$($script:said[-1])'"
+    Assert ($script:said[-1] -like "Add this machine from ORCA:*") "the last line is '$($script:said[-1])'"
+    Assert ((& $all) -like "*Windows Update maintains it*What this does not promise:*The OpenSSH Server is on. SSH is blocked on every network adapter there is now but Tailscale's*The scheduled task \ORCA\orca-ssh-guard adds adapters that appear later to that block and stops sshd when it cannot.*What this does not promise:*last result is 1 when sshd was stopped*run this setup again*Add this machine from ORCA:*") "it said: $(& $all)"
   }
 
   Check "installed but stopped, behind the feature's every-network rule: the firewall is set before sshd starts"
