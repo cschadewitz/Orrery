@@ -37,9 +37,11 @@ import type { PreflightParams, PreflightResult } from "../configuration-launch-c
 
 import {
   AGENTS_LIST_METHOD,
+  AGENTS_PING_METHOD,
   ARTIFACTS_GET_METHOD,
   ARTIFACTS_LIST_METHOD,
   AgentsListResultSchema,
+  AgentsPingResultSchema,
   ArtifactsGetResultSchema,
   ArtifactsListResultSchema,
   CLAIMS_LIST_METHOD,
@@ -116,6 +118,8 @@ import {
   socketUrlFor,
   type AgentsListParams,
   type AgentsListResult,
+  type AgentsPingParams,
+  type AgentsPingResult,
   type ArtifactsGetParams,
   type ArtifactsGetResult,
   type ArtifactsListParams,
@@ -702,6 +706,14 @@ export class DaemonClient {
   /** Every configured agent's handshake health, with what is claimed right now beside it. */
   agentsList(params: Params<AgentsListParams> = {}): Promise<AgentsListResult> {
     return this.call(AGENTS_LIST_METHOD, params, AgentsListResultSchema);
+  }
+
+  /**
+   * Handshake with one agent from the daemon and record the result (#1361). A failed
+   * handshake is a result, not an error: `ok: false` with the reason.
+   */
+  agentsPing(params: AgentsPingParams): Promise<AgentsPingResult> {
+    return this.call(AGENTS_PING_METHOD, params, AgentsPingResultSchema);
   }
 
   /**
