@@ -195,6 +195,52 @@ describe.skipIf(process.platform !== "linux" || !hasPython)("memory benchmark: t
     });
   });
 
+  it("writes every chunk whole though a write takes only part of it, and stops when one takes nothing", () => {
+    // Three chunks and a bit, of bytes that are not all alike.
+    const whole = join(base, "whole");
+    mkdirSync(whole);
+    const content = Buffer.alloc(3 * 2 ** 20 + 17);
+    for (let at = 0; at < content.length; at++) content[at] = (at * 31 + (at >> 8)) & 0xff;
+    writeFileSync(join(whole, "data.bin"), content);
+    /** Run the copier with `write` in the place of the system's own, which is `real` there. */
+    const withWrite = (write, destination) => {
+      mkdirSync(destination);
+      const program = [
+        "import importlib.util, json, os, sys",
+        'spec = importlib.util.spec_from_file_location("copy_out", sys.argv[1])',
+        "copier = importlib.util.module_from_spec(spec)",
+        "spec.loader.exec_module(copier)",
+        "real = os.write",
+        `os.write = ${write}`,
+        "try:",
+        "    answer = copier.main(sys.argv[2:])",
+        "except copier.Stop as stop:",
+        '    answer = {"ok": False, "error": str(stop)}',
+        "print(json.dumps(answer))",
+      ].join("\n");
+      const me = process.getuid();
+      const args = [base, "whole", destination, me, process.getgid(), me, 100, 2 ** 30, 60].map(String);
+      const ran = spawnSync("python3", ["-I", "-c", program, COPY_OUT, ...args], { encoding: "utf8" });
+      return JSON.parse(ran.stdout);
+    };
+    // A write that takes a third of what it is given, and never more than 1000 bytes.
+    const short = join(scratch, "short-writes");
+    const taken = withWrite("lambda fd, data: real(fd, bytes(data[: max(1, min(1000, len(data) // 3))]))", short);
+    expect(taken).toEqual({ ok: true, files: 1, directories: 0, bytes: content.length, left: [] });
+    expect(readFileSync(join(short, "data.bin")).equals(content)).toBe(true);
+    // A write that takes nothing does not go round for ever, and is no copy.
+    expect(withWrite("lambda fd, data: 0", join(scratch, "no-writes"))).toEqual({
+      ok: false,
+      error: "a file of the copy could not be written whole",
+    });
+    // One that says it took everything and took less is found by the file's own length.
+    const lying = "lambda fd, data: (real(fd, bytes(data[: len(data) // 2])), len(data))[1]";
+    expect(withWrite(lying, join(scratch, "lying-writes"))).toEqual({
+      ok: false,
+      error: "a file of the copy is not as long as what was read for it",
+    });
+  });
+
   it("copies only into an empty directory of the account it copies for", () => {
     const used = join(scratch, "used");
     mkdirSync(used);
@@ -425,7 +471,10 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
       "the directory could not be copied out to be read: the copy did not finish within 0.2 seconds",
     );
     expect(views()).toEqual(before);
-    expect(spawnSync("pgrep", ["-f", "copy-out.py"]).status).toBe(1);
+    // No copier is left: no process whose command line starts as the copier's does. (Another
+    // process may well name the file somewhere in its own.)
+    const copier = `^python3 -I ${COPY_OUT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} `;
+    expect(spawnSync("pgrep", ["-f", copier]).status).toBe(1);
     await files(side, [{ op: "remove", path: made }]);
   }, 60_000);
 

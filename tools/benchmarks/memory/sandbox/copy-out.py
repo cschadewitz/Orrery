@@ -40,6 +40,8 @@ whole is not a copy to grade:
   list of a directory's names is ever held;
 - `<most bytes>` of content;
 - directories more than 64 deep;
+- a file of the copy that could not be written whole. Every chunk is written until all of
+  it is taken, and the finished file has to be as long as what was read for it;
 - `<seconds>`. The kernel ends this process when they are over (an alarm that nothing here
   catches), whatever it is doing, so it prints nothing then. Whoever started it has to take
   an end without an answer for what it is, and throw away what was copied so far.
@@ -78,6 +80,16 @@ def reopen(handle, held, flags):
         os.close(opened)
         raise Stop("a file that was opened is not the one that was judged")
     return opened
+
+
+def write_whole(out, chunk):
+    """Write all of `chunk`. A write may take only part of what it is given, and says how much."""
+    rest = memoryview(chunk)
+    while rest:
+        taken = os.write(out, rest)
+        if taken <= 0:
+            raise Stop("a file of the copy could not be written whole")
+        rest = rest[taken:]
 
 
 def directory(name, dir_fd, owner, what):
@@ -124,6 +136,7 @@ def copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes
         try:
             mode = 0o700 if held.st_mode & 0o100 else 0o600
             out = os.open(name, NEW_FILE, mode, dir_fd=target)
+            copied = 0
             try:
                 while True:
                     chunk = os.read(opened, CHUNK)
@@ -132,7 +145,11 @@ def copy(base, relative, destination, uid, gid, agents, most_entries, most_bytes
                     count["bytes"] += len(chunk)
                     if count["bytes"] > most_bytes:
                         raise Stop(f"more than {most_bytes} bytes to copy")
-                    os.write(out, chunk)
+                    write_whole(out, chunk)
+                    copied += len(chunk)
+                # What is there is counted again, by the file itself.
+                if os.fstat(out).st_size != copied:
+                    raise Stop("a file of the copy is not as long as what was read for it")
                 os.fchown(out, uid, gid)
                 os.fchmod(out, mode)
                 count["files"] += 1
