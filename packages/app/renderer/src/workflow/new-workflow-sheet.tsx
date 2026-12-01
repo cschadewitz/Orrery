@@ -1,0 +1,221 @@
+/**
+ * The New workflow sheet (#1373): a name, the id derived from it, and what to start from -
+ * blank or a copy of a registered workflow. It says where the file will be saved, and when
+ * no configured `workflows` pattern takes that folder it offers to add one, so the workflow
+ * can be published and launched without editing the configuration by hand.
+ *
+ * Creating writes a draft only (`workflowDrafts.create`); nothing reaches a workflow file
+ * until the editor's reviewed publish. On success the sheet hands the id up and the list
+ * opens the editor on the new draft.
+ */
+import { useEffect, useRef, useState, type JSX } from "react";
+import type { WorkflowCreateSource, WorkflowCreateTarget } from "@orca/protocol";
+import { useAnnounce } from "../a11y/announce-context.js";
+import { useTransientLayer } from "../layers-context.js";
+import { Button, ConfigField, Text, textClass } from "../ui/index.js";
+import { deriveWorkflowId, registerWorkflowFolder, workflowIdProblem } from "./new-workflow.js";
+
+/** A registered workflow that can be copied. */
+export interface CopyableWorkflow {
+  id: string;
+  name: string;
+}
+
+export interface NewWorkflowSheetProps {
+  target: WorkflowCreateTarget;
+  /** Every id already in use: registered workflows and never-published drafts. */
+  taken: ReadonlySet<string>;
+  copyable: readonly CopyableWorkflow[];
+  /** Duplicate: start as a copy of this workflow. */
+  from?: string | undefined;
+  onCreated: (workflowId: string) => void;
+  onClose: () => void;
+}
+
+const BLANK = "";
+
+export function NewWorkflowSheet({
+  target,
+  taken,
+  copyable,
+  from,
+  onCreated,
+  onClose,
+}: NewWorkflowSheetProps): JSX.Element {
+  const announce = useAnnounce();
+  const original = copyable.find((workflow) => workflow.id === from);
+  const [name, setName] = useState(original ? `${original.name} copy` : "");
+  const [id, setId] = useState(original ? deriveWorkflowId(`${original.id} copy`) : "");
+  const [idEdited, setIdEdited] = useState(false);
+  const [source, setSource] = useState(original?.id ?? BLANK);
+  const [addFolder, setAddFolder] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [touched, setTouched] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const live = useRef(true);
+
+  /* While Create is writing (the configuration's folder, then the draft) the sheet cannot be
+     dismissed, by Cancel or by Escape: closing would not stop those writes, and their outcome -
+     a folder added with no draft, or a draft whose editor never opens - would go unsaid. */
+  useTransientLayer(true, {
+    name: "new-workflow",
+    close: () => {
+      if (!busy) onClose();
+    },
+    hasUnsentDraft: () => name.trim() !== "",
+  });
+  useEffect(() => {
+    live.current = true;
+    const previous = document.activeElement;
+    input.current?.focus();
+    return () => {
+      live.current = false;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
+  const idProblem = workflowIdProblem(id, taken);
+  const nameProblem = name.trim() === "" ? "Give the workflow a name." : undefined;
+  const folder = target.folder === "." ? "" : `${target.folder}/`;
+  const path = `${folder}${id || "<id>"}.yaml`;
+  const registering = !target.covered && target.pattern !== undefined && addFolder;
+
+  const create = async () => {
+    setTouched(true);
+    if (busy || idProblem !== undefined || nameProblem !== undefined) return;
+    const bridge = window.orca.workflowDrafts;
+    if (!bridge) return;
+    setBusy(true);
+    setError(undefined);
+    if (registering) {
+      const registered = await registerWorkflowFolder(target.pattern!);
+      if (!live.current) return;
+      if (!registered.ok) {
+        setBusy(false);
+        setError(registered.message);
+        return;
+      }
+      announce(registered.message);
+    }
+    const start: WorkflowCreateSource = source === BLANK ? { kind: "blank" } : { kind: "workflow", workflowId: source };
+    const result = await bridge.call("workflowDrafts.create", { workflowId: id, name: name.trim(), from: start });
+    if (!live.current) return;
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error.message || result.error.code);
+      return;
+    }
+    announce(`Created a draft of ${name.trim()}.`);
+    onCreated(id);
+  };
+
+  return (
+    <div className="orca-dialog-layer">
+      <form
+        className="orca-dialog orca-newwf"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-workflow-title"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void create();
+        }}
+      >
+        <h2 id="new-workflow-title" className={`orca-dialog__title ${textClass("title")}`}>
+          New workflow
+        </h2>
+        <ConfigField label="Name" path="name" {...(touched && nameProblem ? { error: nameProblem } : {})}>
+          {(control) => (
+            <input
+              {...control}
+              ref={input}
+              className={`orca-input ${textClass("body")}`}
+              value={name}
+              disabled={busy}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (!idEdited) setId(deriveWorkflowId(event.target.value));
+              }}
+            />
+          )}
+        </ConfigField>
+        <ConfigField
+          label="Id"
+          path="id"
+          help="How runs, links and other workflows name it. It cannot be changed in the editor."
+          {...((touched || idEdited) && idProblem ? { error: idProblem } : {})}
+        >
+          {(control) => (
+            <input
+              {...control}
+              className={`orca-input ${textClass("mono-id")}`}
+              value={id}
+              disabled={busy}
+              spellCheck={false}
+              onChange={(event) => {
+                setIdEdited(true);
+                setId(event.target.value);
+              }}
+            />
+          )}
+        </ConfigField>
+        <ConfigField label="Start from" path="from">
+          {(control) => (
+            <select
+              {...control}
+              className={`orca-input ${textClass("body")}`}
+              value={source}
+              disabled={busy}
+              onChange={(event) => setSource(event.target.value)}
+            >
+              <option value={BLANK}>Blank: start, one agent step, end</option>
+              {copyable.map((workflow) => (
+                <option key={workflow.id} value={workflow.id}>
+                  {`A copy of ${workflow.name} (${workflow.id})`}
+                </option>
+              ))}
+            </select>
+          )}
+        </ConfigField>
+        <Text style="caption" as="p">
+          Saved as <span className={textClass("mono-id")}>{path}</span> when you publish it. Until then it is a draft
+          only you can edit.
+        </Text>
+        {!target.covered && target.pattern !== undefined && (
+          <div className="orca-newwf__register">
+            <label className={`orca-newwf__check ${textClass("body")}`}>
+              <input
+                type="checkbox"
+                checked={addFolder}
+                disabled={busy}
+                onChange={(event) => setAddFolder(event.target.checked)}
+              />
+              <span>
+                Add <span className={textClass("mono-id")}>{target.pattern}</span> to the configuration&rsquo;s
+                workflows
+              </span>
+            </label>
+            <Text style="caption" as="p">
+              No configured workflows path covers this folder, so without it the draft can be edited but not published
+              or launched.
+            </Text>
+          </div>
+        )}
+        {error !== undefined && (
+          <Text style="caption" as="p" role="alert">
+            {error}
+          </Text>
+        )}
+        <div className="orca-dialog__actions">
+          <Button onClick={onClose} disabled={busy} disabledReason="Creating the draft">
+            Cancel
+          </Button>
+          <Button type="submit" tone="primary" disabled={busy} disabledReason="Creating the draft">
+            {busy ? "Creating…" : "Create draft"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

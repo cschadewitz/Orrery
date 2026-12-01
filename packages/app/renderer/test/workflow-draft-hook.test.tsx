@@ -370,6 +370,27 @@ describe("useWorkflowDraft", () => {
       expect(call.mock.calls.filter(([m]) => m === "workflowDrafts.apply").at(-1)![1].expectedRevision).toBe(4);
     });
 
+    it("still reports its own publish when the activation it caused re-validated the draft first (#1373)", async () => {
+      let answer!: (value: Answer) => void;
+      const { hook, call } = await ready({
+        "workflowDrafts.publish": () => new Promise<Answer>((resolve) => (answer = resolve)),
+        // The publish removed the draft: the re-read the configuration change starts finds none.
+        "workflowDrafts.get": () => ({ ok: true, result: { draft: null, layout: { graphs: {} }, editable: true } }),
+      });
+      let pending!: Promise<unknown>;
+      act(() => {
+        pending = hook.result.current.publish("token-0");
+      });
+      await waitFor(() => expect(call.mock.calls.some(([m]) => m === "workflowDrafts.publish")).toBe(true));
+      // `config.changed` from the publish's own activation, ahead of the publish's answer.
+      await act(async () => void (await hook.result.current.revalidate()));
+      const published = { workflowId: "ai-sdlc", version: "2", apply: {} };
+      await act(async () => {
+        answer({ ok: true, result: published });
+        expect(await pending).toEqual(published);
+      });
+    });
+
     it.each(["while its open is still out", "after showing the former target's rows"])(
       "says there is no draft when the new target has none, %s",
       async (when) => {

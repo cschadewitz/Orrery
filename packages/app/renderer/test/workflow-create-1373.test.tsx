@@ -1,0 +1,280 @@
+// @vitest-environment happy-dom
+/**
+ * Creating a workflow in the app (#1373): the id arithmetic, the routes, and the Workflows
+ * list's New workflow sheet, Duplicate and "Draft, not published" rows over a scripted
+ * bridge. The daemon half is `packages/daemon/test/workflow-drafts-create-1373.test.ts`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { WorkflowDraftListNewResult } from "@orca/protocol";
+import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
+import { describeApply, deriveWorkflowId, workflowIdProblem } from "../src/workflow/new-workflow.js";
+import { launchUrl, resolveRoute, workflowsUrl } from "../src/route-table.js";
+import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
+import { draftBridge } from "./fixtures-workflow-drafts.js";
+
+const teardown: (() => void)[] = [];
+beforeEach(() => stubMatchMedia(1440));
+afterEach(() => {
+  cleanup();
+  while (teardown.length) teardown.pop()?.();
+});
+
+describe("the id a name gives", () => {
+  it("is lower case with runs of anything else made one hyphen", () => {
+    expect(deriveWorkflowId("Review loop")).toBe("review-loop");
+    expect(deriveWorkflowId("  Ship it! (v2)  ")).toBe("ship-it-v2");
+    expect(deriveWorkflowId("Café déjà vu")).toBe("cafe-deja-vu");
+    expect(deriveWorkflowId("x".repeat(200))).toHaveLength(128);
+  });
+
+  it("names what is wrong with an id, or nothing", () => {
+    const taken = new Set(["ai-sdlc"]);
+    expect(workflowIdProblem("", taken)).toBe("Give the workflow an id.");
+    expect(workflowIdProblem("-x", taken)).toMatch(/lower-case letters/);
+    expect(workflowIdProblem("Upper", taken)).toMatch(/lower-case letters/);
+    expect(workflowIdProblem("ai-sdlc", taken)).toBe("A workflow with the id 'ai-sdlc' already exists.");
+    expect(workflowIdProblem("fresh", taken)).toBeUndefined();
+  });
+
+  it("says when an applied configuration needs a restart", () => {
+    const status = {
+      savedRevision: "r",
+      activeGeneration: "g",
+      activeRevision: "r",
+      state: "active" as const,
+      restartRequired: [],
+    };
+    expect(describeApply({ outcome: "applied", status, validation: { errors: [] } })).toMatchObject({
+      ok: true,
+      restart: false,
+    });
+    expect(describeApply({ outcome: "restart-required", status, validation: { errors: [] } })).toMatchObject({
+      ok: true,
+      restart: true,
+      message: expect.stringMatching(/Restart the daemon/),
+    });
+    // Validated is not activated: the folder is saved, and the sheet stops to say Apply is still needed.
+    expect(describeApply({ outcome: "validated", status, validation: { errors: [] } })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/saved to the configuration but not applied/),
+    });
+    expect(
+      describeApply({ outcome: "invalid", status, validation: { errors: [{ path: "workflows", message: "bad" }] } }),
+    ).toMatchObject({ ok: false, message: expect.stringContaining("bad") });
+  });
+});
+
+describe("the routes", () => {
+  it("opens the sheet from orca://workflows?new, and Launch work on a chosen workflow", () => {
+    expect(resolveRoute(workflowsUrl(true))).toEqual({ kind: "workflows", surface: "workflows", create: true });
+    expect(resolveRoute(workflowsUrl())).toEqual({ kind: "workflows", surface: "workflows" });
+    expect(resolveRoute(launchUrl("ai-sdlc"))).toEqual({ kind: "launch", surface: "config", workflowId: "ai-sdlc" });
+    expect(resolveRoute(launchUrl())).toEqual({ kind: "launch", surface: "config" });
+  });
+});
+
+/** The Workflows list over a bridge that also answers `listNew` and `create`. */
+async function openList(listNew: WorkflowDraftListNewResult, deepLink = "orca://workflows") {
+  const fake = installBridge({ deepLink });
+  teardown.push(fake.install());
+  const drafts = draftBridge(fake);
+  const inner = fake.bridge.workflowDrafts!.call.bind(fake.bridge.workflowDrafts);
+  const call = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    if (method === "workflowDrafts.listNew") return { ok: true, result: listNew };
+    if (method === "workflowDrafts.create")
+      return params.workflowId === "taken-on-daemon"
+        ? {
+            ok: false,
+            error: { code: "CONFIG_INVALID", message: "A file already exists at workflows/taken-on-daemon.yaml." },
+          }
+        : { ok: true, result: {} };
+    return inner(method as never, params as never);
+  });
+  fake.bridge.workflowDrafts = { call } as unknown as WorkflowDraftBridge;
+  const h = harness();
+  teardown.push(h.dispose);
+  renderChrome(h);
+  return { fake, call, drafts };
+}
+
+const COVERED: WorkflowDraftListNewResult = { target: { folder: "workflows", covered: true }, drafts: [] };
+
+describe("the Workflows list", () => {
+  it("lists a never-published draft as its own row, with the editor as its action", async () => {
+    await openList({
+      ...COVERED,
+      drafts: [
+        {
+          workflowId: "fresh",
+          name: "Fresh",
+          path: "workflows/fresh.yaml",
+          covered: true,
+          owner: { principalId: "local", you: true },
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const row = (await screen.findByText("Draft, not published")).closest("tr")!;
+    expect(row.textContent).toContain("Fresh");
+    expect(row.textContent).toContain("Publishing creates workflows/fresh.yaml.");
+    expect(within(row).getByRole("button", { name: "Continue editing" })).toBeTruthy();
+  });
+
+  it("creates a blank draft from the New workflow sheet and refuses a taken id first", async () => {
+    const { call } = await openList(COVERED);
+    fireEvent.click(await screen.findByRole("button", { name: "New workflow" }));
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    const name = within(dialog).getByRole("textbox", { name: /Name/ });
+    fireEvent.change(name, { target: { value: "AI SDLC" } });
+    expect(within(dialog).getByRole<HTMLInputElement>("textbox", { name: /Id/ }).value).toBe("ai-sdlc");
+    expect(dialog.textContent).toContain("workflows/ai-sdlc.yaml");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    expect(await within(dialog).findByText("A workflow with the id 'ai-sdlc' already exists.")).toBeTruthy();
+    expect(call.mock.calls.some(([method]) => method === "workflowDrafts.create")).toBe(false);
+
+    fireEvent.change(name, { target: { value: "Review loop" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("workflowDrafts.create", {
+        workflowId: "review-loop",
+        name: "Review loop",
+        from: { kind: "blank" },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New workflow" })).toBeNull());
+  });
+
+  it("cannot be dismissed while the draft is being created, then opens it", async () => {
+    const { call } = await openList(COVERED);
+    let finish: (value: unknown) => void = () => {};
+    const inner = call.getMockImplementation()!;
+    call.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "workflowDrafts.create"
+        ? new Promise<never>((resolve) => (finish = resolve as (value: unknown) => void))
+        : inner(method, params),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "New workflow" }));
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Slow one" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() => expect(call.mock.calls.some(([method]) => method === "workflowDrafts.create")).toBe(true));
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(cancel.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(cancel);
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+    expect(screen.getByRole("dialog", { name: "New workflow" })).toBe(dialog);
+    finish({ ok: true, result: {} });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New workflow" })).toBeNull());
+  });
+
+  it("cannot be dismissed while the folder is being added to the configuration", async () => {
+    const { fake } = await openList(
+      { target: { folder: "workflows", covered: false, pattern: "workflows/*.yaml" }, drafts: [] },
+      "orca://workflows?new",
+    );
+    let read: (value: unknown) => void = () => {};
+    Object.assign(fake.bridge.config, { get: vi.fn(() => new Promise((resolve) => (read = resolve))) });
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Fresh" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() => expect(fake.bridge.config.get).toHaveBeenCalled());
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("dialog", { name: "New workflow" })).toBe(dialog);
+    read({ ok: false, error: { code: "UNAVAILABLE", message: "the daemon went away" } });
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("the daemon went away");
+    expect(within(dialog).getByRole("button", { name: "Cancel" }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("says the daemon's refusal in the sheet and keeps it open", async () => {
+    await openList(COVERED);
+    fireEvent.click(await screen.findByRole("button", { name: "New workflow" }));
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Taken on daemon" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "A file already exists at workflows/taken-on-daemon.yaml.",
+    );
+  });
+
+  it("starts Duplicate from a copy of the row's workflow", async () => {
+    const { call } = await openList(COVERED);
+    const duplicates = await screen.findAllByRole("button", { name: "Duplicate" });
+    fireEvent.click(duplicates[0]!);
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    const from = within(dialog).getByRole<HTMLSelectElement>("combobox", { name: /Start from/ });
+    expect(from.value).not.toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith(
+        "workflowDrafts.create",
+        expect.objectContaining({ from: { kind: "workflow", workflowId: from.value } }),
+      ),
+    );
+  });
+
+  it("adds the folder to the configuration first when nothing covers it", async () => {
+    const { fake, call } = await openList(
+      { target: { folder: "workflows", covered: false, pattern: "workflows/*.yaml" }, drafts: [] },
+      "orca://workflows?new",
+    );
+    const order: string[] = [];
+    const get = vi.fn(async () => {
+      order.push("config.get");
+      return {
+        ok: true as const,
+        result: {
+          config: { revision: "rev-1", parsed: { workflows: ["first-run/workflow.yaml"] } },
+          generation: { activeGeneration: "gen-1" },
+        },
+      };
+    });
+    const set = vi.fn(async () => {
+      order.push("config.set");
+      return {
+        ok: true as const,
+        result: { document: { revision: "rev-2" }, generation: { activeGeneration: "gen-1" } },
+      };
+    });
+    const apply = vi.fn(async () => {
+      order.push("config.apply");
+      return {
+        ok: true as const,
+        result: {
+          outcome: "applied",
+          status: {
+            savedRevision: "rev-2",
+            activeGeneration: "gen-2",
+            activeRevision: "rev-2",
+            state: "active",
+            restartRequired: [],
+          },
+          validation: { errors: [] },
+        },
+      };
+    });
+    Object.assign(fake.bridge.config, { get, set, apply });
+    call.mockImplementationOnce(async () => ({ ok: true, result: {} }));
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    expect(dialog.textContent).toContain("workflows/*.yaml");
+    expect(within(dialog).getByRole<HTMLInputElement>("checkbox").checked).toBe(true);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Fresh" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() => expect(apply).toHaveBeenCalled());
+    expect(set).toHaveBeenCalledWith({
+      document: "config",
+      expectedRevision: "rev-1",
+      edits: [{ kind: "insert", path: ["workflows"], index: 1, value: "workflows/*.yaml" }],
+    });
+    expect(apply).toHaveBeenCalledWith({ expectedRevision: "rev-2", expectedGeneration: "gen-1" });
+    expect(order).toEqual(["config.get", "config.set", "config.apply"]);
+  });
+
+  it("offers nothing to create on a managed release", async () => {
+    await openList({ reason: "Workflows from a managed release are read-only here.", drafts: [] });
+    await screen.findAllByRole("button", { name: "Open" });
+    expect(screen.queryByRole("button", { name: "New workflow" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Duplicate" })).toBeNull();
+  });
+});
