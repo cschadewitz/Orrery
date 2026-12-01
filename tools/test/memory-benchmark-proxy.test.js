@@ -247,7 +247,8 @@ describe("memory benchmark: the provider proxy", () => {
       "accept-encoding": "identity",
     });
     expect(host).toBe(new URL(upstream.host).host);
-    expect([connection, Number(length)]).toEqual(["keep-alive", got.body.length]);
+    // Each call has a connection of its own.
+    expect([connection, Number(length)]).toEqual(["close", got.body.length]);
   });
 
   it("sends an OpenAI key as a bearer token, on the Responses path only", async () => {
@@ -560,104 +561,77 @@ describe("memory benchmark: the provider proxy", () => {
     ).toBe(125_000);
   });
 
-  it("does not bill the token count path or a refusal by the provider, and passes both on", async () => {
-    const upstream = await provider((request) =>
-      request.url.endsWith("count_tokens")
-        ? { body: { input_tokens: 1234 } }
-        : {
-            status: 429,
-            headers: { "retry-after": "7" },
-            body: { type: "error", error: { type: "rate_limit_error" } },
-          },
-    );
+  it("does not bill the token count path, and passes it on", async () => {
+    const upstream = await provider(() => ({ body: { input_tokens: 1234 } }));
     const proxy = await proxyFor(upstream);
     const counted = await call(proxy, { path: "/v1/messages/count_tokens" });
     expect([counted.status, counted.json()]).toEqual([200, { input_tokens: 1234 }]);
-    const limited = await call(proxy);
-    expect([limited.status, limited.headers["retry-after"]]).toEqual([429, "7"]);
-    expect(limited.json().error.type).toBe("rate_limit_error");
     expect(proxy.state()).toMatchObject({
-      forwarded: 2,
-      answered: 2,
-      refusedByProvider: { "429 rate_limit_error": 1 },
+      forwarded: 1,
+      answered: 1,
       spentMicroUsd: 0,
       reservedMicroUsd: 0,
       stopped: null,
     });
   });
 
-  it("gives a reservation back only for a refusal the provider is known to make before a model runs", async () => {
-    // Each listed status with its own error type: passed on, not counted as spend, and the proxy goes on.
-    const listed = Object.entries(PROVIDERS.anthropic.refusals).map(([status, type]) => [Number(status), type]);
-    expect(listed).toEqual([
-      [400, "invalid_request_error"],
-      [401, "authentication_error"],
-      [402, "billing_error"],
-      [403, "permission_error"],
-      [404, "not_found_error"],
-      [413, "request_too_large"],
-      [429, "rate_limit_error"],
-    ]);
-    const refusing = await provider((request, nth) => {
-      const [status, type] = listed[nth - 1];
-      return { status, body: { type: "error", error: { type, message: "no" } } };
-    });
-    const proxy = await proxyFor(refusing);
-    for (const [status, type] of listed) expect(refusedAs(await call(proxy))).toEqual([status, type]);
-    expect(proxy.state()).toMatchObject({
-      forwarded: listed.length,
-      refusedByProvider: Object.fromEntries(listed.map(([status, type]) => [`${status} ${type}`, 1])),
-      spentMicroUsd: 0,
-      reservedMicroUsd: 0,
-      stopped: null,
-    });
-
-    // Anything else that is not a success may have been billed: the reservation is kept and the proxy stops.
+  it("keeps the reservation and stops on every answer that is not a success: no error is taken as not billed", async () => {
     const error = (type) => ({ type: "error", error: { type, message: "no" } });
-    const ambiguous = [
+    const answers = [
+      // The provider's own errors, each with the status and type its pages give it.
+      { status: 400, body: error("invalid_request_error") },
+      { status: 401, body: error("authentication_error") },
+      { status: 402, body: error("billing_error") },
+      { status: 403, body: error("permission_error") },
+      { status: 404, body: error("not_found_error") },
+      { status: 409, body: error("conflict_error") },
+      { status: 413, body: error("request_too_large") },
+      { status: 429, headers: { "retry-after": "7" }, body: error("rate_limit_error") },
       { status: 500, body: error("api_error") },
       { status: 504, body: error("timeout_error") },
       { status: 529, body: error("overloaded_error") },
-      // A listed status with another error type, with no error type, or with a body that is not the provider's.
-      { status: 429, body: error("overloaded_error") },
-      { status: 400, body: error("rate_limit_error") },
-      { status: 429, body: { error: { type: "rate_limit_error" } } },
+      // Bodies that are not the provider's, and statuses that are neither a success nor an error.
       { status: 429, body: "<html>slow down</html>" },
       { status: 429, body: "" },
-      // A listed refusal that broke off before its end.
-      { status: 429, body: error("rate_limit_error"), breakAfter: true },
-      // Statuses that are neither a success nor an error of the provider's.
       { status: 202, body: { type: "message", stop_reason: "end_turn", usage: USAGE } },
       { status: 204, body: "" },
       { status: 302, headers: { location: "https://elsewhere.example/v1/messages" }, body: "" },
-      { status: 409, body: error("conflict_error") },
     ];
-    for (const answer of ambiguous) {
+    for (const answer of answers) {
       const upstream = await provider(() => answer);
-      const stopping = await proxyFor(upstream);
-      await call(stopping).catch(() => {});
-      await until(() => stopping.state().stopped !== null);
-      expect(stopping.state()).toMatchObject({
-        stopped: answer.breakAfter
-          ? "an answer broke off before its end"
-          : `an answer with status ${answer.status} is neither a success nor a refusal the provider is known not to bill`,
-        refusedByProvider: {},
+      const proxy = await proxyFor(upstream);
+      // The caller still gets the provider's answer as it came.
+      const response = await call(proxy);
+      expect(response.status).toBe(answer.status);
+      if (answer.headers?.["retry-after"]) expect(response.headers["retry-after"]).toBe("7");
+      expect(proxy.state()).toMatchObject({
+        stopped: `an answer with status ${answer.status} is not a success, and nothing says it was not billed`,
         spentMicroUsd: WORST,
         reservedMicroUsd: 0,
       });
-      expect(refusedAs(await call(stopping))).toEqual([403, "stopped"]);
+      expect(refusedAs(await call(proxy))).toEqual([403, "stopped"]);
       expect(upstream.seen).toHaveLength(1);
     }
+    // An error that broke off before its end.
+    const broken = await provider(() => ({ status: 429, body: error("rate_limit_error"), breakAfter: true }));
+    const breaking = await proxyFor(broken);
+    await call(breaking).catch(() => {});
+    await until(() => breaking.state().stopped !== null);
+    expect(breaking.state()).toMatchObject({ stopped: "an answer broke off before its end", spentMicroUsd: WORST });
 
-    // No answer of the other provider is known here to be such a refusal.
-    expect(PROVIDERS.openai.refusals).toEqual({});
+    // The same for the other provider.
     const limited = await provider(() => ({ status: 429, body: { error: { type: "rate_limit_exceeded" } } }));
     const openai = await proxyFor(limited, { provider: "openai" });
     await call(openai, { path: "/v1/responses", body: { model: "model-plain" } });
     expect(openai.state()).toMatchObject({
-      stopped: "an answer with status 429 is neither a success nor a refusal the provider is known not to bill",
+      stopped: "an answer with status 429 is not a success, and nothing says it was not billed",
       spentMicroUsd: 60_000,
     });
+    // An error on the path that is not billed has no reservation to keep, and stops nothing.
+    const uncounted = await provider(() => ({ status: 429, body: error("rate_limit_error") }));
+    const counting = await proxyFor(uncounted);
+    expect((await call(counting, { path: "/v1/messages/count_tokens" })).status).toBe(429);
+    expect(counting.state()).toMatchObject({ stopped: null, spentMicroUsd: 0, reservedMicroUsd: 0 });
   });
 
   it("takes a clean end of an answer for a whole answer only with the provider's own last word", async () => {
@@ -876,7 +850,7 @@ describe("memory benchmark: the provider proxy", () => {
         "an answer broke off before its end",
       ],
       [{ body: { usage: USAGE }, breakAfter: true }, "an answer broke off before its end"],
-      [{ hangUp: true }, "a call was sent and never answered"],
+      [{ hangUp: true }, "a call reached the provider and was never answered"],
     ];
     for (const [answer, reason] of cases) {
       const upstream = await provider(() => answer);
@@ -952,7 +926,7 @@ describe("memory benchmark: the provider proxy", () => {
     expect(upstream.seen).toHaveLength(1);
   });
 
-  it("does not count a call that never left, and says the provider could not be reached", async () => {
+  it("does not count a call for which no connection was made, and says the provider could not be reached", async () => {
     const upstream = await provider();
     const proxy = await proxyFor(upstream);
     await upstream.close();

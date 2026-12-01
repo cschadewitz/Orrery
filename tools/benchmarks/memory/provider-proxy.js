@@ -36,12 +36,13 @@
  * dollar, rounded up, and replaces the reservation. The proxy reads an answer to its end even
  * when the caller has gone, because the provider bills what it generated and not what was read.
  *
- * A reservation is given back in one other case only: the provider refused the call, with a
- * status and an error type that are both in `PROVIDERS.<id>.refusals`. Those are the answers
- * the provider's pages describe as a refusal of the request as it stands (what it holds, whose
- * key it carries, a limit that is reached), which is made before a model runs. No page says in
- * so many words that an error is not billed, so the list is short and everything outside it,
- * an overloaded or failing provider among it, counts as an answer that may have been billed.
+ * A reservation is given back without usage in one case only: no connection to the provider
+ * was made for the call, so nothing of it left this machine. Once a connection has been made,
+ * the reservation is replaced by the usage of a whole successful answer or it is kept. An
+ * error from the provider is not taken as not billed: its pages describe what each error
+ * means and none says that an error costs nothing, and a bound on spend cannot rest on a
+ * reading. So a rate limit, an overloaded provider and a refused request all keep the whole
+ * reservation and stop the proxy, where a retry would have been cheaper.
  *
  * **Stopping.** The proxy stops forwarding, for good, when it can no longer say what the run
  * cost, and the call's whole reservation is then kept as spend: a successful answer that is
@@ -51,9 +52,9 @@
  * cache write with no cache price, a tier other than standard, inference in a place that is
  * not the standard one, a hosted tool's count, more than the one round of sampling it knows
  * how to read), an answer from another model than the one that was asked for, an answer that
- * broke off, an answer with any status that is neither a success nor a listed refusal, a call
- * that was sent and never answered, or usage that cost more than the reservation, which means
- * a pinned limit or price is not the provider's. `state().stopped` says why.
+ * broke off, an answer with any status but 200, a call that reached the provider and was
+ * never answered, or usage that cost more than the reservation, which means a pinned limit or
+ * price is not the provider's. `state().stopped` says why.
  *
  * It keeps counts and totals (`state()`), and writes them to `stateFile` after every call when
  * given one. It never logs or stores a header or a body, and nothing it writes holds the key.
@@ -222,24 +223,6 @@ export const PROVIDERS = {
         };
       },
     },
-    /**
-     * The answers that are a refusal of the call as it stands, by status and error type
-     * (platform.claude.com/docs/en/api/errors, read 2026-12-01): a problem with the request, the
-     * key, the account's billing, its permissions, the path, the request's size, or a rate or
-     * spend limit that is reached. A reservation is given back for these and for no other
-     * answer. `api_error` (500), `timeout_error` (504, "timed out while processing") and
-     * `overloaded_error` (529) are not here.
-     */
-    refusals: {
-      400: "invalid_request_error",
-      401: "authentication_error",
-      402: "billing_error",
-      403: "permission_error",
-      404: "not_found_error",
-      413: "request_too_large",
-      429: "rate_limit_error",
-    },
-    errorType: (body) => (body?.type === "error" ? body.error?.type : undefined),
   },
   openai: {
     host: "https://api.openai.com",
@@ -288,9 +271,6 @@ export const PROVIDERS = {
         };
       },
     },
-    /** No answer of this provider is known here to be a refusal that is not billed. */
-    refusals: {},
-    errorType: () => undefined,
   },
 };
 
@@ -473,7 +453,6 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
     forwarded: 0,
     answered: 0,
     refused: {},
-    refusedByProvider: {},
     spentMicroUsd: 0,
     reservedMicroUsd: 0,
     models: {},
@@ -559,10 +538,11 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
         settle();
       };
 
-      let sent = false;
+      let connected = false;
       const up = send(
         upstream,
-        { method: "POST", path, headers: { ...headers, "content-length": body.length } },
+        // A connection of its own for each call, so that "a connection was made" is said of this call.
+        { method: "POST", path, agent: false, headers: { ...headers, "content-length": body.length } },
         (answer) => {
           const ok = answer.statusCode === 200;
           const passed = {};
@@ -610,19 +590,12 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
                 answered = undefined;
               }
             }
-            if (!ok) {
-              // Given back only for a refusal the provider is known to make before a model runs.
-              const type = rules.errorType(answered);
-              if (type !== undefined && rules.refusals[answer.statusCode] === type) {
-                const name = `${answer.statusCode} ${type}`;
-                totals.refusedByProvider[name] = (totals.refusedByProvider[name] ?? 0) + 1;
-                return finish(0);
-              }
+            // No error of the provider's is known not to be billed, so none gives a reservation back.
+            if (!ok)
               return finish(
                 null,
-                `an answer with status ${answer.statusCode} is neither a success nor a refusal the provider is known not to bill`,
+                `an answer with status ${answer.statusCode} is not a success, and nothing says it was not billed`,
               );
-            }
             const lacks = stream ? whole.lacks() : rules.whole.body(answered);
             if (lacks) return finish(null, `a successful answer was not a whole one: ${lacks}`);
             if (!stream) {
@@ -645,11 +618,15 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
         },
       );
       up.setTimeout(UPSTREAM_IDLE_MS, () => up.destroy(new Error("the provider did not answer in time")));
-      up.on("finish", () => (sent = true));
+      // From the moment its connection is made, a call may have reached the provider.
+      up.on("socket", (socket) => {
+        if (!socket.connecting) connected = true;
+        else socket.once("connect", () => (connected = true));
+      });
       up.on("error", () => {
         if (!res.headersSent) refusal(res, 502, "upstream-error", `the ${provider} proxy could not reach the provider`);
-        // A call that never left was not billed. One that was sent and never answered may have been.
-        finish(sent ? null : 0, "a call was sent and never answered");
+        // Nothing of a call left this machine when no connection was made. After that it may have been billed.
+        finish(connected ? null : 0, "a call reached the provider and was never answered");
       });
       up.end(body);
     });

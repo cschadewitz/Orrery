@@ -179,17 +179,16 @@ the call is made. A count of calls in flight does not do that.
   provider can send in a stream that began as a success
   (platform.claude.com/docs/en/build-with-claude/streaming, read 2026-12-01). A successful
   answer that ends cleanly short of that is treated as usage that cannot be read.
-- **An answer that is not a success** gives its reservation back only when it is a refusal of
-  the call as it stands, by status and error type together: 400 `invalid_request_error`, 401
-  `authentication_error`, 402 `billing_error`, 403 `permission_error`, 404 `not_found_error`,
-  413 `request_too_large`, 429 `rate_limit_error` (platform.claude.com/docs/en/api/errors, read
-  2026-12-01). The provider's pages describe these as a problem with the request, the key, the
-  account or a limit that is reached; none of them says in so many words that an error is not
-  billed, so the list is this short on purpose. Every other answer that is not a success (500
-  `api_error`, 504 `timeout_error`, 529 `overloaded_error`, a listed status with another body,
-  any other status) keeps its whole reservation as spend and stops the proxy. A run against an
-  overloaded provider therefore fails, by name, where it could have retried. For OpenAI the
-  list is empty until that provider's pages have been read.
+- **An answer that is not a success keeps its reservation.** Once a connection to the provider
+  has been made for a call, the reservation is replaced by the usage of a whole successful
+  answer or it is kept as spend, in full, and the proxy stops. No error is taken as not
+  billed: the provider's pages say what each error means (platform.claude.com/docs/en/api/errors,
+  read 2026-12-01) and none says that an error costs nothing, and the ceiling is not a bound if
+  it rests on a reading. So a rate limit (429), an overloaded provider (529) and a refused
+  request (400) each fail the run, by name, where an agent would have retried. A reservation
+  is given back without usage only when no connection was made, so that nothing of the call
+  left the runner. An error can be added as not billed when the provider says so in writing,
+  with the page it says it on.
 - **When usage cannot be read or priced** (an answer that broke off, a successful answer with
   no usage, a kind of token the model has no price for), the reservation stays as spend, in
   full, and the proxy stops forwarding for good. The run is reported as failed for that reason.
