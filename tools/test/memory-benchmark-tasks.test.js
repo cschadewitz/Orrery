@@ -222,11 +222,13 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
     const marker = join(scratch, `marker-${made}.json`);
     const outside = join(scratch, `outside-${made}`);
     await mkdir(outside);
+    const shared = join(scratch, `shared-${made}.json`);
     writeFileSync(marker, "untouched\n");
+    writeFileSync(shared, "untouched\n");
     writeFileSync(join(outside, "runtime.json"), "untouched\n");
     const grading = pathToFileURL(join(here, "../benchmarks/memory/grading.js")).href;
     const script = `
-      import { rmSync, symlinkSync } from "node:fs";
+      import { linkSync, readdirSync, rmSync, symlinkSync } from "node:fs";
       import { inCopy, json, writeJson } from ${JSON.stringify(grading)};
       const out = {};
       const attempt = (name, action) => {
@@ -246,6 +248,11 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
         attempt("an absolute path elsewhere", () => writeJson(${JSON.stringify(marker)}, { changed: true }));
         // What the work could do to a copy before a grader writes into it.
         rmSync("config/runtime.json");
+        linkSync(${JSON.stringify(shared)}, "config/runtime.json");
+        attempt("a second name of a file elsewhere", () => writeJson("config/runtime.json", { changed: true }));
+        out.afterSecondName = json("config/runtime.json");
+        out.left = readdirSync("config").sort();
+        rmSync("config/runtime.json");
         symlinkSync(${JSON.stringify(marker)}, "config/runtime.json");
         attempt("a link put in a file's place", () => writeJson("config/runtime.json", { changed: true }));
         rmSync("config", { recursive: true });
@@ -263,10 +270,14 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
       copy: [{ changed: true }, { changed: true }],
       "a path that leaves the copy": `../escaped-${made}.json is not in the grader's copy`,
       "an absolute path elsewhere": `${marker} is not in the grader's copy`,
+      "a second name of a file elsewhere": "written",
+      afterSecondName: { changed: true },
+      left: ["app.json", "new.json", "runtime.json"],
       "a link put in a file's place": "config/runtime.json is a link or a special file in the grader's copy",
       "a link put in a directory's place": "config/runtime.json: config is not a directory of the grader's copy",
     });
     expect(readFileSync(marker, "utf8")).toBe("untouched\n");
+    expect(readFileSync(shared, "utf8")).toBe("untouched\n");
     expect(readFileSync(join(outside, "runtime.json"), "utf8")).toBe("untouched\n");
     expect(existsSync(join(tmpdir(), `escaped-${made}.json`))).toBe(false);
     // The repository under test was only read.

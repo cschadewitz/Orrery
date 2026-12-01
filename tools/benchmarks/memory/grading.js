@@ -12,7 +12,8 @@
  * the work what it does with other files than the ones it was given, a grader changes a copy
  * (`inCopy`), never the repository itself. The copy is made of ordinary files and directories
  * only, and a grader's own writes (`writeJson`) land in it or nowhere: a link in the
- * repository under test is refused, not followed.
+ * repository under test is refused, not followed, and a write makes a new file, so it changes
+ * no file that has another name outside the copy.
  *
  * That makes every grade here diagnostic. A grader that imports or starts the work runs it
  * in its own process, as the account the benchmark runs as, and work can make such a process
@@ -23,6 +24,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -35,6 +37,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -121,7 +124,9 @@ export async function inCopy(names, action) {
 /**
  * Write a JSON file of the copy a grader is working in (`inCopy`), and nowhere else: outside a
  * copy it refuses, and so it does for a path that leaves the copy, that passes through
- * anything but the copy's own directories, or that names a link or a special file.
+ * anything but the copy's own directories, or that names a link or a special file. It writes
+ * a new file and renames it into place, and never into a file that is already there: a file
+ * of the copy that has a second name somewhere else (a hard link) keeps what it holds there.
  */
 export function writeJson(path, value) {
   if (copyRoot === null) throw new Error("writeJson is only for a copy of the repository under test (inCopy)");
@@ -137,11 +142,18 @@ export function writeJson(path, value) {
   const target = join(at, parts.at(-1));
   if (!["file", "missing"].includes(kindOf(target)))
     throw new Error(`${path} is a link or a special file in the grader's copy`);
-  const fd = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+  const fresh = join(at, `.${parts.at(-1)}.${randomBytes(8).toString("hex")}.new`);
+  const fd = openSync(fresh, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
-    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
-  } finally {
-    closeSync(fd);
+    try {
+      writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(fresh, target);
+  } catch (error) {
+    rmSync(fresh, { force: true });
+    throw error;
   }
 }
 
