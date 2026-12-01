@@ -37,6 +37,7 @@ import { agentPreset } from "../src/agent-presets.js";
 import {
   parseLocalSignInRequest,
   signInLocalAgent,
+  checkProfile,
   stageExecutable,
   type LocalSignInOptions,
   type LocalSignInPlan,
@@ -225,7 +226,7 @@ describe.runIf(posix)("local agent sign-in", () => {
     await expect(attempt(join(base, "file"))).rejects.toThrow(/is not a folder/);
     // A missing profile is not created by the app: the person makes it private themselves.
     const missing = join(base, "missing", "profile");
-    await expect(attempt(missing)).rejects.toThrow(/does not exist\. Create it private to you/);
+    await expect(attempt(missing)).rejects.toThrow(/does not exist\. Create that folder yourself, private to you/);
     await expect(stat(join(base, "missing"))).rejects.toThrow();
     if (process.getuid?.() === 0) {
       const theirs = join(base, "theirs");
@@ -258,6 +259,33 @@ describe.runIf(posix)("local agent sign-in", () => {
         }),
       ),
     ).rejects.toThrow(/changed after it was checked/);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await staged()).toBe(0);
+  });
+
+  it("starts nothing when cancelled during the last profile check before the spawn", async () => {
+    const copilot = await script("copilot-late-cancel", "exit 0");
+    const request = await copilotRequest(copilot);
+    const controller = new AbortController();
+    const spawn = vi.fn();
+    let checks = 0;
+    await expect(
+      signInLocalAgent(
+        request,
+        () => {},
+        controller.signal,
+        options({
+          spawn,
+          checkProfile: async (path, label) => {
+            const result = await checkProfile(path, label);
+            // The second check is the one right before the spawn.
+            if (++checks === 2) controller.abort();
+            return result;
+          },
+        }),
+      ),
+    ).rejects.toThrow(/sign-in was cancelled/);
+    expect(checks).toBe(2);
     expect(spawn).not.toHaveBeenCalled();
     expect(await staged()).toBe(0);
   });

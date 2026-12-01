@@ -70,6 +70,8 @@ export interface LocalSignInOptions {
   confirm: (plan: LocalSignInPlan) => Promise<boolean>;
   /** Where the verified copy is made: a directory of the app's own, not shared with others. */
   stageRoot: string;
+  /** The profile check; `checkProfile` by default. */
+  checkProfile?: typeof checkProfile;
   spawn?: (file: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
   timeoutMs?: number;
   graceMs?: number;
@@ -184,7 +186,7 @@ export async function checkProfile(
   } catch (error) {
     // The app creates no folder: a path-based create could land somewhere other than confirmed.
     if (errorCode(error) === "ENOENT")
-      return { refused: `${what} does not exist. Create it private to you (mkdir -m 700 ${path}) and try again.` };
+      return { refused: `${what} does not exist. Create that folder yourself, private to you, and try again.` };
     return { refused: `${what} cannot be checked (${errorCode(error)}).` };
   }
   if (info.isSymbolicLink()) return { refused: `${what} is a link. Give the folder itself.` };
@@ -232,7 +234,8 @@ export async function signInLocalAgent(
   if (!pinned || (await sha256File(path).catch(() => undefined)) !== pinned) throw unverified();
   const profileLabel = preset.fields.find((field) => field.key === device.profile.field)?.label ?? "Profile";
   const home = values[device.profile.field] ?? "";
-  const before = await checkProfile(home, profileLabel);
+  const check = options.checkProfile ?? checkProfile;
+  const before = await check(home, profileLabel);
   if ("refused" in before) throw new ConnectionRefusal(`${before.refused} ${preset.label} was not signed in.`);
   const cancelled = () => new ConnectionRefusal(`${preset.label}'s sign-in was cancelled.`);
   if (signal.aborted) throw cancelled();
@@ -254,7 +257,7 @@ export async function signInLocalAgent(
   try {
     // The destination the person confirmed, and no other: checked again right before the spawn,
     // and still the very folder checked before the yes.
-    const now = await checkProfile(home, profileLabel);
+    const now = await check(home, profileLabel);
     if ("refused" in now || now.dev !== before.dev || now.ino !== before.ino)
       throw new ConnectionRefusal(
         `${profileLabel} ${home} changed after it was checked, so ${preset.label} was not signed in. Try again.`,
@@ -278,6 +281,8 @@ async function runStaged(
   const cancelled = () => new ConnectionRefusal(`${label}'s sign-in was cancelled.`);
   const notStarted = () =>
     new ConnectionRefusal(`${plan.program} could not be started, so ${label} was not signed in.`);
+  // Nothing starts once the attempt was cancelled, whatever was awaited since the last look.
+  if (signal.aborted) throw cancelled();
   let child: ChildProcess;
   try {
     // Its own process group, so that ending it ends what it started.
