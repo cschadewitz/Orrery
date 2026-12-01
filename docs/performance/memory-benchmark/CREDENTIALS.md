@@ -451,10 +451,15 @@ What this does not change, and why no report made this way qualifies either: the
 leak detector reads are still what `git` says on the agents' side; a `command` check's grader
 would still run as the harness, so a task that has one is refused on this side until step 4;
 no proxy is started by anything but a test; and the report carries no stamp of how it was
-made. The tests that make a sandbox need root and are skipped where the suite is not root, as
-the sandbox's own are, so on a pull request they do not run: there the arrangement was tried
-by hand on one Linux machine, with the harness as root and as an account that reaches root
-through `sudo`, and it is not yet a job on the hosted runner.
+made.
+
+The tests that make a sandbox need root and are skipped where the suite is not root, as the
+sandbox's own are. What shows the arrangement on the hosted runner is a step of the job
+"Memory benchmark agents", after that job's boundary check: the harness runs as the runner's
+own account, which is not root, with `orca-bench` inside, for the four tasks none of whose
+checks runs the work, under the stand-in agent, Claude Code and Codex and both baseline arms.
+The step fails unless the sandbox's eight checks held and all 24 runs completed. The
+harness's log goes to a file and is not printed into the job's log.
 
 ## What is left
 

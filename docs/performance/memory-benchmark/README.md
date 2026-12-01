@@ -103,7 +103,9 @@ commits the leak detector looks at come from `git` run on the agents' side, on t
 word. And a `command` check starts its grader as a process of the harness, so a task that has
 one is refused there (the run is `incomplete`, with the reason `setup`) until graders run the
 work as an account of their own (step 4). Four tasks have no such check and run today:
-`smoke`, `probe-instruction-file`, `probe-own-memory` and `leak-other-repository`.
+`smoke`, `probe-instruction-file`, `probe-own-memory` and `leak-other-repository`. The job
+"Memory benchmark agents" runs those four this way on the hosted runner, with the harness as
+the runner's own account, under the stand-in agent, Claude Code and Codex.
 
 ### The scripted person
 

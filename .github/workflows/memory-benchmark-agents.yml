@@ -14,6 +14,12 @@
 # start. What the suite writes is kept as files and never printed into the job's log. No
 # secret is named in this file, and the results are diagnostic.
 #
+# A second step runs the benchmark the way a scheduled run will be arranged (#1392, step 3 of the
+# build order in docs/performance/memory-benchmark/CREDENTIALS.md): the harness and the model
+# gateway as the runner's own account, outside a sandbox and in its network, and the daemon and
+# the agents inside it as `orca-bench` (tools/benchmarks/memory/sandbox/run-outside.js). The
+# model is still the stand-in, no proxy is started, and what it reports is diagnostic too.
+#
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
@@ -93,6 +99,11 @@ jobs:
             --planted-device /opt/orca-planted-device
           jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
 
+      # The harness of the last step starts the ORCA daemon from the built CLI. (The suite of the
+      # next one bundles its own.)
+      - name: Build the ORCA CLI
+        run: pnpm exec tsc -b packages/cli
+
       # Everything the suite starts is a process of this one command: the harness, the daemons,
       # the agents and the stand-in model. Nothing of it runs outside the sandbox.
       #
@@ -123,6 +134,39 @@ jobs:
           jq --raw-output "$counts | \"\(.[1]) of \(.[0]) tests passed, \(.[2]) skipped\"" "$RUNNER_TEMP/agents.json"
           exit "$ran"
 
+      # The other arrangement: the harness and the gateway outside the sandbox, as this job's
+      # own account, which is not root, and the daemons and agents inside as `orca-bench`. The
+      # harness puts every process of theirs inside through the launcher, reads their workspaces
+      # from copies made outside, and never has the tasks, the checks' expected values or its
+      # report where they can be seen. These are the four tasks none of whose checks runs the
+      # work, under every configuration of one agent and both baseline arms: 24 runs.
+      #
+      # The harness's log holds what the agents' side said, so it goes to a file as well, and
+      # the step prints its own words and checked numbers only.
+      - name: Run the benchmark with the harness outside the sandbox and the agents inside
+        shell: bash
+        run: |
+          set -euo pipefail
+          ran=0
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+            --agents-account orca-bench --trusted-account "$USER" --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
+            --output "$RUNNER_TEMP/outside-output.txt" --report "$RUNNER_TEMP/outside.json" \
+            -- node tools/benchmarks/memory/run.js \
+            --task smoke,probe-instruction-file,probe-own-memory,leak-other-repository \
+            --configuration stand-in,claude-code,codex --arm no-memory,agent-memory \
+            --agents "$ORCA_MEMORY_BENCH_AGENTS" \
+            --sandbox '{state}' --sandbox-account orca-bench --scratch '{scratch}' \
+            --output "$RUNNER_TEMP/outside-report.json" || ran=$?
+          echo "run-outside.js ended with $ran; the harness's output is in the artifact (outside-output.txt)"
+          # The harness ran and every run completed, beside a sandbox every check of which held.
+          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+            "$RUNNER_TEMP/outside.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
+          counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
+          jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 24 and .[1] == 24)" \
+            "$RUNNER_TEMP/outside-report.json" > /dev/null 2>&1 || { echo "not every one of the 24 runs completed"; exit 1; }
+          jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/outside-report.json"
+          exit "$ran"
+
       - name: Summarize
         if: always()
         shell: bash
@@ -143,6 +187,14 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [[ -f "$RUNNER_TEMP/outside.json" ]]; then
+            {
+              echo "### The sandbox the harness stayed outside of"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/run-outside.js --render "$RUNNER_TEMP/outside.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -153,5 +205,8 @@ jobs:
             ${{ runner.temp }}/inside.json
             ${{ runner.temp }}/agents.json
             ${{ runner.temp }}/agents-output.txt
+            ${{ runner.temp }}/outside.json
+            ${{ runner.temp }}/outside-report.json
+            ${{ runner.temp }}/outside-output.txt
           if-no-files-found: ignore
           retention-days: 90
