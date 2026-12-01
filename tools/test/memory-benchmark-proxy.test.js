@@ -935,6 +935,41 @@ describe("memory benchmark: the provider proxy", () => {
     expect(proxy.state()).toMatchObject({ stopped: null, spentMicroUsd: 0, reservedMicroUsd: 0 });
   });
 
+  it("does not forward a call whose caller left while it waited, and gives back what it reserved", async () => {
+    let release;
+    const held = new Promise((go) => (release = go));
+    const upstream = await provider(async (_, nth) => {
+      if (nth === 1) await held;
+      return { body: { usage: USAGE } };
+    });
+    const proxy = await proxyFor(upstream, { ceilingMicroUsd: WORST });
+    const first = call(proxy);
+    await until(() => upstream.seen.length === 1);
+    // Behind the call in flight: one whose caller goes away, then one whose caller stays.
+    const gone = new AbortController();
+    const second = call(proxy, { body: { model: "model-a", max_tokens: 100 }, signal: gone.signal }).catch(() => null);
+    await until(() => proxy.state().waiting === 1);
+    const third = call(proxy, { body: { model: "model-a", max_tokens: 101 } });
+    await until(() => proxy.state().waiting === 2);
+    gone.abort();
+    expect(await second).toBeNull();
+    await delay(50);
+    release();
+    expect((await first).status).toBe(200);
+    expect((await third).status).toBe(200);
+    // The provider never heard of the second call, and nothing is held or spent for it.
+    expect(upstream.seen.map((each) => JSON.parse(each.body).max_tokens)).toEqual([undefined, 101]);
+    expect(proxy.state()).toMatchObject({
+      forwarded: 2,
+      answered: 2,
+      refused: { "caller-gone": 1 },
+      waiting: 0,
+      stopped: null,
+      spentMicroUsd: 2 * USAGE_COST,
+      reservedMicroUsd: 0,
+    });
+  });
+
   it("reads an answer to its end and counts it when the caller has gone", async () => {
     const upstream = await provider(() => ({
       pauseMs: 150,

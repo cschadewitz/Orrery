@@ -189,7 +189,9 @@ the call is made. A count of calls in flight does not do that.
   it rests on a reading. So a rate limit (429), an overloaded provider (529) and a refused
   request (400) each fail the run, by name, where an agent would have retried. A reservation
   is given back without usage only when no connection was made, so that nothing of the call
-  left the runner. An error can be added as not billed when the provider says so in writing,
+  left the runner: the provider could not be reached, or the caller had gone by the time its
+  call could be forwarded, and such a call is not forwarded and is counted as refused
+  (`caller-gone`). An error can be added as not billed when the provider says so in writing,
   with the page it says it on.
 - **When usage cannot be read or priced** (an answer that broke off, a successful answer with
   no usage, a kind of token the model has no price for), the reservation stays as spend, in

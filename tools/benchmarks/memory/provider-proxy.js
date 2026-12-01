@@ -37,7 +37,9 @@
  * when the caller has gone, because the provider bills what it generated and not what was read.
  *
  * A reservation is given back without usage in one case only: no connection to the provider
- * was made for the call, so nothing of it left this machine. Once a connection has been made,
+ * was made for the call, so nothing of it left this machine. That is a provider that could not
+ * be reached, and a caller that had gone by the time its call could be forwarded: such a call
+ * is not forwarded, and is counted as refused (`caller-gone`). Once a connection has been made,
  * the reservation is replaced by the usage of a whole successful answer or it is kept. An
  * error from the provider is not taken as not billed: its pages describe what each error
  * means and none says that an error costs nothing, and a bound on spend cannot rest on a
@@ -708,6 +710,13 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
       const worst = worstCaseMicroUsd(prices[model], cap ?? null);
       const refusedBecause = await reserve(worst);
       if (refusedBecause) return refuse(res, 403, ...refusedBecause);
+      // A caller that left while its call waited for room is not there to be answered. Nothing of
+      // the call has left this machine, so it is not forwarded and what was reserved is given back.
+      if (res.destroyed) {
+        totals.refused["caller-gone"] = (totals.refused["caller-gone"] ?? 0) + 1;
+        settleReservation(worst, 0);
+        return save();
+      }
       await forward({ path: pathname + query, worst, model, headers, body, res });
       save();
     } catch {
