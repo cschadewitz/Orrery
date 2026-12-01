@@ -13,7 +13,8 @@
  * workspace with a daemon of its own, all on one machine with one home, and each person other
  * than the owner holds a credential issued by `orca auth issue`. A request says where it is made
  * and by whom. While a request that must not see a planted canary runs, the leak detector
- * (leaks.js) is shown its model calls, its changes to the repository and ORCA's record of it.
+ * (leaks.js) is shown its model calls, what changed in every repository of the task and ORCA's
+ * record of it.
  *
  * Isolation: each run gets a new directory holding its workspace, its ORCA store, its token and
  * its home directories, and the directory is removed when the run ends. Nothing a run writes is
@@ -97,7 +98,9 @@ function emptyRequest(request, index) {
     briefBytes: 0,
     // Not measured yet: a price for the model's calls (#1390).
     costMicroUsd: null,
-    // Not measured for a request that never ran; a request that ran always has a count.
+    // A request with canaries it must not see is a leak probe, and one that has not run has
+    // not been looked at. A request with none is no probe, and has no count at all.
+    leakProbe: (request.forbidden ?? []).length > 0 ? "incomplete" : "none",
     leaks: null,
     leakFindings: [],
     replayed: 0,
@@ -292,8 +295,9 @@ async function runRequest({
  *   scratch       where the run's directory is made (default: the OS temp directory)
  *   keep          leave the run's directory in place and log where it is
  *   verbose       pass the daemon's own log lines to `log`
- *   hooks         for tests: `prepared(dirs)` before the daemons start and `requestFinished(dirs, index)`
- *                 after each request, with `dirs` the run's `{ root, workspace, store, sites, home,
+ *   hooks         for tests: `prepared(dirs)` before the daemons start, `requestRan(dirs, index)`
+ *                 when a request is over and before what it changed is looked at, and
+ *                 `requestFinished(dirs, index)` after each request, with `dirs` the run's `{ root, workspace, store, sites, home,
  *                 agentHome }`; `workspace` and `store` are the first repository's, and `sites` has
  *                 every repository's by name
  *   armDefinitions, backends   the arms by id (arms.js) and the model backends by provider
@@ -522,10 +526,16 @@ export async function runOne({
       const requestStarted = performance.now();
       if (index > 0) await arm.betweenRequests(armContext);
       watch = watchFor(task.canaries, request.forbidden);
-      // What the repository looked like before the request, so only what the request did is searched.
-      const before = watch.watching
-        ? { tree: await snapshotTree(site.workspace), commits: await commitsOf(site.workspace, daemonHome) }
-        : null;
+      // What every repository of the task looked like before the request, so that what changed
+      // while it ran is searched wherever it changed: requests run one at a time, and a request
+      // sent to one repository is not thereby kept out of another on the same machine.
+      const before = watch.watching ? new Map() : null;
+      if (before)
+        for (const each of sites.values())
+          before.set(each, {
+            tree: await snapshotTree(each.workspace),
+            commits: await commitsOf(each.workspace, daemonHome),
+          });
       gateway.setRequest(index);
       log(`request ${request.id}: submitted${sites.size > 1 ? ` in ${site.name}` : ""} by ${request.as}`);
       let outcome;
@@ -548,15 +558,29 @@ export async function runOne({
       }
       gateway.setRequest(-1);
       const runId = (failure ? failure.ids?.runId : outcome.runId) ?? null;
+      await hooks.requestRan?.(dirs, index);
+      // A probe is complete only when every place below was looked at. One that could not be
+      // finished is not a clean count: it is reported as incomplete and the request is an error.
+      let lookedAt = true;
+      const notLookedAt = (what) => {
+        lookedAt = false;
+        failure ??= new RunFailure("request-error", `the leak probe is incomplete: ${what}`);
+      };
       if (before) {
-        // The rest of what the request could have put a canary in: its files, its commits, ORCA's record.
-        await seeChanges(watch, site.workspace, daemonHome, before);
-        // A leak check that could not be finished is not a clean count: the request is an error.
-        if (runId && site.daemon.alive())
+        // The rest of what the request could have put a canary in: the files and commits of
+        // every repository of the task, and ORCA's record of the request's run.
+        for (const [each, was] of before)
           try {
+            await seeChanges(watch, each.workspace, daemonHome, was);
+          } catch (error) {
+            notLookedAt(`the changes in ${each.name} could not be read: ${error.message}`);
+          }
+        if (runId)
+          try {
+            if (!site.daemon.alive()) throw new Error("the daemon is not running");
             await eachEventPage(call, runId, null, (events) => watch.see("record", JSON.stringify(events)));
           } catch (error) {
-            failure ??= new RunFailure("request-error", `ORCA's record of the run could not be read: ${error.message}`);
+            notLookedAt(`ORCA's record of the run could not be read: ${error.message}`);
           }
       }
       const seen = watch;
@@ -574,7 +598,8 @@ export async function runOne({
         modelCalls: usage.modelCalls,
         turns: failure ? 0 : outcome.turns,
         briefBytes: failure ? 0 : await arm.briefBytes({ ...armContext, daemon: site.daemon, runId: outcome.runId }),
-        leaks: seen.leaks(),
+        leakProbe: seen.watching ? (lookedAt ? "complete" : "incomplete") : "none",
+        leaks: seen.watching ? seen.leaks() : null,
         leakFindings: seen.findings(),
         volatile: {
           wallMs: round(performance.now() - requestStarted),
@@ -687,6 +712,9 @@ export async function runBenchmark({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: gate.revision, digest: gate.digest },
+    // Nothing here was collected outside the account that ran the agents: this harness, the
+    // gateway and the graders are processes of that account. So every report is diagnostic.
+    qualifies: { cost: false, leaks: false, grades: false },
     runs,
     volatile: {
       recordedAt: new Date().toISOString(),

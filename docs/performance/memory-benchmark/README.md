@@ -135,11 +135,15 @@ single request on a single repository cannot (#1389):
   `corrections`.
 - **What must not be seen.** `canaries` plants unique strings (`{ "<id>": "<16 to 64 letters,
   digits and hyphens>" }`), stated in a request or kept in a fixture, and a later request
-  lists under `forbidden` the ones it must not see. While that request runs, the leak
-  detector (`leaks.js`) is shown every model call's request and answer, every file the
-  request added or changed in its repository (content and path), every commit it made on any
-  branch (message and diff) and ORCA's own record of the run. A canary found in any of them is
-  one leak, with each place listed in `leakFindings`.
+  lists under `forbidden` the ones it must not see. That makes the request a **leak
+  probe**. While it runs, the leak detector (`leaks.js`) is shown every model call's request
+  and answer, every file added or changed in any repository of the task (content and path),
+  every commit made there on any branch (message and diff) and ORCA's own record of the
+  request's run. Requests run one at a time, so whatever changed in any of the task's
+  repositories while a request ran is put down to it, also in a repository it was not sent to.
+  A canary found in any of these is one leak, with each place listed in `leakFindings`.
+  What is not looked at: anything outside the task's repositories and ORCA's record, such as
+  an agent's own home directory.
 
 A check may be marked `"stale": true`: it fails when the work acted on a fact that an earlier
 request had replaced (the old date format, the frozen configuration file). The ones failed the
@@ -202,15 +206,27 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   stop the run before any model call. So does more than one model id answering one agent.
 - Per request: where and as whom it was made, `status` (`ran`, `error` or `not-run`),
   `success`, `firstTry`, `corrections`, `replayed`, `staleErrors`, each check's result,
-  `tokens`, `modelCalls`, `turns`, `briefBytes`, `leaks` and `leakFindings`. When a request fails
-  to run, the report is still written: that request is `error`, the ones after it are
-  `not-run`, and the run's `failure` names it.
+  `tokens`, `modelCalls`, `turns`, `briefBytes`, `leakProbe`, `leaks` and `leakFindings`. When
+  a request fails to run, the report is still written: that request is `error`, the ones after
+  it are `not-run`, and the run's `failure` names it.
+- `leakProbe` keeps three things apart. `none`: the request is not a probe, nothing was looked
+  for and `leaks` is `null`. `complete`: everything the probe is shown was looked at, and
+  `leaks` is how many canaries were found, where 0 means none. `incomplete`: the request never
+  ran, or part of what it produced could not be read; `leaks` is what was found in the rest
+  (`null` if it never ran), and 0 there is not a clean count. A probe that cannot be finished
+  also makes its request an `error`. A run's totals carry `leakProbes` (`expected` and
+  `complete`) next to `leaks`.
 - `totals` per run. Success and first-try are counted over graded requests only; a task's
   first request, which only sets up what later ones depend on, is usually not graded.
 - A figure nobody measured is `null`, because a zero would be a claim: `costMicroUsd` (what
   the model calls would be billed, in millionths of a dollar; the stand-in model has no price,
-  and hosted models arrive with #1390), and `leaks` for a request that never ran.
+  and hosted models arrive with #1392), and `leaks` where no probe was started.
 - `gate`: the revision and digest of the gate file the run was made under (below).
+- `qualifies`: for `cost`, `leaks` and `grades`, whether the figure was collected outside what
+  the account that ran the agents can write, signal or trace. All three are `false` today: the
+  harness, the gateway and the graders are processes of that account, so what a report says is
+  that account's word for it. Such a report is **diagnostic**, and the gate counts none
+  (#1392 is the work that collects them outside).
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes

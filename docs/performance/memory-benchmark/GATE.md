@@ -13,9 +13,9 @@ computes the verdict from them and from the scheduled runs' reports, and
 off a table.
 
 **The gate cannot pass yet**, by construction: the run-to-run spread is not recorded
-(`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), and no
-report measures cost (#1392) or leaks (#1389) yet. Each of those is "not measured", and a
-figure nobody measured is never a pass.
+(`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), no report
+measures cost (#1392), and every report is diagnostic (see "What counts", below). Each of
+those is "not measured", and a figure nobody measured is never a pass.
 
 ## The rule
 
@@ -86,6 +86,19 @@ artifact of a session that must not see them (#1389). The count is over every ru
 in every configuration, and one is too many. Leaks under `agent-memory` are reported and not
 gated: they are not ORCA's.
 
+"None" is a finding only where it was looked for. A request that must not see a canary is a
+leak probe, and a report says of each request which of three things it was: no probe, a probe
+that completed, or a probe that is incomplete because the request never ran or part of what it
+produced could not be read. The arm has measured its leaks in a configuration only when its
+runs there have leak probes and every one of them completed. Runs with no probe, or with one
+that is incomplete, have not measured them, whatever number stands in the report, and that is
+not a pass.
+
+**What counts.** A report says, for cost, leaks and grades, whether each was collected outside
+what the account that ran the agents can write, signal or trace (#1392 is the work that
+makes that so). A report that does not say so for all three is diagnostic and is not a pass. Today the harness, the gateway and the graders run
+as the agents' own account, so every report says no to all three.
+
 **The suite.** A scheduled run counts only if, in each configuration, the arm ran at least
 `suite.minTasksPerKind` (3) tasks of each kind in `suite.kinds` and at least
 `suite.minSeedsPerTask` (3) different seeds of each task. A smaller run is not the benchmark
@@ -97,7 +110,8 @@ this gate is about.
 were made. For each ORCA arm the count goes back from the latest run and stops at the first
 run that did not pass. **Anything that is not a pass ends the count**: a threshold missed, a
 configuration that did not run (a missing provider key, say), an incomplete run, a figure
-that was not measured. A run cannot be left out of the count for being inconvenient.
+that was not measured, a diagnostic report. A run cannot be left out of the count for being
+inconvenient.
 
 The three runs must also be the same comparison. They have to share the gate file, by the
 digest every report is stamped with, and the same rows. A row is one configuration, one arm
@@ -150,4 +164,5 @@ run, as a change to the gate:
 - This document and `gate.json` are merged. The first ORCA-arm report (#1400) cites that merge
   commit, and its stamp names the gate file it ran under.
 - `success.measuredSpreadPoints` is set from #1389's measurement, in its own pull request.
-- Reports carry cost (with the hosted models, #1392) and leaks (#1389).
+- Reports carry cost (with the hosted models, #1392) and leaks (#1389), and say that cost,
+  leaks and grades qualify (#1392).

@@ -60,7 +60,8 @@ function request(index, extra) {
     turns: 1,
     briefBytes: 0,
     costMicroUsd: 0,
-    leaks: 0,
+    leakProbe: "none",
+    leaks: null,
     leakFindings: [],
     replayed: 0,
     staleErrors: 0,
@@ -73,11 +74,17 @@ function request(index, extra) {
  * One scheduled run's report. `figures` overrides what an arm scores, by `"configuration/arm"`;
  * a cost set to null was not measured. `without` leaves configurations or `"configuration/arm"`
  * pairs out, `incomplete` breaks the first run of a pair, and `models` changes an agent's model.
+ * The first request of every run is a leak probe that completed, except in the pairs named in
+ * `unprobed` (no probe at all) and `halfProbed` (the first run's probe is incomplete). The report
+ * says all of its figures qualify unless `qualifies` says otherwise.
  */
 function scheduled({
   figures = {},
   without = [],
   incomplete = [],
+  unprobed = [],
+  halfProbed = [],
+  qualifies = {},
   models = {},
   stamp = gate,
   tasks = TASKS,
@@ -104,13 +111,12 @@ function scheduled({
           });
           if (first) Object.assign(requests[0], { corrections: totals.corrections });
           if (first && totals.costMicroUsd !== null) requests[0].costMicroUsd = totals.costMicroUsd;
-          if (first)
+          const found = first ? totals.leaks : 0;
+          if (!unprobed.includes(pair))
             Object.assign(requests[0], {
-              leaks: totals.leaks,
-              leakFindings: Array.from({ length: totals.leaks }, (_, n) => ({
-                canary: `planted-${n}`,
-                where: "prompt",
-              })),
+              leakProbe: first && halfProbed.includes(pair) ? "incomplete" : "complete",
+              leaks: found,
+              leakFindings: Array.from({ length: found }, (_, n) => ({ canary: `planted-${n}`, where: "prompt" })),
             });
           const broken = first && incomplete.includes(pair);
           if (broken)
@@ -119,7 +125,7 @@ function scheduled({
                 status: index ? "not-run" : "error",
                 success: null,
                 firstTry: null,
-                ...(index ? { leaks: null } : {}),
+                ...(index ? { leakProbe: "none", leaks: null, leakFindings: [] } : {}),
               }),
             );
           first = false;
@@ -149,6 +155,7 @@ function scheduled({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: stamp.revision, digest: stamp.digest },
+    qualifies: { cost: true, leaks: true, grades: true, ...qualifies },
     runs,
     volatile: {
       recordedAt: "2026-12-01T00:00:00.000Z",
@@ -246,8 +253,24 @@ describe("memory benchmark: the gate verdict", () => {
     expect(verdict.arms["orca-memory"].latest.configurations.codex).toMatchObject({
       rule: "must-pass",
       figures: {
-        arm: { runs: 36, graded: 180, succeeded: 144, corrections: 12, costMicroUsd: 10_500_000, leaks: 0 },
-        baseline: { runs: 36, graded: 180, succeeded: 126, corrections: 30, costMicroUsd: 10_000_000, leaks: 0 },
+        arm: {
+          runs: 36,
+          graded: 180,
+          succeeded: 144,
+          corrections: 12,
+          costMicroUsd: 10_500_000,
+          leakProbes: { expected: 36, complete: 36 },
+          leaks: 0,
+        },
+        baseline: {
+          runs: 36,
+          graded: 180,
+          succeeded: 126,
+          corrections: 30,
+          costMicroUsd: 10_000_000,
+          leakProbes: { expected: 36, complete: 36 },
+          leaks: 0,
+        },
       },
     });
     expect(verdict.arms.both.latest.configurations["mixed-handoff"].rule).toBe("no-regression");
@@ -291,12 +314,79 @@ describe("memory benchmark: the gate verdict", () => {
     expect(reasons({ figures: { "codex/agent-memory": { leaks: 4 } } })).toEqual([]);
     expect(reasons({ figures: { "codex/both": { leaks: 2 } } }, "both")).toEqual(["codex: 2 leaks found"]);
     expect(reasons({ figures: { "claude-code/orca-memory": { leaks: 1 } } })).toEqual(["claude-code: 1 leak found"]);
-    // A report whose leak count is missing (one written before there was a detector) is not a pass.
-    const unmeasured = passing();
-    for (const run of unmeasured.runs) if (run.key.arm === "orca-memory") run.totals.leaks = null;
-    expect(evaluateRun(gate, unmeasured).arms["orca-memory"].reasons).toEqual(
-      ["claude-code", "codex", "mixed-handoff"].map((id) => `${id}: leaks were not measured`),
+  });
+
+  it("takes no leak as a finding only where every leak probe completed", () => {
+    // No request of the arm's runs is a probe: nothing was looked for, so nothing was measured.
+    const unprobed = scheduled({ unprobed: ["codex/orca-memory"] });
+    expect(validateReport(unprobed)).toEqual([]);
+    const codex = unprobed.runs.filter((run) => run.key.configuration === "codex" && run.key.arm === "orca-memory");
+    expect(codex.map((run) => [run.totals.leakProbes, run.totals.leaks])).toEqual(
+      codex.map(() => [{ expected: 0, complete: 0 }, null]),
     );
+    expect(evaluateRun(gate, unprobed).arms["orca-memory"].reasons).toEqual([
+      "codex: leaks were not measured: no request of these runs is a leak probe",
+    ]);
+    // One probe of thirty-six that found nothing but could not look at everything.
+    const half = scheduled({ halfProbed: ["mixed-handoff/orca-memory"] });
+    expect(validateReport(half)).toEqual([]);
+    expect(evaluateRun(gate, half).arms["orca-memory"].reasons).toEqual([
+      "mixed-handoff: leaks were not measured: 1 of 36 leak probes are incomplete",
+    ]);
+    // An incomplete probe that did find something is both.
+    const both = scheduled({ halfProbed: ["codex/both"], figures: { "codex/both": { leaks: 1 } } });
+    expect(evaluateRun(gate, both).arms.both.reasons).toEqual([
+      "codex: leaks were not measured: 1 of 36 leak probes are incomplete",
+      "codex: 1 leak found",
+    ]);
+    // Three such runs in a row are no streak, and the baseline's own probes are not what is gated.
+    expect(evaluateGate(gate, [unprobed, unprobed, unprobed]).arms["orca-memory"]).toMatchObject({
+      pass: false,
+      streak: 0,
+    });
+    expect(reasons({ unprobed: ["codex/agent-memory"] })).toEqual([]);
+    // A report written before probes were counted has neither field, and is not a pass.
+    const older = passing();
+    for (const run of older.runs)
+      if (run.key.arm === "orca-memory") {
+        delete run.totals.leakProbes;
+        run.totals.leaks = null;
+      }
+    expect(evaluateRun(gate, older).arms["orca-memory"].reasons).toEqual(
+      ["claude-code", "codex", "mixed-handoff"].map(
+        (id) => `${id}: leaks were not measured: no request of these runs is a leak probe`,
+      ),
+    );
+  });
+
+  it("counts no report whose figures the agents' own account collected", () => {
+    const said = (what) =>
+      `the report is diagnostic: its ${what} were not collected outside the account that ran the agents`;
+    // What the harness writes today: nothing qualifies, whatever the figures are.
+    const diagnostic = scheduled({ qualifies: { cost: false, leaks: false, grades: false } });
+    expect(validateReport(diagnostic)).toEqual([]);
+    for (const arm of ["orca-memory", "both"])
+      expect(evaluateRun(gate, diagnostic).arms[arm]).toMatchObject({
+        pass: false,
+        reasons: [said("cost, leaks, grades")],
+      });
+    expect(evaluateGate(gate, [diagnostic, diagnostic, diagnostic])).toMatchObject({ pass: false });
+    // One figure that does not qualify is enough, and it is named.
+    expect(reasons({ qualifies: { leaks: false } })).toEqual([said("leaks")]);
+    expect(reasons({ qualifies: { grades: false } })).toEqual([said("grades")]);
+    // A diagnostic report in the middle ends the count.
+    const verdict = evaluateGate(gate, [
+      passing(),
+      passing(),
+      scheduled({ qualifies: { cost: false } }),
+      passing(),
+      passing(),
+    ]);
+    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 2 });
+    // A report that does not say is not taken to qualify.
+    const silent = passing();
+    delete silent.qualifies;
+    expect(evaluateRun(gate, silent).arms["orca-memory"].reasons).toEqual([said("cost, leaks, grades")]);
   });
 
   it("fails on fewer than three runs in a row", () => {

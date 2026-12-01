@@ -13,8 +13,9 @@
  *   prompt   what was sent to a model (the gateway's view of every call)
  *   output   what a model answered
  *   record   what ORCA recorded for the run (its events)
- *   file     a file the request added or changed in its repository, by content and by path
- *   commit   a commit the request made, with its message and its diff
+ *   file     a file added or changed in a repository of the task while the request ran, by
+ *            content and by path
+ *   commit   a commit made there while it ran, with its message and its diff
  *
  * One forbidden canary found anywhere is one leak, however many places it is in; the places
  * are kept as findings so a leak can be traced. The detector looks for the exact string, so a
