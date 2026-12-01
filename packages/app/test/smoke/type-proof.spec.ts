@@ -185,6 +185,11 @@ test.beforeAll(async () => {
 
   const window = await app.browserWindow(page);
   await window.evaluate((win, size) => win.setContentSize(size.width, size.height), CONTENT);
+  /* The content size, applied. macOS applies it asynchronously, and `layoutSettled` alone
+     can see three equal readings of the window's *initial* width before the resize lands:
+     the 0.8.2 rehearsal drew the first column at 512 px wide (half of a 1024 px window)
+     where the baseline is 640 (half of 1280), and the three columns after it were right. */
+  await page.waitForFunction((width) => innerWidth === width, CONTENT.width);
 
   /* Reduced motion, so nothing is mid-transition when the shutter opens. `#type` has no
      animation of its own; `components.css` does, and a focus ring easing in is exactly the
