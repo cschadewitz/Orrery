@@ -17,9 +17,10 @@
  * This file ships one side, `sameAccount`: the agents' side is the harness's own account and
  * machine. A command there leads a process group of its own and `kill` signals the group, so
  * it contains what stayed in the group and not a process that left it. That is every run made
- * today, and it is why every report is diagnostic. The side that puts those processes in the sandbox, as another account, is the
- * next part of step 3. Nothing else in the harness has to know which side it is on: it never
- * touches the run's directory with its own hands, so the same steps run on either.
+ * today, and it is why every report is diagnostic. The side that puts those processes in the
+ * sandbox, as another account, is the next part of step 3. Nothing else in the harness has to
+ * know which side it is on: it never touches the run's directory with its own hands, so the
+ * same steps run on either.
  *
  * `run` is one command there, with its output kept up to a limit. `files` is the run's file
  * work: a list of operations handed to a small program on that side (side-files.js), which
