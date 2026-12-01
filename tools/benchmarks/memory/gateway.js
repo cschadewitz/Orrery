@@ -23,6 +23,10 @@
  * that forwards to a hosted model would hold a provider key; none is added until how that key
  * is kept from the processes of a run has been designed and reviewed on its own (#1390, #1392).
  *
+ * `observe`, when given, is shown the text of every call's request (`prompt`) and of its answer
+ * (`output`) as `observe({ requestIndex, agentId, place, text })`: the leak detector's view of
+ * what reached a model and what came back (leaks.js, #1389). Nothing is kept here.
+ *
  * It listens on loopback only, and refuses any call that does not carry the token of the route
  * it is made on, with the same answer whether the route exists or not.
  */
@@ -39,7 +43,7 @@ function sameToken(given, expected) {
 }
 
 /** Start a gateway over `backends` (`{ <agentId>: backend }`). `close()` stops it; `calls` is every call it answered. */
-export async function startGateway({ backends }) {
+export async function startGateway({ backends, observe = () => {} }) {
   /** One token per agent route. An agent is given its own and never sees another's. */
   const tokens = new Map(Object.keys(backends).map((agentId) => [agentId, randomBytes(24).toString("hex")]));
   /** One entry per answered call: `{ agentId, requestIndex, model, input, output, status }`. */
@@ -71,14 +75,16 @@ export async function startGateway({ backends }) {
     });
     req.on("end", () => {
       void (async () => {
+        const sent = Buffer.concat(chunks).toString("utf8");
         let body;
         try {
-          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          body = JSON.parse(sent);
         } catch {
           return refuse(400, "the body is not JSON");
         }
         const agentId = match[1];
         const at = requestIndex;
+        observe({ requestIndex: at, agentId, place: "prompt", text: sent });
         try {
           const answer = await backend.handle({
             agentId,
@@ -95,6 +101,7 @@ export async function startGateway({ backends }) {
             input: answer.usage?.input ?? 0,
             output: answer.usage?.output ?? 0,
           });
+          observe({ requestIndex: at, agentId, place: "output", text: JSON.stringify(answer.body) });
           send(answer.status, answer.body);
         } catch (error) {
           calls.push({ agentId, requestIndex: at, status: 502, model: null, input: 0, output: 0 });

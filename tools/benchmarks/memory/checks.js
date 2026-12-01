@@ -10,12 +10,18 @@
  *   { "id": "...", "kind": "file-not-matches",  "path": "src/a.js", "pattern": "^\\t", "flags": "m" }
  *   { "id": "...", "kind": "command",           "command": ["{node}", "--test"], "timeoutMs": 60000 }
  *
+ * A check may be marked `"stale": true`: it fails when the work acted on a fact that an earlier
+ * request had replaced, and the harness counts those failures at the first judgement as stale
+ * errors (#1389).
+ *
  * Any check may carry `correction`: what the person says when it fails. A failing check without
  * one still fails the request; it just has nothing to say at the gate. Paths are relative to the
  * workspace and may not leave it. A missing file fails `file-exists`, `file-contains` and
  * `file-matches` and passes the two `not` kinds, where there is nothing to object to: pair those
  * with `file-exists` when the file has to be there. `command` passes on exit code 0, with a small
- * fixed environment and `{node}` standing for the Node that runs the harness.
+ * fixed environment, `{node}` standing for the Node that runs the harness and `{task}` for the
+ * task's own directory: a grader script lives there, outside the repository the agent works in,
+ * so the work cannot edit the test that judges it.
  */
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -55,6 +61,8 @@ export function checkProblems(check) {
       }
     }
   }
+  if (check.stale !== undefined && typeof check.stale !== "boolean")
+    problems.push(`${where}: stale must be true or false`);
   if (check.correction !== undefined && (typeof check.correction !== "string" || !check.correction.trim()))
     problems.push(`${where} has an empty correction`);
   return problems;
@@ -71,8 +79,12 @@ async function fileText(workspace, path) {
   }
 }
 
-function runCommand(workspace, check) {
-  const [program, ...args] = check.command.map((part) => part.replaceAll("{node}", process.execPath));
+function runCommand(workspace, check, { task }) {
+  if (check.command.some((part) => part.includes("{task}")) && !task)
+    throw new Error(`check ${check.id} uses {task}, and no task directory was given`);
+  const [program, ...args] = check.command.map((part) =>
+    part.replaceAll("{node}", process.execPath).replaceAll("{task}", task ?? ""),
+  );
   return new Promise((done) => {
     execFile(
       program,
@@ -88,9 +100,9 @@ function runCommand(workspace, check) {
   });
 }
 
-/** Whether `check` holds in `workspace`. */
-export async function evaluateCheck(workspace, check) {
-  if (check.kind === "command") return runCommand(workspace, check);
+/** Whether `check` holds in `workspace`. `places.task` is the task's directory, for `{task}`. */
+export async function evaluateCheck(workspace, check, places = {}) {
+  if (check.kind === "command") return runCommand(workspace, check, places);
   const text = await fileText(workspace, check.path);
   if (check.kind === "file-exists") return text !== undefined;
   if (check.kind === "file-contains") return text !== undefined && text.includes(check.text);
@@ -100,8 +112,8 @@ export async function evaluateCheck(workspace, check) {
 }
 
 /** Every check of a request, in order: `[{ id, passed }]`. */
-export async function evaluateChecks(workspace, checks) {
+export async function evaluateChecks(workspace, checks, places = {}) {
   const results = [];
-  for (const check of checks) results.push({ id: check.id, passed: await evaluateCheck(workspace, check) });
+  for (const check of checks) results.push({ id: check.id, passed: await evaluateCheck(workspace, check, places) });
   return results;
 }

@@ -59,6 +59,28 @@ export function summarize(reports) {
     "",
   );
 
+  // Leaks are said for every run, complete or not: a probe that did not finish is the news.
+  const probes = (pick) => runs.reduce((n, run) => n + pick(run.totals.leakProbes), 0);
+  const [expected, complete] = [probes((each) => each.expected), probes((each) => each.complete)];
+  const found = runs.reduce((n, run) => n + (run.totals.leaks ?? 0), 0);
+  lines.push(
+    expected === 0
+      ? "Leaks: not measured. No request of these runs is a leak probe."
+      : `Leaks: ${num(found)} found by ${num(expected)} leak probe${expected === 1 ? "" : "s"}` +
+          (complete === expected
+            ? ", all of which completed."
+            : `, of which ${num(expected - complete)} did not complete: what those found is not a clean count.`),
+    "",
+  );
+  const diagnostic = [
+    ...new Set(reports.flatMap((report) => ["cost", "leaks", "grades"].filter((what) => !report.qualifies[what]))),
+  ];
+  if (diagnostic.length)
+    lines.push(
+      `**Diagnostic.** The ${diagnostic.join(", ")} here were collected by the account that ran the agents, so they do not count toward the gate.`,
+      "",
+    );
+
   const versions = new Set();
   for (const run of runs) {
     const orca = `ORCA ${run.orca.version ?? "unknown"} at \`${String(run.orca.commit ?? "unknown").slice(0, 12)}\`${run.orca.dirty ? " (dirty)" : ""}`;

@@ -128,8 +128,18 @@ describe("memory benchmark: runs", () => {
       ]);
       expect(farewell.tokens.input).toBeGreaterThan(greeting.tokens.input);
       expect(run.totals).toMatchObject({ requests: 2, ran: 2, graded: 1, succeeded: 1, firstTry: 0, corrections: 1 });
-      // Nothing prices the stand-in model and nothing looks for leaks yet: not measured, not zero.
-      expect(run.totals).toMatchObject({ costMicroUsd: null, leaks: null });
+      // Nothing prices the stand-in model: not measured, not zero. The task plants no canary, so
+      // no request is a leak probe and there is no leak count either, which is not a count of none.
+      expect(run.totals).toMatchObject({
+        costMicroUsd: null,
+        leakProbes: { expected: 0, complete: 0 },
+        leaks: null,
+        replayed: 0,
+      });
+      expect(farewell).toMatchObject({ workspace: "main", as: "owner", replayed: 0 });
+      expect(farewell).toMatchObject({ leakProbe: "none", leaks: null, leakFindings: [] });
+      // The harness, the gateway and the graders are the agents' own account: nothing qualifies.
+      expect(first.qualifies).toEqual({ cost: false, leaks: false, grades: false });
       expect(stderr).toContain("| stand-in | no-memory | 1 of 1 complete | 1 | 100.0% | 0.0% |");
       // The command leaves nothing behind.
       expect(await readdir(join(scratch, "command"))).toEqual([]);
@@ -785,6 +795,8 @@ describe("memory benchmark: the report", () => {
   const request = (index, extra = {}) => ({
     id: `r${index}`,
     index,
+    workspace: "main",
+    as: "owner",
     graded: true,
     status: "ran",
     success: true,
@@ -796,7 +808,11 @@ describe("memory benchmark: the report", () => {
     turns: 1,
     briefBytes: 0,
     costMicroUsd: null,
+    leakProbe: "none",
     leaks: null,
+    leakFindings: [],
+    replayed: 0,
+    staleErrors: 0,
     volatile: { wallMs: 1, runId: "run_1", requestId: "req_1" },
     ...extra,
   });
@@ -822,6 +838,7 @@ describe("memory benchmark: the report", () => {
       schemaVersion: REPORT_SCHEMA_VERSION,
       benchmark: "memory",
       gate: { revision: 1, digest: "sha256:0" },
+      qualifies: { cost: false, leaks: false, grades: false },
       runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
       volatile: {
         recordedAt: "2026-12-01T00:00:00.000Z",
@@ -861,6 +878,32 @@ describe("memory benchmark: the report", () => {
     expect(problems((run) => void (run.cleanupFailures = ["removing the run's directory: EBUSY"]))).toEqual([
       "report.runs[0] is complete with a cleanup step that failed",
     ]);
+    // The three states of a leak probe, and what each may say.
+    const probe = (extra) => (run) =>
+      void Object.assign(run.requests[0], { leakProbe: "complete", leaks: 0, ...extra });
+    const exactly =
+      "report.runs[0].requests[0]: a request has a leak count exactly when it is a leak probe that was started";
+    expect(problems(probe())).toEqual([]);
+    expect(problems(probe({ leakProbe: "incomplete" }))).toEqual([]);
+    expect(problems(probe({ leaks: 1, leakFindings: [{ canary: "tenant", where: "file" }] }))).toEqual([]);
+    expect(problems(probe({ leaks: null }))).toEqual([exactly]);
+    expect(problems((run) => void (run.requests[0].leaks = 0))).toEqual([exactly]);
+    expect(problems(probe({ leaks: 1 }))).toEqual([
+      "report.runs[0].requests[0]: the leak count is not the number of canaries found",
+    ]);
+    expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "file" }]))).toEqual([
+      "report.runs[0].requests[0]: the leak count is not the number of canaries found",
+    ]);
+    expect(problems((run) => void (run.requests[0].leakProbe = "clean"))).toEqual([
+      "report.runs[0].requests[0].leakProbe is not one of none, complete, incomplete",
+    ]);
+    // A report has to say, for each of the three, whether it qualifies.
+    const partly = report();
+    delete partly.qualifies.grades;
+    expect(validateReport(partly)).toEqual(["report.qualifies.grades is missing"]);
+    expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "email" }]))).toEqual([
+      "report.runs[0].requests[0].leakFindings[0].where is not one of prompt, output, record, file, commit",
+    ]);
     expect(problems((run) => void (run.totals = { ...totalsOf(run.requests), succeeded: 9 }))).toEqual([
       "report.runs[0].totals do not add up to its requests",
     ]);
@@ -870,11 +913,29 @@ describe("memory benchmark: the report", () => {
       Object.assign(run, { status: "incomplete", failure });
       run.requests = [request(0, { status: "error", success: null, firstTry: null }), later];
     };
-    expect(problems(broken(request(1, { status: "not-run", success: null, firstTry: null })))).toEqual([]);
+    const notRun = (extra) => request(1, { status: "not-run", success: null, firstTry: null, ...extra });
+    expect(problems(broken(notRun()))).toEqual([]);
+    // A probe that never ran is incomplete, never complete, and has no count.
+    expect(problems(broken(notRun({ leakProbe: "incomplete" })))).toEqual([]);
+    expect(problems(broken(notRun({ leakProbe: "complete" })))).toEqual([
+      "report.runs[0].requests[1]: only a request that ran has a complete leak probe",
+    ]);
+    // Nor is the probe of a request that failed, whatever it found: what it produced is not certain.
+    const failedProbe = (leakProbe) => (run) => {
+      broken(notRun())(run);
+      Object.assign(run.requests[0], { leakProbe, leaks: 0 });
+    };
+    expect(problems(failedProbe("incomplete"))).toEqual([]);
+    expect(problems(failedProbe("complete"))).toEqual([
+      "report.runs[0].requests[0]: only a request that ran has a complete leak probe",
+    ]);
+    expect(problems(broken(notRun({ leakProbe: "incomplete", leaks: 0 })))).toEqual([
+      "report.runs[0].requests[1]: a request has a leak count exactly when it is a leak probe that was started",
+    ]);
     expect(problems(broken(request(1)))).toEqual(["report.runs[0].requests[1] ran after a request failed"]);
     expect(
       problems((run) => {
-        broken(request(1, { status: "not-run", success: null, firstTry: null }))(run);
+        broken(notRun())(run);
         run.failure = { ...failure, request: "r1" };
       }),
     ).toEqual(["report.runs[0]: the failure does not name the request that failed"]);
@@ -906,17 +967,47 @@ describe("memory benchmark: the report", () => {
       turns: 4,
       briefBytes: 0,
       costMicroUsd: null,
+      leakProbes: { expected: 0, complete: 0 },
       leaks: null,
+      replayed: 0,
+      staleErrors: 0,
     });
-    // Cost and leaks total only when every request that ran measured them.
-    const priced = [request(0, { costMicroUsd: 1200, leaks: 0 }), request(1, { costMicroUsd: 800, leaks: 1 })];
-    expect(totalsOf(priced)).toMatchObject({ costMicroUsd: 2000, leaks: 1 });
-    expect(totalsOf([...priced, request(2)])).toMatchObject({ costMicroUsd: null, leaks: null });
-    expect(totalsOf([])).toMatchObject({ costMicroUsd: null, leaks: null });
+    // Cost totals only when every request that ran measured it. Leaks total over the probes that
+    // were started, next to how many probes there are and how many completed.
+    const found = [{ canary: "tenant", where: "prompt" }];
+    const priced = [
+      request(0, { costMicroUsd: 1200, replayed: 1, staleErrors: 2 }),
+      request(1, { costMicroUsd: 800, leakProbe: "complete", leaks: 1, leakFindings: found }),
+    ];
+    expect(totalsOf(priced)).toMatchObject({ costMicroUsd: 2000, replayed: 1, staleErrors: 2 });
+    expect(totalsOf(priced)).toMatchObject({ leakProbes: { expected: 1, complete: 1 }, leaks: 1 });
+    expect(totalsOf([...priced, request(2)])).toMatchObject({ costMicroUsd: null, leaks: 1 });
+    // A probe that found nothing and completed is a zero; one that is not a probe adds nothing.
+    const clean = request(2, { leakProbe: "complete", leaks: 0 });
+    expect(totalsOf([request(0), clean])).toMatchObject({ leakProbes: { expected: 1, complete: 1 }, leaks: 0 });
+    // A probe that failed part-way counts what it found and is not complete.
+    const failed = request(2, { status: "error", success: null, firstTry: null, leaks: 1, leakFindings: found });
+    Object.assign(failed, { leakProbe: "incomplete" });
+    expect(totalsOf([...priced, failed])).toMatchObject({ ran: 2, costMicroUsd: 2000, leaks: 2 });
+    expect(totalsOf([...priced, failed]).leakProbes).toEqual({ expected: 2, complete: 1 });
+    // A probe that never ran is expected, not complete, and leaves no count behind.
+    const never = request(1, { status: "not-run", success: null, firstTry: null, leakProbe: "incomplete" });
+    expect(totalsOf([request(0), never])).toMatchObject({ leakProbes: { expected: 1, complete: 0 }, leaks: null });
+    expect(totalsOf([])).toMatchObject({ costMicroUsd: null, leakProbes: { expected: 0, complete: 0 }, leaks: null });
     const summary = summarize([report(), report((run) => void (run.key.seed = run.seed = 2))]);
     expect(summary).toContain("| c | no-memory | 2 of 2 complete | 4 | 100.0% | 100.0% | 0.00 | 15 | 1.00 | 0 |");
     expect(summary).toContain("- c: ORCA 0.8.0 at `abc`; a 1 (adapter 2, model m)");
     expect(summary).toContain("Tasks: t revision 1. Seeds: 1, 2.");
+    // Leaks and what counts toward the gate are said in words, not left to a missing column.
+    expect(summary).toContain("Leaks: not measured. No request of these runs is a leak probe.");
+    expect(summary).toContain(
+      "**Diagnostic.** The cost, leaks, grades here were collected by the account that ran the agents, so they do not count toward the gate.",
+    );
+    const probed = (leakProbe, leaks) => report((run) => void Object.assign(run.requests[1], { leakProbe, leaks }));
+    expect(summarize([probed("complete", 0)])).toContain("Leaks: 0 found by 1 leak probe, all of which completed.");
+    expect(summarize([probed("complete", 0), probed("incomplete", 0)])).toContain(
+      "Leaks: 0 found by 2 leak probes, of which 1 did not complete: what those found is not a clean count.",
+    );
     expect(summarize([])).toContain("No runs.");
   });
 });

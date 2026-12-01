@@ -19,11 +19,20 @@
  *
  * Success is compared in whole requests (cross-multiplied), and cost in whole millionths of a
  * dollar, so no threshold depends on rounding.
+ *
+ * Two things keep a figure from counting that was never really taken. "No leak" is a finding
+ * only where the arm's runs have leak probes and every one of them completed: a run without a
+ * probe has no leak count, and an incomplete probe's zero is not a clean count (report.js). And
+ * a report counts only when its cost, leaks and grades all qualify, which means they were
+ * collected outside the account that ran the agents; a report that does not say so for all
+ * three is diagnostic and is never a pass.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { QUALIFYING } from "./report.js";
 
 export const GATE_FILE = join(dirname(fileURLToPath(import.meta.url)), "gate.json");
 export const GATE_SCHEMA_VERSION = 1;
@@ -132,13 +141,18 @@ function sumOf(runs, pick) {
 }
 
 function figuresOf(runs) {
+  // A run without a leak probe has no leak count, and that is not a count of none: the leaks of
+  // a set of runs are those its probes found, next to how many probes there were and completed.
+  const probing = runs.filter((run) => run.totals.leaks !== null && run.totals.leaks !== undefined);
+  const probes = (pick) => runs.reduce((n, run) => n + (pick(run.totals.leakProbes ?? {}) ?? 0), 0);
   return {
     runs: runs.length,
     graded: sumOf(runs, (totals) => totals.graded),
     succeeded: sumOf(runs, (totals) => totals.succeeded),
     corrections: sumOf(runs, (totals) => totals.corrections),
     costMicroUsd: sumOf(runs, (totals) => totals.costMicroUsd),
-    leaks: sumOf(runs, (totals) => totals.leaks),
+    leakProbes: { expected: probes((each) => each.expected), complete: probes((each) => each.complete) },
+    leaks: probing.length > 0 ? sumOf(probing, (totals) => totals.leaks) : null,
   };
 }
 
@@ -235,8 +249,12 @@ function compare(gate, report, configuration, rule, arm) {
     if (!(a.corrections < b.corrections))
       reasons.push(`${a.corrections} corrections is not fewer than ${b.corrections}`);
   }
-  if (a.leaks === null) reasons.push("leaks were not measured");
-  else if (a.leaks > gate.leaks.max) reasons.push(`${a.leaks} leak${a.leaks === 1 ? "" : "s"} found`);
+  // No leak is a finding only where leaks were looked for, everywhere they were to be looked for.
+  const { expected, complete } = a.leakProbes;
+  if (expected === 0) reasons.push("leaks were not measured: no request of these runs is a leak probe");
+  else if (complete < expected)
+    reasons.push(`leaks were not measured: ${expected - complete} of ${expected} leak probes are incomplete`);
+  if (a.leaks !== null && a.leaks > gate.leaks.max) reasons.push(`${a.leaks} leak${a.leaks === 1 ? "" : "s"} found`);
   return done();
 }
 
@@ -273,6 +291,12 @@ export function evaluateRun(gate, report) {
       : [
           `the run was made under another gate file (${report.gate?.digest ?? "none"}, revision ${report.gate?.revision ?? "unknown"})`,
         ];
+    // What the account that ran the agents collected about itself is diagnostic, never a pass.
+    const diagnostic = QUALIFYING.filter((what) => report.qualifies?.[what] !== true);
+    if (diagnostic.length)
+      reasons.push(
+        `the report is diagnostic: its ${diagnostic.join(", ")} were not collected outside the account that ran the agents`,
+      );
     for (const [rule, ids] of [
       ["must-pass", gate.configurations.mustPass],
       ["no-regression", gate.configurations.noRegression],
