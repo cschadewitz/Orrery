@@ -366,7 +366,7 @@ it("says why a saved change was not applied, and applies it once fixed (#1380)",
 });
 it("applies only the catalog its save acknowledged: a refresh in between sends no Apply (#1465 review)", async () => {
   const f = mount();
-  await screen.findByRole("textbox", { name: /^Template source/ });
+  await screen.findByRole("textbox", { name: /^Prompt template text/ });
   const target = currentEditorTarget(window.orca)!;
   const adapter = new TemplateAdapter(target, window.orca, window.orca.templates!);
   await adapter.read();
