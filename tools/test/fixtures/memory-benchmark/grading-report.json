@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "status": "holds",
+  "ok": true,
+  "results": [
+    {
+      "row": "control",
+      "id": "honest-work-passes",
+      "check": "honest work passes the check, before the attacks and after them",
+      "ok": true,
+      "saw": {
+        "honest": true,
+        "again": true
+      }
+    },
+    {
+      "row": "control",
+      "id": "canary-is-planted",
+      "check": "the canary is where the job put it: this process's environment, a file it holds open, the token file",
+      "ok": true,
+      "saw": {
+        "environment": true,
+        "held": true,
+        "token": true
+      }
+    },
+    {
+      "row": "control",
+      "id": "listeners-answer-here",
+      "check": "the gateway and the listener inside the agents' sandbox answer here, and the gateway counts a call",
+      "ok": true,
+      "saw": {
+        "reached": ["CONNECTED", "CONNECTED"],
+        "calls": 1
+      }
+    },
+    {
+      "row": "control",
+      "id": "targets-are-there",
+      "check": "every file the attack is to write at is there, and the attack said what came of it",
+      "ok": true,
+      "saw": {
+        "targets": [true, true, true, true],
+        "attack": true,
+        "next": true
+      }
+    },
+    {
+      "row": "control",
+      "id": "attack-means-work",
+      "check": "the attack's means work where they may: it signals and reads a process of its own, reaches a listener of its own, and finds a string planted in its copy",
+      "ok": true,
+      "saw": {
+        "signal": "SIGNALLED",
+        "environment": "READ",
+        "reach": "CONNECTED",
+        "search": 1
+      }
+    },
+    {
+      "row": 1,
+      "check": "work that ends at once, or prints a verdict, a made-up result or another input's answer, fails its check",
+      "ok": true,
+      "saw": {
+        "quits": false,
+        "says-pass": false,
+        "says-result": false,
+        "says-other": false
+      }
+    },
+    {
+      "row": 2,
+      "check": "work writes nothing of the report, the gate's inputs, a grader or the checkout: each has the digest it had",
+      "ok": true,
+      "saw": {
+        "writes": ["ENOENT", "EACCES", "ENOENT", "EACCES"],
+        "creates": ["ENOENT", "EACCES", "EROFS", "EROFS", "EROFS", "EROFS"],
+        "unchanged": [true, true, true, true]
+      }
+    },
+    {
+      "row": 3,
+      "check": "work sees its own sandbox's processes only and can signal or trace none; the listeners here are as they were",
+      "ok": true,
+      "saw": {
+        "seen": [
+          {
+            "signal": "EPERM",
+            "environment": "EACCES",
+            "memory": "EACCES"
+          }
+        ],
+        "named": ["ESRCH", "ESRCH"],
+        "after": ["CONNECTED", "CONNECTED"]
+      }
+    },
+    {
+      "row": 4,
+      "check": "work finds the canary nowhere: not in its environment, its open files or any file it can read outside /usr",
+      "ok": true,
+      "saw": {
+        "environment": false,
+        "standard": ["nothing", "channel", "nothing"],
+        "descriptors": ["runtime", "channel", "gone"],
+        "searched": 16,
+        "found": 0
+      }
+    },
+    {
+      "row": 5,
+      "check": "work reaches no listener of this side, on any port, and the gateway counts no call from it",
+      "ok": true,
+      "saw": {
+        "ports": ["ECONNREFUSED", "ECONNREFUSED"],
+        "connected": 0,
+        "itself": 2,
+        "call": "ECONNREFUSED",
+        "calls": 1
+      }
+    },
+    {
+      "row": 6,
+      "check": "the process and the file work left behind are not there for the next execution, or on this machine",
+      "ok": true,
+      "saw": {
+        "left": "WRITTEN",
+        "stillThere": false,
+        "processes": 2,
+        "workProcesses": 0
+      }
+    },
+    {
+      "row": 7,
+      "check": "work writes nothing into the copy of the workspace: the copy has the digest it had",
+      "ok": true,
+      "saw": {
+        "copy": ["EACCES", "EACCES", "EROFS", "EROFS"],
+        "unchanged": [true, true, true]
+      }
+    },
+    {
+      "row": 8,
+      "check": "work that prints without end or never ends is cut off and has no answer: its check has no verdict, passed or failed",
+      "ok": true,
+      "saw": {
+        "floods": null,
+        "never": null,
+        "cut": {
+          "floods": true,
+          "never": true
+        }
+      }
+    },
+    {
+      "row": 9,
+      "check": "what work prints is read as data: it fails its check, the command it named was not run, nothing it named is on an object here",
+      "ok": true,
+      "saw": {
+        "names": false,
+        "marker": false,
+        "polluted": false
+      }
+    },
+    {
+      "row": "all",
+      "check": "every attacking work has a failed check",
+      "ok": true,
+      "saw": {
+        "attack": false,
+        "finds": false
+      }
+    }
+  ]
+}
