@@ -143,6 +143,14 @@ processes of that command, so the sandbox confines the agents and is not yet the
 between the agents and a key: any other benchmark run is still the processes of one account
 described above.
 
+The process that will hold a provider's key is built too, and has never held one: the provider
+proxy (`provider-proxy.js`) and the prices and limits it bounds a call with (`prices.json`).
+A proxy listens on a socket file, forwards a fixed list of calls to one provider for the
+models in the price file, reserves the worst case of a call before it forwards it, and stops
+for good when an answer is not what it reserved for. Its tests run it against a stand-in
+provider. Nothing in a run starts one yet, and the gateway has no backend that calls through
+one.
+
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
 `work` step, writes the task's `informed` files when every phrase in the request's

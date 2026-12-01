@@ -1,8 +1,9 @@
 # Provider keys and evidence in a scheduled benchmark run: the boundary (#1392)
 
-**Status: a design, for review on its own. Nothing here is built, and no provider key is added
-to any workflow, environment or file until this is approved, built and shown to hold on the
-runner the scheduled runs use.**
+**Status: a design, built in the steps of [Build order](#build-order). Steps 1 and 2 are partly
+built, with a canary and a stand-in provider in place of a key and a provider; "How each claim
+is checked" says which parts. No provider key is added to any workflow, environment or file
+until this is approved, built and shown to hold on the runner the scheduled runs use.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
 provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the
@@ -122,9 +123,15 @@ once per provider by the workflow's account, in the only step whose `env:` names
 - It refuses, before anything is sent, a request it cannot bound or price: a model with no
   entry in the committed price file, a tool the provider bills outside token usage (a hosted
   web search, for one; Codex 0.171.0 offers `web_search` and `tool_search` by default, so its
-  definition has to switch them off for a hosted run), or a speed or service tier other than
-  standard. This is also what makes cost complete: an agent's side calls on other models
+  definition has to switch them off for a hosted run), a speed, a service tier or a place of
+  inference other than the standard one, or a call that lets another model answer
+  (`fallbacks`). This is also what makes cost complete: an agent's side calls on other models
   (titles, memory extraction) either have a price or do not run.
+- It writes the standard service tier into every billed call, and for Anthropic the standard
+  place of inference (`inference_geo: "global"`), whatever the caller left open. A workspace
+  can have US-only inference as its default, which is billed at 1.1 times the standard price
+  (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01), so a call that names no
+  place is not a call at the pinned price.
 - It logs counts and totals. It never logs a header or a body.
 
 **The harness and the gateway** run as the workflow's account, in the runner's own process and
@@ -167,9 +174,31 @@ the call is made. A count of calls in flight does not do that.
   it (the body, or the stream's usage events) is priced in whole millionths of a dollar,
   rounded up, and replaces the reservation. The proxy reads an answer to its end even when the
   caller has gone, because the provider bills what it generated.
+- **The end of an HTTP answer is not the end of the provider's.** Usage is taken only from a
+  whole answer: status 200, and either a body that is a finished message (it says why it
+  stopped) or a stream that reached the provider's own last event (`message_start`, a
+  `message_delta` with the reason, `message_stop`) with no `error` event in it, which the
+  provider can send in a stream that began as a success
+  (platform.claude.com/docs/en/build-with-claude/streaming, read 2026-12-01). A successful
+  answer that ends cleanly short of that is treated as usage that cannot be read.
+- **An answer that is not a success keeps its reservation.** Once a connection to the provider
+  has been made for a call, the reservation is replaced by the usage of a whole successful
+  answer or it is kept as spend, in full, and the proxy stops. No error is taken as not
+  billed: the provider's pages say what each error means (platform.claude.com/docs/en/api/errors,
+  read 2026-12-01) and none says that an error costs nothing, and the ceiling is not a bound if
+  it rests on a reading. So a rate limit (429), an overloaded provider (529) and a refused
+  request (400) each fail the run, by name, where an agent would have retried. A reservation
+  is given back without usage only when no connection was made, so that nothing of the call
+  left the runner. An error can be added as not billed when the provider says so in writing,
+  with the page it says it on.
 - **When usage cannot be read or priced** (an answer that broke off, a successful answer with
   no usage, a kind of token the model has no price for), the reservation stays as spend, in
   full, and the proxy stops forwarding for good. The run is reported as failed for that reason.
+- **When an answer is not the call that was reserved**, the same happens: an answer that names
+  another model than the one asked for, usage that reports a tier or a place of inference
+  other than the standard one, usage with more than one round of sampling in it (the limits
+  bound one round), or usage that costs more than the reservation, which means a pinned limit
+  or price is not the provider's.
 - `count_tokens` is forwarded without a reservation. Anthropic's documentation says of it:
   "Token counting is free to use but subject to requests per minute rate limits based on your
   usage tier" (platform.claude.com/docs/en/build-with-claude/token-counting, read 2026-12-01).
@@ -279,9 +308,13 @@ and code, made in its own pull request before any ORCA arm is compared.
 
 The boundary does not depend on the keys being real. It is checked on the GitHub-hosted runner
 the scheduled runs use, on every pull request that touches it and again at the start of every
-scheduled run, with a **canary**: a random string made in the job and handed to a proxy exactly
-as a key is, with a stand-in provider as the proxy's upstream. A check that fails stops the job
-before the step that has the secrets.
+scheduled run, with a **canary**: a random string made in the job and handed to a stand-in
+proxy, whose upstream is a stand-in provider on the runner's loopback. A stand-in proxy is the
+same code started another way, and it cannot hold a key: it reads the canary from a variable of
+its own (`ORCA_MEMORY_BENCH_STAND_IN_CANARY`), sends nothing that does not have the canary's
+fixed shape, and does not start while a provider's key variable is set, whatever is in it. A
+proxy started with a key has no option, argument or variable that names another host than its
+provider's. A check that fails stops the job before the step that has the secrets.
 
 | Claim | Check, run inside the sandbox as `orca-bench` unless said |
 | --- | --- |
@@ -344,6 +377,18 @@ listener of the agents' account and one that had joined the sandbox's network bo
 report's directory (`ENOENT`), and the background process it left was gone when it ended. The
 copy of the workspace, the probes and the graders' side are not built or tried.
 
+The proxy and the price file are built (`tools/benchmarks/memory/provider-proxy.js`,
+`prices.json`), and held to a stand-in provider by `tools/test/memory-benchmark-proxy.test.js`:
+the tests of claims 4 and 5 in the table above, with a random string where a key would be. The
+price file has one model, `claude-opus-5-5`, with the figures Anthropic published on
+2026-12-01: its worst case is 1,000,000 input tokens at the 1-hour cache write price and
+128,000 output tokens, $10.56 a call, so a ceiling below that forwards nothing. It has no
+OpenAI model, because that provider's published prices and limits have not been read, so the
+OpenAI proxy refuses every call. Every proxy those tests start is a stand-in proxy; none has
+been started with a key or towards a provider, and outside the tests nothing starts one. The gateway's hosted backends, which are what would call
+through a proxy's socket, are not built, so a report's cost does not qualify yet
+(`qualifies.cost` stays `false`).
+
 ## What is left
 
 - **Spend.** A misbehaving agent can use the run's budget, up to the ceiling.
@@ -394,6 +439,9 @@ Each step is its own pull request, and none before the fifth has a secret.
 Environment `memory-benchmark`: deployment branches `main` only, no required reviewers.
 Secrets `ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORCA_MEMORY_BENCH_OPENAI_API_KEY`, each a key
 made for this benchmark alone: for Anthropic, in a workspace of its own with a spend limit set.
+That workspace has to allow global inference: the proxy asks for it in every call, and "If a
+request specifies an `inference_geo` not in this list, the API returns a 400 error"
+(platform.claude.com/docs/en/build-with-claude/data-residency, read 2026-12-01).
 With one set, that provider's configuration runs and the others are NOT RUN by name; with none,
 the whole run is NOT RUN, which is not a pass.
 
