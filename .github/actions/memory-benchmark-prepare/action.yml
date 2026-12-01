@@ -1,0 +1,94 @@
+# What a job of the memory benchmark does before a run that is to be qualified (#1392, step 5:
+# "Order of the job" in docs/performance/memory-benchmark/CREDENTIALS.md), after the checkout
+# and `pnpm install`: it writes down which job it is, installs the agents from the committed
+# lock, makes the two accounts, shows that the sandbox is a boundary on this runner and that
+# the grading holds against work that attacks it, and builds the ORCA CLI.
+#
+# It is one list of steps for the scheduled job and for the job that takes the same path on a
+# pull request with a stand-in provider (memory-benchmark-agents.yml), so that what the second
+# shows is shown of the first. It names no secret and is given none: every step here is over
+# before a job starts a proxy.
+#
+# What it leaves in the runner's temporary directory, each file naming the job:
+#   job.json, install.json, boundary.json, grading.json (and grading-outside.json)
+# and `ORCA_MEMORY_BENCH_AGENTS` in the job's environment: where the agents are installed.
+name: "Memory benchmark: before the run"
+description: "The job's own file, the agents from the lock, the accounts, the boundary check and the grading acceptance check."
+
+runs:
+  using: composite
+  steps:
+    # What this run is, as the runner says it: the workflow, the run and its attempt, the
+    # commit, the ref and the event. Every program below that writes a report is given this
+    # file and copies it in, so a file of another run is never taken for one of this run's.
+    - name: Write down which job this is
+      shell: bash
+      run: node tools/benchmarks/memory/job.js --out "$RUNNER_TEMP/job.json"
+
+    # The whole dependency graph of the agents, from the lock committed beside their
+    # definitions: each package at one version, its archive checked against the lock's digest.
+    - name: Install the pinned agents outside the workspace, from the committed lock
+      shell: bash
+      run: |
+        set -euo pipefail
+        d="$RUNNER_TEMP/memory-benchmark-agents"
+        node tools/benchmarks/memory/install-agents.js "$d" --locked \
+          --job "$RUNNER_TEMP/job.json" --record "$RUNNER_TEMP/install.json"
+        echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
+
+    - name: Create the agents' account and the work's account
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+        sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-work
+
+    # The same check, with the same fixture, as the job "Memory benchmark boundary" makes
+    # (memory-benchmark-boundary.yml): the sandbox is a boundary on this runner, today.
+    - name: Plant a device file every account may write, outside /dev
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo mknod -m 666 /opt/orca-planted-device c 1 3
+        echo "to nowhere" > /opt/orca-planted-device
+
+    - name: The boundary check
+      shell: bash
+      run: |
+        set -euo pipefail
+        report="$RUNNER_TEMP/boundary.json"
+        sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+          --agents-account orca-bench --trusted-account "$USER" \
+          --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report" \
+          --job "$RUNNER_TEMP/job.json" \
+          --planted-device /opt/orca-planted-device
+        jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
+
+    # The harness starts the ORCA daemon from the built CLI.
+    - name: Build the ORCA CLI
+      shell: bash
+      run: pnpm exec tsc -b packages/cli
+
+    # The acceptance check of the grading: honest work, then work that tries each thing the
+    # table in CREDENTIALS.md says must come to nothing, then honest work again. What the
+    # attacking work printed is kept out of this log and out of the report, but for codes,
+    # counts and yes-or-no. The verdict is jq's, on the report this invocation wrote.
+    - name: The grading acceptance check
+      shell: bash
+      run: |
+        set -euo pipefail
+        ran=0
+        sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+          --agents-account orca-bench --trusted-account "$USER" \
+          --output "$RUNNER_TEMP/grading-output.txt" --report "$RUNNER_TEMP/grading-outside.json" \
+          --job "$RUNNER_TEMP/job.json" \
+          -- node tools/benchmarks/memory/sandbox/grading-check.js --job "$RUNNER_TEMP/job.json" \
+          --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+          --out "$RUNNER_TEMP/grading.json" || ran=$?
+        echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
+        jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
+          "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 || { echo "the check did not run to a good end outside a sandbox that was as described"; exit 1; }
+        jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \
+          || { echo "the grading does not hold"; exit 1; }
+        echo "every row of the grading acceptance check holds"
+        exit "$ran"

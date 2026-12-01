@@ -37,6 +37,13 @@
 # This is not the scheduled job, and the step passes only if that report qualifies for nothing
 # and says so.
 #
+# A second job, "as scheduled", takes the path the scheduled job is to take (#1392, step 5:
+# "Order of the job" in CREDENTIALS.md) with no key: the same steps, from the same files under
+# .github/actions/, with a stand-in provider on the runner's loopback and a stand-in proxy in
+# front of it, which sends a random canary where a key goes. The real Claude Code agent is
+# answered through that proxy, by its socket file, and the proxy's last state is one of the
+# files the report is qualified from.
+#
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
@@ -55,6 +62,7 @@ on:
       - tools/test/memory-benchmark-agents.test.js
       - tools/test/fixtures/memory-benchmark/**
       - .github/workflows/memory-benchmark-agents.yml
+      - .github/actions/memory-benchmark-*/**
   schedule:
     - cron: "23 7 * * 2"
   workflow_dispatch:
@@ -379,7 +387,134 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-  # What the job above uploaded, read back the way the gate's history is to read a scheduled
+  # The path of the scheduled job, with a stand-in for the provider and a canary for the key.
+  # The steps before the run, the run and the steps after it are the scheduled job's own
+  # (.github/actions/memory-benchmark-prepare, -run and -finish). What differs is the one step
+  # that starts the proxies, which here has no secret to name: the provider is a process on
+  # this runner's loopback that answers as the benchmark's stand-in model with no task does,
+  # and the proxy is the proxy's own code started as a stand-in, which cannot hold a key.
+  #
+  # The agent is the real Claude Code at its pinned version, asking for the model its
+  # definition names, so its calls are bounded and priced by the committed price file as a
+  # provider's would be. Nothing is billed: the report says so by a reason of its own
+  # (`no-provider-proxy`), and says that this is not the scheduled job. What this job shows
+  # is that the rest holds on this runner: the proxies' counts are the gateway's, and every
+  # row a step here judged holds when the report is qualified from the files.
+  as-scheduled:
+    name: memory benchmark job, as scheduled, with a stand-in provider (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - uses: ./.github/actions/memory-benchmark-prepare
+
+      # The step that, in the scheduled job, is the only one with secrets. Here it makes a
+      # random canary of the one shape a stand-in proxy sends, and starts the stand-in
+      # provider and then the proxy with it. The canary is in this step's environment and in
+      # those two processes, and nowhere else: not in a file, an argument or a later step.
+      # The socket file is in a directory of this job's account that is closed to every other
+      # and is not in the sandbox.
+      - name: Start a stand-in provider, and a stand-in proxy in front of it
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/proxies"
+          mkdir -m 700 "$d"
+          ORCA_MEMORY_BENCH_STAND_IN_CANARY="orca-canary-$(openssl rand -hex 16)"
+          export ORCA_MEMORY_BENCH_STAND_IN_CANARY
+          nohup node tools/benchmarks/memory/stand-in/provider.js \
+            --address-file "$d/address" --state-file "$d/provider.json" > "$d/provider.log" 2>&1 < /dev/null &
+          echo $! > "$d/provider.pid"
+          for _ in $(seq 100); do [[ -s "$d/address" ]] && break; sleep 0.1; done
+          [[ -s "$d/address" ]] || { echo "the stand-in provider did not start"; exit 1; }
+          nohup node tools/benchmarks/memory/provider-proxy.js --provider anthropic \
+            --prices tools/benchmarks/memory/prices.json --ceiling-micro-usd 50000000 \
+            --socket "$d/anthropic.sock" --state-file "$d/proxy-anthropic.json" \
+            --stand-in-host "$(cat "$d/address")" --job "$RUNNER_TEMP/job.json" > "$d/anthropic.log" 2>&1 < /dev/null &
+          echo $! > "$d/anthropic.pid"
+          for _ in $(seq 100); do [[ -S "$d/anthropic.sock" ]] && break; sleep 0.1; done
+          [[ -S "$d/anthropic.sock" ]] || { echo "the stand-in proxy did not start"; exit 1; }
+          echo "a stand-in provider and a stand-in proxy are running"
+
+      # A task none of whose checks runs the work and one whose checks do, under both baseline
+      # arms: 4 runs. The stand-in provider does no task's work, so a graded request fails its
+      # checks and the scripted person corrects it. A run is complete all the same.
+      - uses: ./.github/actions/memory-benchmark-run
+        with:
+          tasks: smoke,preference-changelog
+          configurations: claude-code
+          arms: no-memory,agent-memory
+          seeds: "1"
+          providers: anthropic
+
+      - uses: ./.github/actions/memory-benchmark-finish
+        if: always()
+
+      # What the qualified report has to say of this job, and what the stand-in provider
+      # counted. This is not the scheduled job and nothing was billed, so no figure qualifies,
+      # by those two reasons. Whatever else is true of the report stays in it. The rows of the
+      # files this job's own steps have judged have to hold here as well, and so does the
+      # comparison of the proxy's counts with the gateway's, which no step before this made.
+      # Every call the proxy forwarded reached the stand-in provider with the canary where a
+      # key goes, and nothing else reached it.
+      - name: What the report says of this job, and what the stand-in provider counted
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq --exit-status '.qualifies == {cost: false, leaks: false, grades: false}
+            and (.diagnostic | all(index("not-the-scheduled-job") != null))
+            and (.diagnostic.cost | index("no-provider-proxy") != null)
+            and .evidence.holds.job == false and .evidence.holds.provider == false' \
+            "$RUNNER_TEMP/qualified.json" > /dev/null 2>&1 \
+            || { echo "a report of this job qualifies, or does not say that it is not the scheduled job's and that no provider was called"; exit 1; }
+          jq --exit-status '.evidence.holds | .boundary and .grading and .outside and .install and .report and .counts' \
+            "$RUNNER_TEMP/qualified.json" > /dev/null 2>&1 \
+            || { echo "a row does not hold that has to hold of this job"; exit 1; }
+          echo "the report qualifies for nothing, by the job and by the stand-in proxy; every other row holds, the proxies' counts among them"
+          jq --exit-status --slurpfile provider "$RUNNER_TEMP/proxies/provider.json" \
+            '.standIn == true and .closed == true and .stopped == null and .forwarded > 0
+              and ($provider[0].calls | add) == .forwarded
+              and $provider[0].keys == {canary: .forwarded, other: 0, none: 0}
+              and $provider[0].notFound == 0' \
+            "$RUNNER_TEMP/evidence/proxy-anthropic.json" > /dev/null 2>&1 \
+            || { echo "what reached the stand-in provider is not what the proxy forwarded, each call with the canary"; exit 1; }
+          jq --raw-output '"\(.forwarded) calls were forwarded, each with the canary where a key goes"' \
+            "$RUNNER_TEMP/evidence/proxy-anthropic.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: memory-benchmark-as-scheduled
+          path: |
+            ${{ runner.temp }}/job.json
+            ${{ runner.temp }}/install.json
+            ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/grading-outside.json
+            ${{ runner.temp }}/grading.json
+            ${{ runner.temp }}/grading-output.txt
+            ${{ runner.temp }}/run.json
+            ${{ runner.temp }}/report.json
+            ${{ runner.temp }}/run-output.txt
+            ${{ runner.temp }}/proxies/provider.json
+            ${{ runner.temp }}/proxies/*.log
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/qualified.json
+            ${{ runner.temp }}/qualified.txt
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # What the two jobs above uploaded, read back the way the gate's history is to read a scheduled
   # run (tools/benchmarks/memory/history.js): the artifact GitHub lists under this run is
   # downloaded through the API, its files are read out of the archive as data, the qualified
   # report is made again from them, and the job the files name is held against what GitHub
@@ -387,10 +522,10 @@ jobs:
   # person started, every field of the job has to be GitHub's. A pull request's job runs on a
   # merge commit that the listing does not name, so there the workflow's ref, the commit and
   # the ref differ, and nothing else may: such a run is never one the gate counts. This job
-  # reads an artifact of its own attempt only, so a re-run has to be of the whole run.
+  # reads artifacts of its own attempt only, so a re-run has to be of the whole run.
   read-back:
     name: memory benchmark artifact, read back (linux)
-    needs: linux
+    needs: [linux, as-scheduled]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -409,15 +544,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          node tools/benchmarks/memory/history.js --run "$GITHUB_RUN_ID" --artifact memory-benchmark-agents \
-            --out "$RUNNER_TEMP/read-back.json"
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             differs='["workflow","sha","ref"]'
           else
             differs='[]'
           fi
-          jq --exit-status --argjson differs "$differs" \
-            '.artifact.read == true and .again == true and .differs == $differs' \
-            "$RUNNER_TEMP/read-back.json" > /dev/null 2>&1 \
-            || { echo "the artifact did not read back as this run's"; exit 1; }
-          echo "the artifact reads back, and gives its qualified report again"
+          for artifact in memory-benchmark-agents memory-benchmark-as-scheduled; do
+            node tools/benchmarks/memory/history.js --run "$GITHUB_RUN_ID" --artifact "$artifact" \
+              --out "$RUNNER_TEMP/read-back-$artifact.json"
+            jq --exit-status --argjson differs "$differs" \
+              '.artifact.read == true and .again == true and .differs == $differs' \
+              "$RUNNER_TEMP/read-back-$artifact.json" > /dev/null 2>&1 \
+              || { echo "the artifact $artifact did not read back as this run's"; exit 1; }
+            echo "the artifact $artifact reads back, and gives its qualified report again"
+          done"

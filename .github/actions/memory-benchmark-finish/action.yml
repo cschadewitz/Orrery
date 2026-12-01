@@ -1,0 +1,109 @@
+# What a job of the memory benchmark does after its run, whatever came of it (#1392, step 5:
+# "Order of the job" and "The job's evidence" in
+# docs/performance/memory-benchmark/CREDENTIALS.md): it stops the proxies, puts the job's files
+# together under the names a qualified report is made from, makes that report, makes it again
+# from an archive of the same files, and writes the summary.
+#
+# It is one list of steps for the scheduled job and for the job that takes its path on a pull
+# request with a stand-in provider. It names no secret and is given none. A job uses it with
+# `if: always()`: a proxy is stopped however the run ended, and a file that is not there is a
+# row that does not hold, which the report then says.
+#
+# What it leaves in the runner's temporary directory: `evidence/` (the files, each under its
+# name), `qualified.json` and `qualified.txt`. The job uploads them.
+name: "Memory benchmark: after the run"
+description: "Stops the proxies, gathers the job's evidence files and makes the qualified report from them."
+
+runs:
+  using: composite
+  steps:
+    # A proxy that is told to end closes, and the state it writes then is its last: it says
+    # so, and its counts are of everything it was ever asked. One that does not end in time
+    # is killed, and its state does not say that it closed.
+    - name: Stop the proxies
+      shell: bash
+      run: |
+        set -uo pipefail
+        shopt -s nullglob
+        for file in "$RUNNER_TEMP"/proxies/*.pid; do
+          pid="$(cat "$file")"
+          [[ "$pid" =~ ^[0-9]+$ ]] || continue
+          kill -TERM "$pid" 2> /dev/null || continue
+          for _ in $(seq 100); do kill -0 "$pid" 2> /dev/null || break; sleep 0.1; done
+          if kill -0 "$pid" 2> /dev/null; then
+            kill -KILL "$pid" 2> /dev/null
+            echo "$(basename "$file" .pid) did not end when it was told to, and was killed"
+          else
+            echo "$(basename "$file" .pid) ended"
+          fi
+        done
+
+    # The files a qualified report is made from, each under its name (report.js
+    # `EVIDENCE_FILES`, `PROXY_FILES`). A file that is not there is not made up.
+    - name: Put the job's evidence files together
+      shell: bash
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        e="$RUNNER_TEMP/evidence"
+        mkdir "$e"
+        put() { if [[ -f "$1" && ! -L "$1" ]]; then cp "$1" "$e/$2"; else echo "$2 is not there"; fi; }
+        put "$RUNNER_TEMP/job.json" job.json
+        put "$RUNNER_TEMP/boundary.json" boundary.json
+        put "$RUNNER_TEMP/grading.json" grading.json
+        put "$RUNNER_TEMP/run.json" outside.json
+        put "$RUNNER_TEMP/install.json" install.json
+        put "$RUNNER_TEMP/report.json" report.json
+        for state in "$RUNNER_TEMP"/proxies/proxy-*.json; do put "$state" "$(basename "$state")"; done
+
+    # The second half of the report's stamp (qualify.js): from the job's files, each under
+    # its name, and from nothing else. Then the same files and the report as an archive, laid
+    # out as the job's artifact is: the report is made again from the archive and has to come
+    # out the same, byte for byte (qualify.js --again). It is how a run's artifact is read
+    # before a gate counts it.
+    - name: Qualify the report from the job's files
+      shell: bash
+      run: |
+        set -euo pipefail
+        node tools/benchmarks/memory/qualify.js --evidence "$RUNNER_TEMP/evidence" --out "$RUNNER_TEMP/qualified.json" \
+          | tee "$RUNNER_TEMP/qualified.txt"
+        (cd "$RUNNER_TEMP" && zip -q artifact-check.zip qualified.json evidence/*.json)
+        node tools/benchmarks/memory/qualify.js --again "$RUNNER_TEMP/artifact-check.zip" > /dev/null
+        echo "made again from an archive of the same files, the report is the same"
+
+    - name: Summarize
+      if: always()
+      shell: bash
+      run: |
+        if [[ -f "$RUNNER_TEMP/boundary.json" ]]; then
+          {
+            echo "### The boundary check"
+            echo '```'
+            node tools/benchmarks/memory/sandbox/boundary-check.js --render "$RUNNER_TEMP/boundary.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        if [[ -f "$RUNNER_TEMP/grading.json" ]]; then
+          {
+            echo "### The grading acceptance check"
+            echo '```'
+            node tools/benchmarks/memory/sandbox/grading-check.js --render "$RUNNER_TEMP/grading.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        if [[ -f "$RUNNER_TEMP/run.json" ]]; then
+          {
+            echo "### The sandbox the harness stayed outside of"
+            echo '```'
+            node tools/benchmarks/memory/sandbox/run-outside.js --render "$RUNNER_TEMP/run.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        if [[ -f "$RUNNER_TEMP/qualified.txt" ]]; then
+          {
+            echo "### The report, qualified from the job's files"
+            echo '```'
+            cat "$RUNNER_TEMP/qualified.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi

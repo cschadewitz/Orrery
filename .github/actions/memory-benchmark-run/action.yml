@@ -1,0 +1,77 @@
+# The run of a job of the memory benchmark that is to be qualified (#1392, step 5: "Order of the
+# job" in docs/performance/memory-benchmark/CREDENTIALS.md): the harness and the model gateway
+# as the job's own account, outside the sandbox and in its network; the ORCA daemon and the
+# agents inside it as `orca-bench`; the work, where a check runs it, as `orca-work` in a
+# sandbox of its own; and every agent answered through the proxy of its provider, by the
+# proxy's socket file, which is not in the sandbox.
+#
+# It is the same step for the scheduled job and for the job that takes its path on a pull
+# request with a stand-in provider. It names no secret and is given none: the proxies were
+# started before it, by the job's own step, and hold whatever they hold. This step is given
+# their socket files and state files (`<dir>/<provider>.sock`, `<dir>/proxy-<provider>.json`
+# in the runner's temporary directory, under `proxies`).
+#
+# The harness's log holds what the agents' side said, so it goes to a file, and the step
+# prints its own words and checked numbers only. It leaves `run.json` (what run-outside.js
+# reports of the run), `report.json` (the harness's report) and `run-output.txt`.
+name: "Memory benchmark: the run"
+description: "The benchmark with the harness outside the sandbox, the agents inside, and the agents answered through the proxies."
+
+inputs:
+  tasks:
+    description: "The tasks, separated by commas."
+    required: true
+  configurations:
+    description: "The configurations, separated by commas."
+    required: true
+  arms:
+    description: "The arms, separated by commas."
+    required: true
+  seeds:
+    description: "The seeds, separated by commas."
+    required: true
+  providers:
+    description: "The providers whose proxies were started, separated by spaces."
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Run the benchmark with the harness outside the sandbox and the agents answered through the proxies
+      shell: bash
+      env:
+        # Inputs are data: they reach the script as variables, never as its text.
+        TASKS: ${{ inputs.tasks }}
+        CONFIGURATIONS: ${{ inputs.configurations }}
+        ARMS: ${{ inputs.arms }}
+        SEEDS: ${{ inputs.seeds }}
+        PROVIDERS: ${{ inputs.providers }}
+      run: |
+        set -euo pipefail
+        list='^[a-z0-9-]+(,[a-z0-9-]+)*$'
+        [[ "$TASKS" =~ $list && "$CONFIGURATIONS" =~ $list && "$ARMS" =~ $list && "$SEEDS" =~ ^[0-9]+(,[0-9]+)*$ ]] \
+          || { echo "the tasks, configurations, arms or seeds are not lists of names"; exit 2; }
+        proxies=()
+        for provider in $PROVIDERS; do
+          [[ "$provider" =~ ^[a-z]+$ ]] || { echo "a provider is not a name"; exit 2; }
+          proxies+=(--proxy "$provider=$RUNNER_TEMP/proxies/$provider.sock,$RUNNER_TEMP/proxies/proxy-$provider.json")
+        done
+        ran=0
+        sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+          --agents-account orca-bench --trusted-account "$USER" --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
+          --output "$RUNNER_TEMP/run-output.txt" --report "$RUNNER_TEMP/run.json" \
+          --job "$RUNNER_TEMP/job.json" \
+          -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
+          --task "$TASKS" --configuration "$CONFIGURATIONS" --arm "$ARMS" --seeds "$SEEDS" \
+          --agents "$ORCA_MEMORY_BENCH_AGENTS" "${proxies[@]}" \
+          --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+          --output "$RUNNER_TEMP/report.json" || ran=$?
+        echo "run-outside.js ended with $ran; the harness's output is in the artifact (run-output.txt)"
+        # The harness ran and every run completed, beside a sandbox every check of which held.
+        jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
+          "$RUNNER_TEMP/run.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
+        counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
+        jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] > 0 and .[0] == .[1])" \
+          "$RUNNER_TEMP/report.json" > /dev/null 2>&1 || { echo "not every run completed"; exit 1; }
+        jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/report.json"
+        exit "$ran"
