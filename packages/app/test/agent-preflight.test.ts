@@ -3,7 +3,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { machOArchitectureMismatch, inspectLocalTool } from "../src/main/first-run/agent-preflight.js";
+import {
+  machOArchitectureMismatch,
+  inspectLocalTool,
+  locateLocalCommand,
+} from "../src/main/first-run/agent-preflight.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -141,4 +145,20 @@ it("names OpenCode's ACP route only for its acp subcommand (#710)", async () => 
   expect((await inspectLocalTool({ id: "oc", command: opencode, env: {} })).evidence.configuredRoute).toBe(
     "unverified",
   );
+});
+it("says where a command resolves for Connect an agent (#1371), through PATH or as given, without running it", async () => {
+  const f = await fixture();
+  const sentinel = join(f.root, "not-executed");
+  await writeFile(f.command, `#!/bin/sh\nprintf 'executed' > '${sentinel}'\n`);
+  await chmod(f.command, 0o700);
+  const empty = join(f.root, "empty");
+  await mkdir(empty);
+  expect(await locateLocalCommand("codex-acp", [empty, f.bin].join(delimiter))).toEqual({
+    state: "handshake-required",
+    path: f.command,
+  });
+  expect(await locateLocalCommand(f.command, "")).toEqual({ state: "handshake-required", path: f.command });
+  expect(await locateLocalCommand("codex-acp", empty)).toEqual({ state: "missing" });
+  expect(await locateLocalCommand("./codex-acp", f.bin)).toEqual({ state: "missing" });
+  await expect(readFile(sentinel)).rejects.toMatchObject({ code: "ENOENT" });
 });

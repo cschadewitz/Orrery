@@ -25,6 +25,7 @@ import type { UpdateAction, UpdateSnapshot } from "./update-contract.js";
 import type { MacUpdateCommand, MacUpdateView } from "./mac-update-contract.js";
 import type { LinuxRestartState, LinuxUpdateAction, LinuxUpdateNotice } from "./linux-update-contract.js";
 import type { StoreSwitchState } from "./store-switch-contract.js";
+import type { AgentCommandLookup } from "./agent-presets.js";
 import type { DaemonRestartState } from "./daemon-restart-contract.js";
 import type {
   CheckoutEvidence,
@@ -329,6 +330,13 @@ export interface OrcaBridge {
     restart(confirmation?: string): Promise<BridgeResult<DaemonRestartState>>;
     dismiss(): Promise<BridgeResult<DaemonRestartState>>;
     subscribe(listener: (state: DaemonRestartState) => void): () => void;
+  };
+  /**
+   * "Connect an agent" (#1371): whether a command resolves on this computer, read without running
+   * it. A hint for the person; the daemon's own Test connection is the check that counts.
+   */
+  agentConnect?: {
+    detect(params: { command: string }): Promise<BridgeResult<AgentCommandLookup>>;
   };
   guidedLaunch?: {
     snapshot(): Promise<BridgeResult<GuidedLaunchSnapshot>>;
