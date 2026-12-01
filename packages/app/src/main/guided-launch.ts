@@ -41,9 +41,9 @@ function response(raw: LaunchResponse, mode: "direct" | "request"): LaunchRespon
   return { kind: "retry", receipt };
 }
 /** After a send, a storage refusal must not say "no run was submitted": recovery is the next step. */
-function afterSend<T>(work: () => T): T {
+async function afterSend<T>(work: () => Promise<T>): Promise<T> {
   try {
-    return work();
+    return await work();
   } catch (error) {
     if (isProtectedStorageRefusal(error)) throw error.at("after-send");
     throw error;
@@ -67,7 +67,7 @@ export class GuidedLaunchController {
     await connection.verifyReview(review);
     connection.assertCurrent();
     if (generation !== this.generation) throw new Error("The retained intent changed while review was pending.");
-    const record = this.journal.retainGuided(connection.scope, review);
+    const record = await this.journal.retainGuided(connection.scope, review);
     const existing = this.pending.get(record.id);
     if (existing) return existing;
     const work = this.send(connection, record);
@@ -85,10 +85,10 @@ export class GuidedLaunchController {
     connection.assertCurrent();
     const result = response(await connection.send(record), record.guided!.review.command.mode);
     connection.assertCurrent();
-    return afterSend(() => {
-      this.retainReceipt(connection, record, result);
+    return afterSend(async () => {
+      await this.retainReceipt(connection, record, result);
       return {
-        intent: this.journal.guidedList(connection.scope).find((r) => r.intentId === record.id)!,
+        intent: (await this.journal.guidedList(connection.scope)).find((r) => r.intentId === record.id)!,
         response: result,
       };
     });
@@ -96,20 +96,20 @@ export class GuidedLaunchController {
   async retained(): Promise<readonly RetainedLaunch[]> {
     const connection = await this.connect();
     connection.assertCurrent();
-    return this.journal.guidedList(connection.scope);
+    return await this.journal.guidedList(connection.scope);
   }
   async recover(id: string, action: "inspect" | "reconcile"): Promise<LaunchResponse> {
     const connection = await this.connect();
     connection.assertCurrent();
-    const record = this.journal.guided(connection.scope, id);
+    const record = await this.journal.guided(connection.scope, id);
     this.recovering.add(id);
     try {
       await connection.verifyRecovery(record);
       connection.assertCurrent();
-      this.journal.guided(connection.scope, id);
+      await this.journal.guided(connection.scope, id);
       const result = response(await connection.recover(record, action), record.guided!.review.command.mode);
       connection.assertCurrent();
-      afterSend(() => this.retainReceipt(connection, record, result));
+      await afterSend(() => this.retainReceipt(connection, record, result));
       return result;
     } finally {
       this.recovering.delete(id);
@@ -120,7 +120,7 @@ export class GuidedLaunchController {
       throw new Error("Inspect the pending original intent before abandoning it.");
     const connection = await this.connect();
     connection.assertCurrent();
-    this.journal.guided(connection.scope, id);
+    await this.journal.guided(connection.scope, id);
     if (!(await confirm())) return { abandoned: false };
     connection.assertCurrent();
     const current = await this.connect();
@@ -134,11 +134,15 @@ export class GuidedLaunchController {
       throw new Error("Authenticated intent scope changed during confirmation.");
     if (this.pending.has(id) || this.recovering.has(id))
       throw new Error("The original intent is pending; inspect it first.");
-    this.journal.abandon(connection.scope, id);
+    await this.journal.abandon(connection.scope, id);
     this.generation += 1;
     return { abandoned: true };
   }
-  private retainReceipt(connection: GuidedIntentConnection, record: IntentRecord, result: LaunchResponse): void {
+  private async retainReceipt(
+    connection: GuidedIntentConnection,
+    record: IntentRecord,
+    result: LaunchResponse,
+  ): Promise<void> {
     let operationId: string | undefined, admissionId: string | undefined;
     if (result.kind === "retry") {
       operationId = result.receipt.operationId;
@@ -148,7 +152,7 @@ export class GuidedLaunchController {
       admissionId = result.receipt.admissionId;
       if (result.kind === "direct") operationId = result.receipt.operationId;
     }
-    this.journal.recordGuidedReceipt(connection.scope, record.id, {
+    await this.journal.recordGuidedReceipt(connection.scope, record.id, {
       ...(operationId ? { operationId } : {}),
       ...(admissionId ? { admissionId } : {}),
     });

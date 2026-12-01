@@ -92,7 +92,7 @@ describe("protected guided intent recovery", () => {
       const f = fixture(mode);
       f.send.mockImplementationOnce(async () => {
         expect(existsSync(f.path)).toBe(true);
-        const record = f.journal.guided(f.scope, f.journal.guidedList(f.scope)[0]!.intentId);
+        const record = await f.journal.guided(f.scope, (await f.journal.guidedList(f.scope))[0]!.intentId);
         expect(record.guided!.review.command).toEqual(f.review.command);
         return mode === "direct"
           ? {
@@ -109,7 +109,7 @@ describe("protected guided intent recovery", () => {
       expect(result.intent.admissionId).toBe("admission");
       expect(result.intent.operationId).toBe(mode === "direct" ? "operation" : undefined);
       const restored = new AdmissionIntents(f.path, f.encryption);
-      expect(restored.guided(f.scope, result.intent.intentId).guided!.review.command).toEqual(f.review.command);
+      expect((await restored.guided(f.scope, result.intent.intentId)).guided!.review.command).toEqual(f.review.command);
       for (const needle of ["private task needle", "private Request body needle", f.scope.principalId])
         expect(readFileSync(f.path).toString()).not.toContain(needle);
       expect(JSON.stringify(result.intent)).not.toContain("needle");
@@ -119,8 +119,8 @@ describe("protected guided intent recovery", () => {
     const f = fixture();
     f.send.mockRejectedValueOnce(new Error("response lost"));
     await expect(f.controller.submit(f.review)).rejects.toThrow("response lost");
-    const id = f.journal.guidedList(f.scope)[0]!.intentId,
-      original = f.journal.guided(f.scope, id);
+    const id = (await f.journal.guidedList(f.scope))[0]!.intentId,
+      original = await f.journal.guided(f.scope, id);
     const recovered = new GuidedLaunchController(new AdmissionIntents(f.path, f.encryption), async () => f.connection);
     f.connection.recover = vi.fn<GuidedIntentConnection["recover"]>(async (record) => {
       expect(record.idempotencyKey).toBe(original.idempotencyKey);
@@ -181,8 +181,8 @@ describe("protected guided intent recovery", () => {
     await expect(f.controller.submit(f.review)).rejects.toThrow("checkout unavailable");
     expect(existsSync(f.path)).toBe(false);
     f.connection.verifyReview = async () => {};
-    const record = f.journal.retainGuided(f.scope, f.review);
-    expect(() => f.journal.guided({ ...f.scope, principalId: "bob" }, record.id)).toThrow("unavailable");
+    const record = await f.journal.retainGuided(f.scope, f.review);
+    await expect(f.journal.guided({ ...f.scope, principalId: "bob" }, record.id)).rejects.toThrow("unavailable");
     let stale = false;
     f.connection.assertCurrent = () => {
       if (stale) throw new Error("stale target");
@@ -195,15 +195,15 @@ describe("protected guided intent recovery", () => {
       };
     });
     await expect(f.controller.submit(f.review)).rejects.toThrow("stale target");
-    expect(f.journal.guided(f.scope, record.id).guided!.operationId).toBeUndefined();
+    expect((await f.journal.guided(f.scope, record.id)).guided!.operationId).toBeUndefined();
   });
   it("validates nested receipt kind and protects old palette records from guided replay", async () => {
     const f = fixture();
-    const old = f.journal.retain(f.scope, "other");
-    expect(new AdmissionIntents(f.path, f.encryption).retain(f.scope, "other")).toEqual(old);
-    const record = f.journal.retainGuided(f.scope, f.review);
-    expect(() => f.journal.retain(f.scope, "sample")).toThrow("guided intent");
-    expect(f.journal.list(f.scope)).toEqual([{ id: old.id, workflowId: "other" }]);
+    const old = await f.journal.retain(f.scope, "other");
+    expect(await new AdmissionIntents(f.path, f.encryption).retain(f.scope, "other")).toEqual(old);
+    const record = await f.journal.retainGuided(f.scope, f.review);
+    await expect(f.journal.retain(f.scope, "sample")).rejects.toThrow("guided intent");
+    expect(await f.journal.list(f.scope)).toEqual([{ id: old.id, workflowId: "other" }]);
     f.connection.recover = async () => ({
       kind: "retry",
       receipt: {
@@ -233,7 +233,7 @@ describe("protected guided intent recovery", () => {
     expect(stored.map((r) => [r.id, r.state])).toEqual([[intent.intentId, "retained"]]);
     expect(readFileSync(f.path).toString()).not.toContain("needle");
     const restored = new AdmissionIntents(f.path, f.encryption);
-    expect(restored.guided(f.scope, intent.intentId).guided!.review).toEqual(f.review);
+    expect((await restored.guided(f.scope, intent.intentId)).guided!.review).toEqual(f.review);
     expect(
       await new GuidedLaunchController(restored, async () => f.connection).recover(intent.intentId, "inspect"),
     ).toMatchObject({ kind: "retry" });

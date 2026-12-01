@@ -37,33 +37,33 @@ function fixture() {
   const scope: IntentScope = { target: "https://daemon.example", workspaceId: "workspace", principalId: "alice" };
   return { path, encryption, scope, journal: new AdmissionIntents(path, encryption) };
 }
-it("retains the same protected intent across renderer and process reconstruction and credential rotation", () => {
+it("retains the same protected intent across renderer and process reconstruction and credential rotation", async () => {
   const f = fixture();
-  const first = f.journal.retain(f.scope, "workflow-private");
-  expect(new AdmissionIntents(f.path, f.encryption).retain(f.scope, "workflow-private")).toEqual(first);
-  expect(f.journal.retain({ ...f.scope }, "workflow-private")).toEqual(first); // no credential or daemon-instance component
+  const first = await f.journal.retain(f.scope, "workflow-private");
+  expect(await new AdmissionIntents(f.path, f.encryption).retain(f.scope, "workflow-private")).toEqual(first);
+  expect(await f.journal.retain({ ...f.scope }, "workflow-private")).toEqual(first); // no credential or daemon-instance component
   const bytes = readFileSync(f.path).toString("utf8");
   for (const secret of [first.idempotencyKey, first.workflowId, first.principalId, first.workspaceId, first.target])
     expect(bytes).not.toContain(secret);
 });
-it("refuses implicit new work under changed principal, workspace or endpoint", () => {
+it("refuses implicit new work under changed principal, workspace or endpoint", async () => {
   const f = fixture();
-  f.journal.retain(f.scope, "workflow");
+  await f.journal.retain(f.scope, "workflow");
   for (const scope of [
     { ...f.scope, principalId: "bob" },
     { ...f.scope, workspaceId: "other" },
     { ...f.scope, target: "https://other.example" },
   ]) {
-    expect(() => f.journal.retain(scope, "workflow")).toThrow("another target or principal");
-    expect(f.journal.list(scope)).toEqual([]);
-    expect(() => f.journal.abandon(scope, f.journal.list(f.scope)[0]!.id)).toThrow("changed");
+    await expect(f.journal.retain(scope, "workflow")).rejects.toThrow("another target or principal");
+    expect(await f.journal.list(scope)).toEqual([]);
+    await expect(f.journal.abandon(scope, (await f.journal.list(f.scope))[0]!.id)).rejects.toThrow("changed");
   }
 });
-it("never replaces a corrupt or undecryptable journal with an empty namespace", () => {
+it("never replaces a corrupt or undecryptable journal with an empty namespace", async () => {
   const f = fixture();
-  f.journal.retain(f.scope, "workflow");
+  await f.journal.retain(f.scope, "workflow");
   writeFileSync(f.path, "corrupt");
-  expect(() => f.journal.retain(f.scope, "workflow")).toThrow("could not be verified");
+  await expect(f.journal.retain(f.scope, "workflow")).rejects.toThrow("could not be verified");
   expect(readFileSync(f.path, "utf8")).toBe("corrupt");
 });
 it.each(["unavailable", "basic_text"])(
@@ -115,11 +115,11 @@ it("cancel keeps the original intent; explicit abandon is durable and enables in
       runId: "run",
     }));
   const c = new AdmissionIntentController(f.journal, async () => ({ scope: f.scope, assertCurrent() {}, admit }));
-  const first = f.journal.retain(f.scope, "workflow");
+  const first = await f.journal.retain(f.scope, "workflow");
   expect(await c.abandon(first.id, async () => false)).toEqual({ abandoned: false });
-  expect(f.journal.retain(f.scope, "workflow").idempotencyKey).toBe(first.idempotencyKey);
+  expect((await f.journal.retain(f.scope, "workflow")).idempotencyKey).toBe(first.idempotencyKey);
   await c.abandon(first.id, async () => true);
-  expect(new AdmissionIntents(f.path, f.encryption).retain(f.scope, "workflow").idempotencyKey).not.toBe(
+  expect((await new AdmissionIntents(f.path, f.encryption).retain(f.scope, "workflow")).idempotencyKey).not.toBe(
     first.idempotencyKey,
   );
   expect(admit).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ it("fences stale connection before admission and after confirmation", async () =
     },
     admit,
   }));
-  const intent = f.journal.retain(f.scope, "workflow");
+  const intent = await f.journal.retain(f.scope, "workflow");
   await expect(
     c.abandon(intent.id, async () => {
       stale = true;
@@ -143,7 +143,7 @@ it("fences stale connection before admission and after confirmation", async () =
     }),
   ).rejects.toThrow("stale target");
   await expect(c.start("workflow")).rejects.toThrow("stale target");
-  expect(f.journal.retain(f.scope, "workflow")).toEqual(intent);
+  expect(await f.journal.retain(f.scope, "workflow")).toEqual(intent);
   expect(admit).not.toHaveBeenCalled();
 });
 it("current expired/revoked authority blocks before a durable intent or admission is created", async () => {
@@ -152,11 +152,11 @@ it("current expired/revoked authority blocks before a durable intent or admissio
     throw new Error("AUTH_INVALID");
   });
   await expect(c.start("workflow")).rejects.toThrow("AUTH_INVALID");
-  expect(f.journal.list(f.scope)).toEqual([]);
+  expect(await f.journal.list(f.scope)).toEqual([]);
 });
 it("does not turn an earlier retry delayed in discovery into new work after abandon", async () => {
   const f = fixture();
-  const intent = f.journal.retain(f.scope, "workflow");
+  const intent = await f.journal.retain(f.scope, "workflow");
   const admit = vi.fn(async () => ({
     state: "accepted" as const,
     operationId: "operation",
@@ -180,13 +180,13 @@ it("does not turn an earlier retry delayed in discovery into new work after aban
   release();
   await expect(pending).rejects.toThrow("Run intent changed");
   expect(admit).not.toHaveBeenCalled();
-  expect(f.journal.list(f.scope)).toEqual([]);
+  expect(await f.journal.list(f.scope)).toEqual([]);
   await c.start("workflow");
   expect(admit).toHaveBeenCalledOnce();
 });
 it("rechecks current principal after abandon confirmation and permits same-principal credential rotation", async () => {
   const f = fixture();
-  const intent = f.journal.retain(f.scope, "workflow");
+  const intent = await f.journal.retain(f.scope, "workflow");
   let scope = f.scope,
     revoked = false;
   const c = new AdmissionIntentController(f.journal, async () => {
@@ -207,7 +207,7 @@ it("rechecks current principal after abandon confirmation and permits same-princ
     }),
   ).rejects.toThrow("AUTH_INVALID");
   revoked = false;
-  expect(f.journal.list(f.scope)).toHaveLength(1);
+  expect(await f.journal.list(f.scope)).toHaveLength(1);
   await expect(
     c.abandon(intent.id, async () => {
       scope = { ...f.scope };
@@ -239,7 +239,7 @@ it("keeps starting runs past 1000 start/abandon cycles across workspaces, holdin
   for (let i = 0; i < 1100; i++) {
     scope = scopes[i % scopes.length]!;
     await expect(c.start(`workflow-${i % 7}`)).resolves.toEqual({ runId: "run" });
-    const [intent] = f.journal.list(scope);
+    const [intent] = await f.journal.list(scope);
     await expect(c.abandon(intent!.id, async () => true)).resolves.toEqual({ abandoned: true });
   }
   expect(admit).toHaveBeenCalledTimes(1100);
@@ -248,14 +248,14 @@ it("keeps starting runs past 1000 start/abandon cycles across workspaces, holdin
   // The compacted journal is still the encrypted one, and survives a restart.
   scope = f.scope;
   await c.start("workflow");
-  const live = f.journal.retain(f.scope, "workflow");
+  const live = await f.journal.retain(f.scope, "workflow");
   expect(stored(f)).toEqual([live]);
-  expect(new AdmissionIntents(f.path, f.encryption).retain(f.scope, "workflow")).toEqual(live);
+  expect(await new AdmissionIntents(f.path, f.encryption).retain(f.scope, "workflow")).toEqual(live);
   for (const plain of [live.idempotencyKey, live.workflowId, live.principalId]) {
     expect(readFileSync(f.path).toString("utf8")).not.toContain(plain);
   }
 });
-it("compacts a journal an earlier version filled with abandoned records, keeping every unresolved one", () => {
+it("compacts a journal an earlier version filled with abandoned records, keeping every unresolved one", async () => {
   const f = fixture();
   const unresolved = [record(f, 0, "retained"), record(f, 500, "retained"), record(f, 999, "retained")];
   seed(
@@ -265,21 +265,21 @@ it("compacts a journal an earlier version filled with abandoned records, keeping
       (_, i) => unresolved.find((r) => r.workflowId === `workflow-${i}`) ?? record(f, i, "abandoned"),
     ),
   );
-  const fresh = f.journal.retain(f.scope, "new-workflow");
+  const fresh = await f.journal.retain(f.scope, "new-workflow");
   expect(stored(f)).toEqual([...unresolved, fresh]);
   // Each unresolved intent still retries with its original key, from a reopened journal too.
   const reopened = new AdmissionIntents(f.path, f.encryption);
-  for (const r of unresolved) expect(reopened.retain(f.scope, r.workflowId)).toEqual(r);
-  expect(reopened.list(f.scope).map((r) => r.id)).toEqual([...unresolved, fresh].map((r) => r.id));
+  for (const r of unresolved) expect(await reopened.retain(f.scope, r.workflowId)).toEqual(r);
+  expect((await reopened.list(f.scope)).map((r) => r.id)).toEqual([...unresolved, fresh].map((r) => r.id));
 });
-it("never prunes unresolved intents: at the live cap it refuses new work and says why", () => {
+it("never prunes unresolved intents: at the live cap it refuses new work and says why", async () => {
   const f = fixture();
   const live = Array.from({ length: 1000 }, (_, i) => record(f, i, "retained"));
   seed(f, live);
   const before = readFileSync(f.path);
   let message = "";
   try {
-    f.journal.retain(f.scope, "one-too-many");
+    await f.journal.retain(f.scope, "one-too-many");
   } catch (error) {
     message = (error as Error).message;
   }
@@ -288,12 +288,12 @@ it("never prunes unresolved intents: at the live cap it refuses new work and say
   expect(message).not.toMatch(/keychain/i);
   expect(readFileSync(f.path).equals(before)).toBe(true);
   // An unresolved intent is still reachable for retry at the cap.
-  expect(f.journal.retain(f.scope, "workflow-7")).toEqual(live[7]);
+  expect(await f.journal.retain(f.scope, "workflow-7")).toEqual(live[7]);
   // Abandoning one frees exactly one place; the other 999 keep their keys.
-  f.journal.abandon(f.scope, live[3]!.id);
-  const fresh = f.journal.retain(f.scope, "one-too-many");
+  await f.journal.abandon(f.scope, live[3]!.id);
+  const fresh = await f.journal.retain(f.scope, "one-too-many");
   expect(stored(f)).toEqual([...live.filter((_, i) => i !== 3), fresh]);
-  expect(() => f.journal.retain(f.scope, "and-another")).toThrow("Too many retained run intents");
+  await expect(f.journal.retain(f.scope, "and-another")).rejects.toThrow("Too many retained run intents");
 });
 it.each(["prepared", "recoverable-failure"] as const)(
   "retains unresolved %s through restart and retries the same key",
@@ -314,6 +314,6 @@ it.each(["prepared", "recoverable-failure"] as const)(
     }
     expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(1);
-    expect(f.journal.list(f.scope)).toHaveLength(1);
+    expect(await f.journal.list(f.scope)).toHaveLength(1);
   },
 );
