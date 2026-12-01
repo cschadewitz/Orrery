@@ -1,6 +1,8 @@
 # What the report of run-outside.js has to say of a command of the benchmark's job: the
 # sandbox was made, the eight checks of what a probe saw in it held, and the command ran
-# outside it to its end with status 0.
+# outside it to its end with status 0, with nothing gone wrong around it: a report that names
+# an error, of anything, is not one of a command that ran to a good end, whatever the
+# command's status.
 #
 # Which checks have to be there is said by name (closed-ids.jq), not by number: a report in
 # which one is missing, is there twice, or has another name is not one of a command that ran
@@ -13,4 +15,5 @@ alone(
   and .command.status == 0
   and ([.closed[].id] == outside)
   and (.closed | all(.ok == true))
+  and (.error == null)
 )
