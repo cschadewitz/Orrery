@@ -397,7 +397,7 @@ it("applies only the catalog its save acknowledged: a refresh in between sends n
 });
 it("inserts a variable at the cursor from the Insert variable menu (#1380)", async () => {
   mount();
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
   const at = source.indexOf("Review ") + "Review ".length;
   control.setSelectionRange(at, at);
@@ -412,7 +412,7 @@ it("inserts a variable at the cursor from the Insert variable menu (#1380)", asy
 it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#1473 review)", async () => {
   const crlf = source.replace(/\n/g, "\r\n");
   const f = mount(false, false, [], false, undefined, crlf);
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   // A browser's textarea shows the CRLF source as LF and counts offsets in it; happy-dom keeps
   // CRLF, so the textarea is given a browser's view here.
   const shown = source;
@@ -443,7 +443,7 @@ it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#147
 });
 it("offers no Insert variable on a source it cannot edit", async () => {
   mount(false, false, [], true);
-  await screen.findByRole("textbox", { name: /^Template source/ });
+  await screen.findByRole("textbox", { name: /^Prompt template text/ });
   expect(screen.queryByRole("button", { name: "Insert variable" })).toBeNull();
 });
 it("retains the template source through navigation and hides it when source authority is withdrawn", async () => {

@@ -247,7 +247,7 @@ export function TemplateAuthoringEditor({
             label: variable.label,
             hint: variable.group,
           }))}
-          note="Inserted at the cursor in the template source."
+          note="Inserted at the cursor in the prompt template text."
           onChoose={(item) => {
             const variable = variables[Number(item.id)];
             const area = sourceRef.current;
