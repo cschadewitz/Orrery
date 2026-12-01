@@ -1,0 +1,95 @@
+# Connect an agent
+
+The Agents surface's **Connect an agent** (also in the command palette, and beside "Add agents
+entry" in Config's form) adds an agent in four steps: choose it, check that its command is
+installed and sign it in yourself, pick its roles and an optional default model, then save and
+test. It writes the same `agents:` entry you would write by hand, through Config's own validate,
+save and apply, restarts the daemon when the change needs it, and runs **Test connection**.
+Cancelling before the last step writes nothing.
+
+The app installs nothing and signs in to nothing. It shows the install and sign-in commands
+below for you to run in a terminal, and looks for the command on the computer running the app
+(the daemon starts the agent where it runs, so Test connection is the check that counts).
+
+Each choice is the documented launch profile, listed here. `packages/app/src/agent-presets.ts`
+holds the same values, and `packages/app/test/agent-presets-docs.test.ts` fails if the two differ
+or if a pinned version here differs from the one the agent's acceptance workflow runs.
+
+| Agent | Command and arguments | Install | Sign-in | Profile |
+| --- | --- | --- | --- | --- |
+| Claude Code | `claude-agent-acp` | `npm install -g @agentclientprotocol/claude-agent-acp@0.109.1` | `claude /login` | [below](#claude-code) |
+| Codex | `codex-acp` | `npm install -g @agentclientprotocol/codex-acp@2.9.0 @openai/codex@0.171.0` | `codex login` | [below](#codex) |
+| Gemini CLI | `gemini --acp` | `npm install -g @google/gemini-cli@0.70.0` | `GEMINI_CLI_HOME=<Gemini home> <command>` | [below](#gemini-cli) |
+| GitHub Copilot CLI | absolute path, `--acp --stdio --no-auto-update --disable-builtin-mcps --no-ask-user` | `PREFIX="$HOME/.local/share/orca-agents/copilot-cli/1.0.114" && mkdir -p "$PREFIX" && cd "$PREFIX" && npm init -y >/dev/null && npm install --ignore-scripts @github/copilot-linux-x64@1.0.114` | `COPILOT_HOME=<Copilot profile> <command> login` | [copilot-cli.md](copilot-cli.md) |
+| Cline | absolute path, `--acp --config <config directory>` | `npm install --prefix /opt/orca-providers/cline/3.0.75 --ignore-scripts @cline/cli-linux-x64@3.0.75` | `<command> auth --config <config directory>` | [cline.md](cline.md) |
+| OpenCode | absolute path, `acp --hostname 127.0.0.1 --port 0 --pure --log-level WARN` | the [setup steps](../preparation/opencode-acp-710/setup-preflight.md) (a verified binary, not one command) | `env HOME=<profile root>/home XDG_CONFIG_HOME=<profile root>/xdg/config XDG_DATA_HOME=<profile root>/xdg/data XDG_STATE_HOME=<profile root>/xdg/state XDG_CACHE_HOME=<profile root>/xdg/cache OPENCODE_CONFIG=<profile root>/opencode.isolated.json OPENCODE_DISABLE_PROJECT_CONFIG=1 <command> auth login` | [agent-support.md](../agent-support.md#opencode-1194) |
+| pi | `pi-acp` | `npm install -g pi-acp@0.0.35 @earendil-works/pi-coding-agent@1.6.0` | `PI_CODING_AGENT_DIR=<pi agent directory> pi` | [below](#pi) |
+
+Where a profile takes a secret (an API key), the app writes a [secret reference](../WORKFLOWS.md#secret-references)
+with the id you give, never a key. Test connection cannot deliver secrets (#336), so an agent
+that uses one is saved but reported as not tested; its first run is its test.
+
+## Claude Code
+
+The ACP adapter, `@agentclientprotocol/claude-agent-acp`. Its sign-in is Claude Code's own
+(`claude /login`, so Claude Code needs to be installed for it as well), or an
+`ANTHROPIC_API_KEY` secret reference. What ORCA checks is in
+[agent-hook-coverage.md](../agent-hook-coverage.md#claude-agentclientprotocolclaude-agent-acp-01091).
+
+```yaml
+  - id: claude
+    name: Claude Code
+    command: claude-agent-acp
+    roles: [builder, reviewer]
+```
+
+## Codex
+
+The ACP adapter, `@agentclientprotocol/codex-acp`, with the Codex it was verified with. Sign in
+with `codex login`.
+
+```yaml
+  - id: codex
+    name: Codex
+    command: codex-acp
+    roles: [builder, reviewer]
+```
+
+## Gemini CLI
+
+Gemini CLI's own ACP mode, with a Gemini home of its own
+([agent-hook-coverage.md](../agent-hook-coverage.md#gemini-cli-googlegemini-cli-0700)). Sign in by
+starting it once in a terminal with that home, or give an API key as a secret reference.
+
+```yaml
+  - id: gemini
+    name: Gemini CLI
+    command: gemini
+    args: [--acp]
+    env:
+      GEMINI_CLI_HOME: /path/to/an/orca-only/gemini-home
+    roles: [builder, reviewer]
+```
+
+## pi
+
+`pi-acp` with the pi it starts pinned, and an agent directory of its own
+([agent-hook-coverage.md](../agent-hook-coverage.md#pi-pi-acp-0035-with-earendil-workspi-coding-agent-160)).
+**pi runs every tool call without asking ORCA: run it only inside an operating-system sandbox.**
+Sign in by starting pi once with that agent directory.
+
+```yaml
+  - id: pi
+    name: pi
+    command: pi-acp
+    env:
+      PI_CODING_AGENT_DIR: /path/to/an/orca-only/pi-agent
+      PI_ACP_PI_COMMAND: /path/to/pi
+    roles: [builder]
+```
+
+## Another command
+
+Any agent that speaks ACP over stdio: its command and its arguments, separated by spaces. An
+argument that contains a space, environment variables and everything else about an agent are
+edited in Config.
