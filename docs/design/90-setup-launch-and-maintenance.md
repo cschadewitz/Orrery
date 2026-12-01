@@ -97,8 +97,12 @@ run that names the pack), each with what uses it; the editor beside it shows the
 
 The template studio is for authoring prompt templates. It has a catalog of template ids, each
 template's declared context, its versions and known uses, and editable Markdown with front
-matter. It also has fixture inputs for a rendered preview, validation errors from the daemon,
-and a change review. **Insert variable** (`template-authoring/variables.ts`) puts what a template
+matter. It also has a preview form, validation errors from the daemon, and a change review. The
+preview form (`template-authoring/preview-form.ts`) asks for what the previewed template and the
+partials it includes read: a body for each artifact it requires or names, a value for each context
+path, and a list, one item per line, for each path a `{{#each}}` walks. Nothing real is read. When
+the daemon cannot render the preview, it says why (an unknown function, a bound it hit), and the
+editor shows that reason. **Insert variable** (`template-authoring/variables.ts`) puts what a template
 can read at the cursor: the artifacts it declares in `requires:` first, then the documented context
 (`docs/DATA-MODEL.md`, "Expression / template context"), then the catalog's partials by exact id. The mounted flow (`template-authoring/surface.tsx`) changes a template in one
 review and one confirmation (#1380):

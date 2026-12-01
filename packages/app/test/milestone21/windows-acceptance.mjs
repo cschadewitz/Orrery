@@ -1038,14 +1038,16 @@ async function templates() {
   await studio()
     .getByLabel(/^Pack\s*templatePack/)
     .fill("strict");
+  // The preview form asks for what the strict variant and its partial read (#1380).
   await studio()
-    .getByLabel(/^Preview fixtures\s*fixtures/)
-    .fill(
-      JSON.stringify({
-        values: { task: "Synthetic task", marker: "Synthetic partial" },
-        artifacts: { intent: "Synthetic intent" },
-      }),
-    );
+    .getByLabel(/^task\s*preview\.value\.task/)
+    .fill("Synthetic task");
+  await studio()
+    .getByLabel(/^marker\s*preview\.value\.marker/)
+    .fill("Synthetic partial");
+  await studio()
+    .getByLabel(/^intent artifact\s*preview\.artifact\.intent/)
+    .fill("Synthetic intent");
   currentOperation = "template-preview-prompt";
   await studio().getByRole("button", { name: "Preview prompt", exact: true }).click();
   await waitUntil(

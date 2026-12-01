@@ -73,6 +73,11 @@ export interface PromptPreview {
   readonly text: string;
 }
 
+/** A preview the daemon refused, with its reason (#1380): what the author needs to fix. */
+export class PreviewRefusal extends Error {
+  override readonly name = "PreviewRefusal";
+}
+
 export type PublicationResult =
   | { readonly status: "saved"; readonly candidateRevision: string; readonly snapshot: AuthoringSnapshot }
   | { readonly status: "conflict" | "invalid" | "denied"; readonly errors: readonly AuthoringError[] };

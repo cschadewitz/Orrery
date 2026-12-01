@@ -391,6 +391,27 @@ describe("production template authoring", () => {
     expect(result.text).not.toMatch(/configured-secret-canary|sk-abcdefghijklmnopqrstuvwxyz/);
     expect(result.text).toContain("[REDACTED]");
   });
+  it("a preview the renderer refuses says why (#1380)", async () => {
+    const f = await fixture();
+    const preview = (body: string) =>
+      f.model.templates.preview(
+        {
+          candidate: f.candidate(f.sourceText + body),
+          target,
+          expectedCatalogRevision: f.catalog.catalogRevision,
+          expectedConfigGeneration: f.catalog.generation,
+          id: "sdlc/review",
+          fixtures: { values: { secretValue: "fixture-canary" }, artifacts: {} },
+        },
+        authorize,
+      );
+    await expect(preview("\n{{ shout(secretValue) }}\n")).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: "Preview could not render: unknown function shout()",
+    });
+    const refused = await preview("\n{{ shout(secretValue) }}\n").catch((error: Error) => error.message);
+    expect(refused).not.toContain("fixture-canary");
+  });
   it("authenticated discovery withholds methods from viewers and read-only mode omits mutations", async () => {
     const f = await fixture(true, true);
     const hello = await f.client!.hello("test");
@@ -489,7 +510,7 @@ describe("production template authoring", () => {
       .catch((error: unknown) => error);
     expect(result).toMatchObject({
       code: "CONFIG_INVALID",
-      message: expect.stringContaining("Fixture preview refused"),
+      message: `Preview could not render: preview ${kind === "output" ? "output" : "operation"} bound exceeded`,
     });
     expect(String(result)).not.toContain("configured-secret-canary");
   });

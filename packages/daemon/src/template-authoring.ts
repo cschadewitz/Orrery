@@ -426,8 +426,15 @@ export class TemplateAuthoringService {
           maxOperations: 100_000,
         },
       );
-    } catch {
-      invalid("Fixture preview refused. Check fixture shapes and reduce output or iteration size.");
+    } catch (error) {
+      // The renderer's own reason (#1380): an expression it cannot read, a missing partial, a
+      // bound it hit. It names template text and paths, never fixture values, and is redacted as the
+      // rendered text is.
+      const reason =
+        error instanceof OrcaError
+          ? redactPreview(error.message.slice(0, 500), loaded.view.config.parsed)
+          : "the template could not be rendered";
+      invalid(`Preview could not render: ${reason}`);
     }
     if (text.length > 262_144) invalid("Rendered prompt exceeds the preview bound.");
     await authorize();

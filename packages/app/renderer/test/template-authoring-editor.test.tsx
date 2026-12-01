@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TemplateAuthoringEditor } from "../src/template-authoring/editor.js";
 import { TemplateAuthoringController } from "../src/template-authoring/controller.js";
-import type { AuthoringPorts, AuthoringSnapshot, PromptPreview } from "../src/template-authoring/model.js";
+import {
+  PreviewRefusal,
+  type AuthoringPorts,
+  type AuthoringSnapshot,
+  type PromptPreview,
+} from "../src/template-authoring/model.js";
 import { CommandPalette } from "../src/palette/command-palette.js";
 import { useCommandPalette } from "../src/palette/use-command-palette.js";
 import { harness, stubMatchMedia } from "./harness.js";
@@ -99,9 +104,7 @@ function changePreviewControl(control: "selection" | "pack" | "fixtures") {
   if (control === "pack")
     fireEvent.change(screen.getByRole("textbox", { name: /^Pack/ }), { target: { value: "strict" } });
   if (control === "fixtures")
-    fireEvent.change(screen.getByRole("textbox", { name: /Preview fixtures/ }), {
-      target: { value: '{"values":{"sample":"changed"},"artifacts":{}}' },
-    });
+    fireEvent.change(screen.getByRole("textbox", { name: /^spec artifact/ }), { target: { value: "changed" } });
 }
 
 const twoAssets: AuthoringSnapshot = {
@@ -264,9 +267,9 @@ describe("template authoring editor", () => {
 
   it("shows fixture-only preview fallback and exact partial resolution with identical inputs", async () => {
     const { preview } = mount();
-    const fixture = { values: { workItem: { title: "Sample" } }, artifacts: { spec: "A synthetic spec" } };
-    fireEvent.change(screen.getByRole("textbox", { name: /Preview fixtures/ }), {
-      target: { value: JSON.stringify(fixture) },
+    const fixture = { values: {}, artifacts: { spec: "A synthetic spec" } };
+    fireEvent.change(screen.getByRole("textbox", { name: /^spec artifact/ }), {
+      target: { value: "A synthetic spec" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
     await screen.findByLabelText("Rendered prompt");
@@ -279,14 +282,32 @@ describe("template authoring editor", () => {
     expect(screen.getByText(/Rendered sdlc\/review \(base fallback\).*partials\/context/)).toBeTruthy();
   });
 
-  it("blocks malformed artifact fixtures and links errors to the fixture control", () => {
+  it("builds the preview form from what the template reads", async () => {
     const { preview } = mount();
-    fireEvent.change(screen.getByRole("textbox", { name: /Preview fixtures/ }), {
-      target: { value: '{"values":{},"artifacts":{"spec":123}}' },
+    fireEvent.change(sourceControl(), {
+      target: {
+        value: source + "{{ workItem.title }}\n{{#each workItem.acceptanceCriteria as c}}- {{ c }}\n{{/each}}",
+      },
     });
-    expect(screen.getByRole("textbox", { name: /Preview fixtures/ }).getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(screen.getByRole("textbox", { name: /^spec artifact/ }), { target: { value: "The spec" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^workItem\.title/ }), { target: { value: "Sample" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^workItem\.acceptanceCriteria \(one per line\)/ }), {
+      target: { value: "first\n\nsecond\n" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
-    expect(preview).not.toHaveBeenCalled();
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
+    expect(preview.mock.calls[0]?.[3]).toEqual({
+      values: { workItem: { title: "Sample", acceptanceCriteria: ["first", "second"] } },
+      artifacts: { spec: "The spec" },
+    });
+  });
+
+  it("shows the daemon's reason when it refuses a preview", async () => {
+    mount({
+      preview: () => Promise.reject(new PreviewRefusal("Preview could not render: unknown function shout")),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
+    expect(await screen.findByText("Preview failed: Preview could not render: unknown function shout")).toBeTruthy();
   });
 
   it("validates, saves and cancels through the existing keyboard palette with focus restored", async () => {
