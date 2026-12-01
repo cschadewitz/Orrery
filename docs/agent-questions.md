@@ -82,6 +82,10 @@ answer: `{"action":"accept","content":{...}}` or `{"action":"decline"}`
 sees a free-text question whose plain text answers are refused, so nothing reaches the agent by
 accident.
 
+The operator surface (`docs/mcp-operator.md`) answers one the same way: its `inputs` page shows
+a live question's `form` (and none of the rest of its context), and `operator.answer` with
+`lifetime: "live"` delivers the JSON answer into the turn, checked against the form as above.
+
 Code: `packages/core/src/model/elicitation.ts` (the form and the answer check),
 `packages/agents/src/acp-session.ts` (`askElicitation`), `packages/engine/src/orchestrator.ts`
 and `live-input.ts`, `packages/app/renderer/src/attention/question-card.tsx`.

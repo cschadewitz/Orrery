@@ -390,6 +390,57 @@ it("preserves input identity without plan permissions and rejects expired legacy
   expect((await f.model.page(params({ collection: "inputs" }))).items).toEqual([]);
 });
 
+it("shows a live agent question's form, and never a question with no live turn (#1133)", async () => {
+  const { operatorEventCollections } = await import("../src/operator-read-model.js");
+  const events = new InMemoryEventStore();
+  await events.append({
+    type: "run.created",
+    runId: "run",
+    payload: { workflowId: "wf", workflowVersion: "1", vars: {}, workspace: { hostId: "local", cwd: "/private" } },
+  });
+  const form = {
+    message: "Which database?",
+    fields: [{ key: "db", kind: "choice", required: true, options: [{ value: "pg", label: "Postgres" }] }],
+  };
+  const live = { instanceId: "boot", sessionId: "s", turnId: "t", invocationId: "i" };
+  for (const [requestId, liveDecision] of [
+    ["asked", live],
+    ["parked", undefined],
+  ] as const)
+    await events.append({
+      type: "human.requested",
+      runId: "run",
+      payload: {
+        requestId,
+        stepRunId: "step",
+        kind: "question",
+        question: form.message,
+        options: [],
+        context: { elicitation: form, toolCallId: "PRIVATE-TOOL" },
+        ...(liveDecision ? { liveDecision } : {}),
+      },
+    });
+  const f = fixture([], {
+    collections: operatorEventCollections({
+      events,
+      allowsRun: async () => true,
+      liveState: () => "pending",
+      liveRevision: () => "1",
+    }),
+  });
+  f.principal({ ...owner(), permissions: new Set(["runs.read"]) });
+  const page = await f.model.page(params({ collection: "inputs" }));
+  expect(page.items).toHaveLength(1);
+  expect(page.items[0]).toMatchObject({
+    id: "asked",
+    kind: "question",
+    form,
+    live: { target: { runId: "run", requestId: "asked", ...live }, state: "pending" },
+  });
+  // The form is shown; the rest of the context is not.
+  expect(JSON.stringify(page)).not.toContain("PRIVATE-TOOL");
+});
+
 it("requires run-read as well as artifact-read before advertising or opening artifact pages", async () => {
   const open = vi.fn();
   const f = fixture([], { collections: { artifacts: open } });

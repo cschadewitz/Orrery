@@ -227,7 +227,10 @@ A durable answer is:
 A live answer instead has `lifetime:"live"` and an exact `live` object containing all seven
 fields: runId, stepRunId, requestId, instanceId, sessionId, turnId, invocationId. It has no resume
 flag. Neither form accepts `always`; standing permission writes are outside this interface.
-The current one-time option ID and optional note pass through unchanged. The note is rationale,
+The current one-time option ID and optional note pass through unchanged. An agent's question
+(#1133) is a live input whose `inputs` row carries its `form`; its answer is a live decision whose
+`optionId` is the JSON `{"action":"accept","content":{...}}` that fits the form, or
+`{"action":"decline"}`, and only the person's own answer may be sent. The note is rationale,
 not revision content. The shared service must reject duplicate/stale/mismatched answers under
 its existing fencing. Live callback delivery must reauthorize its original owner context; a
 restart, expired owner or revoked initiator never turns it into a durable decision.

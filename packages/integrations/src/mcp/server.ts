@@ -102,7 +102,7 @@ export const OPERATOR_TOOLS: readonly ToolEntry[] = [
     name: "respond_to_approval",
     operation: "answer",
     description:
-      "Only apply the user's explicit answer to this exact pending input. Durable answers record with resume:false. Live answers require every owner/session/turn/invocation field. No standing grants. Notes are rationale, not workflow revisions.",
+      'Only apply the user\'s explicit answer to this exact pending input. Durable answers record with resume:false. Live answers require every owner/session/turn/invocation field. An agent\'s question (an input with a form) is answered live with optionId set to the JSON {"action":"accept","content":{...}} fitting its form, or {"action":"decline"}; never invent its content. No standing grants. Notes are rationale, not workflow revisions.',
   },
   {
     name: "continue_run",

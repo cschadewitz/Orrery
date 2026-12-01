@@ -716,7 +716,8 @@ export function operatorEventCollections(options: {
                 : undefined;
               // A legacy permission has no living invocation. Never advertise it as a durable gate.
               // Nor an agent's question (#1133): only its live turn can take the answer.
-              if ((p.kind === "permission" || elicitationOf(p.context)) && !live) continue;
+              const form = elicitationOf(p.context);
+              if ((p.kind === "permission" || form) && !live) continue;
               // Two records suffice to disprove uniqueness; never hydrate the whole run.
               // Do not infer a node from question text, active workflow defaults or another step.
               const scheduled = await events.readRange(runId, {
@@ -744,6 +745,9 @@ export function operatorEventCollections(options: {
                 options: p.options,
                 at: event.at,
                 ...(live ? { live: { target: live, state: options.liveState?.(live) ?? "owner-unavailable" } } : {}),
+                // An agent's question is answered with content that fits its form, so the form
+                // is shown (as recorded, redactions included); the rest of the context is not.
+                ...(form ? { form } : {}),
                 omitted: ["context", "artifact-links"],
               };
             }

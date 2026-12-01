@@ -1,6 +1,6 @@
 /** Bounded, allowlisted operator projections. Registration is an integrator-owned seam. */
 import { z } from "zod";
-import { RunOverridesSchema, SubmissionCommandSchema } from "@orca/core/schemas";
+import { ElicitationFormSchema, RunOverridesSchema, SubmissionCommandSchema } from "@orca/core/schemas";
 import { ValidationResultSchema, WorkflowInputSchemaViewSchema } from "./workflow-inputs.js";
 import { LiveInputViewSchema } from "./live-input.js";
 
@@ -88,6 +88,12 @@ export const OperatorRowSchema = z.object({
     .array(z.object({ id: OperatorIdSchema, label: z.string(), destructive: z.boolean().optional() }))
     .optional(),
   live: LiveInputViewSchema.optional(),
+  /**
+   * An agent's question (#1133): the form its live answer must fit, as the run recorded it.
+   * The answer is `encodeElicitationAnswer`'s JSON, sent as `operator.answer`'s `optionId`.
+   * A daemon from before this field sends none, and an older client strips it.
+   */
+  form: ElicitationFormSchema.optional(),
   version: z.number().int().positive().optional(),
   mediaType: z.string().max(200).optional(),
   size: z.number().int().nonnegative().optional(),

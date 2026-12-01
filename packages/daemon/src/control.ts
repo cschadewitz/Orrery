@@ -293,7 +293,7 @@ export class ControlModel {
     params: InputsAnswerParams,
     actor?: MutationActor,
     authority?: LiveAnswerAuthority,
-    expected?: { runId: string; requestId: string; stepRunId: string; kind: "decision" | "permission" },
+    expected?: { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" },
   ): Promise<InputsAnswerResult> {
     const candidate = await findInput(this.orc, params.requestId, params.runId);
     if (
@@ -301,7 +301,10 @@ export class ControlModel {
       (candidate.request.runId !== expected.runId ||
         candidate.request.id !== expected.requestId ||
         candidate.request.stepRunId !== expected.stepRunId ||
-        candidate.request.kind !== expected.kind)
+        // "live" is what an agent's turn holds open: a permission ask or its question (#1133).
+        (expected.kind === "live"
+          ? candidate.request.kind !== "permission" && !elicitationOf(candidate.request.context)
+          : candidate.request.kind !== expected.kind))
     )
       throw new OrcaError("RUN_STATE", "The exact decision is no longer available");
     // A permission ask and an agent's question (#1133) are both answered into the live turn.

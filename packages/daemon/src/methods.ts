@@ -297,7 +297,7 @@ export interface MethodContext {
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
-    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "permission" } | undefined;
+    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;

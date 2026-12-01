@@ -1,0 +1,1 @@
+- **daemon:** the operator surface answers an agent's question (#1133): a live question's `inputs` row shows its form, and `operator.answer` with a live decision delivers the JSON answer into the turn, checked against the form.
