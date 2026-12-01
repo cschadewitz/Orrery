@@ -443,6 +443,8 @@ export function makeSessionFactory(
         protectedPaths,
         permissionFiles,
         ...(options.askPermission ? { askPermission: options.askPermission } : {}),
+        // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
+        ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
         resumeSessionId: options.resumeSessionId,
         requireContextRecovery: options.requireContextRecovery,

@@ -69,8 +69,10 @@ CLI, OpenCode, Cline) are not: questions were not part of the pinned behaviour t
 vouches for, so they refuse `elicitation/create` as before (`agent-support.md`). Their own
 question tools can be added per agent once their behaviour is pinned.
 
-The Claude Agent SDK driver and the Codex app-server route handle questions separately (#1135,
-#1170).
+On the Claude Agent SDK driver (`driver: claude-agent-sdk`), Claude's `AskUserQuestion` is put to
+a person as the same form Claude's ACP adapter sends, with the same rules, and the answer fills in
+the tool's input (#1135, `docs/agents/claude-agent-sdk.md`). The Codex app-server route handles
+questions separately (#1170).
 
 ## For clients
 
