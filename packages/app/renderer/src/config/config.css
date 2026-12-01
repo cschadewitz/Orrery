@@ -276,6 +276,14 @@
   gap: var(--space-1);
 }
 
+/* One catalog entry in a scope's tools-and-skills checklist (#1365): its on/off choice, then
+   whether workflows may turn it on, which is a separate permission. */
+.orca-config__capability-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 /* Remote daemons (#1206): one block per configured remote, not a row, because it holds a
    sentence on where its enrollment stands and, while open, the enrollment form itself. */
 .orca-config__remotes {

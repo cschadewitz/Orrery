@@ -369,6 +369,9 @@ export function App(): JSX.Element {
             <AgentsSurface
               connection={connection.state}
               onOpen={navigate}
+              {...(route?.kind === "agent" && route.permissions
+                ? { openPermissions: route.agentId, openRequest: route }
+                : {})}
               {...(route?.kind === "connect" ? { connect: route } : {})}
             />
           ) : activeSurface.id === "workflows" ? (
@@ -409,6 +412,7 @@ export function App(): JSX.Element {
                Workflows surface above (#177, #181) rather than on a config document. */
             <ConfigSurface
               connection={connection.state}
+              onOpen={navigate}
               {...(window.orca.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
               {...(route?.kind === "launch"
                 ? {
@@ -416,7 +420,9 @@ export function App(): JSX.Element {
                     onCloseLaunch: closeLaunch,
                   }
                 : {})}
-              {...(route?.kind === "config" ? { open: route.document, openRequest: route } : {})}
+              {...(route?.kind === "config"
+                ? { open: route.document, openRequest: route, ...(route.form ? { openForm: true } : {}) }
+                : {})}
               onConnectAgent={() => navigate(connectAgentUrl())}
             />
           ) : activeSurface.id === "machines" ? (
