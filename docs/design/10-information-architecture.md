@@ -265,8 +265,9 @@ yet, so a search is a bounded scan rather than a lookup.
 - **No dashboard.** There is no screen of aggregate charts. Every number in the status bar is
   a count you can click into.
 - **No global search screen.** Search lives in the palette and in per-surface filter fields.
-- **No settings screen separate from Config.** Application preferences (theme, density,
-  notifications) are a section of the Config surface, stored separately from the ORCA YAML and
+- **No settings screen separate from Config.** Application preferences (theme, one density for
+  every surface, automatic updates, which notification tiers notify, and one Reset layout for
+  dragged panes, #1359) are a section of the Config surface, stored separately from the ORCA YAML and
   labelled as such, so there is one place to look. They save immediately and have no draft:
   they are the person's own window, not the workspace's configuration, and a Save button
   would imply a choice had not taken effect while it plainly had.
