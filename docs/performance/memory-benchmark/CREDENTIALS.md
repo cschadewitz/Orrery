@@ -678,7 +678,10 @@ to a person, and each file of `jq` requires the ids it expects, each once and in
 check makes them (`boundary-holds.jq` and `control-caught.jq` through `boundary-ids.jq`,
 `inside-ran.jq` and `outside-ran.jq` through `closed-ids.jq`, `grading-holds.jq` in itself).
 A file with the right number of rows in which one is missing, is there twice or has another
-name does not hold. The ids of the boundary check are those of the job's own way of making it,
+name does not hold. The rows are a list: `jq` goes through the values of an object as it goes
+through the entries of a list, so every verdict requires the list, and an object that holds
+the same rows under keys does not hold. What no file of `jq` asked this way can see is a key
+written twice in one object: `jq` keeps the last, as `JSON.parse` does. The ids of the boundary check are those of the job's own way of making it,
 with one planted device: the check names that control once for each device it is given, so a
 report made with two devices, or with none, is not one the verdict holds for. A result says
 whether it held as `true` or `false` and nothing else: the control counts as caught only when
