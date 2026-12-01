@@ -318,17 +318,18 @@ export class TemplateAuthoringController {
     return undefined;
   }
 
-  async publish(): Promise<void> {
-    if (this.publicationReason() !== undefined) return;
+  /** Save the reviewed draft; true once the acknowledgement is the draft on screen, saved whole. */
+  async publish(): Promise<boolean> {
+    if (this.publicationReason() !== undefined) return false;
     const review = this.state.review;
     const publish = this.ports.publish;
-    if (!review || !publish) return;
+    if (!review || !publish) return false;
     const request = this.begin();
-    if (!request) return;
+    if (!request) return false;
     this.update({ ...this.state, saving: true });
     try {
       const result = await publish(request.candidate, review.candidateRevision);
-      if (request.ticket !== this.operation) return;
+      if (request.ticket !== this.operation) return false;
       if (result.status !== "saved") {
         const { review: _review, ...rest } = this.state;
         this.update({
@@ -339,7 +340,7 @@ export class TemplateAuthoringController {
               ? "Publication conflicted. Reconcile the retained draft and review again."
               : "Publication was refused. Keep the draft and resolve the refusal.",
         });
-        return;
+        return false;
       }
       if (
         !sameTarget(result.snapshot.target, request.candidate.target) ||
@@ -350,7 +351,7 @@ export class TemplateAuthoringController {
           ...this.state,
           blocked: "Publication acknowledgement changed identity. Reconcile before continuing.",
         });
-        return;
+        return false;
       }
       if (this.current(request.ticket, request.candidate)) {
         this.created.clear();
@@ -362,15 +363,16 @@ export class TemplateAuthoringController {
           edits: [],
           sequence: this.state.sequence + 1,
           busy: true,
-          message:
-            "Revision saved. Apply is a separate configuration action; admitted runs keep their captured instructions.",
+          message: "Revision saved. Admitted runs keep their captured instructions.",
         });
+        return true;
       } else {
         // A newer edit cannot be blindly rebased onto the acknowledgement.
         this.update({
           ...this.state,
           blocked: "The reviewed revision was saved, but newer edits remain. Reconcile before publishing again.",
         });
+        return false;
       }
     } catch {
       if (request.ticket === this.operation)
@@ -379,6 +381,7 @@ export class TemplateAuthoringController {
           blocked:
             "Publication acknowledgement was lost. Reconcile saved state before retrying; the draft is retained.",
         });
+      return false;
     } finally {
       this.finish(request.ticket);
     }

@@ -21,6 +21,11 @@ export interface TemplateAuthoringEditorProps {
    */
   selection?: string;
   onSelect?: (key: string) => void;
+  /**
+   * Called once a save is acknowledged as the draft on screen, so a host can carry the same press
+   * on to Apply (the Prompts tab's Save and apply, #1380).
+   */
+  onSaved?: () => void;
 }
 
 function parseFixtures(text: string): FixtureInputs | undefined {
@@ -54,7 +59,13 @@ export function TemplateAuthoringEditor({
   embedded = false,
   selection: controlled,
   onSelect,
+  onSaved,
 }: TemplateAuthoringEditorProps): JSX.Element {
+  const save = (): void => {
+    void controller.publish().then((saved) => {
+      if (saved) onSaved?.();
+    });
+  };
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [own, setOwn] = useState(state.base.assets[0]?.key ?? "");
   const selection = controlled ?? own;
@@ -116,19 +127,19 @@ export function TemplateAuthoringEditor({
         keyboard.register({
           scope: "config",
           label:
-            saveLabel === "Save reviewed source"
-              ? "Save reviewed template source"
-              : "Publish reviewed template revision",
-          action: () => {
-            void controller.publish();
-          },
+            saveLabel === "Save and apply"
+              ? "Save and apply reviewed template"
+              : saveLabel === "Save reviewed source"
+                ? "Save reviewed template source"
+                : "Publish reviewed template revision",
+          action: save,
           ...(publicationReason === undefined ? {} : { unavailable: publicationReason }),
         }),
       );
     return () => {
       for (const remove of unregister) remove();
     };
-  }, [controller, keyboard, publicationReason, state.busy, writeReason, saveLabel]);
+  }, [controller, keyboard, publicationReason, state.busy, writeReason, saveLabel, onSaved]);
 
   return (
     <section
@@ -327,9 +338,7 @@ export function TemplateAuthoringEditor({
           tone="primary"
           disabled={publicationReason !== undefined}
           {...(publicationReason === undefined ? {} : { disabledReason: publicationReason })}
-          onClick={() => {
-            void controller.publish();
-          }}
+          onClick={save}
         >
           {saveLabel}
         </Button>

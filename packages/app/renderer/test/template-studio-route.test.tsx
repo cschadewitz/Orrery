@@ -112,6 +112,8 @@ function mount(
   const calls: { method: string; params: unknown }[] = [];
   let release: (() => void) | undefined;
   let denyReads = false;
+  /** What the daemon's Apply validation finds wrong with the saved catalog, when anything. */
+  let applyErrors: { path: string; message: string }[] = [];
   fake.bridge.templates = {
     call: async (method: string, params: unknown) => {
       calls.push({ method, params });
@@ -172,6 +174,21 @@ function mount(
       }
       if (method === "templates.publish") {
         const validateOnly = (params as { validateOnly?: boolean }).validateOnly;
+        if (validateOnly && applyErrors.length)
+          return {
+            ok: true,
+            result: {
+              outcome: "invalid",
+              status: {
+                savedRevision: data.config.revision,
+                activeRevision: data.config.revision,
+                activeGeneration: catalog.generation,
+                state: "active",
+                restartRequired: [],
+              },
+              validation: { errors: applyErrors },
+            },
+          };
         return {
           ok: true,
           result: {
@@ -263,7 +280,10 @@ function mount(
       },
     });
   };
-  return { calls, withdraw, external, opened, release: () => release?.() };
+  const refuseApply = (errors: { path: string; message: string }[]) => {
+    applyErrors = errors;
+  };
+  return { calls, withdraw, external, opened, refuseApply, release: () => release?.() };
 }
 const edit = async () => {
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
@@ -278,7 +298,7 @@ it("refreshes clean read-only sources and previews using the current catalog rev
   act(() => f.external(true));
   await waitFor(() => expect(control.value).toBe(source + "External change\n"));
   expect(control.readOnly).toBe(true);
-  expect(screen.getByRole("button", { name: "Save reviewed source" }).getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("button", { name: "Save and apply" }).getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
   expect(await screen.findByLabelText("Rendered prompt")).toHaveProperty(
     "textContent",
@@ -297,26 +317,51 @@ it("renders authoritative saved catalog diagnostics through the production adapt
 
 for (const theme of ["light", "dark"] as const)
   describe(`template studio in ${theme}`, () => {
-    it("mounts labelled controls, saves exact reviewed source, and requires separate Apply review", async () => {
+    it("saves and applies a reviewed change in one confirmation (#1380)", async () => {
       const f = mount();
       setTheme(theme);
       await edit();
+      // One review...
       fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
-      const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save reviewed source" });
+      const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save and apply" });
       await waitFor(() => expect(save.getAttribute("aria-disabled")).not.toBe("true"));
+      expect(f.calls.some((call) => call.method === "templates.save")).toBe(false);
+      // ...and one confirmation: the exact reviewed source is saved, validated for Apply and applied.
       fireEvent.click(save);
-      await waitFor(() => expect(screen.getByText("0 changed sources")).toBeTruthy());
-      expect(f.calls.some((call) => call.method === "templates.publish")).toBe(false);
-      const apply = screen.getByRole<HTMLButtonElement>("button", { name: "Apply reviewed template catalog" });
-      expect(apply.getAttribute("aria-disabled")).toBe("true");
-      fireEvent.click(screen.getByRole("button", { name: "Review saved catalog for Apply" }));
-      await waitFor(() => expect(apply.getAttribute("aria-disabled")).not.toBe("true"));
-      fireEvent.click(apply);
-      await waitFor(() => expect(screen.getByText("Apply outcome: applied.")).toBeTruthy());
-      expect(f.calls.filter((call) => call.method === "templates.publish")).toHaveLength(2);
+      await waitFor(() => expect(screen.getByText(/^Saved\. Applied: future launches use it\./)).toBeTruthy());
+      expect(screen.getByText("0 changed sources")).toBeTruthy();
+      const order = f.calls
+        .filter((call) => call.method === "templates.save" || call.method === "templates.publish")
+        .map((call) =>
+          call.method === "templates.publish"
+            ? `publish:${String((call.params as { validateOnly?: boolean }).validateOnly ?? false)}`
+            : call.method,
+        );
+      expect(order).toEqual(["templates.save", "publish:true", "publish:false"]);
       expect(document.querySelectorAll("[aria-live]").length).toBe(0);
     });
   });
+it("says why a saved change was not applied, and applies it once fixed (#1380)", async () => {
+  const f = mount();
+  await edit();
+  f.refuseApply([{ path: "templates", message: "Template 'build' requires an unknown partial 'missing'." }]);
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save and apply" });
+  await waitFor(() => expect(save.getAttribute("aria-disabled")).not.toBe("true"));
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(
+      screen.getByText(
+        "Saved. Not applied: templates: Template 'build' requires an unknown partial 'missing'. Fix it, then Apply saved templates.",
+      ),
+    ).toBeTruthy(),
+  );
+  expect(f.calls.filter((call) => call.method === "templates.publish")).toHaveLength(1);
+  f.refuseApply([]);
+  fireEvent.click(screen.getByRole("button", { name: "Apply saved templates" }));
+  await waitFor(() => expect(screen.getByText(/^Applied: future launches use it\./)).toBeTruthy());
+  expect(f.calls.filter((call) => call.method === "templates.publish")).toHaveLength(3);
+});
 it("retains the template source through navigation and hides it when source authority is withdrawn", async () => {
   const f = mount();
   await edit();
@@ -335,7 +380,7 @@ it("keeps an exact pending source echo alive until Save acknowledges", async () 
   const f = mount(true);
   await edit();
   fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
-  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save reviewed source" });
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save and apply" });
   await waitFor(() => expect(save.getAttribute("aria-disabled")).not.toBe("true"));
   fireEvent.click(save);
   await waitFor(() => expect(f.calls.some((call) => call.method === "templates.save")).toBe(true));
@@ -355,9 +400,9 @@ it("observes same-config-revision external source changes and offers explicit re
   await waitFor(() => expect(screen.getByText(/Review current sources and the retained replacement/)).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: "Retain replacement text on current sources" }));
   await waitFor(() => expect(screen.getByText(/Retained source rebased explicitly/)).toBeTruthy());
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Save reviewed source" }).getAttribute("aria-disabled"),
-  ).toBe("true");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save and apply" }).getAttribute("aria-disabled")).toBe(
+    "true",
+  );
 });
 it("lives on the Prompts tab: Config has no Templates view, and no assignment form writes a workflow file", async () => {
   const f = mount();

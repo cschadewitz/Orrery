@@ -218,9 +218,11 @@ export class TemplateAdapter implements AuthoringPorts {
       throw new Error("Template Apply review refused.");
     }
     const result = ConfigApplyResultSchema.parse(response.result);
+    // The daemon's own reasons, so a person sees what to fix rather than a generic refusal.
+    if (result.validation.errors.length)
+      throw new Error(result.validation.errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; "));
     if (
       result.outcome !== "validated" ||
-      result.validation.errors.length ||
       result.status.activeGeneration !== command.expectedConfigGeneration ||
       result.status.savedRevision !== command.expectedConfigRevision
     )
