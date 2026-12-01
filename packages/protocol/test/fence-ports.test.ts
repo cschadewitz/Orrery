@@ -9,6 +9,7 @@ import {
   clearOfAutobind,
   copyToFenceDirectory,
   fencePorts,
+  heldPorts,
   selectFenceDirectory,
 } from "./fixtures/fence-ports.js";
 
@@ -94,4 +95,37 @@ it("copies a directory to a new inode clear of the autobind range, keeping its b
   expect(fenceDirectory(path).ino).not.toBe(fenceDirectory(source).ino);
   expect(await readFile(join(path, "window.json"), "utf8")).toBe('{"version":1}');
   expect((await readdir(root)).sort()).toEqual(["before", "control"]);
+});
+
+it("sees a fence port another fixture already listens on, so selection passes it over", async () => {
+  // Fixture fences are held for the life of their worker, and every selected fixture lands in
+  // the same ports below autobind: clear of autobind alone let a second worker's fixture hash
+  // onto a port the first still held, and its fence failed with EADDRINUSE.
+  const root = await base();
+  const workspace = join(root, "workspace");
+  await mkdir(workspace, { mode: 0o700 });
+  await selectFenceDirectory(workspace, [], { firstRun: true });
+  const identity = fenceDirectory(workspace);
+  const port = fencePort(identity);
+  // Free once selected, and taken as soon as another fixture's fence listens there.
+  expect(await heldPorts(identity, [workspace], { firstRun: true })).toEqual([]);
+  const other = createServer();
+  await new Promise<void>((resolve) => other.listen({ host: "127.0.0.1", port, exclusive: true }, resolve));
+  try {
+    expect(await heldPorts(identity, [workspace], { firstRun: true })).toEqual([port]);
+  } finally {
+    await new Promise<void>((resolve) => other.close(() => resolve()));
+  }
+});
+
+it("never selects ports an earlier selection in this process chose", async () => {
+  // Two fixtures selected before either binds: the second must not take the first's port.
+  const root = await base();
+  const workspace = join(root, "workspace");
+  await mkdir(workspace, { mode: 0o700 });
+  await selectFenceDirectory(workspace, [], { firstRun: true });
+  const first = fencePort(fenceDirectory(workspace));
+  // Selecting the very same directory again cannot keep its identity: its port is chosen.
+  await selectFenceDirectory(workspace, [], { firstRun: true });
+  expect(fencePort(fenceDirectory(workspace))).not.toBe(first);
 });
