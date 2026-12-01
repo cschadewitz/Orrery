@@ -60,6 +60,10 @@
  *
  * It keeps counts and totals (`state()`), and writes them to `stateFile` after every call when
  * given one. It never logs or stores a header or a body, and nothing it writes holds the key.
+ * The state names the job the proxy was started in, where it was given one (`job`, `--job`:
+ * job.js), and says whether the proxy has been closed (`closed`): a state file with `closed`
+ * true is the last the proxy wrote, and its counts are of everything it was ever asked. It is
+ * one of a job's evidence files (qualify.js).
  * It has no token of its own: one would have to be held in the account it is meant to keep
  * out. Its count of forwarded calls is compared with the gateway's instead.
  *
@@ -75,6 +79,8 @@ import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { jobProblems, readJob } from "./job.js";
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 /** How long a provider may be silent, before its answer begins or between two parts of it. */
@@ -395,7 +401,7 @@ export const STAND_IN_CANARY = /^orca-canary-[0-9a-f]{32}$/;
 /** Where the command line reads that canary from. A provider's key is never read from it. */
 export const STAND_IN_CANARY_ENV = "ORCA_MEMORY_BENCH_STAND_IN_CANARY";
 
-const OPTIONS = ["provider", "prices", "ceilingMicroUsd", "socketPath", "stateFile"];
+const OPTIONS = ["provider", "prices", "ceilingMicroUsd", "socketPath", "stateFile", "job"];
 const onlyOptions = (given, more) => {
   for (const name of Object.keys(given))
     if (![...OPTIONS, ...more].includes(name)) throw new Error(`a proxy has no option ${JSON.stringify(name)}`);
@@ -412,6 +418,7 @@ const onlyOptions = (given, more) => {
  *   socketPath       the socket file to listen on. Its directory has to belong to this
  *                    account and be closed to every other (mode 700).
  *   stateFile        when given, `state()` is written there after every call (mode 600)
+ *   job              the job this proxy is started in (job.js), named in its state, or null
  *
  * Returns `{ socketPath, state(), close() }`.
  */
@@ -440,7 +447,17 @@ export async function startStandInProxy(options) {
   return start({ ...options, credential: canary, upstream: new URL(standInHost) });
 }
 
-async function start({ provider, credential: key, upstream, prices, ceilingMicroUsd, socketPath, stateFile = null }) {
+async function start({
+  provider,
+  credential: key,
+  upstream,
+  prices,
+  ceilingMicroUsd,
+  socketPath,
+  stateFile = null,
+  job = null,
+}) {
+  if (job !== null && jobProblems(job).length > 0) throw new Error(`not a job: ${jobProblems(job).join("; ")}`);
   const rules = PROVIDERS[provider];
   const problems = priceProblems(prices);
   if (problems.length) throw new Error(`the ${provider} prices: ${problems.join("; ")}`);
@@ -461,13 +478,16 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
     models: {},
   };
   let stopped = null;
+  let closed = false;
   /** Billed calls that do not fit yet, in the order they came: `{ worst, go(reason | null) }`. */
   const waiting = [];
 
   const state = () => ({
     provider,
+    job,
     ceilingMicroUsd,
     stopped,
+    closed,
     waiting: waiting.length,
     // A model whose single call can never fit under this ceiling is never called.
     neverFits: Object.keys(prices).filter((model) => worstCaseMicroUsd(prices[model]) > ceilingMicroUsd),
@@ -737,6 +757,8 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
       server.closeAllConnections();
       server.close();
       await once(server, "close");
+      // Nothing reaches it any more: this is the last state it writes.
+      closed = true;
       save();
     },
   };
@@ -745,7 +767,7 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
 function usage() {
   return [
     "usage: node provider-proxy.js --provider <anthropic|openai> --prices <file> --ceiling-micro-usd <n>",
-    "                              --socket <file> [--state-file <file>]",
+    "                              --socket <file> [--state-file <file>] [--job <file>]",
     "       The key is read from the provider's environment variable and from nowhere else,",
     "       and is sent to the provider's host and nowhere else.",
     "",
@@ -788,6 +810,7 @@ async function main(argv, env) {
     ceilingMicroUsd: Number(options["ceiling-micro-usd"]),
     socketPath: options.socket,
     stateFile: options["state-file"] ?? null,
+    job: options.job === undefined ? null : readJob(options.job),
   };
   const proxy = standIn
     ? await startStandInProxy({ ...shared, canary: credential, standInHost: options["stand-in-host"] })

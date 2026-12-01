@@ -400,8 +400,8 @@ today:
 - `no-boundary-check`. The harness does not know what its job's boundary checks and
   acceptance check found, and does not give its word for them. The second half of the stamp
   is another program's, `qualify.js`, which takes the reason off from the files of the job:
-  [The job's evidence](#the-jobs-evidence). It is built but for the comparison of the proxies'
-  counts, so no cost qualifies and no report counts for the gate.
+  [The job's evidence](#the-jobs-evidence). It is built but for the scheduled workflow itself:
+  no job starts a proxy yet, so no cost qualifies and no report counts for the gate.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
@@ -519,7 +519,10 @@ report is what the run's proxies spent while it ran, read from each proxy's stat
 call is outstanding on it; a run has a cost only when every one of its agents went through a
 proxy. A run fails, with the reason `accounting`, when a proxy stopped forwarding, when a
 proxy's state cannot be read, or when a proxy counted other calls than the run's backend
-handed to it. What is not built: no job starts a proxy, and the harness that reads the state
+handed to it. A run's report says what its backend counted for each proxy (`calls`), and a
+proxy names the job it was started in and writes a last state when it is closed, so that the
+comparison above can be made again from files over the whole job
+([The job's evidence](#the-jobs-evidence)). What is not built: no job starts a proxy, and the harness that reads the state
 file is still a process of the account that runs the agents, so a report's cost does not
 qualify (`qualifies.cost` stays `false`).
 
@@ -600,16 +603,15 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 
 **Status: part of step 5, and built in part. It is the second half of the report's stamp
 ("How the gate is kept to it"). Built: the job's identity in every file (`job.js`), the record
-of a locked install, and `qualify.js` with every row of the table but the proxies', which
-never holds: `no-count-comparison` is named in every qualified report. The hosted job
-"Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
-for nothing. Also built: reading the files out of a run's artifact as data (`artifact.js`),
+of a locked install, and `qualify.js` with every row of the table. The hosted job
+"Memory benchmark agents" runs it on a stand-in run, which has no proxy, and requires that
+the report qualifies for nothing. Also built: reading the files out of a run's artifact as data (`artifact.js`),
 making the qualified report again from them (`qualify.js --again`, `madeAgain`), and a place
 in the gate's history for a run that has no report to count (`gate.js`, `uncounted`), and
 `history.js`, which asks GitHub which run an artifact is of and gives the gate its history.
-The hosted job reads its own artifact back through the API that way. Not built: the row of
-the proxies' counts, and the scheduled workflow itself, so `history.js` has no run to list
-yet.**
+The hosted job reads its own artifact back through the API that way. Not built: the scheduled
+workflow itself, so no job starts a proxy, no report has a cost that qualifies, and
+`history.js` has no run to list yet.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -630,7 +632,7 @@ benchmark as the workflow's account, is given files and nothing else:
 | `grading.json` | the grading acceptance check (step 4) | its committed verdict, a file of `jq` as the boundary check's is, exits 0 on it |
 | `outside.json` | `run-outside.js`, about the benchmark's own command | it ran, beside a sandbox every check of which held |
 | `install.json` | `install-agents.js`, installing from the committed lock of the agents' whole dependency graph | the digest it names is the digest of the lock at the job's commit |
-| each proxy's state file | the proxy | there is one for every provider the report has calls of, it stopped without a failure, and its counts are the gateway's ("How each claim is checked") |
+| `proxy-anthropic.json`, `proxy-openai.json` | each provider's proxy: its state file as it stood after the proxy was closed | there is one for every provider a run of the report has an agent of, it is the last state of a proxy that never stopped forwarding and has nothing outstanding or reserved, and its counts are the gateway's ("How each claim is checked") |
 | `report.json` | `run.js` | it is a valid report, made under the gate file at the job's commit, and names `no-boundary-check` and no other reason under each figure |
 
 Every program in that table is given `job.json` and copies it into what it writes, and
@@ -646,8 +648,20 @@ the same job, `no-boundary-check` is not named. Where one of them does not, it s
 reasons are new, and only `qualify.js` names them:
 
 - `no-grading-check`, against the grades, where the row of `grading.json` does not hold;
-- `no-count-comparison`, against the cost, where a proxy's row does not hold;
+- `no-count-comparison`, against the cost, where the proxies' row does not hold;
 - `not-the-scheduled-job`, against all three, where the row of `job.json` does not.
+
+The proxies' files have one row between them. The gateway's side of the comparison is in the
+report: each run says, for each provider's proxy it was given, how many calls its backend
+handed over, how many the proxy began to answer and how many answers arrived whole (`calls`).
+The row holds where the report has a run, every run says that for each provider it has an
+agent of, and the proxy of each such provider, in the state it wrote when it was closed
+(`closed`), counted exactly the sum of them: every call handed over got a whole answer, and
+the proxy forwarded or refused that many and no other. A report with no run has nothing to
+compare, and a run with an agent that was not answered through a proxy (the stand-in model's)
+has no count to compare, so neither has a cost that qualifies. The comparison is the run's own
+(`countProblems`), made once more over the whole job: a call that reached a proxy between two
+runs, or after the last, is found here and by no run.
 
 A file that is not there is a row that does not hold, and so is one that holds another job:
 what is missing or does not match counts for nothing. A report without `evidence` has to name

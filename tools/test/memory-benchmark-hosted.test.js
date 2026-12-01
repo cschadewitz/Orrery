@@ -24,8 +24,10 @@ import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { countProblems, eventsOf, hostedBackend } from "../benchmarks/memory/hosted-backend.js";
 import { startStandInProxy } from "../benchmarks/memory/provider-proxy.js";
+import { qualify } from "../benchmarks/memory/qualify.js";
 import { stable, validateReport } from "../benchmarks/memory/report.js";
 import { STAND_IN_MODEL, standInModel } from "../benchmarks/memory/stand-in/model.js";
+import { JOB, content, filesOf, gate, lockSha256 } from "./memory-benchmark-evidence.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CANARY = "orca-canary-0b6e2d91a4c85f37e1d09a6c4b7f2e58";
@@ -103,7 +105,10 @@ async function provider(answer) {
 
 let sockets = 0;
 /** A stand-in proxy for `upstream`, on a socket file in a directory of its own. */
-async function proxyFor(upstream, { name = "anthropic", prices = PRICES, ceilingMicroUsd = 50_000_000 } = {}) {
+async function proxyFor(
+  upstream,
+  { name = "anthropic", prices = PRICES, ceilingMicroUsd = 50_000_000, job = null } = {},
+) {
   const dir = join(scratch, `proxy-${sockets++}`);
   await mkdir(dir, { recursive: true });
   await chmod(dir, 0o700);
@@ -115,6 +120,7 @@ async function proxyFor(upstream, { name = "anthropic", prices = PRICES, ceiling
     stateFile: join(dir, "state.json"),
     canary: CANARY,
     standInHost: upstream.host,
+    job,
   });
   open.push(proxy);
   return Object.assign(proxy, { stateFile: join(dir, "state.json") });
@@ -695,7 +701,7 @@ describe("a run that is given a proxy", () => {
    * in front of it, and the options of a run that is given that proxy. `answer(n, usual)`
    * may answer the provider's n-th call with something else.
    */
-  async function hostedRun(name, { seed = 3, answer = (n, usual) => usual() } = {}) {
+  async function hostedRun(name, { seed = 3, answer = (n, usual) => usual(), job = null } = {}) {
     const task = loadDefinitions(definitionDirs).tasks.get("smoke");
     let model = null;
     let requestIndex = 0;
@@ -706,9 +712,10 @@ describe("a run that is given a proxy", () => {
       };
       return answer(upstream.seen.length, usual);
     });
-    const proxy = await proxyFor(upstream, { prices: { [STAND_IN_MODEL]: PLAIN } });
+    const proxy = await proxyFor(upstream, { prices: { [STAND_IN_MODEL]: PLAIN }, job });
     const options = {
       definitionDirs,
+      job,
       tasks: ["smoke"],
       configurations: ["hosted"],
       arms: ["no-memory"],
@@ -762,6 +769,69 @@ describe("a run that is given a proxy", () => {
       expect(proxy.state().spentMicroUsd).toBe(2 * run.totals.costMicroUsd);
     },
     2 * RUN_TIMEOUT,
+  );
+
+  it(
+    "says what it handed to the proxy, which the proxy's last state bears out when the job's files are qualified",
+    async () => {
+      const { proxy, options } = await hostedRun("counted", { job: JOB });
+      const report = await runBenchmark(options);
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect([run.status, run.failure]).toEqual(["complete", null]);
+      const sent = run.totals.modelCalls;
+      expect(sent).toBeGreaterThan(0);
+      expect(run.calls).toEqual({ anthropic: { sent, started: sent, complete: sent } });
+
+      // The files of a job in which every other row holds, with this report and this proxy's state.
+      const state = async () => JSON.parse(await readFile(proxy.stateFile, "utf8"));
+      const rowsOf = (proxyState, made = report) => {
+        const files = filesOf({ ...content(JOB), report: made, proxies: { anthropic: proxyState } });
+        return qualify({ files, gate, lockSha256 });
+      };
+      // A proxy that is still open has not written its last state.
+      const running = await state();
+      expect(running).toMatchObject({ job: JOB, closed: false, forwarded: sent });
+      expect(rowsOf(running).evidence.holds.counts).toBe(false);
+
+      // One more call reaches the proxy from somewhere that is no run of the report.
+      const elsewhere = await new Promise((resolve, reject) => {
+        const body = JSON.stringify(CALL);
+        const outgoing = request(
+          {
+            socketPath: proxy.socketPath,
+            path: "/v1/messages",
+            method: "POST",
+            headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+          },
+          (res) => res.resume().on("end", () => resolve(res.statusCode)),
+        );
+        outgoing.on("error", reject);
+        outgoing.end(body);
+      });
+      expect(elsewhere).toBe(400);
+      open.splice(open.indexOf(proxy), 1);
+      await proxy.close();
+      const last = await state();
+      expect(last).toMatchObject({ job: JOB, closed: true, forwarded: sent, refused: { "unpriced-model": 1 } });
+      expect(rowsOf(last).evidence.holds.counts).toBe(false);
+
+      // Without that call the same state bears the report out, and the row holds.
+      const whole = { ...last, refused: {} };
+      const qualified = rowsOf(whole);
+      expect(validateReport(qualified)).toEqual([]);
+      expect(qualified.evidence.holds.counts).toBe(true);
+      expect(Object.values(qualified.diagnostic).flat()).not.toContain("no-count-comparison");
+      // The cost was still read in the account that ran the agents, and the report says so.
+      expect(qualified.qualifies.cost).toBe(false);
+      expect(qualified.diagnostic.cost).toContain("same-account");
+      // A state of another job, or a report that says it sent another number, is not borne out.
+      expect(rowsOf({ ...whole, job: { ...JOB, runAttempt: "2" } }).evidence.holds.counts).toBe(false);
+      const fewer = structuredClone(report);
+      fewer.runs[0].calls.anthropic.sent -= 1;
+      expect(rowsOf(whole, fewer).evidence.holds.counts).toBe(false);
+    },
+    RUN_TIMEOUT,
   );
 
   it(

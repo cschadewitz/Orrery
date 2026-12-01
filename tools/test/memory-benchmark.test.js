@@ -1609,6 +1609,7 @@ describe("memory benchmark: the report", () => {
         { id: "a", provider: "p", versions: { agent: "1", adapter: "2" }, model: { requested: "m", observed: ["m"] } },
       ],
       requests: [request(0), request(1)],
+      calls: {},
       cleanupFailures: [],
       volatile: { wallMs: 2 },
     };

@@ -15,7 +15,17 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { JOB, artifactOf, content, filesOf, gate, lockSha256 } from "./memory-benchmark-evidence.js";
+import {
+  JOB,
+  artifactOf,
+  content,
+  contentWithProxies,
+  filesOf,
+  gate,
+  lockSha256,
+  proxyState,
+  runWith,
+} from "./memory-benchmark-evidence.js";
 import { zipOf } from "./memory-benchmark-zip.js";
 
 import { installRecord } from "../benchmarks/memory/install-agents.js";
@@ -63,7 +73,7 @@ describe("memory benchmark: the qualified report", () => {
     expect(report.evidence.holds).toEqual({ ...ALL_HOLD, counts: false });
     for (const name of Object.values(EVIDENCE_FILES))
       expect(report.evidence.files[name]).toBe(`sha256:${createHash("sha256").update(files[name]).digest("hex")}`);
-    // The counts of the proxies are not compared by anything yet: no cost qualifies.
+    // This job started no proxy, so its counts were compared with nothing: its cost is diagnostic.
     expect(report.diagnostic).toEqual(BEST);
     expect(report.qualifies).toEqual({ cost: false, leaks: true, grades: true });
     // Everything else of the report is the harness's, as it wrote it.
@@ -220,8 +230,8 @@ describe("memory benchmark: the qualified report", () => {
       "report.json is not there, or is not JSON",
     );
     expect(() => qualified((made) => void (made.report = "{"))).toThrow("report.json is not there, or is not JSON");
-    expect(() => qualified((made) => void (made.report.schemaVersion = 6))).toThrow(
-      "report.json is not a valid report: report.schemaVersion is not one of 7",
+    expect(() => qualified((made) => void (made.report.schemaVersion = 7))).toThrow(
+      "report.json is not a valid report: report.schemaVersion is not one of 8",
     );
     // The harness's report names `no-boundary-check`: one that does not is not the harness's.
     expect(() => qualified((made) => void Object.assign(made.report, stamp([])))).toThrow(
@@ -276,6 +286,185 @@ describe("memory benchmark: the qualified report", () => {
   });
 });
 
+describe("memory benchmark: the proxies' counts in a qualified report", () => {
+  const WITH_COUNTS = { ...ALL_HOLD, counts: true };
+  /** The qualified report of every row holding, the proxies' among them, after `change`. */
+  const compared = (change = () => {}, job = JOB) => {
+    const made = contentWithProxies(job);
+    change(made);
+    const report = qualify({ files: filesOf(made), gate, lockSha256 });
+    expect(validateReport(report)).toEqual([]);
+    return report;
+  };
+  /** Whether the row of the counts holds after `change`, with every other row as it was. */
+  const counted = (change) => {
+    const report = compared(change);
+    expect({ ...report.evidence.holds, counts: true }).toEqual(WITH_COUNTS);
+    expect(report.diagnostic.cost).toEqual(report.evidence.holds.counts ? [] : ["no-count-comparison"]);
+    return report.evidence.holds.counts;
+  };
+
+  it("lets the cost qualify where each proxy counted exactly the calls the runs handed to it", () => {
+    const made = contentWithProxies();
+    const report = qualify({ files: filesOf(made), gate, lockSha256 });
+    expect(validateReport(report)).toEqual([]);
+    expect(report.evidence.holds).toEqual(WITH_COUNTS);
+    expect(report.diagnostic).toEqual({ cost: [], leaks: [], grades: [] });
+    expect(report.qualifies).toEqual({ cost: true, leaks: true, grades: true });
+    for (const name of ["proxy-anthropic.json", "proxy-openai.json"])
+      expect(report.evidence.files[name]).toBe(
+        `sha256:${createHash("sha256").update(filesOf(made)[name]).digest("hex")}`,
+      );
+    expect(render(report)).toContain(
+      "  holds          the proxies' counts (proxy-anthropic.json, proxy-openai.json)\n",
+    );
+    // A call the proxy refused is a call it counted, and the backend got its answer whole.
+    expect(counted((made) => void Object.assign(made.proxies.openai, { forwarded: 1, refused: { unpriced: 2 } }))).toBe(
+      true,
+    );
+    // A provider no run has an agent of needs no proxy, and a proxy nobody called changes nothing.
+    expect(
+      counted((made) => {
+        made.report.runs = [runWith({ anthropic: 7 })];
+        made.proxies.openai = undefined;
+      }),
+    ).toBe(true);
+    expect(
+      counted((made) => {
+        made.report.runs = [runWith({ anthropic: 7 })];
+        made.proxies.openai = proxyState("openai", 0);
+      }),
+    ).toBe(true);
+  });
+
+  it("is still fenced by the job, which is the only reason left", () => {
+    const report = compared(() => {}, { ...JOB, event: "pull_request" });
+    expect(report.evidence.holds).toEqual({ ...WITH_COUNTS, job: false });
+    const fence = ["not-the-scheduled-job"];
+    expect(report.diagnostic).toEqual({ cost: fence, leaks: fence, grades: fence });
+    expect(report.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+  });
+
+  it("has no comparison where a proxy's state is missing, another's, or not its last", () => {
+    const fails = (change) => counted(change) === false;
+    expect(fails((made) => void (made.proxies.openai = undefined))).toBe(true);
+    expect(fails((made) => void (made.proxies = undefined))).toBe(true);
+    expect(fails((made) => void (made.proxies.openai = "{"))).toBe(true);
+    expect(fails((made) => void (made.proxies.openai = [made.proxies.openai]))).toBe(true);
+    // Of another job, of no job, of another provider.
+    expect(fails((made) => void (made.proxies.anthropic.job = { ...JOB, runAttempt: "2" }))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.job = null))).toBe(true);
+    expect(fails((made) => void (made.proxies.openai = proxyState("anthropic", 3)))).toBe(true);
+    // Not closed yet, with a call still in flight, or stopped because a cost was not known.
+    expect(fails((made) => void (made.proxies.anthropic.closed = false))).toBe(true);
+    expect(fails((made) => void delete made.proxies.anthropic.closed)).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.waiting = 1))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.reservedMicroUsd = 400))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.stopped = "an answer broke off"))).toBe(true);
+    // Counts that are not counts.
+    expect(fails((made) => void (made.proxies.anthropic.forwarded = "7"))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.refused = null))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.refused = { unpriced: -1 }))).toBe(true);
+    expect(fails((made) => void Object.assign(made.proxies.anthropic, { forwarded: 8, refused: { x: -1 } }))).toBe(
+      true,
+    );
+  });
+
+  it("has no comparison where the counts are not the same", () => {
+    const fails = (change) => counted(change) === false;
+    // A call the proxy counted that no run of the report made, and one a run made that it did not count.
+    expect(fails((made) => void (made.proxies.anthropic.forwarded = 8))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.refused = { unpriced: 1 }))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.forwarded = 6))).toBe(true);
+    expect(fails((made) => void (made.report.runs[1].calls.anthropic = { sent: 3, started: 3, complete: 3 }))).toBe(
+      true,
+    );
+    // A run of the job that is not in the report.
+    expect(fails((made) => void made.report.runs.pop())).toBe(true);
+    // A call that got no answer, and an answer that broke off, whatever the proxy counted.
+    expect(fails((made) => void (made.report.runs[0].calls.openai = { sent: 3, started: 2, complete: 2 }))).toBe(true);
+    expect(fails((made) => void (made.report.runs[0].calls.openai = { sent: 3, started: 3, complete: 2 }))).toBe(true);
+    expect(
+      fails((made) => {
+        made.report.runs[0].calls.openai = { sent: 3, started: 2, complete: 2 };
+        made.proxies.openai.forwarded = 2;
+      }),
+    ).toBe(true);
+    // The two proxies' counts are not pooled.
+    expect(
+      fails((made) => {
+        made.proxies.anthropic.forwarded = 6;
+        made.proxies.openai.forwarded = 4;
+      }),
+    ).toBe(true);
+  });
+
+  it("has no comparison for a run that was not answered through a proxy, or for no run", () => {
+    const fails = (change) => counted(change) === false;
+    // What the stand-in model answers: an agent of a provider, and nothing handed to its proxy.
+    expect(fails((made) => void (made.report.runs[1].calls = {}))).toBe(true);
+    expect(
+      fails((made) => {
+        made.report.runs = [{ ...runWith({ anthropic: 7 }), calls: {} }];
+        made.proxies.anthropic.forwarded = 0;
+      }),
+    ).toBe(true);
+    // An agent of a provider no proxy can be started for.
+    expect(
+      fails((made) => {
+        const run = runWith({ anthropic: 2 }, 1);
+        run.agents.push({ ...run.agents[0], id: "local", provider: "local" });
+        made.report.runs[1] = run;
+      }),
+    ).toBe(true);
+    expect(fails((made) => void (made.report.runs = []))).toBe(true);
+    // The report the counts are held against has to be this job's.
+    const other = compared((made) => void (made.report.job = { ...JOB, runAttempt: "2" }));
+    expect(other.evidence.holds).toMatchObject({ report: false, counts: false });
+  });
+
+  it("holds a report to having a proxy's file for every provider its runs called", () => {
+    const changed = (change) => {
+      const report = structuredClone(compared());
+      change(report);
+      return validateReport(report);
+    };
+    const said =
+      "report.evidence.holds.counts: the row holds only among files of one job, where every run says what it handed to the proxy of each provider it has an agent of, and that proxy's file is there";
+    expect(changed(() => {})).toEqual([]);
+    expect(changed((report) => void (report.evidence.files["proxy-openai.json"] = null))).toEqual([said]);
+    expect(changed((report) => void (report.runs[0].calls = { anthropic: report.runs[0].calls.anthropic }))).toEqual([
+      said,
+    ]);
+    expect(changed((report) => void (report.runs = []))).toEqual([said]);
+    expect(changed((report) => void (report.evidence.files["proxy-openai.json"] = "abc"))).toContain(
+      "report.evidence.files: the digest of proxy-openai.json is not a SHA-256 digest",
+    );
+    // What a run says it handed over is three counts for each provider, and nothing else.
+    for (const calls of [
+      { anthropic: { sent: 1, started: 1 } },
+      { anthropic: { sent: 1, started: 1, complete: 1, more: 1 } },
+      { anthropic: { sent: 1.5, started: 1, complete: 1 } },
+      { anthropic: { started: 1, sent: 1, complete: 1 } },
+      { anthropic: 3 },
+      [],
+    ])
+      expect(changed((report) => void (report.runs[1].calls = calls))).toContain("report.runs[1].calls is not a calls");
+  });
+
+  it("is made again from an artifact that holds the proxies' files", () => {
+    const made = contentWithProxies();
+    const report = qualify({ files: filesOf(made), gate, lockSha256 });
+    expect(madeAgain({ zip: artifactOf(made), gate, lockSha256 })).toEqual({ report });
+    // The same report, from an artifact one of whose proxy files was changed afterwards.
+    const changed = contentWithProxies();
+    changed.proxies.anthropic.spentMicroUsd += 1;
+    expect(madeAgain({ zip: artifactOf(changed, { report: bytesOf(report) }), gate, lockSha256 })).toEqual({
+      problem: "the artifact's qualified report is not the one its files give",
+    });
+  });
+});
+
 describe("memory benchmark: qualify.js", () => {
   /** A directory with the files of `made`, each under its name. */
   const directory = (name, made) => {
@@ -315,7 +504,7 @@ describe("memory benchmark: qualify.js", () => {
     expect(readFileSync(out, "utf8")).toBe(bytesOf(expected));
     expect(ran.stdout).toBe(`${render(expected)}\n`);
     expect(ran.stdout).toContain("  holds          boundary.json\n");
-    expect(ran.stdout).toContain("  does not hold  the proxies' counts\n");
+    expect(ran.stdout).toContain("  does not hold  the proxies' counts (no proxy's file is there)\n");
     expect(ran.stdout).toContain("  cost: diagnostic (no-count-comparison)\n  leaks: qualifies\n  grades: qualifies\n");
     // It does not write over what is there.
     const again = run("--evidence", dir, "--out", out);
@@ -374,10 +563,14 @@ describe("memory benchmark: a qualified report made again from its artifact", ()
     const made = content();
     const honest = qualify({ files: filesOf(made), gate, lockSha256 });
     const different = { problem: "the artifact's qualified report is not the one its files give" };
-    // A qualified report that says more than its files do.
-    const better = { ...honest, ...stamp([]), evidence: { ...honest.evidence, holds: { ...ALL_HOLD, counts: true } } };
+    // A qualified report that says more than its files do: a report that could be one, of
+    // a job whose proxies' counts were compared, where the files hold no proxy's state.
+    const compared = contentWithProxies();
+    const better = qualify({ files: filesOf(compared), gate, lockSha256 });
     expect(validateReport(better)).toEqual([]);
-    expect(again(artifact(made, { report: bytesOf(better) }))).toEqual(different);
+    expect(better.qualifies).toEqual({ cost: true, leaks: true, grades: true });
+    compared.proxies = undefined;
+    expect(again(artifact(compared, { report: bytesOf(better) }))).toEqual(different);
     // The same report written another way is not the same bytes.
     expect(again(artifact(made, { report: JSON.stringify(honest) }))).toEqual(different);
     expect(again(artifact(made, { report: `${bytesOf(honest)}\n` }))).toEqual(different);
@@ -407,6 +600,7 @@ describe("memory benchmark: a qualified report made again from its artifact", ()
     // The files at the top of the archive are not the files of its evidence.
     const flat = zipOf(
       Object.entries(filesOf(made))
+        .filter(([, bytes]) => bytes)
         .map(([name, bytes]) => ({ name, bytes }))
         .concat([{ name: ARTIFACT.qualified, bytes: Buffer.from(bytesOf(qualified())) }]),
     );

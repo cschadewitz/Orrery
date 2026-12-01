@@ -209,7 +209,10 @@ A run can be given a proxy that is already running, by its socket file and its s
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
 through it, each request's `costMicroUsd` is what the proxy spent while the request ran, and
 when the run is over the proxy has to have counted exactly the calls the run handed to it.
-`run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
+The run says what it handed over (`calls` in [The report](#the-report)). A proxy that is started
+in a job is given the job's file (`provider-proxy.js --job`) and names the job in its state
+file; the state it writes when it is closed says so (`closed`), and is one of the files a
+qualified report is made from. `run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
 today uses the backends below and has no cost.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
@@ -449,6 +452,11 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   calls than the run handed to it. When the counts do not agree at the end of a run, none of
   its requests has a cost and its total has none: each was read from the proxy's running
   total, and a total with another caller's calls in it measures no request of the run.
+- `calls` per run: for each provider whose agents were answered through a proxy, what the
+  run's backend counted of its calls to that proxy (`sent`: handed over, `started`: the proxy
+  began to answer, `complete`: the answer arrived whole). It is empty for a run without a
+  proxy. The run's own check of them is `accounting`, above; they are in the report so that
+  the comparison can be made again over the whole job, from files (`evidence`, below).
 - `gate`: the revision and digest of the gate file the run was made under (below).
 - `job`: the job of GitHub Actions the report was made in, where the harness was given one
   (`run.js --job`, a file `job.js --out` wrote from the runner's own variables: repository,
@@ -479,8 +487,10 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 - `evidence`: `null` in a report the harness wrote. `qualify.js --evidence <dir> --out <file>`
   makes the **qualified report** of a job from the job's files, each under its name in
   `<dir>`: `job.json`, `boundary.json`, `grading.json`, `outside.json` (what `run-outside.js`
-  reported of the run), `install.json` (what `install-agents.js --locked --record` wrote) and
-  `report.json`. Each has a row that holds or does not, and a file that is not there, is not
+  reported of the run), `install.json` (what `install-agents.js --locked --record` wrote),
+  `report.json`, and the last state of each provider's proxy (`proxy-anthropic.json`,
+  `proxy-openai.json`), which have one row between them, `counts`. Each has a row that holds
+  or does not, and a file that is not there, is not
   JSON or names another job than `job.json` is a row that does not. The verdicts on the
   boundary check, the grading acceptance check and the run outside the sandbox are made again
   from those files by the committed files of `jq` (`sandbox/boundary-holds.jq`,
@@ -493,13 +503,17 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   - `no-grading-check` (grades) is named where the row of `grading.json` does not hold.
   - `not-the-scheduled-job` (all three) is named where the job is not one of the scheduled
     workflow (`memory-benchmark.yml`) on `main`, started by its schedule or by hand.
-  - `no-count-comparison` (cost) is named where the proxies' counts are not shown to be the
-    gateway's. Nothing compares them from files yet, so every qualified report names it and
-    no cost qualifies.
+  - `no-count-comparison` (cost) is named where the row `counts` does not hold. It holds where
+    the report has a run, every run says under `calls` what it handed to the proxy of each
+    provider it has an agent of, and that proxy's file is its last state in the same job: it
+    was closed with no call outstanding and nothing reserved, it never stopped forwarding, and
+    it counted exactly the calls those runs handed to it, each of which got a whole answer. A
+    report with an agent that was not answered through a proxy (the stand-in model's, for one)
+    has no comparison of counts.
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
-  give the same report, byte for byte. No report counts for the gate today, since none has a
-  cost that qualifies.
+  give the same report, byte for byte. No report counts for the gate today: no job starts a
+  proxy yet, and there is no scheduled workflow for a report to be the job of.
 
   A qualified report is not taken at its word either. A run uploads the files, in `evidence/`,
   and the qualified report beside them, `qualified.json`, as one artifact.

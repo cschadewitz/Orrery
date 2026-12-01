@@ -31,6 +31,16 @@ import {
 const PROXY_FILE = fileURLToPath(new URL("../benchmarks/memory/provider-proxy.js", import.meta.url));
 const PRICE_FILE = fileURLToPath(new URL("../benchmarks/memory/prices.json", import.meta.url));
 const CANARY = "orca-canary-7f3a91c2e5d84b60a1c9e2f47b3d5a68";
+/** A job, as the runner names one (job.js). */
+const JOB = {
+  repository: "someone/Some.Repo",
+  workflow: "someone/Some.Repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
+  runId: "46654791303",
+  runAttempt: "1",
+  sha: "985cbf4e5d6c7b8a9f0e1d2c3b4a5968778695a4",
+  ref: "refs/heads/main",
+  event: "schedule",
+};
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-proxy-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
@@ -1019,6 +1029,26 @@ describe("memory benchmark: the provider proxy", () => {
     }
   });
 
+  it("names the job it was started in, and says in the last state it writes that it is closed", async () => {
+    const upstream = await provider(() => ({ body: { usage: USAGE } }));
+    const stateFile = join(scratch, "state-of-a-job.json");
+    const proxy = await proxyFor(upstream, { stateFile, job: JOB });
+    const written = async () => JSON.parse(await readFile(stateFile, "utf8"));
+    expect(await written()).toMatchObject({ job: JOB, closed: false, forwarded: 0 });
+    expect((await call(proxy)).status).toBe(200);
+    await until(() => proxy.state().spentMicroUsd === USAGE_COST);
+    expect(await written()).toMatchObject({ job: JOB, closed: false, forwarded: 1 });
+    open.splice(open.indexOf(proxy), 1);
+    await proxy.close();
+    expect(await written()).toEqual({ ...proxy.state(), closed: true });
+    expect(await written()).toMatchObject({ job: JOB, forwarded: 1, answered: 1, waiting: 0, reservedMicroUsd: 0 });
+    // A proxy that was given no job names none, and one is given a job or nothing.
+    const without = await proxyFor(upstream);
+    expect(without.state()).toMatchObject({ job: null, closed: false });
+    for (const job of [{}, { ...JOB, sha: "main" }, { ...JOB, more: "of it" }, "a job"])
+      await expect(proxyFor(upstream, { job })).rejects.toThrow("not a job: ");
+  });
+
   it("listens on a socket file only its own account can open, in a directory closed to every other", async () => {
     const upstream = await provider();
     const proxy = await proxyFor(upstream);
@@ -1100,9 +1130,14 @@ describe("memory benchmark: the provider proxy", () => {
 
   it("runs from the command line as a stand-in only without a provider's key, and never with the canary in its arguments", async () => {
     const upstream = await provider();
-    const files = { prices: join(scratch, "prices.json"), state: join(scratch, "cli-state.json") };
+    const files = {
+      prices: join(scratch, "prices.json"),
+      state: join(scratch, "cli-state.json"),
+      job: join(scratch, "cli-job.json"),
+    };
     const socketPath = join(scratch, "cli.sock");
     await writeFile(files.prices, JSON.stringify({ anthropic: PRICES, openai: {} }));
+    await writeFile(files.job, JSON.stringify(JOB));
     const args = ["--provider", "anthropic", "--prices", files.prices, "--ceiling-micro-usd", "10000000"];
     const run = (env, more = []) =>
       spawn(process.execPath, [PROXY_FILE, ...args, "--socket", socketPath, "--state-file", files.state, ...more], {
@@ -1149,9 +1184,13 @@ describe("memory benchmark: the provider proxy", () => {
     expect((await refusal({ [STAND_IN_CANARY_ENV]: CANARY }, ["--stand-in-host", "https://example.com"]))[1]).toBe(
       "a stand-in host must be http://127.0.0.1:<port>",
     );
+    // A file that names no job is no job to start in.
+    expect((await refusal({ [STAND_IN_CANARY_ENV]: CANARY }, [...standIn, "--job", files.prices]))[1]).toContain(
+      `${files.prices} does not name a job: `,
+    );
     expect(upstream.seen).toHaveLength(0);
 
-    const child = run({ [STAND_IN_CANARY_ENV]: CANARY }, standIn);
+    const child = run({ [STAND_IN_CANARY_ENV]: CANARY }, [...standIn, "--job", files.job]);
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -1180,10 +1219,13 @@ describe("memory benchmark: the provider proxy", () => {
         written = JSON.parse(await readFile(files.state, "utf8"));
       }
       expect(written).toMatchObject({ forwarded: 1, spentMicroUsd: USAGE_COST, reservedMicroUsd: 0 });
+      expect(written).toMatchObject({ job: JOB, closed: false });
     } finally {
       child.kill("SIGTERM");
       await once(child, "exit");
     }
+    // Told to end, it closes, and the state it leaves says so.
+    expect(JSON.parse(await readFile(files.state, "utf8"))).toMatchObject({ job: JOB, closed: true, forwarded: 1 });
     expect(output).not.toContain(CANARY);
     for (const file of Object.values(files)) expect(await readFile(file, "utf8")).not.toContain(CANARY);
   });

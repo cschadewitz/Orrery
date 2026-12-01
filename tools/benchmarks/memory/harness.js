@@ -430,6 +430,8 @@ export async function runOne({
       model: { requested: models[id] ?? agents.get(id).model, observed: [] },
     })),
     requests: task.requests.map(emptyRequest),
+    // What this run's backends handed to each provider's proxy, said when the run is over.
+    calls: {},
     cleanupFailures: [],
     totals: null,
     volatile: { wallMs: 0 },
@@ -814,13 +816,14 @@ export async function runOne({
     // exactly the calls this run's backend handed to it since the run began.
     for (const [provider, each] of hosted)
       try {
+        run.calls[provider] = each.backend.counts();
         const now = await proxyState(provider, each.stateFile);
         const since = (count, was) => count - (was ?? 0);
         const refused = Object.fromEntries(
           Object.entries(now.refused).map(([type, n]) => [type, since(n, each.first.refused[type])]),
         );
         const proxy = { provider, forwarded: since(now.forwarded, each.first.forwarded), refused };
-        accounting.push(...countProblems({ proxy, backend: each.backend.counts() }));
+        accounting.push(...countProblems({ proxy, backend: run.calls[provider] }));
       } catch (error) {
         accounting.push(error.message);
       }
