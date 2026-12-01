@@ -312,7 +312,8 @@ export class TemplateAuthoringService {
         !loaded.sources.some((source) => source.key === variant.origin && source.revision === variant.originRevision))
     )
       refuse("Source identity is unavailable. Recreate the variant from current source.");
-    if (candidate.expectedSourceRevision !== (existing?.revision ?? EMPTY)) refuse("Template source changed.");
+    if (candidate.expectedSourceRevision !== (existing?.revision ?? EMPTY))
+      refuse("Prompt template changed since it was read.");
     const source: Source = {
       key: candidate.key,
       path: existing?.path ?? variant!.path,

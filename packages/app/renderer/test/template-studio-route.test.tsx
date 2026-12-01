@@ -266,14 +266,14 @@ function mount(
   return { calls, withdraw, external, opened, release: () => release?.() };
 }
 const edit = async () => {
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
   fireEvent.change(control, { target: { value: source + "Retained instruction\n" } });
   return control;
 };
 it("refreshes clean read-only sources and previews using the current catalog revision and generation", async () => {
   const f = mount(false, false, [], true);
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
   act(() => f.external(true));
   await waitFor(() => expect(control.value).toBe(source + "External change\n"));
@@ -322,12 +322,12 @@ it("retains the template source through navigation and hides it when source auth
   await edit();
   fireEvent.click(screen.getByRole("button", { name: "Go to Runs" }));
   fireEvent.click(screen.getByRole("button", { name: "Back to Prompts" }));
-  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ }).value).toContain(
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ }).value).toContain(
     "Retained instruction",
   );
   act(() => f.withdraw());
   await waitFor(() =>
-    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ }).value).toBe(""),
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ }).value).toBe(""),
   );
   expect(screen.queryByText(/Retained instruction/)).toBeNull();
 });
@@ -361,7 +361,7 @@ it("observes same-config-revision external source changes and offers explicit re
 });
 it("lives on the Prompts tab: Config has no Templates view, and no assignment form writes a workflow file", async () => {
   const f = mount();
-  await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   // The list groups the catalog and marks the one on screen.
   const list = screen.getByRole("navigation", { name: "Prompt templates" });
   expect(list.querySelector('[aria-current="page"]')?.textContent).toContain("sdlc/review");
@@ -377,7 +377,7 @@ it("says a linked template is missing rather than opening another template's sou
   const f = mount(false, false, [], false, "sdlc/ghost");
   expect(await screen.findByText("No prompt template sdlc/ghost")).toBeTruthy();
   // Nothing is selected, and no source is open for editing under the stale link.
-  expect(screen.queryByRole("textbox", { name: /^Template source/ })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: /^Prompt template text/ })).toBeNull();
   expect(
     screen.getByRole("navigation", { name: "Prompt templates" }).querySelector('[aria-current="page"]'),
   ).toBeNull();
@@ -387,6 +387,6 @@ it("says a linked template is missing rather than opening another template's sou
 
 it("opens the template a link names", async () => {
   mount(false, false, [], false, "sdlc/review");
-  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Template source/ });
+  const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
 });

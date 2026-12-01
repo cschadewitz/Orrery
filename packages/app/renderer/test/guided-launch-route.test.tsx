@@ -321,7 +321,7 @@ describe("mounted guided launch route", () => {
       ["Agent for build", "agent-1"],
       ["Model for agent-1", "model-1"],
       ["Item workflow", "item-1"],
-      ["Template pack", "pack-1"],
+      ["Prompt template pack", "pack-1"],
     ]) {
       fireEvent.click(screen.getByRole("button", { name: label! }));
       fireEvent.click(screen.getByRole("menuitem", { name: id! }));

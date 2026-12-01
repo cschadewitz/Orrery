@@ -98,7 +98,7 @@ export function TemplateAuthoringEditor({
     const unregister = [
       keyboard.register({
         scope: "config",
-        label: "Validate template draft",
+        label: "Validate prompt template draft",
         action: () => {
           void controller.validate();
         },
@@ -106,7 +106,7 @@ export function TemplateAuthoringEditor({
       }),
       keyboard.register({
         scope: "config",
-        label: "Cancel template edits",
+        label: "Cancel prompt template edits",
         action: () => controller.discard(),
         ...(state.busy ? { unavailable: "An authoring operation is pending." } : {}),
       }),
@@ -117,8 +117,8 @@ export function TemplateAuthoringEditor({
           scope: "config",
           label:
             saveLabel === "Save reviewed source"
-              ? "Save reviewed template source"
-              : "Publish reviewed template revision",
+              ? "Save reviewed prompt template"
+              : "Publish reviewed prompt template revision",
           action: () => {
             void controller.publish();
           },
@@ -133,18 +133,18 @@ export function TemplateAuthoringEditor({
   return (
     <section
       className={embedded ? "orca-template-editor" : "orca-template-authoring"}
-      aria-label="Template authoring"
+      aria-label="Prompt template editor"
       {...scopeProps("config")}
     >
       <Text style="heading" as="h2">
-        Templates and packs
+        Prompt template
       </Text>
       <Text style="caption">
-        An instruction template is separate from an agent role. Version metadata alone does not provide immutable
-        lookup.
+        A prompt template is the reusable prompt an agent step sends, written in Markdown with front matter. It is
+        separate from the agent's role. Version metadata alone does not provide immutable lookup.
       </Text>
       {controlled === undefined && (
-        <ConfigField label="Template" path="template.id">
+        <ConfigField label="Prompt template" path="template.id">
           {(control) => (
             <select {...control} value={selected} onChange={(event) => setSelected(event.target.value)}>
               {state.base.assets.map((entry) => (
@@ -163,14 +163,14 @@ export function TemplateAuthoringEditor({
       )}
       {asset && (
         <Text style="caption">
-          Version: {asset.version}. Required context: {asset.requires.join(", ") || "None declared"}. Used by:{" "}
+          Version: {asset.version}. Run context it reads: {asset.requires.join(", ") || "None declared"}. Used by:{" "}
           {asset.usedBy.join(", ") || "No known uses"}.
         </Text>
       )}
       <ConfigField
         label="Pack"
         path="templatePack"
-        help="Tries pack/template ID, then the base ID. Partials always use exact IDs."
+        help="A pack is a named set of variants a run can select. A variant pack/id replaces id for that run, and a template the pack leaves out falls back to the base id. Partials always use exact ids."
       >
         {(control) => (
           <input
@@ -208,7 +208,7 @@ export function TemplateAuthoringEditor({
         Create pack variant
       </Button>
       <ConfigField
-        label="Template source"
+        label="Prompt template text"
         path="template.markdown"
         help="Markdown body and declared metadata. Untouched comments, order and unknown metadata stay in the original source."
       >
@@ -293,7 +293,7 @@ export function TemplateAuthoringEditor({
         </div>
       )}
       {errors.length > 0 && (
-        <div aria-label="Template validation errors">
+        <div aria-label="Prompt template validation errors">
           {errors.map((error, index) => (
             <Text key={index} style="caption">
               {error.key ? `${error.key}: ` : ""}
@@ -303,7 +303,7 @@ export function TemplateAuthoringEditor({
         </div>
       )}
       {state.review && (
-        <div aria-label="Template change review">
+        <div aria-label="Prompt template change review">
           <Text style="caption">Compatibility: {state.review.compatibility}</Text>
           {state.review.changes.map((change, index) => (
             <Text key={index} style="caption">
@@ -312,7 +312,11 @@ export function TemplateAuthoringEditor({
           ))}
         </div>
       )}
-      <div className={`orca-draftbar ${textClass("caption")}`} role="group" aria-label="Unsaved template changes">
+      <div
+        className={`orca-draftbar ${textClass("caption")}`}
+        role="group"
+        aria-label="Unsaved prompt template changes"
+      >
         <Text style="caption">{counted(state.edits.length, "changed source")}</Text>
         <Button
           disabled={state.busy || writeReason !== undefined}

@@ -1182,9 +1182,26 @@ nodes:
   `secretEnv` mapping, and the launch is refused with `reason: unsupported`. A daemon with
   no use check refuses it with `reason: unauthorized`, as for any reference.
 
-## Templates
+## Prompt templates
 
-Markdown files with front matter (`id`, `name`, `description`, `version`, `requires`,
+A **prompt template** is the reusable prompt an agent step sends: its `template:` names one
+by id. The text written directly on a step, `prompt:`, is that step's **prompt**. The app
+uses the same two words: the Prompts tab of Workflows lists prompt templates, and a step's
+inspector has a Prompt template field and a Prompt field.
+
+Three words come with them:
+
+- A **partial** is a prompt template that other prompt templates include by exact id
+  (`{{> partials/… }}`). No step uses it directly.
+- A **pack** is a named set of variants a run can select (below).
+- A **variant** is a pack's version of one prompt template, with the id `<pack>/<id>`.
+
+Two kinds of input are easy to confuse. A step's **inputs** (`inputs:`, "Step inputs" in the
+app) are the artifacts it reads. A workflow's **launch inputs** (`inputSchema`, "Launch
+inputs" in Launch work) are the values asked for when it is launched. A prompt template's
+`requires` is neither: it lists the run context it reads.
+
+Prompt templates are Markdown files with front matter (`id`, `name`, `description`, `version`, `requires`,
 `produces`; anything else lands in `meta`), rendered with
 `{{ expr }}`, `{{#if}}…{{else}}…{{/if}}`, `{{#each xs as x, i}}…{{/each}}`,
 `{{> partial-id}}` and `{{!-- comments --}}`. The expression language is documented in
@@ -1193,10 +1210,10 @@ Markdown files with front matter (`id`, `name`, `description`, `version`, `requi
 ORCA appends the **deliverables block** to the rendered prompt of every node that declares
 `produces`; do not repeat the file list by hand. Tell the agent *what good looks like* (sections, front‑matter fields).
 
-### Template packs
+### Prompt template packs
 
-A workflow names its templates by literal id (`template: sdlc/review`), and a **template
-pack** lets a run swap some of them without editing the YAML (#191). A pack is a directory
+A workflow names its prompt templates by literal id (`template: sdlc/review`), and a **prompt
+template pack** lets a run swap some of them without editing the YAML (#191). A pack is a directory
 under `templates/<pack>/` whose files carry the front‑matter id `<pack>/<id>`; the default
 `templates` glob loads it with everything else. When a run selects a pack — `--template-pack
 <name>` on the CLI, `orca/template-pack` in an ACP session, `overrides.templatePack` on the

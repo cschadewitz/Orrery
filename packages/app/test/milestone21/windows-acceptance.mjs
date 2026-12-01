@@ -835,7 +835,7 @@ async function closeApp(requireGraceful = false) {
 // whose one direct body owns scrolling while its save bar stays outside that body.
 const CONFIG_SURFACE = '.orca-config[data-surface="config"]';
 const surface = () => page.locator(CONFIG_SURFACE);
-const studio = () => page.getByLabel("Template studio", { exact: true });
+const studio = () => page.getByLabel("Edit prompt template", { exact: true });
 /** The Prompts tab of Workflows (#1380), where prompt templates moved from Config's header. */
 async function openPrompts() {
   await navigate("Workflows");
@@ -1027,7 +1027,7 @@ async function configRestartAndRoleApply() {
 
 async function templates() {
   await openPrompts();
-  await studio().getByRole("heading", { name: "Templates and packs", exact: true }).waitFor();
+  await studio().getByRole("heading", { name: "Prompt template", exact: true }).waitFor();
   let catalog = await rpc("templates.get");
   const base = catalog.assets.find((asset) => asset.id === TEMPLATE);
   const strict = catalog.assets.find((asset) => asset.id === STRICT);
@@ -1061,7 +1061,7 @@ async function templates() {
   );
   receipt.hashes.strictFixturePreview = digest(preview);
   await chooseTemplate(strict.id);
-  const sourceField = studio().getByLabel(/^Template source\s*template\.markdown/);
+  const sourceField = studio().getByLabel(/^Prompt template text\s*template\.markdown/);
   const originalSource = await sourceField.inputValue();
   const editedSource = originalSource.replace("Strict {{task}}", "Strict reviewed {{task}}");
   check(editedSource !== originalSource, "template-fixture-edit-is-substantive");
@@ -1071,12 +1071,12 @@ async function templates() {
   await chooseTemplate(strict.id);
   check(
     (await studio()
-      .getByLabel(/^Template source\s*template\.markdown/)
+      .getByLabel(/^Prompt template text\s*template\.markdown/)
       .inputValue()) === editedSource,
     "template-navigation-retains-draft",
   );
   await pressTwice(studio().getByRole("button", { name: "Validate and review", exact: true }));
-  await studio().getByLabel("Template change review", { exact: true }).waitFor();
+  await studio().getByLabel("Prompt template change review", { exact: true }).waitFor();
   check((await rpc("templates.get")).catalogRevision === catalog.catalogRevision, "template-validation-writes-nothing");
   await studio().getByRole("button", { name: "Save reviewed source", exact: true }).click();
   await waitUntil(
@@ -1104,7 +1104,7 @@ async function templates() {
   catalog = await rpc("templates.get");
   check(catalog.catalogRevision === saved.catalogRevision, "template-apply-exact-saved-catalog");
   await studio()
-    .getByLabel(/^History template\s*history\.template/)
+    .getByLabel(/^History of prompt template\s*history\.template/)
     .selectOption(strict.key);
   await studio().getByRole("button", { name: "Read revision history", exact: true }).click();
   await studio()
@@ -1177,8 +1177,8 @@ async function geometryAndAxe() {
       const size = narrow ? "narrow-200pct" : "wide";
       await audit(`config-${theme}-${size}`, CONFIG_SURFACE);
       await openPrompts();
-      await studio().getByRole("heading", { name: "Templates and packs", exact: true }).waitFor();
-      await audit(`templates-${theme}-${size}`, '[aria-label="Template studio"]');
+      await studio().getByRole("heading", { name: "Prompt template", exact: true }).waitFor();
+      await audit(`templates-${theme}-${size}`, '[aria-label="Edit prompt template"]');
       await navigate("Config");
       await surface().getByRole("button", { name: "Form", exact: true }).click();
       await surface().getByRole("button", { name: "Launch work", exact: true }).click();
@@ -1295,7 +1295,7 @@ async function diagnoseRequestControls() {
         ["agent-override", "Agent for builder"],
         ["model-override", "Model for worker-b"],
         ["item-override", "Item workflow"],
-        ["pack-override", "Template pack"],
+        ["pack-override", "Prompt template pack"],
       ])
         status(name, button(root, label));
       for (const [name, path] of [
@@ -1497,7 +1497,7 @@ async function guidedRequest() {
     await choose(guided(), "Agent for builder", "worker-b", true, "request-agent-override");
     await choose(guided(), "Model for worker-b", "worker-b-model", true, "request-model-override");
     await choose(guided(), "Item workflow", ITEM, true, "request-item-override");
-    await choose(guided(), "Template pack", "strict", true, "request-pack-override");
+    await choose(guided(), "Prompt template pack", "strict", true, "request-pack-override");
     currentOperation = "request-service-input-check";
     check(
       (await guided()
@@ -1641,14 +1641,14 @@ async function restartChecks() {
     check(
       digest(
         await studio()
-          .getByLabel(/^Template source\s*template\.markdown/)
+          .getByLabel(/^Prompt template text\s*template\.markdown/)
           .inputValue(),
       ) === receipt.hashes.strictSource,
       "restart-template-source-persistence",
     );
     currentOperation = "restart-template-history";
     await studio()
-      .getByLabel(/^History template\s*history\.template/)
+      .getByLabel(/^History of prompt template\s*history\.template/)
       .selectOption(fixture.strictKey);
     await studio().getByRole("button", { name: "Read revision history", exact: true }).click();
     await studio()

@@ -48,7 +48,7 @@ export class TemplateAdapter implements AuthoringPorts {
       assets: catalog.assets,
       errors: catalog.errors.map(({ key, ...error }) => ({ ...error, ...(key === undefined ? {} : { key }) })),
       ...(!this.bridge.connection.read().methods?.includes("templates.save")
-        ? { writeReason: "This daemon does not offer template source saves." }
+        ? { writeReason: "This daemon does not offer prompt template saves." }
         : {}),
     };
   }

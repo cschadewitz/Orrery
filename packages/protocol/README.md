@@ -1502,7 +1502,7 @@ Where they differ from the methods they adapt:
 
 ## Template authoring — `templates.*`
 
-Eight methods over the workspace's configured instruction templates. They are installed
+Eight methods over the workspace's configured prompt templates. They are installed
 when the daemon has configuration generations and a workspace identity, and the four
 writes only when it is also writable; see the [inventory](#method-inventory) for grants.
 They were added within protocol 2.0, without a minor bump (see the top of this page).
