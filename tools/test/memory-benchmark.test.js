@@ -43,6 +43,7 @@ import {
   manifestOf,
   packagesOf,
   prepareAgentsDirectory,
+  prepareLockedDirectory,
   readLock,
 } from "../benchmarks/memory/install-agents.js";
 import { decide } from "../benchmarks/memory/person.js";
@@ -903,6 +904,50 @@ describe("memory benchmark: definitions", () => {
     expect(readdirSync(project)).toEqual(["package.json"]);
     expect(readdirSync(files)).toEqual(["notes.txt"]);
     expect(readFileSync(join(root, "empty/package.json"), "utf8")).toBe(used);
+  });
+
+  it("makes a locked install only into a directory it makes itself, and writes over nothing", async () => {
+    const root = join(scratch, "locked-directory");
+    mkdirSync(root);
+    const lock = { text: { manifest: '{ "name": "the-manifest" }\n', lock: '{ "lockfileVersion": 3 }\n' } };
+    // A directory that is not there is made, with the two files and nothing else.
+    prepareLockedDirectory(join(root, "new/nested"), lock);
+    expect(readdirSync(join(root, "new/nested")).sort()).toEqual(["package-lock.json", "package.json"]);
+    expect(readFileSync(join(root, "new/nested/package.json"), "utf8")).toBe(lock.text.manifest);
+    expect(readFileSync(join(root, "new/nested/package-lock.json"), "utf8")).toBe(lock.text.lock);
+
+    // Anything that is there already is refused: the directory it has just made, an empty
+    // one, one the other way of installing made, a file, and a link to a directory or to nothing.
+    const ours = join(root, "ours");
+    prepareAgentsDirectory(ours);
+    const manifest = readFileSync(join(ours, "package.json"), "utf8");
+    const theirLock =
+      '{ "lockfileVersion": 3, "packages": { "": {}, "node_modules/other": { "version": "9.9.9" } } }\n';
+    writeFileSync(join(ours, "package-lock.json"), theirLock);
+    mkdirSync(join(root, "empty"));
+    writeFileSync(join(root, "file"), "mine\n");
+    symlinkSync(join(root, "empty"), join(root, "link"));
+    symlinkSync(join(root, "nowhere"), join(root, "dangling"));
+    for (const name of ["new/nested", "ours", "empty", "file", "link", "dangling"])
+      expect(() => prepareLockedDirectory(join(root, name), lock)).toThrow(
+        "is there already: a locked install is made only into a directory it makes itself",
+      );
+    expect(readdirSync(join(root, "empty"))).toEqual([]);
+    expect(readFileSync(join(root, "file"), "utf8")).toBe("mine\n");
+    expect(existsSync(join(root, "nowhere"))).toBe(false);
+
+    // The installer itself, asked to install from the lock into a directory the other way of
+    // installing made: it refuses before anything is installed, and both files are as they were.
+    const installer = fileURLToPath(new URL("../benchmarks/memory/install-agents.js", import.meta.url));
+    const refused = await exec(process.execPath, [installer, ours, "--locked"]).then(
+      () => null,
+      (error) => error,
+    );
+    expect(refused?.code).toBe(2);
+    expect(refused.stderr).toContain(`${ours} is there already`);
+    expect(readdirSync(ours).sort()).toEqual(["package-lock.json", "package.json"]);
+    expect(readFileSync(join(ours, "package.json"), "utf8")).toBe(manifest);
+    expect(readFileSync(join(ours, "package-lock.json"), "utf8")).toBe(theirLock);
   });
 
   it("has a committed lock of the whole graph of the agents its own definitions name", () => {
