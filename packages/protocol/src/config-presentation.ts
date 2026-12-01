@@ -359,10 +359,10 @@ const parentSpelling = (spelling: string): string | undefined => {
  * The presentation of a key, or `undefined` when it has none. An array item or record value
  * without an entry is its container; anything under a hidden key is hidden with it.
  */
-export function configPresentationFor(
+export function configPresentationFor<Entry extends Pick<ConfigFieldPresentation, "tier"> = ConfigFieldPresentation>(
   spelling: string,
-  table: Readonly<Record<string, ConfigFieldPresentation>> = CONFIG_PRESENTATION,
-): ConfigFieldPresentation | undefined {
+  table: Readonly<Record<string, Entry>> = CONFIG_PRESENTATION as unknown as Readonly<Record<string, Entry>>,
+): Entry | undefined {
   for (let ancestor = parentSpelling(spelling); ancestor; ancestor = parentSpelling(ancestor)) {
     const above = table[ancestor];
     if (above?.tier === "hidden") return table[spelling] ?? above;
@@ -379,7 +379,7 @@ export function configPresentationFor(
 /** Whether a key needs its own entry: it is not an item, a value or under a hidden key. */
 export function needsOwnConfigPresentation(
   spelling: string,
-  table: Readonly<Record<string, ConfigFieldPresentation>> = CONFIG_PRESENTATION,
+  table: Readonly<Record<string, Pick<ConfigFieldPresentation, "tier">>> = CONFIG_PRESENTATION,
 ): boolean {
   if (spelling === "" || spelling.endsWith("[]") || spelling.endsWith(".*")) return false;
   for (let ancestor = parentSpelling(spelling); ancestor; ancestor = parentSpelling(ancestor))

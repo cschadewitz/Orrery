@@ -3,9 +3,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type Rea
 import { Button, Card, ConfigField, Menu, Text, textClass } from "../../ui/index.js";
 import type { DocumentPath, EditAccess, EditIntent, FieldError, FieldShape } from "./contracts.js";
 import {
-  PRESENTATION_GROUPS,
   childSpelling,
   emptyGroup,
+  groupLabel,
   msToSeconds,
   presentationFor,
   secondsToMs,
@@ -450,7 +450,9 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
   }
   const notesFor = (group: PresentationGroup | undefined): string[] =>
     fileOnly
-      .filter((item) => (groups.has(item.group as PresentationGroup) ? item.group === group : group === undefined))
+      .filter((item) =>
+        item.group !== undefined && groups.has(item.group) ? item.group === group : group === undefined,
+      )
       .map((item) => item.label);
   const root = form.spelling === "";
   // Concurrency limits hold every cap in one place: the daemon's, then each agent's and host's (#1365).
@@ -492,8 +494,7 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
           {disclosures}
           {emptied.length > 0 && (
             <Text style="caption">
-              {emptied.map((group) => PRESENTATION_GROUPS[group].label).join(" and ")} are added in Edit YAML until one
-              is set.
+              {emptied.map(groupLabel).join(" and ")} are added in Edit YAML until one is set.
             </Text>
           )}
           {form.onShowRaw && <Button onClick={() => form.onShowRaw?.(form.path)}>Edit YAML</Button>}
@@ -579,7 +580,7 @@ function Disclosure({
   useEffect(() => {
     if (failing) setOpen(true);
   }, [failing]);
-  const { label } = PRESENTATION_GROUPS[group];
+  const label = groupLabel(group);
   return (
     <div className="orca-config__group" data-group={group}>
       <Button

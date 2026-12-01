@@ -420,4 +420,24 @@ describe("presentation from the daemon (#1367)", () => {
     expect(screen.getByLabelText(/^Launch command/)).toBeTruthy();
     expect(screen.queryByLabelText(/^Display name/)).toBeNull();
   });
+
+  it("draws an advanced group a newer daemon sends and this app does not know, named from its id", () => {
+    const newer = structuredClone(shape);
+    if (newer.kind !== "object") throw new Error("Expected an object root.");
+    const moved = (key: string, group: string): void => {
+      const node = newer.fields[key];
+      if (!node?.presentation) throw new Error(`Expected ${key} to carry presentation.`);
+      Object.assign(node, { presentation: { ...node.presentation, tier: "advanced", group } });
+    };
+    moved("secrets", "experimental-flags");
+    // A group id that is also a property every object has is still only an id.
+    moved("capabilities", "constructor");
+    renderShort({ ...FIRST_RUN, secrets: { token: { env: "TOKEN" } } }, [], newer);
+    const advanced = screen.getByRole("region", { name: "Advanced" });
+    const flags = within(advanced).getByRole("button", { name: "Experimental flags" });
+    expect(within(advanced).getByRole("button", { name: "Constructor" })).toBeTruthy();
+    fireEvent.click(flags);
+    expect(flags.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector('[data-group="experimental-flags"]')?.textContent).toContain("Credentials");
+  });
 });

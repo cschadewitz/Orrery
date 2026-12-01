@@ -14,20 +14,40 @@ import {
   configPresentationFor,
   needsOwnConfigPresentation,
   type ConfigFieldPresentation,
-  type ConfigPresentationGroup,
   type ConfigPresentationTier,
 } from "@orca/protocol";
 import type { DocumentPath, FieldShape } from "./contracts.js";
 
 export type PresentationTier = ConfigPresentationTier;
-export type PresentationGroup = ConfigPresentationGroup;
+/**
+ * A group's id. Open-ended: a newer daemon may send a group this app has no entry for, and the
+ * form still draws it, under `groupLabel`'s fallback (#1367).
+ */
+export type PresentationGroup = string;
 
-export interface FieldPresentation extends ConfigFieldPresentation {
+export interface FieldPresentation extends Omit<ConfigFieldPresentation, "group" | "drawnIn"> {
+  readonly group?: PresentationGroup;
+  readonly drawnIn?: PresentationGroup;
   /** A control that edits the whole key at once in place of its keys one by one (#1365). */
   readonly control?: "capabilities" | "role-overrides" | "permissions-link";
 }
 
 export const PRESENTATION_GROUPS = CONFIG_PRESENTATION_GROUPS;
+
+/**
+ * What a group is called on screen. A group this app does not know (sent by a newer daemon) is
+ * named from its id in words, "experimental-flags" as "Experimental flags", rather than failing.
+ */
+export function groupLabel(group: PresentationGroup): string {
+  if (Object.hasOwn(PRESENTATION_GROUPS, group))
+    return PRESENTATION_GROUPS[group as keyof typeof PRESENTATION_GROUPS].label;
+  const words = group
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[-_.\s]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words === "" ? "Other settings" : words[0]!.toUpperCase() + words.slice(1);
+}
 
 /** The app's own controls, by the key each edits whole (#1365). */
 const CONTROLS: Readonly<Record<string, NonNullable<FieldPresentation["control"]>>> = {
@@ -58,7 +78,7 @@ export function withWirePresentation(
     ...entry,
     label: wire.label,
     tier: wire.tier,
-    ...(wire.group === undefined ? {} : { group: wire.group as PresentationGroup }),
+    ...(wire.group === undefined ? {} : { group: wire.group }),
     ...(wire.help === undefined ? {} : { help: wire.help }),
   };
 }
