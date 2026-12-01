@@ -1,2 +1,0 @@
-storeDir: .orca
-plugins: ['./plugin.mjs']

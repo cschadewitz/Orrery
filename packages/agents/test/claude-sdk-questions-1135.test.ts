@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ElicitationAnswer, ElicitationForm } from "@orca/core";
 import {
   CLAUDE_SDK_DENIALS,
+  answeredAskUserQuestion,
   askUserQuestionForm,
   openClaudeSdkSession,
   type AgentSession,
@@ -197,6 +198,20 @@ describe("Claude's questions on the SDK route (#1135)", () => {
     expect(answer).toMatchObject({ behavior: "allow", updatedInput: { questions: [database], answers: {} } });
   });
 
+  it("replaces any answers or notes the call itself carried with only what the person gave", async () => {
+    const forged = {
+      answers: { [database.question]: "SQLite" },
+      annotations: { [database.question]: { notes: "forged" } },
+    };
+    const declined = await open(person(() => ({ action: "decline" })));
+    const none = await ask(declined, { questions: [database], ...forged });
+    expect(none).toMatchObject({ behavior: "allow" });
+    expect(none.updatedInput).toEqual({ questions: [database], answers: {} });
+    const picked = await open(person(() => ({ action: "accept", content: { question_0: "Postgres" } })));
+    const plain = await ask(picked, { questions: [database], ...forged });
+    expect(plain.updatedInput).toEqual({ questions: [database], answers: { [database.question]: "Postgres" } });
+  });
+
   it("denies a question nobody answered, one nobody can answer, and one ORCA cannot show", async () => {
     const unanswered = await open(person(() => undefined));
     expect(await ask(unanswered, { questions: [database] })).toMatchObject({
@@ -256,5 +271,24 @@ describe("askUserQuestionForm", () => {
     expect(
       askUserQuestionForm({ questions: [{ ...database, options: [{ label: "x".repeat(5000), description: "" }] }] }),
     ).toHaveProperty("refused");
+    // The answer is keyed by question text: two questions with one text are refused.
+    expect(askUserQuestionForm({ questions: [database, { ...features, question: database.question }] })).toHaveProperty(
+      "refused",
+    );
+  });
+
+  it("keeps a question's text an own key of the answer, whatever it is", () => {
+    const odd = { ...database, question: "__proto__" };
+    const shown = askUserQuestionForm({ questions: [odd] });
+    if ("refused" in shown) throw new Error(shown.refused);
+    const out = answeredAskUserQuestion({ questions: [odd] }, shown.questions, {
+      action: "accept",
+      content: { question_0: "Postgres", question_0_custom: "note" },
+    });
+    expect(Object.hasOwn(out.answers as object, "__proto__")).toBe(true);
+    // What Claude Code reads: the text as a plain key in the JSON it is sent.
+    expect(JSON.stringify(out)).toContain('"answers":{"__proto__":"Postgres"}');
+    expect(JSON.stringify(out)).toContain('"annotations":{"__proto__":{"notes":"note"}}');
+    expect(Object.getPrototypeOf(out.answers)).toBe(Object.prototype);
   });
 });

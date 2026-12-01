@@ -49,6 +49,8 @@ function questionsOf(input: unknown): Question[] | undefined {
       options,
     });
   }
+  // The answer is keyed by question text: two questions with one text could not both be answered.
+  if (new Set(questions.map((q) => q.question)).size !== questions.length) return undefined;
   return questions.length ? questions : undefined;
 }
 
@@ -100,14 +102,20 @@ function joinMultiSelect(items: readonly string[]): string {
   return items.map((item) => (item.includes(", ") || item.includes('"') ? JSON.stringify(item) : item)).join(", ");
 }
 
-/** The tool input with the person's answer in it: `answers`, and `annotations` for a pick's note. */
+/**
+ * The tool input with the person's answer in it. `answers` and `annotations` are always replaced
+ * by what the person gave (nothing, for a decline): whatever the call itself carried in them is
+ * dropped, so the model never reads an answer the person did not give.
+ */
 export function answeredAskUserQuestion(
   input: Record<string, unknown>,
   questions: readonly Question[],
   answer: ElicitationAnswer,
 ): Record<string, unknown> {
-  const answers: Record<string, string> = {};
-  const annotations: Record<string, { notes: string }> = {};
+  const { answers: _claimed, annotations: _claimedNotes, ...asked } = input;
+  // Built as entries: a question's text is only ever an own key (`__proto__` included).
+  const answers: [string, string][] = [];
+  const annotations: [string, { notes: string }][] = [];
   if (answer.action === "accept")
     questions.forEach((q, i) => {
       const typed = answer.content[custom(i)];
@@ -118,16 +126,20 @@ export function answeredAskUserQuestion(
         .filter((item) => item !== "");
       if (q.multiSelect) {
         const joined = joinMultiSelect(text ? [...picks, text] : picks);
-        if (joined) answers[q.question] = joined;
+        if (joined) answers.push([q.question, joined]);
         return;
       }
       const picked = picks.join(", ");
       if (!picked) {
-        if (text) answers[q.question] = text;
+        if (text) answers.push([q.question, text]);
         return;
       }
-      answers[q.question] = picked;
-      if (text) annotations[q.question] = { notes: text };
+      answers.push([q.question, picked]);
+      if (text) annotations.push([q.question, { notes: text }]);
     });
-  return { ...input, answers, ...(Object.keys(annotations).length ? { annotations } : {}) };
+  return {
+    ...asked,
+    answers: Object.fromEntries(answers),
+    ...(annotations.length ? { annotations: Object.fromEntries(annotations) } : {}),
+  };
 }
