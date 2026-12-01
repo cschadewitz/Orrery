@@ -26,6 +26,12 @@
  * than it holds, nothing is installed. A run that holds a provider key, or whose report is to
  * qualify for the gate, installs this way.
  *
+ * A locked install is made only into a directory it makes itself. `<dir>` must not be there:
+ * it is created, and the manifest and the lock are created in it, each refusing to be the
+ * second of its name. A directory that is there already is refused and left as it was,
+ * whatever is in it, one of this script's own among them: nothing in it is written over, and
+ * what an earlier install left in it is not taken for the lock's.
+ *
  *   node tools/benchmarks/memory/install-agents.js --update-lock
  *
  * writes that lock again from the definitions, after one of them has moved to another version.
@@ -39,7 +45,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
@@ -164,6 +170,26 @@ export function readLock(dir = LOCK_DIR) {
   };
 }
 
+/**
+ * Make `dir` for a locked install and put `lock`'s two files into it (`readLock`). The
+ * directory is made here, and is refused where anything has its name already: a directory, a
+ * file or a link, to anything or to nothing. So the two files are new files of a new
+ * directory, and no file that was there before is opened.
+ */
+export function prepareLockedDirectory(dir, lock) {
+  mkdirSync(dirname(dir), { recursive: true });
+  try {
+    mkdirSync(dir);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    throw new Error(`${dir} is there already: a locked install is made only into a directory it makes itself`, {
+      cause: error,
+    });
+  }
+  writeFileSync(join(dir, "package.json"), lock.text.manifest, { flag: "wx" });
+  writeFileSync(join(dir, "package-lock.json"), lock.text.lock, { flag: "wx" });
+}
+
 const npm = (args, cwd) => execFileSync("npm", args, { cwd, stdio: "inherit", shell: process.platform === "win32" });
 
 /** Write the lock again, for `packages`: npm resolves the graph and installs nothing. */
@@ -236,7 +262,9 @@ function main() {
     }
   }
   try {
-    prepareAgentsDirectory(dir);
+    // A locked install's directory is new, and holds the committed manifest and lock.
+    if (lock) prepareLockedDirectory(dir, lock);
+    else prepareAgentsDirectory(dir);
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exit(2);
@@ -246,10 +274,7 @@ function main() {
     return;
   }
   if (lock) {
-    // The directory is this script's own: its manifest and lock are the committed ones, and
     // `npm ci` installs what the lock holds or nothing, after checking each archive's digest.
-    writeFileSync(join(dir, "package.json"), lock.text.manifest);
-    writeFileSync(join(dir, "package-lock.json"), lock.text.lock);
     npm(["ci", "--ignore-scripts", "--no-audit", "--no-fund"], dir);
     process.stdout.write(
       `Installed in ${dir}, from the lock (sha256 ${lock.sha256}, ${Object.keys(lock.lock.packages).length - 1} packages):\n${packages.map((spec) => `  ${spec}`).join("\n")}\n`,

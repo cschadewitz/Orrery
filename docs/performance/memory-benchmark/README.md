@@ -264,7 +264,9 @@ the script runs. That is enough on a developer's machine, with the stand-in mode
 committed beside the definitions (`agents-lock/`: the manifest npm is given, and npm's lock of
 every package of the graph, each at one version, with the registry's archive and its SHA-512
 digest). npm checks an archive against its digest before it unpacks it, and installs what the
-lock holds or nothing (`npm ci`). The lock is of the benchmark's own definitions: when they
+lock holds or nothing (`npm ci`). A locked install is made only into a directory it makes
+itself: `<dir>` must not be there, and a directory that is, one of this script's own among
+them, is refused and left as it was. The lock is of the benchmark's own definitions: when they
 name other packages or versions than it holds, the script installs nothing and says so, and a
 test of the suite fails. `install-agents.js --update-lock` writes the lock again after a
 definition has moved to another version; it asks the registry and installs nothing. The hosted
