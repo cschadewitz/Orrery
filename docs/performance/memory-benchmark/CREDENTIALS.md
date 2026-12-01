@@ -346,25 +346,31 @@ account to run the work as (on a developer's machine, and in a pull request's te
 is a child process of the harness with its own account, so a grade from it is diagnostic and a
 report says so (`work-in-grader`).
 
-With the agents in a sandbox and an account for the work (`run.js --sandbox ...
---work-account orca-work`), the harness has a probe run as the list above says, by a program
-that root runs for one command (`sandbox/run-work.js`):
-it makes a sandbox (the agents' kind, closed, with Node, `probing/`, the task's probes and
-the copy bound in read-only and nothing else of the checkout), starts the command in it as
-the work's account, and gives back the command's status and what it wrote, up to 1 MiB,
-as one line of JSON. It ends the sandbox as soon as the command has ended, so what the command
-left running is killed and the answer does not wait for it; a command that has not ended at
-its time, or wrote more than its limit, is ended the same way and has no answer. The sandbox
-is tied to the program: the kernel ends it when the program is gone, killed or not. A command
-that could not be started at all is an error, not a failed check, and whether it was started
-is said by the last step of the launch on an open file the command never holds: not by its
-status, which is the command's to choose. Its tests
-(`tools/test/memory-benchmark-work.test.js`, which need root) run probes that do what work
-could do: read the environment, the open files and the other processes, list and write the
-checkout, the tasks, the graders and a directory standing for the report's, connect to a
-listener of the harness, leave a process and a file behind, never end, and print without end.
-What it does not have is a limit on memory or processors: work that uses up the machine
-fails its run, and changes no grade.
+With the agents in a sandbox and an account for the work (`run.js --sandbox ... --work-account
+orca-work`), the harness has a probe run as the list above says, by a program that root runs
+for one command (`sandbox/run-work.js`): it makes a sandbox (the agents' kind, closed, with
+Node, `probing/`, the task's probes and the copy bound in read-only and nothing else of the
+checkout), starts the command in it as the work's account, and gives back the command's status
+and what it wrote, up to 1 MiB, as one line of JSON. It ends the sandbox as soon as the command
+has ended, so what the command left running is killed and the answer does not wait for it; a
+command that has not ended at its time, or wrote more than its limit, is ended the same way and
+has no answer. That it wrote more than its limit is kept apart from how it ended: the last of
+what a command wrote can arrive after its exit was seen, and output over the limit is no answer
+whenever it came, never a shortened one. The sandbox is tied to the program: the kernel ends it
+when the program is gone, killed or not. A command that could not be started at all is an
+error, not a failed check, and whether it was started is said by the last step of the launch on
+an open file the command never holds: not by its status, which is the command's to choose. That
+step says it only of a command it has looked at (a program that is a file the account may run,
+and arguments and an environment a start takes), and says of everything it refuses, and of
+every start that fails, that it failed. Its tests (`tools/test/memory-benchmark-work.test.js`)
+have two parts that need no root and run wherever the suite does: the order a launched
+command's events can come in, on streams made for the test, and what the last step says of what
+it is given. The rest need root, and run probes that do what work could do: read the
+environment, the open files and the other processes, list and write the checkout, the tasks,
+the graders and a directory standing for the report's, connect to a listener of the harness,
+leave a process and a file behind, never end, and print without end. What it does not have is a
+limit on memory or processors: work that uses up the machine fails its run, and changes no
+grade.
 
 What the probe runs on is the harness's copy of the workspace, the one its checks read. For a
 harness that was given the work's account, the copier makes that copy readable, and not
