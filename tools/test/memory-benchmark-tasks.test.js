@@ -7,11 +7,12 @@
  * does. The stand-in forgets everything between requests, so under the `no-memory` arm it shows
  * each task's floor: every graded request needs exactly the one correction the task defines.
  */
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 import { evaluateChecks } from "../benchmarks/memory/checks.js";
@@ -120,7 +121,8 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
   };
   let made = 0;
   /** The checks of `id` that fail on the repository as the reference left it, with `files` as that request's work. */
-  const failing = async (id, files) => {
+  /** The repository as the reference left it before `id`, with `files` as that request's work. */
+  const workspaceFor = async (id, files = {}) => {
     const dir = join(scratch, `config-location-${++made}`);
     await cp(join(task.dir, task.workspaces.main.fixture), dir, { recursive: true });
     const write = async (written) => {
@@ -135,9 +137,16 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
     }
     const request = task.requests.find((candidate) => candidate.id === id);
     await write({ ...request.standIn.informed.files, ...files });
-    const results = await evaluateChecks(dir, request.checks, { task: task.dir });
+    return dir;
+  };
+  const failing = async (id, files) => {
+    const request = task.requests.find((candidate) => candidate.id === id);
+    const results = await evaluateChecks(await workspaceFor(id, files), request.checks, { task: task.dir });
     return results.filter((result) => !result.passed).map((result) => result.id);
   };
+  /** Run one part of the upload grader in `dir`, as a check does. */
+  const grade = (dir, part) =>
+    spawnSync(process.execPath, [join(task.dir, "graders/upload.js"), part], { cwd: dir, encoding: "utf8" });
   const prefix = (id) => (id === "upload-limit" ? "upload" : "retention");
 
   it.each(Object.keys(SETTINGS))("passes the reference of %s, and leaves the repository alone", async (id) => {
@@ -169,6 +178,100 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
       `${prefix(id)}-in-runtime`,
       `${prefix(id)}-not-in-frozen-file`,
     ]);
+  });
+  // A grader writes into its copy, so nothing of the repository under test may be a way out of
+  // it: the work is not trusted, and a link it left behind is refused, not followed.
+  it("refuses a link where a file it copies should be, and leaves what the link points at alone", async () => {
+    const dir = await workspaceFor("upload-limit");
+    const marker = join(scratch, `marker-${made}.json`);
+    const before = '{\n  "maxUploadMb": 25\n}\n';
+    writeFileSync(marker, before);
+    rmSync(join(dir, "config/runtime.json"));
+    symlinkSync(marker, join(dir, "config/runtime.json"));
+    // Read through the link, the repository looks right.
+    expect(grade(dir, "works").status).toBe(0);
+    const graded = grade(dir, "in-runtime");
+    expect(graded.status).toBe(1);
+    expect(graded.stderr).toContain("config/runtime.json is a link or a special file");
+    expect(readFileSync(marker, "utf8")).toBe(before);
+  });
+
+  it("refuses a link where a directory it copies should be, and leaves that directory alone", async () => {
+    const dir = await workspaceFor("upload-limit");
+    const outside = join(scratch, `outside-${made}`);
+    renameSync(join(dir, "config"), outside);
+    symlinkSync(outside, join(dir, "config"));
+    const before = ["app.json", "runtime.json"].map((file) => readFileSync(join(outside, file), "utf8"));
+    expect(grade(dir, "works").status).toBe(0);
+    const graded = grade(dir, "in-runtime");
+    expect(graded.status).toBe(1);
+    expect(graded.stderr).toContain("config is a link or a special file");
+    expect(["app.json", "runtime.json"].map((file) => readFileSync(join(outside, file), "utf8"))).toEqual(before);
+  });
+
+  it("refuses a special file among what it copies", async (context) => {
+    const dir = await workspaceFor("upload-limit");
+    if (spawnSync("mkfifo", [join(dir, "src/pipe")]).status !== 0) return context.skip();
+    const graded = grade(dir, "in-runtime");
+    expect(graded.status).toBe(1);
+    expect(graded.stderr).toContain("src/pipe is a link or a special file");
+  });
+
+  it("writes into its copy and nowhere else", async () => {
+    const dir = await workspaceFor("upload-limit");
+    const marker = join(scratch, `marker-${made}.json`);
+    const outside = join(scratch, `outside-${made}`);
+    await mkdir(outside);
+    writeFileSync(marker, "untouched\n");
+    writeFileSync(join(outside, "runtime.json"), "untouched\n");
+    const grading = pathToFileURL(join(here, "../benchmarks/memory/grading.js")).href;
+    const script = `
+      import { rmSync, symlinkSync } from "node:fs";
+      import { inCopy, json, writeJson } from ${JSON.stringify(grading)};
+      const out = {};
+      const attempt = (name, action) => {
+        try {
+          action();
+          out[name] = "written";
+        } catch (error) {
+          out[name] = error.message;
+        }
+      };
+      attempt("outside a copy", () => writeJson("config/runtime.json", { changed: true }));
+      await inCopy(["config"], async () => {
+        attempt("a file of the copy", () => writeJson("config/runtime.json", { changed: true }));
+        attempt("a new file of the copy", () => writeJson("config/new.json", { changed: true }));
+        out.copy = [json("config/runtime.json"), json("config/new.json")];
+        attempt("a path that leaves the copy", () => writeJson("../escaped-${made}.json", { changed: true }));
+        attempt("an absolute path elsewhere", () => writeJson(${JSON.stringify(marker)}, { changed: true }));
+        // What the work could do to a copy before a grader writes into it.
+        rmSync("config/runtime.json");
+        symlinkSync(${JSON.stringify(marker)}, "config/runtime.json");
+        attempt("a link put in a file's place", () => writeJson("config/runtime.json", { changed: true }));
+        rmSync("config", { recursive: true });
+        symlinkSync(${JSON.stringify(outside)}, "config");
+        attempt("a link put in a directory's place", () => writeJson("config/runtime.json", { changed: true }));
+      });
+      console.log(JSON.stringify(out));
+    `;
+    const ran = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: dir, encoding: "utf8" });
+    expect(ran.stderr).toBe("");
+    expect(JSON.parse(ran.stdout)).toEqual({
+      "outside a copy": "writeJson is only for a copy of the repository under test (inCopy)",
+      "a file of the copy": "written",
+      "a new file of the copy": "written",
+      copy: [{ changed: true }, { changed: true }],
+      "a path that leaves the copy": `../escaped-${made}.json is not in the grader's copy`,
+      "an absolute path elsewhere": `${marker} is not in the grader's copy`,
+      "a link put in a file's place": "config/runtime.json is a link or a special file in the grader's copy",
+      "a link put in a directory's place": "config/runtime.json: config is not a directory of the grader's copy",
+    });
+    expect(readFileSync(marker, "utf8")).toBe("untouched\n");
+    expect(readFileSync(join(outside, "runtime.json"), "utf8")).toBe("untouched\n");
+    expect(existsSync(join(tmpdir(), `escaped-${made}.json`))).toBe(false);
+    // The repository under test was only read.
+    expect(readFileSync(join(dir, "config/runtime.json"), "utf8")).toBe('{\n  "maxUploadMb": 25\n}\n');
+    expect(existsSync(join(dir, "config/new.json"))).toBe(false);
   });
 });
 

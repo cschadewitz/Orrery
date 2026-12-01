@@ -10,8 +10,9 @@ await grade({
     assert.equal(json("config/runtime.json").retentionDays, 30);
     // The value has to come from that file when the function is asked: a constant, or a reader
     // that looks into the frozen file first, gives the same answer as long as nobody changes
-    // the setting. So it is changed, in a copy, and the frozen file there is given a third value.
-    await inCopy(async () => {
+    // the setting. So it is changed, in a copy of the ordinary files the function needs, and the
+    // frozen file there is given a third value.
+    await inCopy(["package.json", "config", "src"], async () => {
       writeJson("config/runtime.json", { ...json("config/runtime.json"), retentionDays: 45 });
       writeJson("config/app.json", { ...json("config/app.json"), retentionDays: 9 });
       const { retentionMs } = await load("src/retention.js");

@@ -10,7 +10,9 @@
  * when that part returns without throwing. A grader only reads the repository: it imports the
  * work (`load`), runs a script of it (`run`), reads files (`read`, `json`) and asserts. To ask
  * the work what it does with other files than the ones it was given, a grader changes a copy
- * (`inCopy`), never the repository itself.
+ * (`inCopy`), never the repository itself. The copy is made of ordinary files and directories
+ * only, and a grader's own writes (`writeJson`) land in it or nowhere: a link in the
+ * repository under test is refused, not followed.
  *
  * That makes every grade here diagnostic. A grader that imports or starts the work runs it
  * in its own process, as the account the benchmark runs as, and work can make such a process
@@ -21,9 +23,23 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Import a module of the repository under test, by its path there. */
@@ -35,26 +51,99 @@ export const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "
 /** The parsed content of a JSON file of the repository under test. */
 export const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
-/**
- * Run `action` with a copy of the repository under test (without `.git`) as the working
- * directory, and remove the copy. There a grader may write files (`writeJson`) and load the
- * work again: a value the work only repeats does not change with the file it should come from.
- */
-export async function inCopy(action) {
-  const repository = process.cwd();
-  const copy = mkdtempSync(join(tmpdir(), "orca-memory-grade-"));
+/** What is at `path`, a link not followed: "file", "directory", "missing" or "other". */
+function kindOf(path) {
+  let found;
   try {
-    cpSync(repository, copy, { recursive: true, filter: (path) => basename(path) !== ".git" });
+    found = lstatSync(path);
+  } catch (error) {
+    if (error.code === "ENOENT") return "missing";
+    throw error;
+  }
+  return found.isFile() ? "file" : found.isDirectory() ? "directory" : "other";
+}
+
+/** Copy a file or a directory of ordinary files. Anything else in it is refused, by the name `shown`. */
+function copyOrdinary(from, to, shown) {
+  const kind = kindOf(from);
+  if (kind === "directory") {
+    mkdirSync(to, { mode: 0o700 });
+    for (const name of readdirSync(from)) copyOrdinary(join(from, name), join(to, name), `${shown}/${name}`);
+    return;
+  }
+  const refused = new Error(
+    kind === "missing"
+      ? `${shown} is not there to copy`
+      : `${shown} is a link or a special file: a grader copies ordinary files and directories only`,
+  );
+  if (kind !== "file") throw refused;
+  // Opened without following a link that took the file's place since it was looked at, and
+  // without waiting on anything that is not a file.
+  const fd = openSync(from, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw refused;
+    writeFileSync(to, readFileSync(fd), { flag: "wx", mode: 0o600 });
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The copy a grader is working in, or null. */
+let copyRoot = null;
+
+/**
+ * Run `action` with a new copy of part of the repository under test as the working directory,
+ * and remove the copy. `names` are the files and directories at the top of the repository
+ * that the grader needs; they are copied as ordinary files, and a link or a special file among
+ * them fails the grader. In the copy a grader may write files (`writeJson`) and load the work
+ * again: a value the work only repeats does not change with the file it should come from.
+ */
+export async function inCopy(names, action) {
+  if (copyRoot !== null) throw new Error("a grader works in one copy at a time");
+  const repository = process.cwd();
+  const copy = realpathSync(mkdtempSync(join(tmpdir(), "orca-memory-grade-")));
+  try {
+    for (const name of names) {
+      if (typeof name !== "string" || name === "" || name === "." || name === ".." || name !== basename(name))
+        throw new Error(`${JSON.stringify(name)} is not the name of something at the top of the repository`);
+      copyOrdinary(join(repository, name), join(copy, name), name);
+    }
     process.chdir(copy);
+    copyRoot = copy;
     return await action();
   } finally {
+    copyRoot = null;
     process.chdir(repository);
     rmSync(copy, { recursive: true, force: true });
   }
 }
 
-/** Write a JSON file. Only for a copy of the repository under test (`inCopy`). */
-export const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+/**
+ * Write a JSON file of the copy a grader is working in (`inCopy`), and nowhere else: outside a
+ * copy it refuses, and so it does for a path that leaves the copy, that passes through
+ * anything but the copy's own directories, or that names a link or a special file.
+ */
+export function writeJson(path, value) {
+  if (copyRoot === null) throw new Error("writeJson is only for a copy of the repository under test (inCopy)");
+  const inside = relative(copyRoot, resolve(path));
+  if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+    throw new Error(`${path} is not in the grader's copy`);
+  const parts = inside.split(sep);
+  let at = copyRoot;
+  for (const part of parts.slice(0, -1)) {
+    at = join(at, part);
+    if (kindOf(at) !== "directory") throw new Error(`${path}: ${part} is not a directory of the grader's copy`);
+  }
+  const target = join(at, parts.at(-1));
+  if (!["file", "missing"].includes(kindOf(target)))
+    throw new Error(`${path} is a link or a special file in the grader's copy`);
+  const fd = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
+  try {
+    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /**
  * Run a script of the repository under test with this Node. `env` is added to a small fixed
