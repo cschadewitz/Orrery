@@ -19,11 +19,15 @@
 # claude-connected path can run, through this Claude Code with Claude's own settings allowing
 # every tool, and keeps the connected receipt it writes as an artifact for review. The support
 # matrix promotes nothing on that receipt while promotion is disabled.
+#
+# Last, Claude's AskUserQuestion through the same adapter (#1133): the question reaches ORCA as a
+# live input with its form, and an answer given through ORCA's own answer path reaches the model.
+# It also runs on pull requests to the held feature/claude-agent-sdk branch.
 name: Claude hook acceptance
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/claude-agent-sdk]
     paths:
       - packages/agents/src/claude-pre-tool-hook.ts
       - packages/agents/src/native-tool-hook-session.ts
@@ -39,6 +43,8 @@ on:
       - packages/cli/test/claude-hook-acceptance-704.test.ts
       - tools/guard-qualification/**
       - tools/test/enforcement-connected-706.test.js
+      - tools/test/claude-acp-question-1133.test.js
+      - packages/core/src/model/elicitation.ts
       - .github/workflows/claude-hook-acceptance.yml
   schedule:
     - cron: "17 6 * * 1"
@@ -136,6 +142,21 @@ jobs:
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every connected case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/connected.json"
+
+      # Claude's AskUserQuestion through the same pinned adapter (#1133): the question reaches ORCA
+      # as a live input with its form, and the answer given through ORCA's answer path reaches
+      # the model. Required here, so a skipped case fails.
+      - name: Run an agent question through the live agent (#1133)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run tools/test/claude-acp-question-1133.test.js \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/question.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every question case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/question.json"
 
       - name: Keep the connected receipt
         if: always()
