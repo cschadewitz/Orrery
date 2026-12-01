@@ -42,6 +42,17 @@
   gap: var(--space-2);
 }
 
+/* A section's own actions (Reset, Add, Edit YAML) are as wide as their words (rule 15). */
+.orca-config__section > .orca-btn,
+.orca-config__group > .orca-btn {
+  align-self: flex-start;
+}
+
+/* A show/hide control under a section's heading is as wide as its words (rule 15). */
+.orca-config__disclosure {
+  align-self: flex-start;
+}
+
 /* Reuse the chrome's token-owned narrow layout threshold. Fixed label columns
    must not force Config beyond its pane at zoom or small window sizes. */
 .orca-config[data-config-layout="stacked"] .orca-field {
@@ -307,4 +318,20 @@
 /* type: caption */
 .orca-config__remote-error {
   color: var(--status-failed);
+}
+
+/* A named group of advanced settings (#1362): its toggle, then its keys indented under it so
+   the fold reads as belonging to the toggle above. */
+.orca-config__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.orca-config__group-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-inline-start: var(--space-4);
+  border-inline-start: var(--stroke-hairline) solid var(--border-hairline);
 }

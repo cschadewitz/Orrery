@@ -36,8 +36,18 @@ table.
 
 ## First-run project setup
 
-**Where:** `first-run/first-run-section.tsx`, the first section on Config, labelled
-**Dedicated project setup**.
+**Where:** `first-run/first-run-section.tsx`, labelled **Dedicated project setup**. It is the
+first section on Config, open, until setup is done: on a fresh install, after a save nobody
+bound for reopening, and during a recovery. Once the workspace it prepared verifies (or the app
+is attached to a daemon somebody else started) and Config reads a configuration, it moves after
+the settings form, folded to its heading and a **Show project setup** button (#1356). It opens by
+itself while a step, a recovery or the last action's outcome wants the person.
+
+The settings form a first run lands on is its short view (#1362): about fifteen controls, the
+agent's id, name, command, roles and default model and where work happens, each labelled in
+words. Everything else is one click deeper under **Advanced**, in named groups, and Edit YAML is
+there too. Hosts and Remote daemons are not drawn while only this computer is listed and no
+remote daemon is set.
 
 First-run setup prepares a workspace before there is a daemon to talk to. It covers:
 - choosing directories, then **reviewing** them before any file is created
@@ -61,7 +71,9 @@ operating system or Git failure is named by its code and never shown as text.
 
 ## Local diagnostics
 
-**Where:** `diagnostics/diagnostics-section.tsx`, the second section on Config.
+**Where:** `diagnostics/diagnostics-section.tsx`, drawn on Config only in a build that can
+collect diagnostics (`DIAGNOSTICS_PRODUCTION_ENABLED`). While capture is unavailable Config
+shows no diagnostics section at all (#1356); nothing else about diagnostics changes.
 
 Local diagnostics is an on/off setting, a lookback (one to fifteen minutes, five by default)
 and an explicit local export, with **Choose destination** and Save as separate steps. As of

@@ -13,6 +13,18 @@ import { launchUrl, resolveRoute } from "../src/route-table.js";
 import { fakeBridge } from "./fake-bridge.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 import { harness, renderChrome } from "./harness.js";
+
+/* These tests model a build that can collect diagnostics; Config draws none in one that cannot (#1356). */
+const build = vi.hoisted(() => ({ diagnostics: true }));
+vi.mock("../../src/diagnostics-contract.js", async (original) => {
+  const actual = await original<typeof import("../../src/diagnostics-contract.js")>();
+  return {
+    ...actual,
+    get DIAGNOSTICS_PRODUCTION_ENABLED() {
+      return build.diagnostics;
+    },
+  };
+});
 const teardown: (() => void)[] = [];
 afterEach(() => {
   cleanup();

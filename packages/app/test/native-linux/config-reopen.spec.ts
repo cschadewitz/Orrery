@@ -28,10 +28,10 @@ test.afterAll(async () => {
   await session?.stop();
 });
 
-/** Config > Raw: replace the document, Validate and review, Save, Apply, as a person would. */
+/** Config > Edit YAML: replace the document, Validate and review, Save, Apply, as a person would. */
 async function saveRawConfig(page: Page, text: string): Promise<void> {
   await openConfig(page);
-  await page.getByRole("button", { name: "Raw", exact: true }).click();
+  await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
   await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();
@@ -41,7 +41,7 @@ async function saveRawConfig(page: Page, text: string): Promise<void> {
   // Apply at once, as a person does. Apply waits for the save's reopen bind; the outcome is the
   // person's cue to restart, so the quit right after it is the order that used to lose the bind.
   await page.getByRole("button", { name: "Apply saved configuration" }).click();
-  await expect(page.getByText(/^Apply outcome:/).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^(Apply outcome:|Applied\. )/).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('[data-reopen-binding="bound"]')).toBeVisible();
 }
 
