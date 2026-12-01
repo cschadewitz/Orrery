@@ -704,8 +704,11 @@ check makes them (`boundary-holds.jq` and `control-caught.jq` through `boundary-
 A file with the right number of rows in which one is missing, is there twice or has another
 name does not hold. The ids of the boundary check are those of the job's own way of making it,
 with one planted device: the check names that control once for each device it is given, so a
-report made with two devices, or with none, is not one the verdict holds for. And a verdict
-judges one report, which has to be all it is given
+report made with two devices, or with none, is not one the verdict holds for. A result says
+whether it held as `true` or `false` and nothing else: the control counts as caught only when
+the one check it is there for says `false` and every other result says `true`, so a result
+that says nothing, or says it another way, is not taken for either. And a verdict judges one
+report, which has to be all it is given
 (`alone.jq`): `jq` goes by the last value it read, so a file that holds a report after
 another value does not hold either. The verdicts are tried on reports written out as data, by
 a workflow of their own that installs `jq` (`memory-benchmark-verdicts.yml`).
