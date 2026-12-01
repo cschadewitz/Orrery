@@ -5,16 +5,23 @@
  * Each agent of a run is given its own base URL, `http://127.0.0.1:<port>/agent/<agentId>`, and
  * a token of its own that opens that route and no other. The gateway checks the token against
  * the route, hands the call to that agent's backend and records what the answer cost against
- * the benchmark request that is running (`setRequest`). So a call is attributed to the agent
- * whose credential made it, and one agent cannot spend, or read through, another's backend. ORCA records no
- * token usage itself, and agents report theirs in different ways or not at all; the model's own
- * usage figures, read here, are the one measure they share.
+ * the benchmark request that is running (`setRequest`). So a call is attributed to the route
+ * whose token it carried. ORCA records no token usage itself, and agents report theirs in
+ * different ways or not at all; the model's own usage figures, read here, are the one measure
+ * they share.
+ *
+ * **What the tokens are, and are not.** They keep the routes apart for callers that hold only
+ * their own token: a call cannot land on another agent's backend by mistake, and a caller with
+ * no token gets nothing. They are not a boundary between the agents of a run. Every agent's
+ * token is in the run's ORCA config, and the agents, the daemon and the harness are processes of
+ * one account, so an agent that goes looking can read another's. Nothing here should be given a
+ * secret on the strength of these tokens.
  *
  * Each agent has a backend, `{ name, handle({ agentId, requestIndex, path, headers, body }) }`
- * returning `{ status, body, model?, usage?: { input, output } }`. This file ships none: the
- * stand-in model (stand-in/model.js) is the deterministic one, and the backends that forward to a
- * hosted model arrive with the real agents (#1390). A forwarding backend is where a provider key
- * is held, so no agent process is ever given one.
+ * returning `{ status, body, model?, usage?: { input, output } }`. This file ships none, and
+ * the only one there is, the stand-in model (stand-in/model.js), holds no credential. A backend
+ * that forwards to a hosted model would hold a provider key; none is added until how that key
+ * is kept from the processes of a run has been designed and reviewed on its own (#1390, #1392).
  *
  * It listens on loopback only, and refuses any call that does not carry the token of the route
  * it is made on, with the same answer whether the route exists or not.

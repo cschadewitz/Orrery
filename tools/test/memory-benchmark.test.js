@@ -15,7 +15,7 @@
  * - a configuration added as a definition file runs under every arm with no harness change.
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -254,6 +254,65 @@ describe("memory benchmark: runs", () => {
     },
     RUN_TIMEOUT,
   );
+
+  it(
+    "returns the report, with the runs already made, when a run's directory cannot be made",
+    async () => {
+      const runs = join(scratch, "blocked-runs");
+      const lines = [];
+      const report = await runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1, 2],
+        scratch: runs,
+        orca: orca(),
+        log(line) {
+          lines.push(line);
+          // After the first run, a file takes the place of the scratch directory: nothing can be made in it.
+          if (line.endsWith("seed 1: complete")) {
+            rmSync(runs, { recursive: true });
+            writeFileSync(runs, "in the way\n");
+          }
+        },
+      });
+      expect(validateReport(report)).toEqual([]);
+      const [made, blocked] = report.runs;
+      expect([made.status, made.totals.succeeded]).toEqual(["complete", 1]);
+      expect(blocked.status).toBe("incomplete");
+      expect(blocked.failure).toMatchObject({ request: null, reason: "setup" });
+      expect(blocked.failure.message).toMatch(/^the run's directory could not be made in .*blocked-runs: /);
+      // Nothing was started, so nothing ran and there was nothing to clean up.
+      expect(blocked.requests.map((request) => request.status)).toEqual(["not-run", "not-run"]);
+      expect(blocked.cleanupFailures).toEqual([]);
+      expect(await readFile(runs, "utf8")).toBe("in the way\n");
+      expect(lines.at(-1)).toMatch(/seed 2: incomplete \(setup: the run's directory could not be made in /);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it("refuses a name that does not exist before any run starts", async () => {
+    const runs = join(scratch, "unstarted-runs");
+    const ask = (over) =>
+      runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: runs,
+        orca: orca(),
+        ...over,
+      });
+    await expect(ask({ tasks: ["smoke", "no-such-task"], arms: ["no-memory", "no-such-arm"] })).rejects.toThrow(
+      "unknown task no-such-task, arm no-such-arm",
+    );
+    await expect(ask({ configurations: ["no-such-configuration"] })).rejects.toThrow(
+      "unknown configuration no-such-configuration",
+    );
+    await expect(ask({ seeds: [1, 1.5] })).rejects.toThrow("a seed must be a whole number");
+    // The first combination was a valid one, and it was not started either.
+    expect(existsSync(runs)).toBe(false);
+  });
 
   it("stops a daemon that came up and then could not be used", async () => {
     // A stand-in for `orca serve` that says it is listening, names a token file that is not

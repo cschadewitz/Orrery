@@ -220,7 +220,10 @@ async function runRequest({ daemon, workflowId, request, index, workspace, maxCo
 }
 
 /**
- * Run one task under one configuration, arm and seed. Returns the run for the report.
+ * Run one task under one configuration, arm and seed. Returns the run for the report. It throws
+ * only for an argument that names nothing (a task, configuration or arm that does not exist, a
+ * seed that is not a whole number); whatever goes wrong after that, making the run's directory
+ * included, comes back as an incomplete run.
  *
  *   definitions   from `loadDefinitions`
  *   task, configuration, arm   ids
@@ -302,18 +305,25 @@ export async function runOne({
       .filter(([what, value]) => !value && which(what))
       .map(([what]) => what);
 
-  await mkdir(scratch, { recursive: true });
-  const root = await mkdtemp(join(scratch, "orca-memory-bench-"));
-  const workspace = join(root, "workspace");
-  const orcaDir = join(root, "orca");
-  const home = join(root, "home");
-  const agentHome = (id) => join(home, "agents", id);
-  const armContext = { agents, agentHome, workspace, root };
-  const dirs = { root, workspace, store: join(orcaDir, ".orca"), home, agentHome };
+  /** The run's own directory. Unset until it is made, which is the first thing that can fail. */
+  let root;
+  let armContext;
   let gateway;
   let daemon;
   let prepared = false;
   try {
+    try {
+      await mkdir(scratch, { recursive: true });
+      root = await mkdtemp(join(scratch, "orca-memory-bench-"));
+    } catch (error) {
+      throw new RunFailure("setup", `the run's directory could not be made in ${scratch}: ${error.message}`);
+    }
+    const workspace = join(root, "workspace");
+    const orcaDir = join(root, "orca");
+    const home = join(root, "home");
+    const agentHome = (id) => join(home, "agents", id);
+    armContext = { agents, agentHome, workspace, root };
+    const dirs = { root, workspace, store: join(orcaDir, ".orca"), home, agentHome };
     await mkdir(join(home, "daemon"), { recursive: true });
     await mkdir(orcaDir);
     for (const id of agentIds) await mkdir(agentHome(id), { recursive: true });
@@ -465,8 +475,11 @@ export async function runOne({
     await cleanup("stopping the ORCA daemon", () => daemon?.close());
     await cleanup("closing the model gateway", () => gateway?.close());
     if (prepared) await cleanup("the arm's teardown", () => arm.teardown(armContext));
-    if (keep) log(`kept ${root}`);
-    else await cleanup("removing the run's directory", () => rm(root, { recursive: true, force: true }));
+    // A run whose directory was never made has nothing of its own to remove.
+    if (root !== undefined) {
+      if (keep) log(`kept ${root}`);
+      else await cleanup("removing the run's directory", () => rm(root, { recursive: true, force: true }));
+    }
   }
   // A run that could not clean up is not complete, and what stopped it first stays the failure.
   for (const problem of run.cleanupFailures) log(`cleanup failed: ${problem}`);
@@ -504,6 +517,16 @@ export async function runBenchmark({
 }) {
   const started = performance.now();
   const definitions = loadDefinitions(definitionDirs);
+  // What was asked for is checked before anything runs, so a name that does not exist cannot
+  // stop the benchmark between two runs and take the finished ones with it.
+  const known = options.armDefinitions ?? ARMS;
+  const unknown = [
+    ...tasks.filter((id) => !definitions.tasks.has(id)).map((id) => `task ${id}`),
+    ...configurations.filter((id) => !definitions.configurations.has(id)).map((id) => `configuration ${id}`),
+    ...armIds.filter((id) => !known.has(id)).map((id) => `arm ${id}`),
+  ];
+  if (unknown.length) throw new Error(`unknown ${unknown.join(", ")}`);
+  if (!seeds.every((seed) => Number.isInteger(seed) && seed >= 0)) throw new Error("a seed must be a whole number");
   const runs = [];
   for (const task of tasks)
     for (const configuration of configurations)

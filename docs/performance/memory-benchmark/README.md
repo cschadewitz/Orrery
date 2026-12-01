@@ -72,11 +72,16 @@ succeeds **first try** when that took no correction.
 
 No agent talks to a model provider directly. Each agent is pointed at a loopback gateway
 (`gateway.js`), at a path of its own (`/agent/<agent id>/...`) and with a token of its own
-that opens that path and no other, so a call is attributed to the agent whose credential made
-it and one agent cannot use another's backend. The gateway is what counts model calls and tokens per request, because ORCA's event log records
-neither, and it records which model id actually answered. It is also where a provider key
-will live once hosted models are added (#1390, #1392): the key stays in the harness process
-and reaches only the calls of the agent it belongs to, never an agent's environment.
+that opens that path and no other, so a call is counted against the route whose token it
+carried. The gateway is what counts model calls and tokens per request, because ORCA's event
+log records neither, and it records which model id actually answered.
+
+The tokens keep the routes apart for callers that hold only their own token. They are not a
+boundary between the agents of a run: every agent's token is in the run's ORCA config, and
+the agents, the daemon and the harness all run as one account, so an agent that goes looking
+can read another's. No provider key is held anywhere in a run today. Hosted models (#1390,
+#1392) need one, and it is not added until how it is kept from the processes of a run has
+been designed and reviewed on its own.
 
 Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
 function of the task, the seed and the prompt. It reads the deliverables from the prompt and,
@@ -132,6 +137,10 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   request it happened at. `cleanupFailures` lists every cleanup step that failed (the daemon
   would not stop, the run's directory could not be removed); any makes the run `incomplete`,
   and none replaces a failure that came first.
+  A run that could not even make its own directory is `incomplete` with `setup` like any
+  other, so the runs made before it stay in the report. Only a name that does not exist (a
+  task, configuration or arm) or a seed that is not a whole number stops the benchmark, and
+  it does so before the first run starts.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's
   id and version, the arm and what it set for each agent, the seed, ORCA's commit (and whether
   the tree was dirty), version and protocol, and for each agent its own version, its adapter's
