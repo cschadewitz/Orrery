@@ -2,7 +2,7 @@
  * Creating a workflow (#1373): a draft with an empty base that publishes with an exclusive
  * create. Over real files, with a stand-in for generation activation, as the draft tests are.
  */
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -127,9 +127,11 @@ describe("where a new workflow goes", () => {
   });
 
   it("matches exact paths and globs", () => {
-    expect(coveredBy(["workflows/new.yaml"], "workflows/new.yaml")).toBe(true);
-    expect(coveredBy(["./workflows/*.yaml"], "workflows/new.yaml")).toBe(true);
-    expect(coveredBy(["workflows/*.json"], "workflows/new.yaml")).toBe(false);
+    expect(coveredBy(["workflows/new.yaml"], "workflows/new.yaml", "/c")).toBe(true);
+    expect(coveredBy(["./workflows/*.yaml"], "workflows/new.yaml", "/c")).toBe(true);
+    expect(coveredBy(["workflows/*.json"], "workflows/new.yaml", "/c")).toBe(false);
+    expect(coveredBy(["/c/flows/*.yaml"], "flows/new.yaml", "/c")).toBe(true);
+    expect(coveredBy(["/elsewhere/flows/*.yaml"], "flows/new.yaml", "/c")).toBe(false);
   });
 });
 
@@ -319,5 +321,77 @@ describe("a never-published draft", () => {
     await expect(f.service.get("fresh", casey)).rejects.toMatchObject({ code: "WORKFLOW_NOT_FOUND" });
     // And the id is free again.
     await f.service.create({ workflowId: "fresh", name: "Fresh again" }, casey);
+  });
+
+  it("keeps the draft and removes its own file when writing the layout fails, then publishes on a retry", async () => {
+    const f = await fixture();
+    await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    // A file where the layout folder should be: the layout write fails after the workflow write.
+    await rm(join(f.dir, "workflows", ".layout"), { recursive: true });
+    await writeFile(join(f.dir, "workflows", ".layout"), "in the way\n");
+    // Refused by the layout folder, after the workflow file was written.
+    await expect(publish(f.service, "fresh")).rejects.toMatchObject({ code: expect.stringMatching(/EEXIST|ENOTDIR/) });
+    expect(await exists(join(f.dir, "workflows", "fresh.yaml"))).toBe(false);
+    expect(f.activations).toEqual([]);
+    expect((await f.service.listNew(casey)).drafts).toMatchObject([{ workflowId: "fresh" }]);
+    expect((await f.service.get("fresh", casey)).draft).toMatchObject({ created: { path: "workflows/fresh.yaml" } });
+
+    await rm(join(f.dir, "workflows", ".layout"));
+    expect((await publish(f.service, "fresh")).result.version).toBe("1");
+  });
+
+  it("leaves a file somebody else wrote in its place when activation fails", async () => {
+    const f = await fixture({ reject: true });
+    await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    const draft = (await f.service.get("fresh", casey)).draft!;
+    const review = await f.service.review({ workflowId: "fresh", expectedRevision: draft.revision }, casey);
+    // Activation is where the file is replaced by hand; the stand-in then fails.
+    const path = join(f.dir, "workflows", "fresh.yaml");
+    const original = f.service as unknown as { options: { applyLocked: (...args: unknown[]) => Promise<unknown> } };
+    const apply = original.options.applyLocked;
+    original.options.applyLocked = async () => {
+      await writeFile(path, "# theirs\n");
+      throw new Error("activation failed");
+    };
+    await expect(
+      f.service.publish(
+        { workflowId: "fresh", expectedRevision: draft.revision, reviewToken: review.reviewToken },
+        casey,
+      ),
+    ).rejects.toThrow(/activation failed/);
+    original.options.applyLocked = apply;
+    expect(await readFile(path, "utf8")).toBe("# theirs\n");
+  });
+
+  it("refuses a folder that leaves the configuration directory through a symlink, creating nothing", async () => {
+    const f = await fixture({ config: "workflows: ['flows/*.yaml']\ntemplates: []\n" });
+    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    dirs.push(outside);
+    await symlink(outside, join(f.dir, "flows"));
+    await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    await expect(publish(f.service, "fresh")).rejects.toThrow(/inside the configuration directory|symlink/);
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it("creates a folder that does not exist yet, inside the configuration directory", async () => {
+    const f = await fixture({ config: "workflows: ['flows/team/*.yaml']\ntemplates: []\n" });
+    const draft = await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    expect(draft.created).toEqual({ path: "flows/team/fresh.yaml", covered: true });
+    expect((await publish(f.service, "fresh")).result.version).toBe("1");
+    expect(await exists(join(f.dir, "flows", "team", "fresh.yaml"))).toBe(true);
+  });
+
+  it("treats an absolute pattern inside the configuration directory as covering, whatever the working directory", async () => {
+    const g = await fixture();
+    const absolute = join(g.dir, "flows", "*.yaml").replaceAll("\\", "/");
+    await writeFile(join(g.dir, "orca.config.yaml"), `workflows: [${JSON.stringify(absolute)}]\ntemplates: []\n`);
+    expect(process.cwd()).not.toBe(g.dir);
+    expect((await g.service.listNew(casey)).target).toEqual({ folder: "flows", covered: true });
+    const draft = await g.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    expect(draft.created).toEqual({ path: "flows/fresh.yaml", covered: true });
+    expect(draft.publishBlocked).toBeUndefined();
+    expect((await g.service.listNew(casey)).drafts[0]).toMatchObject({ covered: true });
+    expect((await publish(g.service, "fresh")).result.version).toBe("1");
+    expect(await exists(join(g.dir, "flows", "fresh.yaml"))).toBe(true);
   });
 });

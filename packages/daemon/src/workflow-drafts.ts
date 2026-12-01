@@ -326,26 +326,47 @@ export class WorkflowDraftService {
         if (!config.generation) throw new OrcaError("NOT_SUPPORTED", "Publishing needs configuration generations.");
         const created = source.created;
         if (created && !created.covered) invalid(uncovered(created.path, created.pattern));
-        if (created) await mkdir(dirname(source.path), { recursive: true });
+        // A new workflow's folder may not exist yet: its existing ancestors are verified to be
+        // inside the configuration directory, symlink-free, before anything is created.
+        if (created) {
+          await this.writableTarget(source.path);
+          await mkdir(dirname(source.path), { recursive: true });
+        }
         await this.writable(source.path);
         await caller.write();
 
         const layoutPath = this.layoutPath(source.path, params.workflowId);
         const previousLayout = await readBounded(layoutPath).catch(missingAsUndefined);
-        // A new workflow is an exclusive create: a file that appeared at its path is never replaced.
-        await atomicSource(source.path, review.text, created !== undefined).catch((error: unknown) => {
-          if (created && (error as { code?: string }).code === "EEXIST") invalid(fileExists(created.path));
-          throw error;
-        });
-        await this.writeLayout(layoutPath, params.workflowId, record.layout, previousLayout === undefined);
+        const layoutText = layoutFileText(params.workflowId, record.layout);
+        /* What this attempt has written, so a failure at any later step undoes exactly that,
+           and only while the bytes on disk are still the ones it wrote: a file somebody else
+           has replaced since is theirs. The draft is kept until activation succeeds, so a
+           failed publish can be retried from it. */
+        let wroteFile = false;
+        let wroteLayout = false;
+        const owned = async (path: string, text: string) =>
+          (await readBounded(path).catch(missingAsUndefined)) === text;
         const restore = async () => {
-          if (created) await unlink(source.path).catch(() => {});
-          else await atomicSource(source.path, source.text, false);
-          if (previousLayout === undefined) await unlink(layoutPath).catch(() => {});
-          else await atomicSource(layoutPath, previousLayout, false);
+          if (wroteFile && (await owned(source.path, review.text))) {
+            if (created) await unlink(source.path).catch(() => {});
+            else await atomicSource(source.path, source.text, false);
+          }
+          if (wroteLayout && (await owned(layoutPath, layoutText))) {
+            if (previousLayout === undefined) await unlink(layoutPath).catch(() => {});
+            else await atomicSource(layoutPath, previousLayout, false);
+          }
         };
         let apply: ConfigApplyResult;
         try {
+          // A new workflow is an exclusive create: a file that appeared at its path is never replaced.
+          await atomicSource(source.path, review.text, created !== undefined).catch((error: unknown) => {
+            if (created && (error as { code?: string }).code === "EEXIST") invalid(fileExists(created.path));
+            throw error;
+          });
+          wroteFile = true;
+          await mkdir(dirname(layoutPath), { recursive: true });
+          await atomicSource(layoutPath, layoutText, previousLayout === undefined);
+          wroteLayout = true;
           apply = await this.options.applyLocked(
             {
               expectedRevision: config.config.revision,
@@ -476,7 +497,7 @@ export class WorkflowDraftService {
         workflowId: record.workflowId,
         name: title,
         path: record.created!.path,
-        covered: coveredBy(config.workflows, record.created!.path),
+        covered: coveredBy(config.workflows, record.created!.path, this.options.baseDir),
         owner: { principalId: record.owner, you: record.owner === caller.principalId },
         updatedAt: record.updatedAt,
       });
@@ -673,7 +694,7 @@ export class WorkflowDraftService {
         throw error;
       },
     );
-    const covered = coveredBy(patterns, rel);
+    const covered = coveredBy(patterns, rel, this.options.baseDir);
     return {
       path,
       text: "",
@@ -698,6 +719,39 @@ export class WorkflowDraftService {
     const located = await this.locate(workflowId);
     if (!located.source || located.reason !== undefined) invalid(located.reason ?? "This workflow cannot be edited.");
     return located.source;
+  }
+
+  /**
+   * A path that may not exist yet (#1373): its nearest existing ancestor must be the
+   * configuration directory or inside it, and reached without a symlink, and the rest of the
+   * path plain names. Checked before any directory is made, so a refusal has no side effects.
+   */
+  private async writableTarget(path: string): Promise<void> {
+    const base = await realpath(this.options.baseDir);
+    const target = resolve(path);
+    const within = (candidate: string) => {
+      const rel = relative(base, candidate);
+      return !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
+    };
+    let ancestor = dirname(target);
+    for (;;) {
+      const real = await realpath(ancestor).catch((error: unknown) => {
+        if ((error as { code?: string }).code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (real !== undefined) {
+        if (!within(real)) invalid("The workflow must live inside the configuration directory.");
+        if (real !== resolve(ancestor) && resolve(ancestor) !== resolve(this.options.baseDir))
+          invalid("The workflow directory traverses a symlink.");
+        const rest = relative(ancestor, target);
+        if (rest.startsWith("..") || isAbsolute(rest))
+          invalid("The workflow must live inside the configuration directory.");
+        return;
+      }
+      const parent = dirname(ancestor);
+      if (parent === ancestor) invalid("The workflow's folder cannot be verified.");
+      ancestor = parent;
+    }
   }
 
   private async writable(path: string): Promise<void> {
@@ -752,11 +806,6 @@ export class WorkflowDraftService {
     if (text === undefined) return emptyLayout();
     const parsed = LayoutFileSchema.safeParse(safeJson(text));
     return parsed.success && parsed.data.workflowId === workflowId ? { graphs: parsed.data.graphs } : emptyLayout();
-  }
-
-  private async writeLayout(path: string, workflowId: string, layout: DraftLayout, create: boolean): Promise<void> {
-    await mkdir(dirname(path), { recursive: true });
-    await atomicSource(path, JSON.stringify({ v: 1, workflowId, graphs: layout.graphs }, null, 2) + "\n", create);
   }
 }
 
@@ -1380,7 +1429,9 @@ async function readBounded(path: string, max = MAX_TEXT): Promise<string> {
 }
 
 function missingAsUndefined(error: unknown): undefined {
-  if ((error as { code?: string }).code === "ENOENT") return undefined;
+  // ENOTDIR: a file where a folder on the path should be, so nothing is at the path either.
+  const code = (error as { code?: string }).code;
+  if (code === "ENOENT" || code === "ENOTDIR") return undefined;
   throw error;
 }
 
@@ -1397,6 +1448,11 @@ function plural(count: number, noun: string): string {
 }
 
 /* ---------- new workflows (#1373) ---------- */
+
+/** The published layout record's bytes. */
+function layoutFileText(workflowId: string, layout: DraftLayout): string {
+  return JSON.stringify({ v: 1, workflowId, graphs: layout.graphs }, null, 2) + "\n";
+}
 
 const managed = (patterns: readonly string[]): boolean => patterns.some((pattern) => pattern.includes("${"));
 
@@ -1417,7 +1473,7 @@ function relativePattern(pattern: string, baseDir: string): string | undefined {
 }
 
 /** Whether a configured pattern registers the file at `path` (relative, `/`-separated). */
-export function coveredBy(patterns: readonly string[], path: string, baseDir = "."): boolean {
+export function coveredBy(patterns: readonly string[], path: string, baseDir: string): boolean {
   return patterns.some((pattern) => {
     const rel = relativePattern(pattern, resolve(baseDir));
     if (rel === undefined) return false;
