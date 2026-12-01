@@ -119,7 +119,7 @@ it, and without `--work-account` the commits are the agents' side's word.
 ### The scripted person
 
 Every request has **checks** (`checks.js`): a file exists, contains or matches something, or
-a command exits 0. At the gate the scripted person (`person.js`) runs them and
+a grader of the task holds for what its probe returned. At the gate the scripted person (`person.js`) runs them and
 
 - approves when all pass;
 - otherwise asks for changes, sending the `correction` text of each failing check as a
@@ -322,11 +322,19 @@ repository the agent works in, so the work cannot edit the test that judges it:
 - `probes/x.js` runs the work, in a process of its own. Its part calls the work with inputs and
   prints what came back as one line of JSON (`probing/probing.js`: `probe` prints it, `load`
   imports a module of the repository, `run` runs one of its scripts, `inCopy` and `writeJson`
-  change a copy of it). It holds no expected value.
+  change a copy of it, `read`, `json` and `contains` look at its files). It holds no expected
+  value.
 - `graders/x.js` makes the verdict, in the harness, from that value as data. Its default
-  export maps a part to `async (assert, { probe, read, json, contains }) => {}`: `probe()` has
-  the work run and gives back what it returned, and the other three look at the repository's
-  files. It holds every expected value and never loads, starts or opens anything of the work.
+  export maps a part to `async (assert, { probe }) => {}`: `probe()` has the probe's part of
+  the same name run and gives back what it returned, `probe("other")` another part of the same
+  probe, and it is all a grader is given. Nothing of the repository is read for a grader in the
+  harness, where the probe's limits of size and time do not hold. It holds every expected
+  value and never loads, starts or opens anything of the work.
+
+What a verdict needs of the repository's files (whether a setting is in a file, whether any
+file holds a text), a part of the probe reads and returns, within the probe's limits. Such a
+part loads nothing of the work, so what it prints is what the files hold. A part that loads
+the work prints the work's word, so a fact about the files is never asked of one.
 
 So whatever the work makes its probe print, the only line that passes is the one correct work
 returns for those inputs. A probe that does not end with 0, is cut off at its limit of time
