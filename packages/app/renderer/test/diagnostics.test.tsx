@@ -8,10 +8,22 @@ import type {
   DiagnosticsResult,
   DiagnosticsStatus,
 } from "../../src/diagnostics-contract.js";
-import { DiagnosticsSection } from "../src/diagnostics/diagnostics-section.js";
+import { ConfigDiagnostics, DiagnosticsSection } from "../src/diagnostics/diagnostics-section.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
 import { harness, installBridge } from "./harness.js";
+
+/* These tests model a build that can collect diagnostics; Config draws none in one that cannot (#1356). */
+const build = vi.hoisted(() => ({ diagnostics: true }));
+vi.mock("../../src/diagnostics-contract.js", async (original) => {
+  const actual = await original<typeof import("../../src/diagnostics-contract.js")>();
+  return {
+    ...actual,
+    get DIAGNOSTICS_PRODUCTION_ENABLED() {
+      return build.diagnostics;
+    },
+  };
+});
 
 const exact = '{"omissions":["capacity"],"coverage":"unknown","events":[]}\n';
 const defaults: DiagnosticsStatus = {
@@ -142,6 +154,36 @@ afterEach(() => {
   cleanup();
   while (disposals.length) disposals.pop()?.();
   vi.useRealTimers();
+});
+
+describe("Config draws diagnostics only in a build that can collect them (#1356)", () => {
+  it("is absent while capture is unavailable and present where it is available", async () => {
+    const f = fakeBridge({ productionEnabled: true });
+    const daemon = installBridge();
+    Object.assign(daemon.bridge, { diagnostics: f.bridge });
+    disposals.push(daemon.install());
+    const h = harness("darwin");
+    disposals.push(h.dispose);
+    build.diagnostics = false;
+    try {
+      const view = render(
+        <h.Providers>
+          <ConfigDiagnostics />
+        </h.Providers>,
+      );
+      expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
+      expect(f.bridge.status).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      build.diagnostics = true;
+    }
+    render(
+      <h.Providers>
+        <ConfigDiagnostics />
+      </h.Providers>,
+    );
+    expect(await screen.findByRole("region", { name: "Local diagnostics" })).toBeTruthy();
+  });
 });
 
 describe("persistent diagnostics choice", () => {

@@ -126,6 +126,11 @@ function fieldNote(path: DocumentPath): string | undefined {
   return AGENT_FIELD_NOTES[path.slice(2).join(".")];
 }
 
+/** Whether leaving the field out gives a default (#1358): its reset then reads "Reset to default", else "Clear". */
+function hasDefault(shape: FieldShape): boolean {
+  return shape.default.state === "available" || shape.default.state === "withheld";
+}
+
 function defaultHelp(shape: FieldShape): string {
   if (shape.default.state === "withheld") return "Default not shown.";
   if (shape.default.state === "metadata-unavailable") return "Default metadata unavailable.";
@@ -187,8 +192,12 @@ export function StructuredForm(form: StructuredFormProps): JSX.Element {
       {fieldNote(path) !== undefined && <Text style="caption">{fieldNote(path)}</Text>}
       {error !== undefined && shape.kind !== "scalar" && <Text style="caption">{error}</Text>}
       {value !== undefined && shape.acceptsAbsent === true && (
-        <Action edits={[{ kind: "remove", path }]} form={form} aria-label={`Remove ${displayPath}`}>
-          Use absence
+        <Action
+          edits={[{ kind: "remove", path }]}
+          form={form}
+          aria-label={hasDefault(shape) ? `Reset ${displayPath} to default` : `Clear ${displayPath}`}
+        >
+          {hasDefault(shape) ? "Reset to default" : "Clear"}
         </Action>
       )}
       {value !== null && shape.acceptsNull === true && (
@@ -226,6 +235,33 @@ export function StructuredForm(form: StructuredFormProps): JSX.Element {
   );
 }
 
+/** Whether entries of this item shape carry an `id` or `name` that can title them (#1357). */
+function namesEntries(item: FieldShape): boolean {
+  if (item.kind === "object") return Object.hasOwn(item.fields, "id") || Object.hasOwn(item.fields, "name");
+  if (item.kind === "union") return Object.values(item.branches).some(namesEntries);
+  return false;
+}
+
+/**
+ * The title of each array entry card (#1357): its `id`, then its `name`, or "New entry" while it
+ * has neither, when the item shape declares one of those fields. Other lists keep a positional
+ * title. A title shared by two entries gains its position so every Delete and Move stays distinct.
+ */
+export function entryTitles(item: FieldShape, entries: readonly unknown[]): readonly (string | undefined)[] {
+  if (!namesEntries(item)) return entries.map(() => undefined);
+  const titles = entries.map((entry) => {
+    if (isObject(entry))
+      for (const key of ["id", "name"]) {
+        const candidate = entry[key];
+        if (typeof candidate === "string" && candidate.trim() !== "") return candidate;
+      }
+    return "New entry";
+  });
+  return titles.map((title, index) =>
+    titles.indexOf(title) === titles.lastIndexOf(title) ? title : `${title} (${index + 1})`,
+  );
+}
+
 /** After structural edits focus follows the destination row, or the add action when emptied. */
 function ArrayEntries({
   form,
@@ -260,47 +296,52 @@ function ArrayEntries({
     ((row?.querySelector("input, select") ?? row?.querySelector("button")) as HTMLElement | null)?.focus();
   }, [entries]);
   const displayPath = pathLabel(form.path);
+  const titles = entryTitles(shape.item, entries);
   return (
     <div ref={root}>
       {entries.length === 0 && <Text style="caption">No entries.</Text>}
-      {entries.map((entry, index) => (
-        <div key={form.rowKey(form.path, index)} data-entry-row>
-          <Card eyebrow={`Entry ${index + 1}`}>
-            <StructuredForm
-              {...form}
-              shape={shape.item}
-              value={entry}
-              path={[...form.path, index]}
-              label={`${form.label} entry`}
-            />
-            <Action
-              edits={[{ kind: "remove", path: [...form.path, index] }]}
-              form={actionForm}
-              aria-label={`Delete ${displayPath}[${index}]`}
-            >
-              Delete entry
-            </Action>
-            {index > 0 && (
+      {entries.map((entry, index) => {
+        const title = titles[index];
+        const named = title ?? `${displayPath}[${index}]`;
+        return (
+          <div key={form.rowKey(form.path, index)} data-entry-row>
+            <Card eyebrow={title ?? `Entry ${index + 1}`}>
+              <StructuredForm
+                {...form}
+                shape={shape.item}
+                value={entry}
+                path={[...form.path, index]}
+                label={title ?? `${form.label} entry`}
+              />
               <Action
-                edits={[{ kind: "move", path: form.path, from: index, to: index - 1 }]}
+                edits={[{ kind: "remove", path: [...form.path, index] }]}
                 form={actionForm}
-                aria-label={`Move ${displayPath}[${index}] up`}
+                aria-label={`Delete ${named}`}
               >
-                Move up
+                Delete entry
               </Action>
-            )}
-            {index < entries.length - 1 && (
-              <Action
-                edits={[{ kind: "move", path: form.path, from: index, to: index + 1 }]}
-                form={actionForm}
-                aria-label={`Move ${displayPath}[${index}] down`}
-              >
-                Move down
-              </Action>
-            )}
-          </Card>
-        </div>
-      ))}
+              {index > 0 && (
+                <Action
+                  edits={[{ kind: "move", path: form.path, from: index, to: index - 1 }]}
+                  form={actionForm}
+                  aria-label={`Move ${named} up`}
+                >
+                  Move up
+                </Action>
+              )}
+              {index < entries.length - 1 && (
+                <Action
+                  edits={[{ kind: "move", path: form.path, from: index, to: index + 1 }]}
+                  form={actionForm}
+                  aria-label={`Move ${named} down`}
+                >
+                  Move down
+                </Action>
+              )}
+            </Card>
+          </div>
+        );
+      })}
       <div data-add-entry>
         <Create
           shape={shape.item}
