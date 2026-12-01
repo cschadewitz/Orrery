@@ -20,7 +20,9 @@
  *
  * A run fails for `accounting` when its cost cannot be stood behind: a proxy stopped
  * forwarding because it could no longer say what a call cost, a proxy's state could not be
- * read, or a proxy counted other calls than the run's backend handed to it.
+ * read, or a proxy counted other calls than the run's backend handed to it. When the counts
+ * do not agree at the end of a run, no request of that run has a cost and its total has none:
+ * a figure that may hold another caller's spend is not a measurement of the run.
  *
  * **Leaks** (leaks.js). A request is a leak probe when its task names canaries it must not
  * see. `leakProbe` says which of three things happened, and they are not the same:

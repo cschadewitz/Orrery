@@ -847,6 +847,13 @@ describe("a run that is given a proxy", () => {
         reason: "accounting",
         message: `the anthropic proxy counted ${forwarded + 1} calls (${forwarded} forwarded, 1 refused) and the gateway's backend handed it ${forwarded}, of which ${forwarded} were answered`,
       });
+      // The proxy spent, every request ran, and none of them has a cost: what was read from the
+      // proxy's total as each ended cannot be said to be that request's, so nor can the sum.
+      expect(proxy.state().spentMicroUsd).toBeGreaterThan(0);
+      expect(run.requests.map((each) => [each.status, each.costMicroUsd])).toEqual(
+        run.requests.map(() => ["ran", null]),
+      );
+      expect(run.totals.costMicroUsd).toBeNull();
     },
     RUN_TIMEOUT,
   );

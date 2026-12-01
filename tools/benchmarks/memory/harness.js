@@ -773,8 +773,14 @@ export async function runOne({
   for (const problem of run.cleanupFailures) log(`cleanup failed: ${problem}`);
   if (run.cleanupFailures.length) fail("cleanup", `cleanup failed: ${run.cleanupFailures.join("; ")}`);
   // Nor is a run whose proxies and backends do not count the same calls: its cost is not known.
+  // Each request's cost was read from a proxy's running total as the request ended, before
+  // this was found. A total that other calls were counted in says nothing about any one
+  // request, so none of them keeps a cost, and the run's total has none either.
   for (const problem of accounting) log(`accounting: ${problem}`);
-  if (accounting.length) fail("accounting", accounting.join("; "));
+  if (accounting.length) {
+    fail("accounting", accounting.join("; "));
+    for (const entry of run.requests) entry.costMicroUsd = null;
+  }
 
   for (const entry of run.agents) entry.model.observed = gateway?.modelsOf(entry.id) ?? [];
   if (!run.failure) {

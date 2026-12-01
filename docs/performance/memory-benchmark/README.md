@@ -352,7 +352,9 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   provider proxy (`--proxy`): it is what those proxies spent while the request ran. The
   stand-in model has no price. A run is `incomplete` with `accounting` when its cost cannot be
   stood behind: a proxy stopped forwarding, its state could not be read, or it counted other
-  calls than the run handed to it.
+  calls than the run handed to it. When the counts do not agree at the end of a run, none of
+  its requests has a cost and its total has none: each was read from the proxy's running
+  total, and a total with another caller's calls in it measures no request of the run.
 - `gate`: the revision and digest of the gate file the run was made under (below).
 - `qualifies`: for `cost`, `leaks` and `grades`, whether the figure was collected outside what
   the account that ran the agents can write, signal or trace. All three are `false` today: the
