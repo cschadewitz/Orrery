@@ -20,10 +20,11 @@
  * Each agent has a backend, `{ name, handle({ agentId, requestIndex, path, headers, body }) }`
  * returning `{ status, body, model?, usage?: { input, output } }`, or, for an agent that reads
  * its answers as a stream, `{ status, events: [{ event, data }], model?, usage? }`, which is sent
- * as server-sent events in that order. This file ships none, and the ones there are, the
- * stand-in model and its two faces for real agents (stand-in/), hold no credential. A backend
- * that forwards to a hosted model would hold a provider key; none is added until how that key
- * is kept from the processes of a run has been designed and reviewed on its own (#1390, #1392).
+ * as server-sent events in that order. This file ships none, and none of the ones there are
+ * holds a credential: the stand-in model and its two faces for real agents (stand-in/), and
+ * the backend for a hosted model (hosted-backend.js), which hands a call to a provider proxy's
+ * socket file. The key is the proxy's, in another process; nothing gives a run a proxy's
+ * socket yet (#1392, docs/performance/memory-benchmark/CREDENTIALS.md).
  *
  * `observe`, when given, is shown the text of every call's request (`prompt`) and of its answer
  * (`output`) as `observe({ requestIndex, agentId, place, text })`: the leak detector's view of

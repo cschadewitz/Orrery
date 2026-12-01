@@ -69,7 +69,8 @@ const POLL_MS = 100;
 /**
  * Model backends by an agent's `provider`: which API the agent speaks. Every one of them is the
  * stand-in model, in the face that provider's agents talk to, so a real agent can be run without
- * a key. A backend that forwards to the provider itself is not here yet (gateway.js says why).
+ * a key. The backend that hands a call to a provider's proxy (hosted-backend.js) is not among
+ * them: nothing starts a proxy for a run yet.
  */
 export const BACKENDS = {
   "stand-in": ({ task, seed, root }) => standInModel({ task, seed, root }),
