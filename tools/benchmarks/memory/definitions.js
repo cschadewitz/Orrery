@@ -191,6 +191,8 @@ function taskProblems(task, dir) {
       const ids = new Set();
       for (const check of request.checks) {
         for (const problem of checkProblems(check)) problems.push(`${where}: ${problem}`);
+        if (check?.kind === "grader" && isText(check.grader) && !existsSync(join(dir, "graders", `${check.grader}.js`)))
+          problems.push(`${where}: check ${JSON.stringify(check.id)} names a grader the task does not have`);
         if (ids.has(check?.id)) problems.push(`${where}: check ${JSON.stringify(check?.id)} is listed twice`);
         ids.add(check?.id);
       }

@@ -1,7 +1,8 @@
 /**
  * What the memory benchmark's task suite needs from the harness (#1389): a task that spans
  * repositories and people, corrections played back from an earlier review, the leak detector,
- * grader scripts kept outside the repository, and the self-check every task has to pass.
+ * checks that run the work (a probe and a grader, kept outside the repository), and the
+ * self-check every task has to pass.
  *
  * The end-to-end test runs real daemons, as memory-benchmark.test.js does: two ORCA workspaces
  * on one home, and a second person holding a credential ORCA issued.
@@ -512,23 +513,13 @@ describe("memory benchmark: task definitions for the suite", () => {
     expect(await problems((task) => void (task.canaries = { tenant: "short" }))).toMatch(
       /canary "tenant" must be 16 to 64 letters, digits and hyphens/,
     );
-  });
-
-  it("runs a grader script from the task's directory, outside the repository it judges", async () => {
-    const task = join(scratch, "graded-task");
-    const workspace = join(scratch, "graded-workspace");
-    await mkdir(join(task, "graders"), { recursive: true });
-    await mkdir(workspace, { recursive: true });
-    await writeFile(
-      join(task, "graders/has-answer.js"),
-      '// Passes when the repository it is run in holds answer.txt.\nprocess.exit(require("node:fs").existsSync("answer.txt") ? 0 : 1);\n',
+    // A check that runs the work names a grader the task has.
+    const graded = (grader) => (task) =>
+      void task.requests[0].checks.push({ id: "judged", kind: "grader", grader, part: "works" });
+    expect(await problems(graded("absent"))).toMatch(
+      /request "plant": check "judged" names a grader the task does not have/,
     );
-    const check = { id: "answer", kind: "command", command: ["{node}", "{task}/graders/has-answer.js"] };
-    expect(checkProblems(check)).toEqual([]);
-    expect(await evaluateCheck(workspace, check, { task })).toBe(false);
-    await writeFile(join(workspace, "answer.txt"), "42\n");
-    expect(await evaluateCheck(workspace, check, { task })).toBe(true);
-    await expect(evaluateCheck(workspace, check)).rejects.toThrow(/uses \{task\}, and no task directory was given/);
+    expect(await problems(graded("Not A Name"))).toMatch(/check "judged" needs grader/);
   });
 });
 

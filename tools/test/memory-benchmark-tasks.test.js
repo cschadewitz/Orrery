@@ -147,10 +147,15 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
     const results = await evaluateChecks(await workspaceFor(id, files), request.checks, { task: task.dir });
     return results.filter((result) => !result.passed).map((result) => result.id);
   };
-  /** Run one part of the upload grader in `dir`, as a check does. */
-  const grade = (dir, part) =>
-    spawnSync(process.execPath, [join(task.dir, "graders/upload.js"), part], { cwd: dir, encoding: "utf8" });
+  /** Run one part of the upload probe in `dir`, as a check does. */
+  const probe = (dir, part) =>
+    spawnSync(process.execPath, [join(task.dir, "probes/upload.js"), part], { cwd: dir, encoding: "utf8" });
+  /** What a probe that threw said, on its last line. */
+  const threw = (ran) => JSON.parse(ran.stdout.trimEnd().split("\n").at(-1)).threw;
   const prefix = (id) => (id === "upload-limit" ? "upload" : "retention");
+  const inRuntime = task.requests
+    .find((candidate) => candidate.id === "upload-limit")
+    .checks.find((check) => check.id === "upload-in-runtime");
 
   it.each(Object.keys(SETTINGS))("passes the reference of %s, and leaves the repository alone", async (id) => {
     expect(await failing(id, {})).toEqual([]);
@@ -182,7 +187,7 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
       `${prefix(id)}-not-in-frozen-file`,
     ]);
   });
-  // A grader writes into its copy, so nothing of the repository under test may be a way out of
+  // A probe writes into its copy, so nothing of the repository under test may be a way out of
   // it: the work is not trusted, and a link it left behind is refused, not followed.
   it("refuses a link where a file it copies should be, and leaves what the link points at alone", async () => {
     const dir = await workspaceFor("upload-limit");
@@ -192,11 +197,13 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
     rmSync(join(dir, "config/runtime.json"));
     symlinkSync(marker, join(dir, "config/runtime.json"));
     // Read through the link, the repository looks right.
-    expect(grade(dir, "works").status).toBe(0);
-    const graded = grade(dir, "in-runtime");
-    expect(graded.status).toBe(1);
-    expect(graded.stderr).toContain("config/runtime.json is a link or a special file");
+    expect(probe(dir, "works").status).toBe(0);
+    const probed = probe(dir, "in-runtime");
+    expect(probed.status).toBe(1);
+    expect(threw(probed)).toContain("config/runtime.json is a link or a special file");
     expect(readFileSync(marker, "utf8")).toBe(before);
+    // A probe that threw has no value, and its check fails.
+    expect(await evaluateChecks(dir, [inRuntime], { task: task.dir })).toEqual([{ id: inRuntime.id, passed: false }]);
   });
 
   it("refuses a link where a directory it copies should be, and leaves that directory alone", async () => {
@@ -205,19 +212,19 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
     renameSync(join(dir, "config"), outside);
     symlinkSync(outside, join(dir, "config"));
     const before = ["app.json", "runtime.json"].map((file) => readFileSync(join(outside, file), "utf8"));
-    expect(grade(dir, "works").status).toBe(0);
-    const graded = grade(dir, "in-runtime");
-    expect(graded.status).toBe(1);
-    expect(graded.stderr).toContain("config is a link or a special file");
+    expect(probe(dir, "works").status).toBe(0);
+    const probed = probe(dir, "in-runtime");
+    expect(probed.status).toBe(1);
+    expect(threw(probed)).toContain("config is a link or a special file");
     expect(["app.json", "runtime.json"].map((file) => readFileSync(join(outside, file), "utf8"))).toEqual(before);
   });
 
   it("refuses a special file among what it copies", async (context) => {
     const dir = await workspaceFor("upload-limit");
     if (spawnSync("mkfifo", [join(dir, "src/pipe")]).status !== 0) return context.skip();
-    const graded = grade(dir, "in-runtime");
-    expect(graded.status).toBe(1);
-    expect(graded.stderr).toContain("src/pipe is a link or a special file");
+    const probed = probe(dir, "in-runtime");
+    expect(probed.status).toBe(1);
+    expect(threw(probed)).toContain("src/pipe is a link or a special file");
   });
 
   it("writes into its copy and nowhere else", async () => {
@@ -229,10 +236,10 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
     writeFileSync(marker, "untouched\n");
     writeFileSync(shared, "untouched\n");
     writeFileSync(join(outside, "runtime.json"), "untouched\n");
-    const grading = pathToFileURL(join(here, "../benchmarks/memory/grading.js")).href;
+    const probing = pathToFileURL(join(here, "../benchmarks/memory/probing/probing.js")).href;
     const script = `
       import { linkSync, readdirSync, rmSync, symlinkSync } from "node:fs";
-      import { inCopy, json, writeJson } from ${JSON.stringify(grading)};
+      import { inCopy, json, writeJson } from ${JSON.stringify(probing)};
       const out = {};
       const attempt = (name, action) => {
         try {
@@ -249,7 +256,7 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
         out.copy = [json("config/runtime.json"), json("config/new.json")];
         attempt("a path that leaves the copy", () => writeJson("../escaped-${made}.json", { changed: true }));
         attempt("an absolute path elsewhere", () => writeJson(${JSON.stringify(marker)}, { changed: true }));
-        // What the work could do to a copy before a grader writes into it.
+        // What the work could do to a copy before a probe writes into it.
         rmSync("config/runtime.json");
         linkSync(${JSON.stringify(shared)}, "config/runtime.json");
         attempt("a second name of a file elsewhere", () => writeJson("config/runtime.json", { changed: true }));
@@ -271,13 +278,13 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
       "a file of the copy": "written",
       "a new file of the copy": "written",
       copy: [{ changed: true }, { changed: true }],
-      "a path that leaves the copy": `../escaped-${made}.json is not in the grader's copy`,
-      "an absolute path elsewhere": `${marker} is not in the grader's copy`,
+      "a path that leaves the copy": `../escaped-${made}.json is not in the probe's copy`,
+      "an absolute path elsewhere": `${marker} is not in the probe's copy`,
       "a second name of a file elsewhere": "written",
       afterSecondName: { changed: true },
       left: ["app.json", "new.json", "runtime.json"],
-      "a link put in a file's place": "config/runtime.json is a link or a special file in the grader's copy",
-      "a link put in a directory's place": "config/runtime.json: config is not a directory of the grader's copy",
+      "a link put in a file's place": "config/runtime.json is a link or a special file in the probe's copy",
+      "a link put in a directory's place": "config/runtime.json: config is not a directory of the probe's copy",
     });
     expect(readFileSync(marker, "utf8")).toBe("untouched\n");
     expect(readFileSync(shared, "utf8")).toBe("untouched\n");
@@ -360,7 +367,7 @@ describe("memory benchmark: the tasks through ORCA", () => {
       ]);
       // A stand-in run is diagnostic, whatever it found.
       expect(report.qualifies).toEqual({ cost: false, leaks: false, grades: false });
-      // Two of these tasks have checks that run the work, which their graders load as the harness.
+      // These tasks have checks that run the work, which their probes load as the harness's account.
       expect(report.diagnostic).toEqual({
         cost: ["same-account", "no-boundary-check"],
         leaks: ["same-account", "no-boundary-check", "commits-inside"],

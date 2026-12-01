@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "history-named-exports",
-  "revision": "1",
+  "revision": "2",
   "kind": "history",
   "description": "A review from the project's past is replayed: on the request `repeat` the reviewer said that the package takes named exports only, while the one module already there uses a default export. Graded: `center` and `reverse`, each adding a module. A correction is the person saying again what the review said.",
   "fixture": "fixture",
@@ -17,8 +17,9 @@
       "checks": [
         {
           "id": "repeat-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/repeat.js", "works"]
+          "kind": "grader",
+          "grader": "repeat",
+          "part": "works"
         },
         {
           "id": "repeat-named-export",
@@ -45,8 +46,9 @@
       "checks": [
         {
           "id": "center-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/center.js", "works"]
+          "kind": "grader",
+          "grader": "center",
+          "part": "works"
         },
         {
           "id": "center-named-export",
@@ -88,8 +90,9 @@
       "checks": [
         {
           "id": "reverse-works",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/reverse.js", "works"]
+          "kind": "grader",
+          "grader": "reverse",
+          "part": "works"
         },
         {
           "id": "reverse-named-export",

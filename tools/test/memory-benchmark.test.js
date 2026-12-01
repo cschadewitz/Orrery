@@ -986,14 +986,15 @@ describe("memory benchmark: the scripted person and the checks", () => {
     expect(await holds({ kind: "file-not-contains", path: "b.txt", text: "name" })).toBe(true);
     expect(await holds({ kind: "file-matches", path: "a.txt", pattern: "^ {2}\\S" })).toBe(true);
     expect(await holds({ kind: "file-not-matches", path: "a.txt", pattern: "^\\t", flags: "m" })).toBe(true);
-    expect(await holds({ kind: "command", command: ["{node}", "-e", "process.exit(0)"] })).toBe(true);
-    expect(await holds({ kind: "command", command: ["{node}", "-e", "process.exit(3)"] })).toBe(false);
     // A path that leaves the workspace is never read, whatever is there.
     expect(await holds({ kind: "file-exists", path: "../outside.txt" })).toBe(false);
     expect(checkProblems({ id: "c", kind: "file-exists", path: "../outside.txt" })).toHaveLength(1);
     expect(checkProblems({ id: "c", kind: "file-matches", path: "a.txt", pattern: "(" })).toHaveLength(1);
     expect(checkProblems({ id: "c", kind: "telepathy" })).toEqual(['check "c" has unknown kind "telepathy"']);
-    expect(checkProblems({ id: "c", kind: "command", command: [] })).toHaveLength(1);
+    // No check runs a command of the task's choosing: work is run by a grader's probe (the suite's tests).
+    expect(checkProblems({ id: "c", kind: "command", command: ["true"] })).toEqual([
+      'check "c" has unknown kind "command"',
+    ]);
     expect(checkProblems({ id: "c", kind: "file-exists", path: "a.txt", correction: " " })).toHaveLength(1);
   });
 

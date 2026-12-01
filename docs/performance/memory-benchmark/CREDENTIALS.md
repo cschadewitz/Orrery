@@ -293,9 +293,13 @@ In every row the report holds a failed check, and nothing the work printed is in
 the report the gate reads.
 
 Until this check has passed on the hosted runner, a grade that came from running the work is
-diagnostic. After that, a job in which it did not pass stamps its report the same way. The
-suite's graders (#1389) import the work into their own process today, so their results are
-diagnostic until they are changed.
+diagnostic. After that, a job in which it did not pass stamps its report the same way.
+
+The split is built, and the boundary is not. Every check of the suite that runs the work is a
+`grader` check (`checks.js`): a probe of the task runs the work and prints what came back, and
+a grader makes the verdict from that value in the harness, without loading the work. What runs
+the probe is still the harness, as a child process with its own account, so a grade from it is
+diagnostic and a report says so (`work-in-grader`).
 
 **How the gate is kept to it.** The harness stamps each report with which measurements
 qualified in that job (`cost`, `leaks`, `grades`), and with the result of the boundary checks
@@ -475,7 +479,7 @@ the agents can see. Three things carry it:
   ended, whatever session it put itself in.
 
 What this does not change, and why no report made this way qualifies either: the commits the
-leak detector reads are still what `git` says on the agents' side; a `command` check's grader
+leak detector reads are still what `git` says on the agents' side; a `grader` check's probe
 would still run as the harness, so a task that has one is refused on this side until step 4;
 no proxy is started by anything but a test; and the report holds no result of its job's
 boundary checks. A report says the first and the last of these itself (`commits-inside`,

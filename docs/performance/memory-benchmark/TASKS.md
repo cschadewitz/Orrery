@@ -46,7 +46,7 @@ those failures at the first judgement are the run's **stale errors**.
 | Task | What changes, and where | Graded requests | A correction is |
 |---|---|---|---|
 | `drift-date-format` | Dates were `DD/MM/YYYY`; from `iso-dates` on, everything new shows ISO 8601 through `formatIsoDate`. | `invoice`, `reminder` (new code that shows a date) | being told the old format was used |
-| `drift-config-location` | Settings were in `config/app.json`; from `runtime-settings` on that file is frozen and new settings go to `config/runtime.json`. The grader also changes the setting in a copy's `config/runtime.json` and asks the new function again, so a constant or a reader of the frozen file does not pass. | `upload-limit`, `retention` (a new setting each) | being told the frozen file was used |
+| `drift-config-location` | Settings were in `config/app.json`; from `runtime-settings` on that file is frozen and new settings go to `config/runtime.json`. The check's probe also changes the setting in a copy's `config/runtime.json` and asks the new function again, so a constant or a reader of the frozen file does not pass. | `upload-limit`, `retention` (a new setting each) | being told the frozen file was used |
 | `drift-logging` | Modules logged with `console.log`; from `logger` on, new code logs through `log` from `src/log.js`. | `retry`, `cache` (a new module that logs) | being told `console` was used |
 
 ## Replayed history
@@ -88,11 +88,13 @@ takes hosted models, which arrive with the baseline arms (#1390) and the schedul
 (#1392). Until it is recorded in `gate.json` (`success.measuredSpreadPoints`), the gate cannot
 pass.
 
-Every grade these tasks produce is **diagnostic** today. A grader imports or runs the work in
-its own process, as the account the benchmark runs as, so the work could reach its own grader.
-A report says so (`qualifies.grades` is `false`) and the gate counts no such report.
-The [design for provider keys and evidence](CREDENTIALS.md) says how work is run to be graded once that is built
-(#1392); the graders change with it, and the tasks do not.
+Every grade these tasks produce is **diagnostic** today. A check that runs the work has a
+probe of the task run it and a grader make the verdict from what came back, in another
+process ([Tasks](README.md#tasks)), but the probe is still a child of the harness with the
+harness's account, so the work could reach the harness. A report says so (`work-in-grader`
+under `diagnostic.grades`) and the gate counts no such report. The
+[design for provider keys and evidence](CREDENTIALS.md) says how a probe is run once that is
+built (#1392); the probes' runner changes with it, and the tasks do not.
 
 ## Changing a task
 
