@@ -42,6 +42,9 @@ import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
 import { PaletteConnectAgent } from "./agents/palette-connect.js";
 import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
+import { PalettePrompts } from "./template-authoring/palette-prompts.js";
+import { PromptsSurface } from "./template-authoring/prompts-surface.js";
+import { WorkflowsHome } from "./workflow/workflows-home.js";
 import {
   describeRoute,
   configUrl,
@@ -384,13 +387,20 @@ export function App(): JSX.Element {
                 onHeader={onWorkflowHeader}
                 onOpen={navigate}
               />
+            ) : route?.kind === "prompts" ? (
+              /* The Prompts tab (#1380): prompt templates beside the workflows that use them. */
+              <WorkflowsHome tab="prompts" onOpen={navigate}>
+                <PromptsSurface templateId={route.templateId} onOpen={navigate} />
+              </WorkflowsHome>
             ) : (
-              <WorkflowsSurface
-                connection={connection.state}
-                onOpen={navigate}
-                onHeader={onWorkflowHeader}
-                createRequest={route?.kind === "workflows" && route.create ? route : undefined}
-              />
+              <WorkflowsHome tab="workflows" onOpen={navigate}>
+                <WorkflowsSurface
+                  connection={connection.state}
+                  onOpen={navigate}
+                  onHeader={onWorkflowHeader}
+                  createRequest={route?.kind === "workflows" && route.create ? route : undefined}
+                />
+              </WorkflowsHome>
             )
           ) : activeSurface.id === "config" ? (
             /* Its own header rather than the chrome's: the two documents Config shows are
@@ -447,6 +457,7 @@ export function App(): JSX.Element {
       <PaletteStartRun onOpen={navigate} />
       <PaletteConnectAgent onOpen={navigate} />
       <PaletteNewWorkflow onOpen={navigate} />
+      <PalettePrompts onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one

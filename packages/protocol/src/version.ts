@@ -253,7 +253,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `WorkflowDraftView`. New method names in `hello.methods`: a 2.13 client never calls them, and
  * the app offers New workflow only to a daemon that lists them; a 2.13 client strips `created`.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
+/**
+ * 2.15 (#1377) adds `{ kind: "starter", starterId, text, templates }` to `workflowDrafts.create`'s
+ * `from`: one of the app's standard workflows, sent with the prompt templates it uses, which
+ * publish writes beside it without overwriting any already there; and optional `templates` and
+ * `templatePattern` on `WorkflowDraftView.created`. A 2.14 daemon refuses the new `from`, so
+ * the app offers starters only to a 2.15 daemon; a 2.14 client strips the fields.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 15 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

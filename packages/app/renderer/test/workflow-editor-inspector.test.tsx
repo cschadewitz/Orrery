@@ -65,6 +65,9 @@ function mount(
     workflow?: { name?: string; description?: string; capabilities?: unknown } | undefined;
     apply?: boolean;
     capabilityChoices?: { mcpServers: string[]; skills: string[] };
+    agentChoices?: { roles: string[]; agents: string[] };
+    templateIds?: string[];
+    onOpenConfig?: () => void;
     workflowScope?: boolean;
   } = {},
 ) {
@@ -96,6 +99,9 @@ function mount(
         workflows={["other", "triage"]}
         {...(options.capabilityChoices ? { capabilityChoices: options.capabilityChoices } : {})}
         {...(options.workflowScope === undefined ? {} : { workflowScope: options.workflowScope })}
+        {...(options.agentChoices ? { agentChoices: options.agentChoices } : {})}
+        {...(options.templateIds ? { templateIds: options.templateIds } : {})}
+        {...(options.onOpenConfig ? { onOpenConfig: options.onOpenConfig } : {})}
         onApply={onApply}
         onSelect={onSelect}
         onOpenNested={onOpenNested}
@@ -197,8 +203,11 @@ describe("a node", () => {
     const { onApply } = node("plan");
     enter(field("Display name"), "Planner");
     expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { name: "Planner" } }]);
+    // A step takes a template or a prompt: setting the template drops the prompt in the same operation.
     enter(field("Template"), "plan-template");
-    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { template: "plan-template" } }]);
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: "updateNode", id: "plan", set: { template: "plan-template" }, unset: ["prompt"] },
+    ]);
     const prompt = field("Prompt");
     fireEvent.change(prompt, { target: { value: "" } });
     fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
@@ -208,6 +217,63 @@ describe("a node", () => {
     fireEvent.keyDown(description, { key: "Escape" });
     fireEvent.blur(description);
     expect(onApply).toHaveBeenCalledTimes(3);
+  });
+
+  it("picks the agent from the configured roles and agent ids, and still takes a typed one (#1374)", () => {
+    const { onApply } = node("plan", { agentChoices: { roles: ["planner", "reviewer"], agents: ["claude", "codex"] } });
+    choose("Choose an agent", "reviewer role");
+    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { agent: { role: "reviewer" } } }]);
+    choose("Choose an agent", "codex agent");
+    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { agent: { id: "codex" } } }]);
+    // Choosing what the step already names is not an edit.
+    onApply.mockClear();
+    choose("Choose an agent", "planner role");
+    expect(onApply).not.toHaveBeenCalled();
+    enter(field("Agent"), "typed-role");
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: "updateNode", id: "plan", set: { agent: { role: "typed-role" } } },
+    ]);
+  });
+
+  it("says when no agent is configured, opens Config to add one, and offers no list without the configuration", () => {
+    const onOpenConfig = vi.fn();
+    const { onApply } = node("plan", { agentChoices: { roles: [], agents: [] }, onOpenConfig });
+    expect(screen.getByText(/^No agents are configured yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Choose an agent" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Config" }));
+    expect(onOpenConfig).toHaveBeenCalledTimes(1);
+    // Leaving for Config changes nothing in the draft, which the daemon keeps.
+    expect(onApply).not.toHaveBeenCalled();
+    cleanup();
+    // Where the editor cannot navigate, the sentence stands alone.
+    node("plan", { agentChoices: { roles: [], agents: [] } });
+    expect(screen.queryByRole("button", { name: "Open Config" })).toBeNull();
+    cleanup();
+    node("plan");
+    expect(screen.queryByText(/^No agents are configured yet/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose an agent" })).toBeNull();
+  });
+
+  it("picks a template from the catalog and clears the inline prompt in one operation (#1374)", () => {
+    const { onApply } = node("plan", { templateIds: ["sdlc/plan", "sdlc/review"] });
+    choose("Choose a template", "sdlc/review");
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: "updateNode", id: "plan", set: { template: "sdlc/review" }, unset: ["prompt"] },
+    ]);
+  });
+
+  it("sets a template alone on a step with no prompt, and says when the catalog is empty", () => {
+    const graph = editorGraph(
+      { ...draft, nodes: { ...draft.nodes, plan: { type: "agent", agent: { role: "planner" }, template: "a" } } },
+      published,
+      [],
+    )!;
+    const { onApply } = node("plan", { graph, templateIds: [] });
+    expect(screen.getByText("No prompt templates are registered yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Choose a template" })).toBeNull();
+    enter(field("Template"), "b");
+    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { template: "b" } }]);
   });
 
   it("parses a number, refuses text that is not one, and unsets an empty one", () => {

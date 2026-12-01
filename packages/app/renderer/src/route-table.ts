@@ -61,6 +61,8 @@ export type Route =
   | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
   /** `orca://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
   | { kind: "workflows"; surface: "workflows"; create?: boolean }
+  /** `orca://prompts[/<template id>]` (#1380): the Prompts tab of Workflows, a template selected. */
+  | { kind: "prompts"; surface: "workflows"; templateId?: string }
   | { kind: "agent"; surface: "agents"; agentId: string }
   /** `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. */
   | { kind: "launch"; surface: "config"; workflowId?: string }
@@ -160,6 +162,11 @@ export function resolveRoute(url: string): Route | undefined {
       return first === undefined
         ? { kind: "workflows", surface: "workflows", ...(parsed.searchParams.has("new") ? { create: true } : {}) }
         : undefined;
+    case "prompts": {
+      // A template id may hold a slash (`sdlc/review`, a pack variant `team/review`).
+      const templateId = segments.map(decodeURIComponent).join("/");
+      return { kind: "prompts", surface: "workflows", ...(templateId !== "" ? { templateId } : {}) };
+    }
     case "launch": {
       if (first !== undefined) return undefined;
       const workflowId = parsed.searchParams.get("workflow") ?? undefined;
@@ -193,6 +200,12 @@ export const launchUrl = (workflowId?: string): string =>
 
 /** The Workflows list; `create` opens the New workflow sheet on it (#1373). */
 export const workflowsUrl = (create = false): string => (create ? "orca://workflows?new" : "orca://workflows");
+
+/** The Prompts tab of Workflows (#1380), on one prompt template when `templateId` is given. */
+export const promptsUrl = (templateId?: string): string =>
+  templateId === undefined
+    ? "orca://prompts"
+    : `orca://prompts/${templateId.split("/").map(encodeURIComponent).join("/")}`;
 
 /** "Connect an agent" on the Agents surface (#1371). */
 export const connectAgentUrl = (): string => "orca://connect";
@@ -334,6 +347,8 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "agent", id: route.agentId };
     case "workflows":
       return { type: "workflows", id: route.create ? "new workflow" : "list" };
+    case "prompts":
+      return { type: "prompt template", id: route.templateId ?? "list" };
     case "launch":
       return { type: "launch", id: route.workflowId ?? "guided launch" };
     case "connect":

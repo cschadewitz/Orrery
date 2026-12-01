@@ -72,8 +72,11 @@ contents stay in the main process until they are saved. There is no in-app viewe
 
 ## Template studio
 
-**Where:** `template-authoring/` (start at its `README.md`), the **Templates** position of
-Config's header control.
+**Where:** `template-authoring/` (start at its `README.md`), the **Prompts** tab of the Workflows
+surface (`orca://prompts`, `template-authoring/prompts-surface.tsx`, #1380), and the **Prompt
+templates** palette command. The tab's list groups the catalog as prompt templates, partials (an
+id other templates include by exact id) and pack variants (`pack/id`, which replaces `id` for a
+run that names the pack), each with what uses it; the editor beside it shows the one selected.
 
 The template studio is for authoring prompt templates. It has a catalog of template ids, each
 template's declared context, its versions and known uses, and editable Markdown with front
@@ -89,9 +92,9 @@ separate act:
 
 The isolated editor's **Publish reviewed template revision** label is not used on the mounted
 surface. A change to the source, the target or write authority invalidates the review and any
-pending preview, and a response that arrives late never lands on a newer draft. Workflow
-instruction assignment (template to workflow node) has its own **Save reviewed template
-assignment**.
+pending preview, and a response that arrives late never lands on a newer draft. A step's
+template is chosen in the workflow editor's inspector (#1374), inside the draft; the separate
+assignment form that wrote the workflow file around the draft system is gone (#1380).
 
 ## Updates
 

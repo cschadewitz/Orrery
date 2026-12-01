@@ -14,6 +14,7 @@ import { NODE_TYPE_MIME, editorNodeDomId } from "../src/workflow/editor/editor-c
 import { fromDirection, type GraphMetrics, type LayoutDirection } from "../src/workflow/layout.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
+import { CONFIG_GET } from "./fixtures-config.js";
 
 const EDIT_METRICS: GraphMetrics = {
   nodeW: GRAPH_GEOMETRY["node-w"],
@@ -36,9 +37,21 @@ afterEach(() => {
 });
 
 /** The viewer on ai-sdlc, then Edit: the editor on its draft. */
-async function openEditor(options: { owner?: string; issues?: DraftIssue[]; direction?: LayoutDirection } = {}) {
+async function openEditor(
+  options: { owner?: string; issues?: DraftIssue[]; direction?: LayoutDirection; noAgents?: true } = {},
+) {
   const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
   teardown.push(fake.install());
+  if (options.noAgents)
+    fake.script({
+      "config.get": () => ({
+        ok: true,
+        result: {
+          ...CONFIG_GET,
+          config: { ...CONFIG_GET.config, parsed: { ...(CONFIG_GET.config.parsed as object), agents: [], roles: {} } },
+        },
+      }),
+    });
   const drafts = draftBridge(fake, options);
   const h = harness();
   teardown.push(h.dispose);
@@ -64,6 +77,22 @@ describe("the workflow editor", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual([expect.stringContaining("start"), expect.stringContaining("plan"), expect.stringContaining("done")]);
+  });
+
+  it("opens Config from an agent step when no agent is configured, keeping the draft (#1374)", async () => {
+    const { drafts } = await openEditor({ noAgents: true });
+    fireEvent.click(
+      within(screen.getByRole("list", { name: "Nodes, in file order" })).getByRole("button", { name: /plan/ }),
+    );
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await waitFor(() => expect(inspector.textContent).toContain("No agents are configured yet"));
+    fireEvent.click(within(inspector).getByRole("button", { name: "Open Config" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("navigation", { name: "Surfaces" }).querySelector('[aria-current="page"]')?.textContent,
+      ).toMatch(/Config|Settings/),
+    );
+    expect(drafts.calls.map((c) => c.method)).not.toContain("workflowDrafts.discard");
   });
 
   it("puts a palette node after the selected one by inserting it on that node's only edge", async () => {

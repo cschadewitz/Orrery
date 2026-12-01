@@ -1057,6 +1057,11 @@ test("a mounted live step keeps tool disclosures and focus through live update b
    person creates a blank workflow, publishes it as v1 and opens Launch work on it, with no file
    edited by hand. The daemon's half (collisions, exclusive create) is its own test. */
 test("a new workflow is created, published as v1 and offered to Launch work (#1373)", async () => {
+  /* With the docked panel open, the editor's column is narrow: the draft bar must keep to it
+     (rule 15), with the actions that no longer fit in More, and More's list usable. */
+  const plan = await gotoSurface("plan");
+  await plan.locator('[role="grid"] [role="row"]').first().click();
+  await expect(page.locator(".orca-panel")).toBeVisible();
   const pane = await gotoSurface("workflows");
   await expect(page.locator(".orca-wflist__table tbody tr").first()).toBeVisible();
   await pane.getByRole("button", { name: "New workflow" }).click();
@@ -1067,6 +1072,23 @@ test("a new workflow is created, published as v1 and offered to Launch work (#13
 
   const bar = page.getByRole("group", { name: "Workflow draft" });
   await expect(bar).toContainText("New workflow smoke-created, not published");
+  const dock = page.locator(".orca-panel");
+  await expect(dock).toBeVisible();
+  const [barBox, dockBox] = [await bar.boundingBox(), await dock.boundingBox()];
+  expect(barBox!.x + barBox!.width).toBeLessThanOrEqual(dockBox!.x + 1);
+  await expect(bar.getByRole("button", { name: "Tidy layout" })).toBeHidden();
+  // A moved action is usable from More: its list opens in full and choosing it works.
+  await bar.getByRole("button", { name: "More draft actions" }).click();
+  const dry = page.getByRole("menuitem", { name: "Dry run" });
+  await expect(page.getByRole("menuitem", { name: "Tidy layout" })).toBeInViewport({ ratio: 1 });
+  await expect(dry).toBeInViewport({ ratio: 1 });
+  const panel = page.getByRole("region", { name: "Dry run" });
+  await expect(panel).toHaveCount(0);
+  await dry.click();
+  await expect(panel).toBeAttached();
+  await bar.getByRole("button", { name: "More draft actions" }).click();
+  await page.getByRole("menuitem", { name: "Close the dry run" }).click();
+  await expect(panel).toHaveCount(0);
   await bar.getByRole("button", { name: "Review and publish" }).click();
   await page.locator(".orca-wfedit__review-head").getByRole("button", { name: "Publish v1" }).click();
 

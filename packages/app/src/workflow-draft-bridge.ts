@@ -2,10 +2,16 @@
 import type { z } from "zod";
 import type { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orca/protocol";
 import type { BridgeResult } from "./bridge.js";
+import type { WorkflowStarter } from "./workflow-starters.js";
 export type WorkflowDraftMethodName = keyof typeof WORKFLOW_DRAFT_METHOD_CONTRACTS;
 export interface WorkflowDraftBridge {
   call<M extends WorkflowDraftMethodName>(
     method: M,
     params: z.input<(typeof WORKFLOW_DRAFT_METHOD_CONTRACTS)[M]["params"]>,
   ): Promise<BridgeResult<z.output<(typeof WORKFLOW_DRAFT_METHOD_CONTRACTS)[M]["result"]>>>;
+  /**
+   * The standard workflows this build ships as starters (#1377), with their templates and
+   * roles. This app's own files, not a daemon call; empty when they cannot be read.
+   */
+  starters?: () => Promise<readonly WorkflowStarter[]>;
 }

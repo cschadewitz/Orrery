@@ -29,7 +29,6 @@ import { agentPolicies } from "./config-model.js";
 import { DiagnosticsSection } from "../diagnostics/diagnostics-section.js";
 import { FirstRunSection } from "../first-run/first-run-section.js";
 import type { ReopenBinding } from "../first-run/reopen-binding.js";
-import { TemplateStudioSurface } from "../template-authoring/surface.js";
 import { useTemplateStudio } from "../template-authoring/context.js";
 import { configurationReferenceChoices } from "./reference-choices.js";
 
@@ -59,7 +58,6 @@ export function ConfigurationStudioSurface({
   const [replace, setReplace] = useState<"form" | "raw">();
   const [privatePreview, setPrivatePreview] = useState(false);
   const [policyConfirmed, setPolicyConfirmed] = useState(false);
-  const [templates, showTemplates] = useState(false);
   const sequence = studio?.state.sequence;
   useEffect(() => {
     setPolicyConfirmed(false);
@@ -67,7 +65,6 @@ export function ConfigurationStudioSurface({
   }, [sequence]);
   const switchMode = useCallback(
     (mode: "form" | "raw") => {
-      showTemplates(false);
       if (studio && !studio.switchMode(mode)) setReplace(mode);
     },
     [studio],
@@ -85,14 +82,14 @@ export function ConfigurationStudioSurface({
   const applyBlocked = studio ? (studio.busyReason ?? studio.reason("apply")) : undefined;
   const canSave = !launch && studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
   useEffect(() => {
-    if (!canSave || templates) return;
+    if (!canSave) return;
     return keyboard.register({
       scope: "config",
       key: "Mod+S",
       label: "Save reviewed configuration",
       action: () => save.current(),
     });
-  }, [canSave, templates, keyboard]);
+  }, [canSave, keyboard]);
   const sourceAuthorized = studio?.readable ?? true;
   const data = sourceAuthorized
     ? (studio?.source ?? (feed.state.phase === "ready" ? feed.state.data : undefined))
@@ -125,23 +122,12 @@ export function ConfigurationStudioSurface({
             {/* The views stay in the header while Launch work is open, so there is a way back
                 to the configuration from where a person looks for one (#1112). Choosing one
                 leaves Launch work first; none of them is pressed while it is open. */}
-            <button
-              type="button"
-              className={`orca-seg__btn ${textClass("label")}`}
-              aria-pressed={!launch && templates}
-              onClick={() => {
-                onCloseLaunch?.();
-                showTemplates(true);
-              }}
-            >
-              Templates
-            </button>
             {(["form", "raw"] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 className={`orca-seg__btn ${textClass("label")}`}
-                aria-pressed={!launch && !templates && (studio?.mode ?? "form") === mode}
+                aria-pressed={!launch && (studio?.mode ?? "form") === mode}
                 onClick={() => {
                   onCloseLaunch?.();
                   switchMode(mode);
@@ -158,8 +144,6 @@ export function ConfigurationStudioSurface({
         <DiagnosticsSection key="diagnostics" />
         {launch ? (
           launch
-        ) : templates ? (
-          <TemplateStudioSurface />
         ) : !sourceAuthorized ? (
           <StateView
             kind="disconnected"
