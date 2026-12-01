@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   AGENTS_LIST_METHOD,
+  AGENTS_PING_METHOD,
+  AgentsPingParamsSchema,
   JUDGE_STATUS_METHOD,
   JudgeStatusParamsSchema,
   AgentsListParamsSchema,
@@ -411,6 +413,82 @@ describe("the agents method", () => {
     expect(answer.claims.map((c) => c.workItemId)).toEqual(["wi-7"]);
     expect(answer.claims[0]?.owner.runId).toBe("run-1");
     expect(answer.asOf).toBe(asOf);
+  });
+});
+
+/**
+ * `agents.ping` (#1361): the agent card's Test connection. The agent id goes through as the
+ * only parameter, and a failed handshake comes back as a parsed result with its error rather
+ * than as a rejection, because "down, and here is why" is what the button asked.
+ */
+describe("the agent ping method", () => {
+  const asOf = "2026-03-01T09:00:00.000Z";
+  const seen: unknown[] = [];
+  const table: MethodTable = {
+    [HELLO_METHOD]: hello,
+    [AGENTS_PING_METHOD]: {
+      params: AgentsPingParamsSchema,
+      handle: (p: unknown) => {
+        seen.push(p);
+        const { agentId } = p as { agentId: string };
+        return agentId === "claude"
+          ? {
+              agent: {
+                id: "claude",
+                hostId: "local",
+                hostType: "local",
+                roles: [],
+                state: "ok",
+                lastHandshakeAt: asOf,
+                roundTripMs: 120,
+                consecutiveFailures: 0,
+              },
+              ok: true,
+              roundTripMs: 120,
+              asOf,
+            }
+          : {
+              agent: {
+                id: agentId,
+                hostId: "local",
+                hostType: "local",
+                roles: [],
+                state: "down",
+                consecutiveFailures: 1,
+                commandMissing: true,
+                lastError: { code: "AGENT_SPAWN", message: "spawn nope ENOENT" },
+              },
+              ok: false,
+              error: { code: "AGENT_SPAWN", message: "spawn nope ENOENT" },
+              asOf,
+            };
+      },
+    },
+  };
+  let d: DaemonHandle;
+  beforeAll(async () => {
+    d = await startDaemon({
+      orcaVersion: "0.1.0-test",
+      capabilities: ["runs.read"],
+      auth: { mode: "loopback-unauthenticated" },
+      methods: table,
+    });
+  });
+  afterAll(async () => {
+    await d.close();
+  });
+
+  it("sends the agent id and returns the agent as it now reads", async () => {
+    const answer = await new DaemonClient(d.url).agentsPing({ agentId: "claude" });
+    expect(seen.at(-1)).toEqual({ agentId: "claude" });
+    expect(answer).toMatchObject({ ok: true, roundTripMs: 120, agent: { id: "claude", state: "ok" } });
+  });
+
+  it("returns a failed handshake as a result with its error", async () => {
+    const answer = await new DaemonClient(d.url).agentsPing({ agentId: "nope" });
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toEqual({ code: "AGENT_SPAWN", message: "spawn nope ENOENT" });
+    expect(answer.agent).toMatchObject({ state: "down", commandMissing: true });
   });
 });
 

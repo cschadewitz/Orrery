@@ -30,6 +30,10 @@
  *   dispatch tables — a daemon with no plan answers neither `claims.release` nor the other
  *   four plan writes while still driving runs — and `hello.methods` is the only thing that
  *   says so (ADR 0008).
+ * - **Test connection (#1361) is a third control, and not a write.** `agents.ping` starts the
+ *   agent for a handshake and records its health, so it is offered wherever the daemon lists
+ *   the method — a `--read-only` daemon included — and is disabled, with the reason, whenever
+ *   the app is not connected live.
  * - **There is no "force release" here, deliberately.** `claims.release --force` takes an
  *   item away from a run that could still resume, which is a decision with no undo, and a
  *   keyless palette row is the wrong amount of friction for it. It stays a CLI act; a claim
@@ -53,7 +57,7 @@ import {
   type JSX,
 } from "react";
 import { CHROME_GLYPHS, type ConnectionState } from "@orca/design";
-import { CLAIMS_RELEASE_METHOD, type ClaimView } from "@orca/protocol";
+import { AGENTS_PING_METHOD, CLAIMS_RELEASE_METHOD, type ClaimView } from "@orca/protocol";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
@@ -104,6 +108,11 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
   const { state, reload } = feed;
   const live = connection === "live";
   const canRelease = useMethodPresent(CLAIMS_RELEASE_METHOD);
+  const pingPresent = useMethodPresent(AGENTS_PING_METHOD);
+  const canTest = pingPresent && window.orca.agents.ping !== undefined;
+  const writability = useWritability();
+  /* Not `writability` itself: a live daemon with no run control still answers a ping. */
+  const testBlocked = live ? undefined : writability.can ? "the daemon is not answering" : writability.reason;
 
   /** Whose policy the panel is showing, or nothing. One panel, whichever card opened it. */
   const [policyFor, setPolicyFor] = useState<string | undefined>(undefined);
@@ -143,6 +152,8 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
           feed={feed}
           canRelease={canRelease}
           onEditPermissions={openPolicy}
+          canTest={canTest}
+          testBlocked={testBlocked}
           {...(onOpen ? { onOpen } : {})}
         />
         {/* Mounted only while it is open, and keyed by nothing: switching agents keeps the
@@ -172,6 +183,9 @@ interface BodyProps {
   feed: AgentsFeed;
   canRelease: boolean;
   onEditPermissions: (agentId: string) => void;
+  /** The daemon lists `agents.ping` and the bridge carries it. */
+  canTest: boolean;
+  testBlocked: string | undefined;
   /** The chrome's route table: the empty state's Open Config. */
   onOpen?: (url: string) => void;
 }
@@ -186,6 +200,8 @@ function Body({
   feed,
   canRelease,
   onEditPermissions,
+  canTest,
+  testBlocked,
   onOpen,
 }: BodyProps): JSX.Element {
   if (state.phase === "loading") return <StateView kind="loading" title="Loading agents" />;
@@ -221,7 +237,15 @@ function Body({
   return (
     <div className="orca-agents__body">
       {groups.map((group) => (
-        <HostSection key={group.hostId} group={group} live={live} onEditPermissions={onEditPermissions} />
+        <HostSection
+          key={group.hostId}
+          group={group}
+          live={live}
+          onEditPermissions={onEditPermissions}
+          feed={feed}
+          canTest={canTest}
+          testBlocked={testBlocked}
+        />
       ))}
       <Claims claims={state.claims} asOf={state.asOf} live={live} feed={feed} canRelease={canRelease && live} />
     </div>
@@ -233,10 +257,16 @@ function HostSection({
   group,
   live,
   onEditPermissions,
+  feed,
+  canTest,
+  testBlocked,
 }: {
   group: HostGroup;
   live: boolean;
   onEditPermissions: (agentId: string) => void;
+  feed: AgentsFeed;
+  canTest: boolean;
+  testBlocked: string | undefined;
 }): JSX.Element {
   const transport = transportLabel(group.hostType);
   const count = counted(group.agents.length, "agent");
@@ -262,7 +292,20 @@ function HostSection({
       </div>
       <div className="orca-agents__grid">
         {group.agents.map((agent) => (
-          <AgentCard key={agent.id} agent={agent} live={live} onEditPermissions={() => onEditPermissions(agent.id)} />
+          <AgentCard
+            key={agent.id}
+            agent={agent}
+            live={live}
+            onEditPermissions={() => onEditPermissions(agent.id)}
+            {...(canTest
+              ? {
+                  onTest: () => feed.testAgent(agent.id),
+                  testing: feed.testing.has(agent.id),
+                  ...(testBlocked === undefined ? {} : { testBlocked }),
+                  ...(feed.tests.has(agent.id) ? { test: feed.tests.get(agent.id)! } : {}),
+                }
+              : {})}
+          />
         ))}
       </div>
     </section>
