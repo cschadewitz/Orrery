@@ -64,7 +64,7 @@ describe("guided launch workspace", () => {
         />
       </h.Providers>,
     );
-    for (const label of ["Agent for build", "Model for agent-1", "Item workflow", "Template pack"]) {
+    for (const label of ["Agent for build", "Model for agent-1", "Item workflow", "Prompt template pack"]) {
       fireEvent.click(screen.getByRole("button", { name: label }));
       press("ArrowDown");
       press("Enter");

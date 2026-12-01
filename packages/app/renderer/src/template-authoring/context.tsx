@@ -109,7 +109,8 @@ export function TemplateStudioProvider({ feed, children }: { feed: ConfigFeed; c
         change();
       } catch {
         if (!alive || operation !== ticket.current) return;
-        error.current = "Template catalog unavailable. Restore source authority and read current state before editing.";
+        error.current =
+          "Prompt template catalog unavailable. Restore source authority and read current state before editing.";
         if (old) {
           old.current = {
             ...old.current,
