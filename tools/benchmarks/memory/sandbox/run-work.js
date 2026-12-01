@@ -11,7 +11,7 @@
  * account, by name or as `uid:gid`. `view` is the directory to run in: the harness's copy of
  * the repository under test. `probes` is the directory of the task's probes. `command` is what
  * to run, and `timeoutMs` how long it may take. `probes` is left out for a command that is no
- * probe and needs nothing of the benchmark: `git`, asked about the repository's commits
+ * probe and needs nothing of the benchmark: `git`, asked for the objects of the repository
  * (leaks.js). The repository is the work's, and `git` does what a repository tells it to.
  *
  * **What the command is given.** A sandbox of its own (sandbox.js), which no other execution
