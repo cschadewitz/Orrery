@@ -14,9 +14,18 @@
  * their own window and sees happen. A Save button here would imply the choice had not taken
  * effect, while it plainly had.
  *
- * The notification tiers (#162) are in the preferences file and are deliberately not here
- * yet: their surface is the Attention side of the app, and a tier list on this screen
- * would be the second place they are set.
+ * **This is the one place the notification tiers (#162) are set (#1359).** The Attention side
+ * of the app shows what is waiting; whether each tier also raises a desktop notification is a
+ * preference of the person's, so it is chosen here and nowhere else. The escalation delay
+ * (`unfocusedEscalationMs`) stays in the file only.
+ *
+ * **One Density for the whole app (#1359).** Seven identical rows, one per surface, were a list
+ * nobody reads. The control sets every surface at once and reads "Mixed" while the surfaces
+ * differ, which the per-surface shortcut can still make them do.
+ *
+ * **Automatic updates is the same switch as the palette's row** (#566): both read the updater's
+ * state and write `updates.automatic`, so they cannot disagree. It is absent where the updater
+ * is, as the palette row is.
  *
  * **The pane widths are listed because they are the one a person can set by accident (#280).**
  * A theme and a density are chosen from a menu; a drag is a drag, and the only other way back
@@ -27,7 +36,7 @@
  * **restore is a deletion**, not a write of the token's value, because `panes` holds only what
  * somebody chose and absent is what "default" means (#276).
  */
-import { useEffect, useReducer, type JSX } from "react";
+import { useEffect, useReducer, useState, type JSX } from "react";
 import type { Density } from "@orca/design";
 import { THEME_PREFERENCES, type ThemePreference } from "../../../src/preferences/schema.js";
 import { useAnnounce } from "../a11y/announce-context.js";
@@ -43,9 +52,17 @@ export interface PreferencesSectionProps {
 
 const DENSITIES: readonly Density[] = ["comfortable", "compact"];
 
+/** The three notification tiers, in the order of the tier table (docs/design/20-attention-and-gates.md). */
+const ALERT_TIERS = [
+  { id: "permission", label: "Notify on permission asks", help: "An agent is held until you answer. On by default." },
+  { id: "gate", label: "Notify on waiting gates", help: "A run waits for your decision. Off by default." },
+  { id: "failure", label: "Notify on failed runs", help: "Once, when the run fails. Off by default." },
+] as const;
+
 export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.Element {
   const appearance = useAppearance();
   const announce = useAnnounce();
+  const updates = useUpdateState();
   /* Read on every render rather than snapshotted once: `⌘⇧L` and `⌘⇧D` change the same
      preferences from the keyboard map, a splitter changes one from the boundary itself, and
      a copy taken at mount would leave this section showing "light" under a dark window. The
@@ -87,26 +104,83 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
         )}
       </ConfigField>
 
-      {surfaces.map((surface) => (
+      <ConfigField
+        label="Density"
+        path="density"
+        help={`Compact fits more rows on the screen; nothing else changes. Sets every surface. ${shortcutLabel("Mod+Shift+D", window.orca.platform)} toggles the focused surface on its own.`}
+      >
+        {(control) => (
+          <Menu
+            label="Density"
+            items={DENSITIES.map((density) => ({ id: density, label: density }))}
+            onChoose={(item) =>
+              choose({ density: Object.fromEntries(surfaces.map((surface) => [surface.id, item.id as Density])) })
+            }
+            triggerClassName="orca-input"
+            triggerProps={control}
+          >
+            {sharedDensity(surfaces, preferences.density)}
+          </Menu>
+        )}
+      </ConfigField>
+
+      {updates.phase !== "unavailable" && updates.automatic !== undefined && (
         <ConfigField
-          key={surface.id}
-          label={`${surface.label} density`}
-          path={`density.${surface.id}`}
-          help={`Compact fits more rows on the screen; nothing else changes. ${shortcutLabel("Mod+Shift+D", window.orca.platform)} toggles the focused surface.`}
+          label="Automatic updates"
+          path="updates.automatic"
+          help="On, the app checks, downloads and installs updates by itself, and restarts only while nothing is running."
         >
           {(control) => (
-            <Menu
-              label={`${surface.label} density`}
-              items={DENSITIES.map((density) => ({ id: density, label: density }))}
-              onChoose={(item) => choose({ density: { [surface.id]: item.id as Density } })}
-              triggerClassName="orca-input"
-              triggerProps={control}
+            <Button
+              {...control}
+              aria-pressed={updates.automatic === true}
+              onClick={() => {
+                const automatic = updates.automatic !== true;
+                void window.orca.preferences.write({ updates: { automatic } }).then((result) => {
+                  if (!result.ok) announce(result.error.message);
+                  else announce(automatic ? "Automatic updates are on" : "Automatic updates are off");
+                });
+              }}
             >
-              {preferences.density[surface.id] ?? "comfortable"}
-            </Menu>
+              {/* The word, never the colour alone (RULES.md rule 4's reasoning). */}
+              {updates.automatic ? "On" : "Off"}
+            </Button>
+          )}
+        </ConfigField>
+      )}
+
+      {ALERT_TIERS.map((tier) => (
+        <ConfigField key={tier.id} label={tier.label} path={`alerts.${tier.id}`} help={tier.help}>
+          {(control) => (
+            <Button
+              {...control}
+              aria-pressed={preferences.alerts[tier.id]}
+              onClick={() => choose({ alerts: { [tier.id]: !preferences.alerts[tier.id] } })}
+            >
+              {preferences.alerts[tier.id] ? "On" : "Off"}
+            </Button>
           )}
         </ConfigField>
       ))}
+
+      <ConfigField label="Layout" path="panes" help="Puts every pane you have dragged back to its default size.">
+        {(control) => {
+          const dragged = PANE_IDS.filter((id) => preferences.panes[id] !== undefined);
+          return (
+            <Button
+              {...control}
+              disabled={dragged.length === 0}
+              disabledReason="Every pane is at its default size."
+              onClick={() => {
+                choose({ panes: Object.fromEntries(dragged.map((id) => [id, null])) });
+                announce("Every pane is back to its default size.");
+              }}
+            >
+              Reset layout
+            </Button>
+          );
+        }}
+      </ConfigField>
 
       {/* A map over the registry rather than a second list of boundaries: a boundary added to
           `panes.ts` is listed here the day it is added, and one removed stops being. */}
@@ -141,6 +215,22 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       ))}
     </section>
   );
+}
+
+/** The density every surface shares, or "Mixed" while they differ (#1359). Unset reads as the default. */
+export function sharedDensity(
+  surfaces: readonly { id: string }[],
+  density: Readonly<Record<string, Density>>,
+): Density | "Mixed" {
+  const chosen = new Set(surfaces.map((surface) => density[surface.id] ?? "comfortable"));
+  return chosen.size === 1 ? [...chosen][0]! : "Mixed";
+}
+
+/** The updater's state, which the title bar's control and the palette row read too. */
+function useUpdateState(): ReturnType<typeof window.orca.updates.read> {
+  const [state, setState] = useState(() => window.orca.updates.read());
+  useEffect(() => window.orca.updates.subscribe(setState), []);
+  return state;
 }
 
 /**
