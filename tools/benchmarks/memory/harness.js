@@ -51,7 +51,7 @@ import { countProblems, hostedBackend } from "./hosted-backend.js";
 import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
 import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
-import { commitsOf, gitOnCopy, gitThere, seeChanges, snapshotTree, watchFor } from "./leaks.js";
+import { gitOnCopy, gitThere, objectsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
 import { REPORT_SCHEMA_VERSION, runVersions, stamp, totalsOf } from "./report.js";
 import { environment, files, sameAccount, succeed } from "./side.js";
@@ -489,8 +489,8 @@ export async function runOne({
     const home = join(root, "home");
     const daemonHome = join(home, "daemon");
     const agentHome = (id) => join(home, "agents", id);
-    // Who is asked for a repository's commits. Where the side runs the work as an account of
-    // its own, `git` is run as that account on the copy at `dir`, which then holds the
+    // Who is asked for the objects of a repository. Where the side runs the work as an account
+    // of its own, `git` is run as that account on the copy at `dir`, which then holds the
     // repository's `.git`. Otherwise it is run on the agents' side, on that side's word.
     const gitFor = (site, dir) => (side.work ? gitOnCopy(side.work, dir) : gitThere(side, site.workspace, daemonHome));
     // One ORCA workspace and daemon per repository of the task. They share the daemon's home and
@@ -683,7 +683,7 @@ export async function runOne({
             each,
             await reading(each.workspace, async (dir) => ({
               tree: await snapshotTree(dir),
-              commits: await commitsOf(gitFor(each, dir)),
+              objects: await objectsOf(gitFor(each, dir)),
             })),
           );
       gateway.setRequest(index);
