@@ -4,13 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LaunchResponse, LaunchReview } from "../src/configuration-launch-contract.js";
-import { AdmissionIntents, type IntentEncryption, type IntentRecord } from "../src/main/admission-intents.js";
+import {
+  AdmissionIntents,
+  launchHistoryPath,
+  type IntentEncryption,
+  type IntentRecord,
+} from "../src/main/admission-intents.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "../src/main/guided-launch.js";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+function identity(review: LaunchReview) {
+  return { reviewId: review.reviewId!, reviewedAt: review.reviewedAt! };
+}
 function fixture(mode: "direct" | "request" = "direct") {
   const dir = mkdtempSync(join(tmpdir(), "orca-guided-"));
   dirs.push(dir);
@@ -49,6 +57,7 @@ function fixture(mode: "direct" | "request" = "direct") {
     target,
     draftSequence: 1,
     reviewId: randomUUID(),
+    reviewedAt: Date.now(),
     workflowId: "sample",
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",
@@ -170,12 +179,16 @@ describe("protected guided intent recovery", () => {
     expect(f.send).toHaveBeenCalledTimes(1);
   });
   describe("release of a launch whose run ended (#1019)", () => {
-    /** A fresh review of the same command: a new id and sequence, as Launch work makes one. */
+    /** A fresh review of the same command: a new id, time and sequence, as Launch work makes one. */
     const next = (review: LaunchReview): LaunchReview => ({
       ...review,
       draftSequence: review.draftSequence + 1,
       reviewId: randomUUID(),
+      reviewedAt: review.reviewedAt! + 1,
     });
+    const decrypted = (f: ReturnType<typeof fixture>, path: string) => f.encryption.decryptString(readFileSync(path));
+    type Row = { state: string; [key: string]: unknown };
+    const history = (f: ReturnType<typeof fixture>) => JSON.parse(decrypted(f, launchHistoryPath(f.path))) as Row[];
 
     it("asks the daemon about the held launch, and sends new work only once it confirms the run ended", async () => {
       const f = fixture();
@@ -267,7 +280,7 @@ describe("protected guided intent recovery", () => {
       expect(f.send).toHaveBeenCalledTimes(2);
     });
 
-    it("refuses a review whose launch was settled, by its id or its command, across a restart", async () => {
+    it("refuses a review whose launch was settled, by its review id, across a restart", async () => {
       const f = fixture();
       await f.controller.submit(f.review);
       f.settled.mockResolvedValue(true);
@@ -283,32 +296,140 @@ describe("protected guided intent recovery", () => {
       expect(f.send).toHaveBeenCalledTimes(2);
     });
 
-    it("releases nothing for a review without a fresh-review id", async () => {
+    it("releases nothing for a review without a review identity, and never makes one new work", async () => {
       const f = fixture();
       await f.controller.submit(f.review);
       f.settled.mockResolvedValue(true);
-      const { reviewId: _, ...unidentified } = next(f.review);
+      const { reviewId: _id, reviewedAt: _at, ...unidentified } = next(f.review);
       await expect(f.controller.submit(unidentified as LaunchReview)).rejects.toThrow("retained command changed");
       expect(f.settled).not.toHaveBeenCalled();
+      // With nothing retained, it is still refused rather than sent as new work.
+      const {
+        reviewId: _otherId,
+        reviewedAt: _otherAt,
+        ...other
+      } = {
+        ...f.review,
+        workflowId: "other",
+        command: { ...f.review.command, params: { ...f.review.command.params, workflowId: "other" } },
+      } as LaunchReview;
+      await expect(f.controller.submit(other as LaunchReview)).rejects.toThrow("cannot tell whether");
       expect(f.send).toHaveBeenCalledTimes(1);
+      // Half an identity is not one.
+      const { reviewedAt: _half, ...half } = next(f.review);
+      await expect(f.controller.submit(half)).rejects.toThrow("incomplete");
     });
 
-    it("remembers the newest 100 settled launches and forgets older ones", async () => {
+    it("refuses a review made after this computer's clock", async () => {
+      const f = fixture();
+      await expect(f.controller.submit({ ...f.review, reviewedAt: Date.now() + 3_600_000 })).rejects.toThrow(
+        "cannot tell whether",
+      );
+      expect(f.send).not.toHaveBeenCalled();
+    });
+
+    it("names the newest 100 settled reviews and refuses every older review, launched or not", async () => {
       const f = fixture();
       f.settled.mockResolvedValue(true);
-      const reviews = [f.review];
-      await f.controller.submit(f.review);
+      // A review made first and never sent: it predates everything the history is about to forget.
+      const unsent = next(f.review);
+      const reviews = [next(unsent)];
+      await f.controller.submit(reviews[0]!);
       for (let i = 0; i < 101; i++) {
         const review = next(reviews.at(-1)!);
         reviews.push(review);
         await f.controller.submit(review);
       }
-      // 102 launches: the last is retained, the 100 before it settled and remembered, the first forgotten.
-      const rows = JSON.parse(f.encryption.decryptString(readFileSync(f.path))) as IntentRecord[];
-      expect(rows.filter((r) => r.state === "retained")).toHaveLength(1);
-      expect(rows.filter((r) => r.state === "settled")).toHaveLength(100);
-      await expect(f.controller.submit(reviews[1]!)).rejects.toThrow("already launched");
-      expect(f.journal.heldOtherGuided(f.scope, reviews[0]!)).toBeDefined();
+      // 102 launches: the last is retained, the 100 before it named as settled, the first folded into the boundary.
+      const rows = history(f);
+      expect(rows.filter((r) => r.state === "identity")).toEqual([
+        { state: "identity", intentId: f.journal.guidedList(f.scope)[0]!.intentId, ...identity(reviews[101]!) },
+      ]);
+      expect(rows.filter((r) => r.state === "settled")).toEqual(
+        reviews.slice(1, 101).map((review) => ({ state: "settled", ...identity(review) })),
+      );
+      expect(rows.filter((r) => r.state === "boundary")).toEqual([
+        { state: "boundary", reviewedAt: reviews[0]!.reviewedAt },
+      ]);
+      // Named, forgotten, or older than what was forgotten: none of them is new work, across a restart too.
+      const restarted = new GuidedLaunchController(
+        new AdmissionIntents(f.path, f.encryption),
+        async () => f.connection,
+      );
+      await expect(restarted.submit(reviews[1]!)).rejects.toThrow("already launched");
+      for (const stale of [reviews[0]!, unsent]) {
+        await expect(restarted.submit(stale)).rejects.toThrow("cannot tell whether");
+        expect(f.journal.heldOtherGuided(f.scope, stale)).toBeUndefined();
+      }
+      expect(f.send).toHaveBeenCalledTimes(102);
+      // A fresh review is still new work.
+      await restarted.submit(next(reviews[101]!));
+      expect(f.send).toHaveBeenCalledTimes(103);
+    });
+
+    it("keeps the journal in the format an older app reads, and no command in the launch history", async () => {
+      const f = fixture();
+      f.settled.mockResolvedValue(true);
+      await f.controller.submit(f.review);
+      const second = next(f.review);
+      await f.controller.submit(second);
+      const rows = JSON.parse(decrypted(f, f.path)) as IntentRecord[];
+      // ORCA 0.8 accepts only retained and abandoned rows, and reviews without reviewId or reviewedAt.
+      expect(rows.map((r) => r.state)).toEqual(["retained"]);
+      expect(Object.keys(rows[0]!.guided!.review)).not.toContain("reviewId");
+      expect(Object.keys(rows[0]!.guided!.review)).not.toContain("reviewedAt");
+      const text = decrypted(f, launchHistoryPath(f.path));
+      for (const needle of ["private task needle", "sample", f.scope.principalId, f.scope.target])
+        expect(text).not.toContain(needle);
+      expect(Object.keys(history(f).find((r) => r.state === "settled")!).sort()).toEqual([
+        "reviewId",
+        "reviewedAt",
+        "state",
+      ]);
+      // A retained launch's review comes back with its identity, so resubmitting it is a retry.
+      const [held] = f.journal.guidedList(f.scope);
+      expect(f.journal.guidedReview(f.scope, held!.intentId)).toEqual(second);
+    });
+
+    it("after a downgrade and upgrade, treats what the older app retained as a launch without a review", async () => {
+      const f = fixture();
+      f.settled.mockResolvedValue(true);
+      const first = await f.controller.submit(f.review);
+      // The older app abandons the launch and retains a new one: it rewrites the journal and never the history.
+      const rows = JSON.parse(decrypted(f, f.path)) as IntentRecord[];
+      const older = { ...rows[0]!, id: randomUUID(), idempotencyKey: randomUUID() };
+      writeFileSync(f.path, f.encryption.encryptString(JSON.stringify([older])));
+      const upgraded = new AdmissionIntents(f.path, f.encryption);
+      const controller = new GuidedLaunchController(upgraded, async () => f.connection);
+      // Its review has no identity: reopening it only retries it, with its own retry key.
+      const restored = upgraded.guidedReview(f.scope, older.id);
+      expect(restored.reviewId).toBeUndefined();
+      expect((await controller.submit(restored)).intent.intentId).toBe(older.id);
+      expect(f.send.mock.calls.at(-1)![0].idempotencyKey).toBe(older.idempotencyKey);
+      // A fresh review releases the older app's launch once its run ended, and only its own identity is kept.
+      const review = next(f.review);
+      const fresh = await controller.submit(review);
+      expect(fresh.intent.intentId).not.toBe(older.id);
+      expect(history(f).filter((r) => r.state === "identity")).toEqual([
+        { state: "identity", intentId: fresh.intent.intentId, ...identity(review) },
+      ]);
+      expect(history(f).some((r) => r.state === "identity" && r.intentId === first.intent.intentId)).toBe(false);
+    });
+
+    it("refuses the review if the journal write is lost after the history recorded it as settled", async () => {
+      const f = fixture();
+      const first = await f.controller.submit(f.review);
+      const before = readFileSync(f.path);
+      f.settled.mockResolvedValue(true);
+      await f.controller.submit(next(f.review));
+      // As if the process died between the two writes: the history is new, the journal old.
+      writeFileSync(f.path, before);
+      const restarted = new GuidedLaunchController(
+        new AdmissionIntents(f.path, f.encryption),
+        async () => f.connection,
+      );
+      await expect(restarted.submit(f.review)).rejects.toThrow("already launched");
+      expect(f.journal.guidedList(f.scope).map((r) => r.intentId)).toEqual([first.intent.intentId]);
     });
 
     it("does not ask about a launch whose send is still pending here", async () => {
@@ -394,7 +515,7 @@ describe("protected guided intent recovery", () => {
     expect(stored.map((r) => [r.id, r.state])).toEqual([[intent.intentId, "retained"]]);
     expect(readFileSync(f.path).toString()).not.toContain("needle");
     const restored = new AdmissionIntents(f.path, f.encryption);
-    expect(restored.guided(f.scope, intent.intentId).guided!.review).toEqual(f.review);
+    expect(restored.guidedReview(f.scope, intent.intentId)).toEqual(f.review);
     expect(
       await new GuidedLaunchController(restored, async () => f.connection).recover(intent.intentId, "inspect"),
     ).toMatchObject({ kind: "retry" });

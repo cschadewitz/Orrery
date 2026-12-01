@@ -279,6 +279,7 @@ export class GuidedLaunchController {
         target: draftTarget,
         draftSequence: sequence,
         reviewId: globalThis.crypto.randomUUID(),
+        reviewedAt: Date.now(),
         rootId: root.id,
         rootRevision: root.evidence.revision,
         workflowId: workflow.id,

@@ -63,6 +63,8 @@ function fixture(storage: { available: boolean; backend?: string }) {
   const review: LaunchReview = {
     target,
     draftSequence: 1,
+    reviewId: "00000000-0000-4000-8000-0000000000aa",
+    reviewedAt: Date.now(),
     workflowId: "orca-beta-local-check",
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",

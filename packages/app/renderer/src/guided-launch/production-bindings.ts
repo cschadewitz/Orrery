@@ -133,6 +133,7 @@ export function restoredLaunch(saved: ProtectedGuidedLaunch, target: LaunchTarge
     target: { ...target, ...source.target },
     draftSequence: source.draftSequence,
     ...(source.reviewId === undefined ? {} : { reviewId: source.reviewId }),
+    ...(source.reviewedAt === undefined ? {} : { reviewedAt: source.reviewedAt }),
     rootId: CONFIGURED_ROOT,
     rootRevision: checkout.evidenceId,
     workflowId: source.workflowId,

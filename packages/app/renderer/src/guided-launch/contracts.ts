@@ -68,8 +68,12 @@ export type LaunchCommand = SharedLaunchCommand;
 export interface LaunchReview {
   target: LaunchTarget;
   draftSequence: number;
-  /** A fresh random id per review (#1019): a resubmitted review keeps it, so it is never launched twice. */
+  /**
+   * A fresh random id per review, and when it was made (#1019): a resubmitted review keeps both, so it is never
+   * launched twice, and one older than the app's record of finished launches is refused.
+   */
   reviewId?: string;
+  reviewedAt?: number;
   rootId: string;
   rootRevision: string;
   workflowId: string;

@@ -460,11 +460,11 @@ export class GuidedLaunchAdapter {
   }
   async load(id: string): Promise<ProtectedGuidedLaunch> {
     const current = await this.current();
-    const record = this.journal.guided(current.scope, id);
+    const review = this.journal.guidedReview(current.scope, id);
     const intent = this.journal.guidedList(current.scope).find((entry) => entry.intentId === id);
     if (!intent) return refuse();
     current.captured.assertCurrent();
-    return { intent, review: parseGuidedReview(record.guided!.review) };
+    return { intent, review: parseGuidedReview(review) };
   }
   async resolve(raw: LaunchReview): Promise<RetainedLaunch | undefined> {
     const review = parseGuidedReview(raw);
@@ -472,8 +472,7 @@ export class GuidedLaunchAdapter {
     const retained = this.journal.guidedList(current.scope).filter((item) => item.workflowId === review.workflowId);
     const matched = retained.find(
       (item) =>
-        canonicalGuidedValue(this.journal.guided(current.scope, item.intentId).guided!.review) ===
-        canonicalGuidedValue(review),
+        canonicalGuidedValue(this.journal.guidedReview(current.scope, item.intentId)) === canonicalGuidedValue(review),
     );
     current.captured.assertCurrent();
     return matched;

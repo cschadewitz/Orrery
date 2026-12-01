@@ -175,10 +175,18 @@ unavailable keychains, Linux `basic_text`, corruption and decryption errors refu
 admission, with no plaintext or in-memory fallback. No key is auto-expired or silently
 replaced. An explicitly abandoned intent is dropped at the next write, since nothing
 reads it again; at 1,000 retained intents the journal refuses further allocation, and
-says so, until one is recovered or abandoned. Guided launches released because their run
-ended (below) are kept as `settled`, the newest 100, so their reviews are refused if they
-come back. Full app-data plus matching OS keychain
+says so, until one is recovered or abandoned. Full app-data plus matching OS keychain
 recovery is required if lost.
+
+Beside the journal, a second protected file, the launch history
+(`admission-intents-history.enc`, #1019), records which review each retained guided intent
+was made from and which reviews launched work that ended. It holds review ids and review
+times only, never a command, input or scope. It is a separate file so the journal keeps the
+format ORCA 0.8 reads (retained and abandoned rows, reviews without identity): after a
+downgrade the older app opens the journal as before and ignores the history. The older app never
+releases a launch, so nothing it could miss becomes new work; an intent it abandons or
+retains in the meantime has no identity, and an upgraded app treats that intent like a
+review without one (below). Reading the history fails closed like the journal.
 
 “Start or recover a run” always reuses a retained intent, including after an accepted
 response, so crashing before the renderer opens the run does not create new work.
@@ -191,8 +199,10 @@ is owned by the single-instance Electron main process, never renderer localStora
 
 A guided launch is released without an abandon only when its work has visibly ended
 (#1019), and only for a fresh review. Each review Launch work makes carries a random
-`reviewId`. A resubmitted review keeps its id, so it is the same review, while a review
-saved without one never releases anything. When a fresh review asks to send a different
+`reviewId` and the time it was made, `reviewedAt`. A resubmitted review keeps both, so it
+is the same review. A review without them (one restored from an intent retained before
+this, or by an older app) can only retry the intent it matches, by that intent's own key;
+it never releases anything and is never new work. When a fresh review asks to send a different
 command for a workflow that holds a retained guided intent in the same scope, main first
 asks the daemon about the held one: `operator.admission` for its recorded operation must have resolved to an accepted
 direct admission (the recorded admission id, when there is one), and `operator.page` for
@@ -200,11 +210,16 @@ that run must return exactly that run, for that workflow, in a terminal status
 (`succeeded`, `completed`, `failed` or `cancelled`). Only then is the held intent settled,
 and only if the journal still holds it exactly as it was read; then the connection and
 the journal generation are checked again (only this release may have moved it), and the
-new command gets a fresh intent and key. A settled launch is kept: a later submission of
-the review it was made from (the same `reviewId`, or the same command), from a stale
-screen or after a restart, is refused as already launched instead of becoming new work.
-The journal remembers the newest 100 settled launches; a review older than that is no
-longer recognised. Anything else keeps the held intent and refuses as before: a run
+new command gets a fresh intent and key. The history is written first: the held intent's
+review is recorded as settled, then the intent is dropped from the journal, so a lost
+second write leaves that review refused, not new. A later submission of a settled review
+(the same `reviewId`), from a stale screen or after a restart, is refused as already
+launched instead of becoming new work. The history names the newest 100 settled reviews.
+Older ones are folded into a persisted boundary, the newest forgotten `reviewedAt`, and
+any review made at or before it is refused as too old to tell, whether or not it was ever
+launched: compaction never turns a submitted review into new work. A review dated more
+than a minute after this computer's clock is refused too, so one bad time cannot move the
+boundary past every later review. The fix for any of these is to review again. Anything else keeps the held intent and refuses as before: a run
 that is still running, waiting, blocked or stale, a status the daemon does not report, a
 failed or refused read, a recoverable failure, a Request (its work is not one run), a send
 or recovery still pending in this process, or a moved connection. Nothing is sent,

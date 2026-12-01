@@ -336,6 +336,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       target: { ...target.identity!, epoch: target.epoch },
       draftSequence: 1,
       reviewId: randomUUID(),
+      reviewedAt: Date.now(),
       workflowId: params.workflowId,
       workflowVersion: params.workflowVersion,
       expectedWorkflowRevision: params.expectedWorkflowRevision,
