@@ -238,9 +238,9 @@ export class ProtectedJournal<T extends { state: string }> {
     return this.readChecked();
   }
   /** Read and verified with no existing intent for this work: a refused write was not sent. */
-  async writeNewWork(records: T[]): Promise<void> {
+  async writeNewWork(records: T[], beforeCommit?: () => void): Promise<void> {
     try {
-      await this.write(records);
+      await this.write(records, beforeCommit);
     } catch (error) {
       if (isProtectedStorageRefusal(error)) throw error.at("before-send");
       throw error;
@@ -274,7 +274,7 @@ export class ProtectedJournal<T extends { state: string }> {
   /** Compacts: an abandoned record is settled and nothing reads it again, so it is not kept.
    * Every other record (retained, or a recovery intent's resolved outcome) is kept, since
    * retry, recovery, reconciliation and finding what started need it. */
-  async write(records: T[]): Promise<void> {
+  async write(records: T[], beforeCommit?: () => void): Promise<void> {
     await this.check();
     const retained = records.filter((r) => r.state !== "abandoned");
     let bytes: Buffer;
@@ -284,6 +284,9 @@ export class ProtectedJournal<T extends { state: string }> {
       if (isProtectedStorageRefusal(error)) throw error;
       throw this.refusal();
     }
+    // The last chance to drop a write whose caller went stale while the key was asked: from
+    // here to the rename nothing awaits.
+    beforeCommit?.();
     try {
       mkdirSync(dirname(this.path), { recursive: true });
       const temporary = `${this.path}.${randomUUID()}.tmp`;
@@ -358,8 +361,8 @@ export class AdmissionIntents {
   private read(): Promise<IntentRecord[]> {
     return this.journal.read();
   }
-  private writeNewWork(records: IntentRecord[]): Promise<void> {
-    return this.journal.writeNewWork(records);
+  private writeNewWork(records: IntentRecord[], beforeCommit?: () => void): Promise<void> {
+    return this.journal.writeNewWork(records, beforeCommit);
   }
   private write(records: IntentRecord[]): Promise<void> {
     return this.journal.write(records);
@@ -367,8 +370,9 @@ export class AdmissionIntents {
   /**
    * Persist before the first network admission. Repeated clicks/restarts reuse exact intent.
    * `fence` runs inside the transaction, after every earlier one (an abandon above all) has
-   * settled and before anything is decided or written: a caller whose decision went stale
-   * while it waited throws there, and nothing is retained for it.
+   * settled and before anything is decided, and again after a new intent is encrypted, just
+   * before the file is written: a caller whose decision went stale while it waited throws
+   * there, and nothing is retained for it.
    */
   retain(scope: IntentScope, workflowId: string, fence?: () => void): Promise<IntentRecord> {
     return this.transaction(async () => {
@@ -401,7 +405,7 @@ export class AdmissionIntents {
         idempotencyKey: randomUUID(),
         state: "retained",
       };
-      await this.writeNewWork([...records, record]);
+      await this.writeNewWork([...records, record], fence);
       return { ...record };
     });
   }
@@ -446,7 +450,7 @@ export class AdmissionIntents {
         state: "retained",
         guided: { version: 1, review },
       };
-      await this.writeNewWork([...records, record]);
+      await this.writeNewWork([...records, record], fence);
       return structuredClone(record);
     });
   }

@@ -445,5 +445,32 @@ describe("protected guided intent recovery", () => {
       expect(f.send).not.toHaveBeenCalled();
       expect(await f.journal.guidedList(f.scope)).toEqual([]);
     });
+
+    it("a submit whose connection changed while its new intent was encrypted retains nothing", async () => {
+      const f = fixture("direct", true);
+      let stale = false;
+      f.connection.assertCurrent = () => {
+        if (stale) throw new Error("stale target");
+      };
+      // Hold only the write: the read of the (absent) journal and the key check go through.
+      let release!: () => void;
+      const encrypt = f.encryption.encryptStringAsync!.bind(f.encryption);
+      let calls = 0;
+      f.encryption.encryptStringAsync = async (value: string) => {
+        // The first call is the key check; the second encrypts the new intent.
+        if (++calls === 2) await new Promise<void>((resolve) => (release = resolve));
+        return encrypt(value);
+      };
+      const submitting = f.controller.submit(f.review);
+      await settle();
+      expect(calls).toBe(2);
+      stale = true;
+      release();
+      await expect(submitting).rejects.toThrow("stale target");
+      expect(f.send).not.toHaveBeenCalled();
+      expect(existsSync(f.path)).toBe(false);
+      stale = false;
+      expect(await f.journal.guidedList(f.scope)).toEqual([]);
+    });
   });
 });
