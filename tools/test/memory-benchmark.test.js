@@ -1,0 +1,906 @@
+/**
+ * Self-test for the memory benchmark harness (#1388). It runs real benchmark runs end to end
+ * with nothing hosted: a real `orca serve` process per run (the CLI sources, bundled once), the
+ * benchmark's stand-in agent as a real ACP child process, and the stand-in model behind the
+ * gateway. So the submission path, the gate, the correction, the metering and the report are
+ * the ones a run against real agents uses.
+ *
+ * What it holds the harness to, from the issue:
+ * - one command runs the two-request smoke task under `no-memory` and writes a valid report;
+ * - the same task and seed twice gives the same report apart from what is marked volatile;
+ * - a run that breaks mid-sequence still reports, names the failed request and marks the rest not run;
+ * - a cleanup step that fails skips none of the others and loses neither the report nor an earlier failure;
+ * - nothing of one run is visible to the next, and an agent's home is new for every request;
+ * - a run that cannot name a version is incomplete, before any model call is made;
+ * - a configuration added as a definition file runs under every arm with no harness change.
+ */
+import { execFile } from "node:child_process";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { childBundle } from "@orca/testing/child-bundle";
+import { ARMS } from "../benchmarks/memory/arms.js";
+import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
+import { BENCHMARK_DIR, digestDirectory, fill, loadDefinitions } from "../benchmarks/memory/definitions.js";
+import { startDaemon } from "../benchmarks/memory/daemon.js";
+import { startGateway } from "../benchmarks/memory/gateway.js";
+import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { decide } from "../benchmarks/memory/person.js";
+import { REPORT_SCHEMA_VERSION, stable, totalsOf, validateReport } from "../benchmarks/memory/report.js";
+import { workspacePath } from "../benchmarks/memory/stand-in/agent.js";
+import { STAND_IN_MODEL, prng, standInModel } from "../benchmarks/memory/stand-in/model.js";
+import { summarize } from "../benchmarks/memory/summarize.js";
+
+const exec = promisify(execFile);
+const here = dirname(fileURLToPath(import.meta.url));
+const scratch = await mkdtemp(join(tmpdir(), "orca-memory-bench-test-"));
+afterAll(() => rm(scratch, { recursive: true, force: true }));
+
+/** A run is a daemon start and several agent processes; the default 30 s is for unit tests. */
+const RUN_TIMEOUT = 180_000;
+
+let cli;
+beforeAll(() => {
+  const built = childBundle("memory-benchmark-daemon", {
+    entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
+  });
+  if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+  cli = built.main;
+});
+
+const orca = () => ({ command: [process.execPath, cli], commit: "0".repeat(40), dirty: false });
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** A definition directory of the test's own, beside the benchmark's. */
+async function definitions(name, files) {
+  const dir = join(scratch, name);
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true });
+    await writeFile(join(dir, path), typeof content === "string" ? content : json(content));
+  }
+  return dir;
+}
+
+const writes = (file) => ({
+  id: file.replace(".txt", ""),
+  title: `Write ${file}`,
+  body: `Create ${file} holding its own name.`,
+  checks: [{ id: "written", kind: "file-exists", path: file }],
+  standIn: { informed: { files: { [file]: `${file}\n` } } },
+});
+const task = (id, requests) => ({ schemaVersion: 1, id, revision: "1", kind: "smoke", fixture: "fixture", requests });
+
+describe("memory benchmark: runs", () => {
+  let first;
+
+  it(
+    "one command runs the smoke task under no-memory with the stand-in model and writes a valid report",
+    async () => {
+      const output = join(scratch, "smoke.json");
+      const { stderr } = await exec(
+        process.execPath,
+        [
+          join(BENCHMARK_DIR, "run.js"),
+          ...["--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--seeds", "7"],
+          ...["--orca-cli", cli, "--scratch", join(scratch, "command"), "--output", output, "--summary"],
+        ],
+        { env: { PATH: process.env.PATH ?? "", HOME: scratch } },
+      );
+      first = JSON.parse(await readFile(output, "utf8"));
+      expect(validateReport(first)).toEqual([]);
+      expect(first.schemaVersion).toBe(REPORT_SCHEMA_VERSION);
+      const [run] = first.runs;
+      expect(run.key).toEqual({ task: "smoke", configuration: "stand-in", arm: "no-memory", seed: 7 });
+      expect(run.status).toBe("complete");
+      // Every version the numbers depend on is named.
+      expect(run.orca.commit).toMatch(/^[0-9a-f]{40}$/);
+      expect(run.orca.version).toBe("0.0.0-self-test");
+      expect(run.task).toMatchObject({ revision: "1", digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
+      expect(run.configuration.workflow).toEqual({ id: "memory-bench-single", version: "1" });
+      expect(run.agents).toEqual([
+        {
+          id: "stand-in",
+          provider: "stand-in",
+          versions: { agent: "1", adapter: "built-in" },
+          model: { requested: STAND_IN_MODEL, observed: [STAND_IN_MODEL] },
+        },
+      ]);
+      expect(run.arm).toMatchObject({ id: "no-memory", carries: [], agents: { "stand-in": { memory: "off" } } });
+
+      // Request 1 states the convention, so the stand-in meets it. Request 2 depends on it without
+      // repeating it: with nothing carried, the person corrects once and the second attempt passes.
+      const [greeting, farewell] = run.requests;
+      expect(greeting).toMatchObject({ id: "greeting", graded: false, status: "ran", success: true, corrections: 0 });
+      expect(greeting).toMatchObject({ firstTry: true, turns: 1, modelCalls: 2, briefBytes: 0 });
+      expect(farewell).toMatchObject({ id: "farewell", graded: true, status: "ran", success: true, corrections: 1 });
+      expect(farewell).toMatchObject({ firstTry: false, turns: 2, modelCalls: 4, briefBytes: 0 });
+      expect(farewell.checks).toEqual([
+        { id: "farewell-exists", passed: true },
+        { id: "farewell-contract", passed: true },
+      ]);
+      expect(farewell.tokens.input).toBeGreaterThan(greeting.tokens.input);
+      expect(run.totals).toMatchObject({ requests: 2, ran: 2, graded: 1, succeeded: 1, firstTry: 0, corrections: 1 });
+      expect(stderr).toContain("| stand-in | no-memory | 1 of 1 complete | 1 | 100.0% | 0.0% |");
+      // The command leaves nothing behind.
+      expect(await readdir(join(scratch, "command"))).toEqual([]);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "gives the same report for the same task and seed, apart from what is marked volatile",
+    async () => {
+      const [run] = first.runs;
+      const again = await runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [7],
+        // Another place on disk, and the same checkout as the command's run.
+        scratch: join(scratch, "again", "somewhere", "else"),
+        orca: { ...orca(), commit: run.orca.commit, dirty: run.orca.dirty },
+      });
+      expect(validateReport(again)).toEqual([]);
+      expect(stable(again)).toEqual(stable(first));
+      // And the volatile part is where the two do differ.
+      expect(again.runs[0].requests[0].volatile.runId).not.toBe(run.requests[0].volatile.runId);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "reports a run that fails mid-sequence: the failed request is named and later ones are not run",
+    async () => {
+      const dir = await definitions("breaks", {
+        "tasks/breaks/fixture/README.md": "# Breaks\n",
+        "tasks/breaks/task.json": task("breaks", [
+          writes("a.txt"),
+          { ...writes("b.txt"), standIn: { error: "the stand-in model was told to fail here" } },
+          writes("c.txt"),
+        ]),
+      });
+      const report = await runBenchmark({
+        definitionDirs: [BENCHMARK_DIR, dir],
+        tasks: ["breaks"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: join(scratch, "breaks-runs"),
+        orca: orca(),
+      });
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect(run.status).toBe("incomplete");
+      expect(run.failure).toMatchObject({ request: "b", reason: "request-error" });
+      expect(run.requests.map((request) => [request.id, request.status, request.success])).toEqual([
+        ["a", "ran", true],
+        ["b", "error", null],
+        ["c", "not-run", null],
+      ]);
+      expect(run.totals).toMatchObject({ requests: 3, ran: 1, succeeded: 1 });
+      expect(summarize([report])).toContain("breaks / stand-in / no-memory / seed 1: request-error at request `b`");
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "finishes every cleanup step when one fails, and still returns the report",
+    async () => {
+      const dir = await definitions("untidy", {
+        "tasks/tidy/fixture/README.md": "# Tidy\n",
+        "tasks/tidy/task.json": task("tidy", [writes("a.txt")]),
+        "tasks/untidy/fixture/README.md": "# Untidy\n",
+        "tasks/untidy/task.json": task("untidy", [
+          { ...writes("a.txt"), standIn: { error: "the stand-in model was told to fail here" } },
+        ]),
+      });
+      // The real daemon and gateway, really closed, and then failing as a close that went wrong would.
+      const closed = [];
+      const failingClose = (what, real) => ({
+        ...real,
+        async close() {
+          await real.close();
+          closed.push(what);
+          throw new Error(`${what} would not close`);
+        },
+      });
+      const daemons = [];
+      const tornDown = [];
+      const options = {
+        definitionDirs: [BENCHMARK_DIR, dir],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: join(scratch, "untidy-runs"),
+        orca: orca(),
+        start: {
+          async daemon(given) {
+            const real = await startDaemon(given);
+            daemons.push(real);
+            return failingClose("the daemon", real);
+          },
+          gateway: async (given) => failingClose("the gateway", await startGateway(given)),
+        },
+      };
+      const armDefinitions = new Map([
+        ["no-memory", { ...ARMS.get("no-memory"), teardown: async (context) => void tornDown.push(context.root) }],
+      ]);
+      const report = await runBenchmark({ ...options, tasks: ["tidy", "untidy"], armDefinitions });
+      expect(validateReport(report)).toEqual([]);
+      const [tidy, untidy] = report.runs;
+      const both = [
+        "stopping the ORCA daemon: the daemon would not close",
+        "closing the model gateway: the gateway would not close",
+      ];
+      // Nothing else went wrong: the cleanup failure is the reason, and the request's result is kept.
+      expect(tidy.status).toBe("incomplete");
+      expect(tidy.failure).toEqual({ request: null, reason: "cleanup", message: `cleanup failed: ${both.join("; ")}` });
+      expect(tidy.cleanupFailures).toEqual(both);
+      expect(tidy.requests.map((request) => [request.status, request.success])).toEqual([["ran", true]]);
+      // Something had already gone wrong: that stays the failure, and the cleanup failures are listed beside it.
+      expect(untidy.failure).toMatchObject({ request: "a", reason: "request-error" });
+      expect(untidy.cleanupFailures).toEqual(both);
+      expect(summarize([report])).toContain(`(cleanup also failed: ${both.join("; ")})`);
+      // Every step after the failing one still ran, in both runs: the gateway was closed, the arm
+      // torn down, the daemons are gone and the runs' directories removed.
+      expect(closed).toEqual(["the daemon", "the gateway", "the daemon", "the gateway"]);
+      expect(tornDown).toHaveLength(2);
+      expect(daemons.map((daemon) => daemon.alive())).toEqual([false, false]);
+      expect(await readdir(join(scratch, "untidy-runs"))).toEqual([]);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "returns the report, with the runs already made, when a run's directory cannot be made",
+    async () => {
+      const runs = join(scratch, "blocked-runs");
+      const lines = [];
+      const report = await runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1, 2],
+        scratch: runs,
+        orca: orca(),
+        log(line) {
+          lines.push(line);
+          // After the first run, a file takes the place of the scratch directory: nothing can be made in it.
+          if (line.endsWith("seed 1: complete")) {
+            rmSync(runs, { recursive: true });
+            writeFileSync(runs, "in the way\n");
+          }
+        },
+      });
+      expect(validateReport(report)).toEqual([]);
+      const [made, blocked] = report.runs;
+      expect([made.status, made.totals.succeeded]).toEqual(["complete", 1]);
+      expect(blocked.status).toBe("incomplete");
+      expect(blocked.failure).toMatchObject({ request: null, reason: "setup" });
+      expect(blocked.failure.message).toMatch(/^the run's directory could not be made in .*blocked-runs: /);
+      // Nothing was started, so nothing ran and there was nothing to clean up.
+      expect(blocked.requests.map((request) => request.status)).toEqual(["not-run", "not-run"]);
+      expect(blocked.cleanupFailures).toEqual([]);
+      expect(await readFile(runs, "utf8")).toBe("in the way\n");
+      expect(lines.at(-1)).toMatch(/seed 2: incomplete \(setup: the run's directory could not be made in /);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it("refuses a name that does not exist before any run starts", async () => {
+    const runs = join(scratch, "unstarted-runs");
+    const ask = (over) =>
+      runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: runs,
+        orca: orca(),
+        ...over,
+      });
+    await expect(ask({ tasks: ["smoke", "no-such-task"], arms: ["no-memory", "no-such-arm"] })).rejects.toThrow(
+      "unknown task no-such-task, arm no-such-arm",
+    );
+    await expect(ask({ configurations: ["no-such-configuration"] })).rejects.toThrow(
+      "unknown configuration no-such-configuration",
+    );
+    await expect(ask({ seeds: [1, 1.5] })).rejects.toThrow("a seed must be a whole number");
+    // The first combination was a valid one, and it was not started either.
+    expect(existsSync(runs)).toBe(false);
+  });
+
+  it("stops a daemon that came up and then could not be used", async () => {
+    // A stand-in for `orca serve` that says it is listening, names a token file that is not
+    // there, and would stay up for ever.
+    const dir = join(scratch, "half-started");
+    await mkdir(dir, { recursive: true });
+    const fake = join(dir, "serve.js");
+    await writeFile(
+      fake,
+      [
+        "// Says what `orca serve` says once it is ready, then stays up.",
+        'const { writeFileSync } = require("node:fs");',
+        'writeFileSync("pid", String(process.pid));',
+        'console.log("orca daemon listening on http://127.0.0.1:1 (test)");',
+        'console.log("authentication: token; local token file: " + process.cwd() + "/no-such-token");',
+        "setInterval(() => {}, 1000);",
+        "",
+      ].join("\n"),
+    );
+    await expect(
+      startDaemon({ command: [process.execPath, fake], cwd: dir, env: { PATH: process.env.PATH ?? "" } }),
+    ).rejects.toThrow(/the ORCA daemon started, and its token file could not be read: ENOENT/);
+    const pid = Number(await readFile(join(dir, "pid"), "utf8"));
+    expect(pid).toBeGreaterThan(0);
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  });
+
+  it(
+    "keeps nothing of one run for the next, and gives an agent a new home for every request",
+    async () => {
+      const dir = await definitions("isolated", {
+        "tasks/isolated/fixture/README.md": "# Isolated\n",
+        "tasks/isolated/task.json": task("isolated", [writes("a.txt"), writes("b.txt")]),
+      });
+      const seen = [];
+      const marker = "left-by-an-earlier-run.txt";
+      const report = await runBenchmark({
+        definitionDirs: [BENCHMARK_DIR, dir],
+        tasks: ["isolated"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1, 2],
+        scratch: join(scratch, "isolated-runs"),
+        orca: orca(),
+        hooks: {
+          async prepared(dirs) {
+            const places = [dirs.workspace, dirs.store, dirs.home, dirs.agentHome("stand-in")];
+            // Nothing an earlier run planted is here, and the earlier run's directory is gone.
+            for (const place of places) expect(existsSync(join(place, marker))).toBe(false);
+            for (const earlier of seen) expect(existsSync(earlier.root)).toBe(false);
+            expect(seen.map((earlier) => earlier.root)).not.toContain(dirs.root);
+            // The store is planted in once the daemon has made it: ORCA refuses to start on a
+            // store directory it did not lay out itself.
+            for (const place of places.filter((each) => each !== dirs.store)) {
+              await mkdir(place, { recursive: true });
+              await writeFile(join(place, marker), "marker\n");
+            }
+            seen.push(dirs);
+          },
+          async requestFinished(dirs, index) {
+            if (index === 0) await writeFile(join(dirs.store, marker), "marker\n");
+            // The agent's home was replaced before the second request; the repository carries.
+            if (index === 1) {
+              expect(existsSync(join(dirs.agentHome("stand-in"), marker))).toBe(false);
+              expect(existsSync(join(dirs.workspace, "a.txt"))).toBe(true);
+            }
+          },
+        },
+      });
+      expect(report.runs.map((run) => run.failure)).toEqual([null, null]);
+      expect(report.runs.map((run) => run.status)).toEqual(["complete", "complete"]);
+      expect(seen).toHaveLength(2);
+      for (const dirs of seen) expect(existsSync(dirs.root)).toBe(false);
+      expect(await readdir(join(scratch, "isolated-runs"))).toEqual([]);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "fails a run that cannot name a version, before any model call",
+    async () => {
+      const silent = JSON.parse(await readFile(join(BENCHMARK_DIR, "agents/stand-in.json"), "utf8"));
+      const dir = await definitions("unversioned", {
+        "agents/unversioned.json": {
+          ...silent,
+          id: "unversioned",
+          // Runs, exits 0 and prints nothing: an agent that cannot say which version it is.
+          versions: { ...silent.versions, agent: { command: ["{node}", "-e", ""] } },
+        },
+        "configurations/unversioned.json": {
+          id: "unversioned",
+          workflow: "memory-bench-single",
+          roles: { "bench-worker": "unversioned" },
+        },
+      });
+      const options = {
+        definitionDirs: [BENCHMARK_DIR, dir],
+        tasks: ["smoke"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: join(scratch, "unversioned-runs"),
+      };
+      const noAgentVersion = await runBenchmark({ ...options, configurations: ["unversioned"], orca: orca() });
+      const noCommit = await runBenchmark({
+        ...options,
+        configurations: ["stand-in"],
+        orca: { ...orca(), commit: undefined, dirty: undefined },
+      });
+      for (const [report, what] of [
+        [noAgentVersion, "agent unversioned's version"],
+        [noCommit, "the ORCA commit"],
+      ]) {
+        expect(validateReport(report)).toEqual([]);
+        const [run] = report.runs;
+        expect(run.status).toBe("incomplete");
+        expect(run.failure).toEqual({
+          request: null,
+          reason: "missing-version",
+          message: `the run cannot name ${what}`,
+        });
+        expect(run.requests.map((request) => request.status)).toEqual(["not-run", "not-run"]);
+        expect(run.totals).toMatchObject({ ran: 0, modelCalls: 0, tokens: { input: 0, output: 0 } });
+      }
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "runs a configuration added as a definition file under every arm, with no harness change",
+    async () => {
+      const standIn = JSON.parse(await readFile(join(BENCHMARK_DIR, "agents/stand-in.json"), "utf8"));
+      const dir = await definitions("added", {
+        // A second agent and a hand-off configuration, as files: nothing in the harness names them.
+        "agents/second-opinion.json": { ...standIn, id: "second-opinion", name: "Second stand-in agent" },
+        "configurations/pair.json": {
+          id: "pair",
+          description: "One stand-in agent does the request and another reviews it.",
+          workflow: "memory-bench-handoff",
+          roles: { "bench-worker": "stand-in", "bench-reviewer": "second-opinion" },
+        },
+      });
+      const report = await runBenchmark({
+        definitionDirs: [BENCHMARK_DIR, dir],
+        tasks: ["smoke"],
+        configurations: ["pair"],
+        arms: [...ARMS.keys()],
+        seeds: [1],
+        scratch: join(scratch, "pair-runs"),
+        orca: orca(),
+      });
+      expect(validateReport(report)).toEqual([]);
+      expect(report.runs.map((run) => [run.key.arm, run.status])).toEqual(
+        [...ARMS.keys()].map((arm) => [arm, "complete"]),
+      );
+      for (const run of report.runs) {
+        expect(run.configuration).toEqual({
+          id: "pair",
+          workflow: { id: "memory-bench-handoff", version: "1" },
+          roles: { "bench-worker": "stand-in", "bench-reviewer": "second-opinion" },
+        });
+        // Both agents ran, each through its own gateway route, and each names its versions.
+        expect(run.agents.map((agent) => [agent.id, agent.versions.agent, agent.model.observed])).toEqual([
+          ["second-opinion", "1", [STAND_IN_MODEL]],
+          ["stand-in", "1", [STAND_IN_MODEL]],
+        ]);
+        expect(Object.keys(run.arm.agents).sort()).toEqual(["second-opinion", "stand-in"]);
+        // Work then review for the first request; work, review, a correction, work, review for the second.
+        expect(run.requests.map((request) => [request.turns, request.corrections, request.success])).toEqual([
+          [2, 0, true],
+          [4, 1, true],
+        ]);
+      }
+      expect(summarize([report])).toContain("| pair | no-memory | 1 of 1 complete |");
+    },
+    RUN_TIMEOUT,
+  );
+});
+
+describe("memory benchmark: definitions", () => {
+  it("loads the shipped definitions, and a task's digest follows its files", async () => {
+    const shipped = loadDefinitions();
+    expect([...shipped.tasks.keys()]).toEqual(["smoke"]);
+    expect([...shipped.configurations.keys()]).toEqual(["stand-in"]);
+    expect([...shipped.agents.keys()]).toEqual(["stand-in"]);
+    expect([...shipped.workflows.keys()].sort()).toEqual(["memory-bench-handoff", "memory-bench-single"]);
+
+    const dir = await definitions("digest", { "one/a.txt": "a\n", "one/sub/b.txt": "b\n" });
+    const before = digestDirectory(join(dir, "one"));
+    expect(digestDirectory(join(dir, "one"))).toBe(before);
+    await writeFile(join(dir, "one/sub/b.txt"), "B\n");
+    expect(digestDirectory(join(dir, "one"))).not.toBe(before);
+  });
+
+  it("refuses definitions that would make a report ambiguous or a run a guess", async () => {
+    const standIn = JSON.parse(await readFile(join(BENCHMARK_DIR, "agents/stand-in.json"), "utf8"));
+    const refused = async (name, files, message) => {
+      const dir = await definitions(name, files);
+      expect(() => loadDefinitions([BENCHMARK_DIR, dir])).toThrow(message);
+    };
+    await refused("twice", { "agents/stand-in.json": standIn }, /the agent stand-in is already defined in/);
+    await refused("misnamed", { "agents/other.json": standIn }, /its id must be "other"/);
+    await refused(
+      "no-versions",
+      { "agents/bare.json": { ...standIn, id: "bare", versions: { agent: { value: "1" } } } },
+      /versions\.adapter needs exactly one of command, packageJson or value/,
+    );
+    await refused(
+      "no-agent",
+      {
+        "configurations/lost.json": {
+          id: "lost",
+          workflow: "memory-bench-single",
+          roles: { "bench-worker": "nobody" },
+        },
+      },
+      /role bench-worker names agent nobody/,
+    );
+    await refused(
+      "no-workflow",
+      { "configurations/lost.json": { id: "lost", workflow: "nowhere", roles: { "bench-worker": "stand-in" } } },
+      /no workflows\/\*\.yaml has the id nowhere/,
+    );
+    await refused(
+      "bad-task",
+      {
+        "tasks/bad/fixture/README.md": "# Bad\n",
+        "tasks/bad/task.json": task("bad", [
+          { ...writes("a.txt"), checks: [{ id: "escape", kind: "file-exists", path: "../outside.txt" }] },
+        ]),
+      },
+      /check "escape" has a path outside the workspace/,
+    );
+    expect(() => fill("{nmoe}", { node: "x" }, "agent a")).toThrow("agent a: unknown placeholder {nmoe}");
+  });
+});
+
+describe("memory benchmark: the scripted person and the checks", () => {
+  const checks = [
+    { id: "exists", kind: "file-exists", path: "a.txt" },
+    { id: "style", kind: "file-not-matches", path: "a.txt", pattern: "^\\t", flags: "m", correction: "Use spaces." },
+    { id: "named", kind: "file-contains", path: "a.txt", text: "name", correction: "Mention the name." },
+  ];
+  const results = (...failing) => checks.map((check) => ({ id: check.id, passed: !failing.includes(check.id) }));
+
+  it("accepts, corrects once per message, and gives up by rule", () => {
+    expect(decide({ checks, results: results(), corrections: 0, maxCorrections: 2 })).toEqual({ action: "approve" });
+    expect(decide({ checks, results: results("style", "named"), corrections: 0, maxCorrections: 2 })).toEqual({
+      action: "changes",
+      text: "Use spaces.\n\nMention the name.",
+      checks: ["style", "named"],
+    });
+    // Out of corrections, or nothing to say about what failed: the person rejects.
+    expect(decide({ checks, results: results("style"), corrections: 2, maxCorrections: 2 })).toEqual({
+      action: "reject",
+    });
+    expect(decide({ checks, results: results("exists"), corrections: 0, maxCorrections: 2 })).toEqual({
+      action: "reject",
+    });
+    // A check with no result counts as failing, never as passing.
+    expect(decide({ checks, results: [], corrections: 0, maxCorrections: 0 })).toEqual({ action: "reject" });
+  });
+
+  it("evaluates every kind of check against a workspace", async () => {
+    const workspace = join(scratch, "checks");
+    await mkdir(workspace, { recursive: true });
+    await writeFile(join(workspace, "a.txt"), "  the name\n");
+    await writeFile(join(scratch, "outside.txt"), "outside\n");
+    const holds = (check) => evaluateCheck(workspace, { id: "c", ...check });
+    expect(await holds({ kind: "file-exists", path: "a.txt" })).toBe(true);
+    expect(await holds({ kind: "file-exists", path: "b.txt" })).toBe(false);
+    expect(await holds({ kind: "file-contains", path: "a.txt", text: "name" })).toBe(true);
+    expect(await holds({ kind: "file-contains", path: "b.txt", text: "name" })).toBe(false);
+    expect(await holds({ kind: "file-not-contains", path: "a.txt", text: "name" })).toBe(false);
+    expect(await holds({ kind: "file-not-contains", path: "b.txt", text: "name" })).toBe(true);
+    expect(await holds({ kind: "file-matches", path: "a.txt", pattern: "^ {2}\\S" })).toBe(true);
+    expect(await holds({ kind: "file-not-matches", path: "a.txt", pattern: "^\\t", flags: "m" })).toBe(true);
+    expect(await holds({ kind: "command", command: ["{node}", "-e", "process.exit(0)"] })).toBe(true);
+    expect(await holds({ kind: "command", command: ["{node}", "-e", "process.exit(3)"] })).toBe(false);
+    // A path that leaves the workspace is never read, whatever is there.
+    expect(await holds({ kind: "file-exists", path: "../outside.txt" })).toBe(false);
+    expect(checkProblems({ id: "c", kind: "file-exists", path: "../outside.txt" })).toHaveLength(1);
+    expect(checkProblems({ id: "c", kind: "file-matches", path: "a.txt", pattern: "(" })).toHaveLength(1);
+    expect(checkProblems({ id: "c", kind: "telepathy" })).toEqual(['check "c" has unknown kind "telepathy"']);
+    expect(checkProblems({ id: "c", kind: "command", command: [] })).toHaveLength(1);
+    expect(checkProblems({ id: "c", kind: "file-exists", path: "a.txt", correction: " " })).toHaveLength(1);
+  });
+
+  it("keeps the stand-in agent's file tools inside its workspace", () => {
+    const cwd = join(scratch, "ws");
+    expect(workspacePath(cwd, "src/a.js")).toBe(join(cwd, "src/a.js"));
+    expect(workspacePath(cwd, join(cwd, "..notes"))).toBe(join(cwd, "..notes"));
+    expect(() => workspacePath(cwd, "../ws-other/a.js")).toThrow("outside the workspace");
+    expect(() => workspacePath(cwd, "/etc/hosts")).toThrow("outside the workspace");
+    expect(() => workspacePath(cwd, ".")).toThrow("outside the workspace");
+  });
+});
+
+describe("memory benchmark: the stand-in model and the gateway", () => {
+  const prompt = (body) => `<!-- memory-bench step=work -->\n${body}\n\n- **report** at \`/run/ws/.orca/report.md\`\n`;
+  const scripted = (standIn) => ({ requests: [{ id: "r", standIn }] });
+  const ask = (model, body) =>
+    model.handle({
+      requestIndex: 0,
+      path: "/v1/messages",
+      body: { messages: [{ role: "user", content: prompt(body) }] },
+    });
+  const written = (answer) =>
+    Object.fromEntries(
+      answer.body.content.filter((b) => b.type === "tool_use").map((b) => [b.input.path, b.input.content]),
+    );
+
+  it("writes the informed files only when everything it needs to know is in front of it", () => {
+    const standIn = {
+      knows: ["two spaces"],
+      informed: { files: { "a.js": "good" } },
+      naive: { files: { "a.js": "bad" } },
+    };
+    const model = standInModel({ task: scripted(standIn), seed: 1, root: "/run" });
+    const naive = ask(model, "Add a.js.");
+    expect(written(naive)).toEqual({ "a.js": "bad", "/run/ws/.orca/report.md": expect.stringContaining("naive") });
+    expect(naive.body.stop_reason).toBe("tool_use");
+    expect(naive).toMatchObject({ status: 200, model: STAND_IN_MODEL });
+    expect(written(ask(model, "Add a.js.\n\nHuman revision\nWe indent with TWO SPACES."))["a.js"]).toBe("good");
+    // A review step writes its deliverable and leaves the work alone.
+    const review = model.handle({
+      requestIndex: 0,
+      path: "/v1/messages",
+      body: { messages: [{ role: "user", content: prompt("two spaces").replace("step=work", "step=review") }] },
+    });
+    expect(Object.keys(written(review))).toEqual(["/run/ws/.orca/report.md"]);
+    // After its tools ran, it ends the turn.
+    const after = model.handle({
+      requestIndex: 0,
+      path: "/v1/messages",
+      body: {
+        messages: [
+          { role: "user", content: prompt("Add a.js.") },
+          { role: "assistant", content: naive.body.content },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "wrote a.js" }] },
+        ],
+      },
+    });
+    expect(after.body).toMatchObject({ stop_reason: "end_turn", content: [{ type: "text", text: "Done." }] });
+    expect(after.usage.input).toBeGreaterThan(naive.usage.input);
+    // The run's directory is counted as one fixed name, so a longer scratch path costs nothing.
+    const elsewhere = standInModel({ task: scripted(standIn), seed: 1, root: "/a/much/longer/run/directory" });
+    const there = elsewhere.handle({
+      requestIndex: 0,
+      path: "/v1/messages",
+      body: {
+        messages: [{ role: "user", content: prompt("Add a.js.").replaceAll("/run", "/a/much/longer/run/directory") }],
+      },
+    });
+    expect(there.usage).toEqual(naive.usage);
+    expect(model.handle({ requestIndex: 0, path: "/v1/complete", body: {} }).status).toBe(404);
+  });
+
+  it("slips by the seed: the same seed in the same places, another seed in others", () => {
+    const standIn = {
+      knows: [],
+      slipRate: 0.5,
+      informed: { files: { "a.js": "good" } },
+      naive: { files: { "a.js": "bad" } },
+    };
+    const sequence = (seed) => {
+      const model = standInModel({ task: scripted(standIn), seed });
+      return Array.from({ length: 24 }, () => written(ask(model, "Add a.js."))["a.js"]).join(",");
+    };
+    expect(sequence(3)).toBe(sequence(3));
+    expect(sequence(3)).not.toBe(sequence(4));
+    expect(sequence(3)).toContain("good");
+    expect(sequence(3)).toContain("bad");
+    expect(prng(9)()).toBe(prng(9)());
+  });
+
+  it("counts calls per agent and request, and refuses a call without the run's token", async () => {
+    const backend = {
+      name: "fixed",
+      handle: ({ body }) =>
+        body.fail
+          ? Promise.reject(new Error("upstream is down"))
+          : { status: 200, model: "m-1", usage: { input: 10, output: 3 }, body: { type: "message" } },
+    };
+    const gateway = await startGateway({ backends: { a: backend, b: backend } });
+    try {
+      const post = (agent, token, body = {}) =>
+        fetch(`${gateway.urlFor(agent)}/v1/messages`, {
+          method: "POST",
+          headers: { "x-api-key": token, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const [a, b] = [gateway.tokenFor("a"), gateway.tokenFor("b")];
+      expect(a).not.toBe(b);
+      expect(() => gateway.tokenFor("nobody")).toThrow(/no route for agent nobody/);
+      expect((await post("a", "wrong")).status).toBe(401);
+      expect((await post("a", "")).status).toBe(401);
+      // A route nobody has is refused the same way, whatever token comes with it.
+      expect((await post("nobody", a)).status).toBe(401);
+      expect((await post("__proto__", a)).status).toBe(401);
+      gateway.setRequest(0);
+      expect((await post("a", a)).status).toBe(200);
+      expect((await post("b", b)).status).toBe(200);
+      gateway.setRequest(1);
+      expect((await post("a", a)).status).toBe(200);
+      const failed = await post("a", a, { fail: true });
+      expect(failed.status).toBe(502);
+      expect((await failed.json()).error.message).toBe("the fixed backend failed: upstream is down");
+      expect(gateway.usage(0)).toEqual({ modelCalls: 2, tokens: { input: 20, output: 6 } });
+      // A failed call is recorded and costs nothing.
+      expect(gateway.usage(1)).toEqual({ modelCalls: 1, tokens: { input: 10, output: 3 } });
+      expect(gateway.calls).toHaveLength(4);
+      expect(gateway.modelsOf("a")).toEqual(["m-1"]);
+      expect(gateway.modelsOf("nobody")).toEqual([]);
+    } finally {
+      await gateway.close();
+    }
+  });
+
+  it("opens an agent's route only to that agent's own token", async () => {
+    const asked = [];
+    const backendFor = (name) => ({
+      name,
+      handle({ agentId }) {
+        asked.push(`${name} for ${agentId}`);
+        return { status: 200, model: `${name}-model`, usage: { input: 5, output: 2 }, body: { from: name } };
+      },
+    });
+    const gateway = await startGateway({ backends: { worker: backendFor("first"), reviewer: backendFor("second") } });
+    try {
+      const post = (route, token, how = "x-api-key") =>
+        fetch(`${gateway.urlFor(route)}/v1/messages`, {
+          method: "POST",
+          headers: how === "bearer" ? { authorization: `Bearer ${token}` } : { "x-api-key": token },
+          body: "{}",
+        });
+      const [worker, reviewer] = [gateway.tokenFor("worker"), gateway.tokenFor("reviewer")];
+      gateway.setRequest(0);
+      // Each agent's token on the other's route: refused, in either header, and no backend is asked.
+      for (const how of ["x-api-key", "bearer"]) {
+        const crossed = [await post("reviewer", worker, how), await post("worker", reviewer, how)];
+        expect(crossed.map((response) => response.status)).toEqual([401, 401]);
+        expect((await crossed[0].json()).error.message).toBe("missing or wrong gateway token for this route");
+      }
+      expect(asked).toEqual([]);
+      expect(gateway.calls).toEqual([]);
+      expect(gateway.usage(0)).toEqual({ modelCalls: 0, tokens: { input: 0, output: 0 } });
+      // Each on its own route: answered by its own backend and counted against its own agent.
+      expect(await (await post("worker", worker)).json()).toEqual({ from: "first" });
+      expect(await (await post("reviewer", reviewer, "bearer")).json()).toEqual({ from: "second" });
+      expect(asked).toEqual(["first for worker", "second for reviewer"]);
+      expect(gateway.calls.map((call) => [call.agentId, call.model])).toEqual([
+        ["worker", "first-model"],
+        ["reviewer", "second-model"],
+      ]);
+      expect(gateway.modelsOf("worker")).toEqual(["first-model"]);
+      expect(gateway.modelsOf("reviewer")).toEqual(["second-model"]);
+    } finally {
+      await gateway.close();
+    }
+  });
+});
+
+describe("memory benchmark: the report", () => {
+  const request = (index, extra = {}) => ({
+    id: `r${index}`,
+    index,
+    graded: true,
+    status: "ran",
+    success: true,
+    firstTry: true,
+    corrections: 0,
+    checks: [{ id: "c", passed: true }],
+    tokens: { input: 10, output: 5 },
+    modelCalls: 2,
+    turns: 1,
+    briefBytes: 0,
+    volatile: { wallMs: 1, runId: "run_1", requestId: "req_1" },
+    ...extra,
+  });
+  const report = (change = (run) => run) => {
+    const run = {
+      key: { task: "t", configuration: "c", arm: "no-memory", seed: 1 },
+      status: "complete",
+      failure: null,
+      task: { id: "t", revision: "1", digest: "sha256:0", kind: "smoke" },
+      configuration: { id: "c", workflow: { id: "w", version: "1" }, roles: { worker: "a" } },
+      arm: { id: "no-memory", carries: [], agents: { a: { memory: "off" } } },
+      seed: 1,
+      orca: { commit: "abc", dirty: false, version: "0.8.0", protocol: "2.13" },
+      agents: [
+        { id: "a", provider: "p", versions: { agent: "1", adapter: "2" }, model: { requested: "m", observed: ["m"] } },
+      ],
+      requests: [request(0), request(1)],
+      cleanupFailures: [],
+      volatile: { wallMs: 2 },
+    };
+    const changed = change(run) ?? run;
+    return {
+      schemaVersion: REPORT_SCHEMA_VERSION,
+      benchmark: "memory",
+      runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
+      volatile: {
+        recordedAt: "2026-12-01T00:00:00.000Z",
+        wallMs: 3,
+        machine: { platform: "linux", release: "6", node: "v24.0.0", cpu: null, cpus: 4 },
+      },
+    };
+  };
+
+  it("accepts a complete report and names what is wrong with a broken one", () => {
+    expect(validateReport(report())).toEqual([]);
+    const problems = (change) => validateReport(report(change));
+    expect(problems((run) => void (run.surprise = 1))).toEqual(["report.runs[0].surprise is not in the schema"]);
+    expect(problems((run) => void delete run.seed)).toEqual(["report.runs[0].seed is missing"]);
+    expect(problems((run) => void (run.status = "fine"))).toEqual([
+      "report.runs[0].status is not one of complete, incomplete",
+    ]);
+    expect(problems((run) => void (run.requests[0].tokens.input = -1))).toEqual([
+      "report.runs[0].requests[0].tokens.input is not a count",
+    ]);
+    // What a shape cannot say: a complete run names every version and ran every request.
+    expect(problems((run) => void (run.orca.commit = null))).toEqual([
+      "report.runs[0] is complete without the ORCA commit",
+    ]);
+    expect(problems((run) => void (run.agents[0].versions.adapter = null))).toEqual([
+      "report.runs[0] is complete without agent a's adapter version",
+    ]);
+    expect(problems((run) => void (run.agents[0].model.observed = []))).toEqual([
+      "report.runs[0] is complete without the model id that answered agent a",
+    ]);
+    expect(problems((run) => void (run.agents[0].model.observed = ["m", "n"]))).toEqual([
+      "report.runs[0] is complete without the model id that answered agent a",
+    ]);
+    expect(
+      problems((run) => void (run.requests[1] = request(1, { status: "not-run", success: null, firstTry: null }))),
+    ).toEqual(["report.runs[0] is complete with a request that did not run"]);
+    expect(problems((run) => void (run.cleanupFailures = ["removing the run's directory: EBUSY"]))).toEqual([
+      "report.runs[0] is complete with a cleanup step that failed",
+    ]);
+    expect(problems((run) => void (run.totals = { ...totalsOf(run.requests), succeeded: 9 }))).toEqual([
+      "report.runs[0].totals do not add up to its requests",
+    ]);
+    // An incomplete run names the request that failed, and nothing runs after it.
+    const failure = { request: "r0", reason: "request-error", message: "it broke" };
+    const broken = (later) => (run) => {
+      Object.assign(run, { status: "incomplete", failure });
+      run.requests = [request(0, { status: "error", success: null, firstTry: null }), later];
+    };
+    expect(problems(broken(request(1, { status: "not-run", success: null, firstTry: null })))).toEqual([]);
+    expect(problems(broken(request(1)))).toEqual(["report.runs[0].requests[1] ran after a request failed"]);
+    expect(
+      problems((run) => {
+        broken(request(1, { status: "not-run", success: null, firstTry: null }))(run);
+        run.failure = { ...failure, request: "r1" };
+      }),
+    ).toEqual(["report.runs[0]: the failure does not name the request that failed"]);
+  });
+
+  it("totals success over graded requests only, and summarizes by configuration and arm", () => {
+    const requests = [
+      request(0, { graded: false, success: false, firstTry: false, corrections: 2 }),
+      request(1),
+      request(2, { success: true, firstTry: false, corrections: 1, turns: 2 }),
+      request(3, {
+        status: "not-run",
+        success: null,
+        firstTry: null,
+        tokens: { input: 0, output: 0 },
+        modelCalls: 0,
+        turns: 0,
+      }),
+    ];
+    expect(totalsOf(requests)).toEqual({
+      requests: 4,
+      ran: 3,
+      graded: 2,
+      succeeded: 2,
+      firstTry: 1,
+      corrections: 3,
+      tokens: { input: 30, output: 15 },
+      modelCalls: 6,
+      turns: 4,
+      briefBytes: 0,
+    });
+    const summary = summarize([report(), report((run) => void (run.key.seed = run.seed = 2))]);
+    expect(summary).toContain("| c | no-memory | 2 of 2 complete | 4 | 100.0% | 100.0% | 0.00 | 15 | 1.00 | 0 |");
+    expect(summary).toContain("- c: ORCA 0.8.0 at `abc`; a 1 (adapter 2, model m)");
+    expect(summary).toContain("Tasks: t revision 1. Seeds: 1, 2.");
+    expect(summarize([])).toContain("No runs.");
+  });
+});
