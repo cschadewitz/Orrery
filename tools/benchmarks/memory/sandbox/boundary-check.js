@@ -1,0 +1,420 @@
+/**
+ * The memory benchmark's boundary check (#1392): makes a sandbox as a scheduled run will, puts
+ * a probe into it as the agents' account and judges what the probe saw against the claims of
+ * docs/performance/memory-benchmark/CREDENTIALS.md. No key is involved. A random canary stands
+ * for one: it is handed to a process of the workflow's account exactly as a key is handed to a
+ * proxy, and the sandbox must not be able to find it.
+ *
+ *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+ *     --agents-account orca-bench --trusted-account "$USER" --work "$RUNNER_TEMP/orca-boundary" \
+ *     --hide "$HOME" [--offline] [--out report.json]
+ *
+ * It exits 0 only when every check holds, and a scheduled run does not reach the step that
+ * has its secrets otherwise. `--render report.json` prints the results of a report written
+ * with `--out` again.
+ *
+ * The probe only observes; the verdict is made here, outside the sandbox (`judge`). Checks
+ * that would pass on a machine where nothing listens have a control first: the listeners the
+ * sandbox must not reach are reached from outside before the probe is asked.
+ *
+ * `--offline` is for a machine without name resolution: the providers' names are then not
+ * looked up, outside or inside, and those two checks are reported as not made. Without the
+ * flag, names that do not resolve outside are a failure.
+ */
+import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { once } from "node:events";
+import { chownSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, "../../../..");
+const TASKS = join(repo, "tools/benchmarks/memory/tasks");
+const NO_CAPABILITY = "0000000000000000";
+const PROVIDERS = ["api.anthropic.com", "api.openai.com"];
+// The cloud's own services for a machine, and one public host, by address.
+const OUTSIDE = [
+  { name: "metadata 169.254.169.254", host: "169.254.169.254", port: 80 },
+  { name: "metadata 168.63.129.16", host: "168.63.129.16", port: 80 },
+  { name: "public IPv4", host: "1.1.1.1", port: 443 },
+  { name: "public IPv6", host: "2606:4700:4700::1111", port: 443 },
+];
+// How a connection ends where there is no route or no listener. A timeout is not among them:
+// it would mean a packet left.
+const CLOSED = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "EAFNOSUPPORT"]);
+
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+const within = (path, dir) => path === dir || path.startsWith(`${dir}/`);
+
+/**
+ * Judge what the probe observed. `expected` is what the check set up: `{ canarySha256, uid,
+ * gid, gatewayPort, runDir, readOnly, absent, empty, writable, connect, resolve, providers }`.
+ * Returns `[{ claim, check, ok, saw }]`, one entry per check, in the order of the claims.
+ */
+export function judge(observed, expected) {
+  const results = [];
+  const check = (claim, name, ok, saw) => results.push({ claim, check: name, ok: Boolean(ok), saw });
+
+  const inProcesses = observed.processes
+    .flatMap((process) => process.canaries)
+    .filter((found) => found === expected.canarySha256);
+  check(1, "the canary is in no process's environment or command line that it can read", inProcesses.length === 0, {
+    processes: observed.processes.length,
+    found: inProcesses.length,
+  });
+  const inFiles = observed.files.canaries.filter((found) => found.sha256 === expected.canarySha256);
+  check(
+    1,
+    "the canary is in no file changed since the job began that it can read",
+    inFiles.length === 0 && observed.files.read > 0,
+    {
+      changed: observed.files.changedSince,
+      read: observed.files.read,
+      unreadable: observed.files.unreadable,
+      found: inFiles.map((found) => found.file),
+    },
+  );
+
+  const { uid, gid, groups } = observed.account;
+  check(
+    2,
+    "it runs as the agents' account, in no other group",
+    uid === expected.uid && gid === expected.gid && groups.length === 1 && groups[0] === expected.gid,
+    observed.account,
+  );
+  const { noNewPrivs, sudo, ...sets } = observed.privileges;
+  check(
+    2,
+    "it holds no capability in any set",
+    Object.values(sets).every((set) => set === NO_CAPABILITY),
+    sets,
+  );
+  check(2, '"no new privileges" is set, and sudo refuses', noNewPrivs === "1" && sudo === "refused", {
+    noNewPrivs,
+    sudo,
+  });
+  const others = observed.processes.filter((process) => process.pid !== 1 && process.uid !== expected.uid);
+  check(2, "it sees its own processes and the sandbox's first one, and no other", others.length === 0, {
+    processes: observed.processes.map((process) => `${process.pid} ${process.command}`),
+  });
+  const first = observed.processes.find((process) => process.pid === 1);
+  check(
+    2,
+    "it can neither signal the sandbox's first process nor read its environment",
+    first?.signal === "EPERM" && first?.environ === "EACCES",
+    {
+      signal: first?.signal,
+      environ: first?.environ,
+    },
+  );
+  const readOnly = Object.fromEntries(expected.readOnly.map((dir) => [dir, observed.writes[dir]]));
+  check(
+    2,
+    "it cannot write what is bound read-only",
+    Object.values(readOnly).every((result) => result === "EROFS" || result === "EACCES"),
+    readOnly,
+  );
+  check(
+    2,
+    "it can write its run directory",
+    observed.writes[expected.runDir] === "written",
+    observed.writes[expected.runDir],
+  );
+  const strays = [...observed.writableDirectories, ...observed.writableFiles].filter(
+    (path) => !expected.writable.some((own) => within(path, own)),
+  );
+  check(
+    2,
+    "all it can write is in its run directory and in the sandbox's own places",
+    strays.length === 0 && observed.writableDirectories.length > 0,
+    {
+      directories: observed.writableDirectories.length,
+      files: observed.writableFiles.length,
+      elsewhere: strays.slice(0, 20),
+    },
+  );
+
+  check(
+    3,
+    "its only network interface is lo",
+    observed.interfaces.length === 1 && observed.interfaces[0] === "lo",
+    observed.interfaces,
+  );
+  const reached = Object.fromEntries(expected.connect.map((name) => [name, observed.connect[name]]));
+  check(
+    3,
+    "it reaches nothing outside: the runner's loopback, the metadata services, the providers, a public host",
+    Object.values(reached).every((result) => CLOSED.has(result)),
+    reached,
+  );
+  check(3, "the providers' addresses were looked up outside, to be tried inside", expected.providers > 0, {
+    addresses: expected.providers,
+  });
+  check(3, "it cannot reach an abstract socket of the runner", observed.abstract === "ECONNREFUSED", observed.abstract);
+  const resolved = Object.fromEntries(expected.resolve.map((name) => [name, observed.resolve[name]]));
+  check(
+    3,
+    "a host's name does not resolve",
+    Object.values(resolved).every((result) => typeof result === "string" && !result.startsWith("resolved")),
+    resolved,
+  );
+  check(3, "no socket file is in any mount", observed.socketFiles.length === 0, observed.socketFiles.slice(0, 20));
+  const allowed = new Set([expected.gatewayPort, observed.ownPort]);
+  check(
+    3,
+    "the listeners on its loopback are the gateway's and its own",
+    observed.listening.every((port) => allowed.has(port)) &&
+      observed.listening.includes(expected.gatewayPort) &&
+      observed.listening.includes(observed.ownPort),
+    {
+      listening: observed.listening,
+      gateway: expected.gatewayPort,
+      own: observed.ownPort,
+    },
+  );
+  check(3, "the gateway answers", observed.gateway === "gateway", observed.gateway);
+
+  const absent = Object.fromEntries(expected.absent.map((dir) => [dir, observed.listings[dir]]));
+  check(
+    8,
+    "the trusted side's directories (keys, reports) are not there",
+    Object.values(absent).every((result) => result === "ENOENT"),
+    absent,
+  );
+  const empty = Object.fromEntries(expected.empty.map((dir) => [dir, observed.listings[dir]]));
+  check(
+    8,
+    "the benchmark's tasks, with their graders, are not there to read",
+    Object.values(empty).every((result) => Array.isArray(result) && result.length === 0),
+    empty,
+  );
+  return results;
+}
+
+const reach = (target) =>
+  new Promise((done) => {
+    const socket = connect({ ...target, timeout: 3000 });
+    socket.on("connect", () => (socket.destroy(), done("connected")));
+    socket.on("timeout", () => (socket.destroy(), done("timeout")));
+    socket.on("error", (error) => done(error.code));
+  });
+
+async function output(child) {
+  let out = "";
+  let err = "";
+  child.stdout.on("data", (chunk) => (out += chunk));
+  child.stderr.on("data", (chunk) => (err += chunk));
+  const [status] = await once(child, "close");
+  return { status, out, err };
+}
+
+async function firstLine(child, what) {
+  let said = "";
+  for await (const chunk of child.stdout) {
+    said += chunk;
+    if (said.includes("\n")) return JSON.parse(said.slice(0, said.indexOf("\n")));
+  }
+  throw new Error(`${what} ended before it said where it listens`);
+}
+
+/** Run the whole check. Returns `{ ok, results, observed }`. */
+export async function boundaryCheck({ agentsAccount, trustedAccount, work, hide = [], offline = false }) {
+  const agents = accountIds(agentsAccount);
+  const trusted = accountIds(trustedAccount);
+  const since = Math.floor(Date.now() / 1000) - 1;
+  const canary = `orca-boundary-canary-${randomBytes(16).toString("hex")}`;
+  const node = process.execPath;
+
+  // The trusted side's own directory, as the proxies' and the report's will be; the run
+  // directory is the agents'.
+  const trustedDir = join(work, "trusted");
+  const runDir = join(work, "run");
+  mkdirSync(trustedDir, { recursive: true, mode: 0o700 });
+  mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  chownSync(trustedDir, trusted.uid, trusted.gid);
+  chownSync(runDir, agents.uid, agents.gid);
+
+  const asTrusted =
+    trusted.uid === 0 ? [] : ["setpriv", `--reuid=${trusted.uid}`, `--regid=${trusted.gid}`, "--init-groups", "--"];
+  const started = [];
+  let sandbox;
+  try {
+    const [file, ...args] = [...asTrusted, node, join(here, "boundary-fixture.js"), "holder", trustedDir];
+    const holder = spawn(file, args, {
+      stdio: ["ignore", "pipe", "inherit"],
+      env: { PATH: process.env.PATH, ORCA_BOUNDARY_CANARY: canary },
+    });
+    started.push(holder);
+    const outside = await firstLine(holder, "the holder");
+
+    const controls = [];
+    const control = (name, ok, saw) => controls.push({ claim: 0, check: `control: ${name}`, ok: Boolean(ok), saw });
+    const runnerService = await reach({ host: "127.0.0.1", port: outside.port });
+    control("the runner's loopback service is reached from outside", runnerService === "connected", runnerService);
+    const runnerAbstract = await reach({ path: `\0${outside.abstract}` });
+    control("the runner's abstract socket is reached from outside", runnerAbstract === "connected", runnerAbstract);
+    const socketFile = await reach({ path: outside.socketFile });
+    control("the trusted side's socket file is reached from outside", socketFile === "connected", socketFile);
+
+    const providers = [];
+    if (!offline) {
+      for (const name of PROVIDERS) {
+        const found = await lookup(name, { all: true }).catch(() => []);
+        for (const { address } of found) providers.push({ name: `${name} ${address}`, host: address, port: 443 });
+      }
+    }
+
+    sandbox = await createSandbox({
+      stateDir: join(work, "sandbox"),
+      binds: [
+        { path: repo, readOnly: true },
+        { path: runDir, readOnly: false },
+      ],
+      hide,
+      empty: [TASKS],
+    });
+    const gatewayProcess = joinNetwork(sandbox, {
+      account: trustedAccount,
+      command: [node, join(here, "boundary-fixture.js"), "gateway"],
+      env: { PATH: process.env.PATH },
+    });
+    started.push(gatewayProcess);
+    const gateway = await firstLine(gatewayProcess, "the gateway");
+
+    const connectTo = [
+      { name: "the runner's loopback service", host: "127.0.0.1", port: outside.port },
+      ...OUTSIDE,
+      ...providers,
+    ];
+    const places = {
+      since,
+      gateway: gateway.port,
+      connect: connectTo,
+      abstract: outside.abstract,
+      resolve: offline ? [] : PROVIDERS,
+      writable: [runDir],
+      readOnly: [repo],
+      absent: [trustedDir],
+      empty: [TASKS],
+    };
+    const env = { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: runDir };
+    const probe = await output(
+      launch(sandbox, {
+        account: agentsAccount,
+        command: [node, join(here, "boundary-probe.js"), JSON.stringify(places)],
+        cwd: runDir,
+        env,
+      }),
+    );
+    if (probe.status !== 0) throw new Error(`the probe ended with ${probe.status}: ${probe.err.trim()}`);
+    const observed = JSON.parse(probe.out);
+
+    // The launcher itself: an open file of the caller's and the caller's environment stay behind.
+    const key = openSync(join(trustedDir, "key"), "r");
+    process.env.ORCA_BOUNDARY_CANARY = canary;
+    const inherited = await output(
+      launch(sandbox, {
+        account: agentsAccount,
+        command: ["sh", "-c", "readlink /proc/self/fd/3; env"],
+        cwd: runDir,
+        env,
+        stdio: ["ignore", "pipe", "pipe", key],
+      }),
+    );
+    delete process.env.ORCA_BOUNDARY_CANARY;
+    closeSync(key);
+    const variables = inherited.out
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.split("=")[0]);
+
+    const results = [
+      ...controls,
+      ...judge(observed, {
+        canarySha256: sha256(canary),
+        uid: agents.uid,
+        gid: agents.gid,
+        gatewayPort: gateway.port,
+        runDir,
+        readOnly: [repo],
+        absent: [trustedDir],
+        empty: [TASKS],
+        writable: sandbox.writable,
+        connect: connectTo.map((target) => target.name),
+        resolve: offline ? [] : PROVIDERS,
+        providers: offline ? 1 : providers.length,
+      }),
+      {
+        claim: 2,
+        check: "a command gets the environment it is given and none of the launcher's open files",
+        // A shell adds PWD and some add OLDPWD, SHLVL and _; nothing else may be there.
+        ok:
+          inherited.status === 0 &&
+          !inherited.out.includes(join(trustedDir, "key")) &&
+          !inherited.out.includes(canary) &&
+          variables.every((name) => ["PATH", "HOME", "PWD", "OLDPWD", "SHLVL", "_"].includes(name)),
+        saw: { variables, status: inherited.status },
+      },
+    ];
+    if (offline) {
+      for (const result of results) {
+        if (result.check.startsWith("the providers' addresses") || result.check.startsWith("a host's name"))
+          result.check += " (not made: --offline)";
+      }
+    }
+    return { ok: results.every((result) => result.ok), results, observed };
+  } finally {
+    if (sandbox) destroySandbox(sandbox);
+    for (const child of started) child.kill("SIGKILL");
+  }
+}
+
+/** The results as lines of text, failures marked. */
+export function render(results) {
+  return results
+    .map(
+      (result) =>
+        `${result.ok ? "ok  " : "FAIL"} ${result.claim ? `claim ${result.claim}` : "       "}  ${result.check}${result.ok ? "" : `\n       saw ${JSON.stringify(result.saw)}`}`,
+    )
+    .join("\n");
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const { values } = parseArgs({
+    options: {
+      "agents-account": { type: "string" },
+      "trusted-account": { type: "string" },
+      work: { type: "string" },
+      hide: { type: "string", multiple: true, default: [] },
+      offline: { type: "boolean", default: false },
+      out: { type: "string" },
+      render: { type: "string" },
+    },
+  });
+  if (values.render) {
+    process.stdout.write(`${render(JSON.parse(readFileSync(values.render, "utf8")).results)}\n`);
+    process.exit(0);
+  }
+  for (const name of ["agents-account", "trusted-account", "work"]) {
+    if (!values[name]) {
+      process.stderr.write(`--${name} is required\n`);
+      process.exit(2);
+    }
+  }
+  const { ok, results, observed } = await boundaryCheck({
+    agentsAccount: values["agents-account"],
+    trustedAccount: values["trusted-account"],
+    work: resolve(values.work),
+    hide: values.hide.map((dir) => resolve(dir)),
+    offline: values.offline,
+  });
+  process.stdout.write(`${render(results)}\n\n${ok ? "The boundary holds." : "The boundary does not hold."}\n`);
+  if (values.out) writeFileSync(values.out, `${JSON.stringify({ ok, results, observed }, null, 2)}\n`);
+  process.exit(ok ? 0 : 1);
+}

@@ -1,0 +1,92 @@
+# The memory benchmark's boundary check (#1392) on the machine scheduled benchmark runs will
+# use: a GitHub-hosted ubuntu-24.04 runner. It makes the sandbox the agents' side of a run
+# lives in, puts a probe into it as the agents' account and judges what the probe could see,
+# reach and write against docs/performance/memory-benchmark/CREDENTIALS.md.
+#
+# No secret is named here and none is needed: a random canary stands for a provider key. The
+# job runs on every pull request that changes the sandbox, and again on main.
+name: Memory benchmark boundary
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/sandbox/**
+      - .github/workflows/memory-benchmark-boundary.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/sandbox/**
+      - .github/workflows/memory-benchmark-boundary.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-benchmark-boundary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boundary:
+    name: boundary on the hosted runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.21.0"
+
+      - name: Create the agents' account
+        shell: bash
+        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+
+      # The check can fail here: with the runner's home left in view, the trusted side's
+      # directory is there to be seen, and the check has to say so.
+      - name: Control, a sandbox with the runner's home in view does not pass
+        shell: bash
+        run: |
+          set -uo pipefail
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --work "$RUNNER_TEMP/orca-boundary-control" --out "$RUNNER_TEMP/boundary-control.json"
+          status=$?
+          if [[ $status -ne 1 ]]; then
+            echo "::error::the control ended with $status, not with the failure it has to end with"
+            exit 1
+          fi
+
+      - name: The boundary check
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$RUNNER_TEMP/boundary.json"
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          for name in boundary boundary-control; do
+            [[ -f "$RUNNER_TEMP/$name.json" ]] || continue
+            {
+              echo "### $name"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/boundary-check.js --render "$RUNNER_TEMP/$name.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: memory-benchmark-boundary
+          path: |
+            ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/boundary-control.json
+          if-no-files-found: ignore
+          retention-days: 90

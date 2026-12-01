@@ -87,9 +87,12 @@ share an account, with no secret in it and no evidence taken on its word.
 ```
 
 **The sandbox.** The job's own account creates it with root: a network namespace whose only
-interface is `lo`; a process namespace with its own `/proc`; a mount namespace in which `/run`
-and `/tmp` are empty, the runner's home and work directories are not mounted, and the
-checkout, the agents' install and one run directory are bound in (the first two read-only).
+interface is `lo`; a process namespace with its own `/proc`; an IPC namespace; a mount
+namespace in which `/run` and `/tmp` are empty, the runner's home and work directories are not
+mounted, and the checkout, the agents' install and one run directory are bound in (the first
+two read-only). Every other mount of the runner is read-only there, because a hosted runner has
+directories and programs that every account may write, and `/dev` is the sandbox's own, with
+six devices and its own terminals.
 The checkout is bound in without the benchmark's tasks: the graders and the values they expect
 stay outside. Processes enter it through one launcher, which sets the account (`orca-bench`, or
 `orca-work` for work that is run to be graded; each with no supplementary groups and no sudoers
@@ -279,7 +282,7 @@ before the step that has the secrets.
 | Claim | Check, run inside the sandbox as `orca-bench` unless said |
 | --- | --- |
 | 1 | The canary is in no `/proc/*/environ` or `/proc/*/cmdline` it can read and in no file it can read. The stand-in provider received the canary in the key header. |
-| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the other way round. |
+| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install, and a search of every mount finds nothing it can write outside its run directory and the sandbox's own empty places. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the other way round. |
 | 3 | Its only interface is `lo`. A service the job starts on the runner's loopback, and one on an abstract socket, cannot be reached. Connections to the metadata addresses (169.254.169.254, 168.63.129.16), to each provider's host and to a public address fail, for IPv4 and IPv6, and a name does not resolve. A search of every mount finds no socket file. The listening sockets on its loopback are the gateway's and its own, by port. The gateway answers. |
 | 4 | Tests of the proxy: other methods and paths never reach the upstream; a caller's `authorization`, `x-api-key` and `host` are not forwarded; an unpriced model, a hosted tool and a dearer tier are refused; nothing the proxy writes contains the canary. |
 | 5 | Tests of the proxy: with a ceiling of N and calls whose worst case is W, no more than N / W are ever in flight, the rest wait, and the total of spend and reservations never passes N at any point of a run that answers with the largest usage the limits allow; an unreadable answer costs its whole reservation and stops the proxy. |

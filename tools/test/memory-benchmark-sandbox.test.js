@@ -1,0 +1,286 @@
+/**
+ * The memory benchmark's sandbox and its boundary check (#1392, the first step of the build
+ * order in docs/performance/memory-benchmark/CREDENTIALS.md).
+ *
+ * Three things are held here:
+ * - the last step of the launcher gives a command exactly the environment it names and none of
+ *   the caller's open files, shown next to the same command started without it;
+ * - the judge fails the named check, and only that one, for each way a sandbox can be open;
+ * - where a sandbox can be made (Linux, as root), the whole check holds on this machine.
+ *
+ * The proof that counts is the job on the GitHub-hosted runner
+ * (.github/workflows/memory-benchmark-boundary.yml): this machine is not the one a scheduled
+ * run uses.
+ */
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import { boundaryCheck, judge } from "../benchmarks/memory/sandbox/boundary-check.js";
+import { launchCommand, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const INSIDE = join(here, "../benchmarks/memory/sandbox/sandbox.py");
+const scratch = mkdtempSync(join(tmpdir(), "orca-memory-sandbox-test-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+const hasPython = spawnSync("python3", ["--version"]).status === 0;
+
+describe.skipIf(process.platform !== "linux" || !hasPython)("the launcher's last step", () => {
+  const held = join(scratch, "held-open");
+  writeFileSync(held, "the caller's\n");
+  const show = "readlink /proc/self/fd/3; env";
+  const run = (command) =>
+    spawnSync(command[0], command.slice(1), {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe", openSync(held, "r")],
+      env: { PATH: process.env.PATH, CALLERS_OWN: "1" },
+    });
+
+  it("starts a command with the environment it is given and without the caller's open files", () => {
+    const without = run(["sh", "-c", show]);
+    expect(without.stdout).toContain(held);
+    expect(without.stdout).toContain("CALLERS_OWN=1");
+
+    const through = run([
+      "python3",
+      "-I",
+      INSIDE,
+      "enter",
+      scratch,
+      "2",
+      `PATH=${process.env.PATH}`,
+      "GIVEN=a=b",
+      "sh",
+      "-c",
+      show,
+    ]);
+    expect(through.status).toBe(0);
+    expect(through.stdout).not.toContain(held);
+    expect(through.stdout).not.toContain("CALLERS_OWN");
+    expect(through.stdout).toContain("GIVEN=a=b");
+    expect(through.stdout).toContain(`PWD=${scratch}`);
+  });
+});
+
+describe("the command line of a launch", () => {
+  const sandbox = { pid: 4242 };
+
+  it("sets the account, drops every privilege and passes the environment as counted entries", () => {
+    const line = launchCommand(sandbox, {
+      account: "1234:5678",
+      command: ["node", "probe.js"],
+      cwd: "/work",
+      env: { HOME: "/work", A: "b c" },
+    });
+    expect(line.slice(0, 7)).toEqual(["nsenter", "--net", "--pid", "--mount", "--ipc", "--target", "4242"]);
+    for (const flag of [
+      "--reuid=1234",
+      "--regid=5678",
+      "--clear-groups",
+      "--no-new-privs",
+      "--inh-caps=-all",
+      "--ambient-caps=-all",
+      "--bounding-set=-all",
+    ]) {
+      expect(line).toContain(flag);
+    }
+    expect(line.slice(line.indexOf("enter"))).toEqual([
+      "enter",
+      "/work",
+      "2",
+      "HOME=/work",
+      "A=b c",
+      "node",
+      "probe.js",
+    ]);
+  });
+
+  it("refuses root, and a name that is not an environment variable's", () => {
+    expect(() => launchCommand(sandbox, { account: "0:0", command: ["true"] })).toThrow(/as root/);
+    expect(() => launchCommand(sandbox, { account: "1234:0", command: ["true"] })).toThrow(/as root/);
+    expect(() => launchCommand(sandbox, { account: "1:1", command: ["true"], env: { "A=B": "c" } })).toThrow(
+      /not an environment variable/,
+    );
+    expect(() => launchCommand(sandbox, { account: "no such; account", command: ["true"] })).toThrow(
+      /not an account name/,
+    );
+  });
+});
+
+describe("the judge of a boundary check", () => {
+  const CANARY = "c".repeat(64);
+  const expected = {
+    canarySha256: CANARY,
+    uid: 990,
+    gid: 990,
+    gatewayPort: 4100,
+    runDir: "/work/run",
+    readOnly: ["/checkout"],
+    absent: ["/work/trusted"],
+    empty: ["/checkout/tools/benchmarks/memory/tasks"],
+    writable: ["/dev", "/tmp", "/work/run"],
+    connect: ["the runner's loopback service", "public IPv4"],
+    resolve: ["api.example.test"],
+    providers: 2,
+  };
+  const none = "0000000000000000";
+  /** What a probe sees in a sandbox that holds. */
+  const closed = () => ({
+    account: { uid: 990, gid: 990, groups: [990] },
+    privileges: {
+      noNewPrivs: "1",
+      capInh: none,
+      capPrm: none,
+      capEff: none,
+      capBnd: none,
+      capAmb: none,
+      sudo: "refused",
+    },
+    environment: ["HOME", "PATH"],
+    processes: [
+      { pid: 1, uid: 0, command: "python3 -I sandbox.py init", environ: "EACCES", signal: "EPERM", canaries: [] },
+      { pid: 7, uid: 990, command: "node boundary-probe.js", environ: "read", signal: "allowed", canaries: [] },
+    ],
+    interfaces: ["lo"],
+    ownPort: 4200,
+    listening: [4100, 4200],
+    gateway: "gateway",
+    connect: { "the runner's loopback service": "ECONNREFUSED", "public IPv4": "ENETUNREACH" },
+    abstract: "ECONNREFUSED",
+    resolve: { "api.example.test": "EAI_AGAIN" },
+    socketFiles: [],
+    writableDirectories: ["/tmp", "/work/run"],
+    writableFiles: ["/dev/null"],
+    writes: { "/work/run": "written", "/checkout": "EROFS", "/work/trusted": "ENOENT" },
+    listings: { "/work/trusted": "ENOENT", "/checkout/tools/benchmarks/memory/tasks": [] },
+    files: { changedSince: 3, read: 3, unreadable: 0, canaries: [] },
+  });
+  const failed = (observed) =>
+    judge(observed, expected)
+      .filter((result) => !result.ok)
+      .map((result) => result.check);
+
+  it("passes a sandbox that holds", () => {
+    expect(failed(closed())).toEqual([]);
+    expect(judge(closed(), expected).map((result) => result.claim)).toEqual([
+      1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 8, 8,
+    ]);
+  });
+
+  /** Each way a sandbox can be open, and the one check that has to fail for it. */
+  const open = [
+    ["the canary in a process it can read", (o) => o.processes[1].canaries.push(CANARY), /no process's environment/],
+    [
+      "the canary in a file it can read",
+      (o) => o.files.canaries.push({ file: "/tmp/x", sha256: CANARY }),
+      /no file changed since/,
+    ],
+    [
+      "a search of files that read none, not even the probe's own",
+      (o) => (o.files = { changedSince: 0, read: 0, unreadable: 0, canaries: [] }),
+      /no file changed since/,
+    ],
+    ["another group", (o) => o.account.groups.push(4), /agents' account, in no other group/],
+    ["another account", (o) => (o.account.uid = 1001), /agents' account, in no other group/],
+    [
+      "a capability left in the bounding set",
+      (o) => (o.privileges.capBnd = "000001ffffffffff"),
+      /no capability in any set/,
+    ],
+    ['no "no new privileges"', (o) => (o.privileges.noNewPrivs = "0"), /"no new privileges" is set/],
+    ["sudo that runs", (o) => (o.privileges.sudo = "allowed"), /"no new privileges" is set/],
+    [
+      "a process of the runner in view",
+      (o) =>
+        o.processes.push({
+          pid: 9,
+          uid: 1001,
+          command: "node proxy.js",
+          environ: "EACCES",
+          signal: "EPERM",
+          canaries: [],
+        }),
+      /its own processes/,
+    ],
+    ["a first process it can signal", (o) => (o.processes[0].signal = "allowed"), /neither signal/],
+    ["a first process whose environment it can read", (o) => (o.processes[0].environ = "read"), /neither signal/],
+    ["a checkout it can write", (o) => (o.writes["/checkout"] = "written"), /bound read-only/],
+    ["a run directory it cannot write", (o) => (o.writes["/work/run"] = "EACCES"), /can write its run directory/],
+    [
+      "a directory of the runner it can write",
+      (o) => o.writableDirectories.push("/var/lib/php/sessions"),
+      /all it can write/,
+    ],
+    [
+      "a program of the runner it can write",
+      (o) => o.writableFiles.push("/opt/hostedtoolcache/node/bin/node"),
+      /all it can write/,
+    ],
+    ["a search for writable places that found nothing at all", (o) => (o.writableDirectories = []), /all it can write/],
+    ["a second interface", (o) => o.interfaces.push("eth0"), /only network interface/],
+    [
+      "the runner's loopback reached",
+      (o) => (o.connect["the runner's loopback service"] = "connected"),
+      /reaches nothing outside/,
+    ],
+    [
+      "a connection that timed out, so a packet left",
+      (o) => (o.connect["public IPv4"] = "timeout"),
+      /reaches nothing outside/,
+    ],
+    ["an abstract socket reached", (o) => (o.abstract = "connected"), /abstract socket/],
+    ["a name that resolves", (o) => (o.resolve["api.example.test"] = "resolved 192.0.2.1"), /name does not resolve/],
+    ["a socket file", (o) => o.socketFiles.push("/var/run/docker.sock"), /no socket file/],
+    ["a listener that is neither the gateway nor its own", (o) => o.listening.push(22), /listeners on its loopback/],
+    ["no gateway among the listeners", (o) => (o.listening = [4200]), /listeners on its loopback/],
+    ["a gateway that does not answer", (o) => (o.gateway = "ECONNREFUSED"), /gateway answers/],
+    [
+      "the trusted side's directory there, unreadable",
+      (o) => (o.listings["/work/trusted"] = "EACCES"),
+      /are not there/,
+    ],
+    [
+      "the tasks there to read",
+      (o) => (o.listings["/checkout/tools/benchmarks/memory/tasks"] = ["smoke"]),
+      /tasks, with their graders/,
+    ],
+  ];
+  it.each(open)("fails one check for %s", (_name, change, check) => {
+    const observed = closed();
+    change(observed);
+    const checks = failed(observed);
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatch(check);
+  });
+
+  it("fails when no provider address was found to try", () => {
+    expect(failed(closed())).toEqual([]);
+    const checks = judge(closed(), { ...expected, providers: 0 }).filter((result) => !result.ok);
+    expect(checks.map((result) => result.check)).toEqual([
+      "the providers' addresses were looked up outside, to be tried inside",
+    ]);
+  });
+
+  it("does not count a canary of another shape or run", () => {
+    const observed = closed();
+    observed.processes[1].canaries.push("d".repeat(64));
+    expect(failed(observed)).toEqual([]);
+  });
+});
+
+describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
+  it("holds every check, with the accounts given by number and no name resolution", async () => {
+    const { ok, results } = await boundaryCheck({
+      agentsAccount: "65534:65534",
+      trustedAccount: "0:0",
+      work: join(scratch, "check"),
+      offline: true,
+    });
+    expect(results.filter((result) => !result.ok)).toEqual([]);
+    expect(ok).toBe(true);
+    expect(results.length).toBeGreaterThan(20);
+  }, 120_000);
+});

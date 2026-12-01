@@ -84,6 +84,21 @@ can read another's. No provider key is held anywhere in a run today. Hosted mode
 need one, and it is not added until how it is kept from the processes of a run has been
 designed and reviewed on its own. The proposed design is [CREDENTIALS.md](CREDENTIALS.md).
 
+The first part of that design is built: the sandbox the agents' side of a scheduled run will
+live in, its launcher and a check of the boundary, with no key anywhere
+(`tools/benchmarks/memory/sandbox/`). The check makes a sandbox, puts a probe into it as the
+agents' account and judges what the probe could see, reach and write:
+
+```
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+  --agents-account orca-bench --trusted-account "$USER" --work /tmp/orca-boundary --hide "$HOME"
+```
+
+It needs Linux, root, `python3` and util-linux, and it is the workflow
+`memory-benchmark-boundary.yml` that shows it on the runner scheduled runs will use. Nothing
+runs in the sandbox yet: a benchmark run is still the processes of one account described above.
+
 Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
 function of the task, the seed and the prompt. It reads the deliverables from the prompt and,
 for a `work` step, writes the task's `informed` files when every phrase in the request's
