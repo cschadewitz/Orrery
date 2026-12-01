@@ -20,6 +20,13 @@
  * its home directories, and the directory is removed when the run ends. Nothing a run writes is
  * visible to the next one.
  *
+ * That directory is on the agents' side (side.js), and so is every process a run starts but
+ * the gateway. The harness makes, changes and removes what is in it through the side, and
+ * starts the daemon, `git` and the ORCA CLI there. What it still does with its own hands: the
+ * checks and the leak detector open the workspace's files themselves, and a `command` check
+ * starts its grader as a process of the harness's own account (grading.js says what that makes
+ * of a grade).
+ *
  * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
  * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed
  * request named. Cleanup is part of that: every step is attempted, a step that fails is listed
@@ -28,13 +35,11 @@
  *
  * Linux and macOS only for now: agent homes are set through `HOME`.
  */
-import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { cpus, platform, release, tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
-import { promisify } from "node:util";
 import { ARMS } from "./arms.js";
 import { evaluateChecks } from "./checks.js";
 import { startDaemon } from "./daemon.js";
@@ -45,10 +50,9 @@ import { startGateway } from "./gateway.js";
 import { commitsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
 import { REPORT_SCHEMA_VERSION, runVersions, totalsOf } from "./report.js";
+import { environment, files, sameAccount, succeed } from "./side.js";
 import { standInModel } from "./stand-in/model.js";
 import { standInResponsesModel } from "./stand-in/responses.js";
-
-const exec = promisify(execFile);
 
 /** The daemon methods a run needs; a daemon that lacks one cannot be benchmarked. */
 const METHODS = [
@@ -144,19 +148,41 @@ function emptyRequest(request, index) {
   };
 }
 
+/**
+ * The files and directories of a fixture, read here to be written on the agents' side: a task's
+ * directory is the harness's, and the agents' side may not have it at all. A fixture holds
+ * ordinary files and directories only.
+ */
+async function entriesOf(dir, prefix = "") {
+  const entries = [];
+  for (const entry of (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const path = `${prefix}${entry.name}`;
+    const from = join(dir, entry.name);
+    if (entry.isDirectory()) entries.push({ path, kind: "directory" }, ...(await entriesOf(from, `${path}/`)));
+    else if (entry.isFile())
+      entries.push({
+        path,
+        kind: "file",
+        mode: (await stat(from)).mode & 0o777,
+        data: (await readFile(from)).toString("base64"),
+      });
+    else throw new Error(`the fixture has something that is neither a file nor a directory: ${path}`);
+  }
+  return entries;
+}
+
 /** A workspace from the task's fixture: a git repository with one commit, as an agent expects. */
-async function makeWorkspace(fixture, workspace, home) {
-  await cp(fixture, workspace, { recursive: true });
+async function makeWorkspace(side, fixture, workspace, home) {
+  await files(side, [{ op: "tree", path: workspace, entries: await entriesOf(fixture) }]);
   const git = (...args) =>
-    exec("git", args, {
-      cwd: workspace,
-      env: { PATH: process.env.PATH ?? "", HOME: home, LANG: "C.UTF-8", GIT_CONFIG_NOSYSTEM: "1" },
-    });
+    succeed(side, ["git", ...args], { cwd: workspace, env: { HOME: home, GIT_CONFIG_NOSYSTEM: "1" } });
   await git("init", "--quiet", "--initial-branch=main");
   await git("config", "user.name", "Memory benchmark");
   await git("config", "user.email", "memory-benchmark@example.invalid");
   // ORCA keeps each step's deliverables under .orca/ in the workspace; they are not the agent's work.
-  await writeFile(join(workspace, ".git", "info", "exclude"), ".orca/\n", { flag: "a" });
+  await files(side, [
+    { op: "write", path: join(workspace, ".git", "info", "exclude"), text: ".orca/\n", append: true },
+  ]);
   await git("add", "--all");
   await git("commit", "--quiet", "--message", "Fixture");
 }
@@ -177,12 +203,11 @@ async function eachEventPage(call, runId, types, each) {
 }
 
 /** Issue a credential for a second person on the workspace in `orcaDir`, and return its token. */
-async function issueCredential(orca, orcaDir, person, home) {
-  const [program, ...args] = orca.command;
-  const { stdout } = await exec(
-    program,
-    [...args, "auth", "issue", person, "--preset", "operator", "--json", "--cwd", orcaDir],
-    { cwd: orcaDir, env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home } },
+async function issueCredential(side, orca, orcaDir, person, home) {
+  const stdout = await succeed(
+    side,
+    [...orca.command, "auth", "issue", person, "--preset", "operator", "--json", "--cwd", orcaDir],
+    { cwd: orcaDir, env: { HOME: home } },
   );
   const token = JSON.parse(stdout)?.token;
   if (typeof token !== "string" || !token) throw new Error(`ORCA issued no credential for ${person}`);
@@ -338,6 +363,8 @@ async function runRequest({
  *   models        `{ <agentId>: <model id> }` overriding an agent definition's default model
  *   agentsDir     where install-agents.js installed the agents' packages: `{agents}` in a definition
  *   scratch       where the run's directory is made (default: the OS temp directory)
+ *   side          the agents' side (side.js): where the run's directory is and where the
+ *                 daemon, `git` and the ORCA CLI run. The harness's own account unless given.
  *   keep          leave the run's directory in place and log where it is
  *   verbose       pass the daemon's own log lines to `log`
  *   hooks         for tests: `prepared(dirs)` before the daemons start, `requestRan(dirs, index)`
@@ -362,6 +389,7 @@ export async function runOne({
   models = {},
   agentsDir,
   scratch = tmpdir(),
+  side = sameAccount(),
   keep = false,
   requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   armDefinitions = ARMS,
@@ -439,8 +467,10 @@ export async function runOne({
   let prepared = false;
   try {
     try {
-      await mkdir(scratch, { recursive: true });
-      root = await mkdtemp(join(scratch, "orca-memory-bench-"));
+      [, root] = await files(side, [
+        { op: "mkdir", path: scratch },
+        { op: "mkdtemp", prefix: join(scratch, "orca-memory-bench-") },
+      ]);
     } catch (error) {
       throw new RunFailure("setup", `the run's directory could not be made in ${scratch}: ${error.message}`);
     }
@@ -463,7 +493,7 @@ export async function runOne({
     const [firstSite] = sites.values();
     const people = [...new Set(task.requests.map((request) => request.as))];
     const workspaces = Object.fromEntries([...sites].map(([name, site]) => [name, site.workspace]));
-    armContext = { agents, agentHome, workspace: firstSite.workspace, workspaces, root };
+    armContext = { agents, agentHome, workspace: firstSite.workspace, workspaces, root, side };
     const dirs = {
       root,
       workspace: firstSite.workspace,
@@ -474,13 +504,13 @@ export async function runOne({
       home,
       agentHome,
     };
-    await mkdir(daemonHome, { recursive: true });
-    for (const id of agentIds) await mkdir(agentHome(id), { recursive: true });
-    for (const site of sites.values()) {
-      await mkdir(site.orcaDir, { recursive: true });
-      await mkdir(join(root, "workspaces"), { recursive: true });
-      await makeWorkspace(site.fixture, site.workspace, daemonHome);
-    }
+    await files(side, [
+      { op: "mkdir", path: daemonHome },
+      ...agentIds.map((id) => ({ op: "mkdir", path: agentHome(id) })),
+      ...[...sites.values()].map((site) => ({ op: "mkdir", path: site.orcaDir })),
+      { op: "mkdir", path: join(root, "workspaces") },
+    ]);
+    for (const site of sites.values()) await makeWorkspace(side, site.fixture, site.workspace, daemonHome);
 
     const base = { node: process.execPath, benchmark: BENCHMARK_DIR, ...(agentsDir ? { agents: agentsDir } : {}) };
     for (const entry of run.agents) {
@@ -494,7 +524,7 @@ export async function runOne({
       const placeholders = { ...base, home: agentHome(entry.id), model: entry.model.requested };
       for (const part of ["agent", "adapter"]) {
         const probe = definition.versions[part];
-        const found = (await probeVersion(probe, placeholders, where)) ?? null;
+        const found = (await probeVersion(probe, placeholders, where, side)) ?? null;
         entry.versions[part] = found;
         // A definition written for one version says nothing about another: its memory switches
         // and what its probes showed are that version's.
@@ -570,20 +600,27 @@ export async function runOne({
       humanInput: { mode: "pause" },
     });
     // JSON is YAML: no serializer needed, and nothing to get wrong in quoting.
-    for (const site of sites.values())
-      await writeFile(join(site.orcaDir, "orca.config.yaml"), `${JSON.stringify(configFor(site), null, 2)}\n`);
+    await files(
+      side,
+      [...sites.values()].map((site) => ({
+        op: "write",
+        path: join(site.orcaDir, "orca.config.yaml"),
+        text: `${JSON.stringify(configFor(site), null, 2)}\n`,
+      })),
+    );
     await hooks.prepared?.(dirs);
 
     for (const site of sites.values()) {
       // A second person is a second credential, issued the way an owner issues one (`orca auth issue`).
       const tokens = {};
       for (const person of people)
-        if (person !== OWNER) tokens[person] = await issueCredential(orca, site.orcaDir, person, daemonHome);
+        if (person !== OWNER) tokens[person] = await issueCredential(side, orca, site.orcaDir, person, daemonHome);
       site.daemon = await start.daemon({
         command: orca.command,
         cwd: site.orcaDir,
-        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: daemonHome },
+        env: environment(side, { HOME: daemonHome }),
         log: verbose ? (line) => log(`orca (${site.name}): ${line}`) : undefined,
+        side,
       });
       for (const person of people)
         site.callers[person] = person === OWNER ? site.daemon.call : site.daemon.callAs(tokens[person]);
@@ -619,7 +656,7 @@ export async function runOne({
         for (const each of sites.values())
           before.set(each, {
             tree: await snapshotTree(each.workspace),
-            commits: await commitsOf(each.workspace, daemonHome),
+            commits: await commitsOf(each.workspace, daemonHome, side),
           });
       gateway.setRequest(index);
       log(`request ${request.id}: submitted${sites.size > 1 ? ` in ${site.name}` : ""} by ${request.as}`);
@@ -656,7 +693,7 @@ export async function runOne({
         // every repository of the task, and ORCA's record of the request's run.
         for (const [each, was] of before)
           try {
-            await seeChanges(watch, each.workspace, daemonHome, was);
+            await seeChanges(watch, each.workspace, daemonHome, was, side);
           } catch (error) {
             notLookedAt(`the changes in ${each.name} could not be read: ${error.message}`);
           }
@@ -766,7 +803,7 @@ export async function runOne({
     // A run whose directory was never made has nothing of its own to remove.
     if (root !== undefined) {
       if (keep) log(`kept ${root}`);
-      else await cleanup("removing the run's directory", () => rm(root, { recursive: true, force: true }));
+      else await cleanup("removing the run's directory", () => files(side, [{ op: "remove", path: root }]));
     }
   }
   // A run that could not clean up is not complete, and what stopped it first stays the failure.

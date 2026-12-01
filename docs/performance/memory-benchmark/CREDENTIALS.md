@@ -413,6 +413,18 @@ handed to it. What is not built: no job starts a proxy, and the harness that rea
 file is still a process of the account that runs the agents, so a report's cost does not
 qualify (`qualifies.cost` stays `false`).
 
+The first part of step 3 is built: the harness's one door to the agents' side
+(`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
+the daemon, `git`, the ORCA CLI and an agent's version probe through the door, and every file
+it makes, changes, lists or removes there is handled by a program that runs on that side
+(`side-files.js`), whose answers are read as data, with their size limited and their shape
+checked. The only side there is yet is the harness's own account, so this moves no process and
+no file anywhere and makes no measurement qualify. It leaves three things the harness does
+itself, which the rest of step 3 and step 4 have to change before the harness can be outside:
+it reads the workspace's files in place for the checks and the leak detector, it takes the
+commits of a workspace from `git` on the agents' side, on that side's word, and a `command`
+check starts its grader as a process of the harness's account.
+
 ## What is left
 
 - **Spend.** A misbehaving agent can use the run's budget, up to the ceiling.

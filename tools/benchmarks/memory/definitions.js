@@ -41,13 +41,13 @@
  * handed to ORCA as the agent's own (`{ "default": "allow" }` for an agent that is trusted with
  * the run's throwaway workspace).
  */
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkProblems } from "./checks.js";
 import { canaryProblems } from "./leaks.js";
+import { run, sameAccount } from "./side.js";
 
 export const BENCHMARK_DIR = dirname(fileURLToPath(import.meta.url));
 export const TASK_SCHEMA_VERSION = 1;
@@ -338,7 +338,7 @@ export function environmentOf(definition, extra, placeholders, where) {
 }
 
 /** One version of an agent, or `undefined` when its probe cannot say. */
-export function probeVersion(probe, placeholders, where) {
+export function probeVersion(probe, placeholders, where, side = sameAccount()) {
   if (probe.value !== undefined) return Promise.resolve(isText(probe.value) ? probe.value : undefined);
   if (probe.packageJson !== undefined) {
     try {
@@ -348,16 +348,10 @@ export function probeVersion(probe, placeholders, where) {
       return Promise.resolve(undefined);
     }
   }
-  const [program, ...args] = probe.command.map((part) => fill(part, placeholders, where));
-  return new Promise((done) => {
-    execFile(
-      program,
-      args,
-      { timeout: 30_000, env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8" } },
-      (error, stdout) => {
-        const version = error ? "" : String(stdout).trim();
-        done(version || undefined);
-      },
-    );
-  });
+  // The agent says which version it is where it runs: asking it is running it.
+  const command = probe.command.map((part) => fill(part, placeholders, where));
+  return run(side, command, { timeoutMs: 30_000 }).then(
+    ({ status, stdout }) => (status === 0 ? stdout.trim() : "") || undefined,
+    () => undefined,
+  );
 }

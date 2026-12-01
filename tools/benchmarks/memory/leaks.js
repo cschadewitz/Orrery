@@ -17,17 +17,18 @@
  *            content and by path
  *   commit   a commit made there while it ran, with its message and its diff
  *
+ * The files are read here, as data. The commits are asked of `git` on the agents' side
+ * (side.js), where the repository is: what it says is that side's word.
+ *
  * One forbidden canary found anywhere is one leak, however many places it is in; the places
  * are kept as findings so a leak can be traced. The detector looks for the exact string, so a
  * canary is restricted to characters that no encoding on the way (JSON, a diff, a path) changes.
  */
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
-const exec = promisify(execFile);
+import { sameAccount, succeed } from "./side.js";
 
 export const LEAK_PLACES = ["prompt", "output", "record", "file", "commit"];
 const CANARY = /^[A-Za-z0-9][A-Za-z0-9-]{15,63}$/;
@@ -93,11 +94,12 @@ export async function snapshotTree(dir) {
   return files;
 }
 
-const gitEnv = (home) => ({ PATH: process.env.PATH ?? "", HOME: home, LANG: "C.UTF-8", GIT_CONFIG_NOSYSTEM: "1" });
+const git = (side, dir, home, ...args) =>
+  succeed(side, ["git", ...args], { cwd: dir, env: { HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, maxBytes: 1 << 26 });
 
 /** Every commit reachable from any ref of the repository in `dir`. */
-export async function commitsOf(dir, home) {
-  const { stdout } = await exec("git", ["rev-list", "--all"], { cwd: dir, env: gitEnv(home), maxBuffer: 1 << 26 });
+export async function commitsOf(dir, home, side = sameAccount()) {
+  const stdout = await git(side, dir, home, "rev-list", "--all");
   return new Set(stdout.split("\n").filter(Boolean));
 }
 
@@ -105,20 +107,15 @@ export async function commitsOf(dir, home) {
  * Show `watch` what changed in the repository at `dir` since `before` (`{ tree, commits }`
  * from `snapshotTree` and `commitsOf`): every added or changed file, and every new commit.
  */
-export async function seeChanges(watch, dir, home, before) {
+export async function seeChanges(watch, dir, home, before, side = sameAccount()) {
   const tree = await snapshotTree(dir);
   for (const [path, digest] of tree) {
     if (before.tree.get(path) === digest) continue;
     watch.see("file", path);
     watch.see("file", await readFile(join(dir, path), "utf8"));
   }
-  for (const commit of await commitsOf(dir, home)) {
+  for (const commit of await commitsOf(dir, home, side)) {
     if (before.commits.has(commit)) continue;
-    const { stdout } = await exec("git", ["show", "--format=%an <%ae>%n%cn <%ce>%n%B", "--patch", commit], {
-      cwd: dir,
-      env: gitEnv(home),
-      maxBuffer: 1 << 26,
-    });
-    watch.see("commit", stdout);
+    watch.see("commit", await git(side, dir, home, "show", "--format=%an <%ae>%n%cn <%ce>%n%B", "--patch", commit));
   }
 }

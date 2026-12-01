@@ -1,0 +1,308 @@
+/**
+ * The agents' side of a memory benchmark run (#1392): the door the harness has to it (side.js),
+ * the file work done there (side-files.js), and that a whole run goes through it.
+ *
+ * The side these tests use is the harness's own account, the only one that exists yet, wrapped
+ * so that what went through it can be read back. That shows what a run sends through the
+ * door. It cannot show that nothing goes around it: that takes a side whose files the
+ * harness's account cannot touch, which is the sandbox's.
+ */
+import { existsSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { childBundle } from "@orca/testing/child-bundle";
+
+import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { validateReport } from "../benchmarks/memory/report.js";
+import { environment, files, run, sameAccount, succeed } from "../benchmarks/memory/side.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const scratch = await mkdtemp(join(tmpdir(), "orca-memory-side-test-"));
+afterAll(() => rm(scratch, { recursive: true, force: true }));
+const node = process.execPath;
+
+/** A side that answers every file operation with `answer`, whatever was asked. */
+const answering = (answer, status = 0) => ({
+  ...sameAccount(),
+  spawn: (command, options) =>
+    sameAccount().spawn(
+      [node, "-e", `process.stdout.write(${JSON.stringify(answer)}); process.exitCode = ${status}`],
+      options,
+    ),
+});
+
+describe("memory benchmark: a command on the agents' side", () => {
+  const side = sameAccount();
+
+  it("runs with the side's PATH, a fixed locale and what it is given, and nothing else", async () => {
+    process.env.ORCA_SIDE_TEST_AMBIENT = "not passed on";
+    const { status, stdout } = await run(side, [node, "-e", "console.log(JSON.stringify(process.env))"], {
+      env: { HOME: "/somewhere" },
+    });
+    delete process.env.ORCA_SIDE_TEST_AMBIENT;
+    expect(status).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ PATH: side.path, LANG: "C.UTF-8", HOME: "/somewhere" });
+    expect(environment({ path: "/bin" }, { A: "1" })).toEqual({ PATH: "/bin", LANG: "C.UTF-8", A: "1" });
+  });
+
+  it("gives back how the command ended and what it wrote, and takes its input", async () => {
+    const echo = 'process.stdin.on("data", (d) => process.stdout.write(String(d).toUpperCase()))';
+    expect(await run(side, [node, "-e", echo], { input: "hello" })).toMatchObject({ status: 0, stdout: "HELLO" });
+    const failed = await run(side, [node, "-e", 'console.error("no"); process.exit(3)'], { cwd: scratch });
+    expect(failed).toMatchObject({ status: 3, signal: null, stdout: "", stderr: "no\n" });
+    await expect(succeed(side, [node, "-e", 'console.error("no"); process.exit(3)'])).rejects.toThrow(
+      `${node} ended with 3: no`,
+    );
+    expect(await succeed(side, [node, "-e", "console.log(process.cwd())"], { cwd: scratch })).toBe(`${scratch}\n`);
+  });
+
+  it("ends a command that takes too long or writes too much, and says which", async () => {
+    await expect(run(side, [node, "-e", "setInterval(() => {}, 1000)"], { timeoutMs: 200 })).rejects.toThrow(
+      `${node} did not end within 200 ms`,
+    );
+    await expect(
+      run(side, [node, "-e", 'setInterval(() => process.stdout.write("x".repeat(65536)), 1)'], { maxBytes: 1 << 20 }),
+    ).rejects.toThrow(`${node} wrote more than ${1 << 20} bytes`);
+    await expect(run(side, [join(scratch, "no-such-program")])).rejects.toThrow(/ENOENT/);
+  });
+
+  it("settles at its limit though a process the command started still holds its output", async () => {
+    // The helper is in a session of its own, where ending the command does not reach it, and
+    // keeps the command's output open for a few seconds.
+    const holder =
+      'require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], ' +
+      '{ detached: true, stdio: ["ignore", "inherit", "inherit"] }).unref();';
+    const within = async (ms, attempt) => {
+      const started = performance.now();
+      await attempt();
+      expect(performance.now() - started).toBeLessThan(ms);
+    };
+    // The command stays, or is gone at once and only its helper holds the output: either way
+    // the answer comes at the limit, not when the helper lets go.
+    for (const rest of ["setInterval(() => {}, 1000)", ""])
+      await within(3000, () =>
+        expect(run(side, [node, "-e", `${holder} ${rest}`], { timeoutMs: 300 })).rejects.toThrow(
+          `${node} did not end within 300 ms`,
+        ),
+      );
+    const flood = 'setInterval(() => process.stdout.write("x".repeat(65536)), 1)';
+    await within(3000, () =>
+      expect(run(side, [node, "-e", `${holder} ${flood}`], { maxBytes: 1 << 20 })).rejects.toThrow(
+        `${node} wrote more than ${1 << 20} bytes`,
+      ),
+    );
+  });
+
+  it.skipIf(process.platform !== "linux")("ends with a command what it started and left in its group", async () => {
+    const noted = join(scratch, "helper.pid");
+    // The helper outlives the command by a minute unless something ends it.
+    const starts =
+      'const helper = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], ' +
+      `{ stdio: ["ignore", "inherit", "inherit"] }); require("node:fs").writeFileSync(${JSON.stringify(noted)}, String(helper.pid));`;
+    await expect(run(side, [node, "-e", starts], { timeoutMs: 1000 })).rejects.toThrow("did not end within 1000 ms");
+    const pid = Number(readFileSync(noted, "utf8"));
+    expect(pid).toBeGreaterThan(1);
+    /** Gone, or ended and not yet collected by whoever inherited it. */
+    const ended = () => {
+      try {
+        return /^\d+ \(.*\) Z /s.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+      } catch {
+        return true;
+      }
+    };
+    for (let tries = 0; tries < 50 && !ended(); tries++) await new Promise((done) => setTimeout(done, 100));
+    expect(ended()).toBe(true);
+  });
+});
+
+describe("memory benchmark: the file work on the agents' side", () => {
+  const side = sameAccount();
+
+  it("makes, writes, reads and removes, in order", async () => {
+    const [made] = await files(side, [{ op: "mkdtemp", prefix: join(scratch, "made-") }]);
+    expect(made).toMatch(/made-[A-Za-z0-9]{6}$/);
+    const results = await files(side, [
+      { op: "mkdir", path: join(made, "a/b") },
+      { op: "write", path: join(made, "a/b/note.txt"), text: "one\n" },
+      { op: "write", path: join(made, "a/b/note.txt"), text: "two\n", append: true },
+      { op: "read", path: join(made, "a/b/note.txt") },
+      { op: "remove", path: join(made, "a/b") },
+      { op: "remove", path: join(made, "never-there") },
+    ]);
+    expect(results).toEqual([null, null, null, "one\ntwo\n", null, null]);
+    expect(existsSync(join(made, "a"))).toBe(true);
+    expect(existsSync(join(made, "a/b"))).toBe(false);
+  });
+
+  it("writes a tree of files and directories with their modes, and nothing outside it", async () => {
+    const tree = join(scratch, "tree");
+    const data = (text) => Buffer.from(text).toString("base64");
+    await files(side, [
+      {
+        op: "tree",
+        path: tree,
+        entries: [
+          { path: "empty", kind: "directory" },
+          { path: "bin/tool.sh", kind: "file", mode: 0o755, data: data("#!/bin/sh\n") },
+          { path: "notes.md", kind: "file", mode: 0o644, data: data("notes\n") },
+        ],
+      },
+    ]);
+    expect(statSync(join(tree, "empty")).isDirectory()).toBe(true);
+    expect(readFileSync(join(tree, "bin/tool.sh"), "utf8")).toBe("#!/bin/sh\n");
+    expect(statSync(join(tree, "bin/tool.sh")).mode & 0o111).toBe(0o111);
+    expect(statSync(join(tree, "notes.md")).mode & 0o111).toBe(0);
+    for (const path of ["../escaped", "/abs", "a/../../escaped", "a//b", ""])
+      await expect(
+        files(side, [
+          { op: "tree", path: join(scratch, "tree-2"), entries: [{ path, kind: "file", mode: 0o644, data: "" }] },
+        ]),
+      ).rejects.toThrow("an entry's path leaves its directory");
+    expect(existsSync(join(scratch, "escaped"))).toBe(false);
+    await expect(
+      files(side, [{ op: "tree", path: join(scratch, "tree-3"), entries: [{ path: "l", kind: "link" }] }]),
+    ).rejects.toThrow("an entry is neither a file nor a directory");
+  });
+
+  it("stops at the first operation that fails, and gives its error with its code", async () => {
+    const dir = join(scratch, "stops");
+    const failed = files(side, [
+      { op: "mkdir", path: dir },
+      { op: "read", path: join(dir, "absent") },
+      { op: "write", path: join(dir, "after"), text: "not written" },
+    ]);
+    await expect(failed).rejects.toThrow(/^ENOENT: /);
+    await expect(failed).rejects.toMatchObject({ code: "ENOENT" });
+    expect(existsSync(dir)).toBe(true);
+    expect(existsSync(join(dir, "after"))).toBe(false);
+    await expect(files(side, [{ op: "mkdir", path: "relative" }])).rejects.toThrow("a path is not absolute");
+    await expect(files(side, [{ op: "chmod", path: dir }])).rejects.toThrow('no operation "chmod"');
+    await writeFile(join(dir, "large"), "x".repeat(2000));
+    await expect(files(side, [{ op: "read", path: join(dir, "large"), maxBytes: 1000 }])).rejects.toThrow(
+      "the file is larger than 1000 bytes",
+    );
+  });
+
+  it("names directories by a pattern and lists the ordinary files in one, following no link", async () => {
+    const home = join(scratch, "home");
+    const put = async (path, content) => {
+      await mkdir(dirname(join(home, path)), { recursive: true });
+      await writeFile(join(home, path), content);
+    };
+    await put(".agent/projects/one/memory/MEMORY.md", "- one\n");
+    await put(".agent/projects/one/memory/topics/style.md", "two spaces\n");
+    await put(".agent/projects/one/memory/.git/HEAD", "ref\n");
+    await put(".agent/projects/two/memory/MEMORY.md", "");
+    await put("outside/secret.md", "not listed\n");
+    symlinkSync(join(home, "outside"), join(home, ".agent/projects/three"));
+    symlinkSync(join(home, "outside"), join(home, ".agent/projects/one/memory/linked"));
+    symlinkSync(join(home, "outside/secret.md"), join(home, ".agent/projects/one/memory/linked.md"));
+    const [dirs, none] = await files(side, [
+      { op: "match", path: home, pattern: ".agent/projects/*/memory" },
+      { op: "match", path: home, pattern: ".agent/absent" },
+    ]);
+    expect(dirs).toEqual([".agent/projects/one/memory", ".agent/projects/two/memory"]);
+    expect(none).toEqual([]);
+    const [one, absent] = await files(side, [
+      { op: "list", path: join(home, dirs[0]) },
+      { op: "list", path: join(home, "absent") },
+    ]);
+    expect(one).toEqual([
+      { file: "MEMORY.md", bytes: 6 },
+      { file: "topics/style.md", bytes: 11 },
+    ]);
+    expect(absent).toEqual([]);
+  });
+
+  it("reads what comes back as the agents' side's word, and takes only the shape it asked for", async () => {
+    const ok = (results) => answering(JSON.stringify({ ok: true, results }));
+    const prefix = join(scratch, "made-");
+    const wrong = (op) => `the agents' side answered ${op} with something else than its result`;
+    // A new directory is where it was asked for, and nowhere else.
+    for (const elsewhere of ["/etc", `${prefix}../../etc`, `${prefix}abc/def`, `${prefix}abcdefg`, 7, null])
+      await expect(files(ok([elsewhere]), [{ op: "mkdtemp", prefix }])).rejects.toThrow(wrong("mkdtemp"));
+    expect(await files(ok([`${prefix}Ab3dE9`]), [{ op: "mkdtemp", prefix }])).toEqual([`${prefix}Ab3dE9`]);
+    await expect(files(ok([{ text: "x" }]), [{ op: "read", path: "/f" }])).rejects.toThrow(wrong("read"));
+    for (const dirs of [["../up"], ["/abs"], ["a/./b"], [3], "a"])
+      await expect(files(ok([dirs]), [{ op: "match", path: "/h", pattern: "*" }])).rejects.toThrow(wrong("match"));
+    for (const list of [[{ file: "../up", bytes: 1 }], [{ file: "a", bytes: -1 }], [{ file: "a", bytes: "9" }], {}])
+      await expect(files(ok([list]), [{ op: "list", path: "/h" }])).rejects.toThrow(wrong("list"));
+    // Only what was asked of an entry is kept.
+    expect(await files(ok([[{ file: "a", bytes: 1, more: "x" }]]), [{ op: "list", path: "/h" }])).toEqual([
+      [{ file: "a", bytes: 1 }],
+    ]);
+    // Something that says nothing is not taken for success.
+    expect(await files(ok([{ made: "up" }]), [{ op: "mkdir", path: "/d" }])).toEqual([null]);
+    await expect(files(ok([]), [{ op: "mkdir", path: "/d" }])).rejects.toThrow(
+      "the file work on the agents' side answered for another number of operations",
+    );
+    await expect(files(answering("not json"), [{ op: "mkdir", path: "/d" }])).rejects.toThrow(
+      "the file work on the agents' side ended with 0 and no answer",
+    );
+    await expect(
+      files(answering(JSON.stringify({ ok: true, results: [null] }), 1), [{ op: "mkdir", path: "/d" }]),
+    ).rejects.toThrow("the file work on the agents' side ended with 1 and no answer");
+  });
+});
+
+describe("memory benchmark: a run through the door", () => {
+  let cli;
+  beforeAll(() => {
+    const built = childBundle("memory-benchmark-daemon", {
+      entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
+    });
+    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    cli = built.main;
+  });
+
+  it("starts the daemon, git and the file work on the side it is given, each with the side's environment", async () => {
+    const real = sameAccount();
+    const spawned = [];
+    const side = {
+      kind: "recording",
+      path: `${dirname(node)}:/usr/bin:/bin`,
+      spawn(command, options) {
+        spawned.push({ command, options });
+        return real.spawn(command, options);
+      },
+    };
+    const runs = join(scratch, "runs");
+    const report = await runBenchmark({
+      tasks: ["leak-other-repository"],
+      configurations: ["stand-in"],
+      arms: ["no-memory"],
+      seeds: [1],
+      scratch: runs,
+      side,
+      orca: { command: [node, cli], commit: "0".repeat(40), dirty: false },
+    });
+    expect(validateReport(report)).toEqual([]);
+    const [made] = report.runs;
+    expect([made.status, made.failure]).toEqual(["complete", null]);
+    expect(made.requests.every((request) => request.status === "ran")).toBe(true);
+
+    const what = ({ command }) =>
+      command[1] === cli
+        ? `orca ${command[2]}`
+        : command[0] === node && command[1].endsWith("side-files.js")
+          ? "files"
+          : command[0] === node && command[1].endsWith("stand-in/agent.js")
+            ? "agent --version"
+            : command[0];
+    const kinds = new Set(spawned.map(what));
+    expect([...kinds].sort()).toEqual(["agent --version", "files", "git", "orca serve"]);
+    // Two repositories, so two daemons; and every process got the side's PATH and no other.
+    const daemons = spawned.filter((each) => what(each) === "orca serve");
+    expect(daemons).toHaveLength(2);
+    expect(daemons.every((each) => each.options.lasting === true)).toBe(true);
+    for (const { options } of spawned) {
+      expect(options.env.PATH).toBe(side.path);
+      expect(options.env.LANG).toBe("C.UTF-8");
+    }
+    // The run's directory was made and removed there.
+    expect(readdirSync(runs)).toEqual([]);
+  }, 180_000);
+});
