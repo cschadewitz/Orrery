@@ -12,6 +12,8 @@ import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
 import { PolicyPanel } from "../src/config/policy-editor.js";
+import { projectEdits } from "../src/config/structured-form/collection-model.js";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { fakeBridge } from "./fake-bridge.js";
 import { CONFIG_GET, CONFIG_TEXT } from "./fixtures-config.js";
 import { AS_OF } from "./fixtures.js";
@@ -234,11 +236,18 @@ function setup({
           "command: claude-code",
           `command: ${String(last?.kind === "set" ? last.value : "claude-code")}`,
         );
+      /* With the permissions panel mounted, the daemon's answer is the draft itself, so a test can
+         read back exactly what a save would write (#1365). */
+      const candidate = policy
+        ? params.edits
+          ? projectEdits(data.config.parsed, params.edits)
+          : parseYaml(params.text ?? "")
+        : undefined;
       const document = {
         ...data.config,
         revision: "reviewed-revision",
-        text,
-        parsed: { agents: [{ id: "claude", command: "new-command", roles: ["developer"] }] },
+        text: candidate === undefined ? text : stringifyYaml(candidate),
+        parsed: candidate ?? { agents: [{ id: "claude", command: "new-command", roles: ["developer"] }] },
       };
       if (params.validateOnly)
         return { ok: true, result: { document, written: false, validation: { errors: [] }, asOf: AS_OF } };
@@ -806,9 +815,11 @@ describe("the settings form comes first on Config (#1356)", () => {
 });
 
 describe("permissions edited in one place (#1365)", () => {
-  it("edits the configured rules and fallthrough on Agents, as edits on the settings draft", async () => {
+  it("edits the configured rules on Agents, keeps them across navigation, and saves them only once confirmed", async () => {
     const f = setup({ policy: true });
     await screen.findByRole("group", { name: "Configuration" });
+    // Edited on Agents while Configuration is not on screen.
+    fireEvent.click(screen.getByRole("button", { name: "Go to Runs" }));
     const configured = await screen.findByRole("region", { name: "Configured rules" });
     expect(within(configured).getByText("deny execute running git push")).toBeTruthy();
     fireEvent.click(within(configured).getByRole("button", { name: "Decision, currently deny" }));
@@ -818,12 +829,16 @@ describe("permissions edited in one place (#1365)", () => {
     fireEvent.click(within(configured).getByRole("button", { name: "Add a rule" }));
     expect(within(configured).getAllByRole("button", { name: /^Remove configured rule/ })).toHaveLength(2);
     fireEvent.click(within(configured).getByRole("button", { name: "Remove configured rule 2" }));
-    // Nothing is written from here: the settings draft holds it, saved through Configuration's review.
+    // Nothing is written from Agents: the settings draft holds it, saved through Configuration's review.
     expect(f.writes).toHaveLength(0);
     fireEvent.click(within(configured).getByRole("button", { name: "Review and save on Configuration" }));
     expect(f.opened.at(-1)).toBe("orca://config/settings");
+
+    // The route lands on Configuration with the edit still in its draft.
+    fireEvent.click(screen.getByRole("button", { name: "Back to Config" }));
+    await screen.findByRole("group", { name: "Configuration" });
     fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
-    await waitFor(() => expect(f.writes.length).toBeGreaterThan(0));
+    await screen.findByText("Review configuration changes");
     expect(f.writes[0]?.edits).toEqual([
       { kind: "set", path: ["agents", 0, "permissions", "rules", 0, "decision"], value: "ask" },
       { kind: "remove", path: ["agents", 0, "permissions", "default"] },
@@ -835,6 +850,22 @@ describe("permissions edited in one place (#1365)", () => {
       },
       { kind: "remove", path: ["agents", 0, "permissions", "rules", 1] },
     ]);
+    expect(f.writes.every((write) => write.validateOnly)).toBe(true);
+
+    // A permission change is not saved until it is confirmed.
+    const save = screen.getByRole("button", { name: "Save reviewed changes" });
+    fireEvent.click(save);
+    await act(async () => {});
+    expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Confirm the reviewed permission-policy changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
+    await waitFor(() => expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1));
+    const written = parseYaml(f.writes.find((write) => !write.validateOnly)!.text ?? "") as {
+      agents: { permissions: unknown }[];
+    };
+    expect(written.agents[0]!.permissions).toEqual({
+      rules: [{ match: { kind: "execute", command: "git push" }, decision: "ask" }],
+    });
   });
 
   it("links Configuration's permissions to Agents rather than listing them a second time", async () => {
