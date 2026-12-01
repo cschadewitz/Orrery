@@ -98,7 +98,9 @@ run that names the pack), each with what uses it; the editor beside it shows the
 The template studio is for authoring prompt templates. It has a catalog of template ids, each
 template's declared context, its versions and known uses, and editable Markdown with front
 matter. It also has fixture inputs for a rendered preview, validation errors from the daemon,
-and a change review. The mounted flow (`template-authoring/surface.tsx`) changes a template in one
+and a change review. **Insert variable** (`template-authoring/variables.ts`) puts what a template
+can read at the cursor: the artifacts it declares in `requires:` first, then the documented context
+(`docs/DATA-MODEL.md`, "Expression / template context"), then the catalog's partials by exact id. The mounted flow (`template-authoring/surface.tsx`) changes a template in one
 review and one confirmation (#1380):
 1. **Validate and review** has the daemon check the draft and list its changes. It writes nothing.
 2. **Save and apply** saves that exact reviewed source, then validates the saved catalog for Apply
