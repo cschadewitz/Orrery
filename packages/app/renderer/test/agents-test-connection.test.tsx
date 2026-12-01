@@ -97,6 +97,8 @@ describe("Test connection on an agent card", () => {
     const after = card("codex");
     expect(after.textContent).toContain("Command not found on this host. Check the agent's command in Config.");
     expect(after.textContent).toContain("AGENT_SPAWN");
+    // The test's failure is the one the daemon recorded, so it is said once.
+    expect(after.querySelectorAll(".orca-agents__error")).toHaveLength(1);
     expect(after.getAttribute("aria-label")).toMatch(/command not found/);
   });
 
@@ -178,6 +180,26 @@ describe("Test connection on an agent card", () => {
     expect(card("codex").textContent).not.toContain("Error invoking remote method");
     expect(testButton("codex").textContent).toBe("Test connection");
     expect(testButton("codex").getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("shows a retry's failure beside a down agent's earlier error, keeping the daemon's health", async () => {
+    renderAgents(withPing());
+    await screen.findByText("4 agents on 2 hosts");
+    const before = card("sandbox");
+    expect(before.textContent).toContain("connection refused");
+    expect(before.querySelector("[data-test-error]")).toBeNull();
+    fake.script({ "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orca:agents.ping'")) });
+
+    fireEvent.click(testButton("sandbox"));
+    await waitFor(() => expect(card("sandbox").querySelector("[data-test-error]")).not.toBeNull());
+    const after = card("sandbox");
+    // The daemon's recorded health is untouched: still down, with its own error.
+    expect(after.getAttribute("aria-label")).toMatch(/^down, sandbox/i);
+    expect(after.textContent).toContain("ssh: connect to host build-box port 22: connection refused");
+    // And the latest test says what happened this time.
+    const latest = after.querySelector("[data-test-error]")!;
+    expect(latest.textContent).toContain("Test connection failed · APP_IPC");
+    expect(latest.textContent).toContain("The app could not get an answer from the daemon. Try again.");
   });
 
   it("is disabled with the reason when the app is not connected live", async () => {

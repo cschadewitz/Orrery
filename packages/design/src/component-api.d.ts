@@ -761,9 +761,9 @@ export interface AgentHealthCardProps {
   /** Why Test connection cannot be pressed right now. */
   testBlocked?: string;
   /**
-   * The last test's answer: `ok` with its round trip, `failed` with the error when the daemon
-   * could not record it on the agent, or `not-started` when the agent uses secret references,
-   * which a ping does not deliver.
+   * The last test's answer: `ok` with its round trip, `failed` with its error (shown beside
+   * `lastError` whenever the two differ, so a retry never reads as the earlier failure), or
+   * `not-started` when the agent uses secret references, which a ping does not deliver.
    */
   test?:
     | { outcome: "ok"; roundTripMs?: number }

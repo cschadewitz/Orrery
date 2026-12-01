@@ -75,9 +75,16 @@ export function AgentCard({
   const { word, glyph } = AGENT_HEALTH_PRESENTATION[agent.state];
   const transport = transportLabel(agent.hostType);
   const show = live ? "both" : "absolute";
-  /* A failed test usually lands on the agent itself as `lastError`; one the daemon could not
-     record there (the call itself failed) is shown in the same place. */
-  const error = agent.lastError ?? (test?.outcome === "failed" ? test.error : undefined);
+  /* The daemon's health keeps its own error, and the last test's failure is shown beside it
+     whenever it says something else — a call the daemon never answered leaves an old
+     `lastError` in place, and a retry must not read as that old failure again. */
+  const testError =
+    test?.outcome === "failed" &&
+    (agent.lastError === undefined ||
+      agent.lastError.code !== test.error.code ||
+      agent.lastError.message !== test.error.message)
+      ? test.error
+      : undefined;
 
   return (
     <article
@@ -176,10 +183,16 @@ export function AgentCard({
       {/* Only a down agent has one — the tracker keeps it exactly while the state holds —
           and it is the whole of why the card is red, so it is on the card and not in a
           tooltip. Mono: the daemon produced it (rule 8). */}
-      {error !== undefined && (
+      {agent.lastError !== undefined && (
         <div className={`orca-agents__error ${textClass("mono-log")}`}>
-          <span className="orca-agents__error-code">{error.code}</span>
-          <span>{error.message}</span>
+          <span className="orca-agents__error-code">{agent.lastError.code}</span>
+          <span>{agent.lastError.message}</span>
+        </div>
+      )}
+      {testError !== undefined && (
+        <div className={`orca-agents__error ${textClass("mono-log")}`} data-test-error="">
+          <span className="orca-agents__error-code">{`Test connection failed · ${testError.code}`}</span>
+          <span>{testError.message}</span>
         </div>
       )}
 
