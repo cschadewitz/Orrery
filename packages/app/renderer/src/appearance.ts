@@ -151,6 +151,15 @@ export function installAppearance(
     return merged;
   };
 
+  const mergeAlerts = (alerts: NonNullable<PreferencesPatch["alerts"]>): Preferences["alerts"] => {
+    const next = { ...current.alerts };
+    for (const tier of ["permission", "gate", "failure"] as const) {
+      const value = alerts[tier];
+      if (value !== undefined) next[tier] = value;
+    }
+    return next;
+  };
+
   const set = (patch: PreferencesPatch) => {
     current = {
       ...current,
@@ -158,6 +167,8 @@ export function installAppearance(
       ...(patch.density === undefined ? {} : { density: { ...current.density, ...patch.density } }),
       ...(patch.panes === undefined ? {} : { panes: mergePanes(patch.panes) }),
       ...(patch.canvases === undefined ? {} : { canvases: mergeCanvases(patch.canvases) }),
+      // Notification tiers (#1359): main reads the file on every decision, this keeps preferences() current.
+      ...(patch.alerts === undefined ? {} : { alerts: mergeAlerts(patch.alerts) }),
     };
     if (patch.theme !== undefined) applyTheme(doc.documentElement, patch.theme);
     if (patch.density !== undefined) applyDensities(doc, current.density);
