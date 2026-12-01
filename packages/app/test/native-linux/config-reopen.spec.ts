@@ -41,7 +41,7 @@ async function saveRawConfig(page: Page, text: string): Promise<void> {
   // Apply at once, as a person does. Apply waits for the save's reopen bind; the outcome is the
   // person's cue to restart, so the quit right after it is the order that used to lose the bind.
   await page.getByRole("button", { name: "Apply saved configuration" }).click();
-  await expect(page.getByText(/^Apply outcome:/).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^(Apply outcome:|Applied\. )/).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('[data-reopen-binding="bound"]')).toBeVisible();
 }
 
