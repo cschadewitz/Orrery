@@ -260,7 +260,7 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
         path: [...path, key],
         spelling: childSpelling(form.spelling ?? "", "field", key),
       }));
-  if (compact && shape.kind === "array" && stringItems(shape) && (value === undefined || Array.isArray(value)))
+  if (compact && shape.kind === "array" && stringItems(shape) && (value === undefined || listRoundTrips(value)))
     return (
       <div className="orca-config__section">
         <StringList form={form} />
@@ -316,6 +316,18 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
 function stringItems(shape: Extract<FieldShape, { kind: "array" }>): boolean {
   const item = shape.item;
   return item.kind === "scalar" && item.visibility === "non-secret" && item.field.type === "string";
+}
+
+/**
+ * Whether a list survives the comma field unchanged: every item a non-empty string with no comma
+ * and no surrounding space. Any other list keeps the item editor, so no accepted value is split,
+ * trimmed or dropped by an unrelated edit.
+ */
+export function listRoundTrips(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string" && item !== "" && item === item.trim() && !item.includes(","))
+  );
 }
 
 const splitList = (text: string): string[] =>

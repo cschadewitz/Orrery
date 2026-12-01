@@ -164,6 +164,16 @@ describe("the short settings view (#1362)", () => {
     ]);
   });
 
+  it("keeps the item editor for roles a comma field could not hold, so appending one keeps the others", () => {
+    const form = renderShort({ ...FIRST_RUN, agents: [{ ...FIRST_RUN.agents[0], roles: ["qa,review", " lead"] }] });
+    expect(screen.queryByText(/Separate with commas/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add role" }));
+    expect(form.onEdit).toHaveBeenLastCalledWith([
+      { kind: "insert", path: ["agents", 0, "roles"], index: 2, value: "" },
+    ]);
+    expect(form.current()).toMatchObject({ agents: [{ roles: ["qa,review", " lead", ""] }] });
+  });
+
   it("shows durations in seconds and writes milliseconds", () => {
     const form = renderShort({ ...FIRST_RUN, agents: [{ ...FIRST_RUN.agents[0], turnTimeoutMs: 600_000 }] });
     fireEvent.click(screen.getByRole("button", { name: "More agent settings" }));
