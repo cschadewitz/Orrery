@@ -236,8 +236,8 @@ export function sandboxSide({ stateDir, account, base, work, node = process.exec
         const chunks = [];
         let bytes = 0;
         let settled = false;
-        // No answer: the work could not be run, which says nothing about the work. It is
-        // settled here and now, and nothing more the program writes is read.
+        // No answer: the program could not be run or did not end, which says nothing about
+        // the work. It is settled here and now, and nothing more the program writes is read.
         const none = (why) => {
           if (settled) return;
           settled = true;
@@ -257,27 +257,54 @@ export function sandboxSide({ stateDir, account, base, work, node = process.exec
         child.on("error", (error) => none(`the program that runs the work could not be started: ${error.message}`));
         child.on("close", (status, signal) => {
           if (settled) return;
-          let answer;
-          try {
-            answer = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          } catch {
-            answer = null;
-          }
-          if (answer?.ok === false && typeof answer.error === "string") return none(answer.error.slice(0, 500));
-          const whole =
-            status === 0 &&
-            answer?.ok === true &&
-            ["exit", "time", "output"].includes(answer.ended) &&
-            typeof answer.stdout === "string" &&
-            (answer.status === null || Number.isInteger(answer.status));
-          if (!whole) return none(`the program that runs the work ended with ${status ?? signal} and no answer`);
           settled = true;
           clearTimeout(limit);
-          // Work that was ended at a limit has no status, as a probe's own process has none.
-          done({ status: answer.ended === "exit" ? answer.status : null, stdout: answer.stdout });
+          try {
+            done(workAnswer({ status, signal, text: Buffer.concat(chunks).toString("utf8"), timeoutMs }));
+          } catch (error) {
+            failed(error);
+          }
         });
       });
   return side;
+}
+
+/**
+ * What a side makes of the program that ran the work as an account of its own
+ * (sandbox/run-work.js): `text` is what the program wrote, and `status` and `signal` how it
+ * ended. It gives the command's `{ status, stdout }` when the command was started and ended by
+ * itself, whatever its status: that is an answer, and a check is judged from it. Everything
+ * else is thrown, and is no answer about the work:
+ *
+ * - the command could not be started, or the program did not say what came of it;
+ * - the command was ended at its time, or because it wrote more than it may. The error then
+ *   has `noAnswer`. Nothing came back to judge, and whether that is the work's doing or the
+ *   machine's is not something a limit can tell, so it fails no check and passes none.
+ *
+ * A probe that was run this way and has an answer was run to its own end, as that account.
+ */
+export function workAnswer({ status, signal, text, timeoutMs }) {
+  let answer;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    answer = null;
+  }
+  if (answer?.ok === false && typeof answer.error === "string") throw new Error(answer.error.slice(0, 500));
+  const whole =
+    status === 0 &&
+    answer?.ok === true &&
+    ["exit", "time", "output"].includes(answer.ended) &&
+    typeof answer.stdout === "string" &&
+    (answer.status === null || Number.isInteger(answer.status)) &&
+    // A command that was cut off is said to have no status and to have written nothing.
+    (answer.ended === "exit" || (answer.status === null && answer.stdout === ""));
+  if (!whole) throw new Error(`the program that runs the work ended with ${status ?? signal} and no answer`);
+  if (answer.ended === "time")
+    throw Object.assign(new Error(`the work had not ended after ${timeoutMs} ms, and was ended`), { noAnswer: true });
+  if (answer.ended === "output")
+    throw Object.assign(new Error("the work wrote more than it may, and was ended"), { noAnswer: true });
+  return { status: answer.status, stdout: answer.stdout };
 }
 
 /** The environment of a process on `side`: its `PATH`, a fixed locale, and `extra`. */

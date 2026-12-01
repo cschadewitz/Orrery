@@ -17,7 +17,7 @@ import { childBundle } from "@orca/testing/child-bundle";
 
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { validateReport } from "../benchmarks/memory/report.js";
-import { environment, files, run, sameAccount, succeed } from "../benchmarks/memory/side.js";
+import { environment, files, run, sameAccount, succeed, workAnswer } from "../benchmarks/memory/side.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-side-test-"));
@@ -254,6 +254,66 @@ describe("memory benchmark: the file work on the agents' side", () => {
   });
 });
 
+describe("memory benchmark: what a side makes of the program that ran the work", () => {
+  const said = (answer, { status = 0, signal = null, timeoutMs = 60_000 } = {}) =>
+    workAnswer({ status, signal, text: typeof answer === "string" ? answer : JSON.stringify(answer), timeoutMs });
+
+  it("gives the status and the output of a command that ended by itself, whatever its status", () => {
+    const ended = (status, stdout = "") => said({ ok: true, ended: "exit", status, stdout });
+    expect(ended(0, '{"value":1}\n')).toEqual({ status: 0, stdout: '{"value":1}\n' });
+    expect(ended(1, "no\n")).toEqual({ status: 1, stdout: "no\n" });
+    expect(ended(125)).toEqual({ status: 125, stdout: "" });
+    // Ended by a signal of its own making: it has no status, and that is an answer too.
+    expect(ended(null)).toEqual({ status: null, stdout: "" });
+  });
+
+  it("has no answer for a command that was ended at its time or for what it wrote", () => {
+    const cut = (ended) => {
+      try {
+        return said({ ok: true, ended, status: null, stdout: "" }, { timeoutMs: 1500 });
+      } catch (error) {
+        return [error.message, error.noAnswer];
+      }
+    };
+    expect(cut("time")).toEqual(["the work had not ended after 1500 ms, and was ended", true]);
+    expect(cut("output")).toEqual(["the work wrote more than it may, and was ended", true]);
+  });
+
+  it("has no answer where the command was not started or the program did not say what came of it", () => {
+    const thrown = (...given) => {
+      try {
+        return said(...given);
+      } catch (error) {
+        return [error.message, error.noAnswer];
+      }
+    };
+    expect(thrown({ ok: false, error: "the command could not be started in the sandbox" })).toEqual([
+      "the command could not be started in the sandbox",
+      undefined,
+    ]);
+    const none = (status) => [`the program that runs the work ended with ${status} and no answer`, undefined];
+    for (const text of [
+      "",
+      "not json",
+      "{}",
+      "null",
+      '{"ok":true}',
+      '{"ok":true,"ended":"other","status":0,"stdout":""}',
+    ])
+      expect(thrown(text), text).toEqual(none(0));
+    expect(thrown({ ok: true, ended: "exit", status: 0, stdout: 7 })).toEqual(none(0));
+    expect(thrown({ ok: true, ended: "exit", status: "0", stdout: "" })).toEqual(none(0));
+    // A program that did not end well is not believed, whatever it wrote.
+    expect(thrown({ ok: true, ended: "exit", status: 0, stdout: "" }, { status: 1 })).toEqual(none(1));
+    expect(thrown({ ok: true, ended: "exit", status: 0, stdout: "" }, { status: null, signal: "SIGKILL" })).toEqual(
+      none("SIGKILL"),
+    );
+    // Nor is one that says a command was cut off and has a status or an output of it.
+    expect(thrown({ ok: true, ended: "time", status: 0, stdout: "" })).toEqual(none(0));
+    expect(thrown({ ok: true, ended: "output", status: null, stdout: "x" })).toEqual(none(0));
+  });
+});
+
 describe("memory benchmark: a run through the door", () => {
   let cli;
   beforeAll(() => {
@@ -311,4 +371,73 @@ describe("memory benchmark: a run through the door", () => {
     // The run's directory was made and removed there.
     expect(readdirSync(runs)).toEqual([]);
   }, 180_000);
+
+  it("does not complete a run one of whose probes gave no answer, and completes one whose probes ended badly", async () => {
+    // A side that runs the work as an account of its own, as far as the harness can tell: what
+    // its program says came of each probe is given here, and made an answer of as that side does.
+    const calls = [];
+    const sideSaying = (came) => ({
+      ...sameAccount(),
+      work: async (command, options) => {
+        calls.push([command, options]);
+        return workAnswer({
+          status: 0,
+          signal: null,
+          text: JSON.stringify({ ok: true, ...came }),
+          timeoutMs: options.timeoutMs,
+        });
+      },
+    });
+    const made = (name, came) =>
+      runBenchmark({
+        tasks: ["history-named-exports"],
+        configurations: ["stand-in"],
+        arms: ["agent-memory"],
+        seeds: [1],
+        scratch: join(scratch, name),
+        side: sideSaying(came),
+        orca: { command: [node, cli], commit: "0".repeat(40), dirty: false },
+      });
+    /** What the hosted job asks of a report before it counts its runs: every one complete. */
+    const everyRunCompleted = (report) =>
+      report.runs.length > 0 && report.runs.every((run) => run.status === "complete");
+
+    for (const [ended, why] of [
+      ["time", /^check [a-z-]+: its probe gave no answer: the work had not ended after \d+ ms, and was ended$/],
+      ["output", /^check [a-z-]+: its probe gave no answer: the work wrote more than it may, and was ended$/],
+    ]) {
+      const report = await made(`no-answer-${ended}`, { ended, status: null, stdout: "" });
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect([run.status, run.failure.reason]).toEqual(["incomplete", "request-error"]);
+      expect(run.failure.message).toMatch(why);
+      // The request it was judged in has no verdict: it neither succeeded nor failed a check.
+      // No request after it was made.
+      const at = run.requests.findIndex((request) => request.id === run.failure.request);
+      const judged = run.requests[at];
+      expect([judged.status, judged.success, judged.checks]).toEqual(["error", null, []]);
+      expect(run.requests.slice(at + 1).every((request) => request.status === "not-run")).toBe(true);
+      expect(everyRunCompleted(report)).toBe(false);
+    }
+
+    // A probe that ended by itself and not well is an answer: its check fails, the run goes
+    // on to its end, and the report holds the failed checks.
+    calls.length = 0;
+    const report = await made("ended-badly", { ended: "exit", status: 1, stdout: "" });
+    expect(validateReport(report)).toEqual([]);
+    const [run] = report.runs;
+    expect([run.status, run.failure]).toEqual(["complete", null]);
+    expect(everyRunCompleted(report)).toBe(true);
+    const ranWork = run.requests.flatMap((request) => request.checks).filter((check) => !check.passed);
+    expect(ranWork.length).toBeGreaterThan(0);
+    expect(run.requests.some((request) => request.success === false)).toBe(true);
+    // Every probe was handed to the side, with the task's probes, and none was run here.
+    expect(calls.length).toBeGreaterThan(0);
+    for (const [command, options] of calls) {
+      expect(command[1]).toMatch(/tasks\/history-named-exports\/probes\/[a-z-]+\.js$/);
+      expect(options.probes).toMatch(/tasks\/history-named-exports\/probes$/);
+    }
+    // The work was not run by the harness as itself, so the report does not say that it was.
+    expect(report.diagnostic.grades).not.toContain("work-in-grader");
+  }, 300_000);
 });
