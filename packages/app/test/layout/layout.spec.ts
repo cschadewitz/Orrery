@@ -381,10 +381,12 @@ test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane,
   );
   for (const path of paths) expect(path.lines, path.text).toBeLessThanOrEqual(1);
 
-  // The view switcher is still there after Launch work, and takes you back to Raw.
-  const raw = page.getByRole("button", { name: "Raw", exact: true }).first();
-  await expect(raw).toBeVisible();
-  await raw.click();
+  // The view switcher is still there after Launch work: Form takes you back, and Edit YAML is
+  // under the form's Advanced (#1362).
+  const form = page.getByRole("button", { name: "Form", exact: true }).first();
+  await expect(form).toBeVisible();
+  await form.click();
+  await page.getByRole("button", { name: "Edit YAML", exact: true }).first().click();
   const editor = page.locator(".orca-config__rawview textarea").first();
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await shot("1112-config-raw-after-launch-work");
@@ -392,6 +394,26 @@ test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane,
   // structured edits, so the YAML the desktop's own first run now writes (#1200) is asserted in
   // `../first-run.test.ts` instead of here.
   expect(await editor.inputValue()).toContain('"version": 1');
+});
+
+test("#1362 the settings form is short on the seeded workspace", async () => {
+  await frame(1280, 900);
+  await surface("Config");
+  await press("Form");
+  const advanced = page.getByRole("region", { name: "Advanced" });
+  await expect(advanced).toBeVisible({ timeout: 30_000 });
+  // Every advanced group starts collapsed.
+  for (const toggle of await advanced.locator(".orca-config__disclosure").all())
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const height = await page
+    .locator(".orca-config__body")
+    .first()
+    .evaluate((el) => el.scrollHeight);
+  test.info().annotations.push({ type: "config-form-height", description: `${height} px at 1280×900` });
+  // 0.8.1 drew this seed's form 85,515 px tall at 1280×900, key by key (#1362). The short view
+  // measured 20,831 px; the bound leaves room for copy, not for a group drawn open.
+  expect(height).toBeLessThan(30_000);
+  await shot("1362-config-short-view");
 });
 
 test("#1194 permission cards name their run and show how long they have waited", async () => {

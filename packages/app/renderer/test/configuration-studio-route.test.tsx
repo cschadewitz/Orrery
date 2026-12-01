@@ -322,7 +322,7 @@ function setup({
     },
   };
 }
-const command = () => screen.getByLabelText<HTMLInputElement>(/^commandagents\[0\]\.command/);
+const command = () => screen.getByLabelText<HTMLInputElement>(/^Commandagents\[0\]\.command/);
 
 describe.each(THEMES)("wired configuration route in %s", (theme) => {
   it("keeps a pending variant review across unrelated Studio rerenders", async () => {
@@ -330,7 +330,7 @@ describe.each(THEMES)("wired configuration route in %s", (theme) => {
     setTheme(theme);
     await screen.findByRole("group", { name: "Configuration" });
     fireEvent.change(command(), { target: { value: "draft-command" } });
-    fireEvent.click(screen.getByRole("button", { name: "agents entry variant" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agents entry variant" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "ssh" }));
     expect(screen.getByRole("button", { name: "Confirm variant change" })).toBeTruthy();
     expect(f.writes).toHaveLength(0);
@@ -338,7 +338,7 @@ describe.each(THEMES)("wired configuration route in %s", (theme) => {
     act(() => f.fake.connect({ ...f.fake.connection }));
     expect(screen.getByRole("button", { name: "Confirm variant change" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Confirm variant change" }));
-    expect(screen.queryByLabelText(/^commandagents/)).toBeNull();
+    expect(screen.queryByLabelText(/^Commandagents/)).toBeNull();
     expect(screen.getByLabelText<HTMLInputElement>(/^hostnameagents/).value).toBe("");
     expect(f.writes).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
@@ -399,11 +399,11 @@ it("keeps the draft across surface navigation and asks before replacing it with 
   fireEvent.click(screen.getByRole("button", { name: "Back to Config" }));
   expect(command().value).toBe("retained-command");
   expect(f.fake.calls.filter((c) => c.method === "config.get")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit YAML" }));
   expect(screen.getByRole("region", { name: "Replace configuration draft" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(command().value).toBe("retained-command");
-  fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit YAML" }));
   fireEvent.click(screen.getByRole("button", { name: "Discard draft and switch" }));
   expect(screen.getByLabelText<HTMLTextAreaElement>("orca.config.yaml").value).toBe(CONFIG_TEXT);
   expect(f.writes).toHaveLength(0);
@@ -411,7 +411,7 @@ it("keeps the draft across surface navigation and asks before replacing it with 
 it("shows structured metadata absence honestly and keeps raw writes authority-gated", async () => {
   const f = setup({ metadata: false, writable: false });
   await screen.findByText("Structured metadata unavailable");
-  fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit YAML" }));
   expect(screen.getByLabelText<HTMLTextAreaElement>("orca.config.yaml").readOnly).toBe(true);
   expect(f.writes).toHaveLength(0);
 });
@@ -462,7 +462,7 @@ it.each(["navigation", "target", "read authority"])(
     const f = setup({ variant: true });
     await screen.findByRole("group", { name: "Configuration" });
     fireEvent.change(command(), { target: { value: "retained-command" } });
-    fireEvent.click(screen.getByRole("button", { name: "agents entry variant" }));
+    fireEvent.click(screen.getByRole("button", { name: "Agents entry variant" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "ssh" }));
     const confirm = screen.getByRole("button", { name: "Confirm variant change" });
     if (change === "navigation") {

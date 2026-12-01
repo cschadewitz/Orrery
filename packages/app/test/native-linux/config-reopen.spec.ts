@@ -28,10 +28,10 @@ test.afterAll(async () => {
   await session?.stop();
 });
 
-/** Config > Raw: replace the document, Validate and review, Save, Apply, as a person would. */
+/** Config > Edit YAML: replace the document, Validate and review, Save, Apply, as a person would. */
 async function saveRawConfig(page: Page, text: string): Promise<void> {
   await openConfig(page);
-  await page.getByRole("button", { name: "Raw", exact: true }).click();
+  await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
   await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();

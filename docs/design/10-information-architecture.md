@@ -99,7 +99,13 @@ well as a Runs surface**: Plan owns what is in it and names it — "Work item" f
 row's inspector, "Risk" for a selected risk's status, held items and journal entries, and
 "Relationships" for the graph's inspector (blocked by, blocks, waive). Config is `orca.config.yaml` as a reviewed form over the schema the daemon describes, beside
 the raw file, with the permission sidecar as its second document. As of 0.7.0 it is the
-configuration studio: Save is reviewed and Apply is separate. Its header also opens **Launch
+configuration studio: Save is reviewed and Apply is separate. As of 0.9.0 the form is short
+(#1362): each key has a label in words, a group and a tier in `config/structured-form/presentation.ts`.
+Default keys (per agent its id, name, command, arguments, roles and default model; for the
+workspace where work happens, the folder or repository and the base branch) are drawn first.
+Advanced keys sit under **Advanced** in named groups that are collapsed disclosures, and hidden
+keys stay in the file, named where the file sets them. **Edit YAML**, the raw file, is under
+Advanced; the header's **Form** comes back from it. Its header also opens **Launch
 work** and **Templates**, and the first-run setup and local diagnostics sections sit at its
 top (`60-implementation.md`, `90-setup-launch-and-maintenance.md`). The workflow viewer
 (#177), where `orca://workflow/…` lands, moved to the Workflows surface with the editor.
@@ -210,7 +216,7 @@ one is worth keeping in mind before a new form is added:
   **`orca://workflow/…` is built as of #177** and lands on the viewer, now on the Workflows
   surface (#181), with `?run=` overlaying that run's path over the graph and `?edit` opening
   the editor on the workflow's draft. With no workflow named, the surface is the list of
-  workflows; Config (`⌘6`) is the configuration form and the raw file, and `orca://config` or
+  workflows; Config (`⌘6`) is the configuration form and the raw file (Edit YAML), and `orca://config` or
   `orca://config/permissions` focuses one of its two documents.
 - **`orca://agent/…` was missing.** The Agents surface shipped in v0.4.0 and the palette lists
   agents, and every palette entry has to hand back a canonical URL.

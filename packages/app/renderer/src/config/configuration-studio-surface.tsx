@@ -13,6 +13,7 @@ import { useConfig } from "./config-context.js";
 import { sameEditorTarget } from "./configuration-adapter.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 import { StructuredForm } from "./structured-form/structured-form.js";
+import { PRESENTATION } from "./structured-form/presentation.js";
 import { pathLabel } from "./structured-form/collection-model.js";
 import { RawView } from "./raw-view.js";
 import { CapabilityPreview } from "./capability-preview-view.js";
@@ -80,7 +81,7 @@ export function ConfigurationStudioSurface({
   );
   useEffect(() => {
     if (open === "config") switchMode("raw");
-    // The permissions file lives under Form and Raw (#1356): its link leaves Templates for the
+    // The permissions file lives under Form and Edit YAML (#1356): its link leaves Templates for the
     // view the person was in, which keeps any unsaved configuration draft as it is.
     if (open === "permissions") showTemplates(false);
     // A repeated identical link is a new request: it lands again after the person chose Templates.
@@ -115,7 +116,7 @@ export function ConfigurationStudioSurface({
   const state = studio?.state;
   const review = studio?.review;
   const generation = data?.generation;
-  // Form and Raw are the configuration; Templates and Launch work show only themselves (#1356).
+  // Form and Edit YAML are the configuration; Templates and Launch work show only themselves (#1356).
   const settings = !launch && !templates;
   // Setup done and a configuration to read: the form comes first and setup folds below it.
   const [done, setDone] = useState(false);
@@ -151,20 +152,18 @@ export function ConfigurationStudioSurface({
             >
               Templates
             </button>
-            {(["form", "raw"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                className={`orca-seg__btn ${textClass("label")}`}
-                aria-pressed={!launch && !templates && (studio?.mode ?? "form") === mode}
-                onClick={() => {
-                  onCloseLaunch?.();
-                  switchMode(mode);
-                }}
-              >
-                {mode === "form" ? "Form" : "Raw"}
-              </button>
-            ))}
+            {/* Edit YAML is under the form's Advanced (#1362); Form is the way back from it. */}
+            <button
+              type="button"
+              className={`orca-seg__btn ${textClass("label")}`}
+              aria-pressed={!launch && !templates && (studio?.mode ?? "form") === "form"}
+              onClick={() => {
+                onCloseLaunch?.();
+                switchMode("form");
+              }}
+            >
+              Form
+            </button>
           </div>
         }
       />
@@ -206,7 +205,7 @@ export function ConfigurationStudioSurface({
               {replace && (
                 <section aria-label="Replace configuration draft">
                   <Text style="body">
-                    Switching to {replace === "raw" ? "Raw" : "Form"} replaces the unsaved draft. Keep editing or
+                    Switching to {replace === "raw" ? "Edit YAML" : "Form"} replaces the unsaved draft. Keep editing or
                     explicitly discard it.
                   </Text>
                   <Button
@@ -238,12 +237,15 @@ export function ConfigurationStudioSurface({
                       configurationReferenceChoices(studio.value, templateStudio?.adapter.current, path)
                     }
                     onShowRaw={() => switchMode("raw")}
+                    presentation={PRESENTATION}
+                    spelling=""
                   />
                 ) : (
                   <StateView
                     kind="empty"
                     title="Structured metadata unavailable"
                     body="Use the authorized raw editor; values are not inferred from the legacy schema."
+                    action={{ label: "Edit YAML", onClick: () => switchMode("raw") }}
                   />
                 )
               ) : (

@@ -43,6 +43,12 @@ is attached to a daemon somebody else started) and Config reads a configuration,
 the settings form, folded to its heading and a **Show project setup** button (#1356). It opens by
 itself while a step, a recovery or the last action's outcome wants the person.
 
+The settings form a first run lands on is its short view (#1362): about fifteen controls, the
+agent's id, name, command, roles and default model and where work happens, each labelled in
+words. Everything else is one click deeper under **Advanced**, in named groups, and Edit YAML is
+there too. Hosts and Remote daemons are not drawn while only this computer is listed and no
+remote daemon is set.
+
 First-run setup prepares a workspace before there is a daemon to talk to. It covers:
 - choosing directories, then **reviewing** them before any file is created
 - creating a reviewed private workspace and sample files
@@ -81,7 +87,7 @@ contents stay in the main process until they are saved. There is no in-app viewe
 **Where:** `template-authoring/` (start at its `README.md`), the **Templates** position of
 Config's header control. Templates and Launch work show only themselves: Permissions, the rule
 judge, Remote daemons, the managed-server host sections, Workspace storage and App preferences
-belong to the Form and Raw views and are not drawn under either (#1356). Under Form and Raw the
+belong to the Form and Edit YAML views and are not drawn under either (#1356). Under them the
 read-only `orca.permissions.json` text is folded behind **Show orca.permissions.json**, since
 the policy list above it says what it grants; `orca://config/permissions` opens and focuses it.
 

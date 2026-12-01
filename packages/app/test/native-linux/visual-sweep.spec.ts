@@ -259,10 +259,10 @@ async function explore(page: Page, surface: string) {
     });
 }
 
-/** Config > Raw: replace the document, Validate and review, Save, Apply, as a person would. */
+/** Config > Edit YAML: replace the document, Validate and review, Save, Apply, as a person would. */
 async function saveRawConfig(page: Page, text: string, label: string) {
   await openSurface(page, "Config");
-  await page.getByRole("button", { name: "Raw", exact: true }).click();
+  await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
   await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
   await capture(page, `${label}-raw-pasted`);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
@@ -375,7 +375,7 @@ async function deepViews(page: Page, prefix: string) {
     page.locator("main article, main [role=listitem]").first().click({ timeout: 5000 }),
   );
   await step("config-templates", "Config", () => click("Templates"));
-  await step("config-raw", "Config", () => click("Raw"));
+  await step("config-raw", "Config", () => click("Edit YAML"));
   await step("config-form", "Config", () => click("Form"));
   await step("machines-watch", "Machines", () => click(/^Watch a machine/, false));
   await closeOverlays(page);
