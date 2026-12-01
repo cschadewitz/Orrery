@@ -77,6 +77,9 @@ export function ConfigurationStudioSurface({
   );
   useEffect(() => {
     if (open === "config") switchMode("raw");
+    // The permissions file lives under Form and Raw (#1356): its link leaves Templates for the
+    // view the person was in, which keeps any unsaved configuration draft as it is.
+    if (open === "permissions") showTemplates(false);
   }, [open, switchMode]);
   const save = useRef(() => {
     void studio?.save(policyConfirmed);

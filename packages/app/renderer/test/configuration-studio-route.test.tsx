@@ -273,12 +273,26 @@ function setup({
   cleanupFns.push(fake.install());
   const h = harness("darwin", bridge.preferences);
   cleanupFns.push(h.dispose);
+  /* The app's route, as App.tsx hands it to Config: a launch route or a config document. */
+  let route!: (next: { launch?: boolean; open?: ConfigDocument }) => void;
   function Navigation() {
     const [config, setConfig] = useState(true);
+    const [current, setCurrent] = useState<{ launch?: boolean; open?: ConfigDocument }>(open ? { open } : {});
+    route = (next) => act(() => setCurrent(next));
     return (
       <>
         <button onClick={() => setConfig((v) => !v)}>{config ? "Go to Runs" : "Back to Config"}</button>
-        {config ? <ConfigSurface connection="live" {...(open ? { open } : {})} /> : <p>Runs surface</p>}
+        {config ? (
+          <ConfigSurface
+            connection="live"
+            {...(current.open ? { open: current.open } : {})}
+            {...(current.launch
+              ? { launch: <section aria-label="Guided launch" />, onCloseLaunch: () => route({}) }
+              : {})}
+          />
+        ) : (
+          <p>Runs surface</p>
+        )}
       </>
     );
   }
@@ -292,6 +306,7 @@ function setup({
   return {
     fake,
     writes,
+    route: (next: { launch?: boolean; open?: ConfigDocument }) => route(next),
     changeTarget: () => {
       target = {
         ...target,
@@ -627,8 +642,8 @@ describe("a disabled Apply names the reason it is disabled (#1210)", () => {
     setup({ applyOutcome: "restart-required" });
     fireEvent.click(await saveReviewed());
     await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
+    expect(await screen.findByText(/Saved source state: waiting for a daemon restart/)).toBeTruthy();
     expect(document.body.textContent).not.toContain("restart-required");
-    expect(screen.getByText(/Saved source state: waiting for a daemon restart/)).toBeTruthy();
     cleanup();
     setup({ applyOutcome: "restart-required", source: "saved" });
     fireEvent.click(await saveReviewed());
@@ -760,5 +775,37 @@ describe("the settings form comes first on Config (#1356)", () => {
     expect(screen.getByRole("button", { name: "Hide orca.permissions.json" }).getAttribute("aria-expanded")).toBe(
       "true",
     );
+  });
+
+  it("reaches the permissions file from Templates without discarding a config draft", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    fireEvent.change(command(), { target: { value: "retained-command" } });
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    expect(screen.queryByRole("region", { name: "Permissions file" })).toBeNull();
+    f.route({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    expect(screen.getByRole("button", { name: "Form" }).getAttribute("aria-pressed")).toBe("true");
+    expect(command().value).toBe("retained-command");
+    expect(screen.queryByRole("group", { name: "Replace configuration draft" })).toBeNull();
+    expect(f.writes).toHaveLength(0);
+  });
+
+  it("reaches the permissions file from Launch work, keeping the config draft", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    const header = screen.getByRole("group", { name: "View" });
+    fireEvent.change(command(), { target: { value: "retained-command" } });
+    f.route({ launch: true });
+    expect(screen.getByRole("region", { name: "Guided launch" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Permissions" })).toBeNull();
+    f.route({ open: "permissions" });
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    await waitFor(() => expect(document.activeElement).toBe(file));
+    expect(screen.queryByRole("region", { name: "Guided launch" })).toBeNull();
+    expect(command().value).toBe("retained-command");
+    // The same Config, not a fresh mount: its header is the element it was before Launch work.
+    expect(screen.getByRole("group", { name: "View" })).toBe(header);
   });
 });
