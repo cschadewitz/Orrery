@@ -25,8 +25,9 @@
  * still open; a backend that waits on something else gives the wait up then. This file ships none, and none of the ones there are
  * holds a credential: the stand-in model and its two faces for real agents (stand-in/), and
  * the backend for a hosted model (hosted-backend.js), which hands a call to a provider proxy's
- * socket file. The key is the proxy's, in another process; nothing gives a run a proxy's
- * socket yet (#1392, docs/performance/memory-benchmark/CREDENTIALS.md).
+ * socket file. The key is the proxy's, in another process. A run is given a proxy's socket by
+ * the harness's `proxies` option (`run.js --proxy`); nothing starts a proxy for a run yet
+ * (#1392, docs/performance/memory-benchmark/CREDENTIALS.md).
  *
  * `observe`, when given, is shown the text of every call's request (`prompt`) and of its answer
  * (`output`) as `observe({ requestIndex, agentId, place, text })`: the leak detector's view of

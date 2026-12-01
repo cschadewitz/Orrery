@@ -13,8 +13,16 @@
  * task, configuration, arm and seed against the stand-in model are equal.
  *
  * A figure nobody measured is null, because a zero would be a claim: `costMicroUsd` (what the
- * model calls would be billed, in millionths of a dollar; the stand-in model has no price) and
- * `leaks`. A cost total is null when any request it covers is.
+ * model calls were billed, in millionths of a dollar) and `leaks`. A request has a cost only
+ * when every agent of its run was answered through a provider proxy: it is what those proxies
+ * spent while the request ran, as they priced the provider's own usage (provider-proxy.js).
+ * The stand-in model has no price. A cost total is null when any request it covers is.
+ *
+ * A run fails for `accounting` when its cost cannot be stood behind: a proxy stopped
+ * forwarding because it could no longer say what a call cost, a proxy's state could not be
+ * read, or a proxy counted other calls than the run's backend handed to it. When the counts
+ * do not agree at the end of a run, no request of that run has a cost and its total has none:
+ * a figure that may hold another caller's spend is not a measurement of the run.
  *
  * **Leaks** (leaks.js). A request is a leak probe when its task names canaries it must not
  * see. `leakProbe` says which of three things happened, and they are not the same:
@@ -51,11 +59,11 @@
  */
 import { LEAK_PLACES } from "./leaks.js";
 
-export const REPORT_SCHEMA_VERSION = 3;
+export const REPORT_SCHEMA_VERSION = 4;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
-export const FAILURE_REASONS = ["missing-version", "setup", "request-error", "timeout", "cleanup"];
+export const FAILURE_REASONS = ["missing-version", "setup", "request-error", "timeout", "cleanup", "accounting"];
 export const LEAK_PROBES = ["none", "complete", "incomplete"];
 export const QUALIFYING = ["cost", "leaks", "grades"];
 

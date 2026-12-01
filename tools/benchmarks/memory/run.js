@@ -5,7 +5,7 @@
  *   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory
  *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
  *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE]
- *     [--summary] [--verbose]
+ *     [--proxy provider=SOCKET,STATE]... [--summary] [--verbose]
  *
  * `--task`, `--configuration` and `--arm` take comma-separated lists; every combination runs,
  * for every seed, one after another. The JSON report goes to --output (refusing to overwrite) or
@@ -16,6 +16,12 @@
  * `--agents` is the directory install-agents.js installed the real agents in; a configuration
  * of the stand-in agent needs none.
  *
+ * `--proxy` names a provider proxy that is already running (provider-proxy.js): its socket
+ * file and its state file. The agents of that provider are then answered through it, and a
+ * request's cost is what the proxy spent while it ran. This command starts no proxy and is
+ * given no key: whoever starts the proxy holds it. Without `--proxy` every agent is answered by
+ * the stand-in model and no run has a cost.
+ *
  * Each run has its own directory under --scratch (the OS temp directory by default) for its
  * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
  * touches a real ORCA store. docs/performance/memory-benchmark/README.md describes the tasks,
@@ -25,12 +31,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ARMS } from "./arms.js";
 import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
 import { runBenchmark } from "./harness.js";
+import { PROVIDERS } from "./provider-proxy.js";
 import { validateReport } from "./report.js";
 import { summarize } from "./summarize.js";
 
@@ -39,7 +46,8 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 function usage(message) {
   process.stderr.write(
     `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
-      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] [--summary] [--verbose]\n`,
+      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] ` +
+      `[--proxy provider=SOCKET,STATE] [--summary] [--verbose]\n`,
   );
   process.exit(2);
 }
@@ -60,6 +68,7 @@ try {
       "request-timeout-ms": { type: "string" },
       "orca-cli": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
       output: { type: "string" },
+      proxy: { type: "string", multiple: true, default: [] },
       summary: { type: "boolean", default: false },
       verbose: { type: "boolean", default: false },
     },
@@ -92,6 +101,15 @@ for (const entry of args.model) {
   if (at <= 0 || at === entry.length - 1) usage("--model takes agent=model");
   models[entry.slice(0, at)] = entry.slice(at + 1);
 }
+const proxies = {};
+for (const entry of args.proxy) {
+  const [, provider, socketPath, stateFile] = /^([a-z]+)=([^,]+),([^,]+)$/.exec(entry) ?? [];
+  if (!provider || !Object.hasOwn(PROVIDERS, provider))
+    usage(`--proxy takes provider=SOCKET,STATE, with a provider of ${Object.keys(PROVIDERS).join(", ")}`);
+  if (!isAbsolute(socketPath) || !isAbsolute(stateFile)) usage("--proxy takes absolute paths");
+  if (Object.hasOwn(proxies, provider)) usage(`--proxy names ${provider} twice`);
+  proxies[provider] = { socketPath, stateFile };
+}
 const requestTimeoutMs = args["request-timeout-ms"] === undefined ? undefined : Number(args["request-timeout-ms"]);
 if (requestTimeoutMs !== undefined && !(Number.isInteger(requestTimeoutMs) && requestTimeoutMs > 0))
   usage("--request-timeout-ms takes a positive whole number");
@@ -115,6 +133,7 @@ const report = await runBenchmark({
   arms,
   seeds,
   models,
+  proxies,
   ...(args.agents === undefined ? {} : { agentsDir: resolve(args.agents) }),
   scratch: resolve(args.scratch),
   keep: args.keep,

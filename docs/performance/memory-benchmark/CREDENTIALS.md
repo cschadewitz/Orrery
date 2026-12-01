@@ -189,7 +189,9 @@ the call is made. A count of calls in flight does not do that.
   it rests on a reading. So a rate limit (429), an overloaded provider (529) and a refused
   request (400) each fail the run, by name, where an agent would have retried. A reservation
   is given back without usage only when no connection was made, so that nothing of the call
-  left the runner. An error can be added as not billed when the provider says so in writing,
+  left the runner: the provider could not be reached, or the caller had gone by the time its
+  call could be forwarded, and such a call is not forwarded and is counted as refused
+  (`caller-gone`). An error can be added as not billed when the provider says so in writing,
   with the page it says it on.
 - **When usage cannot be read or priced** (an answer that broke off, a successful answer with
   no usage, a kind of token the model has no price for), the reservation stays as spend, in
@@ -399,10 +401,17 @@ can be cancelled by the gateway; one that fails in any of those ways is a 502 to
 not made again, and leaves what the proxy reserved for it to the proxy. One of its
 tests runs a whole benchmark run through gateway, backend, proxy and a stand-in provider, and
 finds the report equal to the stand-in model's own and the proxy's tokens equal to the
-report's. The comparison of counts above is `countProblems` there. What is not built: nothing
-starts a proxy for a run or gives a run its socket, and a report does not take its cost from a
-proxy, so a report's cost is still not measured and does not qualify (`costMicroUsd` stays
-null and `qualifies.cost` stays `false`).
+report's. The comparison of counts above is `countProblems` there.
+
+A run can be given a proxy (`run.js --proxy provider=SOCKET,STATE`, `proxies` in the harness).
+Its agents of that provider are answered through the proxy's socket. A request's cost in the
+report is what the run's proxies spent while it ran, read from each proxy's state file when no
+call is outstanding on it; a run has a cost only when every one of its agents went through a
+proxy. A run fails, with the reason `accounting`, when a proxy stopped forwarding, when a
+proxy's state cannot be read, or when a proxy counted other calls than the run's backend
+handed to it. What is not built: no job starts a proxy, and the harness that reads the state
+file is still a process of the account that runs the agents, so a report's cost does not
+qualify (`qualifies.cost` stays `false`).
 
 ## What is left
 

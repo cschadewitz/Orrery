@@ -9,8 +9,9 @@
  * No test here has a real key or calls a real provider. Every proxy is a stand-in proxy, which
  * takes a canary and no key.
  */
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { childBundle } from "@orca/testing/child-bundle";
 
+import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { countProblems, eventsOf, hostedBackend } from "../benchmarks/memory/hosted-backend.js";
@@ -110,11 +112,12 @@ async function proxyFor(upstream, { name = "anthropic", prices = PRICES, ceiling
     prices,
     ceilingMicroUsd,
     socketPath: join(dir, "s"),
+    stateFile: join(dir, "state.json"),
     canary: CANARY,
     standInHost: upstream.host,
   });
   open.push(proxy);
-  return proxy;
+  return Object.assign(proxy, { stateFile: join(dir, "state.json") });
 }
 
 /**
@@ -654,4 +657,252 @@ describe("a benchmark run through the gateway, the backend, a proxy and a provid
     },
     RUN_TIMEOUT,
   );
+});
+
+describe("a run that is given a proxy", () => {
+  const RUN_TIMEOUT = 180_000;
+  let cli;
+  let definitionDirs;
+  beforeAll(async () => {
+    const built = childBundle("memory-benchmark-daemon", {
+      entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
+    });
+    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    cli = built.main;
+    // The stand-in agent as an agent of a hosted provider, and a configuration of it.
+    const dir = join(scratch, "hosted-definitions");
+    const agent = JSON.parse(await readFile(join(BENCHMARK_DIR, "agents/stand-in.json"), "utf8"));
+    await mkdir(join(dir, "agents"), { recursive: true });
+    await mkdir(join(dir, "configurations"), { recursive: true });
+    await writeFile(
+      join(dir, "agents/stand-in-hosted.json"),
+      JSON.stringify({ ...agent, id: "stand-in-hosted", provider: "anthropic" }),
+    );
+    await writeFile(
+      join(dir, "configurations/hosted.json"),
+      JSON.stringify({
+        id: "hosted",
+        description: "The stand-in agent, answered through a provider proxy.",
+        workflow: "memory-bench-single",
+        roles: { "bench-worker": "stand-in-hosted" },
+      }),
+    );
+    definitionDirs = [BENCHMARK_DIR, dir];
+  });
+
+  /**
+   * A stand-in provider that answers as the run's own stand-in model would, a stand-in proxy
+   * in front of it, and the options of a run that is given that proxy. `answer(n, usual)`
+   * may answer the provider's n-th call with something else.
+   */
+  async function hostedRun(name, { seed = 3, answer = (n, usual) => usual() } = {}) {
+    const task = loadDefinitions(definitionDirs).tasks.get("smoke");
+    let model = null;
+    let requestIndex = 0;
+    const upstream = await provider(async (got) => {
+      const usual = async () => {
+        const made = await model.handle({ requestIndex, path: got.url, body: JSON.parse(got.body) });
+        return { status: made.status, body: made.body };
+      };
+      return answer(upstream.seen.length, usual);
+    });
+    const proxy = await proxyFor(upstream, { prices: { [STAND_IN_MODEL]: PLAIN } });
+    const options = {
+      definitionDirs,
+      tasks: ["smoke"],
+      configurations: ["hosted"],
+      arms: ["no-memory"],
+      seeds: [seed],
+      scratch: join(scratch, name),
+      orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+      proxies: { anthropic: { socketPath: proxy.socketPath, stateFile: proxy.stateFile } },
+      hooks: {
+        prepared: (dirs) => {
+          model = standInModel({ task, seed, root: dirs.root });
+          requestIndex = 0;
+        },
+        requestFinished: (dirs, index) => {
+          requestIndex = index + 1;
+        },
+      },
+    };
+    return { upstream, proxy, options };
+  }
+
+  it(
+    "has a cost for every request, which is what the proxy spent while it ran",
+    async () => {
+      const { upstream, proxy, options } = await hostedRun("priced");
+      const report = await runBenchmark(options);
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect([run.status, run.failure]).toEqual(["complete", null]);
+      // The proxy's own count, in its state file, is where the cost comes from.
+      const state = JSON.parse(await readFile(proxy.stateFile, "utf8"));
+      expect(state).toMatchObject({ stopped: null, refused: {}, reservedMicroUsd: 0 });
+      expect(state.forwarded).toBe(run.totals.modelCalls);
+      expect(upstream.seen).toHaveLength(state.forwarded);
+      const costs = run.requests.map((request) => request.costMicroUsd);
+      expect(costs.every((cost) => Number.isInteger(cost) && cost > 0)).toBe(true);
+      expect(costs.reduce((sum, cost) => sum + cost, 0)).toBe(state.spentMicroUsd);
+      expect(run.totals.costMicroUsd).toBe(state.spentMicroUsd);
+      // At $1 and $2 a million tokens the cost is bounded by the tokens the gateway counted,
+      // and differs from it only by the rounding up of each call.
+      const { input, output } = run.totals.tokens;
+      const exact = (input * PLAIN.input + output * PLAIN.output) / 1e6;
+      expect(state.spentMicroUsd).toBeGreaterThanOrEqual(Math.floor(exact));
+      expect(state.spentMicroUsd).toBeLessThanOrEqual(Math.ceil(exact) + state.forwarded);
+      // A cost that was read here, in the account that ran the agents, does not qualify.
+      expect(report.qualifies.cost).toBe(false);
+
+      // A second run on the same proxy is counted from where the first one ended.
+      const again = await runBenchmark({ ...options, scratch: join(scratch, "priced-again") });
+      expect(again.runs.map((made) => [made.status, made.failure])).toEqual([["complete", null]]);
+      expect(again.runs[0].totals.costMicroUsd).toBe(run.totals.costMicroUsd);
+      expect(proxy.state().spentMicroUsd).toBe(2 * run.totals.costMicroUsd);
+    },
+    2 * RUN_TIMEOUT,
+  );
+
+  it(
+    "has no cost when an agent of the run is not answered through a proxy",
+    async () => {
+      const { proxy, options } = await hostedRun("unpriced");
+      const report = await runBenchmark({ ...options, hooks: {}, configurations: ["stand-in"] });
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect([run.status, run.failure]).toEqual(["complete", null]);
+      expect(run.requests.map((request) => request.costMicroUsd)).toEqual(run.requests.map(() => null));
+      expect(run.totals.costMicroUsd).toBeNull();
+      expect(proxy.state()).toMatchObject({ forwarded: 0, refused: {} });
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "fails for accounting when the proxy stops, and starts no agent on a proxy that has stopped",
+    async () => {
+      const limited = { type: "error", error: { type: "rate_limit_error", message: "slow down" } };
+      const { upstream, proxy, options } = await hostedRun("stops", {
+        answer: (n, usual) => (n === 2 ? { status: 429, body: limited } : usual()),
+      });
+      const report = await runBenchmark(options);
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect(run.status).toBe("incomplete");
+      expect(run.failure.reason).toBe("accounting");
+      expect(run.failure.message).toBe(
+        "the anthropic proxy stopped forwarding: an answer with status 429 is not a success, and nothing says it was not billed",
+      );
+      expect(run.requests.find((request) => request.id === run.failure.request).costMicroUsd).toBeNull();
+      expect(run.totals.costMicroUsd).toBeNull();
+      expect(proxy.state().stopped).toMatch(/status 429/);
+
+      const calls = upstream.seen.length;
+      const next = await runBenchmark({ ...options, scratch: join(scratch, "stops-next") });
+      expect(next.runs[0].failure).toEqual({
+        request: null,
+        reason: "accounting",
+        message: `the anthropic proxy has stopped forwarding: ${proxy.state().stopped}`,
+      });
+      expect(next.runs[0].requests.every((request) => request.status === "not-run")).toBe(true);
+      expect(upstream.seen).toHaveLength(calls);
+    },
+    2 * RUN_TIMEOUT,
+  );
+
+  it(
+    "fails for accounting when the proxy counted a call the run did not make",
+    async () => {
+      const { proxy, options } = await hostedRun("another-caller");
+      let made = false;
+      const report = await runBenchmark({
+        ...options,
+        hooks: {
+          ...options.hooks,
+          // A call on the socket itself while the run is under way. The proxy refuses it (no
+          // such model) and counts it.
+          requestRan: async () => {
+            if (made) return;
+            made = true;
+            const direct = request({
+              socketPath: proxy.socketPath,
+              path: "/v1/messages",
+              method: "POST",
+              agent: false,
+            });
+            direct.end(JSON.stringify({ model: "model-with-no-price" }));
+            const [answered] = await once(direct, "response");
+            answered.resume();
+            await once(answered, "end");
+          },
+        },
+      });
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      const { forwarded } = proxy.state();
+      expect(run.status).toBe("incomplete");
+      expect(run.failure).toEqual({
+        request: null,
+        reason: "accounting",
+        message: `the anthropic proxy counted ${forwarded + 1} calls (${forwarded} forwarded, 1 refused) and the gateway's backend handed it ${forwarded}, of which ${forwarded} were answered`,
+      });
+      // The proxy spent, every request ran, and none of them has a cost: what was read from the
+      // proxy's total as each ended cannot be said to be that request's, so nor can the sum.
+      expect(proxy.state().spentMicroUsd).toBeGreaterThan(0);
+      expect(run.requests.map((each) => [each.status, each.costMicroUsd])).toEqual(
+        run.requests.map(() => ["ran", null]),
+      );
+      expect(run.totals.costMicroUsd).toBeNull();
+    },
+    RUN_TIMEOUT,
+  );
+
+  it(
+    "fails at setup when a proxy's state cannot be read, or is another proxy's",
+    async () => {
+      const { upstream, proxy, options } = await hostedRun("no-state");
+      const failureWith = async (stateFile, name) => {
+        const report = await runBenchmark({
+          ...options,
+          scratch: join(scratch, name),
+          proxies: { anthropic: { socketPath: proxy.socketPath, stateFile } },
+        });
+        expect(validateReport(report)).toEqual([]);
+        return report.runs[0].failure;
+      };
+      expect(await failureWith(join(scratch, "no-such-state.json"), "no-state-a")).toMatchObject({
+        reason: "setup",
+        message: expect.stringMatching(/^the anthropic proxy's state could not be read: ENOENT/),
+      });
+      const other = join(scratch, "other-state.json");
+      await writeFile(other, JSON.stringify({ ...proxy.state(), provider: "openai" }));
+      expect(await failureWith(other, "no-state-b")).toEqual({
+        request: null,
+        reason: "setup",
+        message: "the state file given for anthropic is another proxy's",
+      });
+      expect(upstream.seen).toEqual([]);
+    },
+    RUN_TIMEOUT,
+  );
+
+  it("takes --proxy on the command line only as a known provider with two absolute paths, once", () => {
+    const runJs = join(BENCHMARK_DIR, "run.js");
+    const refused = (...proxy) => {
+      const ran = spawnSync(
+        process.execPath,
+        [runJs, "--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", ...proxy],
+        { encoding: "utf8" },
+      );
+      expect(ran.status).toBe(2);
+      return ran.stderr.split("\n")[0];
+    };
+    expect(refused("--proxy", "elsewhere=/a,/b")).toBe(
+      "--proxy takes provider=SOCKET,STATE, with a provider of anthropic, openai",
+    );
+    expect(refused("--proxy", "anthropic=/a")).toMatch(/^--proxy takes provider=SOCKET,STATE/);
+    expect(refused("--proxy", "anthropic=a,/b")).toBe("--proxy takes absolute paths");
+    expect(refused("--proxy", "anthropic=/a,/b", "--proxy", "anthropic=/c,/d")).toBe("--proxy names anthropic twice");
+  });
 });
