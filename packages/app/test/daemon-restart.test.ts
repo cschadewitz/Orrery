@@ -81,13 +81,18 @@ describe("DaemonRestart", () => {
     const asked = await f.restart.restart();
     expect(asked).toMatchObject({ phase: "confirm", work: [RUN, ASK], confirmation: expect.any(String) });
     expect(f.calls).toEqual([]);
-    // Without the token, or with one main never issued, nothing is consent: a new confirmation.
-    const again = await f.restart.restart("forged");
+    // A token main never issued touches nothing, and leaves no confirmation behind.
+    const forged = await f.restart.restart("forged");
+    expect(forged).toMatchObject({ phase: "error", message: expect.stringMatching(/no longer matches/) });
+    expect(f.calls).toEqual([]);
+    expect((await f.restart.restart(asked.confirmation)).phase).toBe("error");
+    // A new explicit request asks again, and the old token stays retired.
+    const again = await f.restart.restart();
     expect(again.phase).toBe("confirm");
     expect(again.confirmation).not.toBe(asked.confirmation);
-    // The first token was retired when the second was issued.
-    expect((await f.restart.restart(asked.confirmation)).phase).toBe("confirm");
+    expect((await f.restart.restart(asked.confirmation)).phase).toBe("error");
     expect(f.calls).toEqual([]);
+    await f.restart.restart();
     // Work that appeared after the confirmation is asked about again.
     const late: DaemonRestartWork = { id: "run-2", kind: "run", label: "Second run" };
     const current = f.restart.state.confirmation;
@@ -101,19 +106,27 @@ describe("DaemonRestart", () => {
     expect(f.calls).toContain("stopDaemon");
   });
 
-  it("retires a confirmation when the connected daemon changes, even back to an owned one", async () => {
-    const f = rig({ work: [RUN] });
+  it("never lets a confirmation from one daemon restart another, even an idle one", async () => {
+    let work: DaemonRestartWork[] = [RUN];
+    const f = rig({ work: async () => work });
     const asked = await f.restart.restart();
+    // Daemon B, with nothing running.
     f.setTarget({ kind: "owned", key: "2:ws:inst-b" });
+    work = [];
     f.restart.refresh();
     expect(f.restart.state).toEqual({ phase: "ready" });
-    const next = await f.restart.restart(asked.confirmation);
-    expect(next.phase).toBe("confirm");
+    expect((await f.restart.restart(asked.confirmation)).phase).toBe("error");
     expect(f.calls).toEqual([]);
-    // A token is also bound without a refresh in between.
+    // Without a refresh in between too.
+    f.setTarget({ kind: "owned", key: "1:ws:inst-a" });
+    work = [RUN];
+    const onA = await f.restart.restart();
     f.setTarget({ kind: "owned", key: "3:ws:inst-c" });
-    expect((await f.restart.restart(next.confirmation)).phase).toBe("confirm");
+    work = [];
+    expect((await f.restart.restart(onA.confirmation)).phase).toBe("error");
     expect(f.calls).toEqual([]);
+    // A new explicit request on B restarts it.
+    expect((await f.restart.restart()).phase).toBe("restarted");
   });
 
   it("refuses at the stop when the daemon changed after admission closed, and reopens admission", async () => {
@@ -148,7 +161,9 @@ describe("DaemonRestart", () => {
     expect(f.restart.dismiss()).toEqual({ phase: "ready" });
     expect(f.calls).toEqual([]);
     // Dismissed is retired.
-    const fresh = await f.restart.restart(asked.confirmation);
+    expect((await f.restart.restart(asked.confirmation)).phase).toBe("error");
+    expect(f.calls).toEqual([]);
+    const fresh = await f.restart.restart();
     expect(fresh.phase).toBe("confirm");
     expect((await f.restart.restart(fresh.confirmation)).phase).toBe("restarted");
     expect(f.restart.dismiss()).toEqual({ phase: "ready" });

@@ -193,9 +193,9 @@ export class DaemonRestart {
   }
 
   /**
-   * Restart the app-owned daemon. `confirmation` is the token of the confirmation main asked for;
-   * it counts only for the daemon and the work it was asked about. Without one, or with a stale
-   * one, any running work turns this into a new `confirm`.
+   * Restart the app-owned daemon. Without `confirmation` this is a new request: any running work
+   * turns it into a `confirm`. With one, it must be the token of the pending confirmation for the
+   * connected daemon, or nothing is touched; it counts only for the work that confirmation listed.
    */
   async restart(confirmation?: string): Promise<DaemonRestartState> {
     if (this.busy || this.stranded) return this.state;
@@ -208,8 +208,15 @@ export class DaemonRestart {
     // Spent by answering: a token is good for one attempt on the daemon it was issued for.
     const pending = this.pending;
     this.pending = undefined;
-    const accepted: ReadonlySet<string> =
-      confirmation !== undefined && pending?.token === confirmation && pending.key === key ? pending.work : new Set();
+    // A supplied token answers one confirmation on one daemon. A stale, forged or other daemon's
+    // token is never a fresh request: it touches nothing (a late answer from A never restarts B).
+    if (confirmation !== undefined && (pending?.token !== confirmation || pending.key !== key)) {
+      this.refresh();
+      return this.fail(
+        "That confirmation no longer matches the connected daemon or its work, so nothing was restarted. Review it again.",
+      );
+    }
+    const accepted: ReadonlySet<string> = confirmation !== undefined && pending ? pending.work : new Set();
     this.busy = true;
     this.outcome = undefined;
     const token = randomUUID();
