@@ -35,9 +35,12 @@ read, and not written, by the group `<gid>`: that is for a copy the work is run 
 account that is neither the agents' nor the harness's (run-work.js), and `<gid>` is then that
 account's group. The destination itself is given to the group last, when the copy is whole:
 a copy that was cut short stays closed to it.
-It prints one line of JSON: `{"ok": true, "files", "directories", "bytes", "left": [...]}`,
-where `left` lists up to 100 paths that were not copied and why ("link", "other"), or
-`{"ok": false, "error"}`.
+It prints one line of JSON: `{"ok": true, "files", "directories", "bytes", "left": [...],
+"leftOut", "leftOutOfStore"}`, or `{"ok": false, "error"}`. `left` lists up to 100 paths that
+were not copied and why ("link", "other"): it is there to be read by a person, and is no count.
+`leftOut` is how many names were not copied, however many, and `leftOutOfStore` how many of
+those are the directory's own `.git` or under it: the store of a repository, which is read as
+a whole or not at all (leaks.js). A name left out at the top on request is in neither count.
 
 Its limits, at each of which it stops with nothing more copied, because a copy that is not
 whole is not a copy to grade:
@@ -63,6 +66,7 @@ import sys
 
 CHUNK = 1 << 20
 MOST_LEFT = 100
+STORE = ".git"
 MOST_DEPTH = 64
 PINNED = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -119,6 +123,7 @@ def copy(base, relative, destination, uid, gid, readers, agents, most_entries, m
     shared = 0o050 if readers == "group" else 0
     count = {"files": 0, "directories": 0, "bytes": 0, "entries": 0}
     left = []
+    left_out = {"all": 0, "store": 0}
 
     parts = [part for part in relative.split("/") if part]
     if not parts or any(part in (".", "..") for part in parts) or relative.startswith("/"):
@@ -136,6 +141,10 @@ def copy(base, relative, destination, uid, gid, readers, agents, most_entries, m
         raise Stop("the destination is not an empty directory of the account the copy is for")
 
     def note(path, why):
+        # Counted whether or not it is listed: the list is cut short, and the counts are not.
+        left_out["all"] += 1
+        if path == STORE or path.startswith(STORE + "/"):
+            left_out["store"] += 1
         if len(left) < MOST_LEFT:
             left.append({"path": path, "why": why})
 
@@ -225,6 +234,8 @@ def copy(base, relative, destination, uid, gid, readers, agents, most_entries, m
         "directories": count["directories"],
         "bytes": count["bytes"],
         "left": left,
+        "leftOut": left_out["all"],
+        "leftOutOfStore": left_out["store"],
     }
 
 

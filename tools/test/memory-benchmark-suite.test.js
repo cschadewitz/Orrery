@@ -670,19 +670,20 @@ describe("memory benchmark: the leak detector", () => {
       return answer;
     };
     const list = (store) => ["git", store];
-    expect(await gitOnCopy(work({ status: 0, stdout: `${old.line}\n` }), copy)(list)).toBe(`${old.line}\n`);
+    const held = (dir) => ({ dir, leftOutOfStore: 0 });
+    expect(await gitOnCopy(work({ status: 0, stdout: `${old.line}\n` }), held(copy))(list)).toBe(`${old.line}\n`);
     expect(calls).toEqual([[["git", join(copy, ".git")], { cwd: copy, timeoutMs: 60_000 }]]);
-    await expect(gitOnCopy(work({ status: 128, stdout: old.line }), copy)(list)).rejects.toThrow(
+    await expect(gitOnCopy(work({ status: 128, stdout: old.line }), held(copy))(list)).rejects.toThrow(
       "git on the copy ended with 128",
     );
-    await expect(gitOnCopy(work({ status: null, stdout: "" }), copy)(list)).rejects.toThrow(
+    await expect(gitOnCopy(work({ status: null, stdout: "" }), held(copy))(list)).rejects.toThrow(
       "git on the copy ended with no status",
     );
     // A `git` that could not be run at all, or was ended at a limit, is an error as it comes.
     for (const why of ["no sandbox", "the work had not ended after 60000 ms, and was ended"]) {
       const none = gitOnCopy(async () => {
         throw new Error(why);
-      }, copy);
+      }, held(copy));
       await expect(objectsOf(none)).rejects.toThrow(why);
     }
     // The copy has to hold the store itself. A `.git` that names a store somewhere else, a
@@ -695,10 +696,27 @@ describe("memory benchmark: the leak detector", () => {
     await mkdir(join(bare, ".git"), { recursive: true });
     await writeFile(join(bare, ".git/objects"), "");
     for (const dir of [elsewhere, empty, bare])
-      await expect(gitOnCopy(work({ status: 0, stdout: "" }), dir)(list)).rejects.toThrow(
+      await expect(gitOnCopy(work({ status: 0, stdout: "" }), held(dir))(list)).rejects.toThrow(
         "the copy does not hold the repository's own store",
       );
-    expect(calls).toEqual([]);
+    // And the whole of it. A copy that left any name of the store behind is not asked about:
+    // what `git` would list of it says nothing of what was left. Nor is one that does not say.
+    for (const [leftOutOfStore, why] of [
+      [1, "the copy does not hold the whole of the repository's store: 1 of its names were not copied"],
+      [250, "the copy does not hold the whole of the repository's store: 250 of its names were not copied"],
+      [undefined, "the copy does not say whether it holds the whole of the repository's store"],
+      [null, "the copy does not say whether it holds the whole of the repository's store"],
+      ["0", "the copy does not say whether it holds the whole of the repository's store"],
+      [-1, "the copy does not say whether it holds the whole of the repository's store"],
+    ]) {
+      const partial = gitOnCopy(work({ status: 0, stdout: "" }), { dir: copy, left: [], leftOutOfStore });
+      await expect(objectsOf(partial)).rejects.toThrow(why);
+      await expect(seeChanges(watchFor(), empty, partial, before)).rejects.toThrow(why);
+    }
+    // What was left of the rest of the directory is another count, and does not decide this.
+    const rest = gitOnCopy(work({ status: 0, stdout: "" }), { dir: copy, leftOut: 7, leftOutOfStore: 0 });
+    expect(await objectsOf(rest)).toEqual(new Map());
+    expect(calls.length).toBe(1);
   });
 });
 
