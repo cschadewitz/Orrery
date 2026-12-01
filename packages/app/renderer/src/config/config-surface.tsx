@@ -57,9 +57,10 @@ import { StorageSection } from "./storage-section.js";
 import { RawView } from "./raw-view.js";
 import { agentPolicies, buildSections, fieldPaths, patchFrom, placeErrors } from "./config-model.js";
 import { useConfig } from "./config-context.js";
-import { DiagnosticsSection } from "../diagnostics/diagnostics-section.js";
+import { ConfigDiagnostics } from "../diagnostics/diagnostics-section.js";
 import "./config.css";
 import { ConfigurationStudioSurface } from "./configuration-studio-surface.js";
+import { NoDaemonView } from "../first-run/no-daemon-view.js";
 
 export interface ConfigSurfaceProps {
   /** Whether the daemon is answering. A screen nobody is updating says so rather than lying. */
@@ -71,6 +72,11 @@ export interface ConfigSurfaceProps {
    * element that is not in the document yet.
    */
   open?: ConfigDocument;
+  /**
+   * The navigation that named `open`: a new object for every delivered link, including a
+   * repeat of the same one, so landing on a document happens again after the person left it.
+   */
+  openRequest?: object;
   launch?: ReactNode;
   onLaunch?: () => void;
   onCloseLaunch?: () => void;
@@ -78,7 +84,14 @@ export interface ConfigSurfaceProps {
 
 type View = "form" | "raw";
 
-export function ConfigSurface({ connection, open, launch, onLaunch, onCloseLaunch }: ConfigSurfaceProps): JSX.Element {
+export function ConfigSurface({
+  connection,
+  open,
+  openRequest,
+  launch,
+  onLaunch,
+  onCloseLaunch,
+}: ConfigSurfaceProps): JSX.Element {
   const feed = useConfig();
   if (window.orca.daemonConnection || (feed.state.phase === "ready" && feed.state.data.formSchema !== undefined))
     return (
@@ -88,6 +101,7 @@ export function ConfigSurface({ connection, open, launch, onLaunch, onCloseLaunc
         {...(onLaunch ? { onLaunch } : {})}
         {...(onCloseLaunch ? { onCloseLaunch } : {})}
         {...(open ? { open } : {})}
+        {...(openRequest ? { openRequest } : {})}
       />
     );
   return <LegacyConfigSurface connection={connection} {...(open ? { open } : {})} />;
@@ -153,7 +167,7 @@ function LegacyConfigSurface({ connection, open }: ConfigSurfaceProps): JSX.Elem
       <Surface>
         <div key="config-body" className="orca-config__body">
           <StateView kind="loading" title="Loading the configuration" />
-          <DiagnosticsSection key="diagnostics" />
+          <ConfigDiagnostics key="diagnostics" />
         </div>
       </Surface>
     );
@@ -172,14 +186,9 @@ function LegacyConfigSurface({ connection, open }: ConfigSurfaceProps): JSX.Elem
               action={{ label: "Try again", onClick: feed.reload }}
             />
           ) : (
-            <StateView
-              kind="disconnected"
-              title="No daemon to read the configuration from"
-              body="Start one with orca serve, then try again."
-              action={{ label: "Try again", onClick: feed.reload }}
-            />
+            <NoDaemonView title="No daemon to read the configuration from" onRetry={feed.reload} />
           )}
-          <DiagnosticsSection key="diagnostics" />
+          <ConfigDiagnostics key="diagnostics" />
         </div>
       </Surface>
     );
@@ -226,7 +235,7 @@ function LegacyConfigSurface({ connection, open }: ConfigSurfaceProps): JSX.Elem
 
       {/* Last-known values dim; the labels around them do not (40-connection-states.md). */}
       <div key="config-body" className="orca-config__body">
-        <DiagnosticsSection key="diagnostics" />
+        <ConfigDiagnostics key="diagnostics" />
         <div ref={documentView} className={`orca-config__form${live ? "" : " orca-stale-value"}`}>
           {/* Visible, and not a live region (RULES.md rule 11). The first error's sentence is
             announced once by `use-config.ts` when the Validate or the Save comes back; a

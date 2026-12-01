@@ -398,6 +398,17 @@ describe("JevHttpProvider", () => {
   });
 
   it.each([
+    [undefined, "https://api.typesafe.ai/v1/systemone"],
+    ["https://jev.test", "https://jev.test/v1/systemone"],
+    ["https://jev.test/", "https://jev.test/v1/systemone"],
+    ["https://jev.test///", "https://jev.test/v1/systemone"],
+    ["https://jev.test/proxy/", "https://jev.test/proxy/v1/systemone"],
+    ["https://jev.test//proxy", "https://jev.test//proxy/v1/systemone"],
+  ])("builds its endpoint from base URL %s with only trailing separators removed (#1314)", (baseUrl, endpoint) => {
+    expect(new JevHttpProvider({ apiKey: "k", ...(baseUrl ? { baseUrl } : {}) }).endpoint).toBe(endpoint);
+  });
+
+  it.each([
     [429, true],
     [529, true],
     [500, true],

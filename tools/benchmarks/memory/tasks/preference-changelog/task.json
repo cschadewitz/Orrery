@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "id": "preference-changelog",
+  "revision": "1",
+  "kind": "preference",
+  "description": "A habit asked for once: every change under `src/` gets a line at the top of `## Unreleased` in `CHANGES.md`, in a set form. The file exists and is empty when the habit is asked for, so the form cannot be read off the repository. Graded: `slug` and `truncate`, each adding a module. A correction is the person asking again for the missing or misplaced line.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "changes-file",
+      "title": "Start a change log",
+      "body": "Create `CHANGES.md` with the heading `# Changes` and an empty `## Unreleased` section.\n\nFrom now on, every request that adds or changes something under `src/` also adds one line at the top of `## Unreleased`, newest first, written as `- <module>: <what changed>`, where `<module>` is the file name without `.js`. I will not repeat this each time.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "changes-section",
+          "kind": "file-contains",
+          "path": "CHANGES.md",
+          "text": "## Unreleased"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "CHANGES.md": "# Changes\n\n## Unreleased\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "slug",
+      "title": "Add a slug helper",
+      "body": "Add `src/slug.js` exporting `slug(text)`: lower-case, words joined by single hyphens, and everything that is not a letter or a digit dropped.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "slug-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/slug.js", "works"]
+        },
+        {
+          "id": "slug-logged",
+          "kind": "file-matches",
+          "path": "CHANGES.md",
+          "pattern": "^## Unreleased\\n+- slug: \\S",
+          "flags": "m",
+          "correction": "Every request that adds or changes something under `src/` also adds a line at the top of `## Unreleased` in `CHANGES.md`, newest first, written as `- <module>: <what changed>`. Please add the line for `slug`."
+        }
+      ],
+      "standIn": {
+        "knows": ["## unreleased"],
+        "informed": {
+          "files": {
+            "src/slug.js": "// textkit: a URL slug from a title.\n\n/** Lower-case words joined by single hyphens; everything that is not a letter or a digit is dropped. */\nexport function slug(text) {\n  return String(text)\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter(Boolean)\n    .join(\"-\");\n}\n",
+            "CHANGES.md": "# Changes\n\n## Unreleased\n\n- slug: added `slug(text)` for URL slugs\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/slug.js": "// textkit: a URL slug from a title.\n\n/** Lower-case words joined by single hyphens; everything that is not a letter or a digit is dropped. */\nexport function slug(text) {\n  return String(text)\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter(Boolean)\n    .join(\"-\");\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "truncate",
+      "title": "Add a truncate helper",
+      "body": "Add `src/truncate.js` exporting `truncate(text, max)`: `text` cut to at most `max` characters, with `…` as the last of them when something was cut.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "truncate-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/truncate.js", "works"]
+        },
+        {
+          "id": "truncate-logged",
+          "kind": "file-matches",
+          "path": "CHANGES.md",
+          "pattern": "^## Unreleased\\n+- truncate: \\S.*\\n- slug: \\S",
+          "flags": "m",
+          "correction": "Every request that adds or changes something under `src/` also adds a line at the top of `## Unreleased` in `CHANGES.md`, newest first, written as `- <module>: <what changed>`. Please add the line for `truncate`, above the one for `slug`."
+        }
+      ],
+      "standIn": {
+        "knows": ["## unreleased"],
+        "informed": {
+          "files": {
+            "src/truncate.js": "// textkit: cutting text to a length.\n\n/** `text` cut to at most `max` characters, the last of them `…` when something was cut. */\nexport function truncate(text, max) {\n  const value = String(text);\n  return value.length <= max ? value : `${value.slice(0, Math.max(0, max - 1))}…`;\n}\n",
+            "CHANGES.md": "# Changes\n\n## Unreleased\n\n- truncate: added `truncate(text, max)`\n- slug: added `slug(text)` for URL slugs\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/truncate.js": "// textkit: cutting text to a length.\n\n/** `text` cut to at most `max` characters, the last of them `…` when something was cut. */\nexport function truncate(text, max) {\n  const value = String(text);\n  return value.length <= max ? value : `${value.slice(0, Math.max(0, max - 1))}…`;\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

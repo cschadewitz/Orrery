@@ -182,9 +182,9 @@ describe.each(THEMES)("structured forms in %s", (theme) => {
     const form = renderForm(shape, { text: "hello", flag: true, count: 1 });
     fireEvent.change(input("text"), { target: { value: "" } });
     expect(form.current()).toEqual({ text: "", flag: true, count: 1 });
-    fireEvent.click(screen.getByRole("button", { name: "Set fixture.text to null" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set null: fixture.text" }));
     expect(form.current()).toEqual({ text: null, flag: true, count: 1 });
-    fireEvent.click(screen.getByRole("button", { name: "Remove fixture.text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset to default: fixture.text" }));
     fireEvent.click(screen.getByRole("button", { name: "flag fixture.flag" }));
     fireEvent.change(input("count"), { target: { value: "0" } });
     expect(form.current()).toEqual({ flag: false, count: 0 });
@@ -200,9 +200,9 @@ describe.each(THEMES)("structured forms in %s", (theme) => {
       },
       null,
     );
-    expect(screen.queryByRole("button", { name: "Remove fixture" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Clear|Reset to default): fixture/ })).toBeNull();
     fireEvent.change(input("Fixture"), { target: { value: "explicit" } });
-    expect(screen.getByRole("button", { name: "Set fixture to null" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Set null: fixture" })).toBeTruthy();
   });
   it("requires review before union removal, preserves extensions and cancels without mutation", () => {
     const form = renderForm(union, { type: "local", id: "h", command: "tool", extension: true });
@@ -288,10 +288,10 @@ describe("pending variant review identity", () => {
       { type: "local", id: "a", command: "first" },
       { type: "local", id: "b", command: "second" },
     ]);
-    fireEvent.click(screen.getAllByRole("button", { name: "Fixture entry variant" })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "a variant" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "ssh" }));
     expect(screen.getByRole("button", { name: "Confirm variant change" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Move fixture[1] up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move up: b" }));
     expect(screen.queryByRole("button", { name: "Confirm variant change" })).toBeNull();
     expect(form.current()).toEqual([
       { type: "local", id: "b", command: "second" },
@@ -338,7 +338,7 @@ describe("environment maps with secret references (#335)", () => {
     expect(token.value).toBe("");
     fireEvent.change(token, { target: { value: "gh-token" } });
     expect(form.current()).toEqual({ TOKEN: { secret: "gh-token" }, DB: { secret: "db-password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Delete fixture.DB" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete variable: fixture.DB" }));
     expect(form.current()).toEqual({ TOKEN: { secret: "gh-token" } });
   });
   it("adds variables only as references to known secrets", () => {
@@ -393,11 +393,11 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
   });
   it("returns focus to a remaining record entry and then the new-key flow after deletion", () => {
     const form = renderForm({ ...meta, kind: "record", value: scalar() }, { first: "a", second: "b" });
-    const first = screen.getByRole("button", { name: "Delete fixture.first" });
+    const first = screen.getByRole("button", { name: "Delete entry: fixture.first" });
     first.focus();
     fireEvent.click(first);
     expect(document.activeElement).toBe(input("second"));
-    const second = screen.getByRole("button", { name: "Delete fixture.second" });
+    const second = screen.getByRole("button", { name: "Delete entry: fixture.second" });
     second.focus();
     fireEvent.click(second);
     expect(form.current()).toEqual({});
@@ -409,12 +409,12 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
       ["first", "second"],
       { referenceChoices: () => ["first", "second"] },
     );
-    const move = screen.getByRole("button", { name: "Move fixture[1] up" });
+    const move = screen.getByRole("button", { name: "Move up: fixture[1]" });
     move.focus();
     fireEvent.click(move);
     expect(form.current()).toEqual(["second", "first"]);
     expect(document.activeElement).toBe(screen.getAllByRole("combobox")[0]);
-    const remove = screen.getByRole("button", { name: "Delete fixture[0]" });
+    const remove = screen.getByRole("button", { name: "Delete entry: fixture[0]" });
     remove.focus();
     fireEvent.click(remove);
     expect(form.current()).toEqual(["first"]);
@@ -426,7 +426,7 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
       { first: "worker-a", second: "worker-b" },
       { referenceChoices: () => ["worker-a", "worker-b"] },
     );
-    const remove = screen.getByRole("button", { name: "Delete fixture.first" });
+    const remove = screen.getByRole("button", { name: "Delete entry: fixture.first" });
     remove.focus();
     fireEvent.click(remove);
     expect(document.activeElement).toBe(screen.getByRole("combobox"));
@@ -468,7 +468,7 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
     const form = renderForm({ ...meta, kind: "array", item: scalar() }, ["value"], {
       access: () => ({ allowed: false, reason: "Current daemon is read-only." }),
     });
-    const button = screen.getByRole("button", { name: "Delete fixture[0]" });
+    const button = screen.getByRole("button", { name: "Delete entry: fixture[0]" });
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.title).toBe("Current daemon is read-only.");
     button.focus();
@@ -489,12 +489,12 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
     fireEvent.change(key, { target: { value: "__proto__" } });
     expect(screen.getByRole("button", { name: "Add key" }).getAttribute("aria-disabled")).toBe("true");
     expect(form.current()).toEqual({ existing: "value", "legacy.key": "preserve" });
-    expect(screen.queryByRole("button", { name: 'Delete fixture["legacy.key"]' })).toBeNull();
+    expect(screen.queryByRole("button", { name: 'Delete entry: fixture["legacy.key"]' })).toBeNull();
   });
   it("refuses structured key edits for a key rule this app does not know (#335)", () => {
     const form = renderForm({ ...meta, kind: "record", value: scalar(), keyFormat: "^(a+)+$" }, { existing: "value" });
     expect(form.container.textContent).toContain("This key requires authorized raw editing.");
-    expect(screen.queryByRole("button", { name: "Delete fixture.existing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete entry: fixture.existing" })).toBeNull();
     fireEvent.change(screen.getByLabelText(/^New Fixture key/), { target: { value: "aaaa" } });
     expect(screen.getByRole("button", { name: "Add key" }).getAttribute("aria-disabled")).toBe("true");
     expect(form.current()).toEqual({ existing: "value" });
@@ -504,16 +504,16 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
       { id: "first" },
       { id: "second" },
     ]);
-    const move = screen.getByRole("button", { name: "Move fixture[1] up" });
+    const move = screen.getByRole("button", { name: "Move up: second" });
     const secondField = screen.getAllByLabelText<HTMLInputElement>(/^idfixture/)[1]!;
     secondField.focus();
     fireEvent.click(move);
     expect(document.activeElement).toBe(secondField);
     expect(form.current()).toEqual([{ id: "second" }, { id: "first" }]);
-    fireEvent.click(screen.getByRole("button", { name: "Delete fixture[1]" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry: first" }));
     expect(form.current()).toEqual([{ id: "second" }]);
     expect(document.activeElement).toBe(secondField);
-    fireEvent.click(screen.getByRole("button", { name: "Delete fixture[0]" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry: second" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add Fixture entry" }));
   });
   it("uses the existing Menu keyboard contract for variant selection and Escape restoration", () => {
@@ -537,7 +537,7 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Open authorized raw view" }));
     expect(raw).toHaveBeenCalledWith(["fixture"]);
-    expect(screen.queryByRole("button", { name: "Remove fixture" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Clear|Reset to default): fixture/ })).toBeNull();
   });
 });
 
@@ -554,5 +554,69 @@ describe("agent policy fields say what absence means (#1109)", () => {
     h?.dispose();
     renderForm(scalar(), undefined, { path: ["hosts", 0, "nativeToolHook"], label: "nativeToolHook" });
     expect(screen.queryByText(/Off when absent/)).toBeNull();
+  });
+});
+
+describe("array entry titles (#1357)", () => {
+  const agent = object({ id: scalar(), name: scalar(), command: scalar() });
+  const card = (title: string): HTMLElement =>
+    screen.getByRole("group", { name: title }).closest<HTMLElement>("[data-entry-row]")!;
+  it("titles an entry by its id, then its name, and names its actions after it", () => {
+    renderForm({ ...meta, kind: "array", item: agent }, [
+      { id: "atlas", command: "claude" },
+      { name: "Helper", command: "codex" },
+      { id: "zeta", command: "gemini" },
+    ]);
+    expect(card("atlas").textContent).toContain("atlas");
+    expect(card("atlas").textContent).not.toMatch(/Entry \d/);
+    expect(screen.getByRole("button", { name: "Delete entry: atlas" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move down: atlas" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move up: Helper" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move down: Helper" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move up: zeta" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^(Delete|Move) fixture\[/ })).toBeNull();
+  });
+  it("titles a new entry 'New entry' until an id is typed", () => {
+    renderForm({ ...meta, kind: "array", item: agent }, []);
+    fireEvent.click(screen.getByRole("button", { name: "Add Fixture entry" }));
+    expect(screen.getByRole("button", { name: "Delete entry: New entry" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^idfixture/), { target: { value: "atlas" } });
+    expect(screen.getByRole("button", { name: "Delete entry: atlas" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete entry: New entry" })).toBeNull();
+  });
+  it("keeps positional titles for lists whose entries have no id or name", () => {
+    const form = renderForm({ ...meta, kind: "array", item: scalar() }, ["first.yaml", "second.yaml"]);
+    expect(form.container.textContent).toContain("Entry 1");
+    expect(form.container.textContent).toContain("Entry 2");
+    expect(screen.getByRole("button", { name: "Delete entry: fixture[0]" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move up: fixture[1]" })).toBeTruthy();
+  });
+  it("keeps the actions of two entries with the same id distinct", () => {
+    renderForm({ ...meta, kind: "array", item: agent }, [{ id: "atlas" }, { id: "atlas" }]);
+    expect(screen.getByRole("button", { name: "Delete entry: atlas (1)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete entry: atlas (2)" })).toBeTruthy();
+  });
+});
+
+describe("field reset reads as reset (#1358)", () => {
+  it("says Reset to default where leaving the field out gives a default, and Clear where it does not", () => {
+    const form = renderForm(
+      object({
+        model: { ...scalar(), default: { state: "available", value: "auto" } },
+        token: { ...scalar(), default: { state: "withheld" } },
+        note: scalar(),
+      }),
+      { model: "fast", token: "x", note: "hello" },
+    );
+    const reset = screen.getByRole("button", { name: "Reset to default: fixture.model" });
+    expect(reset.textContent).toBe("Reset to default");
+    expect(screen.getByRole("button", { name: "Reset to default: fixture.token" })).toBeTruthy();
+    const clear = screen.getByRole("button", { name: "Clear: fixture.note" });
+    expect(clear.textContent).toBe("Clear");
+    expect(form.container.textContent).not.toContain("Use absence");
+    fireEvent.click(clear);
+    expect(form.current()).toEqual({ model: "fast", token: "x" });
+    fireEvent.click(reset);
+    expect(form.current()).toEqual({ token: "x" });
   });
 });
