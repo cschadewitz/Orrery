@@ -71,9 +71,9 @@ describe("memory benchmark: a command on the agents' side", () => {
 
   it("settles at its limit though a process the command started still holds its output", async () => {
     // The helper is in a session of its own, where ending the command does not reach it, and
-    // keeps the command's output open for a few seconds.
+    // keeps the command's output open for half a minute.
     const holder =
-      'require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 5000)"], ' +
+      'require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], ' +
       '{ detached: true, stdio: ["ignore", "inherit", "inherit"] }).unref();';
     const within = async (ms, attempt) => {
       const started = performance.now();
@@ -81,15 +81,16 @@ describe("memory benchmark: a command on the agents' side", () => {
       expect(performance.now() - started).toBeLessThan(ms);
     };
     // The command stays, or is gone at once and only its helper holds the output: either way
-    // the answer comes at the limit, not when the helper lets go.
+    // the answer comes at the limit, not when the helper lets go. (The bound leaves room for
+    // a machine that is busy with the rest of the suite.)
     for (const rest of ["setInterval(() => {}, 1000)", ""])
-      await within(3000, () =>
+      await within(10_000, () =>
         expect(run(side, [node, "-e", `${holder} ${rest}`], { timeoutMs: 300 })).rejects.toThrow(
           `${node} did not end within 300 ms`,
         ),
       );
     const flood = 'setInterval(() => process.stdout.write("x".repeat(65536)), 1)';
-    await within(3000, () =>
+    await within(10_000, () =>
       expect(run(side, [node, "-e", `${holder} ${flood}`], { maxBytes: 1 << 20 })).rejects.toThrow(
         `${node} wrote more than ${1 << 20} bytes`,
       ),
@@ -98,11 +99,16 @@ describe("memory benchmark: a command on the agents' side", () => {
 
   it.skipIf(process.platform !== "linux")("ends with a command what it started and left in its group", async () => {
     const noted = join(scratch, "helper.pid");
-    // The helper outlives the command by a minute unless something ends it.
+    // The helper outlives the command by a minute unless something ends it. The command notes
+    // the helper's process id and only then writes more than it may, so the command is ended
+    // after the note is there, however slowly it got that far.
     const starts =
       'const helper = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], ' +
-      `{ stdio: ["ignore", "inherit", "inherit"] }); require("node:fs").writeFileSync(${JSON.stringify(noted)}, String(helper.pid));`;
-    await expect(run(side, [node, "-e", starts], { timeoutMs: 1000 })).rejects.toThrow("did not end within 1000 ms");
+      `{ stdio: ["ignore", "inherit", "inherit"] }); require("node:fs").writeFileSync(${JSON.stringify(noted)}, String(helper.pid)); ` +
+      'setInterval(() => process.stdout.write("x".repeat(65536)), 1);';
+    await expect(run(side, [node, "-e", starts], { maxBytes: 1 << 20 })).rejects.toThrow(
+      `wrote more than ${1 << 20} bytes`,
+    );
     const pid = Number(readFileSync(noted, "utf8"));
     expect(pid).toBeGreaterThan(1);
     /** Gone, or ended and not yet collected by whoever inherited it. */
