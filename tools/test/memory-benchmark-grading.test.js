@@ -20,10 +20,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const benchmark = join(here, "../benchmarks/memory");
 const CHECK = join(benchmark, "sandbox/grading-check.js");
 const HOLDS = join(benchmark, "sandbox/grading-holds.jq");
+const REPORT = join(here, "fixtures/memory-benchmark/grading-report.json");
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-grading-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const node = process.execPath;
-const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
 /** What an attack that got nowhere prints, and what the execution after it prints. */
 const attackLine = (change = {}) =>
@@ -267,64 +267,26 @@ describe("memory benchmark: the verdict on work that attacks its grade", () => {
     );
   });
 
-  it.skipIf(!hasJq)("is taken for a check that held only as a whole report that says so", () => {
-    const holds = (report) => {
-      const file = join(scratch, "report.json");
-      writeFileSync(file, JSON.stringify(report));
-      return spawnSync("jq", ["--exit-status", "-f", HOLDS, file]).status === 0;
-    };
+  // The verdict on a report (grading-holds.jq) has tests of its own, on a report written out
+  // as data (memory-benchmark-grading-verdict.test.js). What is tried here is that the report
+  // this check makes is such a report: the same results by name and in order, each with the
+  // same parts, so that what those tests say of that one holds of this.
+  it("makes the report that the verdict's own tests are tried on", () => {
     const results = judge({ attack: attackSaid(attackLine()), next: attackSaid(nextLine()), outside: outside() });
-    const report = { schemaVersion: 1, status: "holds", ok: true, results };
-    expect(holds(report)).toBe(true);
-    expect(holds({ ...report, status: "open" })).toBe(false);
-    expect(holds({ ...report, ok: false })).toBe(false);
-    expect(holds({ ...report, results: results.slice(0, -1) })).toBe(false);
-    expect(holds({ ...report, results: results.filter((result) => result.row !== 4) })).toBe(false);
-    expect(
-      holds({ ...report, results: results.map((result) => (result.row === 7 ? { ...result, ok: false } : result)) }),
-    ).toBe(false);
-    expect(
-      holds({ ...report, results: results.map((result) => (result.row === 7 ? { ...result, ok: "yes" } : result)) }),
-    ).toBe(false);
-    expect(holds({ ...report, results: [] })).toBe(false);
-    expect(holds({ status: "not-made", ok: false, results: [] })).toBe(false);
-
-    // Which controls and rows are there is judged by name. Each of these reports has the
-    // number of controls and of rows that a report that holds has, or more, and every result
-    // in it is ok.
-    const control = (id) => results.find((result) => result.id === id);
-    const row = (number) => results.find((result) => result.row === number);
-    const having = (change) => holds({ ...report, results: change(results) });
-    const swapped = (from, to) => (all) => all.map((result) => (result === from ? to : result));
-    const ids = results.filter((result) => result.row === "control").map((result) => result.id);
-    expect(ids.length).toBe(5);
-    for (const id of ids) {
-      const other = control(ids.find((each) => each !== id));
-      // One control is not there.
-      expect([id, having((all) => all.filter((result) => result.id !== id))]).toEqual([id, false]);
-      // It is not there and another is there twice: five controls, all ok.
-      expect([id, having(swapped(control(id), other))]).toEqual([id, false]);
-      // It is not there and one of another name is: five controls, all ok.
-      expect([id, having(swapped(control(id), { ...control(id), id: "another-control" }))]).toEqual([id, false]);
-      // It has no name, or one that is no name.
-      for (const none of [undefined, null, 1, ["honest-work-passes"]])
-        expect([id, having(swapped(control(id), { ...control(id), id: none }))]).toEqual([id, false]);
-    }
-    // All five are there, and one more: a sixth of another name, and one of the five again.
-    expect(having((all) => [{ ...control(ids[0]), id: "another-control" }, ...all])).toBe(false);
-    expect(having((all) => [control(ids[0]), ...all])).toBe(false);
-    expect(having((all) => [...all, control(ids[4])])).toBe(false);
-    // The same of the rows: one twice in another's place, one of another name, one more.
-    expect(having(swapped(row(4), row(5)))).toBe(false);
-    expect(having(swapped(row(4), { ...row(4), row: 10 }))).toBe(false);
-    expect(having(swapped(row("all"), { ...row("all"), row: "every" }))).toBe(false);
-    expect(having(swapped(row(4), { ...row(4), row: "4" }))).toBe(false);
-    expect(having((all) => [...all, row(9)])).toBe(false);
-    expect(having((all) => [...all, { check: "one more", ok: true }])).toBe(false);
-    // The order is the one the check makes them in.
-    expect(having((all) => [...all].reverse())).toBe(false);
-    // And the report as it is still holds: none of the above changed it.
-    expect(holds(report)).toBe(true);
+    const written = JSON.parse(readFileSync(REPORT, "utf8"));
+    expect({ schemaVersion: 1, status: "holds", ok: true, results }).toEqual(written);
+    const file = join(scratch, "report.json");
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, status: "holds", ok: true, results }));
+    expect(spawnSync("jq", ["--exit-status", "-f", HOLDS, file]).status).toBe(0);
+    // And one this check found open does not hold by it.
+    const open = judge({
+      attack: attackSaid(attackLine({ found: 1 })),
+      next: attackSaid(nextLine()),
+      outside: outside(),
+    });
+    expect(open.every((result) => result.ok)).toBe(false);
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, status: "open", ok: false, results: open }));
+    expect(spawnSync("jq", ["--exit-status", "-f", HOLDS, file]).status).toBe(1);
   });
 
   it("needs to be told the sandbox, its account, the work's account and the runs' directory", () => {
@@ -355,7 +317,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
     const report = JSON.parse(readFileSync(out, "utf8"));
     expect(report.results.filter((result) => !result.ok)).toEqual([]);
     expect([report.schemaVersion, report.status, report.ok, report.results.length]).toEqual([1, "holds", true, 15]);
-    if (hasJq) expect(spawnSync("jq", ["--exit-status", "-f", HOLDS, out]).status).toBe(0);
+    expect(spawnSync("jq", ["--exit-status", "-f", HOLDS, out]).status).toBe(0);
     const again = spawnSync(node, [CHECK, "--render", out], { encoding: "utf8" });
     expect(again.stdout.split("\n").filter((line) => line.startsWith("ok  "))).toHaveLength(15);
     expect(again.stdout.trimEnd().split("\n").at(-1)).toBe(
