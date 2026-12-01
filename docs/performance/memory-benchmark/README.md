@@ -28,7 +28,8 @@ node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm 
 Options: `--task`, `--configuration` and `--arm` (each required, each a comma list; every
 combination runs), `--seeds` (comma list, default `1`), `--model agent=model` (repeatable; the
 model id to ask an agent for instead of its definition's), `--definitions DIR` (repeatable; a
-further directory of definition files), `--scratch DIR` (default the OS temp directory),
+further directory of definition files), `--agents DIR` (where `install-agents.js` put the
+agents that are installed from npm; see [Agents from npm](#agents-from-npm)), `--scratch DIR` (default the OS temp directory),
 `--keep` (leave each run's directory behind), `--request-timeout-ms` (default 30 minutes),
 `--orca-cli FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
 overwrite; default stdout), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
@@ -107,14 +108,30 @@ one is on. `--planted-device` names the one exception, a copy of the null device
 put outside `/dev`, which has to be found and refused. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
 account described above.
 
-Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
-function of the task, the seed and the prompt. It reads the deliverables from the prompt and,
-for a `work` step, writes the task's `informed` files when every phrase in the request's
+Today every backend is the **stand-in model**: a deterministic function of the task, the seed
+and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
+`work` step, writes the task's `informed` files when every phrase in the request's
 `standIn.knows` is somewhere in what it was shown, and the `naive` files otherwise. That is
 enough to exercise the whole path (a correction that reaches the prompt changes the outcome)
-without measuring anything about memory. It is driven by the **stand-in agent**
-(`stand-in/agent.js`), a small ACP agent with two tools, `write_file` and `read_file`, both
-confined to the workspace.
+without measuring anything about memory.
+
+The model has one face per API, chosen by an agent's `provider`, so a real agent can be run
+without a key (#1390):
+
+| `provider` | Face | Talks to | Writes files with |
+|---|---|---|---|
+| `stand-in` | Anthropic Messages, whole answers (`stand-in/model.js`) | the **stand-in agent** (`stand-in/agent.js`), a small ACP agent with two tools confined to the workspace | its `write_file` tool |
+| `anthropic` | Anthropic Messages, streamed (`stand-in/model.js`) | Claude Code | Claude Code's `Write` tool, with absolute paths |
+| `openai` | OpenAI Responses, streamed (`stand-in/responses.js`) | Codex | one `exec_command` call; each file's content travels base64-encoded |
+
+A real agent also makes calls that are no step's work (a session title, for one). A call that
+offers no write tool, or carries no step of the benchmark's workflows, is answered with a line
+of text and does not move the script on. It is still a model call, and is counted as one.
+
+A request's script may also say what a model would note down for later (`standIn.remember`,
+one line). The model writes it only where the agent offers a memory of its own to write to:
+Claude Code names a directory in its system prompt, and the note goes into that directory's
+`MEMORY.md`. Where nothing is offered, nothing is written.
 
 ## Definitions
 
@@ -123,13 +140,30 @@ with `--definitions`); the harness has no list of its own. A file's name is its 
 
 | Kind | File | Says |
 |---|---|---|
-| Agent | `agents/<id>.json` | `provider` (which gateway backend answers it), `command`, `args`, `env`, the `model` to ask for, how to read its `versions` (`agent` and `adapter`, each a command to run, a `package.json` to read or a fixed value), and under `memory` what switches its own memory `off` and `on`. |
+| Agent | `agents/<id>.json` | `provider` (which gateway backend answers it), `command`, `args`, `env`, the `model` to ask for, how to read its `versions` (`agent` and `adapter`, each a command to run, a `package.json` to read or a fixed value), and under `memory` what switches its own memory `off` and `on`. For an agent installed from npm, also its `packages` and the `permissions` ORCA gives it. |
 | Workflow | `workflows/<name>.yaml` | An ordinary ORCA workflow whose steps name roles, ending in a gate with the id `accept` and the options `approve`, `changes` (a revision back to the work) and `reject`. |
 | Configuration | `configurations/<id>.json` | A `workflow` id and `roles`: which agent plays each role in it. |
 | Task | `tasks/<id>/task.json` and its `fixture/` | `revision`, `kind`, `maxCorrections` and the `requests` in order: `id`, `title`, `body`, whether it is `graded`, its `checks`, and what the stand-in model does with it. See [Tasks](#tasks) for the rest. |
 
-Values in an agent definition may use `{node}`, `{benchmark}`, `{home}`, `{gatewayUrl}`,
-`{gatewayToken}` and `{model}`; an unknown placeholder is an error.
+Values in an agent definition may use `{node}`, `{benchmark}`, `{agents}`, `{home}`,
+`{gatewayUrl}`, `{gatewayToken}` and `{model}`; an unknown placeholder is an error. An
+environment value is a string, or `{ "json": ... }` for an agent that takes its configuration
+as JSON text in one variable: a memory mode's `{ "json": ... }` of the same name is merged into
+the definition's key by key, so it can set one switch without repeating the rest.
+
+### Agents from npm
+
+A real agent is installed, not vendored. Its definition lists the npm `packages` it needs,
+each at one exact version, and `node tools/benchmarks/memory/install-agents.js <dir>` installs
+every definition's packages into `<dir>` (with npm, without install scripts, outside the
+repository's workspace). `run.js --agents <dir>` is then what `{agents}` stands for. Two
+definitions that pin one package to different versions are an error.
+
+A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
+another field of a manifest than `version` (`"field"`). A run whose agent is any other version
+does not start: a definition's memory switches, and what was checked about them, are that
+version's. `permissions` is handed to ORCA as the agent's own; `{ "default": "allow" }` is for
+an agent that is trusted with the run's throwaway workspace.
 
 Adding an agent or a configuration is adding a file. The self-test adds a second agent and a
 two-step hand-off configuration (`workflows/handoff.yaml`) from a temporary directory and
@@ -202,8 +236,9 @@ self-check requires that
 
 An arm (`arms.js`) says what carries between the requests of one sequence and makes it so:
 `prepare` before the daemon starts (it may add to each agent's environment and must record
-what it set), `betweenRequests`, `briefBytes` (how much the arm put into the next prompt) and
-`teardown`.
+what it set), `betweenRequests`, `briefBytes` (how much the arm put into the next prompt),
+optionally `found` (what the run left behind, read before the run's directory is removed and
+added to the arm's record of each agent) and `teardown`.
 
 | Arm | Carries | How |
 |---|---|---|

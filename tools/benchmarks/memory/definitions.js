@@ -23,9 +23,22 @@
  * twice is an error rather than an override, so a report's ids always mean one thing.
  *
  * Strings in an agent definition may use `{node}` (the Node running the harness), `{benchmark}`
- * (this directory), `{home}` (the agent's home for the run), `{gatewayUrl}`, `{gatewayToken}`
- * and `{model}`. A version is `{ "command": [...] }` (its trimmed stdout), `{ "packageJson":
- * "<path>" }` (its `version`) or `{ "value": "..." }` for an agent that has no such part.
+ * (this directory), `{agents}` (the directory install-agents.js installed the agents' packages
+ * in), `{home}` (the agent's home for the run), `{gatewayUrl}`, `{gatewayToken}` and `{model}`.
+ * A version is `{ "command": [...] }` (its trimmed stdout), `{ "packageJson": "<path>" }` (its
+ * `version`, or the field named by `field`) or `{ "value": "..." }` for an agent that has no
+ * such part; with `expect`, a run whose agent is any other version does not start.
+ *
+ * `memory.off` and `memory.on` say how the agent's own memory is switched for the arms that need
+ * it either way: a `summary` in words, the `env` that does it, and for `on` the `features` that
+ * are then on and where under the agent's home its memory keeps its `files` (directories, with
+ * `*` for any one path segment).
+ *
+ * An agent that is installed from npm lists what to install as `packages`, each pinned to one
+ * version. An environment value is a string or `{ "json": ... }`, which is passed as the JSON
+ * text of that value: some agents take their whole configuration that way. `permissions` is
+ * handed to ORCA as the agent's own (`{ "default": "allow" }` for an agent that is trusted with
+ * the run's throwaway workspace).
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -57,6 +70,14 @@ const isTextMap = (value) =>
   typeof value === "object" &&
   !Array.isArray(value) &&
   Object.values(value).every((v) => typeof v === "string");
+/** An agent's environment: each value a string, or `{ json }` for one passed as JSON text. */
+const isEnv = (value) =>
+  isRecord(value) &&
+  Object.values(value).every(
+    (v) => typeof v === "string" || (isRecord(v) && Object.keys(v).length === 1 && v.json !== undefined),
+  );
+/** A package to install, pinned: `name@1.2.3`, with nothing a range could hide in. */
+const PINNED_PACKAGE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 function agentProblems(agent) {
   const problems = [];
@@ -64,17 +85,31 @@ function agentProblems(agent) {
   if (!isText(agent.command)) problems.push("needs a command");
   if (agent.args !== undefined && !(Array.isArray(agent.args) && agent.args.every((a) => typeof a === "string")))
     problems.push("args must be a list of strings");
-  if (agent.env !== undefined && !isTextMap(agent.env)) problems.push("env must map names to strings");
+  if (agent.env !== undefined && !isEnv(agent.env)) problems.push("env must map names to strings or { json }");
   if (!isText(agent.model)) problems.push("needs a default model");
+  if (
+    agent.packages !== undefined &&
+    !(Array.isArray(agent.packages) && agent.packages.every((p) => PINNED_PACKAGE.test(p)))
+  )
+    problems.push("packages must be a list of name@version, each one exact version");
+  if (agent.permissions !== undefined && !isRecord(agent.permissions)) problems.push("permissions must be an object");
   for (const part of ["agent", "adapter"]) {
     const probe = agent.versions?.[part];
     const kinds = ["command", "packageJson", "value"].filter((kind) => probe?.[kind] !== undefined);
     if (kinds.length !== 1) problems.push(`versions.${part} needs exactly one of command, packageJson or value`);
+    if (probe?.field !== undefined && !(isText(probe.field) && probe.packageJson !== undefined))
+      problems.push(`versions.${part}.field names a field of a packageJson`);
+    if (probe?.expect !== undefined && !isText(probe.expect))
+      problems.push(`versions.${part}.expect must be a version`);
   }
   for (const [mode, setting] of Object.entries(agent.memory ?? {})) {
     if (!["off", "on"].includes(mode)) problems.push(`memory.${mode} is not a mode (off, on)`);
-    else if (!isText(setting?.summary) || (setting.env !== undefined && !isTextMap(setting.env)))
+    else if (!isText(setting?.summary) || (setting.env !== undefined && !isEnv(setting.env)))
       problems.push(`memory.${mode} needs a summary and, optionally, env`);
+    else
+      for (const list of ["features", "files"])
+        if (setting[list] !== undefined && !(Array.isArray(setting[list]) && setting[list].every(isText)))
+          problems.push(`memory.${mode}.${list} must be a list of strings`);
   }
   return problems;
 }
@@ -265,12 +300,48 @@ export function fill(value, placeholders, where) {
   });
 }
 
+/** `value` with the placeholders of every string in it filled, however deep. */
+function fillDeep(value, placeholders, where) {
+  if (typeof value === "string") return fill(value, placeholders, where);
+  if (Array.isArray(value)) return value.map((item) => fillDeep(item, placeholders, where));
+  if (isRecord(value))
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillDeep(item, placeholders, where)]));
+  return value;
+}
+
+/** `over` laid on `under`, key by key; anything that is not an object on both sides is replaced. */
+function merged(under, over) {
+  if (!isRecord(under) || !isRecord(over)) return over;
+  const out = { ...under };
+  for (const [key, value] of Object.entries(over)) out[key] = merged(under[key], value);
+  return out;
+}
+
+/**
+ * An agent's environment for a run: its definition's, with `extra` (a memory mode's) on top.
+ * Two `{ json }` values of one name are merged key by key, so a memory mode can set one switch
+ * in a configuration the definition passes whole; anything else replaces what was there.
+ */
+export function environmentOf(definition, extra, placeholders, where) {
+  const env = { ...(definition.env ?? {}) };
+  for (const [name, value] of Object.entries(extra ?? {}))
+    env[name] = isRecord(value) && isRecord(env[name]) ? { json: merged(env[name].json, value.json) } : value;
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [
+      name,
+      typeof value === "string"
+        ? fill(value, placeholders, where)
+        : JSON.stringify(fillDeep(value.json, placeholders, where)),
+    ]),
+  );
+}
+
 /** One version of an agent, or `undefined` when its probe cannot say. */
 export function probeVersion(probe, placeholders, where) {
   if (probe.value !== undefined) return Promise.resolve(isText(probe.value) ? probe.value : undefined);
   if (probe.packageJson !== undefined) {
     try {
-      const version = readJson(fill(probe.packageJson, placeholders, where)).version;
+      const version = readJson(fill(probe.packageJson, placeholders, where))[probe.field ?? "version"];
       return Promise.resolve(isText(version) ? version : undefined);
     } catch {
       return Promise.resolve(undefined);
