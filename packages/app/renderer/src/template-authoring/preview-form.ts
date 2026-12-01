@@ -26,12 +26,17 @@ const KEYWORDS = new Set(["true", "false", "null", "in"]);
 const UNSAFE = new Set(["__proto__", "prototype", "constructor"]);
 
 /** Bounds on the scan, which runs on every editor render (#1476 review). */
-export const PREVIEW_SCAN_LIMITS = { bodies: 64, text: 131_072, fields: 200 } as const;
+export const PREVIEW_SCAN_LIMITS = { bodies: 64, text: 131_072, fields: 200, depth: 8, path: 256 } as const;
 
 const PATH = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/g;
 const PARTIAL = /^>\s*(\S+)$/;
 
-const safe = (path: string) => !path.split(".").some((part) => UNSAFE.has(part));
+/** A path a preview may ask for: short, shallow, and never through a prototype name. */
+const safe = (path: string) => {
+  if (path.length === 0 || path.length > PREVIEW_SCAN_LIMITS.path) return false;
+  const parts = path.split(".");
+  return parts.length <= PREVIEW_SCAN_LIMITS.depth && !parts.some((part) => UNSAFE.has(part));
+};
 
 /** The inside of each `{{ }}` tag, in order, in one pass; an unclosed tag ends the scan. */
 function tags(body: string): string[] {
@@ -79,7 +84,11 @@ export function previewBodies(body: string, partial: (id: string) => string | un
 export function previewFields(bodies: string | readonly string[], requires: readonly string[] = []): PreviewField[] {
   const body = (typeof bodies === "string" ? bodies : bodies.join("\n")).slice(0, PREVIEW_SCAN_LIMITS.text);
   const inners = tags(body);
-  const artifacts = new Set(requires.filter(safe));
+  const artifacts = new Set<string>();
+  for (const name of requires) {
+    if (artifacts.size >= PREVIEW_SCAN_LIMITS.fields) break;
+    if (safe(name)) artifacts.add(name);
+  }
   const values = new Map<string, PreviewField["kind"]>();
   const full = () => artifacts.size + values.size >= PREVIEW_SCAN_LIMITS.fields;
   // Names a loop binds (`as criterion, i`) are not context.

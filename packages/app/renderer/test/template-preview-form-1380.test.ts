@@ -110,4 +110,24 @@ describe("previewFixtures", () => {
     expect(previewFields("{{ a".repeat(20_000))).toEqual([]);
     expect(performance.now() - started).toBeLessThan(1000);
   });
+
+  it("caps required artifacts and path depth and length (#1476 review)", () => {
+    const requires = Array.from({ length: 1000 }, (_, i) => `a${i}`);
+    expect(previewFields("{{ x }}", requires)).toHaveLength(PREVIEW_SCAN_LIMITS.fields);
+    const deep = Array.from({ length: 5000 }, (_, i) => `p${i}`).join(".");
+    const long = `v${"x".repeat(PREVIEW_SCAN_LIMITS.path)}`;
+    expect(previewFields(`{{ ${deep} }}{{ ${long} }}{{ ok.a }}`).map((field) => field.path)).toEqual(["ok.a"]);
+    const fixtures = previewFixtures(
+      [
+        { kind: "value", path: deep },
+        { kind: "value", path: long },
+        { kind: "artifact", path: long },
+      ],
+      {},
+    );
+    expect(fixtures).toEqual({ values: {}, artifacts: {} });
+    const edge = Array.from({ length: PREVIEW_SCAN_LIMITS.depth }, (_, i) => `d${i}`).join(".");
+    expect(previewFields(`{{ ${edge} }}`).map((field) => field.path)).toEqual([edge]);
+    expect(() => JSON.stringify(previewFixtures(previewFields(`{{ ${edge} }}`), {}))).not.toThrow();
+  });
 });
