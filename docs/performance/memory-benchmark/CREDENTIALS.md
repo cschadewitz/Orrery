@@ -307,8 +307,9 @@ The job found two things on that runner that a Linux machine had not shown. A tr
 that is not root has to be able to walk to its own directory, which the check's setup had not
 allowed. And in one run of two, a snap's image was mounted with device files of its own that
 every account may write, which is why no mount of the runner carries devices in the sandbox.
-With both fixed, the control is caught and every check holds on the pull request that added
-the job. That says the mechanism works on that runner image with a canary; it does not say
+Because that image is not always mounted, the job plants such a device file itself, and its
+report has to show that the file was found and could not be opened. With both fixed, the
+control is caught and every check holds on the pull request that added the job. That says the mechanism works on that runner image with a canary; it does not say
 anything about a key, and no key is in that job.
 
 Running work to grade it was tried the same way. A script was started from outside into
