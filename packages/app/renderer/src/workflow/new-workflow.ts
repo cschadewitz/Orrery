@@ -1,0 +1,89 @@
+/**
+ * The arithmetic and the one configuration write behind New workflow (#1373), kept out of
+ * the sheet so it has a plain test.
+ *
+ * - **An id is derived from the name until a person types one.** Lower case, runs of
+ *   anything else made one hyphen, and checked against the protocol's id pattern and the
+ *   ids already taken - registered workflows and never-published drafts - before the
+ *   daemon is asked, which refuses a collision again on its own.
+ * - **Registering the folder is the Config surface's own write.** When no configured
+ *   `workflows` pattern takes the new file, the sheet offers to add the daemon's suggested
+ *   pattern: a structured `config.set` insert against the revision just read (comments kept),
+ *   then `config.apply`, whose outcome says when a restart is needed.
+ */
+import type { ConfigApplyResult } from "@orca/protocol";
+
+/** `packages/protocol/src/workflow-drafts.ts`'s workflow id pattern and bound. */
+const WORKFLOW_ID = /^[a-z0-9][a-z0-9-]*$/;
+const MAX_ID = 128;
+
+export function deriveWorkflowId(name: string): string {
+  return name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, MAX_ID)
+    .replace(/-+$/, "");
+}
+
+/** Why `id` cannot be used, in a sentence that names it, or undefined when it can. */
+export function workflowIdProblem(id: string, taken: ReadonlySet<string>): string | undefined {
+  if (id === "") return "Give the workflow an id.";
+  if (id.length > MAX_ID) return `An id is at most ${MAX_ID} characters.`;
+  if (!WORKFLOW_ID.test(id))
+    return "An id is lower-case letters, digits and hyphens, and starts with a letter or digit.";
+  if (taken.has(id)) return `A workflow with the id '${id}' already exists.`;
+  return undefined;
+}
+
+export type RegisterOutcome = { ok: true; restart: boolean; message: string } | { ok: false; message: string };
+
+/** Add `pattern` to the configuration's `workflows` list and activate it. */
+export async function registerWorkflowFolder(pattern: string): Promise<RegisterOutcome> {
+  const config = window.orca.config;
+  const read = await config.get({});
+  if (!read.ok) return { ok: false, message: `Could not read the configuration: ${read.error.message}` };
+  const parsed = read.result.config.parsed as { workflows?: unknown } | undefined;
+  const list = Array.isArray(parsed?.workflows) ? (parsed.workflows as unknown[]) : undefined;
+  if (list?.includes(pattern)) return activate(read.result.config.revision, read.result.generation?.activeGeneration);
+  const saved = await config.set({
+    document: "config",
+    expectedRevision: read.result.config.revision,
+    edits: [
+      list === undefined
+        ? { kind: "set", path: ["workflows"], value: [pattern] }
+        : { kind: "insert", path: ["workflows"], index: list.length, value: pattern },
+    ],
+  });
+  if (!saved.ok) return { ok: false, message: `Could not add ${pattern} to the configuration: ${saved.error.message}` };
+  return activate(saved.result.document.revision, saved.result.generation?.activeGeneration);
+}
+
+async function activate(revision: string, generation: string | undefined): Promise<RegisterOutcome> {
+  const apply = window.orca.config.apply;
+  if (!apply || generation === undefined)
+    return { ok: false, message: "This daemon cannot apply a configuration change from the app." };
+  const result = await apply({ expectedRevision: revision, expectedGeneration: generation });
+  if (!result.ok) return { ok: false, message: `The configuration was saved but not applied: ${result.error.message}` };
+  return describeApply(result.result);
+}
+
+export function describeApply(result: ConfigApplyResult): RegisterOutcome {
+  switch (result.outcome) {
+    case "invalid":
+      return {
+        ok: false,
+        message: `The configuration was saved but not applied: ${result.validation.errors[0]?.message ?? "it is invalid"}.`,
+      };
+    case "restart-required":
+      return {
+        ok: true,
+        restart: true,
+        message: "The folder was added. Restart the daemon for the configuration to take effect.",
+      };
+    default:
+      return { ok: true, restart: false, message: "The folder was added to the configuration." };
+  }
+}

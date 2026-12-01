@@ -1049,3 +1049,30 @@ test("a mounted live step keeps tool disclosures and focus through live update b
     await live.cancel();
   }
 });
+
+/* Last, because it adds a workflow to the fixture daemon (#1373): from the Workflows list, a
+   person creates a blank workflow, publishes it as v1 and opens Launch work on it, with no file
+   edited by hand. The daemon's half (collisions, exclusive create) is its own test. */
+test("a new workflow is created, published as v1 and offered to Launch work (#1373)", async () => {
+  const pane = await gotoSurface("workflows");
+  await expect(page.locator(".orca-wflist__table tbody tr").first()).toBeVisible();
+  await pane.getByRole("button", { name: "New workflow" }).click();
+  const sheet = page.getByRole("dialog", { name: "New workflow" });
+  await sheet.getByRole("textbox", { name: /Name/ }).fill("Smoke created");
+  await expect(sheet.getByRole("textbox", { name: /Id/ })).toHaveValue("smoke-created");
+  await sheet.getByRole("button", { name: "Create draft" }).click();
+
+  const bar = page.getByRole("group", { name: "Workflow draft" });
+  await expect(bar).toContainText("New workflow smoke-created, not published");
+  await bar.getByRole("button", { name: "Review and publish" }).click();
+  await page.locator(".orca-wfedit__review-head").getByRole("button", { name: "Publish v1" }).click();
+
+  const launch = page.getByRole("button", { name: "Launch this workflow" });
+  await expect(launch).toBeVisible();
+  await expect(page.getByText("smoke-created v1")).toBeVisible();
+  await launch.click();
+  const workspace = page.getByLabel("Launch work workspace");
+  await expect(workspace).toBeVisible();
+  // Chosen once the launch context lists the workflow the publish registered.
+  await expect(workspace).toContainText("Smoke created (1)");
+});

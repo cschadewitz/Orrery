@@ -31,10 +31,13 @@ const Context = createContext<Session | undefined>(undefined);
 export function GuidedLaunchProvider({
   active,
   onOpen,
+  preselect,
   children,
 }: {
   active: boolean;
   onOpen: (url: string) => void;
+  /** `orca://launch?workflow=<id>` (#1373): choose this workflow once the context lists it. */
+  preselect?: string | undefined;
   children: ReactNode;
 }): JSX.Element {
   const stream = useNotifications();
@@ -137,6 +140,25 @@ export function GuidedLaunchProvider({
   const controller = owned.current;
   useEffect(() => controller?.subscribe(change), [controller]);
   const state = controller?.read();
+  /* "Launch this workflow" after a publish (#1373): the workflow is chosen once, when the
+     context first lists it - the publish's own generation may arrive a tick after the link -
+     and never again for the same link, so a person who picks another keeps their choice. */
+  const preselected = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (preselect === undefined) {
+      preselected.current = undefined;
+      return;
+    }
+    if (!controller || !state || preselected.current === preselect) return;
+    if (!state.context.workflows.some((workflow) => workflow.id === preselect)) return;
+    if (
+      controller.edit(
+        { ...state.draft, mode: "direct", workflowId: preselect, vars: {}, title: "", body: "", overrides: undefined },
+        {},
+      )
+    )
+      preselected.current = preselect;
+  });
   const receipt = state?.result === undefined ? undefined : launchReceipt(state.result);
   const admitted = receipt?.state === "accepted" && (state?.draft.mode === "request") === "requestId" in receipt;
   useUpdateDraft(

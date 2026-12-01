@@ -40,6 +40,7 @@ import { GuidedLaunchProvider } from "./guided-launch/launch-context.js";
 import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
+import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import {
   describeRoute,
   configUrl,
@@ -372,7 +373,12 @@ export function App(): JSX.Element {
                 onOpen={navigate}
               />
             ) : (
-              <WorkflowsSurface connection={connection.state} onOpen={navigate} onHeader={onWorkflowHeader} />
+              <WorkflowsSurface
+                connection={connection.state}
+                onOpen={navigate}
+                onHeader={onWorkflowHeader}
+                createRequest={route?.kind === "workflows" && route.create ? route : undefined}
+              />
             )
           ) : activeSurface.id === "config" ? (
             /* Its own header rather than the chrome's: the two documents Config shows are
@@ -426,6 +432,7 @@ export function App(): JSX.Element {
           workflow, from wherever a person is standing (#178). */}
       {window.orca.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
       <PaletteStartRun onOpen={navigate} />
+      <PaletteNewWorkflow onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one
@@ -449,7 +456,11 @@ export function App(): JSX.Element {
   return (
     <ArtifactPanelProvider onOpen={() => setPanelOpen(true)}>
       <ConfigProvider>
-        <GuidedLaunchProvider active={active === "config" && route?.kind === "launch"} onOpen={navigate}>
+        <GuidedLaunchProvider
+          active={active === "config" && route?.kind === "launch"}
+          onOpen={navigate}
+          preselect={route?.kind === "launch" ? route.workflowId : undefined}
+        >
           <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
         </GuidedLaunchProvider>
       </ConfigProvider>
