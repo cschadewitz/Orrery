@@ -1,6 +1,6 @@
 /** File-backed template authoring over the config writer lock; never reads protected run material. */
 import { randomUUID } from "node:crypto";
-import { link, lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { isScalar, parseDocument } from "yaml";
 import {
@@ -498,59 +498,28 @@ export class TemplateAuthoringService {
     return relative(resolve(this.options.baseDir), path).split(sep).join("/");
   }
   /**
-   * A new template's file (#1379), which may not exist yet with folders still to make: the path
-   * must stay inside the configuration directory by path component, and its nearest existing
-   * ancestor must resolve to where it is named, so no symlink on the way is followed. Checked
-   * before any folder is made.
+   * A new template's folder (#1379) must already exist: a real directory inside the
+   * configuration directory by path component, reached without a symlink. Nothing here makes
+   * a folder; creating one waits for a directory primitive anchored to a verified identity.
    */
-  private async containedNew(path: string): Promise<void> {
+  private async existingFolder(path: string): Promise<void> {
     const root = resolve(this.options.baseDir);
-    const base = await realpath(root);
     const rel = relative(root, path);
     if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
       invalid("A new template must be saved inside the configuration directory.");
-    let ancestor = dirname(path);
-    for (;;) {
-      const real = await realpath(ancestor).catch((error: unknown) => {
-        if ((error as { code?: string }).code !== "ENOENT") throw error;
-        return undefined;
-      });
-      if (real !== undefined) {
-        if (relative(base, real) !== relative(root, ancestor))
-          invalid("A new template's folder is reached through a symlink. Choose another ID.");
-        if (!(await lstat(real)).isDirectory()) invalid(`${this.display(ancestor)} is a file, not a folder.`);
-        return;
-      }
-      ancestor = dirname(ancestor);
-    }
-  }
-  /**
-   * Make a new template's folder (#1379), one component at a time from the configuration
-   * directory: each folder is made only inside the one just verified, and is itself verified -
-   * a real directory, not a symlink, resolving to where it is named - before the next is made
-   * in it. An existing component is verified the same way. Never recursive, so no path is
-   * created past a component that was not checked first.
-   */
-  private async makeFolder(dir: string): Promise<void> {
-    const root = resolve(this.options.baseDir);
-    const base = await realpath(root);
-    const rel = relative(root, dir);
-    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-      invalid("A new template must be saved inside the configuration directory.");
-    let current = root;
-    for (const part of rel.split(sep).filter((segment) => segment !== "")) {
-      const next = join(current, part);
-      await mkdir(next).catch((error: unknown) => {
-        if ((error as { code?: string }).code !== "EEXIST") throw error;
-      });
-      const stat = await lstat(next);
-      if (stat.isSymbolicLink() || !stat.isDirectory())
-        invalid(`${this.display(next)} is not a folder this template can be saved in.`);
-      if (relative(base, await realpath(next)) !== relative(root, next))
-        invalid("A new template's folder is reached through a symlink. Choose another ID.");
-      current = next;
-    }
-    await this.writable(join(dir, "new-template.md"));
+    const folder = dirname(path);
+    const stat = await lstat(folder).catch((error: unknown) => {
+      if (!["ENOENT", "ENOTDIR"].includes((error as { code?: string }).code ?? "")) throw error;
+      return undefined;
+    });
+    if (stat?.isSymbolicLink())
+      invalid(`The folder ${this.display(folder)}/ is a symlink. Choose an id in a real folder of the workspace.`);
+    if (stat && !stat.isDirectory()) invalid(`${this.display(folder)} is a file, not a folder.`);
+    if (!stat)
+      invalid(
+        `The folder ${this.display(folder)}/ does not exist. Create it in the workspace first, or choose an id that does not need it.`,
+      );
+    await this.writable(path);
   }
   /**
    * A new prompt template (#1379): derive its source and hold it pending, like a pack variant,
@@ -571,7 +540,7 @@ export class TemplateAuthoringService {
         `${rel} is not in the configuration's templates paths: add ${target.pattern ?? `${target.folder === "." ? "" : `${target.folder}/`}**/*.md`} to the configuration first.`,
       );
     const path = resolve(this.options.baseDir, rel);
-    await this.containedNew(path);
+    await this.existingFolder(path);
     if (
       await lstat(path).catch((error: unknown) => {
         if ((error as { code?: string }).code !== "ENOENT") throw error;
@@ -613,14 +582,10 @@ export class TemplateAuthoringService {
       if (result.review.candidateRevision !== candidateRevision) refuse("Reviewed template content changed.");
       if (result.review.errors.length) invalid("Template validation refused this source. Retain and repair the draft.");
       const exists = loaded.sources.some((source) => source.key === candidate.key);
-      // A new template's folders may not exist yet (#1379): containment is checked, then the
-      // caller and fence rechecked, and only then is each folder made inside a verified one.
-      const created = !exists && this.variants.get(candidate.key)?.origin === undefined;
-      if (created) await this.containedNew(result.source.path);
-      else await this.writable(result.source.path);
+      // A new template (#1379) saves into a folder that already exists; none is made.
+      await this.writable(result.source.path);
       await authorize();
       this.fence(await this.loaded(candidate.target), candidate);
-      if (created) await this.makeFolder(dirname(result.source.path));
       await atomicSource(result.source.path, candidate.text, !exists);
       await this.recordHistory([
         { key: candidate.key, revision: result.source.revision, at: new Date().toISOString() },

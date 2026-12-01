@@ -1559,8 +1559,8 @@ the catalog's `createTarget.folder`. The result's `key` is held pending, like a 
 until `templates.save` with `expectedSourceRevision` the empty digest creates the file
 exclusively; the saved source must keep the id, and the pending key lapses when the catalog or
 generation moves. `create` is `CONFIG_INVALID` when the id is in the catalog, a file is at the
-path, or no configured `templates` pattern takes the path, naming which and, for the last, the
-pattern to add. The catalog's `createTarget` says where a new template goes before asking.
+path, its folder does not exist (no folder is made) or is a symlink, or no configured
+`templates` pattern takes the path, naming which and, for the last, the pattern to add. The catalog's `createTarget` says where a new template goes before asking.
 
 ## Workflow drafts — `workflowDrafts.*`
 
