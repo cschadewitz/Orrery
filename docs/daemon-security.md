@@ -269,6 +269,7 @@ that the two match. A method that is missing from the table is refused with
 | `templates.history` | `config.read` | acknowledged local revision digests and activation IDs; no historical source | — |
 | `templates.validate` | `config.read` | canonical candidate catalog; no writes | — |
 | `templates.preview` | `config.read` | explicit fixture bodies only; no agents or secret resolution | — |
+| `templates.create` | `config.write` | additionally config.read; derive a new template's source only, refused when the id or a file at its path exists or no `templates` pattern covers it (#1379) | — |
 | `templates.variant` | `config.write` | additionally config.read; derive source only | — |
 | `templates.save` | `config.write` | additionally config.read; one reviewed source under config lock | mutation |
 | `templates.assign` | `config.write` | additionally config.read; reviewed YAML node assignment and new workflow version | mutation |

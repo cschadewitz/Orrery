@@ -266,7 +266,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * returned to that caller only (never persisted, so `runs.dryRunReport` has no such field). An
  * optional field joining an existing result: a 2.15 client strips it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 16 };
+/**
+ * 2.17 (#1379) adds `templates.create` (a `config.write` command: a new prompt template, held
+ * pending until `templates.save` creates its file exclusively) and optional `createTarget` and
+ * `createRefused` on the template catalog. A new method name in `hello.methods`: a 2.16 client
+ * never calls it, and the app offers New template only to a daemon that lists it; a 2.16 client
+ * strips the fields.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 17 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
