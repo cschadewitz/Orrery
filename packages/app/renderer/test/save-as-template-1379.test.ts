@@ -30,6 +30,7 @@ function studio(
     errors?: string[];
     apply?: "applied" | "invalid" | "restart-required" | "throw";
     superseded?: boolean;
+    switched?: true | string;
   } = {},
 ) {
   const order: string[] = [];
@@ -98,8 +99,9 @@ function studio(
       order.push("refresh");
     }),
   } as unknown as TemplateStudio;
-  const switchStep = vi.fn(() => {
+  const switchStep = vi.fn(async (): Promise<true | string> => {
     order.push("switch");
+    return options.switched ?? true;
   });
   return { s, order, controller, saved: () => savedText, switchStep };
 }
@@ -150,6 +152,16 @@ describe("save an inline prompt as a template (#1379)", () => {
       expect(f.order.at(-1)).toBe("refresh");
       expect(f.switchStep).not.toHaveBeenCalled();
     }
+  });
+
+  it("reports a step the draft did not switch as saved and applied, not switched", async () => {
+    const f = studio({ switched: "the step changed before Apply finished." });
+    expect(await saveAsTemplate(f.s, "review", "Review", "Check it.", f.switchStep)).toEqual({
+      ok: false,
+      message:
+        "review was saved and applied, but this step was not switched to it: the step changed before Apply finished. The step keeps its prompt; choose review as its template to use it.",
+    });
+    expect(f.order).toEqual(["create", "validate", "save", "review", "apply", "refresh", "switch"]);
   });
 
   it("passes the daemon's refusal through without saving", async () => {

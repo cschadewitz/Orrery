@@ -10,9 +10,12 @@
  *    draft validates a step's template against the active catalog. If another catalog arrived
  *    after the save, nothing is applied and the result says saved but not applied.
  *
- * Only after all four does `switchStep` switch the step to the template (dropping the prompt in
- * the same operation). A failure at any step says which and leaves the step with its prompt; a
- * template already saved by then stays saved and is named, so nothing is lost or repeated.
+ * Only after all four does `switchStep` try to switch the step to the template (dropping the
+ * prompt in the same operation). It answers `true` only when the draft accepted that edit, or
+ * says why the step was not switched (the editor moved on, the step changed, the draft refused);
+ * then the template stays saved and applied and the step keeps its prompt. A failure at any step
+ * says which and leaves the step with its prompt; a template already saved by then stays saved
+ * and is named, so nothing is lost or repeated.
  */
 import type { TemplateStudio } from "./context.js";
 
@@ -25,8 +28,11 @@ export async function saveAsTemplate(
   id: string,
   name: string,
   prompt: string,
-  /** Switches the step to the template; called only after Apply succeeded, never before. */
-  switchStep: () => void | Promise<void>,
+  /**
+   * Switches the step to the template; called only after Apply succeeded, never before. Answers
+   * `true` when the draft accepted the edit, otherwise why the step was not switched.
+   */
+  switchStep: () => Promise<true | string>,
 ): Promise<SaveAsTemplateOutcome> {
   const { controller, adapter } = studio;
   const made = await controller.createTemplate(id, name);
@@ -70,6 +76,16 @@ export async function saveAsTemplate(
   } finally {
     await studio.refresh();
   }
-  await switchStep();
+  let switched: true | string;
+  try {
+    switched = await switchStep();
+  } catch (error) {
+    switched = error instanceof Error && error.message ? error.message : "the draft refused the change.";
+  }
+  if (switched !== true)
+    return {
+      ok: false,
+      message: `${id} was saved and applied, but this step was not switched to it: ${switched} The step keeps its prompt; choose ${id} as its template to use it.`,
+    };
   return { ok: true };
 }

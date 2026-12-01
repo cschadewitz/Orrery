@@ -285,6 +285,32 @@ function NodeInspector({
   /* "Save as template…" (#1379): an inline prompt becomes a template this step then names. */
   const saveAsReason = useSaveAsTemplateReason();
   const [savingAs, setSavingAs] = useState(false);
+  /* Apply can take a while, and the editor may move on meanwhile: the step is switched only if this
+     inspector is still mounted on the same step, unlocked, and the step still holds exactly the
+     prompt that was saved. The switch counts only when the draft accepted the edit. */
+  const latest = useRef({ node, locked, onApply });
+  // The dialog belongs to the step it was opened on: selecting another step closes it.
+  useEffect(() => setSavingAs(false), [node.id]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    latest.current = { node, locked, onApply };
+  });
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const switchToTemplate = async (nodeId: string, prompt: string, templateId: string): Promise<true | string> => {
+    if (!mounted.current) return "the editor moved on before Apply finished.";
+    const now = latest.current;
+    if (now.node.id !== nodeId || now.locked || now.node.raw.prompt !== prompt || now.node.raw.template !== undefined)
+      return "the step changed before Apply finished.";
+    const accepted = await now.onApply([
+      { op: "updateNode", id: nodeId, set: { template: templateId }, unset: ["prompt"] },
+    ]);
+    return accepted ? true : "the draft refused the change.";
+  };
   const inlinePrompt =
     node.type === "agent" && typeof node.raw.prompt === "string" && node.raw.prompt.trim() !== ""
       ? node.raw.prompt
@@ -401,9 +427,10 @@ function NodeInspector({
             stepName={typeof node.raw.name === "string" && node.raw.name.trim() !== "" ? node.raw.name : node.id}
             prompt={inlinePrompt}
             onClose={() => setSavingAs(false)}
-            onSaved={(templateId) => {
-              setSavingAs(false);
-              void onApply([{ op: "updateNode", id: node.id, set: { template: templateId }, unset: ["prompt"] }]);
+            onSaved={async (templateId) => {
+              const switched = await switchToTemplate(node.id, inlinePrompt, templateId);
+              if (switched === true && mounted.current) setSavingAs(false);
+              return switched;
             }}
           />
         )}

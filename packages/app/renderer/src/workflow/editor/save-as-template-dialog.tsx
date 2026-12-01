@@ -2,7 +2,8 @@
  * "Save as template…" on an agent step (#1379): the dialog that names the template the step's
  * inline prompt becomes. It shows where the file will be saved and that saving also applies the
  * saved prompt templates, then runs `saveAsTemplate` and hands the id back so the inspector
- * switches the step to it, dropping the prompt in the same operation (one undo restores it).
+ * switches the step to it, dropping the prompt in the same operation (one undo restores it). The
+ * switch is reported only when the draft accepted it.
  *
  * Offered only where the template studio can create one here: the daemon serves
  * `templates.create`, a configured templates path covers the folder, and no other template
@@ -44,7 +45,8 @@ export function SaveAsTemplateDialog({
 }: {
   stepName: string;
   prompt: string;
-  onSaved: (templateId: string) => void;
+  /** Switches the step; `true` only when the draft accepted it, otherwise why not. */
+  onSaved: (templateId: string) => Promise<true | string>;
   onClose: () => void;
 }): JSX.Element | null {
   const { studio } = useTemplateStudio();
@@ -85,13 +87,13 @@ export function SaveAsTemplateDialog({
     setBusy(true);
     setError(undefined);
     const outcome = await saveAsTemplate(studio, id, name.trim(), prompt, () => onSaved(id));
+    // A switch is announced only once the draft accepted it. If the dialog is gone by now (the
+    // editor moved on), the outcome is still announced, since nothing else would show it.
+    if (outcome.ok) announce(`Saved the prompt as ${id}; the step now uses it.`);
+    else if (!live.current) announce(outcome.message);
     if (!live.current) return;
     setBusy(false);
-    if (!outcome.ok) {
-      setError(outcome.message);
-      return;
-    }
-    announce(`Saved the prompt as ${id}; the step now uses it.`);
+    if (!outcome.ok) setError(outcome.message);
   };
 
   return (
