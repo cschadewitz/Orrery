@@ -294,12 +294,15 @@ After the run, the workflow's account compares each proxy's count of forwarded c
 gateway's count for that provider's agents. They have to be equal: the proxies can only be
 reached by the gateway.
 
-The mechanism was tried on Linux, not yet on the hosted runner: a process entered into such a
-sandbox as another account saw one interface, two processes, an empty `/run` and no socket
-file; reached a listener that had joined the network namespace only; was refused by a service
-on the outer loopback (`ECONNREFUSED`) and had no route to 169.254.169.254 or a public address
-(`ENETUNREACH`); held no capability; and `sudo` refused to run under "no new privileges". The
-first pull request that builds this is the job that shows the same on the hosted runner.
+The sandbox, its launcher and the checks that need neither a proxy nor the grading sandbox are
+built (`tools/benchmarks/memory/sandbox/`): those of claims 1, 2 and 3 that are made from inside
+the agents' sandbox, and of claim 8 that the trusted side's directories and the tasks are not
+there. They run as the job "Memory benchmark boundary" on the hosted runner (`ubuntu-24.04`),
+with the agents' side as `orca-bench` and the trusted side as the runner's own account, which
+is not root. The job first makes a control: a sandbox whose trusted directory is left in view
+has to be caught, and by the check that is there to catch it. On the pull request that added
+the job the control was caught and every check held. That says the mechanism works on that
+runner image with a canary; it does not say anything about a key, and no key is in that job.
 
 Running work to grade it was tried the same way. A script was started from outside into
 namespaces of its own within such a sandbox, as a third account, behind a wrapper that closes
