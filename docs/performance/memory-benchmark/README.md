@@ -85,6 +85,28 @@ can read another's. No provider key is held anywhere in a run today. Hosted mode
 need one, and it is not added until how it is kept from the processes of a run has been
 designed and reviewed on its own. The proposed design is [CREDENTIALS.md](CREDENTIALS.md).
 
+The first part of that design is built: the sandbox the agents' side of a scheduled run will
+live in, its launcher and a check of the boundary, with no key anywhere
+(`tools/benchmarks/memory/sandbox/`). The check makes a sandbox, puts a probe into it as the
+agents' account and judges what the probe could see, reach and write:
+
+```
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+  --agents-account orca-bench --trusted-account "$USER" --work /tmp/orca-boundary --hide "$HOME"
+```
+
+It needs Linux, root, `python3` and util-linux. It ends with 0 when every check held, 1 when
+one did not, and 2 when the check could not be made, which says nothing about the boundary;
+`--out` writes the report of that one invocation, with a `status` that says which. The
+workflow `memory-benchmark-boundary.yml` shows it on the runner scheduled runs will use. That
+job makes a control first, a sandbox with the trusted side's directory left in view, and goes
+on only when the report says the check that is there to catch it did not hold and every
+other one did. The check opens no device file it finds: it reads the flags of the mount each
+one is on. `--planted-device` names the one exception, a copy of the null device the caller
+put outside `/dev`, which has to be found and refused. Nothing runs in the sandbox yet: a benchmark run is still the processes of one
+account described above.
+
 Today the only backend is the **stand-in model** (`stand-in/model.js`): a deterministic
 function of the task, the seed and the prompt. It reads the deliverables from the prompt and,
 for a `work` step, writes the task's `informed` files when every phrase in the request's

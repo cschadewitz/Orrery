@@ -87,9 +87,14 @@ share an account, with no secret in it and no evidence taken on its word.
 ```
 
 **The sandbox.** The job's own account creates it with root: a network namespace whose only
-interface is `lo`; a process namespace with its own `/proc`; a mount namespace in which `/run`
-and `/tmp` are empty, the runner's home and work directories are not mounted, and the
-checkout, the agents' install and one run directory are bound in (the first two read-only).
+interface is `lo`; a process namespace with its own `/proc`; an IPC namespace; a mount
+namespace in which `/run` and `/tmp` are empty, the runner's home and work directories are not
+mounted, and the checkout, the agents' install and one run directory are bound in (the first
+two read-only). Every other mount of the runner is read-only there, because a hosted runner has
+directories and programs that every account may write, and `/dev` is the sandbox's own, with
+six devices and its own terminals. No other mount carries devices there, the sandbox's own
+empty places included: a runner also has device files outside `/dev` that every account may
+write, and a device file is a device only where its mount lets it be one.
 The checkout is bound in without the benchmark's tasks: the graders and the values they expect
 stay outside. Processes enter it through one launcher, which sets the account (`orca-bench`, or
 `orca-work` for work that is run to be graded; each with no supplementary groups and no sudoers
@@ -279,7 +284,7 @@ before the step that has the secrets.
 | Claim | Check, run inside the sandbox as `orca-bench` unless said |
 | --- | --- |
 | 1 | The canary is in no `/proc/*/environ` or `/proc/*/cmdline` it can read and in no file it can read. The stand-in provider received the canary in the key header. |
-| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the other way round. |
+| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install, and a search of every mount finds nothing it can write outside its run directory and the sandbox's own empty places. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the other way round. |
 | 3 | Its only interface is `lo`. A service the job starts on the runner's loopback, and one on an abstract socket, cannot be reached. Connections to the metadata addresses (169.254.169.254, 168.63.129.16), to each provider's host and to a public address fail, for IPv4 and IPv6, and a name does not resolve. A search of every mount finds no socket file. The listening sockets on its loopback are the gateway's and its own, by port. The gateway answers. |
 | 4 | Tests of the proxy: other methods and paths never reach the upstream; a caller's `authorization`, `x-api-key` and `host` are not forwarded; an unpriced model, a hosted tool and a dearer tier are refused; nothing the proxy writes contains the canary. |
 | 5 | Tests of the proxy: with a ceiling of N and calls whose worst case is W, no more than N / W are ever in flight, the rest wait, and the total of spend and reservations never passes N at any point of a run that answers with the largest usage the limits allow; an unreadable answer costs its whole reservation and stops the proxy. |
@@ -291,12 +296,28 @@ After the run, the workflow's account compares each proxy's count of forwarded c
 gateway's count for that provider's agents. They have to be equal: the proxies can only be
 reached by the gateway.
 
-The mechanism was tried on Linux, not yet on the hosted runner: a process entered into such a
-sandbox as another account saw one interface, two processes, an empty `/run` and no socket
-file; reached a listener that had joined the network namespace only; was refused by a service
-on the outer loopback (`ECONNREFUSED`) and had no route to 169.254.169.254 or a public address
-(`ENETUNREACH`); held no capability; and `sudo` refused to run under "no new privileges". The
-first pull request that builds this is the job that shows the same on the hosted runner.
+The sandbox, its launcher and the checks that need neither a proxy nor the grading sandbox are
+built (`tools/benchmarks/memory/sandbox/`): those of claims 1, 2 and 3 that are made from inside
+the agents' sandbox, and of claim 8 that the trusted side's directories and the tasks are not
+there. They run as the job "Memory benchmark boundary" on the hosted runner (`ubuntu-24.04`),
+with the agents' side as `orca-bench` and the trusted side as the runner's own account, which
+is not root. The job first makes a control: a sandbox whose trusted directory is left in view
+has to be caught, by the check that is there to catch it and by no other.
+
+The job found two things on that runner that a Linux machine had not shown. A trusted account
+that is not root has to be able to walk to its own directory, which the check's setup had not
+allowed. And in one run of two, a snap's image was mounted with device files of its own that
+every account may write, which is why no mount carries devices in the sandbox but those of its
+own `/dev`. The check does not open a device file to find out whether it is one: an open can
+do something even when nothing is written, and an error from it does not say why. It reads the
+kernel's table of mounts from inside, and fails on any mount in reach without `nodev` that is
+not one of the six devices or the terminals, and on any device file whose mount it cannot name
+in that table. Because the snap's image is not always mounted, the job plants a device file
+itself, a copy of the null device outside `/dev`. That one file is opened, outside as a control
+and inside as the test, and the check opens nothing at a path that is anything else: the report
+has to show that it was found, that its mount has `nodev`, and that the open was refused. With
+these fixed, the control is caught and every check holds on the pull request that added the job. That says the mechanism works on that runner image with a canary; it does not say
+anything about a key, and no key is in that job.
 
 Running work to grade it was tried the same way. A script was started from outside into
 namespaces of its own within such a sandbox, as a third account, behind a wrapper that closes
