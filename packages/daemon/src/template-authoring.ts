@@ -332,10 +332,11 @@ export class TemplateAuthoringService {
     )
       refuse(
         variant?.origin === undefined
-          ? "The new template is no longer current. Create it again from the current catalog."
+          ? "The new prompt template is no longer current. Create it again from the current catalog."
           : "Source identity is unavailable. Recreate the variant from current source.",
       );
-    if (candidate.expectedSourceRevision !== (existing?.revision ?? EMPTY)) refuse("Template source changed.");
+    if (candidate.expectedSourceRevision !== (existing?.revision ?? EMPTY))
+      refuse("Prompt template changed since it was read.");
     const source: Source = {
       key: candidate.key,
       path: existing?.path ?? variant!.path,
@@ -364,10 +365,11 @@ export class TemplateAuthoringService {
       existing
         ? "One existing source will be saved."
         : variant!.origin === undefined
-          ? `One new template source will be created at ${this.display(source.path)}.`
+          ? `One new prompt template will be created at ${this.display(source.path)}.`
           : "One pack variant source will be created.",
     ];
-    if (before?.body !== after?.body) changes.push("Instruction body changed; values are withheld from this review.");
+    if (before?.body !== after?.body)
+      changes.push("Prompt template body changed; values are withheld from this review.");
     if (before?.version !== after?.version)
       changes.push("Version metadata changed; the label is not immutable lookup identity.");
     if (JSON.stringify(before?.requires) !== JSON.stringify(after?.requires))

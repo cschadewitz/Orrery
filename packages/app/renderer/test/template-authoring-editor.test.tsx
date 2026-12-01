@@ -80,7 +80,7 @@ afterEach(() => {
   while (disposers.length) disposers.pop()?.();
 });
 
-const sourceControl = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: /Template source/ });
+const sourceControl = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: /Prompt template text/ });
 
 function pendingPreview() {
   let resolve!: (result: PromptPreview) => void;
@@ -100,7 +100,7 @@ const oldPreview: PromptPreview = {
 
 function changePreviewControl(control: "selection" | "pack" | "fixtures") {
   if (control === "selection")
-    fireEvent.change(screen.getByRole("combobox", { name: /^Template/ }), { target: { value: "design" } });
+    fireEvent.change(screen.getByRole("combobox", { name: /^Prompt template/ }), { target: { value: "design" } });
   if (control === "pack")
     fireEvent.change(screen.getByRole("textbox", { name: /^Pack/ }), { target: { value: "strict" } });
   if (control === "fixtures")
@@ -229,10 +229,12 @@ describe("template authoring editor", () => {
       fireEvent.change(screen.getByRole("textbox", { name: /^Pack/ }), { target: { value: "house" } });
       fireEvent.click(screen.getByRole("button", { name: "Create pack variant" }));
       await screen.findByRole("option", { name: "house-review (draft variant)" });
-      fireEvent.change(screen.getByRole("combobox", { name: /^Template/ }), { target: { value: "house-review" } });
-      if (flow === "palette") await paletteCommand("Cancel template edits");
+      fireEvent.change(screen.getByRole("combobox", { name: /^Prompt template/ }), {
+        target: { value: "house-review" },
+      });
+      if (flow === "palette") await paletteCommand("Cancel prompt template edits");
       else fireEvent.click(screen.getByRole("button", { name: "Cancel edits" }));
-      expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /^Template/ }).value).toBe("review");
+      expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /^Prompt template/ }).value).toBe("review");
       expect(screen.queryByRole("option", { name: "house-review (draft variant)" })).toBeNull();
       expect(sourceControl().value).toBe(source);
       expect(sourceControl().readOnly).toBe(false);
@@ -246,7 +248,7 @@ describe("template authoring editor", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /^Pack/ }), { target: { value: "house" } });
     fireEvent.click(screen.getByRole("button", { name: "Create pack variant" }));
     await screen.findByRole("option", { name: "house-review (draft variant)" });
-    fireEvent.change(screen.getByRole("combobox", { name: /^Template/ }), { target: { value: "house-review" } });
+    fireEvent.change(screen.getByRole("combobox", { name: /^Prompt template/ }), { target: { value: "house-review" } });
     expect(sourceControl().value).toContain("house/sdlc/review # comment");
     fireEvent.click(screen.getByRole("button", { name: "Preview prompt" }));
     await waitFor(() => expect(preview).toHaveBeenCalledTimes(1));
@@ -314,14 +316,14 @@ describe("template authoring editor", () => {
     const { publish } = mount();
     sourceControl().focus();
     fireEvent.change(sourceControl(), { target: { value: source + "Edited via keyboard input\n" } });
-    await paletteCommand("Validate template draft");
+    await paletteCommand("Validate prompt template draft");
     await screen.findByText("Review body changed");
     expect(document.activeElement).toBe(sourceControl());
-    await paletteCommand("Publish reviewed template revision");
+    await paletteCommand("Publish reviewed prompt template revision");
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/Revision saved. Admitted runs keep/)).toBeTruthy();
     fireEvent.change(sourceControl(), { target: { value: "Another draft" } });
-    await paletteCommand("Cancel template edits");
+    await paletteCommand("Cancel prompt template edits");
     expect(sourceControl().value).toBe(source);
     expect(document.activeElement).toBe(sourceControl());
   });
@@ -389,7 +391,9 @@ describe("template authoring editor", () => {
       const { container } = mount(ports, base, false);
       expect(screen.getByRole("button", { name: "Publish revision" }).getAttribute("aria-disabled")).toBe("true");
       expect(container.querySelectorAll("[aria-live]")).toHaveLength(0);
-      expect(screen.getByRole("textbox", { name: /Template source/ }).getAttribute("aria-describedby")).toBeTruthy();
+      expect(
+        screen.getByRole("textbox", { name: /Prompt template text/ }).getAttribute("aria-describedby"),
+      ).toBeTruthy();
       delete document.documentElement.dataset.theme;
     },
   );

@@ -609,7 +609,7 @@ describe("a new prompt template (#1379)", () => {
     const body = made.text + "Check {{ workItem.title }} for injection and secrets.\n";
     const { review, save: commit } = await save(f, catalog, made, body);
     expect(review.errors).toEqual([]);
-    expect(review.changes[0]).toBe("One new template source will be created at templates/review/security.md.");
+    expect(review.changes[0]).toBe("One new prompt template will be created at templates/review/security.md.");
     const saved = await commit();
     expect(await readFile(join(f.dir, "templates", "review", "security.md"), "utf8")).toBe(body);
     const asset = saved.snapshot.assets.find((item) => item.id === "review/security")!;
@@ -726,7 +726,7 @@ describe("a new prompt template (#1379)", () => {
       ),
     ).rejects.toMatchObject({
       code: "CONFIG_STALE",
-      message: "The new template is no longer current. Create it again from the current catalog.",
+      message: "The new prompt template is no longer current. Create it again from the current catalog.",
     });
   });
 

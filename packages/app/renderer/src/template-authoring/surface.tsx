@@ -22,8 +22,8 @@ export function TemplateStudioSurface(props: TemplateSelection = {}): JSX.Elemen
     return (
       <StateView
         kind="empty"
-        title="Template authoring unavailable"
-        body={error ?? "This daemon or app bridge does not offer authorized template authoring."}
+        title="Prompt template editing unavailable"
+        body={error ?? "This daemon or app bridge does not offer authorized prompt template editing."}
       />
     );
   return <ConnectedTemplates studio={studio} {...props} />;
@@ -50,7 +50,7 @@ function ConnectedTemplates({
       await action();
     } catch {
       setMessage("Operation refused or not acknowledged. Retain drafts, read current state and review again.");
-      announce("Template operation refused. Retained drafts require reconciliation.");
+      announce("Prompt template operation refused. Retained drafts require reconciliation.");
     } finally {
       setBusy(false);
     }
@@ -73,21 +73,21 @@ function ConnectedTemplates({
             ? "Saved. It applies once the daemon restarts."
             : `Not applied (${result.outcome}).`;
       setMessage(`${after}${outcome}`);
-      announce(`Template ${outcome}`);
+      announce(`Prompt template ${outcome}`);
       await studio.refresh();
     } catch (error) {
       const reason = error instanceof Error && error.message ? error.message : "Apply was refused.";
       setMessage(`${after}Not applied: ${reason} Review the saved templates, then Apply all saved templates.`);
-      announce("Template not applied.");
+      announce("Prompt template not applied.");
     } finally {
       setBusy(false);
     }
   };
   return (
-    <div className="orca-template-editor" aria-label="Template studio">
+    <div className="orca-template-editor" aria-label="Edit prompt template">
       <Text style="caption">
-        Review a template's changes, then Save and apply: the source is saved and future launches use it. Keep other
-        edits until the current source is saved or explicitly discarded.
+        Review a prompt template's changes, then Save and apply: the source is saved and future launches use it. Keep
+        other edits until the current source is saved or explicitly discarded.
       </Text>
       <TemplateAuthoringEditor
         controller={studio.controller}
@@ -100,7 +100,7 @@ function ConnectedTemplates({
       />
       {exported && studio.controller.exportSource(exported.key) !== undefined && (
         <ConfigField
-          label="Exported template source"
+          label="Exported prompt template"
           path="template.export"
           help="Copy these exact bytes to export the source. This does not publish externally."
         >
@@ -110,7 +110,7 @@ function ConnectedTemplates({
         </ConfigField>
       )}
       {state.blocked && (
-        <section aria-label="Reconcile template sources">
+        <section aria-label="Reconcile prompt templates">
           <Text style="body">
             Review current sources and the retained replacement before saving again. Applying retained text replaces the
             entire selected source.
@@ -121,7 +121,7 @@ function ConnectedTemplates({
               void run(() => studio.refresh());
             }}
           >
-            Read current template sources
+            Read current prompt templates
           </Button>
           {studio.current.assets.map(
             (asset) =>
@@ -130,7 +130,7 @@ function ConnectedTemplates({
                   <summary>{asset.id}: current saved source</summary>
                   <pre className={`orca-yaml ${textClass("mono-log")}`}>{asset.source.text}</pre>
                   {studio.controller.exportSource(asset.key) !== undefined && (
-                    <pre aria-label="Retained template source" className={`orca-yaml ${textClass("mono-log")}`}>
+                    <pre aria-label="Retained prompt template text" className={`orca-yaml ${textClass("mono-log")}`}>
                       {studio.controller.exportSource(asset.key)}
                     </pre>
                   )}
@@ -156,7 +156,7 @@ function ConnectedTemplates({
           </Button>
         </section>
       )}
-      <section aria-label="Template publication">
+      <section aria-label="Prompt template publication">
         <Text style="body">
           Apply all saved templates activates the whole saved template catalog, every template and partial, not only the
           one selected: use it for saves that were not applied, here or elsewhere. Future launches use it; admitted runs
@@ -193,7 +193,7 @@ function TemplateRevisionHistory({ studio, available }: { studio: TemplateStudio
   const operation = useRef(0);
   const catalog = studio.adapter.current!;
   return (
-    <section aria-label="Template revision history">
+    <section aria-label="Prompt template revision history">
       <Text style="heading" as="h3">
         Revision history
       </Text>
@@ -201,7 +201,7 @@ function TemplateRevisionHistory({ studio, available }: { studio: TemplateStudio
         Acknowledged local source saves and activations contain content digests only. Historical source lookup is
         unavailable.
       </Text>
-      <ConfigField label="History template" path="history.template">
+      <ConfigField label="History of prompt template" path="history.template">
         {(control) => (
           <select
             {...control}
@@ -213,7 +213,7 @@ function TemplateRevisionHistory({ studio, available }: { studio: TemplateStudio
               setFailed(false);
             }}
           >
-            <option value="">Choose template</option>
+            <option value="">Choose a prompt template</option>
             {catalog.assets.map((asset) => (
               <option key={asset.key} value={asset.key}>
                 {asset.id}
