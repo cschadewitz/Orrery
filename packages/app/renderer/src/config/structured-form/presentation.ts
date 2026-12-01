@@ -47,12 +47,16 @@ export interface FieldPresentation {
   readonly hiddenChoices?: readonly string[];
   /** What the add button of a list says, such as "Add agent". */
   readonly addLabel?: string;
+  /** A control that edits the whole key at once in place of its keys one by one (#1365). */
+  readonly control?: "capabilities" | "role-overrides" | "permissions-link";
+  /** An advanced key drawn in another level's group, such as a per-agent cap under Concurrency limits (#1365). */
+  readonly drawnIn?: PresentationGroup;
 }
 
 export const PRESENTATION_GROUPS: Readonly<Record<PresentationGroup, { readonly label: string }>> = {
   "agent-extras": { label: "More agent settings" },
   "workspace-extras": { label: "More workspace settings" },
-  hosts: { label: "Hosts" },
+  hosts: { label: "SSH hosts" },
   remotes: { label: "Remote daemons" },
   capabilities: { label: "Tools and skills" },
   credentials: { label: "Credentials" },
@@ -121,27 +125,39 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   "agents[].name": basic("Display name"),
   "agents[].command": basic("Command", "The program that starts the agent, found on its host."),
   "agents[].args": basic("Arguments"),
-  "agents[].roles": basic("Roles", "The roles this agent can fill, such as planner, builder or reviewer.", {
-    addLabel: "Add role",
-  }),
+  "agents[].roles": basic(
+    "Roles",
+    "The roles this agent can fill, such as planner, builder or reviewer. Role overrides under Advanced choose between agents.",
+    {
+      addLabel: "Add role",
+    },
+  ),
   "agents[].defaultModel": basic("Default model", "Used when a run chooses none. One of this agent's models."),
-  "agents[].type": advanced("agent-extras", "Agent kind", "A local agent process, or another ORCA daemon."),
+  "agents[].type": advanced(
+    "agent-extras",
+    "Agent kind",
+    "A local agent process, or a remote daemon that runs the step.",
+  ),
   "agents[].hostId": advanced("agent-extras", "Host", "Where this agent runs. This computer when not set."),
   "agents[].sessionMode": advanced("agent-extras", "Session", "One session for a whole run, or a fresh one per step.", {
     choices: { "per-step": "Fresh per step", "per-run": "One per run" },
   }),
   "agents[].turnTimeoutMs": advanced("agent-extras", "Turn time limit", "How long one turn may run.", { unit: "ms" }),
   "agents[].env": advanced("agent-extras", "Environment", "Variables the agent starts with."),
-  "agents[].permissions": advanced("agent-extras", "Permissions"),
+  "agents[].permissions": advanced("agent-extras", "Permissions", undefined, { control: "permissions-link" }),
   "agents[].permissions.default": advanced("agent-extras", "When no rule matches"),
   "agents[].permissions.rules": advanced("agent-extras", "Permission rules"),
-  "agents[].capabilities": advanced("agent-extras", "Tools and skills for this agent"),
+  "agents[].capabilities": advanced("agent-extras", "Tools and skills for this agent", undefined, {
+    control: "capabilities",
+  }),
   ...scopeEntries("agents[].capabilities", "agent-extras"),
   "agents[].models": advanced("agent-extras", "Models", "The models this agent offers.", { addLabel: "Add model" }),
   "agents[].models[].id": advanced("agent-extras", "Model id"),
   "agents[].models[].name": advanced("agent-extras", "Model name"),
   "agents[].models[].description": advanced("agent-extras", "Description"),
-  "agents[].maxSessions": advanced("agent-extras", "Sessions at once", "Not limited when not set."),
+  "agents[].maxSessions": advanced("concurrency", "Sessions at once", "Not limited when not set.", {
+    drawnIn: "concurrency",
+  }),
   "agents[].profile": advanced("agent-extras", "Remote daemon", "For a delegating agent: which remote daemon runs it."),
   "agents[].workflow": advanced(
     "agent-extras",
@@ -167,7 +183,10 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   "agents[].diagnostics.toolCalls": hidden("Tool call records", "agent-extras"),
   "agents[].diagnostics.retainDays": hidden("Days kept", "agent-extras"),
   "agents[].cancelGraceMs": hidden("Cancel grace", "agent-extras"),
-  "agents[].mcpServers": hidden("MCP servers (inline)", "agent-extras"),
+  "agents[].mcpServers": hidden(
+    "MCP servers listed inline (new ones go in the Tools and skills catalog)",
+    "agent-extras",
+  ),
   "agents[].mcpServers[].name": hidden("Name", "agent-extras"),
   "agents[].mcpServers[].command": hidden("Command", "agent-extras"),
   "agents[].mcpServers[].args": hidden("Arguments", "agent-extras"),
@@ -195,11 +214,15 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   "workspace.taskDir": hidden("Kepler task folder", "workspace-extras"),
 
   // Hosts.
-  hosts: advanced("hosts", "Hosts", "Machines agents and workspaces can run on.", { addLabel: "Add host" }),
+  hosts: advanced("hosts", "SSH hosts", "Computers ORCA reaches over SSH to run agents and workspaces on.", {
+    addLabel: "Add SSH host",
+  }),
   "hosts[].id": advanced("hosts", "Host id"),
   "hosts[].type": advanced("hosts", "Kind", undefined, { choices: { local: "This computer", ssh: "SSH host" } }),
   "hosts[].workspaceRoot": advanced("hosts", "Workspace folder"),
-  "hosts[].maxSessions": advanced("hosts", "Sessions at once", "Not limited when not set."),
+  "hosts[].maxSessions": advanced("concurrency", "Sessions at once", "Not limited when not set.", {
+    drawnIn: "concurrency",
+  }),
   "hosts[].host": advanced("hosts", "Address"),
   "hosts[].user": advanced("hosts", "User"),
   "hosts[].port": advanced("hosts", "Port"),
@@ -236,7 +259,7 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   "capabilities.skills.*.version": advanced("capabilities", "Version"),
   "capabilities.skills.*.description": advanced("capabilities", "Description"),
   "capabilities.skills.*.digest": hidden("Digest", "capabilities"),
-  "capabilities.workspace": advanced("capabilities", "Every agent starts with"),
+  "capabilities.workspace": advanced("capabilities", "Every agent starts with", undefined, { control: "capabilities" }),
   ...scopeEntries("capabilities.workspace", "capabilities"),
 
   // Credentials.
@@ -252,7 +275,11 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   "secrets.*.path": advanced("credentials", "File"),
 
   // Concurrency.
-  limits: advanced("concurrency", "Daemon limits"),
+  limits: advanced(
+    "concurrency",
+    "Daemon limits",
+    "Per-agent and per-host caps are below. How many work items run at once is under Planning policy.",
+  ),
   "limits.maxAgentSessions": advanced(
     "concurrency",
     "Agent sessions at once",
@@ -299,7 +326,7 @@ export const PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   "planning.riskMatrix.thresholds.critical": advanced("planning", "Critical"),
 
   // Roles.
-  roles: advanced("roles", "Role overrides", "Which agent fills a role, when not the first agent listing it."),
+  roles: advanced("roles", "Role overrides", undefined, { control: "role-overrides" }),
 
   // Rule review.
   review: advanced("rule-review", "Review"),
@@ -396,7 +423,7 @@ export function spellingOf(shape: FieldShape, path: DocumentPath, spelling = "")
 
 /**
  * Groups not drawn while they hold nothing a person set (#1362): Hosts while only this computer
- * is listed, Remote daemons while there are none. They are added in Edit YAML until then.
+ * is listed (SSH hosts), Remote daemons while there are none. They are added in Edit YAML until then.
  */
 export function emptyGroup(group: PresentationGroup, value: unknown): boolean {
   if (group === "hosts")

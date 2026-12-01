@@ -11,6 +11,9 @@ import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
+import { PolicyPanel } from "../src/config/policy-editor.js";
+import { projectEdits } from "../src/config/structured-form/collection-model.js";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { fakeBridge } from "./fake-bridge.js";
 import { CONFIG_GET, CONFIG_TEXT } from "./fixtures-config.js";
 import { AS_OF } from "./fixtures.js";
@@ -94,6 +97,7 @@ function setup({
   source = "bundled",
   open,
   unreadable = false,
+  policy = false,
 }: {
   metadata?: boolean;
   writable?: boolean;
@@ -106,6 +110,8 @@ function setup({
   open?: ConfigDocument;
   /** No configuration to read: no workspace has been set up. */
   unreadable?: boolean;
+  /** Also mount the Agents permissions panel for `claude`, over the same drafts (#1365). */
+  policy?: boolean;
 } = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
@@ -199,6 +205,14 @@ function setup({
         command: "claude-code",
         roles: ["developer"],
         env: { TOKEN: "private-form-secret" },
+        ...(policy
+          ? {
+              permissions: {
+                default: "ask",
+                rules: [{ match: { kind: "execute", command: "git push" }, decision: "deny" }],
+              },
+            }
+          : {}),
       },
     ],
   };
@@ -222,11 +236,18 @@ function setup({
           "command: claude-code",
           `command: ${String(last?.kind === "set" ? last.value : "claude-code")}`,
         );
+      /* With the permissions panel mounted, the daemon's answer is the draft itself, so a test can
+         read back exactly what a save would write (#1365). */
+      const candidate = policy
+        ? params.edits
+          ? projectEdits(data.config.parsed, params.edits)
+          : parseYaml(params.text ?? "")
+        : undefined;
       const document = {
         ...data.config,
         revision: "reviewed-revision",
-        text,
-        parsed: { agents: [{ id: "claude", command: "new-command", roles: ["developer"] }] },
+        text: candidate === undefined ? text : stringifyYaml(candidate),
+        parsed: candidate ?? { agents: [{ id: "claude", command: "new-command", roles: ["developer"] }] },
       };
       if (params.validateOnly)
         return { ok: true, result: { document, written: false, validation: { errors: [] }, asOf: AS_OF } };
@@ -275,6 +296,7 @@ function setup({
   cleanupFns.push(h.dispose);
   /* The app's route, as App.tsx hands it to Config: a launch route or a config document. */
   let route!: (next: { launch?: boolean; open?: ConfigDocument }) => void;
+  const opened: string[] = [];
   function Navigation() {
     const [config, setConfig] = useState(true);
     const [current, setCurrent] = useState<{ launch?: boolean; open?: ConfigDocument }>(open ? { open } : {});
@@ -285,6 +307,7 @@ function setup({
         {config ? (
           <ConfigSurface
             connection="live"
+            onOpen={(url) => opened.push(url)}
             {...(current.open ? { open: current.open, openRequest: current } : {})}
             {...(current.launch
               ? { launch: <section aria-label="Guided launch" />, onCloseLaunch: () => route({}) }
@@ -293,6 +316,7 @@ function setup({
         ) : (
           <p>Runs surface</p>
         )}
+        {policy && <PolicyPanel agentId="claude" live onClose={() => {}} onOpen={(url) => opened.push(url)} />}
       </>
     );
   }
@@ -306,6 +330,7 @@ function setup({
   return {
     fake,
     writes,
+    opened,
     route: (next: { launch?: boolean; open?: ConfigDocument }) => route(next),
     changeTarget: () => {
       target = {
@@ -786,5 +811,69 @@ describe("the settings form comes first on Config (#1356)", () => {
     expect(command().value).toBe("retained-command");
     // The same Config, not a fresh mount: its header is the element it was before Launch work.
     expect(screen.getByRole("group", { name: "View" })).toBe(header);
+  });
+});
+
+describe("permissions edited in one place (#1365)", () => {
+  it("edits the configured rules on Agents, keeps them across navigation, and saves them only once confirmed", async () => {
+    const f = setup({ policy: true });
+    await screen.findByRole("group", { name: "Configuration" });
+    // Edited on Agents while Configuration is not on screen.
+    fireEvent.click(screen.getByRole("button", { name: "Go to Runs" }));
+    const configured = await screen.findByRole("region", { name: "Configured rules" });
+    expect(within(configured).getByText("deny execute running git push")).toBeTruthy();
+    fireEvent.click(within(configured).getByRole("button", { name: "Decision, currently deny" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "ask" }));
+    fireEvent.click(within(configured).getByRole("button", { name: "When no rule matches, currently ask" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "ORCA's defaults" }));
+    fireEvent.click(within(configured).getByRole("button", { name: "Add a rule" }));
+    expect(within(configured).getAllByRole("button", { name: /^Remove configured rule/ })).toHaveLength(2);
+    fireEvent.click(within(configured).getByRole("button", { name: "Remove configured rule 2" }));
+    // Nothing is written from Agents: the settings draft holds it, saved through Configuration's review.
+    expect(f.writes).toHaveLength(0);
+    fireEvent.click(within(configured).getByRole("button", { name: "Review and save on Configuration" }));
+    expect(f.opened.at(-1)).toBe("orca://config/settings");
+
+    // The route lands on Configuration with the edit still in its draft.
+    fireEvent.click(screen.getByRole("button", { name: "Back to Config" }));
+    await screen.findByRole("group", { name: "Configuration" });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+    await screen.findByText("Review configuration changes");
+    expect(f.writes[0]?.edits).toEqual([
+      { kind: "set", path: ["agents", 0, "permissions", "rules", 0, "decision"], value: "ask" },
+      { kind: "remove", path: ["agents", 0, "permissions", "default"] },
+      {
+        kind: "insert",
+        path: ["agents", 0, "permissions", "rules"],
+        index: 1,
+        value: { match: { kind: "read", scope: "workspace" }, decision: "ask" },
+      },
+      { kind: "remove", path: ["agents", 0, "permissions", "rules", 1] },
+    ]);
+    expect(f.writes.every((write) => write.validateOnly)).toBe(true);
+
+    // A permission change is not saved until it is confirmed.
+    const save = screen.getByRole("button", { name: "Save reviewed changes" });
+    fireEvent.click(save);
+    await act(async () => {});
+    expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Confirm the reviewed permission-policy changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
+    await waitFor(() => expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1));
+    const written = parseYaml(f.writes.find((write) => !write.validateOnly)!.text ?? "") as {
+      agents: { permissions: unknown }[];
+    };
+    expect(written.agents[0]!.permissions).toEqual({
+      rules: [{ match: { kind: "execute", command: "git push" }, decision: "ask" }],
+    });
+  });
+
+  it("links Configuration's permissions to Agents rather than listing them a second time", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    const section = await screen.findByRole("region", { name: "Permissions" });
+    expect(within(section).queryByRole("listitem", { name: /Remove/ })).toBeNull();
+    fireEvent.click(within(section).getByRole("button", { name: "Edit permissions for claude" }));
+    expect(f.opened.at(-1)).toBe("orca://agent/claude/permissions");
   });
 });

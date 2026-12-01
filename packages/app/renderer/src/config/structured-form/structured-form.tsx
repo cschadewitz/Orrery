@@ -13,6 +13,9 @@ import {
   type FieldPresentation,
   type PresentationGroup,
 } from "./presentation.js";
+import { CapabilityChecklist } from "./capability-checklist.js";
+import { RoleOverrides } from "./role-overrides.js";
+import { PermissionsLink } from "./permissions-link.js";
 import {
   initialValue,
   isObject,
@@ -49,6 +52,10 @@ export interface StructuredFormProps {
   spelling?: string;
   /** The group this node is drawn inside, so its keys of that group are not folded again. */
   group?: PresentationGroup;
+  /** The whole draft, for controls that read across keys (role overrides, #1365). The root sets it. */
+  document?: unknown;
+  /** Open an agent's permissions on Agents, the one place they are edited (#1365). */
+  onOpenPermissions?: (agentId: string) => void;
 }
 
 function Action({
@@ -212,10 +219,15 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
   if (presented(props)?.tier === "hidden") return null;
   // An array item or record value takes its container's tier, never its label or help.
   const presentation = ownPresentation(props);
-  const form = presentation === undefined ? props : { ...props, label: presentation.label };
+  const rooted = props.spelling === "" && props.document === undefined ? { ...props, document: props.value } : props;
+  const form = presentation === undefined ? rooted : { ...rooted, label: presentation.label };
   const { shape, path, label, value } = form;
   const compact = compactNode(form);
   const displayPath = pathLabel(path);
+  if (presentation?.control === "capabilities" && !unavailable(shape)) return <CapabilityChecklist form={form} />;
+  if (presentation?.control === "role-overrides" && !unavailable(shape))
+    return <RoleOverrides form={form} document={form.document} />;
+  if (presentation?.control === "permissions-link") return <PermissionsLink form={form} />;
   if (unavailable(shape)) {
     // A withheld default key is named with the file-only keys around it instead (#1362).
     if (compact && shape.visibility === "withheld") return null;
@@ -409,6 +421,8 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
   const emptied: PresentationGroup[] = [];
   for (const entry of entries) {
     const presentation = presentationFor(entry.spelling, table);
+    // Drawn with the rest of its group at another level (#1365).
+    if (presentation?.drawnIn !== undefined && presentation.drawnIn !== form.group) continue;
     const withheldDefault =
       presentation?.tier === "default" && compactNode(form) && entry.shape.visibility === "withheld";
     if (presentation?.tier === "hidden" || withheldDefault) {
@@ -432,9 +446,33 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
       .filter((item) => (groups.has(item.group as PresentationGroup) ? item.group === group : group === undefined))
       .map((item) => item.label);
   const root = form.spelling === "";
+  // Concurrency limits hold every cap in one place: the daemon's, then each agent's and host's (#1365).
+  const caps = root && groups.has("concurrency") ? perEntryCaps(form) : [];
+  if (caps.length > 0)
+    groups.set("concurrency", [...(groups.get("concurrency") ?? []), ...caps.map((cap) => cap.entry)]);
+  const capLabel = new Map(caps.map((cap) => [cap.entry.key, cap.label]));
   const disclosures = [...groups].map(([group, members]) => (
     <Disclosure key={group} form={form} group={group} members={members} fileOnly={notesFor(group)}>
-      {members.map((entry) => draw(entry, group))}
+      {members.map((entry) =>
+        capLabel.has(entry.key) ? (
+          <StructuredForm
+            {...form}
+            key={entry.key}
+            shape={entry.shape}
+            value={entry.value}
+            path={entry.path}
+            label={capLabel.get(entry.key)!}
+            spelling={entry.spelling}
+            group={group}
+            presentation={{
+              ...table,
+              [entry.spelling]: { ...table[entry.spelling]!, label: capLabel.get(entry.key)! },
+            }}
+          />
+        ) : (
+          draw(entry, group)
+        ),
+      )}
     </Disclosure>
   ));
   return (
@@ -458,6 +496,43 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
       )}
     </>
   );
+}
+
+/** Each agent's and SSH host's own session cap, for the Concurrency limits group (#1365). */
+function perEntryCaps(form: StructuredFormProps): { entry: ChildEntry; label: string }[] {
+  const root = form.shape;
+  const value = form.value;
+  if (root.kind !== "object" || !isObject(value)) return [];
+  const out: { entry: ChildEntry; label: string }[] = [];
+  for (const [list, noun] of [
+    ["agents", "Agent"],
+    ["hosts", "Host"],
+  ] as const) {
+    const listShape = root.fields[list];
+    const entries = value[list];
+    if (listShape?.kind !== "array" || !Array.isArray(entries)) continue;
+    entries.forEach((item, index) => {
+      if (!isObject(item)) return;
+      const itemShape =
+        listShape.item.kind === "union"
+          ? listShape.item.branches[String(item[listShape.item.discriminator])]
+          : listShape.item;
+      const cap = itemShape?.kind === "object" ? itemShape.fields.maxSessions : undefined;
+      if (cap === undefined) return;
+      const id = typeof item.id === "string" ? item.id : `${index + 1}`;
+      out.push({
+        label: `${noun} ${id}: sessions at once`,
+        entry: {
+          key: `${list}.${index}.maxSessions`,
+          shape: cap,
+          value: item.maxSessions,
+          path: [list, index, "maxSessions"],
+          spelling: `${list}[].maxSessions`,
+        },
+      });
+    });
+  }
+  return out;
 }
 
 /** Values the file sets under keys the form does not draw, named so nothing is lost silently (#1362). */
