@@ -198,12 +198,13 @@ orca://launch                          guided launch on Config, including setup/
 orca://config                          Config, the configuration document focused
 orca://config/permissions              Config, the permission sidecar focused
 orca://config/settings                 Config, the settings form rather than the YAML (#1365)
+orca://config/agents/claude-local      Config form, that agent's entry, its command focused (#1369)
 orca://workflow/ai-sdlc                workflow viewer, no run overlaid
 orca://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
 orca://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
 orca://prompts                         the Prompts tab of Workflows (#1380)
 orca://prompts/sdlc/review             the Prompts tab, that prompt template selected
-orca://agent/claude-local              agents, that agent's card
+orca://agent/claude-local              agents, that agent's card scrolled to, focused and selected
 orca://agent/claude-local/permissions  agents, that agent's permissions open (#1365)
 ```
 
@@ -229,7 +230,10 @@ one is worth keeping in mind before a new form is added:
   workflows; Config (`⌘6`) is the configuration form and the raw file (Edit YAML), and `orca://config` or
   `orca://config/permissions` focuses one of its two documents.
 - **`orca://agent/…` was missing.** The Agents surface shipped in v0.4.0 and the palette lists
-  agents, and every palette entry has to hand back a canonical URL.
+  agents, and every palette entry has to hand back a canonical URL. Since #1369 it lands on the
+  card (scrolled to, focused and selected), and `orca://config/agents/<id>` is the one link into
+  a field of the form: an agent id is the key workflows and roles name it by, so it is stable,
+  and it is where a card's "Check its command" goes when the command is not found.
 
 A deep link to an object the daemon cannot currently produce lands on the object's screen in
 its disconnected state with the id shown, never on a blank window or a generic error. A URL

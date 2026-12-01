@@ -21,6 +21,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import type { AgentRegistry, AgentHealth } from "@orca/agents";
 import { describeError, resolveCapabilities, secretRefs, type Clock } from "@orca/core";
 import type { Orchestrator } from "@orca/engine";
+import { agentKindOf } from "@orca/protocol";
 import type {
   AgentsListResult,
   AgentsPingParams,
@@ -170,6 +171,12 @@ function agentView(health: AgentHealth, registry: AgentRegistry): AgentView {
   const hostType = spec && registry.hasHost(spec.hostId) ? registry.host(spec.hostId).spec.type : undefined;
   return {
     id: health.agentId,
+    // What the agent is (#1369): its display name, its kind, the executable and its default
+    // model. Never its arguments or environment, which may carry values a card has no use for.
+    ...(spec?.name ? { name: spec.name } : {}),
+    ...(spec ? { kind: agentKindOf(spec.type, spec.command) } : {}),
+    ...(spec && spec.type !== "orca-daemon" && spec.command !== "" ? { command: spec.command } : {}),
+    ...(spec?.defaultModel ? { defaultModel: spec.defaultModel } : {}),
     hostId: spec?.hostId ?? "",
     ...(hostType === undefined ? {} : { hostType }),
     roles: [...(spec?.roles ?? [])],
