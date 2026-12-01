@@ -1,0 +1,16 @@
+# What the report of run-inside.js has to say of a command of the benchmark's job: the sandbox
+# was made, the six checks of what a probe saw in it held, and the command ran in it to its
+# end with status 0.
+#
+# Which checks have to be there is said by name (closed-ids.jq), not by number: a report in
+# which one is missing, is there twice, or has another name is not one of a command that ran
+# in a closed sandbox, however many checks it has. And the report has to be all there is to
+# judge (alone.jq).
+include "alone" {search: "./"};
+include "closed-ids" {search: "./"};
+alone(
+  .status == "ran"
+  and .command.status == 0
+  and ([.closed[].id] == inside)
+  and (.closed | all(.ok == true))
+)

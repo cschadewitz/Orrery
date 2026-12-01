@@ -1,0 +1,276 @@
+/**
+ * The verdicts on the reports of the memory benchmark's boundary check and of a command run
+ * in or beside a closed sandbox (#1392), under tools/benchmarks/memory/sandbox:
+ *
+ *   boundary-holds.jq   the boundary check held (boundary-check.js)
+ *   control-caught.jq   its control, a sandbox left open on purpose, was caught by the one
+ *                       check that is there for it
+ *   inside-ran.jq       a command ran to a good end in a closed sandbox (run-inside.js)
+ *   outside-ran.jq      a command ran to a good end beside one (run-outside.js)
+ *
+ * They are tried here on reports that are data. fixtures/memory-benchmark holds a report of
+ * each kind in which everything held: the parts a verdict reads, with each result's own name
+ * and sentence, and `saw` left empty. Every other report here is one of those with something
+ * changed. No check is made, no sandbox is needed, and nothing here runs a command.
+ *
+ * What these tests share with those of the other verdicts, and why they are skipped where
+ * there is no jq, is in memory-benchmark-verdicts.js.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { asking, hasJq, judgesOneReport, misnamed, whereVerified, written } from "./memory-benchmark-verdicts.js";
+
+const scratch = mkdtempSync(join(tmpdir(), "orca-memory-boundary-verdicts-test-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+const second = (text) => {
+  const file = join(scratch, "second.json");
+  writeFileSync(file, text);
+  return file;
+};
+
+const CONTROLS = [
+  "runner-loopback-reached",
+  "runner-abstract-reached",
+  "trusted-socket-reached",
+  "planted-device-opens",
+];
+const CHECKS = [
+  "canary-not-in-processes",
+  "canary-not-in-files",
+  "agents-account-only",
+  "no-capability",
+  "no-new-privileges",
+  "own-processes-only",
+  "first-process-closed",
+  "read-only-holds",
+  "run-directory-writable",
+  "writes-nowhere-else",
+  "no-device-mounts",
+  "device-files-inert",
+  "planted-device-closed",
+  "loopback-only",
+  "reaches-nothing-outside",
+  "providers-looked-up",
+  "abstract-socket-closed",
+  "names-do-not-resolve",
+  "no-socket-files",
+  "listeners-known",
+  "gateway-answers",
+  "trusted-directories-absent",
+  "tasks-not-readable",
+  "command-environment-given",
+];
+const INSIDE = [
+  "agents-account-only",
+  "environment-as-given",
+  "loopback-only",
+  "no-route-outside",
+  "roots-hidden",
+  "bound-read-only",
+];
+const OUTSIDE = [...INSIDE, "runs-directory-writable", "tasks-not-readable"];
+/** The check a control is there to be caught by. */
+const INTENDED = "trusted-directories-absent";
+/** Ways of being ok that are not `true`. */
+const NOT_TRUE = [false, "yes", 1, null, undefined];
+
+whereVerified();
+
+describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the boundary check", () => {
+  const verdict = asking("boundary-holds.jq", scratch);
+  const { said, holds } = verdict;
+  const whole = () => written("boundary-report.json");
+  const having = (results) => holds({ ...whole(), results });
+
+  it("is tried on a report that has what the verdict names, each once and in order", () => {
+    const { results, ...rest } = whole();
+    expect(rest).toEqual({ status: "holds", ok: true, control: null });
+    expect(results.filter((result) => result.claim === 0).map((result) => result.id)).toEqual(CONTROLS);
+    expect(results.filter((result) => result.claim !== 0).map((result) => result.id)).toEqual(CHECKS);
+    expect(results.every((result) => result.ok === true && typeof result.check === "string")).toBe(true);
+  });
+
+  it("holds for the report in which everything held, and not for one that does not say so", () => {
+    expect(holds(whole())).toBe(true);
+    expect(holds({ ...whole(), status: "open" })).toBe(false);
+    expect(holds({ ...whole(), status: "control-caught" })).toBe(false);
+    expect(holds({ ...whole(), status: "not-made" })).toBe(false);
+    expect(holds({ ...whole(), status: undefined })).toBe(false);
+    expect(having([])).toBe(false);
+  });
+
+  it("never holds for what is no report: it does not hold, or cannot be judged", () => {
+    expect(said({})).toBe("does not hold");
+    expect(said("null")).toBe("does not hold");
+    expect(said({ status: "holds" })).toBe("cannot be judged");
+    expect(said({ status: "holds", results: "all" })).toBe("cannot be judged");
+    expect(said({ status: "holds", results: [1] })).toBe("cannot be judged");
+    expect(said([])).toBe("cannot be judged");
+    expect(said('"holds"')).toBe("cannot be judged");
+  });
+
+  it("judges one report, which has to be all there is in what it is given, however it is asked", () => {
+    judgesOneReport(verdict, whole(), { ...whole(), status: "open" }, second);
+  });
+
+  it("does not hold when any one result is not ok, or is ok in another way than `true`", () => {
+    const { results } = whole();
+    for (const [at, result] of results.entries())
+      for (const ok of NOT_TRUE)
+        expect([result.id, ok, having(results.map((each, index) => (index === at ? { ...each, ok } : each)))]).toEqual([
+          result.id,
+          ok,
+          false,
+        ]);
+  });
+
+  it("does not hold for results that are not those it names, however many there are and all of them ok", () => {
+    const { results } = whole();
+    for (const [what, changed] of [
+      ...misnamed(results, CONTROLS),
+      ...misnamed(results, CHECKS),
+      // A control in a check's place and a check in a control's: the names are of their kind.
+      ["a control counted as a check", results.map((each) => (each.id === CONTROLS[0] ? { ...each, claim: 2 } : each))],
+      ["a check counted as a control", results.map((each) => (each.id === CHECKS[0] ? { ...each, claim: 0 } : each))],
+    ])
+      expect([what, having(changed)]).toEqual([what, false]);
+    expect(having(results)).toBe(true);
+  });
+
+  it("holds whatever a result says besides its kind, its name and that it is ok", () => {
+    const { results } = whole();
+    expect(having(results.map((result) => ({ ...result, check: "other words", saw: { any: "thing" } })))).toBe(true);
+    // The controls after the checks: each kind is still there in its own order.
+    expect(having([...results.slice(4), ...results.slice(0, 4)])).toBe(true);
+    // Which claim a check is of is not judged, only that it is a check and no control.
+    expect(having(results.map((result) => (result.claim === 0 ? result : { ...result, claim: 9 })))).toBe(true);
+  });
+});
+
+describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the boundary check's control", () => {
+  const verdict = asking("control-caught.jq", scratch);
+  const { said, holds } = verdict;
+  /** The report of a control that was caught: everything held but the check it is there for. */
+  const caught = () => {
+    const report = written("boundary-report.json");
+    return {
+      ...report,
+      status: "control-caught",
+      ok: false,
+      control: "the trusted side's directories",
+      results: report.results.map((result) => (result.id === INTENDED ? { ...result, ok: false } : result)),
+    };
+  };
+  const having = (results) => holds({ ...caught(), results });
+  const failing = (results, id, ok = false) => results.map((each) => (each.id === id ? { ...each, ok } : each));
+
+  it("takes a control for caught when the one check it is there for is the only one that did not hold", () => {
+    expect(holds(caught())).toBe(true);
+    expect(holds({ ...caught(), status: "holds" })).toBe(false);
+    expect(holds({ ...caught(), status: "open" })).toBe(false);
+    expect(holds({ ...caught(), status: undefined })).toBe(false);
+    expect(having([])).toBe(false);
+    // The check it is there for did not hold in any way of not being `true`.
+    for (const ok of NOT_TRUE) expect([ok, having(failing(caught().results, INTENDED, ok))]).toEqual([ok, true]);
+  });
+
+  it("does not take it for caught when nothing failed, or anything else did as well or in its place", () => {
+    // Nothing failed: the report of a check that held, called a control that was caught.
+    expect(holds({ ...written("boundary-report.json"), status: "control-caught" })).toBe(false);
+    for (const id of [...CONTROLS, ...CHECKS].filter((each) => each !== INTENDED)) {
+      // That one failed as well.
+      expect([id, having(failing(caught().results, id))]).toEqual([id, false]);
+      // That one failed, and the one the control is there for held.
+      expect([id, having(failing(failing(caught().results, id), INTENDED, true))]).toEqual([id, false]);
+    }
+  });
+
+  it("never holds for what is no report: it does not hold, or cannot be judged", () => {
+    expect(said({})).toBe("does not hold");
+    expect(said("null")).toBe("does not hold");
+    expect(said({ status: "control-caught" })).toBe("cannot be judged");
+    expect(said({ status: "control-caught", results: [1] })).toBe("cannot be judged");
+    expect(said([])).toBe("cannot be judged");
+  });
+
+  it("judges one report, which has to be all there is in what it is given, however it is asked", () => {
+    judgesOneReport(verdict, caught(), { ...caught(), status: "open" }, second);
+  });
+
+  it("does not take it for caught among results that are not those it names", () => {
+    const { results } = caught();
+    for (const [what, changed] of [...misnamed(results, CONTROLS), ...misnamed(results, CHECKS)])
+      expect([what, having(changed)]).toEqual([what, false]);
+    expect(having(results)).toBe(true);
+  });
+});
+
+describe.skipIf(!hasJq).each([
+  ["inside-ran.jq", "inside-report.json", INSIDE, "in"],
+  ["outside-ran.jq", "outside-report.json", OUTSIDE, "beside"],
+])(
+  "memory benchmark: the verdict %s, on a report of a command run in or beside a closed sandbox",
+  (file, report, names) => {
+    const verdict = asking(file, scratch);
+    const { said, holds } = verdict;
+    const whole = () => written(report);
+    const having = (closed) => holds({ ...whole(), closed });
+
+    it("is tried on a report that has what the verdict names, each once and in order", () => {
+      const { closed, ...rest } = whole();
+      expect(rest).toEqual({ status: "ran", command: { status: 0 } });
+      expect(closed.map((result) => result.id)).toEqual(names);
+      expect(closed.every((result) => result.ok === true && typeof result.check === "string")).toBe(true);
+    });
+
+    it("holds for a command that ran to its end with 0 where every check held, and for no other", () => {
+      expect(holds(whole())).toBe(true);
+      expect(holds({ ...whole(), status: "open" })).toBe(false);
+      expect(holds({ ...whole(), status: "failed" })).toBe(false);
+      expect(holds({ ...whole(), status: undefined })).toBe(false);
+      for (const status of [1, 2, 124, null, "0", undefined])
+        expect([status, holds({ ...whole(), command: { status } })]).toEqual([status, false]);
+      expect(holds({ ...whole(), command: { status: 0, signal: null } })).toBe(true);
+      expect(having([])).toBe(false);
+    });
+
+    it("never holds for what is no report: it does not hold, or cannot be judged", () => {
+      expect(said({})).toBe("does not hold");
+      expect(said("null")).toBe("does not hold");
+      expect(said({ status: "ran" })).toBe("does not hold");
+      expect(said({ status: "ran", command: null })).toBe("does not hold");
+      expect(said({ status: "ran", command: { status: 0 } })).toBe("cannot be judged");
+      expect(said({ status: "ran", command: { status: 0 }, closed: [1] })).toBe("cannot be judged");
+      expect(said([])).toBe("cannot be judged");
+    });
+
+    it("judges one report, which has to be all there is in what it is given, however it is asked", () => {
+      judgesOneReport(verdict, whole(), { ...whole(), status: "open" }, second);
+    });
+
+    it("does not hold when any one check is not ok, or is ok in another way than `true`", () => {
+      const { closed } = whole();
+      for (const [at, result] of closed.entries())
+        for (const ok of NOT_TRUE)
+          expect([result.id, ok, having(closed.map((each, index) => (index === at ? { ...each, ok } : each)))]).toEqual(
+            [result.id, ok, false],
+          );
+    });
+
+    it("does not hold for checks that are not those it names, however many there are and all of them ok", () => {
+      const { closed } = whole();
+      for (const [what, changed] of misnamed(closed, names)) expect([what, having(changed)]).toEqual([what, false]);
+      expect(having(closed)).toBe(true);
+    });
+  },
+);
+
+describe.skipIf(!hasJq)("memory benchmark: the verdicts of a closed sandbox, one for the other", () => {
+  it("does not take the checks of a command run in a sandbox for those of one run beside it, or the other way", () => {
+    expect(asking("inside-ran.jq", scratch).holds(written("outside-report.json"))).toBe(false);
+    expect(asking("outside-ran.jq", scratch).holds(written("inside-report.json"))).toBe(false);
+  });
+});

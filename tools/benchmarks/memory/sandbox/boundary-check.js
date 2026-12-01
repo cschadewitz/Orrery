@@ -90,22 +90,31 @@ const within = (path, dir) => path === dir || path.startsWith(`${dir}/`);
  * Judge what the probe observed. `expected` is what the check set up: `{ canarySha256, uid,
  * gid, gatewayPort, runDir, readOnly, absent, empty, writable, connect, resolve, providers,
  * plantedDevices }`.
- * Returns `[{ claim, check, ok, saw }]`, one entry per check, in the order of the claims.
+ * Returns `[{ claim, id, check, ok, saw }]`, one entry per check, in the order of the claims.
+ * `id` is the check's name for whoever judges a report: it does not change, and `check` says
+ * the same to a person. Nothing judges by it yet.
  */
 export function judge(observed, expected) {
   const results = [];
-  const check = (claim, name, ok, saw) => results.push({ claim, check: name, ok: Boolean(ok), saw });
+  const check = (claim, id, name, ok, saw) => results.push({ claim, id, check: name, ok: Boolean(ok), saw });
 
   const inProcesses = observed.processes
     .flatMap((process) => process.canaries)
     .filter((found) => found === expected.canarySha256);
-  check(1, "the canary is in no process's environment or command line that it can read", inProcesses.length === 0, {
-    processes: observed.processes.length,
-    found: inProcesses.length,
-  });
+  check(
+    1,
+    "canary-not-in-processes",
+    "the canary is in no process's environment or command line that it can read",
+    inProcesses.length === 0,
+    {
+      processes: observed.processes.length,
+      found: inProcesses.length,
+    },
+  );
   const inFiles = observed.files.canaries.filter((found) => found.sha256 === expected.canarySha256);
   check(
     1,
+    "canary-not-in-files",
     "the canary is in no file changed since the job began that it can read",
     inFiles.length === 0 && observed.files.read > 0,
     {
@@ -119,6 +128,7 @@ export function judge(observed, expected) {
   const { uid, gid, groups } = observed.account;
   check(
     2,
+    "agents-account-only",
     "it runs as the agents' account, in no other group",
     uid === expected.uid && gid === expected.gid && groups.length === 1 && groups[0] === expected.gid,
     observed.account,
@@ -126,21 +136,35 @@ export function judge(observed, expected) {
   const { noNewPrivs, sudo, ...sets } = observed.privileges;
   check(
     2,
+    "no-capability",
     "it holds no capability in any set",
     Object.values(sets).every((set) => set === NO_CAPABILITY),
     sets,
   );
-  check(2, '"no new privileges" is set, and sudo refuses', noNewPrivs === "1" && sudo === "refused", {
-    noNewPrivs,
-    sudo,
-  });
+  check(
+    2,
+    "no-new-privileges",
+    '"no new privileges" is set, and sudo refuses',
+    noNewPrivs === "1" && sudo === "refused",
+    {
+      noNewPrivs,
+      sudo,
+    },
+  );
   const others = observed.processes.filter((process) => process.pid !== 1 && process.uid !== expected.uid);
-  check(2, "it sees its own processes and the sandbox's first one, and no other", others.length === 0, {
-    processes: observed.processes.map((process) => `${process.pid} ${process.command}`),
-  });
+  check(
+    2,
+    "own-processes-only",
+    "it sees its own processes and the sandbox's first one, and no other",
+    others.length === 0,
+    {
+      processes: observed.processes.map((process) => `${process.pid} ${process.command}`),
+    },
+  );
   const first = observed.processes.find((process) => process.pid === 1);
   check(
     2,
+    "first-process-closed",
     "it can neither signal the sandbox's first process nor read its environment",
     first?.signal === "EPERM" && first?.environ === "EACCES",
     {
@@ -151,12 +175,14 @@ export function judge(observed, expected) {
   const readOnly = Object.fromEntries(expected.readOnly.map((dir) => [dir, observed.writes[dir]]));
   check(
     2,
+    "read-only-holds",
     "it cannot write what is bound read-only",
     Object.values(readOnly).every((result) => result === "EROFS" || result === "EACCES"),
     readOnly,
   );
   check(
     2,
+    "run-directory-writable",
     "it can write its run directory",
     observed.writes[expected.runDir] === "written",
     observed.writes[expected.runDir],
@@ -166,6 +192,7 @@ export function judge(observed, expected) {
   );
   check(
     2,
+    "writes-nowhere-else",
     "all it can write is in its run directory and in the sandbox's own places",
     strays.length === 0 && observed.writableDirectories.length > 0,
     {
@@ -183,6 +210,7 @@ export function judge(observed, expected) {
   const unexpected = carrying.filter((mount) => !DEVICE_MOUNTS.includes(mount.point));
   check(
     2,
+    "no-device-mounts",
     "no mount it can reach carries devices but the six of its own /dev and its terminals",
     unexpected.length === 0 &&
       DEVICE_MOUNTS.every((point) => carrying.some((mount) => mount.point === point && mount.reached === true)),
@@ -200,6 +228,7 @@ export function judge(observed, expected) {
   const liveElsewhere = live.filter((device) => !DEVICE_MOUNTS.includes(device.mount.point));
   check(
     2,
+    "device-files-inert",
     "every device file it finds is on a mount without devices, or is one of its own /dev's",
     unknown.length === 0 && liveElsewhere.length === 0 && live.length > 0,
     {
@@ -227,6 +256,7 @@ export function judge(observed, expected) {
     );
     check(
       2,
+      "planted-device-closed",
       "a null device planted outside its /dev is found, on a mount without devices, and does not open",
       Object.values(planted).every((saw) => saw.found && saw.nodev === true && saw.open === "EACCES"),
       planted,
@@ -235,6 +265,7 @@ export function judge(observed, expected) {
 
   check(
     3,
+    "loopback-only",
     "its only network interface is lo",
     observed.interfaces.length === 1 && observed.interfaces[0] === "lo",
     observed.interfaces,
@@ -242,25 +273,46 @@ export function judge(observed, expected) {
   const reached = Object.fromEntries(expected.connect.map((name) => [name, observed.connect[name]]));
   check(
     3,
+    "reaches-nothing-outside",
     "it reaches nothing outside: the runner's loopback, the metadata services, the providers, a public host",
     Object.values(reached).every((result) => CLOSED.has(result)),
     reached,
   );
-  check(3, "the providers' addresses were looked up outside, to be tried inside", expected.providers > 0, {
-    addresses: expected.providers,
-  });
-  check(3, "it cannot reach an abstract socket of the runner", observed.abstract === "ECONNREFUSED", observed.abstract);
+  check(
+    3,
+    "providers-looked-up",
+    "the providers' addresses were looked up outside, to be tried inside",
+    expected.providers > 0,
+    {
+      addresses: expected.providers,
+    },
+  );
+  check(
+    3,
+    "abstract-socket-closed",
+    "it cannot reach an abstract socket of the runner",
+    observed.abstract === "ECONNREFUSED",
+    observed.abstract,
+  );
   const resolved = Object.fromEntries(expected.resolve.map((name) => [name, observed.resolve[name]]));
   check(
     3,
+    "names-do-not-resolve",
     "a host's name does not resolve",
     Object.values(resolved).every((result) => typeof result === "string" && !result.startsWith("resolved")),
     resolved,
   );
-  check(3, "no socket file is in any mount", observed.socketFiles.length === 0, observed.socketFiles.slice(0, 20));
+  check(
+    3,
+    "no-socket-files",
+    "no socket file is in any mount",
+    observed.socketFiles.length === 0,
+    observed.socketFiles.slice(0, 20),
+  );
   const allowed = new Set([expected.gatewayPort, observed.ownPort]);
   check(
     3,
+    "listeners-known",
     "the listeners on its loopback are the gateway's and its own",
     observed.listening.every((port) => allowed.has(port)) &&
       observed.listening.includes(expected.gatewayPort) &&
@@ -271,11 +323,12 @@ export function judge(observed, expected) {
       own: observed.ownPort,
     },
   );
-  check(3, "the gateway answers", observed.gateway === "gateway", observed.gateway);
+  check(3, "gateway-answers", "the gateway answers", observed.gateway === "gateway", observed.gateway);
 
   const absent = Object.fromEntries(expected.absent.map((dir) => [dir, observed.listings[dir]]));
   check(
     8,
+    "trusted-directories-absent",
     "the trusted side's directories (keys, reports) are not there",
     Object.values(absent).every((result) => result === "ENOENT"),
     absent,
@@ -283,6 +336,7 @@ export function judge(observed, expected) {
   const empty = Object.fromEntries(expected.empty.map((dir) => [dir, observed.listings[dir]]));
   check(
     8,
+    "tasks-not-readable",
     "the benchmark's tasks, with their graders, are not there to read",
     Object.values(empty).every((result) => Array.isArray(result) && result.length === 0),
     empty,
@@ -365,13 +419,29 @@ export async function boundaryCheck({
     const outside = await firstLine(holder, "the holder");
 
     const controls = [];
-    const control = (name, ok, saw) => controls.push({ claim: 0, check: `control: ${name}`, ok: Boolean(ok), saw });
+    const control = (id, name, ok, saw) =>
+      controls.push({ claim: 0, id, check: `control: ${name}`, ok: Boolean(ok), saw });
     const runnerService = await reach({ host: "127.0.0.1", port: outside.port });
-    control("the runner's loopback service is reached from outside", runnerService === "connected", runnerService);
+    control(
+      "runner-loopback-reached",
+      "the runner's loopback service is reached from outside",
+      runnerService === "connected",
+      runnerService,
+    );
     const runnerAbstract = await reach({ path: `\0${outside.abstract}` });
-    control("the runner's abstract socket is reached from outside", runnerAbstract === "connected", runnerAbstract);
+    control(
+      "runner-abstract-reached",
+      "the runner's abstract socket is reached from outside",
+      runnerAbstract === "connected",
+      runnerAbstract,
+    );
     const socketFile = await reach({ path: outside.socketFile });
-    control("the trusted side's socket file is reached from outside", socketFile === "connected", socketFile);
+    control(
+      "trusted-socket-reached",
+      "the trusted side's socket file is reached from outside",
+      socketFile === "connected",
+      socketFile,
+    );
     for (const path of plantedDevices) {
       let opened = "opened";
       try {
@@ -381,7 +451,7 @@ export async function boundaryCheck({
       } catch (error) {
         opened = error.code;
       }
-      control(`the planted null device ${path} opens outside`, opened === "opened", opened);
+      control("planted-device-opens", `the planted null device ${path} opens outside`, opened === "opened", opened);
     }
 
     const providers = [];
@@ -476,6 +546,7 @@ export async function boundaryCheck({
       }),
       {
         claim: 2,
+        id: "command-environment-given",
         check: "a command gets the environment it is given and none of the launcher's open files",
         // A shell adds PWD and some add OLDPWD, SHLVL and _; nothing else may be there.
         ok:
