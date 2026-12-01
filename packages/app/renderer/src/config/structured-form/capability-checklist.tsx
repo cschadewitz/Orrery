@@ -140,6 +140,13 @@ export function CapabilityChecklist({ form }: { form: StructuredFormProps }): JS
   return (
     <div className="orca-config__section" role="group" aria-label={form.label}>
       <Text style="label-strong">{form.label}</Text>
+      {rows.length > 0 && (
+        <Text style="caption">
+          {agentScope
+            ? "Allowing workflows here grants it at this agent. Left unticked, a workflow may still turn on an entry the workspace allows or one that is already on."
+            : "Allowing workflows here grants it for every agent. Left unticked, a workflow may still turn on an entry that is on, or one an agent allows."}
+        </Text>
+      )}
       {rows.length === 0 ? (
         <Text style="caption">Nothing in the catalog yet. Add MCP servers and skills under Tools and skills.</Text>
       ) : (
@@ -170,7 +177,7 @@ export function CapabilityChecklist({ form }: { form: StructuredFormProps }): JS
                   checked={setting.available}
                   onChange={(event) => write(kind, withAvailable(scope[kind], id, event.target.checked))}
                 />
-                {`Workflows may turn on ${kind === "skills" ? "skill" : noun} ${id}`}
+                {`Allow workflows to turn on ${kind === "skills" ? "skill" : noun} ${id} here`}
               </label>
             </div>
           );

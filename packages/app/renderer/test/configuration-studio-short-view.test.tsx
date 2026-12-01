@@ -254,10 +254,9 @@ describe("one place per concept in the settings form (#1365)", () => {
     fireEvent.click(screen.getByRole("button", { name: "More agent settings" }));
     const scope = screen.getByRole("group", { name: "Tools and skills for this agent" });
     expect(within(scope).getByRole("button", { name: "MCP server github" }).textContent).toBe("As inherited (On)");
-    expect(within(scope).getByRole("checkbox", { name: "Workflows may turn on MCP server github" })).toHaveProperty(
-      "checked",
-      true,
-    );
+    expect(
+      within(scope).getByRole("checkbox", { name: "Allow workflows to turn on MCP server github here" }),
+    ).toHaveProperty("checked", true);
     expect(within(scope).getByRole("button", { name: "MCP server files" }).textContent).toBe("As inherited (Off)");
   });
 
@@ -272,9 +271,9 @@ describe("one place per concept in the settings form (#1365)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tools and skills" }));
     const scope = screen.getByRole("group", { name: "Every agent starts with" });
     expect(within(scope).getByRole("button", { name: "MCP server github" }).textContent).toBe("On");
-    const open = within(scope).getByRole("checkbox", { name: "Workflows may turn on MCP server github" });
+    const open = within(scope).getByRole("checkbox", { name: "Allow workflows to turn on MCP server github here" });
     expect(open).toHaveProperty("checked", true);
-    fireEvent.click(within(scope).getByRole("checkbox", { name: "Workflows may turn on skill review" }));
+    fireEvent.click(within(scope).getByRole("checkbox", { name: "Allow workflows to turn on skill review here" }));
     expect(form.onEdit).toHaveBeenLastCalledWith([
       { kind: "set", path: ["capabilities", "workspace", "skills"], value: { available: ["review"] } },
     ]);
@@ -291,7 +290,7 @@ describe("one place per concept in the settings form (#1365)", () => {
     const github = within(scope).getByRole("button", { name: "MCP server github" });
     expect(github.textContent).toBe("On");
     expect(within(scope).getByRole("button", { name: "Skill review" }).textContent).toBe("As inherited (Off)");
-    fireEvent.click(within(scope).getByRole("checkbox", { name: "Workflows may turn on MCP server files" }));
+    fireEvent.click(within(scope).getByRole("checkbox", { name: "Allow workflows to turn on MCP server files here" }));
     expect(form.onEdit).toHaveBeenLastCalledWith([
       {
         kind: "set",
