@@ -1614,7 +1614,11 @@ already in the workspace, is kept as it is and never replaced. The view's
 no configured `templates` pattern covers the ones to write. Validation counts the pending
 templates as present; `publish` writes the new ones together with the workflow file, each with
 an exclusive create, removes the ones it wrote if activation refuses them, and is refused
-while a template it would write is not covered.
+while a template it would write is not covered. The review token binds that plan, each template's path, whether
+it is written or kept, and the bytes concerned, so a template that appears or changes after
+review makes publish ask for a new review. The draft, its templates and history included, is
+refused at create or edit when it would serialize past the bound the daemon reads drafts back
+within.
 
 ## Remaining capability and acceptance work
 

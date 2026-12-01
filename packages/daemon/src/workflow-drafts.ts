@@ -87,6 +87,11 @@ const MAX_TEXT = 262_144;
 /** Undo steps kept per draft, and the most bytes of history the draft file carries. */
 const MAX_HISTORY = 100;
 const MAX_HISTORY_BYTES = 4 * 1024 * 1024;
+/**
+ * The most UTF-8 bytes one serialized draft file may hold: what the draft readers accept. A
+ * write over it is refused, so no draft is ever saved that cannot be opened again.
+ */
+const MAX_DRAFT_BYTES = MAX_HISTORY_BYTES * 2;
 const DRAFTS_DIR = ".drafts";
 const LAYOUT_DIR = ".layout";
 /**
@@ -318,7 +323,7 @@ export class WorkflowDraftService {
     await caller.write();
     const source = await this.editable(params.workflowId);
     const record = await this.ownDraft(source, params, caller);
-    const review = this.prepareReview(record, source);
+    const review = this.prepareReview(record, source, await this.templatePlan(record, source));
     await caller.write();
     return review;
   }
@@ -332,9 +337,11 @@ export class WorkflowDraftService {
       const source = await this.editable(params.workflowId);
       return this.locked(source, params.workflowId, async () => {
         const record = await this.ownDraft(source, params, caller);
-        const review = this.prepareReview(record, source);
+        const review = this.prepareReview(record, source, await this.templatePlan(record, source));
         if (review.reviewToken !== params.reviewToken)
-          refuse("The draft or the workflow changed after review. Review the new diff before publishing.");
+          refuse(
+            "The draft, the workflow or the templates it brings changed after review. Review the new diff before publishing.",
+          );
         const errors = this.issues(review.text, params.workflowId, pendingTemplates(record)).filter(
           (issue) => issue.severity === "error",
         );
@@ -408,15 +415,16 @@ export class WorkflowDraftService {
             const path = templatePaths[index]!;
             await mkdir(dirname(path), { recursive: true });
             await this.writable(path);
-            // Exclusive: one that appeared since the check is somebody's, and is kept.
-            const wrote = await atomicSource(path, template.text!, true).then(
-              () => true,
-              (error: unknown) => {
-                if ((error as { code?: string }).code === "EEXIST") return false;
-                throw error;
-              },
-            );
-            if (wrote) wroteTemplates.push({ path, text: template.text! });
+            // Exclusive: one that appeared since review is somebody's. It is never overwritten,
+            // and publish stops for a new review rather than keep it on a plan nobody saw.
+            await atomicSource(path, template.text!, true).catch((error: unknown) => {
+              if ((error as { code?: string }).code === "EEXIST")
+                refuse(
+                  `The template '${template.id}' appeared at ${template.path} after review. Review the workflow again.`,
+                );
+              throw error;
+            });
+            wroteTemplates.push({ path, text: template.text! });
           }
           await mkdir(dirname(layoutPath), { recursive: true });
           await atomicSource(layoutPath, layoutText, previousLayout === undefined);
@@ -550,7 +558,7 @@ export class WorkflowDraftService {
     const drafts: NewWorkflowDraftSummary[] = [];
     for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
       const parsed = DraftRecordSchema.safeParse(
-        safeJson(await readBounded(join(dir, name), MAX_HISTORY_BYTES * 2).catch(() => "")),
+        safeJson(await readBounded(join(dir, name), MAX_DRAFT_BYTES).catch(() => "")),
       );
       if (!parsed.success || !parsed.data.created) continue;
       const record = parsed.data;
@@ -615,7 +623,28 @@ export class WorkflowDraftService {
     return record;
   }
 
-  private prepareReview(record: DraftRecord, source: WorkflowSource): WorkflowDraftReview {
+  /**
+   * What a starter's publish will do with each template (#1377), bound into the review token:
+   * its path, whether it is written or kept, and the bytes concerned - the text to write, or
+   * the file already there. A template that appears, changes or goes between review and
+   * publish changes the plan, so publish asks for a new review instead of quietly doing
+   * something other than what was reviewed.
+   */
+  private async templatePlan(record: DraftRecord, source: WorkflowSource): Promise<string[][]> {
+    const rows = source.created?.templates ?? [];
+    return Promise.all(
+      (record.templates ?? []).map(async (template) => {
+        const kept = rows.find((row) => row.id === template.id)?.kept !== false;
+        if (!kept) return [template.id, template.path, "write", sha256(template.text ?? "")];
+        const there = await readBounded(resolve(this.options.baseDir, ...template.path.split("/"))).catch(
+          (error: unknown) => (error instanceof OrcaError ? "unreadable" : missingAsUndefined(error)),
+        );
+        return [template.id, template.path, "keep", there === undefined ? "registered" : sha256(there)];
+      }),
+    );
+  }
+
+  private prepareReview(record: DraftRecord, source: WorkflowSource, plan: string[][] = []): WorkflowDraftReview {
     if (source.revision !== record.base.revision)
       refuse(
         source.created
@@ -633,7 +662,15 @@ export class WorkflowDraftService {
       nextVersion,
       baseText: source.text,
       text,
-      reviewToken: sha256(JSON.stringify([record.workflowId, record.revision, record.base.revision, sha256(text)])),
+      reviewToken: sha256(
+        JSON.stringify([
+          record.workflowId,
+          record.revision,
+          record.base.revision,
+          sha256(text),
+          ...(plan.length ? [plan] : []),
+        ]),
+      ),
     };
   }
 
@@ -940,7 +977,7 @@ export class WorkflowDraftService {
     });
     const mine = names.filter((name) => name.startsWith(`${workflowId}@`) && name.endsWith(".json")).sort();
     for (const name of mine) {
-      const parsed = DraftRecordSchema.safeParse(JSON.parse(await readBounded(join(dir, name), MAX_HISTORY_BYTES * 2)));
+      const parsed = DraftRecordSchema.safeParse(JSON.parse(await readBounded(join(dir, name), MAX_DRAFT_BYTES)));
       if (parsed.success && parsed.data.workflowId === workflowId) return parsed.data;
     }
     return undefined;
@@ -949,7 +986,14 @@ export class WorkflowDraftService {
   private async writeDraft(source: WorkflowSource, record: DraftRecord, create: boolean): Promise<void> {
     const path = this.draftPath(source, record.workflowId, record.owner);
     if (basename(path) !== basename(path).replace(/[\\/]/g, "")) invalid("Draft name is invalid.");
-    await atomicSource(path, JSON.stringify(record) + "\n", create);
+    const text = JSON.stringify(record) + "\n";
+    if (Buffer.byteLength(text, "utf8") > MAX_DRAFT_BYTES)
+      invalid(
+        record.templates?.some((template) => template.text !== undefined)
+          ? "The draft with this starter's templates would be too large to save. Start from a smaller starter."
+          : "The draft would be too large to save. Undo history is kept within a bound; make a smaller change.",
+      );
+    await atomicSource(path, text, create);
   }
 
   private async publishedLayout(sourcePath: string, workflowId: string): Promise<DraftLayout> {

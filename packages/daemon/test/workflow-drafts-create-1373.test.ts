@@ -503,6 +503,92 @@ describe("a workflow from a starter (#1377)", () => {
     expect(await exists(join(f.dir, "templates", "partials", "upstream-context.md"))).toBe(true);
   });
 
+  /** A starter draft over a covered templates folder, with validation satisfied. */
+  async function starterFixture() {
+    const f = await fixture({ config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
+    const service = f.service as unknown as { options: { validationContext: () => unknown } };
+    service.options.validationContext = () => ({ hasTemplate: () => false, hasAgent: () => true });
+    await f.service.create({ workflowId: "my-sdlc", name: "My SDLC", from: await starter() }, casey);
+    const draft = (await f.service.get("my-sdlc", casey)).draft!;
+    const review = await f.service.review({ workflowId: "my-sdlc", expectedRevision: draft.revision }, casey);
+    const publishReviewed = (who: DraftCaller = casey) =>
+      f.service.publish(
+        { workflowId: "my-sdlc", expectedRevision: draft.revision, reviewToken: review.reviewToken },
+        who,
+      );
+    return { ...f, publishReviewed };
+  }
+
+  it("asks for a new review when a template it would write appears after review, and never overwrites it", async () => {
+    const f = await starterFixture();
+    const theirs = "---\nid: sdlc/build\nname: Theirs\n---\nTheir build prompt.\n";
+    await mkdir(join(f.dir, "templates", "sdlc"), { recursive: true });
+    await writeFile(join(f.dir, "templates", "sdlc", "build.md"), theirs);
+    await expect(f.publishReviewed()).rejects.toThrow(/changed after review/);
+    expect(await readFile(join(f.dir, "templates", "sdlc", "build.md"), "utf8")).toBe(theirs);
+    expect(await exists(join(f.dir, "workflows", "my-sdlc.yaml"))).toBe(false);
+    expect(await exists(join(f.dir, "templates", "sdlc", "plan.md"))).toBe(false);
+    // A new review shows it kept, and publishing that plan keeps it.
+    expect((await f.service.get("my-sdlc", casey)).draft?.created?.templates).toContainEqual(
+      expect.objectContaining({ id: "sdlc/build", kept: true }),
+    );
+    expect((await publish(f.service, "my-sdlc")).result.version).toBe("1");
+    expect(await readFile(join(f.dir, "templates", "sdlc", "build.md"), "utf8")).toBe(theirs);
+  });
+
+  it("asks for a new review when a kept template changes after review", async () => {
+    const f = await fixture({ config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
+    const service = f.service as unknown as { options: { validationContext: () => unknown } };
+    service.options.validationContext = () => ({ hasTemplate: () => false, hasAgent: () => true });
+    await mkdir(join(f.dir, "templates", "sdlc"), { recursive: true });
+    await writeFile(join(f.dir, "templates", "sdlc", "plan.md"), "---\nid: sdlc/plan\n---\nMine.\n");
+    await f.service.create({ workflowId: "my-sdlc", name: "My SDLC", from: await starter() }, casey);
+    const draft = (await f.service.get("my-sdlc", casey)).draft!;
+    const review = await f.service.review({ workflowId: "my-sdlc", expectedRevision: draft.revision }, casey);
+    await writeFile(join(f.dir, "templates", "sdlc", "plan.md"), "---\nid: sdlc/plan\n---\nMine, edited.\n");
+    await expect(
+      f.service.publish(
+        { workflowId: "my-sdlc", expectedRevision: draft.revision, reviewToken: review.reviewToken },
+        casey,
+      ),
+    ).rejects.toThrow(/changed after review/);
+    expect(await exists(join(f.dir, "workflows", "my-sdlc.yaml"))).toBe(false);
+  });
+
+  it("stops, and undoes its own writes, when a template appears between its checks and its write", async () => {
+    const f = await starterFixture();
+    let writes = 0;
+    const racing: DraftCaller = {
+      principalId: "casey",
+      read: async () => {},
+      // The second write check is publish's last before it writes: somebody's file lands then.
+      write: async () => {
+        if (++writes === 2) {
+          await mkdir(join(f.dir, "templates", "sdlc"), { recursive: true });
+          await writeFile(join(f.dir, "templates", "sdlc", "test.md"), "theirs\n");
+        }
+      },
+    };
+    await expect(f.publishReviewed(racing)).rejects.toThrow(/appeared at templates\/sdlc\/test\.md after review/);
+    expect(await readFile(join(f.dir, "templates", "sdlc", "test.md"), "utf8")).toBe("theirs\n");
+    expect(await exists(join(f.dir, "workflows", "my-sdlc.yaml"))).toBe(false);
+    expect(f.activations).toEqual([]);
+    expect((await f.service.listNew(casey)).drafts).toMatchObject([{ workflowId: "my-sdlc" }]);
+  });
+
+  it("refuses a starter whose draft would be too large to open again, saving nothing", async () => {
+    const f = await fixture({ config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
+    // Each template is within its own bound in characters, but two bytes a character in UTF-8.
+    const big = "é".repeat(200_000);
+    const templates = Array.from({ length: 30 }, (_, i) => ({ id: `big/t${i}`, text: big }));
+    const from = { ...(await starter()), templates };
+    await expect(f.service.create({ workflowId: "huge", name: "Huge", from }, casey)).rejects.toThrow(
+      /too large to save/,
+    );
+    expect((await f.service.listNew(casey)).drafts).toEqual([]);
+    await expect(f.service.get("huge", casey)).rejects.toMatchObject({ code: "WORKFLOW_NOT_FOUND" });
+  });
+
   it("names the agent roles validation still needs when no agent fills them", async () => {
     const f = await fixture({ config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
     const service = f.service as unknown as { options: { validationContext: () => unknown } };
