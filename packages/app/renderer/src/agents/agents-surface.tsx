@@ -123,8 +123,9 @@ export function AgentsSurface({ connection, onOpen, connect }: AgentsSurfaceProp
   /** Whose policy the panel is showing, or nothing. One panel, whichever card opened it. */
   const [policyFor, setPolicyFor] = useState<string | undefined>(undefined);
   /* "Connect an agent" (#1371), in the same place beside the cards; one panel at a time. A test
-     owed from before a daemon restart reopens it on the mount after (`connect-resume.ts`). */
-  const [resumed] = useState<PendingConnect | undefined>(() => takeConnect());
+     owed from before a daemon restart reopens it on the mount after (`connect-resume.ts`), for
+     that panel only: once it closes, opening the panel again starts a new connect. */
+  const [resumed, setResumed] = useState<PendingConnect | undefined>(() => takeConnect());
   const [connecting, setConnecting] = useState(resumed !== undefined || connect !== undefined);
   useEffect(() => {
     if (connect === undefined) return;
@@ -133,6 +134,7 @@ export function AgentsSurface({ connection, onOpen, connect }: AgentsSurfaceProp
   }, [connect]);
   const openConnect = useCallback(() => {
     setPolicyFor(undefined);
+    setResumed(undefined);
     setConnecting(true);
   }, []);
 
@@ -142,6 +144,7 @@ export function AgentsSurface({ connection, onOpen, connect }: AgentsSurfaceProp
 
   const openPolicy = useCallback((agentId: string) => {
     setConnecting(false);
+    setResumed(undefined);
     setPolicyFor(agentId);
   }, []);
   const panelOpen = policyFor !== undefined || connecting;
@@ -198,7 +201,10 @@ export function AgentsSurface({ connection, onOpen, connect }: AgentsSurfaceProp
             live={live}
             {...(onOpen ? { onOpen } : {})}
             {...(resumed ? { resumed } : {})}
-            onClose={() => setConnecting(false)}
+            onClose={() => {
+              setConnecting(false);
+              setResumed(undefined);
+            }}
           />
         )}
       </div>

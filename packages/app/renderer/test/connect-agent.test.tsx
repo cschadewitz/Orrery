@@ -404,5 +404,10 @@ describe("Connect an agent after a daemon restart", () => {
     expect(fake.calls.filter((c) => c.method === "agents.ping").map((c) => c.params)).toEqual([{ agentId: "gemini" }]);
     // Taken once: the next mount does not test it again.
     expect(takeConnect()).toBeUndefined();
+    // Closed, the panel opens again on a new connect, not on the agent it just tested.
+    fireEvent.click(within(panel()).getByRole("button", { name: "Close", exact: true }));
+    await open();
+    expect(within(panel()).getByRole("radio", { name: /Gemini CLI/ })).toBeTruthy();
+    expect(fake.calls.filter((c) => c.method === "agents.ping")).toHaveLength(1);
   });
 });
