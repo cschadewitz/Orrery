@@ -1,0 +1,381 @@
+/**
+ * The memory benchmark's gate (#1391), held to sample reports: the committed thresholds are
+ * the agreed ones, and the verdict passes only for three scheduled runs in a row that each
+ * beat agent memory by the margin, within the cost, with fewer corrections and no leak.
+ *
+ * The samples are whole reports that pass `validateReport`, shaped like a scheduled run: every
+ * arm under every configuration, twelve tasks (three of each kind) with three seeds each.
+ */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { GATE_FILE, evaluateGate, evaluateRun, gateProblems, loadGate } from "../benchmarks/memory/gate.js";
+import { REPORT_SCHEMA_VERSION, totalsOf, validateReport } from "../benchmarks/memory/report.js";
+
+const scratch = await mkdtemp(join(tmpdir(), "orca-memory-gate-test-"));
+afterAll(() => rm(scratch, { recursive: true, force: true }));
+
+const committed = loadGate();
+let files = 0;
+/** The committed gate with `changes` applied, loaded from a file of its own so it has a digest. */
+async function gateWith(changes) {
+  const file = join(scratch, `gate-${files++}.json`);
+  await writeFile(file, JSON.stringify({ ...committed, ...changes, digest: undefined }, null, 2));
+  return loadGate(file);
+}
+/** The committed numbers with the spread recorded, which is what a gate that can pass looks like. */
+const gate = await gateWith({ success: { ...committed.success, measuredSpreadPoints: 2 } });
+
+const KINDS = ["preference", "drift", "history", "leak"];
+const TASKS = KINDS.flatMap((kind) => [1, 2, 3].map((n) => ({ id: `${kind}-${n}`, kind })));
+const SEEDS = [1, 2, 3];
+const AGENTS = { "claude-code": ["claude-code"], codex: ["codex"], "mixed-handoff": ["claude-code", "codex"] };
+const ARMS = ["no-memory", "agent-memory", "orca-memory", "both"];
+/** Graded requests in each run, so a configuration and arm has 12 x 3 x 5 = 180: 9 are 5 points. */
+const GRADED = 5;
+
+/** What each arm scores in each configuration unless a test says otherwise, out of 180 graded. */
+const FIGURES = {
+  "no-memory": { succeeded: 90, corrections: 60, costMicroUsd: 9_000_000, leaks: 0 },
+  "agent-memory": { succeeded: 126, corrections: 30, costMicroUsd: 10_000_000, leaks: 0 },
+  "orca-memory": { succeeded: 144, corrections: 12, costMicroUsd: 10_500_000, leaks: 0 },
+  both: { succeeded: 153, corrections: 9, costMicroUsd: 10_900_000, leaks: 0 },
+};
+
+function request(index, extra) {
+  return {
+    id: `r${index}`,
+    index,
+    graded: true,
+    status: "ran",
+    success: false,
+    firstTry: false,
+    corrections: 0,
+    checks: [],
+    tokens: { input: 100, output: 20 },
+    modelCalls: 1,
+    turns: 1,
+    briefBytes: 0,
+    costMicroUsd: 0,
+    leaks: 0,
+    volatile: { wallMs: 1, runId: null, requestId: null },
+    ...extra,
+  };
+}
+
+/**
+ * One scheduled run's report. `figures` overrides what an arm scores, by `"configuration/arm"`;
+ * a figure set to null was not measured. `without` leaves configurations or `"configuration/arm"`
+ * pairs out, `incomplete` breaks the first run of a pair, and `models` changes an agent's model.
+ */
+function scheduled({
+  figures = {},
+  without = [],
+  incomplete = [],
+  models = {},
+  stamp = gate,
+  tasks = TASKS,
+  seeds = SEEDS,
+} = {}) {
+  const runs = [];
+  for (const configuration of Object.keys(AGENTS))
+    for (const arm of ARMS) {
+      const pair = `${configuration}/${arm}`;
+      if (without.includes(configuration) || without.includes(pair)) continue;
+      const totals = { ...FIGURES[arm], ...figures[pair] };
+      let left = totals.succeeded;
+      let first = true;
+      for (const task of tasks)
+        for (const seed of seeds) {
+          const requests = Array.from({ length: GRADED }, (_, index) => {
+            const success = left > 0;
+            if (success) left--;
+            return request(index, {
+              success,
+              firstTry: success,
+              costMicroUsd: totals.costMicroUsd === null ? null : 0,
+              leaks: totals.leaks === null ? null : 0,
+            });
+          });
+          if (first) Object.assign(requests[0], { corrections: totals.corrections });
+          if (first && totals.costMicroUsd !== null) requests[0].costMicroUsd = totals.costMicroUsd;
+          if (first && totals.leaks !== null) requests[0].leaks = totals.leaks;
+          const broken = first && incomplete.includes(pair);
+          if (broken)
+            requests.forEach((each, index) =>
+              Object.assign(each, { status: index ? "not-run" : "error", success: null, firstTry: null }),
+            );
+          first = false;
+          runs.push({
+            key: { task: task.id, configuration, arm, seed },
+            status: broken ? "incomplete" : "complete",
+            failure: broken ? { request: "r0", reason: "request-error", message: "it broke" } : null,
+            task: { id: task.id, revision: "1", digest: `sha256:${task.id}`, kind: task.kind },
+            configuration: { id: configuration, workflow: { id: "w", version: "1" }, roles: {} },
+            arm: { id: arm, carries: [], agents: {} },
+            seed,
+            orca: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
+            agents: AGENTS[configuration].map((id) => ({
+              id,
+              provider: id,
+              versions: { agent: "1.0.0", adapter: "0.1.0" },
+              model: { requested: models[id] ?? `${id}-model-1`, observed: [models[id] ?? `${id}-model-1`] },
+            })),
+            requests,
+            cleanupFailures: [],
+            totals: totalsOf(requests),
+            volatile: { wallMs: 1 },
+          });
+        }
+    }
+  return {
+    schemaVersion: REPORT_SCHEMA_VERSION,
+    benchmark: "memory",
+    gate: { revision: stamp.revision, digest: stamp.digest },
+    runs,
+    volatile: {
+      recordedAt: "2026-12-01T00:00:00.000Z",
+      wallMs: 1,
+      machine: { platform: "linux", release: "6", node: "v24.0.0", cpu: null, cpus: 4 },
+    },
+  };
+}
+
+const passing = () => scheduled();
+/** Why `arm` did not pass in the one report built from `options`. */
+const reasons = (options, arm = "orca-memory", under = gate) =>
+  evaluateRun(under, scheduled(options)).arms[arm].reasons;
+
+describe("memory benchmark: the gate file", () => {
+  it("commits the agreed numbers, and cannot pass until the spread is recorded", () => {
+    const { digest, ...content } = committed;
+    expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    // Changing any of these is a decision: its own pull request, and the count starts again.
+    expect(content).toEqual({
+      schemaVersion: 1,
+      revision: 1,
+      arms: { baseline: "agent-memory", candidates: ["orca-memory", "both"] },
+      configurations: { mustPass: ["claude-code", "codex"], noRegression: ["mixed-handoff"] },
+      consecutiveRuns: 3,
+      success: { minMarginPoints: 5, measuredSpreadPoints: null },
+      cost: { maxIncreasePercent: 10 },
+      corrections: "fewer",
+      leaks: { max: 0 },
+      suite: { kinds: KINDS, minTasksPerKind: 3, minSeedsPerTask: 3 },
+    });
+    const stamped = { stamp: committed };
+    const verdict = evaluateGate(committed, [scheduled(stamped), scheduled(stamped), scheduled(stamped)]);
+    expect(verdict.pass).toBe(false);
+    expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
+      "claude-code: the run-to-run spread has not been recorded in the gate",
+      "codex: the run-to-run spread has not been recorded in the gate",
+    ]);
+  });
+
+  it("refuses a gate file that does not say everything", async () => {
+    const { digest: _, ...content } = committed;
+    expect(gateProblems(content)).toEqual([]);
+    expect(gateProblems(null)).toEqual(["the gate is not an object"]);
+    const problems = (changes) => gateProblems({ ...content, ...changes });
+    // A misspelt or extra field would be a threshold nobody applies.
+    expect(problems({ consecutiveRun: 3 })).toEqual(["consecutiveRun is not a field of the gate"]);
+    expect(problems({ cost: { maxIncreasePercent: 10, maxIncrease: 5 } })).toEqual([
+      "cost.maxIncrease is not a field of the gate",
+    ]);
+    expect(problems({ revision: 0 })).toEqual(["revision must be a positive whole number"]);
+    expect(problems({ arms: { baseline: "agent-memory", candidates: ["agent-memory"] } })).toEqual([
+      "the baseline arm cannot be a candidate",
+    ]);
+    expect(problems({ configurations: { mustPass: [], noRegression: [] } })).toEqual([
+      "configurations.mustPass must name at least one configuration",
+    ]);
+    expect(problems({ configurations: { mustPass: ["codex"], noRegression: ["codex"] } })).toEqual([
+      "a configuration is listed twice",
+    ]);
+    expect(problems({ consecutiveRuns: 0 })).toEqual(["consecutiveRuns must be a positive whole number"]);
+    expect(problems({ success: { minMarginPoints: 5 } })).toEqual([
+      "success.measuredSpreadPoints must be null (not measured yet) or a number of points",
+    ]);
+    expect(problems({ cost: {} })).toEqual(["cost.maxIncreasePercent must be a whole number"]);
+    expect(problems({ corrections: "no more" })).toEqual(['corrections must be "fewer"']);
+    expect(problems({ leaks: { max: 1 } })).toEqual(["leaks.max must be 0"]);
+    expect(problems({ suite: { kinds: [], minTasksPerKind: 0, minSeedsPerTask: 0 } })).toEqual([
+      "suite.kinds must name at least one task kind",
+      "suite.minTasksPerKind must be positive",
+      "suite.minSeedsPerTask must be positive",
+    ]);
+    const file = join(scratch, "broken.json");
+    await writeFile(file, JSON.stringify({ ...committed, digest: undefined, consecutiveRuns: 0 }));
+    expect(() => loadGate(file)).toThrow(/broken\.json: consecutiveRuns must be a positive whole number/);
+    await writeFile(file, "{");
+    expect(() => loadGate(file)).toThrow(/broken\.json: /);
+    expect(GATE_FILE.endsWith("gate.json")).toBe(true);
+  });
+});
+
+describe("memory benchmark: the gate verdict", () => {
+  it("builds sample reports that are valid reports", () => {
+    expect(validateReport(passing())).toEqual([]);
+    expect(validateReport(scheduled({ incomplete: ["codex/orca-memory"] }))).toEqual([]);
+    expect(validateReport(scheduled({ figures: { "codex/both": { costMicroUsd: null, leaks: null } } }))).toEqual([]);
+  });
+
+  it("passes on three scheduled runs in a row that each clear every threshold", () => {
+    const verdict = evaluateGate(gate, [passing(), passing(), passing()]);
+    expect(verdict).toMatchObject({ pass: true, runs: 3, gate: { revision: 1, digest: gate.digest } });
+    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: true, streak: 3, needed: 3 });
+    expect(verdict.arms.both).toMatchObject({ pass: true, streak: 3, needed: 3 });
+    expect(verdict.arms["orca-memory"].latest).toMatchObject({ pass: true, reasons: [] });
+    expect(verdict.arms["orca-memory"].latest.configurations.codex).toMatchObject({
+      rule: "must-pass",
+      figures: {
+        arm: { runs: 36, graded: 180, succeeded: 144, corrections: 12, costMicroUsd: 10_500_000, leaks: 0 },
+        baseline: { runs: 36, graded: 180, succeeded: 126, corrections: 30, costMicroUsd: 10_000_000, leaks: 0 },
+      },
+    });
+    expect(verdict.arms.both.latest.configurations["mixed-handoff"].rule).toBe("no-regression");
+    // One candidate arm is enough: the verdict says which.
+    const onlyBoth = { figures: { "codex/orca-memory": { succeeded: 126 } } };
+    const either = evaluateGate(gate, [scheduled(onlyBoth), scheduled(onlyBoth), scheduled(onlyBoth)]);
+    expect(either.pass).toBe(true);
+    expect(either.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(either.arms.both).toMatchObject({ pass: true, streak: 3 });
+  });
+
+  it("fails on cost: more than ten percent above agent memory, and not at exactly ten", () => {
+    expect(reasons({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_000 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_001 } } })).toEqual([
+      "codex: cost $11.00 is more than 10% above $10.00",
+    ]);
+    const costly = scheduled({ figures: { "claude-code/orca-memory": { costMicroUsd: 12_500_000 } } });
+    const verdict = evaluateGate(gate, [passing(), passing(), costly]);
+    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
+      "claude-code: cost $12.50 is more than 10% above $10.00",
+    ]);
+    // Cost nobody measured is not a pass, for either side of the comparison.
+    expect(reasons({ figures: { "codex/orca-memory": { costMicroUsd: null } } })).toEqual([
+      "codex: cost was not measured",
+    ]);
+    expect(reasons({ figures: { "codex/agent-memory": { costMicroUsd: null } } })).toEqual([
+      "codex: cost was not measured",
+    ]);
+    // The hand-off configuration is held to no regression and no leak, not to the cost rule.
+    expect(reasons({ figures: { "mixed-handoff/orca-memory": { costMicroUsd: 20_000_000 } } })).toEqual([]);
+  });
+
+  it("fails on a single leak, in any configuration, for the arm that leaked", () => {
+    const leaky = scheduled({ figures: { "mixed-handoff/orca-memory": { leaks: 1 } } });
+    const verdict = evaluateGate(gate, [passing(), passing(), leaky]);
+    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(verdict.arms["orca-memory"].latest.reasons).toEqual(["mixed-handoff: 1 leak found"]);
+    // The other candidate did not leak, and agent memory's own leaks are reported, not gated.
+    expect(verdict.arms.both).toMatchObject({ pass: true, streak: 3 });
+    expect(reasons({ figures: { "codex/agent-memory": { leaks: 4 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/both": { leaks: 2 } } }, "both")).toEqual(["codex: 2 leaks found"]);
+    expect(reasons({ figures: { "claude-code/orca-memory": { leaks: 1 } } })).toEqual(["claude-code: 1 leak found"]);
+    expect(reasons({ figures: { "codex/orca-memory": { leaks: null } } })).toEqual(["codex: leaks were not measured"]);
+  });
+
+  it("fails on fewer than three runs in a row", () => {
+    const failing = scheduled({ figures: { "codex/orca-memory": { corrections: 30 } } });
+    const streak = (history) => evaluateGate(gate, history).arms["orca-memory"];
+    expect(evaluateGate(gate, [])).toMatchObject({ pass: false, runs: 0 });
+    expect(streak([])).toMatchObject({ pass: false, streak: 0, latest: null });
+    expect(streak([passing()])).toMatchObject({ pass: false, streak: 1 });
+    expect(streak([passing(), passing()])).toMatchObject({ pass: false, streak: 2 });
+    // Three passes that are not in a row, and a count that starts again after a failure.
+    expect(streak([passing(), failing, passing(), passing()])).toMatchObject({ pass: false, streak: 2 });
+    expect(streak([passing(), passing(), passing(), failing])).toMatchObject({ pass: false, streak: 0 });
+    expect(streak([failing, passing(), passing(), passing()])).toMatchObject({ pass: true, streak: 3 });
+  });
+
+  it("needs five points of task success, and more than the measured spread", async () => {
+    // 180 graded requests: agent memory has 126 (70%), so 135 is exactly five points better.
+    expect(reasons({ figures: { "codex/orca-memory": { succeeded: 135 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/orca-memory": { succeeded: 134 } } })).toEqual([
+      "codex: task success 74.4% against 70.0% is not 5 points better",
+    ]);
+    const noisy = await gateWith({ success: { minMarginPoints: 5, measuredSpreadPoints: 6 } });
+    const stamp = { stamp: noisy };
+    expect(reasons({ ...stamp, figures: { "codex/orca-memory": { succeeded: 135 } } }, "orca-memory", noisy)).toEqual([
+      "codex: task success 75.0% against 70.0% is within the measured spread of 6 points",
+    ]);
+    expect(reasons(stamp, "both", noisy)).toEqual([]);
+  });
+
+  it("needs fewer corrections than agent memory, not as many", () => {
+    expect(reasons({ figures: { "codex/orca-memory": { corrections: 29 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/orca-memory": { corrections: 30 } } })).toEqual([
+      "codex: 30 corrections is not fewer than 30",
+    ]);
+    expect(
+      reasons({ figures: { "codex/orca-memory": { corrections: 0 }, "codex/agent-memory": { corrections: 0 } } }),
+    ).toEqual(["codex: 0 corrections is not fewer than 0"]);
+  });
+
+  it("holds the hand-off configuration to no regression", () => {
+    expect(reasons({ figures: { "mixed-handoff/orca-memory": { succeeded: 126, corrections: 40 } } })).toEqual([]);
+    expect(reasons({ figures: { "mixed-handoff/orca-memory": { succeeded: 125 } } })).toEqual([
+      "mixed-handoff: task success 69.4% against 70.0% is a regression",
+    ]);
+  });
+
+  it("does not count a run it cannot compare", () => {
+    expect(reasons({ without: ["codex"] })).toEqual(["codex: orca-memory did not run"]);
+    expect(reasons({ without: ["mixed-handoff"] })).toEqual(["mixed-handoff: orca-memory did not run"]);
+    expect(reasons({ without: ["codex/agent-memory"] })).toEqual(["codex: agent-memory did not run"]);
+    expect(reasons({ incomplete: ["codex/orca-memory"] })).toEqual([
+      "codex: 1 of 36 runs of orca-memory are incomplete",
+    ]);
+    expect(reasons({ incomplete: ["claude-code/agent-memory"] })).toEqual([
+      "claude-code: 1 of 36 runs of agent-memory are incomplete",
+    ]);
+    // A suite or a seed count below the gate's minimum is not the benchmark the gate is about.
+    expect(reasons({ tasks: TASKS.filter((task) => task.id !== "drift-3") })).toEqual(
+      ["claude-code", "codex", "mixed-handoff"].map((id) => `${id}: 2 drift tasks ran, and the suite needs 3`),
+    );
+    expect(reasons({ seeds: [1, 2] })[0]).toBe("claude-code: task preference-1 ran with 2 seeds, and the gate needs 3");
+    // The two arms have to have run the same tasks and seeds.
+    const lopsided = passing();
+    lopsided.runs = lopsided.runs.filter(
+      (run) => !(run.key.configuration === "codex" && run.key.arm === "agent-memory" && run.key.seed === 3),
+    );
+    expect(evaluateRun(gate, lopsided).arms["orca-memory"].reasons).toEqual([
+      "codex: orca-memory and agent-memory did not run the same tasks and seeds",
+    ]);
+  });
+
+  it("starts the count again when the thresholds change", async () => {
+    // The same numbers in a file with another revision: reports made under the old file do not count.
+    const revised = await gateWith({ revision: 2, success: { minMarginPoints: 5, measuredSpreadPoints: 2 } });
+    expect(revised.digest).not.toBe(gate.digest);
+    const old = [passing(), passing(), passing()];
+    const verdict = evaluateGate(revised, old);
+    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
+      `the run was made under another gate file (${gate.digest}, revision 1)`,
+    ]);
+    const renewed = () => scheduled({ stamp: revised });
+    expect(evaluateGate(revised, [...old, renewed(), renewed()]).arms.both).toMatchObject({ pass: false, streak: 2 });
+    expect(evaluateGate(revised, [...old, renewed(), renewed(), renewed()]).pass).toBe(true);
+  });
+
+  it("counts only runs that share their tasks, seeds, agent versions and models", () => {
+    const newer = () => scheduled({ models: { codex: "codex-model-2" } });
+    const streak = (history) => evaluateGate(gate, history).arms["orca-memory"].streak;
+    // A model changed under the agent: the runs before it are another comparison.
+    expect(streak([passing(), passing(), newer()])).toBe(1);
+    expect(streak([passing(), newer(), newer(), newer()])).toBe(3);
+    const revisedTask = passing();
+    for (const run of revisedTask.runs) if (run.task.id === "drift-1") run.task.digest = "sha256:edited";
+    expect(streak([revisedTask, passing(), passing()])).toBe(2);
+    const moreSeeds = scheduled({ seeds: [1, 2, 3, 4] });
+    expect(streak([moreSeeds, passing(), passing()])).toBe(2);
+    // ORCA's own commit moving between scheduled runs is the point, not a change of pins.
+    const later = passing();
+    for (const run of later.runs) run.orca.commit = "def";
+    expect(streak([passing(), passing(), later])).toBe(3);
+  });
+});
