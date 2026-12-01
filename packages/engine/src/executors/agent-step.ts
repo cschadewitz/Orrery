@@ -12,6 +12,7 @@ import { isAbsolute } from "node:path";
 import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
 import {
   coerceWorkflowString,
+  composeAgentPrompt,
   describeError,
   evaluateVars,
   OrcaError,
@@ -51,7 +52,7 @@ export type AgentTurnOutcome =
   | { kind: "completed"; artifacts: Artifact[]; stopReason: string }
   | { kind: "failed"; error: { code: string; message: string; details?: Record<string, unknown> } };
 
-interface PlannedDeliverable extends Deliverable {
+export interface PlannedDeliverable extends Deliverable {
   spec: ArtifactSpec;
 }
 
@@ -59,7 +60,8 @@ export function absolutize(cwd: string, path: string, join: (...p: string[]) => 
   return isAbsolute(path) || /^[A-Za-z]:[\\/]/.test(path) ? path : join(cwd, path);
 }
 
-async function planDeliverables(
+/** Where each deliverable of this visit goes, joined as the turn's host joins paths. */
+export async function planDeliverables(
   ctx: StepContext,
   agent: AgentSelector,
   produces: ArtifactSpec[],
@@ -316,11 +318,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   const renderTask = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
     (await ctx.render(body, { ...extra, deliverables, ...(revision ? { revision } : {}) })).trim();
   const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
-    (await renderTask(revision)) +
-    "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
-    ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
-    "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
-    renderDeliverablesBlock(deliverables);
+    composeAgentPrompt(await renderTask(revision), deliverables);
   const revisionHandoff = await ctx.revisionInput?.claim(renderPrompt);
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());
 
