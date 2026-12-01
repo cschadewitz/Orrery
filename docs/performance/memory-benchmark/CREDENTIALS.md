@@ -303,25 +303,31 @@ a grader makes the verdict from that value in the harness, without loading the w
 the probe is still the harness, as a child process with its own account, so a grade from it is
 diagnostic and a report says so (`work-in-grader`).
 
-The program that runs a probe as the list above says is built as well
-(`sandbox/run-work.js`), and the harness does not use it yet. Root runs it for one command:
-it makes a sandbox (the agents' kind, closed, with Node, `probing/`, the task's probes and
-the copy bound in read-only and nothing else of the checkout), starts the command in it as
-the work's account, and gives back the command's status and what it wrote, up to 1 MiB,
-as one line of JSON. It ends the sandbox as soon as the command has ended, so what the command
-left running is killed and the answer does not wait for it; a command that has not ended at
-its time, or wrote more than its limit, is ended the same way and has no answer. The sandbox
-is tied to the program: the kernel ends it when the program is gone, killed or not. A command
-that could not be started at all is an error, not a failed check, and whether it was started
-is said by the last step of the launch on an open file the command never holds: not by its
-status, which is the command's to choose. Its tests
-(`tools/test/memory-benchmark-work.test.js`, which need root) run probes that do what work
-could do: read the environment, the open files and the other processes, list and write the
-checkout, the tasks, the graders and a directory standing for the report's, connect to a
-listener of the harness, leave a process and a file behind, never end, and print without end.
-Run on the hosted runner, with the harness using it, they become the grading acceptance check
-below. What it does not have is a limit on memory or processors: work that uses up the machine
-fails its run, and changes no grade.
+The program that runs a probe as the list above says is built as well (`sandbox/run-work.js`),
+and the harness does not use it yet. Root runs it for one command: it makes a sandbox (the
+agents' kind, closed, with Node, `probing/`, the task's probes and the copy bound in read-only
+and nothing else of the checkout), starts the command in it as the work's account, and gives
+back the command's status and what it wrote, up to 1 MiB, as one line of JSON. It ends the
+sandbox as soon as the command has ended, so what the command left running is killed and the
+answer does not wait for it; a command that has not ended at its time, or wrote more than its
+limit, is ended the same way and has no answer. That it wrote more than its limit is kept apart
+from how it ended: the last of what a command wrote can arrive after its exit was seen, and
+output over the limit is no answer whenever it came, never a shortened one. The sandbox is tied
+to the program: the kernel ends it when the program is gone, killed or not. A command that
+could not be started at all is an error, not a failed check, and whether it was started is said
+by the last step of the launch on an open file the command never holds: not by its status,
+which is the command's to choose. That step says it only of a command it has looked at (a
+program that is a file the account may run, and arguments and an environment a start takes),
+and says of everything it refuses, and of every start that fails, that it failed. Its tests
+(`tools/test/memory-benchmark-work.test.js`) have two parts that need no root and run wherever
+the suite does: the order a launched command's events can come in, on streams made for the
+test, and what the last step says of what it is given. The rest need root, and run probes that
+do what work could do: read the environment, the open files and the other processes, list and
+write the checkout, the tasks, the graders and a directory standing for the report's, connect
+to a listener of the harness, leave a process and a file behind, never end, and print without
+end. Run on the hosted runner, with the harness using it, they become the grading acceptance
+check below. What it does not have is a limit on memory or processors: work that uses up the
+machine fails its run, and changes no grade.
 
 **How the gate is kept to it.** Each report is stamped with which measurements qualified in
 that job (`cost`, `leaks`, `grades`). The harness names what it knows of how it made the

@@ -34,7 +34,9 @@
  * `{ "ok": true, "ended", "status", "stdout" }`. `ended` is `exit` (the command ended by
  * itself, with `status`, and `stdout` is what it wrote), `time` (it had not ended after
  * `timeoutMs`) or `output` (it wrote more than 1 MiB); for the last two `status` is null and
- * `stdout` empty. Whoever reads it treats `stdout` as data. When the command could not be run
+ * `stdout` empty. A command that wrote more than that is `output` even when it had ended by
+ * itself before the last of it was read: `stdout` is all of what a command wrote, or nothing.
+ * Whoever reads it treats `stdout` as data. When the command could not be run
  * at all, the line is `{ "ok": false, "error" }` and this program exits with 1. That is also
  * what comes back when the command was not started in the sandbox (its view cannot be read by
  * the work's account, say), however the attempt ended: it is no answer about the work. Whether
@@ -75,6 +77,100 @@ const isDirectory = (path) => {
 };
 
 /**
+ * What came of a command that was launched into a sandbox: `{ ended, status, stdout }`, or a
+ * rejection when it was not started. `child` is the launch's process, with the command's
+ * output as `child.stdout`; `telling` is the stream on which the launch's last step says
+ * whether it started the command; `endSandbox()` ends every process of the sandbox.
+ *
+ * The answer is given when the process has exited and both streams have closed, and it is
+ * made then, from all of it. What the command wrote can still arrive after its exit was seen,
+ * so whether it wrote more than it may is kept apart from how it ended: output over the limit
+ * is the answer `output`, with no status and nothing of what was written, whenever it came. A
+ * command that exited has its output given back only when that output was read to its end.
+ *
+ * It is a function of its own so that the order its events can come in is tested without a
+ * sandbox (tools/test/memory-benchmark-work.test.js).
+ */
+export function outcomeOf({ child, telling, timeoutMs, endSandbox, most = WORK_BYTES, closeMs = CLOSE_MS }) {
+  return new Promise((done, failed) => {
+    let chunks = [];
+    let bytes = 0;
+    let ended = null;
+    let status = null;
+    let exited = false;
+    let closed = false;
+    // The command wrote more than it may. Not a way of ending: it can be found out after one.
+    let over = false;
+    // The output was given up on, or broke, before its end: what was read of it is not all.
+    let unread = false;
+    // What the last step of the launch said, and whether it can say no more.
+    let told = "";
+    let toldAll = false;
+    // Ending the sandbox ends every process in it, and so the command and its output.
+    const end = (why) => {
+      if (ended) return;
+      ended = why;
+      clearTimeout(limit);
+      endSandbox();
+      // Should the output not end even so, it is no longer waited for.
+      setTimeout(() => {
+        if (!closed) unread = true;
+        child.stdout.destroy();
+        telling.destroy();
+      }, closeMs).unref();
+    };
+    // The answer is given when the command has ended and its output has: not before.
+    const answer = () => {
+      if (!exited || !closed || !toldAll) return;
+      // Whatever ended it, there is an answer about the command only when it was started.
+      if (told !== STARTED) failed(new Error("the command could not be started in the sandbox as the work's account"));
+      else if (over) done({ ended: "output", status: null, stdout: "" });
+      else if (ended !== "exit") done({ ended, status: null, stdout: "" });
+      else if (unread) failed(new Error("the command ended and its output was not read to its end"));
+      else done({ ended, status, stdout: Buffer.concat(chunks).toString("utf8") });
+    };
+    const limit = setTimeout(() => end("time"), timeoutMs);
+    child.stdout.on("data", (chunk) => {
+      if (over) return;
+      bytes += chunk.length;
+      if (bytes > most) {
+        over = true;
+        chunks = [];
+        end("output");
+      } else chunks.push(chunk);
+    });
+    child.stdout.on("error", () => {
+      unread = true;
+    });
+    child.on("error", (error) => {
+      end("error");
+      failed(error);
+    });
+    // The command has ended by itself, unless a limit ended it first. What it left running
+    // holds its output open: it goes now.
+    child.on("exit", (code) => {
+      exited = true;
+      if (!ended) status = code;
+      end("exit");
+      answer();
+    });
+    child.stdout.on("close", () => {
+      closed = true;
+      answer();
+    });
+    // A few bytes at most are said there: more than that is not what the launch says.
+    telling.on("data", (chunk) => {
+      if (told.length <= STARTED.length + 16) told += chunk.toString("latin1");
+    });
+    telling.on("error", () => {});
+    telling.on("close", () => {
+      toldAll = true;
+      answer();
+    });
+  });
+}
+
+/**
  * Run `command` in `view` as `account`, in a sandbox of its own: `{ ended, status, stdout }`.
  * Throws when it could not be run.
  */
@@ -84,7 +180,12 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
       throw new Error(`${what} is not an absolute, normal path`);
     if (!isDirectory(path)) throw new Error(`${what} is not a directory, or is a link to one`);
   }
-  if (!Array.isArray(command) || command.length === 0 || command.some((part) => typeof part !== "string"))
+  if (
+    !Array.isArray(command) ||
+    command.length === 0 ||
+    command.some((part) => typeof part !== "string" || part.includes("\0")) ||
+    command[0] === ""
+  )
     throw new Error("command is not [program, ...arguments]");
   if (!(Number.isInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= MOST_MS))
     throw new Error("timeoutMs is not a time a command may take");
@@ -112,70 +213,7 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
       telling: true,
       stdio: ["ignore", "pipe", "ignore", "pipe"],
     });
-    const telling = child.stdio[3];
-    return await new Promise((done, failed) => {
-      const chunks = [];
-      let bytes = 0;
-      let ended = null;
-      let status = null;
-      let exited = false;
-      let closed = false;
-      // What the last step of the launch said, and whether it can say no more.
-      let told = "";
-      let toldAll = false;
-      // Ending the sandbox ends every process in it, and so the command and its output.
-      const end = (why) => {
-        if (ended) return;
-        ended = why;
-        clearTimeout(limit);
-        destroySandbox(sandbox);
-        // Should the output not end even so, it is no longer waited for.
-        setTimeout(() => {
-          child.stdout.destroy();
-          telling.destroy();
-        }, CLOSE_MS).unref();
-      };
-      // The answer is given when the command has ended and its output has: not before.
-      const answer = () => {
-        if (!exited || !closed || !toldAll) return;
-        // Whatever ended it, there is an answer about the command only when it was started.
-        if (told !== STARTED)
-          failed(new Error("the command could not be started in the sandbox as the work's account"));
-        else if (ended === "exit") done({ ended, status, stdout: Buffer.concat(chunks).toString("utf8") });
-        else done({ ended, status: null, stdout: "" });
-      };
-      const limit = setTimeout(() => end("time"), timeoutMs);
-      child.stdout.on("data", (chunk) => {
-        bytes += chunk.length;
-        if (bytes > WORK_BYTES) end("output");
-        else chunks.push(chunk);
-      });
-      child.on("error", (error) => {
-        end("error");
-        failed(error);
-      });
-      // The command has ended by itself, unless a limit ended it first. What it left running
-      // holds its output open: it goes now.
-      child.on("exit", (code) => {
-        exited = true;
-        if (!ended) status = code;
-        end("exit");
-        answer();
-      });
-      child.stdout.on("close", () => {
-        closed = true;
-        answer();
-      });
-      // A few bytes at most are said there: more than that is not what the launch says.
-      telling.on("data", (chunk) => {
-        if (told.length <= STARTED.length + 16) told += chunk.toString("latin1");
-      });
-      telling.on("error", () => {});
-      telling.on("close", () => {
-        toldAll = true;
-        answer();
-      });
-    });
+    return await outcomeOf({ child, telling: child.stdio[3], timeoutMs, endSandbox: () => destroySandbox(sandbox) });
   } finally {
     if (sandbox) destroySandbox(sandbox);
     rmSync(stateDir, { recursive: true, force: true });
