@@ -22,8 +22,9 @@
  * - a process namespace that holds this execution's processes and no other, and ends with it;
  * - a mount namespace with the system's directories, read-only, and four directories bound in
  *   read-only: Node, `probing/` of the benchmark, `probes`, and `view` (without `probes`,
- *   Node and `view` only). Nothing else of the checkout is there: not the tasks, their graders or the values they expect, not the
- *   harness. `/tmp` is empty and can be written, and is gone with the sandbox;
+ *   Node and `view` only). Nothing else of the checkout is there: not the tasks, their
+ *   graders or the values they expect, not the harness. `/tmp` is empty and can be written,
+ *   and is gone with the sandbox;
  * - the account `account`, which is not root and not the account `view` belongs to, with no
  *   supplementary group, no capability and "no new privileges", in a session of its own;
  * - `PATH`, `HOME` (`/tmp`) and `LANG` as its whole environment, and three open files: no
