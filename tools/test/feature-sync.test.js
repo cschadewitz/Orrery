@@ -17,7 +17,7 @@ const FAKE_GH = `#!/usr/bin/env node
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.LOG, args.join(" ") + "\\n");
+fs.appendFileSync(process.env.LOG, args.join(" ") + " [token=" + process.env.GH_TOKEN + "]\\n");
 const jq = (json) => {
   const i = args.indexOf("--jq");
   return i < 0 ? json : execFileSync("jq", ["-r", args[i + 1]], { input: json, encoding: "utf8" });
@@ -93,6 +93,7 @@ describe("tools/feature-sync.sh", () => {
         PATH: `${join(work, "bin")}:${process.env.PATH}`,
         LOG: log,
         GH_TOKEN: "t",
+        ISSUES_TOKEN: "issues",
         REPO: "o/r",
         GITHUB_STEP_SUMMARY: join(work, "summary"),
         ...env,
@@ -245,12 +246,44 @@ describe("tools/feature-sync.sh", () => {
     expect(attempt({ RULESET: ruleset({ enforcement: "evaluate" }) })).not.toContain(merge);
     // A bypass list the token cannot see is unverified, as is a ruleset that cannot be read.
     expect(attempt({ RULESET: ruleset({ bypass_actors: undefined }) })).not.toContain(merge);
+    expect(
+      attempt({ RULESET: ruleset({ bypass_actors: undefined, current_user_can_bypass: "always" }) }),
+    ).not.toContain(merge);
+    expect(
+      attempt({ RULESET: ruleset({ bypass_actors: undefined, current_user_can_bypass: "pull_requests_only" }) }),
+    ).not.toContain(merge);
+    // The summary names why the candidate ruleset did not qualify.
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain(
+      "ruleset 7 bypass list is hidden from this token and GitHub reports nothing on whether this token can bypass",
+    );
     expect(attempt({ RULESET: "" })).not.toContain(merge);
-    expect(readFileSync(join(work, "summary"), "utf8")).toContain("no active ruleset with no bypass actors");
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain(
+      "no active ruleset that the merging token cannot bypass",
+    );
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain("ruleset 7 could not be read");
+    // Malformed ruleset data is unverified, never eligible.
+    expect(attempt({ RULESET: "{not json" })).not.toContain(merge);
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain("ruleset 7 could not be parsed");
+    expect(attempt({ RULESET: "null" })).not.toContain(merge);
+    expect(attempt({ RULESET: JSON.stringify({ id: 7, enforcement: "active", bypass_actors: [] }) })).not.toContain(
+      merge,
+    );
     // The feature branch advanced after the run fetched it: the checked tree is no longer proof.
     expect(attempt({ FEATURE_REF: "b".repeat(40) })).not.toContain(merge);
     expect(readFileSync(join(work, "summary"), "utf8")).toContain("moved since sync #12 was checked");
     expect(attempt({})).toContain(merge);
+    // A present but malformed bypass list or answer never qualifies, and the summary says which.
+    expect(attempt({ RULESET: ruleset({ bypass_actors: null }) })).not.toContain(merge);
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain("ruleset 7 has a malformed bypass list");
+    expect(attempt({ RULESET: ruleset({ bypass_actors: undefined, current_user_can_bypass: null }) })).not.toContain(
+      merge,
+    );
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain("current_user_can_bypass is malformed");
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain("this token can bypass (always)");
+    // A token that cannot see the bypass list merges only when GitHub says it can never bypass.
+    expect(attempt({ RULESET: ruleset({ bypass_actors: undefined, current_user_can_bypass: "never" }) })).toContain(
+      merge,
+    );
   });
 
   it("reads a same-repository pull request's explicit false through the real filter", () => {
@@ -300,11 +333,27 @@ describe("tools/feature-sync.sh", () => {
     commit(origin, "app.txt", "one\nmain\nthree\n");
     const calls = run();
     expect(calls).toMatch(/issue create --repo o\/r --title Sync conflict: feature\/sdk --label sync-conflict/);
+    // Issues go through the workflow's own token, not the release App's.
+    expect(calls).toMatch(/issue create --repo o\/r --title Sync conflict: feature\/sdk [\s\S]*?\[token=issues\]/);
+    expect(calls).toMatch(/label create sync-conflict .*\[token=issues\]/);
     expect(calls).not.toContain("pr create");
     expect(git(origin, "branch", "--list", "feature-sync/*")).toBe("");
     // A second run comments on the open issue instead of opening another.
     const again = run({ ISSUES: "41" });
     expect(again).toMatch(/issue comment 41 /);
+  });
+
+  it("skips a feature branch with no history in common with main, without an issue", () => {
+    git(origin, "checkout", "-q", "--orphan", "feature/old");
+    git(origin, "rm", "-rqf", ".");
+    commit(origin, "old.txt", "unrelated\n");
+    git(origin, "checkout", "-q", "main");
+    const calls = run();
+    expect(calls).not.toMatch(/issue create .*feature\/old/);
+    expect(calls).not.toMatch(/pr create .*feature\/old/);
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain("feature/old shares no history with main; skipped");
+    // The other feature branch is still synced.
+    expect(calls).toMatch(/pr create --repo o\/r --base feature\/sdk/);
   });
 
   it("leaves a feature branch that already contains main alone, and closes its conflict issue", () => {
