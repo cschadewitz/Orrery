@@ -326,16 +326,16 @@ export class WorkflowDraftService {
         if (!config.generation) throw new OrcaError("NOT_SUPPORTED", "Publishing needs configuration generations.");
         const created = source.created;
         if (created && !created.covered) invalid(uncovered(created.path, created.pattern));
-        // A new workflow's folder may not exist yet: its existing ancestors are verified to be
-        // inside the configuration directory, symlink-free, before anything is created.
-        if (created) {
-          await this.writableTarget(source.path);
-          await mkdir(dirname(source.path), { recursive: true });
-        }
+        // Every path publish writes, the workflow file and its `.layout` sidecar, may not exist
+        // yet: each is verified to be inside the configuration directory, reached without a
+        // symlink, before anything is created, so a refusal changes nothing.
+        const layoutPath = this.layoutPath(source.path, params.workflowId);
+        await this.contained(source.path, "The workflow");
+        await this.contained(layoutPath, "The workflow's layout file");
+        if (created) await mkdir(dirname(source.path), { recursive: true });
         await this.writable(source.path);
         await caller.write();
 
-        const layoutPath = this.layoutPath(source.path, params.workflowId);
         const previousLayout = await readBounded(layoutPath).catch(missingAsUndefined);
         const layoutText = layoutFileText(params.workflowId, record.layout);
         /* What this attempt has written, so a failure at any later step undoes exactly that,
@@ -346,15 +346,27 @@ export class WorkflowDraftService {
         let wroteLayout = false;
         const owned = async (path: string, text: string) =>
           (await readBounded(path).catch(missingAsUndefined)) === text;
-        const restore = async () => {
-          if (wroteFile && (await owned(source.path, review.text))) {
-            if (created) await unlink(source.path).catch(() => {});
-            else await atomicSource(source.path, source.text, false);
+        /* Undo one write. A step that cannot be undone is not swallowed: the refusal says which
+           file is left behind, so nobody mistakes a half-published workflow for a clean one. */
+        const left: string[] = [];
+        const undo = async (path: string, text: string, previous: string | undefined) => {
+          try {
+            if (!(await owned(path, text))) return;
+            if (previous === undefined) await unlink(path);
+            else await atomicSource(path, previous, false);
+          } catch (error) {
+            left.push(`${this.shown(path)} (${error instanceof Error ? error.message : String(error)})`);
           }
-          if (wroteLayout && (await owned(layoutPath, layoutText))) {
-            if (previousLayout === undefined) await unlink(layoutPath).catch(() => {});
-            else await atomicSource(layoutPath, previousLayout, false);
-          }
+        };
+        const restore = async (cause: unknown): Promise<never> => {
+          if (wroteFile) await undo(source.path, review.text, created ? undefined : source.text);
+          if (wroteLayout) await undo(layoutPath, layoutText, previousLayout);
+          if (left.length)
+            throw new OrcaError(
+              "CONFIG_INVALID",
+              `Publishing failed (${cause instanceof Error ? cause.message : String(cause)}) and could not undo its own writes: ${left.join("; ")}. Put ${left.length === 1 ? "that file" : "those files"} right by hand before publishing again.`,
+            );
+          throw cause;
         };
         let apply: ConfigApplyResult;
         try {
@@ -380,16 +392,17 @@ export class WorkflowDraftService {
             },
           );
         } catch (error) {
-          await restore();
-          throw error;
+          return restore(error);
         }
         if (apply.outcome === "invalid") {
-          await restore();
           const first = apply.validation.errors[0];
-          invalid(
-            first
-              ? `Activation refused the published workflow: ${first.path}: ${first.message}`
-              : "Activation refused the published workflow.",
+          return restore(
+            new OrcaError(
+              "CONFIG_INVALID",
+              first
+                ? `Activation refused the published workflow: ${first.path}: ${first.message}`
+                : "Activation refused the published workflow.",
+            ),
           );
         }
         await unlink(this.draftPath(source, params.workflowId, record.owner)).catch(() => {});
@@ -476,7 +489,7 @@ export class WorkflowDraftService {
     const view = await this.options.readConfig();
     const config = parseOrcaConfig(view.config.parsed);
     const target = createTarget(config.workflows, this.options.baseDir);
-    const dir = this.draftsDir(this.newHome());
+    const dir = await this.verifiedDrafts(this.newHome());
     const names = await readdir(dir).catch((error: unknown) => {
       if ((error as { code?: string }).code === "ENOENT") return [] as string[];
       throw error;
@@ -722,36 +735,38 @@ export class WorkflowDraftService {
   }
 
   /**
-   * A path that may not exist yet (#1373): its nearest existing ancestor must be the
-   * configuration directory or inside it, and reached without a symlink, and the rest of the
-   * path plain names. Checked before any directory is made, so a refusal has no side effects.
+   * A path publish or a new draft writes, which may not exist yet (#1373): the workflow file,
+   * its `.layout` sidecar, or the never-published drafts folder. The path itself, or else its
+   * nearest existing ancestor, must resolve to the same place inside the configuration
+   * directory as it names, so no symlink on the way is followed. Checked before any directory
+   * is made or anything read, so a refusal has no side effects.
    */
-  private async writableTarget(path: string): Promise<void> {
-    const base = await realpath(this.options.baseDir);
+  private async contained(path: string, what: string): Promise<void> {
+    const root = resolve(this.options.baseDir);
+    const base = await realpath(root);
     const target = resolve(path);
-    const within = (candidate: string) => {
-      const rel = relative(base, candidate);
-      return !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
-    };
-    let ancestor = dirname(target);
+    const inside = (rel: string) => rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+    // An absolute pattern may name the configuration directory by either spelling.
+    const from = inside(relative(root, target)) ? root : inside(relative(base, target)) ? base : undefined;
+    const refused = () => invalid(`${what} must live inside the configuration directory, reached without a symlink.`);
+    if (from === undefined) refused();
+    let ancestor = target;
     for (;;) {
-      const real = await realpath(ancestor).catch((error: unknown) => {
-        if ((error as { code?: string }).code === "ENOENT") return undefined;
-        throw error;
-      });
+      const real = await realpath(ancestor).catch(missingAsUndefined);
       if (real !== undefined) {
-        if (!within(real)) invalid("The workflow must live inside the configuration directory.");
-        if (real !== resolve(ancestor) && resolve(ancestor) !== resolve(this.options.baseDir))
-          invalid("The workflow directory traverses a symlink.");
-        const rest = relative(ancestor, target);
-        if (rest.startsWith("..") || isAbsolute(rest))
-          invalid("The workflow must live inside the configuration directory.");
+        if (ancestor !== from && relative(base, real) !== relative(from!, ancestor)) refused();
         return;
       }
       const parent = dirname(ancestor);
-      if (parent === ancestor) invalid("The workflow's folder cannot be verified.");
+      if (parent === ancestor) invalid(`${what} cannot be verified.`);
       ancestor = parent;
     }
+  }
+
+  /** A path for a refusal: relative to the configuration directory where it is inside it. */
+  private shown(path: string): string {
+    const rel = relative(this.options.baseDir, path);
+    return rel.startsWith("..") || isAbsolute(rel) ? path : rel.split(sep).join("/");
   }
 
   private async writable(path: string): Promise<void> {
@@ -776,13 +791,24 @@ export class WorkflowDraftService {
 
   /** One lock per workflow: the draft's revision check and its write happen inside it. */
   private async locked<T>(source: WorkflowSource, workflowId: string, command: () => Promise<T>): Promise<T> {
-    const dir = this.draftsDir(source);
+    const dir = await this.verifiedDrafts(source);
     await mkdir(dir, { recursive: true });
     return withFileLock(join(dir, `${workflowId}.lock`), command);
   }
 
-  private async findDraft(source: WorkflowSource, workflowId: string): Promise<DraftRecord | undefined> {
+  /**
+   * The drafts folder, verified first for a never-published workflow (#1373): `.drafts/new` is
+   * not beside a file publish already checked, so it is held to the same containment before
+   * it is read, made or written.
+   */
+  private async verifiedDrafts(source: WorkflowSource): Promise<string> {
     const dir = this.draftsDir(source);
+    if (source.created) await this.contained(dir, "The new-workflow drafts folder");
+    return dir;
+  }
+
+  private async findDraft(source: WorkflowSource, workflowId: string): Promise<DraftRecord | undefined> {
+    const dir = await this.verifiedDrafts(source);
     const names = await readdir(dir).catch((error: unknown) => {
       if ((error as { code?: string }).code === "ENOENT") return [] as string[];
       throw error;

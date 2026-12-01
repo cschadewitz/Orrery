@@ -5,14 +5,29 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import type { ConfigApplyResult } from "@orca/protocol";
 import { ConfigModel } from "../src/config-model.js";
 import { coveredBy, createTarget, WorkflowDraftService, type DraftCaller } from "../src/workflow-drafts.js";
 
+/* An unlink that fails for one path, to show a rollback that cannot undo is not swallowed. */
+const stuck = vi.hoisted(() => ({ path: undefined as string | undefined }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    unlink: async (path: Parameters<typeof actual.unlink>[0]) => {
+      if (stuck.path !== undefined && String(path) === stuck.path)
+        throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+      return actual.unlink(path);
+    },
+  };
+});
+
 const dirs: string[] = [];
 afterEach(async () => {
+  stuck.path = undefined;
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
@@ -393,5 +408,44 @@ describe("a never-published draft", () => {
     expect((await g.service.listNew(casey)).drafts[0]).toMatchObject({ covered: true });
     expect((await publish(g.service, "fresh")).result.version).toBe("1");
     expect(await exists(join(g.dir, "flows", "fresh.yaml"))).toBe(true);
+  });
+
+  it("refuses a layout folder that leaves the configuration directory through a symlink, writing nothing", async () => {
+    const f = await fixture();
+    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    dirs.push(outside);
+    await rm(join(f.dir, "workflows", ".layout"), { recursive: true });
+    await symlink(outside, join(f.dir, "workflows", ".layout"));
+    await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    await expect(publish(f.service, "fresh")).rejects.toThrow(/layout file must live inside .*without a symlink/);
+    expect(await readdir(outside)).toEqual([]);
+    expect(await exists(join(f.dir, "workflows", "fresh.yaml"))).toBe(false);
+    expect(f.activations).toEqual([]);
+    expect((await f.service.listNew(casey)).drafts).toMatchObject([{ workflowId: "fresh" }]);
+  });
+
+  it("refuses a drafts folder that leaves the configuration directory through a symlink, writing nothing", async () => {
+    const f = await fixture();
+    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    dirs.push(outside);
+    await mkdir(join(outside, "new"));
+    await symlink(outside, join(f.dir, ".drafts"));
+    await expect(f.service.create({ workflowId: "fresh", name: "Fresh" }, casey)).rejects.toThrow(
+      /drafts folder must live inside .*without a symlink/,
+    );
+    await expect(f.service.listNew(casey)).rejects.toThrow(/drafts folder must live inside/);
+    expect(await readdir(join(outside, "new"))).toEqual([]);
+  });
+
+  it("says which file it could not remove when undoing a failed publish", async () => {
+    const f = await fixture({ reject: true });
+    await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    stuck.path = join(f.dir, "workflows", "fresh.yaml");
+    await expect(publish(f.service, "fresh")).rejects.toThrow(
+      /Publishing failed \(activation failed\) and could not undo its own writes: workflows\/fresh\.yaml \(EBUSY/,
+    );
+    // The layout it wrote was still removed, and the draft is kept for a retry.
+    expect(await exists(join(f.dir, "workflows", ".layout", "fresh.json"))).toBe(false);
+    expect((await f.service.listNew(casey)).drafts).toMatchObject([{ workflowId: "fresh" }]);
   });
 });
