@@ -68,6 +68,8 @@ function wire(lockOnSend: boolean) {
   const review: LaunchReview = {
     target,
     draftSequence: 1,
+    reviewId: "00000000-0000-4000-8000-0000000000aa",
+    reviewedAt: Date.now(),
     workflowId: "orca-beta-local-check", // rename-keep: the first-run sample's id, kept so existing workspaces still match
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",
@@ -115,6 +117,7 @@ function wire(lockOnSend: boolean) {
     verifyReview: async () => {},
     verifyRecovery: async () => {},
     send,
+    settled: async () => false,
     recover,
   }));
   const ports: LaunchPorts = {
@@ -177,7 +180,10 @@ it("accepted send, refused receipt, Recover while locked, unlock, Recover: one a
 it("a refused read of an existing journal at submit stays unconfirmed; verified absence makes it launchable", async () => {
   const { ui, journal, keyring, send, recover, admissions, target } = wire(false);
   // An earlier palette intent for another workflow: the journal exists, nothing retained for this review.
-  journal.retain({ target: "bundled:/workspace", workspaceId: target.workspaceId, principalId: "local" }, "other");
+  await journal.retain(
+    { target: "bundled:/workspace", workspaceId: target.workspaceId, principalId: "local" },
+    "other",
+  );
   keyring.unlocked = false;
   await ui.preview();
   await ui.submit();

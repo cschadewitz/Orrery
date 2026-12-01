@@ -280,7 +280,7 @@ async function saveRawConfig(page: Page, text: string, label: string) {
   if (await apply.isEnabled()) {
     await apply.click();
     await page
-      .getByText(/^Apply outcome:/)
+      .getByText(/^(Apply outcome:|Applied\. )/)
       .first()
       .waitFor();
   }
