@@ -588,6 +588,9 @@ handle("orca:artifacts.get", (params: Parameters<DaemonClient["artifactsGet"]>[0
 // `search` (#255): a read, bounded by the daemon; the palette asks `hello.methods` first.
 handle("orca:search", (params: Parameters<DaemonClient["search"]>[0]) => client().search(params));
 handle("orca:agents.list", (params: Parameters<DaemonClient["agentsList"]>[0]) => client().agentsList(params));
+// Test connection on an agent card (#1361): spawns the agent for a handshake and closes it, so
+// it is not in the drain set above; it starts no run.
+handle("orca:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0]) => client().agentsPing(params));
 // The workflow viewer's two reads (#174, for #177). Reads like the ones above: a
 // `--read-only` daemon answers both, because a workflow is a file and not a run.
 handle("orca:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) => client().workflowsList(params));

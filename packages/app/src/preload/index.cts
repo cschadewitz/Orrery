@@ -437,7 +437,10 @@ const bridge: OrcaBridge = {
     validateInputs: (params) => call("orca:workflows.validateInputs", params),
   },
   search: { query: (params) => call("orca:search", params) },
-  agents: { list: (params = {}) => call("orca:agents.list", params) },
+  agents: {
+    list: (params = {}) => call("orca:agents.list", params),
+    ping: (params) => call("orca:agents.ping", params),
+  },
   scopedPermissions: { call: (method, params) => call("orca:scopedPermissions", { method, params }) },
   templates: {
     call: (method, params) => call("orca:templates", { method, params }),
