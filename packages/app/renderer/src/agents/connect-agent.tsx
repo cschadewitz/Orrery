@@ -56,6 +56,11 @@ export interface ConnectAgentPanelProps {
   resumed?: PendingConnect;
 }
 
+/** Which daemon connection the app is on; it changes when a restart reconnects. */
+function connectionEpoch(): number | undefined {
+  return window.orca.daemonConnection?.read().epoch;
+}
+
 export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: ConnectAgentPanelProps): JSX.Element {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
@@ -165,11 +170,15 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
       // The reconnect remounts the app: land back on Agents, with the test owed handed over.
       rememberConnect({ agentId, label });
       resumeOn("agents");
+      const before = connectionEpoch();
       const result = await bridge.restart(confirmation);
       const state = result.ok ? result.result : undefined;
       if (state?.phase === "restarted") {
-        // No remount took it (or not yet): this panel runs the test itself.
-        if (takeConnect(agentId)) test(agentId, label);
+        /* The restart reconnected to a new daemon, so the app remounts onto Agents (now, or
+           already) and that mount runs the test: taking it here would leave it nothing. The
+           answer can arrive before the remount does. Only when the connection did not change
+           does this panel stay, and run the test itself. */
+        if (connectionEpoch() === before && takeConnect(agentId)) test(agentId, label);
         return;
       }
       rememberConnect(undefined);

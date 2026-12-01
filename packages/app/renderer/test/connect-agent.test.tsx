@@ -105,11 +105,17 @@ const EMPTY: AgentsListResult = { agents: [], claims: [], asOf: AS_OF };
 
 type Detect = (params: { command: string }) => Promise<BridgeResult<AgentCommandLookup>>;
 
-function mount(options: { found?: boolean; restart?: DaemonRestartState["phase"]; detect?: Detect } = {}) {
+function mount(
+  options: { found?: boolean; restart?: DaemonRestartState["phase"]; detect?: Detect; reconnects?: boolean } = {},
+) {
   fake = installBridge({ connection: live });
   fake.script({ "agents.list": () => ({ ok: true, result: EMPTY }) });
   const detects: string[] = [];
   const restarts: (string | undefined)[] = [];
+  let epoch = 1;
+  if (options.reconnects)
+    // Main's connection target: a restart that reconnects moves it to a new epoch.
+    Object.assign(fake.bridge, { daemonConnection: { read: () => ({ epoch }) } });
   Object.assign(fake.bridge, {
     agentConnect: {
       detect:
@@ -127,6 +133,7 @@ function mount(options: { found?: boolean; restart?: DaemonRestartState["phase"]
       read: (): DaemonRestartState => ({ phase: "ready" }),
       restart: async (confirmation?: string) => {
         restarts.push(confirmation);
+        if (options.reconnects) epoch += 1;
         // The restarted daemon lists the new agent; the app is not remounted in this test.
         fake.notify(agentChanged(changed("gemini", { state: "unknown" })));
         const state: DaemonRestartState = { phase: options.restart ?? "restarted" };
@@ -324,6 +331,21 @@ describe("Connect an agent", () => {
     next();
     expect(panel().textContent).toContain("Connecting is unavailable: This daemon does not offer config.set.");
     expect(within(panel()).getByRole("button", { name: "Save and test" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("leaves the test to the remount when the restart reconnected, even if its answer comes first", async () => {
+    studio.current = fakeStudio().port;
+    const { restarts } = mount({ reconnects: true });
+    await open();
+    next();
+    next();
+    next();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save and test" }));
+    await vi.waitFor(() => expect(restarts).toEqual([undefined]));
+    await act(async () => {});
+    // The remount has not happened yet in this test: the panel that asked must not take the test.
+    expect(fake.calls.filter((c) => c.method === "agents.ping")).toEqual([]);
+    expect(takeConnect()).toEqual({ agentId: "claude", label: "Claude Code" });
   });
 
   it("keeps the entry when the test fails, and retries it", async () => {
