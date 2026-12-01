@@ -133,7 +133,7 @@ jobs:
             --configLoader runner --reporter=default --reporter=json --outputFile=/tmp/agents.json || ran=$?
           echo "run-inside.js ended with $ran; the suite's output is in the artifact (agents-output.txt)"
           # The command ran and succeeded, in a sandbox every check of which held.
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 6 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/inside-ran.jq \
             "$RUNNER_TEMP/inside.json" > /dev/null 2>&1 || { echo "the suite did not run and pass inside a closed sandbox"; exit 1; }
           # The suite is skipped without the agents; here every test has to have run and passed.
           counts='[.numTotalTests, .numPassedTests, .numPendingTests]'
@@ -167,7 +167,7 @@ jobs:
             --output "$RUNNER_TEMP/outside-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (outside-output.txt)"
           # The harness ran and every run completed, beside a sandbox every check of which held.
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/outside.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 24 and .[1] == 24)" \
@@ -202,7 +202,7 @@ jobs:
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/work-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (work-output.txt)"
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/work.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 22 and .[1] == 22)" \
