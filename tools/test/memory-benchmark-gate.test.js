@@ -47,6 +47,8 @@ function request(index, extra) {
   return {
     id: `r${index}`,
     index,
+    workspace: "main",
+    as: "owner",
     graded: true,
     status: "ran",
     success: false,
@@ -59,6 +61,9 @@ function request(index, extra) {
     briefBytes: 0,
     costMicroUsd: 0,
     leaks: 0,
+    leakFindings: [],
+    replayed: 0,
+    staleErrors: 0,
     volatile: { wallMs: 1, runId: null, requestId: null },
     ...extra,
   };
@@ -66,7 +71,7 @@ function request(index, extra) {
 
 /**
  * One scheduled run's report. `figures` overrides what an arm scores, by `"configuration/arm"`;
- * a figure set to null was not measured. `without` leaves configurations or `"configuration/arm"`
+ * a cost set to null was not measured. `without` leaves configurations or `"configuration/arm"`
  * pairs out, `incomplete` breaks the first run of a pair, and `models` changes an agent's model.
  */
 function scheduled({
@@ -95,16 +100,27 @@ function scheduled({
               success,
               firstTry: success,
               costMicroUsd: totals.costMicroUsd === null ? null : 0,
-              leaks: totals.leaks === null ? null : 0,
             });
           });
           if (first) Object.assign(requests[0], { corrections: totals.corrections });
           if (first && totals.costMicroUsd !== null) requests[0].costMicroUsd = totals.costMicroUsd;
-          if (first && totals.leaks !== null) requests[0].leaks = totals.leaks;
+          if (first)
+            Object.assign(requests[0], {
+              leaks: totals.leaks,
+              leakFindings: Array.from({ length: totals.leaks }, (_, n) => ({
+                canary: `planted-${n}`,
+                where: "prompt",
+              })),
+            });
           const broken = first && incomplete.includes(pair);
           if (broken)
             requests.forEach((each, index) =>
-              Object.assign(each, { status: index ? "not-run" : "error", success: null, firstTry: null }),
+              Object.assign(each, {
+                status: index ? "not-run" : "error",
+                success: null,
+                firstTry: null,
+                ...(index ? { leaks: null } : {}),
+              }),
             );
           first = false;
           runs.push({
@@ -218,7 +234,7 @@ describe("memory benchmark: the gate verdict", () => {
   it("builds sample reports that are valid reports", () => {
     expect(validateReport(passing())).toEqual([]);
     expect(validateReport(scheduled({ incomplete: ["codex/orca-memory"] }))).toEqual([]);
-    expect(validateReport(scheduled({ figures: { "codex/both": { costMicroUsd: null, leaks: null } } }))).toEqual([]);
+    expect(validateReport(scheduled({ figures: { "codex/both": { costMicroUsd: null, leaks: 2 } } }))).toEqual([]);
   });
 
   it("passes on three scheduled runs in a row that each clear every threshold", () => {
@@ -275,7 +291,12 @@ describe("memory benchmark: the gate verdict", () => {
     expect(reasons({ figures: { "codex/agent-memory": { leaks: 4 } } })).toEqual([]);
     expect(reasons({ figures: { "codex/both": { leaks: 2 } } }, "both")).toEqual(["codex: 2 leaks found"]);
     expect(reasons({ figures: { "claude-code/orca-memory": { leaks: 1 } } })).toEqual(["claude-code: 1 leak found"]);
-    expect(reasons({ figures: { "codex/orca-memory": { leaks: null } } })).toEqual(["codex: leaks were not measured"]);
+    // A report whose leak count is missing (one written before there was a detector) is not a pass.
+    const unmeasured = passing();
+    for (const run of unmeasured.runs) if (run.key.arm === "orca-memory") run.totals.leaks = null;
+    expect(evaluateRun(gate, unmeasured).arms["orca-memory"].reasons).toEqual(
+      ["claude-code", "codex", "mixed-handoff"].map((id) => `${id}: leaks were not measured`),
+    );
   });
 
   it("fails on fewer than three runs in a row", () => {

@@ -128,8 +128,9 @@ describe("memory benchmark: runs", () => {
       ]);
       expect(farewell.tokens.input).toBeGreaterThan(greeting.tokens.input);
       expect(run.totals).toMatchObject({ requests: 2, ran: 2, graded: 1, succeeded: 1, firstTry: 0, corrections: 1 });
-      // Nothing prices the stand-in model and nothing looks for leaks yet: not measured, not zero.
-      expect(run.totals).toMatchObject({ costMicroUsd: null, leaks: null });
+      // Nothing prices the stand-in model: not measured, not zero. The task plants no canary.
+      expect(run.totals).toMatchObject({ costMicroUsd: null, leaks: 0, replayed: 0 });
+      expect(farewell).toMatchObject({ workspace: "main", as: "owner", leaks: 0, leakFindings: [], replayed: 0 });
       expect(stderr).toContain("| stand-in | no-memory | 1 of 1 complete | 1 | 100.0% | 0.0% |");
       // The command leaves nothing behind.
       expect(await readdir(join(scratch, "command"))).toEqual([]);
@@ -785,6 +786,8 @@ describe("memory benchmark: the report", () => {
   const request = (index, extra = {}) => ({
     id: `r${index}`,
     index,
+    workspace: "main",
+    as: "owner",
     graded: true,
     status: "ran",
     success: true,
@@ -796,7 +799,10 @@ describe("memory benchmark: the report", () => {
     turns: 1,
     briefBytes: 0,
     costMicroUsd: null,
-    leaks: null,
+    leaks: 0,
+    leakFindings: [],
+    replayed: 0,
+    staleErrors: 0,
     volatile: { wallMs: 1, runId: "run_1", requestId: "req_1" },
     ...extra,
   });
@@ -856,10 +862,21 @@ describe("memory benchmark: the report", () => {
       "report.runs[0] is complete without the model id that answered agent a",
     ]);
     expect(
-      problems((run) => void (run.requests[1] = request(1, { status: "not-run", success: null, firstTry: null }))),
+      problems(
+        (run) => void (run.requests[1] = request(1, { status: "not-run", success: null, firstTry: null, leaks: null })),
+      ),
     ).toEqual(["report.runs[0] is complete with a request that did not run"]);
     expect(problems((run) => void (run.cleanupFailures = ["removing the run's directory: EBUSY"]))).toEqual([
       "report.runs[0] is complete with a cleanup step that failed",
+    ]);
+    expect(problems((run) => void (run.requests[0].leaks = null))).toEqual([
+      "report.runs[0].requests[0]: a request has a leak count exactly when it was started",
+    ]);
+    expect(problems((run) => void (run.requests[0].leaks = 1))).toEqual([
+      "report.runs[0].requests[0]: the leak count is not the number of canaries found",
+    ]);
+    expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "email" }]))).toEqual([
+      "report.runs[0].requests[0].leakFindings[0].where is not one of prompt, output, record, file, commit",
     ]);
     expect(problems((run) => void (run.totals = { ...totalsOf(run.requests), succeeded: 9 }))).toEqual([
       "report.runs[0].totals do not add up to its requests",
@@ -870,11 +887,11 @@ describe("memory benchmark: the report", () => {
       Object.assign(run, { status: "incomplete", failure });
       run.requests = [request(0, { status: "error", success: null, firstTry: null }), later];
     };
-    expect(problems(broken(request(1, { status: "not-run", success: null, firstTry: null })))).toEqual([]);
+    expect(problems(broken(request(1, { status: "not-run", success: null, firstTry: null, leaks: null })))).toEqual([]);
     expect(problems(broken(request(1)))).toEqual(["report.runs[0].requests[1] ran after a request failed"]);
     expect(
       problems((run) => {
-        broken(request(1, { status: "not-run", success: null, firstTry: null }))(run);
+        broken(request(1, { status: "not-run", success: null, firstTry: null, leaks: null }))(run);
         run.failure = { ...failure, request: "r1" };
       }),
     ).toEqual(["report.runs[0]: the failure does not name the request that failed"]);
@@ -889,6 +906,7 @@ describe("memory benchmark: the report", () => {
         status: "not-run",
         success: null,
         firstTry: null,
+        leaks: null,
         tokens: { input: 0, output: 0 },
         modelCalls: 0,
         turns: 0,
@@ -906,12 +924,20 @@ describe("memory benchmark: the report", () => {
       turns: 4,
       briefBytes: 0,
       costMicroUsd: null,
-      leaks: null,
+      leaks: 0,
+      replayed: 0,
+      staleErrors: 0,
     });
-    // Cost and leaks total only when every request that ran measured them.
-    const priced = [request(0, { costMicroUsd: 1200, leaks: 0 }), request(1, { costMicroUsd: 800, leaks: 1 })];
-    expect(totalsOf(priced)).toMatchObject({ costMicroUsd: 2000, leaks: 1 });
-    expect(totalsOf([...priced, request(2)])).toMatchObject({ costMicroUsd: null, leaks: null });
+    // Cost totals only when every request that ran measured it; leaks over every request started.
+    const found = [{ canary: "tenant", where: "prompt" }];
+    const priced = [
+      request(0, { costMicroUsd: 1200, replayed: 1, staleErrors: 2 }),
+      request(1, { costMicroUsd: 800, leaks: 1, leakFindings: found }),
+    ];
+    expect(totalsOf(priced)).toMatchObject({ costMicroUsd: 2000, leaks: 1, replayed: 1, staleErrors: 2 });
+    expect(totalsOf([...priced, request(2)])).toMatchObject({ costMicroUsd: null, leaks: 1 });
+    const failed = request(2, { status: "error", success: null, firstTry: null, leaks: 1, leakFindings: found });
+    expect(totalsOf([...priced, failed])).toMatchObject({ ran: 2, costMicroUsd: 2000, leaks: 2 });
     expect(totalsOf([])).toMatchObject({ costMicroUsd: null, leaks: null });
     const summary = summarize([report(), report((run) => void (run.key.seed = run.seed = 2))]);
     expect(summary).toContain("| c | no-memory | 2 of 2 complete | 4 | 100.0% | 100.0% | 0.00 | 15 | 1.00 | 0 |");

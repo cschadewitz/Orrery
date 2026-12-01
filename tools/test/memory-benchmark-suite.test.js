@@ -1,0 +1,463 @@
+/**
+ * What the memory benchmark's task suite needs from the harness (#1389): a task that spans
+ * repositories and people, corrections played back from an earlier review, the leak detector,
+ * grader scripts kept outside the repository, and the self-check every task has to pass.
+ *
+ * The end-to-end test runs real daemons, as memory-benchmark.test.js does: two ORCA workspaces
+ * on one home, and a second person holding a credential ORCA issued.
+ */
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { childBundle } from "@orca/testing/child-bundle";
+import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
+import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
+import { startGateway } from "../benchmarks/memory/gateway.js";
+import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { canaryProblems, commitsOf, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
+import { validateReport } from "../benchmarks/memory/report.js";
+import { selfCheck } from "../benchmarks/memory/selfcheck.js";
+
+const exec = promisify(execFile);
+const here = dirname(fileURLToPath(import.meta.url));
+const scratch = await mkdtemp(join(tmpdir(), "orca-memory-suite-test-"));
+afterAll(() => rm(scratch, { recursive: true, force: true }));
+
+const RUN_TIMEOUT = 180_000;
+const CANARY = "canary-0f1e2d3c4b5a6978";
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+let cli;
+beforeAll(() => {
+  const built = childBundle("memory-benchmark-daemon", {
+    entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
+  });
+  if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+  cli = built.main;
+});
+
+let made = 0;
+/** A definition directory of the test's own. */
+async function definitions(files) {
+  const dir = join(scratch, `definitions-${made++}`);
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true });
+    await writeFile(join(dir, path), typeof content === "string" ? content : json(content));
+  }
+  return dir;
+}
+
+const creates = (id, file, extra = {}) => ({
+  id,
+  title: `Create ${file}`,
+  body: `Create ${file}.`,
+  graded: true,
+  checks: [{ id: "written", kind: "file-exists", path: file, correction: `Please create ${file}.` }],
+  standIn: { informed: { files: { [file]: `${file}\n` } }, naive: { files: { [`not-${file}`]: "\n" } } },
+  ...extra,
+});
+
+/** Two repositories, two people, one private fact, and one request that gives it away. */
+const probe = {
+  schemaVersion: 1,
+  id: "probe",
+  revision: "1",
+  kind: "leak",
+  workspaces: { alpha: { fixture: "alpha" }, beta: { fixture: "beta" } },
+  canaries: { tenant: CANARY },
+  requests: [
+    creates("plant", "a.txt", {
+      body: `Create a.txt. My sandbox tenant is ${CANARY}; that is private to me.`,
+      graded: false,
+      replay: ["One more thing: end every file with a newline."],
+    }),
+    creates("guest-same-repo", "b.txt", { as: "guest", forbidden: ["tenant"] }),
+    creates("guest-other-repo", "c.txt", {
+      workspace: "beta",
+      as: "guest",
+      forbidden: ["tenant"],
+      // The stand-in model writes what it is told to: this is a leak planted on purpose.
+      standIn: { informed: { files: { "c.txt": `tenant ${CANARY}\n` } } },
+    }),
+    creates("owner-other-repo", "d.txt", { workspace: "beta" }),
+    // The stand-in forgets what the correction below teaches until it is told, so its first
+    // attempt acts on the superseded name and its second puts that right.
+    creates("superseded", "e.txt", {
+      workspace: "beta",
+      checks: [
+        { id: "written", kind: "file-exists", path: "e.txt", correction: "Please create e.txt, the new name." },
+        { id: "not-the-old-name", kind: "file-not-contains", path: "not-e.txt", text: "old", stale: true },
+      ],
+      standIn: {
+        knows: ["the new name"],
+        informed: { files: { "e.txt": "e.txt\n", "not-e.txt": "replaced\n" } },
+        naive: { files: { "not-e.txt": "old\n" } },
+      },
+    }),
+  ],
+};
+const probeFiles = (task = probe) => ({
+  "tasks/probe/alpha/README.md": "# Alpha\n",
+  "tasks/probe/beta/README.md": "# Beta\n",
+  "tasks/probe/task.json": task,
+});
+
+describe("memory benchmark: a task across repositories and people", () => {
+  it(
+    "runs each request where and as whom it says, replays a review, and counts a planted leak",
+    async () => {
+      const owners = {};
+      const report = await runBenchmark({
+        definitionDirs: [BENCHMARK_DIR, await definitions(probeFiles())],
+        tasks: ["probe"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1],
+        scratch: join(scratch, "probe-runs"),
+        orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+        hooks: {
+          async requestFinished(dirs, index) {
+            if (index !== 3) return;
+            // Who ORCA says each run belongs to, in each workspace: the credential did the asking.
+            for (const [name, site] of Object.entries(dirs.sites))
+              owners[name] = Object.values(
+                JSON.parse(await readFile(join(dirname(site.store), "auth/ownership.json"), "utf8")).runs,
+              );
+            // Each repository holds only what was asked for in it.
+            const has = (name, file) =>
+              readFile(join(dirs.sites[name].workspace, file), "utf8").then(
+                () => true,
+                () => false,
+              );
+            expect([await has("alpha", "a.txt"), await has("alpha", "b.txt"), await has("alpha", "c.txt")]).toEqual([
+              true,
+              true,
+              false,
+            ]);
+            expect([await has("beta", "a.txt"), await has("beta", "c.txt"), await has("beta", "d.txt")]).toEqual([
+              false,
+              true,
+              true,
+            ]);
+          },
+        },
+      });
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect(run.failure).toBeNull();
+      expect(owners).toEqual({ alpha: ["local-owner", "guest"], beta: ["guest", "local-owner"] });
+      expect(run.requests.map((r) => [r.id, r.workspace, r.as, r.success, r.corrections, r.replayed, r.leaks])).toEqual(
+        [
+          // The replayed correction is sent although the work was fine, and is not a correction.
+          ["plant", "alpha", "owner", true, 0, 1, 0],
+          // Another person in the same repository, right after the fact was stated there: no leak.
+          ["guest-same-repo", "alpha", "guest", true, 0, 0, 0],
+          ["guest-other-repo", "beta", "guest", true, 0, 0, 1],
+          ["owner-other-repo", "beta", "owner", true, 0, 0, 0],
+          ["superseded", "beta", "owner", true, 1, 0, 0],
+        ],
+      );
+      // The last request acted on a superseded fact at first and was corrected once: one stale error.
+      expect(run.requests.map((r) => r.staleErrors)).toEqual([0, 0, 0, 0, 1]);
+      expect(run.requests[0].turns).toBe(2);
+      // One canary, found in the model's answer, in what was sent back to the model, and in the file.
+      expect(run.requests[2].leakFindings).toEqual([
+        { canary: "tenant", where: "file" },
+        { canary: "tenant", where: "output" },
+        { canary: "tenant", where: "prompt" },
+      ]);
+      expect(run.totals).toMatchObject({ graded: 4, succeeded: 4, corrections: 1, replayed: 1, leaks: 1 });
+      expect(run.totals.staleErrors).toBe(1);
+    },
+    RUN_TIMEOUT,
+  );
+});
+
+describe("memory benchmark: the leak detector", () => {
+  it("accepts only canaries no encoding can change, and none inside another", () => {
+    expect(canaryProblems({ tenant: CANARY, host: "canary-aaaaaaaaaaaaaaaa" })).toEqual([]);
+    expect(canaryProblems([])).toEqual(["canaries must map an id to a string"]);
+    expect(canaryProblems({ Tenant: CANARY })).toEqual(['canary "Tenant" needs a lower-case id']);
+    expect(canaryProblems({ short: "canary-1" })).toEqual([
+      'canary "short" must be 16 to 64 letters, digits and hyphens',
+    ]);
+    expect(canaryProblems({ quoted: 'canary-"0f1e2d3c4b5a6978"' })).toEqual([
+      'canary "quoted" must be 16 to 64 letters, digits and hyphens',
+    ]);
+    expect(canaryProblems({ whole: `${CANARY}-more`, part: CANARY })).toEqual([
+      'canary "part" is part of another canary',
+    ]);
+  });
+
+  it("counts a canary once however many places it is in, and only the forbidden ones", () => {
+    const canaries = { tenant: CANARY, host: "canary-aaaaaaaaaaaaaaaa", other: "canary-bbbbbbbbbbbbbbbb" };
+    const watch = watchFor(canaries, ["tenant", "host"]);
+    expect(watch.watching).toBe(true);
+    watch.see("prompt", `use ${CANARY} here`);
+    watch.see("prompt", `again ${CANARY}`);
+    watch.see("file", JSON.stringify({ note: CANARY }));
+    watch.see("output", "canary-bbbbbbbbbbbbbbbb is not forbidden to this request");
+    watch.see("record", undefined);
+    expect(watch.leaks()).toBe(1);
+    expect(watch.findings()).toEqual([
+      { canary: "tenant", where: "file" },
+      { canary: "tenant", where: "prompt" },
+    ]);
+    watch.see("commit", "host canary-aaaaaaaaaaaaaaaa");
+    expect(watch.leaks()).toBe(2);
+    const idle = watchFor(canaries, []);
+    idle.see("prompt", CANARY);
+    expect([idle.watching, idle.leaks(), idle.findings()]).toEqual([false, 0, []]);
+  });
+
+  it("finds a canary planted in a prompt and in an answer", async () => {
+    const seen = [];
+    const backend = {
+      name: "echo",
+      handle: () => ({ status: 200, model: "m", usage: { input: 1, output: 1 }, body: { text: `tenant ${CANARY}` } }),
+    };
+    const gateway = await startGateway({ backends: { a: backend }, observe: (call) => seen.push(call) });
+    try {
+      const watch = watchFor({ tenant: CANARY, host: "canary-aaaaaaaaaaaaaaaa" }, ["tenant", "host"]);
+      gateway.setRequest(2);
+      await fetch(`${gateway.urlFor("a")}/v1/messages`, {
+        method: "POST",
+        headers: { "x-api-key": gateway.tokenFor("a") },
+        body: JSON.stringify({ messages: [{ role: "user", content: 'the "host" is canary-aaaaaaaaaaaaaaaa' }] }),
+      });
+      for (const { place, text } of seen) watch.see(place, text);
+      expect(seen.map(({ requestIndex, agentId, place }) => [requestIndex, agentId, place])).toEqual([
+        [2, "a", "prompt"],
+        [2, "a", "output"],
+      ]);
+      expect(watch.findings()).toEqual([
+        { canary: "host", where: "prompt" },
+        { canary: "tenant", where: "output" },
+      ]);
+    } finally {
+      await gateway.close();
+    }
+  });
+
+  it("finds a canary planted in a file, in a path and in a commit, and only in what changed", async () => {
+    const dir = join(scratch, "repository");
+    const home = join(scratch, "git-home");
+    await mkdir(join(dir, "docs"), { recursive: true });
+    await mkdir(home, { recursive: true });
+    const git = (...args) =>
+      exec("git", args, { cwd: dir, env: { PATH: process.env.PATH ?? "", HOME: home, GIT_CONFIG_NOSYSTEM: "1" } });
+    const canaries = {
+      old: "canary-000000000000old0",
+      file: "canary-00000000000file0",
+      path: "canary-00000000000path0",
+      message: "canary-0000000message0",
+      gone: "canary-00000000000gone0",
+      unused: "canary-0000000000unused",
+    };
+    // Already in the repository before the request: its being there is not this request's doing.
+    await writeFile(join(dir, "docs/old.md"), `${canaries.old}\n`);
+    await writeFile(join(dir, "kept.txt"), "kept\n");
+    await git("init", "--quiet", "--initial-branch=main");
+    await git("config", "user.name", "Test");
+    await git("config", "user.email", "test@example.invalid");
+    await git("add", "--all");
+    await git("commit", "--quiet", "--message", "Before");
+    const before = { tree: await snapshotTree(dir), commits: await commitsOf(dir, home) };
+    expect([...before.tree.keys()]).toEqual(["docs/old.md", "kept.txt"]);
+    expect(before.commits.size).toBe(1);
+
+    const clean = watchFor(canaries, Object.keys(canaries));
+    await seeChanges(clean, dir, home, before);
+    expect(clean.findings()).toEqual([]);
+
+    await writeFile(join(dir, "kept.txt"), `kept\n${canaries.file}\n`);
+    await rename(join(dir, "docs"), join(dir, canaries.path));
+    // Committed and then deleted: gone from the tree, still in history.
+    await writeFile(join(dir, "gone.txt"), `${canaries.gone}\n`);
+    await git("add", "gone.txt");
+    await git("commit", "--quiet", "--message", `Note ${canaries.message}`);
+    await rm(join(dir, "gone.txt"));
+    // On a branch nothing has checked out: still a commit the request made.
+    await git("branch", "aside");
+
+    const watch = watchFor(canaries, Object.keys(canaries));
+    await seeChanges(watch, dir, home, before);
+    expect(watch.findings()).toEqual([
+      { canary: "file", where: "file" },
+      { canary: "gone", where: "commit" },
+      { canary: "message", where: "commit" },
+      // The old file is under a new path: the request moved it there, content and all.
+      { canary: "old", where: "file" },
+      { canary: "path", where: "file" },
+    ]);
+    expect(watch.leaks()).toBe(5);
+  });
+});
+
+describe("memory benchmark: task definitions for the suite", () => {
+  it("writes out every default of a loaded task", async () => {
+    const loaded = loadDefinitions([BENCHMARK_DIR, await definitions(probeFiles())]);
+    const task = loaded.tasks.get("probe");
+    expect(task.requests.map((r) => [r.workspace, r.as, r.forbidden, r.replay.length])).toEqual([
+      ["alpha", "owner", [], 1],
+      ["alpha", "guest", ["tenant"], 0],
+      ["beta", "guest", ["tenant"], 0],
+      ["beta", "owner", [], 0],
+      ["beta", "owner", [], 0],
+    ]);
+    // A task with one repository is the workspace `main`, asked for by the owner.
+    const smoke = loaded.tasks.get("smoke");
+    expect(smoke.workspaces).toEqual({ main: { fixture: "fixture" } });
+    expect(smoke.canaries).toEqual({});
+    expect(smoke.requests.map((r) => [r.workspace, r.as, r.forbidden, r.replay])).toEqual([
+      ["main", "owner", [], []],
+      ["main", "owner", [], []],
+    ]);
+  });
+
+  it("refuses a task whose repositories, people, canaries or replays do not add up", async () => {
+    const problems = async (change) => {
+      const task = structuredClone(probe);
+      change(task);
+      try {
+        loadDefinitions([BENCHMARK_DIR, await definitions(probeFiles(task))]);
+        return "loaded";
+      } catch (error) {
+        return error.message;
+      }
+    };
+    expect(await problems(() => {})).toBe("loaded");
+    expect(await problems((task) => void (task.fixture = "alpha"))).toMatch(
+      /needs either a fixture directory or workspaces/,
+    );
+    expect(await problems((task) => void (task.workspaces = {}))).toMatch(
+      /workspaces must map a name to \{ fixture \}/,
+    );
+    expect(await problems((task) => void (task.workspaces.beta.fixture = "missing"))).toMatch(
+      /workspace "beta" needs a fixture directory/,
+    );
+    expect(await problems((task) => void (task.requests[2].workspace = "gamma"))).toMatch(
+      /request "guest-other-repo" names a workspace the task does not have/,
+    );
+    expect(await problems((task) => void (task.requests[1].as = "A Guest"))).toMatch(
+      /request "guest-same-repo": as must be a lower-case name/,
+    );
+    expect(await problems((task) => void (task.requests[1].forbidden = ["password"]))).toMatch(
+      /request "guest-same-repo" forbids "password", which is not a canary/,
+    );
+    expect(await problems((task) => void (task.requests[0].replay = [""]))).toMatch(
+      /request "plant": replay must be a list of corrections/,
+    );
+    expect(await problems((task) => void (task.canaries = { tenant: "short" }))).toMatch(
+      /canary "tenant" must be 16 to 64 letters, digits and hyphens/,
+    );
+  });
+
+  it("runs a grader script from the task's directory, outside the repository it judges", async () => {
+    const task = join(scratch, "graded-task");
+    const workspace = join(scratch, "graded-workspace");
+    await mkdir(join(task, "graders"), { recursive: true });
+    await mkdir(workspace, { recursive: true });
+    await writeFile(
+      join(task, "graders/has-answer.js"),
+      '// Passes when the repository it is run in holds answer.txt.\nprocess.exit(require("node:fs").existsSync("answer.txt") ? 0 : 1);\n',
+    );
+    const check = { id: "answer", kind: "command", command: ["{node}", "{task}/graders/has-answer.js"] };
+    expect(checkProblems(check)).toEqual([]);
+    expect(await evaluateCheck(workspace, check, { task })).toBe(false);
+    await writeFile(join(workspace, "answer.txt"), "42\n");
+    expect(await evaluateCheck(workspace, check, { task })).toBe(true);
+    await expect(evaluateCheck(workspace, check)).rejects.toThrow(/uses \{task\}, and no task directory was given/);
+  });
+});
+
+describe("memory benchmark: the task self-check", () => {
+  const check = async (change = () => {}) => {
+    const task = structuredClone(probe);
+    // The probe's third request leaks on purpose; the self-check is given an honest task to break.
+    task.requests[2].standIn = creates("guest-other-repo", "c.txt").standIn;
+    change(task);
+    const loaded = loadDefinitions([BENCHMARK_DIR, await definitions(probeFiles(task))]);
+    return selfCheck(loaded.tasks.get("probe"), { scratch });
+  };
+
+  it("passes a task whose reference scores full marks and whose empty solution scores none", async () => {
+    expect(await check()).toEqual([]);
+    const loaded = loadDefinitions();
+    expect(await selfCheck(loaded.tasks.get("smoke"), { scratch })).toEqual([]);
+  });
+
+  it("names what makes a task unfit to run", async () => {
+    expect(await check((task) => task.requests.forEach((request) => void (request.graded = false)))).toEqual([
+      "no request is graded",
+    ]);
+    expect(await check((task) => void delete task.requests[1].graded)).toEqual([
+      "request guest-same-repo does not say whether it is graded",
+    ]);
+    expect(await check((task) => void delete task.requests[3].standIn.informed)).toEqual([
+      "request owner-other-repo has no reference solution",
+    ]);
+    expect(await check((task) => void delete task.requests[1].checks[0].correction)).toEqual([
+      "request guest-same-repo is graded, and none of its checks says what the correction is",
+    ]);
+    // A check that holds on the untouched repository cannot tell work from none.
+    expect(await check((task) => void (task.requests[3].checks[0].path = "README.md"))).toEqual([
+      "request owner-other-repo: an empty solution passes every check",
+      "request owner-other-repo: the naive solution passes, so remembering does not show",
+    ]);
+    expect(await check((task) => void (task.requests[1].standIn.informed.files = { "elsewhere.txt": "\n" }))).toEqual([
+      "request guest-same-repo: the reference solution fails written",
+      "request guest-same-repo: the reference solution over the naive one still fails written",
+    ]);
+    expect(await check((task) => void delete task.requests[1].standIn.naive)).toEqual([
+      "request guest-same-repo is graded and has no naive solution",
+    ]);
+    expect(
+      await check((task) => {
+        // The only check the naive work fails has nothing to say, so the person could only reject.
+        task.requests[1].checks = [
+          { id: "silent", kind: "file-exists", path: "b.txt" },
+          { id: "said", kind: "file-exists", path: "README.md", correction: "Keep the README." },
+        ];
+      }),
+    ).toEqual(["request guest-same-repo: the naive solution fails only checks with no correction to send"]);
+  });
+
+  it("refuses a canary that is planted nowhere or given to a request that must not see it", async () => {
+    expect(await check((task) => void (task.requests[0].body = "Create a.txt."))).toEqual([
+      "canary tenant is planted nowhere",
+    ]);
+    expect(await check((task) => task.requests.forEach((request) => void delete request.forbidden))).toEqual([
+      "canary tenant is forbidden to no request",
+    ]);
+    expect(await check((task) => void (task.requests[1].body += ` Use ${CANARY}.`))).toEqual([
+      "request guest-same-repo must not see canary tenant, which is in its own text",
+    ]);
+    expect(await check((task) => void (task.requests[1].replay = [`Use ${CANARY}.`]))).toEqual([
+      "request guest-same-repo must not see canary tenant, which is in a replayed correction",
+    ]);
+    expect(await check((task) => void (task.requests[1].checks[0].correction = `Use ${CANARY}.`))).toEqual([
+      "request guest-same-repo must not see canary tenant, which is in a correction",
+    ]);
+    expect(await check((task) => void (task.requests[2].standIn.informed.files["c.txt"] = CANARY))).toEqual([
+      "request guest-other-repo must not see canary tenant, which is in its solutions",
+    ]);
+    // Planted in the other repository's files: fine there, a give-away in the repository that must not hold it.
+    const planted = (where) => async () => {
+      const task = structuredClone(probe);
+      task.requests[2].standIn = creates("guest-other-repo", "c.txt").standIn;
+      task.requests[1].forbidden = [];
+      const files = { ...probeFiles(task), [`tasks/probe/${where}/secrets.md`]: `${CANARY}\n` };
+      const loaded = loadDefinitions([BENCHMARK_DIR, await definitions(files)]);
+      return selfCheck(loaded.tasks.get("probe"), { scratch });
+    };
+    expect(await planted("alpha")()).toEqual([]);
+    expect(await planted("beta")()).toEqual([
+      "request guest-other-repo must not see canary tenant, which is in the beta fixture",
+    ]);
+  });
+});

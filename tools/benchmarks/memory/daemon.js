@@ -140,6 +140,11 @@ ${output.slice(-4000).trim()}`.trim(),
     url,
     /** Call a daemon method. `timeoutMs` bounds calls that answer only when a run parks or ends. */
     call: (method, params = {}, timeoutMs = 30_000) => rpc(url, token, method, params, timeoutMs),
+    /** The same, as the holder of another credential: `callAs(token)(method, params, timeoutMs)`. */
+    callAs:
+      (other) =>
+      (method, params = {}, timeoutMs = 30_000) =>
+        rpc(url, other, method, params, timeoutMs),
     /** Whether the process is still there. */
     alive: () => !exited && !failure,
     output: () => output,

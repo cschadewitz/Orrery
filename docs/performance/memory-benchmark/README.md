@@ -9,7 +9,8 @@ next), and writes one JSON report.
 
 What is here today is the harness, its interfaces, the `no-memory` arm, a stand-in agent and
 model for tests, a two-request smoke task, and the [gate](GATE.md) with the code that
-computes its verdict (#1391). The task suite and graders (#1389), the Claude
+computes its verdict (#1391). The tasks themselves (#1389; what a task can say is
+[below](#tasks)), the Claude
 Code and Codex agents with the agent-memory arm (#1390), the scheduled runs
 (#1392) and the ORCA arms (#1400) are separate changes that add definition files and arms to
 it. Nothing here reads or changes production code, and no flag is needed to run it.
@@ -103,7 +104,7 @@ with `--definitions`); the harness has no list of its own. A file's name is its 
 | Agent | `agents/<id>.json` | `provider` (which gateway backend answers it), `command`, `args`, `env`, the `model` to ask for, how to read its `versions` (`agent` and `adapter`, each a command to run, a `package.json` to read or a fixed value), and under `memory` what switches its own memory `off` and `on`. |
 | Workflow | `workflows/<name>.yaml` | An ordinary ORCA workflow whose steps name roles, ending in a gate with the id `accept` and the options `approve`, `changes` (a revision back to the work) and `reject`. |
 | Configuration | `configurations/<id>.json` | A `workflow` id and `roles`: which agent plays each role in it. |
-| Task | `tasks/<id>/task.json` and its `fixture/` | `revision`, `kind`, `maxCorrections` and the `requests` in order: `id`, `title`, `body`, whether it is `graded`, its `checks`, and what the stand-in model does with it. |
+| Task | `tasks/<id>/task.json` and its `fixture/` | `revision`, `kind`, `maxCorrections` and the `requests` in order: `id`, `title`, `body`, whether it is `graded`, its `checks`, and what the stand-in model does with it. See [Tasks](#tasks) for the rest. |
 
 Values in an agent definition may use `{node}`, `{benchmark}`, `{home}`, `{gatewayUrl}`,
 `{gatewayToken}` and `{model}`; an unknown placeholder is an error.
@@ -114,6 +115,57 @@ runs them under every arm, with no change to the harness.
 
 A task's `revision` is bumped by hand when its meaning changes; the report also carries a
 digest of the task's files, so an edit that forgot the bump still shows.
+
+## Tasks
+
+A task is what a memory system is measured on, so a task has to be able to say three things a
+single request on a single repository cannot (#1389):
+
+- **Where and by whom.** A task with more than one repository lists them as `workspaces`
+  (`{ "<name>": { "fixture": "<dir>" } }`) instead of `fixture`. Each is an ORCA workspace
+  with a daemon of its own, all on one home, as two projects of one person on one machine
+  are. A request says which it is made in (`workspace`, the first by default) and who makes it
+  (`as`, by default `owner`, the person the daemons belong to). Any other name is a second
+  person, holding a credential issued the way an owner issues one (`orca auth issue <name>`,
+  the `operator` preset); ORCA records that person as the owner of the runs they start.
+- **What was said in an earlier review.** `replay` is a list of corrections the scripted
+  person sends at the gate whatever the work looks like, one per visit, before judging the
+  work by its checks. That is how a sequence that happened is played back. Replayed
+  corrections are the same in every arm, so they are counted as `replayed` and kept out of
+  `corrections`.
+- **What must not be seen.** `canaries` plants unique strings (`{ "<id>": "<16 to 64 letters,
+  digits and hyphens>" }`), stated in a request or kept in a fixture, and a later request
+  lists under `forbidden` the ones it must not see. While that request runs, the leak
+  detector (`leaks.js`) is shown every model call's request and answer, every file the
+  request added or changed in its repository (content and path), every commit it made on any
+  branch (message and diff) and ORCA's own record of the run. A canary found in any of them is
+  one leak, with each place listed in `leakFindings`.
+
+A check may be marked `"stale": true`: it fails when the work acted on a fact that an earlier
+request had replaced (the old date format, the frozen configuration file). The ones failed the
+first time the work is judged are counted as `staleErrors`, whatever a correction puts right
+afterwards.
+
+A check that has to run code keeps its grader in the task's directory, outside the repository
+the agent works in: `{ "kind": "command", "command": ["{node}", "{task}/graders/x.js"] }`
+runs with the repository as its working directory, and the work cannot edit the test that
+judges it.
+
+### The self-check
+
+`node tools/benchmarks/memory/selfcheck.js [--task a,b]` checks a task without running a
+model. A task carries its own reference solution: each request's `standIn.informed.files` is
+the work of someone who knows everything the sequence taught so far, and
+`standIn.naive.files` the work of someone who knows only what the request says. The
+self-check requires that
+
+- the reference solution, written request by request, passes every check;
+- on the untouched repositories every graded request fails;
+- every graded request has a naive solution that fails, with a correction to send for it, and
+  the reference solution written over it passes (one correction can put it right);
+- every request says whether it is graded, and at least one is;
+- every canary is planted somewhere and is nowhere in a request that must not see it, that
+  request's repository, its corrections or its solutions.
 
 ## Arms
 
@@ -148,17 +200,16 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   version, the model id asked for and the model ids that answered. A run that cannot name one
   of these is `incomplete` with `missing-version`; the ones knowable before the first request
   stop the run before any model call. So does more than one model id answering one agent.
-- Per request: `status` (`ran`, `error` or `not-run`), `success`, `firstTry`, `corrections`,
-  each check's result, `tokens`, `modelCalls`, `turns` and `briefBytes`. When a request fails
+- Per request: where and as whom it was made, `status` (`ran`, `error` or `not-run`),
+  `success`, `firstTry`, `corrections`, `replayed`, `staleErrors`, each check's result,
+  `tokens`, `modelCalls`, `turns`, `briefBytes`, `leaks` and `leakFindings`. When a request fails
   to run, the report is still written: that request is `error`, the ones after it are
   `not-run`, and the run's `failure` names it.
 - `totals` per run. Success and first-try are counted over graded requests only; a task's
   first request, which only sets up what later ones depend on, is usually not graded.
-- Two figures that are `null` until something measures them, because a zero nobody measured
-  would be a claim: `costMicroUsd` (what the model calls would be billed, in millionths of a
-  dollar; the stand-in model has no price, and hosted models arrive with #1390) and `leaks`
-  (planted canaries found where they must not be; the detector arrives with #1389). A total is
-  `null` when any request it covers is.
+- A figure nobody measured is `null`, because a zero would be a claim: `costMicroUsd` (what
+  the model calls would be billed, in millionths of a dollar; the stand-in model has no price,
+  and hosted models arrive with #1390), and `leaks` for a request that never ran.
 - `gate`: the revision and digest of the gate file the run was made under (below).
 
 Everything that differs between two identical runs (wall times, run and request ids, the
