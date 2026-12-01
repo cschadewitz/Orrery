@@ -229,7 +229,9 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
           form={form}
           aria-label={
             hasDefault(shape)
-              ? `Reset ${compact ? label : displayPath} to default`
+              ? compact
+                ? `Reset to default: ${label}`
+                : `Reset ${displayPath} to default`
               : `Clear ${compact ? label : displayPath}`
           }
         >
