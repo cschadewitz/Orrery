@@ -201,7 +201,8 @@ export const environment = (side, extra = {}) => ({ PATH: side.path, LANG: "C.UT
 /**
  * Run `command` on `side` to its end. Resolves to `{ status, signal, stdout, stderr }`, whatever
  * the status; rejects when the command could not be started, did not end within `timeoutMs`,
- * or wrote more than `maxBytes`. `env` is added to `environment(side)`.
+ * or wrote more than `maxBytes` (an error with `limit` set, for those two). `env` is added to
+ * `environment(side)`.
  *
  * A command has ended when its output has: a process it started that still holds its output
  * is part of it. At either limit the promise is settled there and then. The command is ended
@@ -230,7 +231,7 @@ export function run(side, command, { cwd = "/", env = {}, input = "", timeoutMs 
       // Not waited for: on a side this process cannot signal, the command is ended by that
       // side, and nothing more it writes is read.
       for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy();
-      reject(new Error(`${command[0]} ${ended}`));
+      reject(Object.assign(new Error(`${command[0]} ${ended}`), { limit: true }));
     };
     const limit = setTimeout(() => end(`did not end within ${timeoutMs} ms`), timeoutMs);
     for (const name of ["stdout", "stderr"])

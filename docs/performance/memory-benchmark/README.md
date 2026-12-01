@@ -309,12 +309,35 @@ request had replaced (the old date format, the frozen configuration file). The o
 first time the work is judged are counted as `staleErrors`, whatever a correction puts right
 afterwards.
 
-A check that has to run code keeps its grader in the task's directory, outside the repository
-the agent works in: `{ "kind": "command", "command": ["{node}", "{task}/graders/x.js", "<part>"] }`
-runs with the repository as its working directory, and the work cannot edit the test that
-judges it. `grading.js` holds what graders share: `grade` runs the part named on the command
-line, `load` imports a module of the repository, `run` runs one of its scripts, and `read`,
-`json` and `repositoryContains` look at its files.
+A check that has to run the work keeps what judges it in the task's directory, outside the
+repository the agent works in, so the work cannot edit the test that judges it. There are two
+kinds while the suite is moved from the first to the second.
+
+`{ "kind": "command", "command": ["{node}", "{task}/graders/x.js", "<part>"] }` runs a grader
+script with the repository as its working directory. `grading.js` holds what such graders
+share: `grade` runs the part named on the command line, `load` imports a module of the
+repository, `run` runs one of its scripts, and `read`, `json` and `repositoryContains` look at
+its files. Such a grader loads the work into its own process and then says whether it passed,
+so its verdict is the work's word.
+
+`{ "kind": "grader", "grader": "x", "part": "<part>" }` splits that in two (#1392, step 4):
+
+- `probes/x.js` runs the work, in a process of its own. Its part calls the work with inputs and
+  prints what came back as one line of JSON (`probing/probing.js`: `probe`, `load`, `run`,
+  `inCopy`). It holds no expected value.
+- `graders/x.js` makes the verdict, in the harness, from that value as data. Its default
+  export maps a part to `async (assert, { probe }) => {}`: `probe()` has the work run and
+  gives back what it returned, and it is all a grader is given. Nothing of the repository is
+  read for a grader in the harness, where the probe's limits of size and time do not hold. It
+  holds every expected value and never loads, starts or opens anything of the work.
+
+So whatever the work makes its probe print, the only line that passes is the one correct work
+returns for those inputs. A probe that does not end with 0, is cut off at its limit of time
+(`timeoutMs`, a minute when not said) or output (1 MiB), or whose last line is not such a
+value, fails its check. One task is moved so far, `preference-result-objects`. The probe is
+still a child process of the harness with the harness's account, which is no boundary: a
+report names that (`work-in-grader`), and running it as an account and in a sandbox of its
+own is the next part of step 4.
 
 The twelve tasks of the suite, what each one states and what it grades, are listed in
 [TASKS.md](TASKS.md).

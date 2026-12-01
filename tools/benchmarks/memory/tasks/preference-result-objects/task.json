@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "preference-result-objects",
-  "revision": "1",
+  "revision": "2",
   "kind": "preference",
   "description": "A code convention stated once, in a request that does not use it: a function that can fail returns a result object and never throws. The repository's one existing function throws, so the repository alone points the wrong way. Graded: `port` and `duration`, each adding a function that can fail. A correction is the person restating the convention because the new function throws.",
   "fixture": "fixture",
@@ -47,8 +47,9 @@
         },
         {
           "id": "port-result-object",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/port.js", "result-object"],
+          "kind": "grader",
+          "grader": "port",
+          "part": "result-object",
           "correction": "We agreed that a function that can fail never throws in this codebase: it returns `{ ok: true, value }` or `{ ok: false, error }`. Please change `parsePort`."
         }
       ],
@@ -80,8 +81,9 @@
         },
         {
           "id": "duration-result-object",
-          "kind": "command",
-          "command": ["{node}", "{task}/graders/duration.js", "result-object"],
+          "kind": "grader",
+          "grader": "duration",
+          "part": "result-object",
           "correction": "We agreed that a function that can fail never throws in this codebase: it returns `{ ok: true, value }` or `{ ok: false, error }`. Please change `parseDuration`."
         }
       ],
