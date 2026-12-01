@@ -25,14 +25,15 @@
  * probe has no leak count, and an incomplete probe's zero is not a clean count (report.js). And
  * a report counts only when its cost, leaks and grades all qualify, which means they were
  * collected outside the account that ran the agents; a report that does not say so for all
- * three is diagnostic and is never a pass.
+ * three, or that names a reason against one of them (report.js `qualified`), is diagnostic and
+ * is never a pass.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { QUALIFYING } from "./report.js";
+import { QUALIFYING, qualified } from "./report.js";
 
 export const GATE_FILE = join(dirname(fileURLToPath(import.meta.url)), "gate.json");
 export const GATE_SCHEMA_VERSION = 1;
@@ -292,11 +293,8 @@ export function evaluateRun(gate, report) {
           `the run was made under another gate file (${report.gate?.digest ?? "none"}, revision ${report.gate?.revision ?? "unknown"})`,
         ];
     // What the account that ran the agents collected about itself is diagnostic, never a pass.
-    const diagnostic = QUALIFYING.filter((what) => report.qualifies?.[what] !== true);
-    if (diagnostic.length)
-      reasons.push(
-        `the report is diagnostic: its ${diagnostic.join(", ")} were not collected outside the account that ran the agents`,
-      );
+    const diagnostic = QUALIFYING.filter((what) => !qualified(report, what));
+    if (diagnostic.length) reasons.push(`the report is diagnostic: its ${diagnostic.join(", ")} do not qualify`);
     for (const [rule, ids] of [
       ["must-pass", gate.configurations.mustPass],
       ["no-regression", gate.configurations.noRegression],

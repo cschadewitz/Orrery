@@ -591,7 +591,13 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     ]);
     for (const each of made.runs) expect(each.requests.every((request) => request.status === "ran")).toBe(true);
     // Made this way or any other, a report of this benchmark does not qualify for anything yet.
+    // What is no longer a reason here: the harness is not the agents' account.
     expect(made.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+    expect(made.diagnostic).toEqual({
+      cost: ["no-boundary-check"],
+      leaks: ["no-boundary-check", "commits-inside"],
+      grades: ["no-boundary-check"],
+    });
   }, 240_000);
 
   it("refuses a task whose checks run the work: its grader would run as the harness", async () => {

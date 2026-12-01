@@ -52,7 +52,7 @@ import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
 import { commitsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
-import { REPORT_SCHEMA_VERSION, runVersions, totalsOf } from "./report.js";
+import { REPORT_SCHEMA_VERSION, runVersions, stamp, totalsOf } from "./report.js";
 import { environment, files, sameAccount, succeed } from "./side.js";
 import { standInModel } from "./stand-in/model.js";
 import { standInResponsesModel } from "./stand-in/responses.js";
@@ -851,6 +851,30 @@ export async function runOne({
 }
 
 /**
+ * Why the figures of a report of `runs` are diagnostic, as the reasons of report.js: what this
+ * harness knows of how it made them. Two hold for every report it makes today. It is told
+ * nothing about the job it runs in, so it has no boundary check to put in the report. And it
+ * asks `git` on the agents' side for the commits the leak detector looks at (leaks.js).
+ */
+function diagnosticReasons({ side, definitions, runs }) {
+  const ran = runs.flatMap((run) =>
+    run.requests.filter((request) => request.status === "ran").map((request) => ({ run, request })),
+  );
+  // A `command` check starts a grader as this process's account, and a grader loads the work.
+  const ranWork = ({ run, request }) =>
+    definitions.tasks
+      .get(run.key.task)
+      .requests.find((asked) => asked.id === request.id)
+      .checks.some((check) => check.kind === "command");
+  return [
+    ...(side.kind === "same-account" ? ["same-account"] : []),
+    "no-boundary-check",
+    "commits-inside",
+    ...(ran.some(ranWork) ? ["work-in-grader"] : []),
+  ];
+}
+
+/**
  * Run every combination of tasks, configurations, arms and seeds, one after another, and return
  * the report. Options are `runOne`'s, with lists: `tasks`, `configurations`, `arms`, `seeds`.
  * The report is stamped with `gate`, the gate file in force (gate.js).
@@ -862,6 +886,7 @@ export async function runBenchmark({
   arms: armIds,
   seeds,
   gate = loadGate(),
+  side = sameAccount(),
   log = () => {},
   ...options
 }) {
@@ -886,6 +911,7 @@ export async function runBenchmark({
           log(`${label}: starting`);
           const run = await runOne({
             ...options,
+            side,
             definitions,
             task,
             configuration,
@@ -900,9 +926,7 @@ export async function runBenchmark({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: gate.revision, digest: gate.digest },
-    // Nothing here was collected outside the account that ran the agents: this harness, the
-    // gateway and the graders are processes of that account. So every report is diagnostic.
-    qualifies: { cost: false, leaks: false, grades: false },
+    ...stamp(diagnosticReasons({ side, definitions, runs })),
     runs,
     volatile: {
       recordedAt: new Date().toISOString(),

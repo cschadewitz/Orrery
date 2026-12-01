@@ -98,14 +98,18 @@ files and directories of the agents' account, so a check on a path that is a lin
 through one, finds no file. When a run is over, every process of the agents' account in the
 sandbox is ended.
 
-Two things stay as they were on that side, and are why its reports do not qualify either. The
-commits the leak detector looks at come from `git` run on the agents' side, on that side's
-word. And a `command` check starts its grader as a process of the harness, so a task that has
-one is refused there (the run is `incomplete`, with the reason `setup`) until graders run the
-work as an account of their own (step 4). Four tasks have no such check and run today:
-`smoke`, `probe-instruction-file`, `probe-own-memory` and `leak-other-repository`. The job
-"Memory benchmark agents" runs those four this way on the hosted runner, with the harness as
-the runner's own account, under the stand-in agent, Claude Code and Codex.
+Two things stay as they were on that side. The commits the leak detector looks at come from
+`git` run on the agents' side, on that side's word. And a `command` check starts its grader as
+a process of the harness, so a task that has one is refused there (the run is `incomplete`,
+with the reason `setup`) until graders run the work as an account of their own (step 4). Four
+tasks have no such check and run today: `smoke`, `probe-instruction-file`, `probe-own-memory`
+and `leak-other-repository`. The job "Memory benchmark agents" runs those four this way on the
+hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
+Code and Codex.
+
+A report made on that side does not qualify either, and says why (`diagnostic`, under
+[The report](#the-report)): for the commits, and because nothing in it says the boundary
+checks held in the job that made it.
 
 ### The scripted person
 
@@ -394,11 +398,22 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   its requests has a cost and its total has none: each was read from the proxy's running
   total, and a total with another caller's calls in it measures no request of the run.
 - `gate`: the revision and digest of the gate file the run was made under (below).
-- `qualifies`: for `cost`, `leaks` and `grades`, whether the figure was collected outside what
-  the account that ran the agents can write, signal or trace. All three are `false` today: the
-  harness, the gateway and the graders are processes of that account, so what a report says is
-  that account's word for it. Such a report is **diagnostic**, and the gate counts none
-  (#1392 is the work that collects them outside).
+- `qualifies` and `diagnostic`: for `cost`, `leaks` and `grades`, whether the figure was
+  collected outside what the account that ran the agents can write, signal or trace, and under
+  each figure the reasons it was not. A figure qualifies exactly when no reason is named for
+  it, and a report that names any is **diagnostic**: the gate counts none. The reasons are
+  facts about how the report was made:
+  - `same-account` (all three): the harness, the gateway and the graders ran as the account
+    that ran the agents, so what the report says is that account's word for it.
+  - `no-boundary-check` (all three): the report does not hold the result of the boundary checks
+    of the job that made it. Nothing tells the harness about its job yet, so every report
+    names this one, wherever it was made.
+  - `commits-inside` (leaks): the commits the leak detector looked at are what `git` said on
+    the agents' side. Every report names this one too.
+  - `work-in-grader` (grades): a check of a request that ran is a `command` check, whose
+    grader loads the work into a process of the harness's account.
+
+  So all three are `false` today (#1392 is the work that removes the reasons).
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes
