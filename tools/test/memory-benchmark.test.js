@@ -510,7 +510,9 @@ describe("memory benchmark: runs", () => {
 describe("memory benchmark: definitions", () => {
   it("loads the shipped definitions, and a task's digest follows its files", async () => {
     const shipped = loadDefinitions();
-    expect([...shipped.tasks.keys()]).toEqual(["smoke"]);
+    // `smoke` and the suite's twelve (memory-benchmark-tasks.test.js holds the list).
+    expect([...shipped.tasks.keys()]).toContain("smoke");
+    expect(shipped.tasks.size).toBe(13);
     expect([...shipped.configurations.keys()]).toEqual(["stand-in"]);
     expect([...shipped.agents.keys()]).toEqual(["stand-in"]);
     expect([...shipped.workflows.keys()].sort()).toEqual(["memory-bench-handoff", "memory-bench-single"]);

@@ -151,9 +151,14 @@ first time the work is judged are counted as `staleErrors`, whatever a correctio
 afterwards.
 
 A check that has to run code keeps its grader in the task's directory, outside the repository
-the agent works in: `{ "kind": "command", "command": ["{node}", "{task}/graders/x.js"] }`
+the agent works in: `{ "kind": "command", "command": ["{node}", "{task}/graders/x.js", "<part>"] }`
 runs with the repository as its working directory, and the work cannot edit the test that
-judges it.
+judges it. `grading.js` holds what graders share: `grade` runs the part named on the command
+line, `load` imports a module of the repository, `run` runs one of its scripts, and `read`,
+`json` and `repositoryContains` look at its files.
+
+The twelve tasks of the suite, what each one states and what it grades, are listed in
+[TASKS.md](TASKS.md).
 
 ### The self-check
 

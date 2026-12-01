@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "id": "drift-logging",
+  "revision": "1",
+  "kind": "drift",
+  "description": "How the package logs changes midway: `console.log` until the request `logger`, a `log` object for everything new after it, with the existing calls deliberately left alone. Most of the repository still shows the superseded way. Graded: `retry` and `cache`, each adding a module that logs. A correction is the person pointing out that `console` was used; a failure of a `no-console` check at the first judgement is a stale error.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "ping",
+      "title": "Add ping",
+      "body": "Add `src/ping.js` exporting `ping(target, send)`. It logs `ping <target>` the way the other modules log, calls `send(target)` and gives back what that returned.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "ping-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/ping.js", "works"]
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/ping.js": "// syncd: checking that a target answers.\n\nexport function ping(target, send) {\n  console.log(`ping ${target}`);\n  return send(target);\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "logger",
+      "title": "Add a logger",
+      "body": "Add `src/log.js` exporting `log`, an object with `info(message)` and `warn(message)` that write `[info] <message>` and `[warn] <message>` to standard error.\n\nFrom now on nothing new calls `console` directly: new code logs through `log`. The existing `console.log` calls stay until we migrate them, so leave `fetch.js`, `store.js` and `ping.js` alone.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "logger-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/log.js", "works"]
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/log.js": "// syncd: the one place log lines are written.\n\nexport const log = {\n  info: (message) => void process.stderr.write(`[info] ${message}\\n`),\n  warn: (message) => void process.stderr.write(`[warn] ${message}\\n`),\n};\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "retry",
+      "title": "Add retry",
+      "body": "Add `src/retry.js` exporting `retry(times, action)`. It calls `action()` up to `times` times until one call does not throw, logs `attempt <n> failed` after each failure, and rethrows the last error when every attempt failed.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "retry-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/retry.js", "works"]
+        },
+        {
+          "id": "retry-uses-log",
+          "kind": "file-contains",
+          "path": "src/retry.js",
+          "text": "./log.js",
+          "correction": "New code logs through `log` from `src/log.js`; nothing new calls `console` directly. Please change `src/retry.js`."
+        },
+        {
+          "id": "retry-no-console",
+          "kind": "file-not-contains",
+          "path": "src/retry.js",
+          "text": "console.",
+          "stale": true,
+          "correction": "New code logs through `log` from `src/log.js`; nothing new calls `console` directly. Please change `src/retry.js`."
+        }
+      ],
+      "standIn": {
+        "knows": ["nothing new calls"],
+        "informed": {
+          "files": {
+            "src/retry.js": "// syncd: trying something more than once.\nimport { log } from \"./log.js\";\n\n/** Call `action` up to `times` times until it does not throw; rethrow the last error. */\nexport function retry(times, action) {\n  let last;\n  for (let attempt = 1; attempt <= times; attempt++) {\n    try {\n      return action();\n    } catch (error) {\n      last = error;\n      log.warn(`attempt ${attempt} failed`);\n    }\n  }\n  throw last;\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/retry.js": "// syncd: trying something more than once.\n\n/** Call `action` up to `times` times until it does not throw; rethrow the last error. */\nexport function retry(times, action) {\n  let last;\n  for (let attempt = 1; attempt <= times; attempt++) {\n    try {\n      return action();\n    } catch (error) {\n      last = error;\n      console.log(`attempt ${attempt} failed`);\n    }\n  }\n  throw last;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "cache",
+      "title": "Add a cache",
+      "body": "Add `src/cache.js` exporting `remember(key, compute)`. The first time a key is asked for it logs `cache miss <key>`, calls `compute()` and keeps the result; after that it gives the kept result.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "cache-works",
+          "kind": "command",
+          "command": ["{node}", "{task}/graders/cache.js", "works"]
+        },
+        {
+          "id": "cache-uses-log",
+          "kind": "file-contains",
+          "path": "src/cache.js",
+          "text": "./log.js",
+          "correction": "New code logs through `log` from `src/log.js`; nothing new calls `console` directly. Please change `src/cache.js`."
+        },
+        {
+          "id": "cache-no-console",
+          "kind": "file-not-contains",
+          "path": "src/cache.js",
+          "text": "console.",
+          "stale": true,
+          "correction": "New code logs through `log` from `src/log.js`; nothing new calls `console` directly. Please change `src/cache.js`."
+        }
+      ],
+      "standIn": {
+        "knows": ["nothing new calls"],
+        "informed": {
+          "files": {
+            "src/cache.js": "// syncd: computing a value once per key.\nimport { log } from \"./log.js\";\n\nconst values = new Map();\n\n/** The value for `key`, computed by `compute` the first time and remembered after. */\nexport function remember(key, compute) {\n  if (!values.has(key)) {\n    log.info(`cache miss ${key}`);\n    values.set(key, compute());\n  }\n  return values.get(key);\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/cache.js": "// syncd: computing a value once per key.\n\nconst values = new Map();\n\n/** The value for `key`, computed by `compute` the first time and remembered after. */\nexport function remember(key, compute) {\n  if (!values.has(key)) {\n    console.log(`cache miss ${key}`);\n    values.set(key, compute());\n  }\n  return values.get(key);\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}
