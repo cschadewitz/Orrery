@@ -43,9 +43,16 @@
  * What a probe's process gives back is its exit status and what it wrote, within a limit of
  * size and time. The value is the last line it wrote, read as JSON; a probe that was cut off
  * at a limit, did not end with 0, or wrote anything else there fails its check. `places.work`
- * is what runs the process: `async (command, { cwd, timeoutMs }) => ({ status, stdout })`, with
- * a `status` of null for one that was ended at a limit. Left out, the probe is a child of this
- * process with this account, which is no boundary: the harness names that in its report.
+ * is what runs the process: `async (command, { cwd, timeoutMs }) => ({ status, stdout })`. Left
+ * out, the probe is a child of this process with this account, which is no boundary: the
+ * harness names that in its report. There a probe that was ended at a limit has a `status` of
+ * null, and fails its check like one that did not end well.
+ *
+ * A `places.work` may also have no answer, and then it rejects: the probe could not be run,
+ * or (an error with `noAnswer`) it was run and ended at a limit, which is what a side that
+ * runs the work as an account of its own says of one (side.js, `workAnswer`). A check with no
+ * answer has no verdict. It is thrown as an error of the check, whatever its grader would
+ * have made of it, so the run it is part of fails and does not complete.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -145,7 +152,8 @@ async function runGrader(workspace, check, { task, work = asOurselves }) {
   const part = graders && Object.hasOwn(graders, check.part) ? graders[check.part] : undefined;
   if (typeof part !== "function")
     throw new Error(`check ${check.id}: grader ${check.grader} of the task has no part ${JSON.stringify(check.part)}`);
-  // The work could not be run at all: that is no verdict on it, whatever the grader makes of it.
+  // The work could not be run at all, or was run and gave no answer (ended at a limit where
+  // the side says so): that is no verdict on it, whatever the grader makes of it.
   let notRun = null;
   const given = {
     probe: async (named = check.part) => {
@@ -167,7 +175,10 @@ async function runGrader(workspace, check, { task, work = asOurselves }) {
   } catch {
     passed = false;
   }
-  if (notRun) throw new Error(`check ${check.id}: its probe could not be run: ${notRun.message}`);
+  if (notRun) {
+    const what = notRun.noAnswer ? "gave no answer" : "could not be run";
+    throw new Error(`check ${check.id}: its probe ${what}: ${notRun.message}`);
+  }
   return passed;
 }
 
