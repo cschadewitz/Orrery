@@ -2,6 +2,7 @@
 // named, and what holds around that one place. It reads the workflow, the three local actions
 // its job is made of, and the job that takes the same path on a pull request without a key.
 // It runs none of them: what they do is shown by the jobs themselves.
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -150,6 +151,28 @@ describe("what the scheduled job shares with a pull request", () => {
     for (const each of Object.values(pullRequest.jobs)) expect(each.environment).toBeUndefined();
     expect(read(PULL_REQUEST_WORKFLOW)).not.toContain("secrets");
     for (const name of KEY_NAMES) expect(read(PULL_REQUEST_WORKFLOW)).not.toContain(name);
+  });
+
+  it("has no script, in any workflow or action of the benchmark, that the shell cannot read", () => {
+    const workflows = readdirSync(resolve(".github/workflows"))
+      .filter((name) => name.startsWith("memory-benchmark"))
+      .map((name) => `.github/workflows/${name}`);
+    expect(workflows).toContain(SCHEDULED_WORKFLOW);
+    expect(workflows).toContain(PULL_REQUEST_WORKFLOW);
+    let scripts = 0;
+    for (const path of [...workflows, ...ACTIONS]) {
+      const file = parse(text(path));
+      const steps = file.jobs ? Object.values(file.jobs).flatMap((each) => each.steps) : file.runs.steps;
+      for (const step of steps) {
+        if (typeof step.run !== "string") continue;
+        // An expression is put in by GitHub before the shell reads the script.
+        const script = step.run.replace(/\$\{\{[^}]*\}\}/g, "expression");
+        const read = spawnSync("bash", ["-n"], { input: script, encoding: "utf8" });
+        expect([read.status, read.stderr], `${path}: ${step.name ?? step.run.split("\n")[0]}`).toEqual([0, ""]);
+        scripts += 1;
+      }
+    }
+    expect(scripts).toBeGreaterThan(30);
   });
 
   it("is the only workflow that names the environment or either key", () => {
