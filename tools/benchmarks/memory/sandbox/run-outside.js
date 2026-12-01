@@ -1,0 +1,276 @@
+/**
+ * Runs one command outside a sandbox of its own and in its network, as the trusted account,
+ * and ends the sandbox with it (#1392, step 3 of the build order in
+ * docs/performance/memory-benchmark/CREDENTIALS.md). It is how a benchmark run is started with
+ * the harness and the gateway outside and the agents inside: the command is the harness
+ * (`run.js --sandbox`), which puts the ORCA daemon, and with it the agents, into the sandbox
+ * through the launcher.
+ *
+ *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+ *     --agents-account orca-bench --trusted-account "$USER" [--read-only <dir>]... \
+ *     [--env NAME=VALUE]... [--cwd <dir>] [--output <file>] [--report report.json] -- command...
+ *
+ * In the command, `{state}` stands for the directory the sandbox's handle is kept in and
+ * `{scratch}` for the runs' directory: `run.js --sandbox {state} --scratch {scratch}`.
+ *
+ * The sandbox is the closed one of run-inside.js, with two differences:
+ *
+ * - one directory in it can be written, the runs' directory. It is made here, new and empty,
+ *   belongs to the agents' account and is closed to every other. It is where a run's
+ *   workspace, ORCA store and home directories are, and it is removed with the sandbox;
+ * - the benchmark's tasks are not there: the checkout is bound in, read-only, with that
+ *   directory empty. The fixtures, the graders and the values they expect stay outside.
+ *
+ * Before the command starts, a probe is put into the sandbox as the agents' account
+ * (closed-probe.js) and what it saw is judged here: what run-inside.js judges, and those two
+ * differences. A sandbox that is not as described never runs the command.
+ *
+ * The command then runs as the trusted account in the runner's own process and mount
+ * namespaces, with the sandbox's network and nothing else of it (sandbox.js `joinNetwork`). It
+ * gets `PATH`, `HOME` (the trusted account's), `LANG` and the `--env` variables. So it listens
+ * and calls on the sandbox's loopback, and reads and writes the runner's files as the trusted
+ * account does; what it starts inside, it starts through launch.js.
+ *
+ * What the command writes to its standard output and error is not passed on to this process's
+ * own: a harness's log holds what the agents' side said (a daemon's lines, an error's text),
+ * and a job's log is read for commands by the runner that keeps it. It goes to the `--output`
+ * file, the first 8 MiB of it, or nowhere.
+ *
+ * It exits with the command's own status when the command ran (1 when a signal ended it), and
+ * with 125 when it did not. `--report` is written whatever the outcome, with `status` one of
+ * `ran`, `open` and `not-made`. `--render report.json` prints such a report again.
+ */
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  chownSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+import {
+  KEPT,
+  NOT_RUN,
+  OUTPUT_BYTES,
+  OUTSIDE,
+  OWN,
+  capture,
+  closedSpec,
+  expectedRoots,
+  judgeClosed,
+  output,
+  safe,
+} from "./run-inside.js";
+import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, "../../../..");
+const TASKS = join(repo, "tools/benchmarks/memory/tasks");
+
+/**
+ * What the probe saw of the two things this sandbox has and run-inside.js's has not, judged:
+ * `[{ check, ok, saw }]`. `observed` is the probe's; `runs` and `tasks` are the two directories.
+ */
+export function judgeOutside(observed, { runs, tasks }) {
+  const listed = observed.roots?.[tasks];
+  return [
+    {
+      check: "the runs' directory, and it alone of what is bound in, can be written",
+      ok: observed.writes?.[runs] === "written",
+      saw: observed.writes?.[runs] ?? null,
+    },
+    {
+      check: "the benchmark's tasks are not there to read",
+      ok: Array.isArray(listed) && listed.length === 0,
+      saw: listed ?? null,
+    },
+  ];
+}
+
+/** The home directory of an account, from the system's own table. */
+function homeOf(account) {
+  const { uid } = accountIds(account);
+  const entry = execFileSync("getent", ["passwd", String(uid)], { encoding: "utf8" }).trim();
+  return entry.split(":")[5] || "/";
+}
+
+/**
+ * Make the sandbox, judge it, run `command` outside it in its network, and end it. Returns the
+ * report: `{ status, sandbox, closed, command, output }`.
+ */
+export async function runOutside({
+  agentsAccount,
+  trustedAccount,
+  command,
+  readOnly = [],
+  env = {},
+  cwd = repo,
+  output: outputFile = null,
+  outputLimit = OUTPUT_BYTES,
+  log = () => {},
+}) {
+  const agents = accountIds(agentsAccount);
+  const trusted = accountIds(trustedAccount);
+  if (agents.uid === trusted.uid) throw new Error("the agents' account and the trusted account are the same");
+  const node = process.execPath;
+  const roots = readdirSync("/", { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `/${entry.name}`);
+  const report = { status: "not-made", sandbox: null, closed: [], command: null, output: null };
+
+  if (outputFile) rmSync(outputFile, { force: true });
+  // Root's own, closed to every other account: the handle, and above the runs' directory.
+  const work = mkdtempSync(join(tmpdir(), "orca-run-outside-"));
+  const stateDir = join(work, "state");
+  const runs = join(work, "runs");
+  let sandbox;
+  try {
+    mkdirSync(runs, { mode: 0o700 });
+    chownSync(runs, agents.uid, agents.gid);
+    chmodSync(runs, 0o700);
+    const spec = closedSpec({ roots, readOnly: [repo, dirname(dirname(node)), ...readOnly] });
+    const readOnlyBinds = spec.binds.map((bind) => bind.path);
+    spec.binds.push({ path: runs, readOnly: false });
+    spec.empty = [TASKS];
+    report.sandbox = { ...spec, kept: KEPT, runs, accounts: { agents, trusted } };
+    const given = { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: "/tmp", LANG: "C.UTF-8" };
+
+    sandbox = await createSandbox({ stateDir, ...spec });
+    const probed = await output(
+      launch(sandbox, {
+        account: agentsAccount,
+        command: [
+          node,
+          join(here, "closed-probe.js"),
+          JSON.stringify({
+            connect: OUTSIDE,
+            roots: [...OWN, ...spec.hide, TASKS],
+            readOnly: [...readOnlyBinds, runs],
+          }),
+        ],
+        cwd: "/tmp",
+        env: given,
+      }),
+    );
+    if (probed.status !== 0) {
+      report.probe = { status: probed.status, error: probed.err };
+      throw new Error("the probe did not end well; the report holds what it wrote");
+    }
+    const observed = JSON.parse(probed.out.toString("utf8"));
+    report.closed = [
+      ...judgeClosed(observed, {
+        uid: agents.uid,
+        gid: agents.gid,
+        environment: Object.keys(given),
+        connect: OUTSIDE.map((target) => target.name),
+        roots: expectedRoots(spec),
+        readOnly: readOnlyBinds,
+      }),
+      ...judgeOutside(observed, { runs, tasks: TASKS }),
+    ];
+    if (!report.closed.every((result) => result.ok)) {
+      report.status = "open";
+      return report;
+    }
+    log("the sandbox is as described; starting the command outside it, in its network");
+
+    const filled = command.map((part) => part.replaceAll("{state}", stateDir).replaceAll("{scratch}", runs));
+    const ran = await capture(
+      joinNetwork(sandbox, {
+        account: trustedAccount,
+        command: ["env", "--chdir", cwd, ...filled],
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: homeOf(trustedAccount), LANG: "C.UTF-8", ...env },
+      }),
+      outputFile,
+      outputLimit,
+    );
+    report.command = { status: ran.status };
+    report.output = { file: outputFile, bytes: ran.bytes, kept: outputFile ? ran.kept : 0 };
+    report.status = "ran";
+    return report;
+  } catch (error) {
+    report.error = error.message;
+    return report;
+  } finally {
+    if (sandbox) destroySandbox(sandbox);
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** A report's checks as lines: what the probe saw is printed through `safe`, and nothing the command wrote. */
+export function render(report) {
+  const lines = report.closed.map(
+    (result) =>
+      `${result.ok ? "ok  " : "FAIL"} ${result.check}${result.ok ? "" : `: ${safe(JSON.stringify(result.saw))}`}`,
+  );
+  const wrote = report.output
+    ? ` It wrote ${Number(report.output.bytes)} bytes, ${Number(report.output.kept)} of them kept.`
+    : "";
+  const said = {
+    ran: `The command ran outside the sandbox, in its network, and ended with ${safe(report.command?.status)}.${wrote}`,
+    open: "The sandbox was not as described, and the command was not started.",
+    "not-made": "The sandbox could not be made and checked, and the command was not started.",
+  }[report.status];
+  const failed = report.error ? [`It failed: ${safe(report.error)}`] : [];
+  return [...lines, said, ...failed].join("\n");
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      "agents-account": { type: "string" },
+      "trusted-account": { type: "string" },
+      "read-only": { type: "string", multiple: true, default: [] },
+      env: { type: "string", multiple: true, default: [] },
+      cwd: { type: "string" },
+      output: { type: "string" },
+      report: { type: "string" },
+      render: { type: "string" },
+    },
+  });
+  if (values.render) {
+    process.stdout.write(`${render(JSON.parse(readFileSync(values.render, "utf8")))}\n`);
+    process.exit(0);
+  }
+  if (values.report) rmSync(values.report, { force: true });
+  let report = { status: "not-made", closed: [], command: null };
+  try {
+    if (!values["agents-account"] || !values["trusted-account"] || positionals.length === 0)
+      throw new Error(
+        "usage: run-outside.js --agents-account <account> --trusted-account <account> [options] -- command...",
+      );
+    report = await runOutside({
+      agentsAccount: values["agents-account"],
+      trustedAccount: values["trusted-account"],
+      command: positionals,
+      readOnly: values["read-only"],
+      env: Object.fromEntries(
+        values.env.map((entry) => {
+          const at = entry.indexOf("=");
+          if (at <= 0) throw new Error(`--env is <name>=<value>: ${JSON.stringify(entry)}`);
+          return [entry.slice(0, at), entry.slice(at + 1)];
+        }),
+      ),
+      cwd: values.cwd,
+      output: values.output,
+      log: (line) => process.stderr.write(`run-outside: ${line}\n`),
+    });
+  } catch (error) {
+    report.error = error.message;
+  }
+  if (values.report) writeFileSync(values.report, `${JSON.stringify(report, null, 2)}\n`);
+  if (report.status !== "ran" || report.error) process.stderr.write(`${render(report)}\n`);
+  const status = report.command?.status;
+  process.exit(report.status !== "ran" ? NOT_RUN : Number.isInteger(status) && !report.error ? status : 1);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();

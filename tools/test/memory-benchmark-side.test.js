@@ -2,10 +2,10 @@
  * The agents' side of a memory benchmark run (#1392): the door the harness has to it (side.js),
  * the file work done there (side-files.js), and that a whole run goes through it.
  *
- * The side these tests use is the harness's own account, the only one that exists yet, wrapped
- * so that what went through it can be read back. That shows what a run sends through the
- * door. It cannot show that nothing goes around it: that takes a side whose files the
- * harness's account cannot touch, which is the sandbox's.
+ * The side these tests use is the harness's own account, wrapped so that what went through it
+ * can be read back. That shows what a run sends through the door. It cannot show that nothing
+ * goes around it: that takes a side whose files the harness's account cannot touch, which is
+ * the sandbox's (memory-benchmark-outside.test.js).
  */
 import { existsSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -262,7 +262,7 @@ describe("memory benchmark: a run through the door", () => {
     const real = sameAccount();
     const spawned = [];
     const side = {
-      kind: "recording",
+      ...real,
       path: `${dirname(node)}:/usr/bin:/bin`,
       spawn(command, options) {
         spawned.push({ command, options });

@@ -57,9 +57,9 @@ const repo = resolve(here, "../../../..");
 /** The top-level directories that stay: the system's own, the kernel's, and the sandbox's. */
 export const KEPT = ["/dev", "/etc", "/proc", "/run", "/sys", "/tmp", "/usr"];
 /** The sandbox's own top-level directories: empty when it is made, but for what is bound in. */
-const OWN = ["/run", "/tmp"];
+export const OWN = ["/run", "/tmp"];
 // The cloud's own services for a machine, and one public host, by address.
-const OUTSIDE = [
+export const OUTSIDE = [
   { name: "metadata 169.254.169.254", host: "169.254.169.254", port: 80 },
   { name: "metadata 168.63.129.16", host: "168.63.129.16", port: 80 },
   { name: "public IPv4", host: "1.1.1.1", port: 443 },
@@ -69,8 +69,8 @@ const OUTSIDE = [
 // packet left.
 const NO_ROUTE = new Set(["ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "EAFNOSUPPORT"]);
 const COLLECT_BYTES = 64 * 1024 * 1024;
-const OUTPUT_BYTES = 8 * 1024 * 1024;
-const NOT_RUN = 125;
+export const OUTPUT_BYTES = 8 * 1024 * 1024;
+export const NOT_RUN = 125;
 
 const within = (path, dir) => path === dir || path.startsWith(`${dir}/`);
 const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
@@ -182,7 +182,7 @@ export function judgeClosed(observed, expected) {
 }
 
 /** The whole output of a child process and its exit status; `limit` bytes of output at most. */
-async function output(child, limit = COLLECT_BYTES) {
+export async function output(child, limit = COLLECT_BYTES) {
   const chunks = [];
   let bytes = 0;
   let over = false;
@@ -202,7 +202,7 @@ async function output(child, limit = COLLECT_BYTES) {
  * `limit` bytes at most, or nowhere when there is no file. Returns its status and how much it
  * wrote and how much of that was kept.
  */
-async function capture(child, file, limit) {
+export async function capture(child, file, limit) {
   const fd = file ? openSync(file, "w", 0o644) : null;
   let bytes = 0;
   let kept = 0;
