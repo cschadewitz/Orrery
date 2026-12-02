@@ -1106,6 +1106,19 @@ request specifies an `inference_geo` not in this list, the API returns a 400 err
 With one set, that provider's configuration runs and the others are NOT RUN by name; with none,
 the whole run is NOT RUN, which is not a pass.
 
+**Which configurations a job runs is a program's to say (`plan.js`), and it is built. No job
+runs it.** It is told which providers a proxy was started for, and reads the definitions, the
+price file and the gate file of its checkout. It reads no key and no environment variable. A
+configuration the gate names runs where each of its agents has a proxy and the price file has
+the model the agent asks for. Every other one is NOT RUN, by name and with the reason, in the
+plan it writes (`--providers <list> --job job.json --out plan.json`). Before any proxy is
+started, a job asks which providers a key could be used for at all (`--every-provider`), and
+starts none for another: today that is Anthropic alone, because the price file has no OpenAI
+model. A later step is handed a list of the plan by the program (`--of plan.json --job job.json
+--say run`), and not by a line of `jq`: the plan is made again from the checkout, the file has
+to be that plan, whole, and of this job, and otherwise no list is said. The plan is a record
+of what a job meant to run. It is no evidence of what ran, and nothing qualifies by it.
+
 ## Review
 
 Answers from review of this page (2026-12-01), now part of it:
