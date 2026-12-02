@@ -697,12 +697,16 @@ evidence), the record of a locked install, and `qualify.js` with every row of th
 never holds: `no-count-comparison` is named in every qualified report, a report that says
 that row held is not a valid report, and the gate counts only valid reports. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
-for nothing. Also built, and run by no job yet: reading files out of a run's artifact as
-data (`artifact.js`) and making the qualified report again from them (`qualify.js --again`,
-`madeAgain`), both tried on archives that are made up. Not built: the row of the proxies'
-counts, the program that asks GitHub for the runs and their artifacts and gives the gate its
-history (the judging of what GitHub lists is built, `history.js`, on listings that are made
-up), and the scheduled workflow itself. No report counts for the gate.**
+for nothing. Also built: reading files out of a run's artifact as data (`artifact.js`) and
+making the qualified report again from them (`qualify.js --again`, `madeAgain`), both tried on
+archives that are made up. The hosted job runs `--again` as well, on an archive `zip` makes on
+the runner of the job's own files, laid out as its artifact is, and requires the same report;
+beside it, as a control, an archive with the harness's report in place of the qualified one
+has to be refused. That archive is not the artifact GitHub serves, and no job reads one of
+those. Built too, on listings that are made up: the judging of what GitHub lists of a run and
+its artifacts (`history.js`). Not built: the row of the proxies' counts, the program that asks
+GitHub for the runs and their artifacts and gives the gate its history, and the scheduled
+workflow itself. No report counts for the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
