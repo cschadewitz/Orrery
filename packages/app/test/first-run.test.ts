@@ -18,12 +18,26 @@ import {
   type FirstRunDeps,
 } from "../src/main/first-run/setup.js";
 import { ownedDirectory } from "../src/main/first-run/directories.js";
+
+// A passthrough mock: tests can run a hook just before setup re-checks a directory identity (#1375 review).
+const identityHook = vi.hoisted(() => ({ before: undefined as ((path: string) => Promise<void>) | undefined }));
+vi.mock("../src/main/first-run/directories.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/main/first-run/directories.js")>();
+  return {
+    ...real,
+    ownedDirectory: async (...args: Parameters<typeof real.ownedDirectory>) => {
+      await identityHook.before?.(args[0]);
+      return real.ownedDirectory(...args);
+    },
+  };
+});
 import { syntheticFirstRunWriter } from "./fixtures/synthetic-first-run-writer.js";
 import { FirstRunOwnershipRefusal } from "../src/main/first-run/ownership.js";
 import { selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
+  identityHook.before = undefined;
   vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
@@ -178,6 +192,34 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     expect(await readdir(f.workspace)).toEqual([]);
     expect(f.prepareConnection).not.toHaveBeenCalled();
   });
+  it.each(["first-run", "workflows", "templates"] as const)(
+    "refuses when the workspace is replaced just before creating %s and writes nothing into the replacement",
+    async (folder) => {
+      const f = await rig();
+      const created = { "first-run": [], workflows: ["first-run"], templates: ["first-run", "workflows"] }[folder];
+      const selected = await f.setup.choose(f.assertCurrent);
+      if (selected.state !== "review") throw new Error("expected review");
+      // The first workspace check in prepare is the review comparison; the next ones guard each new folder.
+      let checks = 0;
+      let swapped = false;
+      identityHook.before = async (path) => {
+        if (swapped || path !== f.workspace || ++checks === 1) return;
+        const entries = (await readdir(f.workspace)).sort();
+        if (JSON.stringify(entries) !== JSON.stringify(created)) return;
+        swapped = true;
+        await rename(f.workspace, `${f.workspace}.old`);
+        await mkdir(f.workspace);
+      };
+      await expect(f.setup.prepare(selected.review.id, f.assertCurrent)).rejects.toThrow(
+        "changed while setup was writing",
+      );
+      expect(swapped).toBe(true);
+      expect(await readdir(f.workspace)).toEqual([]);
+      expect((await readdir(`${f.workspace}.old`)).sort()).toEqual(created);
+      await expect(readFile(f.deps.receiptPath, "utf8")).rejects.toThrow();
+      expect(f.prepareConnection).not.toHaveBeenCalled();
+    },
+  );
   it("writes configuration only after reviewed-root enrollment has settled", async () => {
     const f = await rig();
     const enroll = vi.fn(async (path: string) => {
