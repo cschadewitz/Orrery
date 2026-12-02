@@ -633,6 +633,24 @@ told, `--settle-ms` on the command line), the proxy is shut all the same, the st
 says `closed: false`, and the command line ends with 1: a file that does not say closed is not
 the last word on what was spent.
 
+The stand-in provider a job can start is built too
+(`tools/benchmarks/memory/stand-in/provider.js`, held by
+`tools/test/memory-benchmark-provider.test.js`), and no job starts it yet. It is what claim 1's
+"the stand-in provider received the canary in the key header" will be read from, so its state
+is made to be read after the job, as a proxy's is. Every request that reaches it is counted
+once by what it carried where a key goes (`keys`: the canary, something else, nothing), when it
+comes and before anything of it is read, and once by what became of it (`calls` by path,
+`broken`, `notFound`). The state holds those counts under names of its own and nothing of a
+request, and names the job the provider was started in, where it was given one (`job`, from
+`--job`), as a proxy's does. `closed` is `true` only in the last state it writes, once no
+request is being handled and no connection is left; where closing does not get there in the
+time it waits, the state says `closed: false` and the command line ends with 1. In a last state
+the three of `keys` add up to the other three, so a request that was never accounted for cannot
+hide in it. It is given the canary the way a stand-in proxy is, from
+`ORCA_MEMORY_BENCH_STAND_IN_CANARY`, and what its command line says of an error is a sentence
+of its own or the error's code, where that is one of a fixed list. Nothing compares its counts
+with a proxy's yet.
+
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
 the daemon, `git`, the ORCA CLI and an agent's version probe through the door, and every file
