@@ -697,10 +697,12 @@ evidence), the record of a locked install, and `qualify.js` with every row of th
 never holds: `no-count-comparison` is named in every qualified report, a report that says
 that row held is not a valid report, and the gate counts only valid reports. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
-for nothing. Also built, and used by nothing yet: reading files out of a run's artifact as
-data (`artifact.js`), tried on archives that are made up. Not built: the row of the proxies'
-counts, the gate making a qualified report again from an artifact, `history.js`, and the
-scheduled workflow itself. No report counts for the gate.**
+for nothing. Also built, and run by no job yet: reading files out of a run's artifact as
+data (`artifact.js`) and making the qualified report again from them (`qualify.js --again`,
+`madeAgain`), both tried on archives that are made up. Not built: the row of the proxies'
+counts, the gate asking for a report made again before it counts a run, `history.js`, which
+is what asks GitHub which run an artifact is of, and the scheduled workflow itself. No report
+counts for the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -784,8 +786,39 @@ artifact is opened. An artifact is data. Nothing in one is run, and nothing in o
 it is to be judged. There is one implementation of each verdict, the reviewed file of `jq`,
 for the job's step, for `qualify.js` and for the gate.
 
-The reading is built (`artifact.js`); making the report again from what it reads is not. An
-artifact is a ZIP archive, and `filesOf` is given its bytes and the names it wants: it gives
+The reading is built (`artifact.js`), and so is making the report again from what it reads
+(`madeAgain`, and `qualify.js --again <artifact.zip>` for a person or a step). A run's
+artifact holds the files of its evidence in `evidence/` and the qualified report beside them,
+`qualified.json`. `madeAgain` qualifies those files with the gate file, the lock and the files
+of `jq` of its own checkout, and gives the report only where what it made is, byte for byte,
+the one the archive holds. Otherwise it gives one of four sentences of its own: the archive
+cannot be read, it holds no `qualified.json`, its files give no qualified report, or its
+report is not the one its files give. A verdict that could not be made (no `jq`) is none of
+those: it is a fault of this side and no finding about the archive, and `--again` ends with 2
+for it, with 1 for a finding and with 0 for a report. What a report made again shows is that
+it is what its files give under this checkout. It does not show which run the archive is of,
+and it does not make the report count: the gate asks neither of these yet.
+
+Whose lock that is matters once the archive is another run's. `--again` uses the lock of its
+own checkout, which is the run's own lock only where the archive is of the commit that is
+checked out: a job asking it of its own files, which is all `--again` is for. `history.js`
+will read the archives of other runs, and has to keep two checkouts apart. The code and the
+files of `jq` are those of the checkout it trusts, its own. The lock's digest it gives
+`madeAgain` is the digest of the exact bytes of the lock at the commit GitHub says the run was
+of, and not the digest of its own checkout's lock. A lock it could not get is no lock: the run
+is not counted, and `madeAgain` throws where it is given no digest. Under another lock's
+digest the row of `install.json` holds in no report that is made, so an archive whose report
+says that row holds gives no report. When `history.js` is built its tests have to show all
+three on archives that are made up: a run that is given where only the trusted checkout's lock
+differs from the run's, and no run counted where the run's lock is not there or is another's.
+This holds each run to its own lock. It does not hold the runs of a streak to one lock.
+
+The archive and the files of a job's evidence are read as ordinary files, without following a
+link, and up to a limit that is held while they are read (`ordinary-file.js`): at most one
+byte past the limit is taken from a file, whatever size the file is said to have and however
+it grows meanwhile.
+
+An artifact is a ZIP archive, and `filesOf` is given its bytes and the names it wants: it gives
 the bytes of each, or nothing for one that is not there as an ordinary file of at most a
 limit. No entry is written to a disk, no name in the archive is used as a path, and nothing
 is inflated past the size the directory gives.

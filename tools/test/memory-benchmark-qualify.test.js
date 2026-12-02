@@ -22,9 +22,12 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
+  AGAIN_PROBLEMS,
+  ARTIFACT,
   NoReport,
   bytesOf,
   jqVerdict,
+  madeAgain,
   qualify,
   readEvidence,
   render,
@@ -33,6 +36,7 @@ import {
 import { EVIDENCE_FILES, stamp, validateReport } from "../benchmarks/memory/report.js";
 import { ALL_HOLD, JOB, MARKER, content, filesOf, gate, lockSha256 } from "./memory-benchmark-qualify-files.js";
 import { hasJq, unlisted, whereVerified } from "./memory-benchmark-verdicts.js";
+import { zipOf } from "./memory-benchmark-zip.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const program = join(here, "../benchmarks/memory/qualify.js");
@@ -45,6 +49,9 @@ const qualified = (change = () => {}, job = JOB) => {
   change(made);
   return qualify({ files: filesOf(made), gate, lockSha256 });
 };
+
+const USAGE =
+  "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> | qualify.js --again <artifact.zip>\n";
 
 /** Today's qualified report where every row that is built holds. */
 const BEST = { cost: ["no-count-comparison"], leaks: [], grades: [] };
@@ -461,9 +468,201 @@ describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
     for (const args of [[], ["--evidence", dir], ["--out", none], ["--evidence", dir, "--out", none, "--force"]]) {
       const usage = run(...args);
       expect(usage.status).toBe(2);
-      expect(usage.stderr).toBe(
-        "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file>\n",
-      );
+      expect(usage.stderr).toBe(USAGE);
     }
+  });
+});
+
+// The archives here are made up (memory-benchmark-zip.js), of the files that are made up
+// above. None is a run's artifact, and nothing here says which run an archive is of.
+describe.skipIf(!hasJq)("memory benchmark: a qualified report made again from its artifact", () => {
+  /** An artifact: the evidence files under `evidence/`, and the qualified report beside them. */
+  const artifact = (made, { report = bytesOf(qualify({ files: filesOf(made), gate, lockSha256 })), also = [] } = {}) =>
+    zipOf([
+      ...Object.entries(filesOf(made))
+        .filter(([, bytes]) => bytes)
+        .map(([name, bytes]) => ({ name: `${ARTIFACT.evidence}${name}`, bytes })),
+      ...(report === null ? [] : [{ name: ARTIFACT.qualified, bytes: Buffer.from(report) }]),
+      ...also,
+    ]);
+  const again = (zip, under = gate) => madeAgain({ zip, gate: under, lockSha256 });
+  const DIFFERENT = { problem: "the artifact's qualified report is not the one its files give" };
+
+  it("gives the report where the files give the same one, byte for byte", () => {
+    const made = content();
+    const expected = qualify({ files: filesOf(made), gate, lockSha256 });
+    expect(again(artifact(made))).toEqual({ report: expected });
+    // Whatever else is in the archive is not looked at.
+    const also = [{ name: "work-output.txt", bytes: Buffer.from(`what the agents printed ${MARKER}\n`) }];
+    expect(again(artifact(made, { also }))).toEqual({ report: expected });
+    // A run of another job, or one with a file missing, has a report as well: it qualifies for
+    // less. That a report is the one its files give says nothing of what it qualifies for.
+    const other = content({ ...JOB, event: "pull_request" });
+    other.install = undefined;
+    const lesser = again(artifact(other)).report;
+    expect(lesser.diagnostic.leaks).toEqual(["no-boundary-check", "not-the-scheduled-job"]);
+    expect(lesser.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+    // And the most a set of files gives is still a report with a cost that does not qualify.
+    expect(expected.qualifies.cost).toBe(false);
+  });
+
+  it("gives no report where the one in the artifact is not the one its files give", () => {
+    const made = content();
+    const honest = qualify({ files: filesOf(made), gate, lockSha256 });
+    // A qualified report that says more than its files do: that the counts were compared and
+    // every figure qualifies. It is not a valid report either, and is refused before that is asked.
+    const better = { ...honest, ...stamp([]), evidence: { ...honest.evidence, holds: { ...ALL_HOLD, counts: true } } };
+    expect(better.qualifies).toEqual({ cost: true, leaks: true, grades: true });
+    expect(again(artifact(made, { report: bytesOf(better) }))).toEqual(DIFFERENT);
+    // One that says less than its files do is not the one they give either.
+    const worse = qualify({ files: filesOf({ ...made, grading: undefined }), gate, lockSha256 });
+    expect(again(artifact(made, { report: bytesOf(worse) }))).toEqual(DIFFERENT);
+    // The same report written another way is not the same bytes.
+    expect(again(artifact(made, { report: JSON.stringify(honest) }))).toEqual(DIFFERENT);
+    expect(again(artifact(made, { report: `${bytesOf(honest)}\n` }))).toEqual(DIFFERENT);
+    expect(again(artifact(made, { report: "{}\n" }))).toEqual(DIFFERENT);
+    expect(again(artifact(made, { report: `{"${MARKER}": ` }))).toEqual(DIFFERENT);
+    // Files that were changed after the report was made, or are not the ones it was made from.
+    const changed = content();
+    changed.boundary.results[5].ok = false;
+    expect(again(artifact(changed, { report: bytesOf(honest) }))).toEqual(DIFFERENT);
+    const dropped = content();
+    dropped.grading = undefined;
+    expect(again(artifact(dropped, { report: bytesOf(honest) }))).toEqual(DIFFERENT);
+    const moved = content({ ...JOB, runAttempt: "2" });
+    expect(again(artifact(moved, { report: bytesOf(honest) }))).toEqual(DIFFERENT);
+    // The same artifact under another gate file or another lock than the one it was made under.
+    const under = { ...gate, digest: `sha256:${"0".repeat(64)}` };
+    expect(again(artifact(made), under)).toEqual(DIFFERENT);
+    expect(madeAgain({ zip: artifact(made), gate, lockSha256: "0".repeat(64) })).toEqual(DIFFERENT);
+    // Another lock's digest takes the row of install.json from every report that is made: a
+    // report that never had the row is what its files give under any lock, and qualifies no cost
+    // or leak by it.
+    const uninstalled = content();
+    uninstalled.install = undefined;
+    const without = madeAgain({ zip: artifact(uninstalled), gate, lockSha256: "0".repeat(64) }).report;
+    expect(without.evidence.holds.install).toBe(false);
+    expect(without.diagnostic.leaks).toContain("no-boundary-check");
+  });
+
+  it("is not asked without the digest of a lock", () => {
+    const made = content();
+    // A lock that could not be got is no lock. That is this side's fault, and no finding.
+    for (const none of [undefined, null, "", "0".repeat(63), lockSha256.toUpperCase(), { sha256: lockSha256 }])
+      expect(() => madeAgain({ zip: artifact(made), gate, lockSha256: none })).toThrow(
+        "a lock is given as its SHA-256 digest",
+      );
+    expect(madeAgain({ zip: artifact(made), gate, lockSha256 }).report).toEqual(
+      qualify({ files: filesOf(made), gate, lockSha256 }),
+    );
+  });
+
+  it("gives no report where the artifact has none, or cannot be read", () => {
+    const made = content();
+    expect(again(artifact(made, { report: null }))).toEqual({ problem: "the artifact holds no qualified.json" });
+    // The qualified report alone, without the files it was made from.
+    const alone = zipOf([{ name: ARTIFACT.qualified, bytes: Buffer.from(bytesOf(qualified())) }]);
+    expect(again(alone)).toEqual({
+      problem: "the artifact's files give no qualified report: report.json is not there, or is not JSON",
+    });
+    // The files at the top of the archive are not the files of its evidence.
+    const flat = zipOf(
+      Object.entries(filesOf(made))
+        .map(([name, bytes]) => ({ name, bytes }))
+        .concat([{ name: ARTIFACT.qualified, bytes: Buffer.from(bytesOf(qualified())) }]),
+    );
+    expect(again(flat)).toEqual(again(alone));
+    // A qualified report in place of the harness's: there is nothing to qualify.
+    const already = content();
+    already.report = qualified();
+    expect(again(artifact(already, { report: bytesOf(qualified()) }))).toEqual({
+      problem: "the artifact's files give no qualified report: report.json is a qualified report already",
+    });
+    // A report that is not valid: how many things are wrong with it, and nothing of them.
+    const invalid = content();
+    invalid.report[MARKER] = MARKER;
+    const said = again(artifact(invalid, { report: bytesOf(qualified()) }));
+    expect(said).toEqual({
+      problem: "the artifact's files give no qualified report: report.json is not a valid report (1 wrong with it)",
+    });
+    // An archive that cannot be read is one thing here, whichever way it cannot.
+    const ARCHIVE = { problem: "the artifact cannot be read as an archive" };
+    const twice = artifact(made, { also: [{ name: ARTIFACT.qualified, bytes: Buffer.from("{}") }] });
+    expect(again(twice)).toEqual(ARCHIVE);
+    expect(again(Buffer.from(`not an archive, only words of some length ${MARKER}`))).toEqual(ARCHIVE);
+    expect(again(Buffer.alloc(0))).toEqual(ARCHIVE);
+    expect(again(`${MARKER}.zip`)).toEqual(ARCHIVE);
+    // Every problem is one of the list's sentences, alone or before one of NoReport's.
+    for (const { problem } of [said, ARCHIVE, DIFFERENT, again(alone), again(artifact(made, { report: null }))])
+      expect(Object.values(AGAIN_PROBLEMS).some((own) => problem === own || problem.startsWith(`${own}: `))).toBe(true);
+  });
+
+  it("takes a verdict that could not be made for no finding about the artifact", () => {
+    const made = content();
+    // A fault of this side: it is thrown, and is neither a report nor a problem of the artifact.
+    const stopped = () => {
+      throw Object.assign(new Error(`jq could not be run ${MARKER}`), { code: "ENOENT" });
+    };
+    expect(() => madeAgain({ zip: artifact(made), gate, lockSha256, verdict: stopped })).toThrow("jq could not be run");
+    // Where no verdict is asked, none is missed: an artifact with no report to make again.
+    expect(madeAgain({ zip: artifact(made, { report: null }), gate, lockSha256, verdict: stopped })).toEqual({
+      problem: "the artifact holds no qualified.json",
+    });
+  });
+
+  it("says which it is, as a program: 0, 1, or 2 where nothing was found out", () => {
+    const made = content();
+    const write = (name, bytes) => {
+      const path = join(scratch, name);
+      writeFileSync(path, bytes);
+      return path;
+    };
+    const ask = (...args) => {
+      const ran = spawnSync(process.execPath, [program, ...args], { encoding: "utf8" });
+      return [ran.status, ran.stdout, ran.stderr];
+    };
+    const good = write("good.zip", artifact(made));
+    expect(ask("--again", good)).toEqual([
+      0,
+      `The artifact's qualified report is the one its files give.\n${render(qualify({ files: filesOf(made), gate, lockSha256 }))}\n`,
+      "",
+    ]);
+    const no = "The artifact holds no report that counts: ";
+    expect(ask("--again", write("bad.zip", artifact(made, { report: `{"${MARKER}": 1}\n` })))).toEqual([
+      1,
+      `${no}the artifact's qualified report is not the one its files give.\n`,
+      "",
+    ]);
+    expect(ask("--again", write(`${MARKER}-words.zip`, `only words ${MARKER}`))).toEqual([
+      1,
+      `${no}the artifact cannot be read as an archive.\n`,
+      "",
+    ]);
+    // Nothing was found out: a path that is not there, a directory, a link to an archive.
+    const nothing = (stage, code) => [
+      2,
+      "",
+      `Nothing was found out of the artifact: it stopped at "${stage}" (${code}).\n`,
+    ];
+    expect(ask("--again", join(scratch, `${MARKER}-nowhere.zip`))).toEqual(nothing("artifact", "ENOENT"));
+    expect(ask("--again", scratch)).toEqual(nothing("artifact", "EINVAL"));
+    const link = join(scratch, "link.zip");
+    symlinkSync(good, link);
+    expect(ask("--again", link)).toEqual(nothing("artifact", "ELOOP"));
+    // A verdict that could not be made: no jq on the path.
+    const bare = join(scratch, "only-node");
+    mkdirSync(bare);
+    symlinkSync(process.execPath, join(bare, "node"));
+    const without = spawnSync(process.execPath, [program, "--again", good], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: bare },
+    });
+    expect([without.status, without.stdout, without.stderr]).toEqual(nothing("verdicts", "ENOENT"));
+    for (const args of [
+      ["--again", good, "--out", join(scratch, "x.json")],
+      ["--again", good, "--evidence", scratch],
+      ["--again", good, "--of-another-job", good],
+    ])
+      expect(ask(...args)).toEqual([2, "", USAGE]);
   });
 });

@@ -530,6 +530,13 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   holds what they are compared from, and the gate has to make the report again from the run's
   artifact. Neither is built ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence").
 
+  What is built of the second is the making again. `qualify.js --again <artifact.zip>`
+  (`madeAgain`) reads `evidence/` and `qualified.json` out of an archive as data
+  (`artifact.js`), makes the report again with its own checkout's gate file, lock and files of
+  `jq`, and exits with 0 only where what it made is, byte for byte, the report the archive
+  holds; with 1 where the archive holds no such report; and with 2 where nothing was found out.
+  It says nothing of which run an archive is of.
+
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes
 those, and the self-test checks that the same task and seed twice give the same report
