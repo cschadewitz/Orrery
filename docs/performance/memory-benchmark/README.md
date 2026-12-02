@@ -235,7 +235,10 @@ stand-in proxy with a canary, runs Claude Code in the sandbox through gateway, b
 proxy, stops both, and then requires that the provider's counts agree with the proxy's, that
 the proxy counted exactly what the runs handed to it, and that the qualified report qualifies
 for nothing. The provider is no model: the job shows the way a call takes, and its report's
-figures mean nothing.
+figures mean nothing. On the way it asks the two programs a job with a key is to ask: what the
+registry knows against the agents' locked packages, before any of them is installed
+(`audit-agents.js`, below), and which configurations it runs with the proxy it started
+(`plan.js`), whose answer is what the run is handed.
 
 A run can be given a proxy that is already running, by its socket file and its state file
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
@@ -244,8 +247,11 @@ when the run is over the proxy has to have counted exactly the calls the run han
 The run's report says what it handed over (`calls`: for each provider, how many calls its
 backend sent, how many the proxy began to answer and how many answers arrived whole), whether
 or not the proxy's count agreed, so that the comparison can be made again from files.
-`run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
-today uses the backends below and has no cost.
+`run.js` starts no proxy and is given no key. The scheduled job starts one for each provider
+whose key is set (`.github/workflows/memory-benchmark.yml`; [CREDENTIALS.md](CREDENTIALS.md),
+"The scheduled job"), and no key is set yet. The job "Memory benchmark stand-in" starts a
+stand-in proxy, which holds no key. A run that is given no proxy uses the backends below and
+has no cost.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
@@ -346,9 +352,10 @@ program makes. No setting, no token and no key of the machine's reaches npm, by 
 by a file. The number of packages in npm's answer does not show that every class was audited;
 what npm was asked does. A test asks npm itself what it would run with (`npm config list`,
 which asks nothing of a network) on a machine set up to leave classes out, and no test asks a
-registry. **No job runs it yet.** A job that is to hold a provider's key asks it first
-([CREDENTIALS.md](CREDENTIALS.md), "Build order", step 5). What it finds out is of the day it
-is asked.
+registry. **The job "Memory benchmark stand-in" asks it on the hosted runner, with no key,
+before it installs the agents, and ends where the answer is anything but "nothing known".** A
+job that is to hold a provider's key asks it first ([CREDENTIALS.md](CREDENTIALS.md), "Build
+order", step 5), and no such job is built. What it finds out is of the day it is asked.
 
 A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
 another field of a manifest than `version` (`"field"`). A run whose agent is any other version,

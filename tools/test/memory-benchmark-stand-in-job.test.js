@@ -3,10 +3,13 @@
  * .github/workflows/memory-benchmark-stand-in.yml), held to what its header says of it by its
  * own text: it names no secret, the canary is in one step, the questions are asked of the
  * files the two programs were given and in the order that makes them mean something, and
- * every file it keeps that names a job is asked whether it names this one. Nothing is started
- * here: the job itself runs on a hosted runner.
+ * every file it keeps that names a job is asked whether it names this one. No agent, proxy or
+ * sandbox is started here: the job itself runs on a hosted runner. The steps that ask the
+ * plan's program are run here as they are written, with `bash`, on files this test makes: on
+ * Linux, which is where the job runs and where CI runs this file.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +23,8 @@ import { STANDS_IN_FOR } from "../benchmarks/memory/stand-in/provider.js";
 import { agree } from "../benchmarks/memory/stand-in/agree.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const workflow = readFileSync(join(here, "../../.github/workflows/memory-benchmark-stand-in.yml"), "utf8");
+const repo = join(here, "../..");
+const workflow = readFileSync(join(repo, ".github/workflows/memory-benchmark-stand-in.yml"), "utf8");
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-stand-in-job-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -35,6 +39,17 @@ const step = (name) => {
   expect([name, found.length]).toEqual([name, 1]);
   return found[0][1];
 };
+/** A step's script as the runner hands it to `bash`: the lines under `run: |`, as written. */
+const script = (name) => {
+  const found = workflow.split(/^ {6}- name: /m).filter((each) => each.startsWith(`${name}\n`));
+  expect([name, found.length]).toEqual([name, 1]);
+  const lines = found[0].split("\n");
+  const from = lines.indexOf("        run: |");
+  expect([name, from > 0]).toEqual([name, true]);
+  const body = lines.slice(from + 1);
+  const end = body.findIndex((line) => line !== "" && !line.startsWith("          "));
+  return (end === -1 ? body : body.slice(0, end)).map((line) => line.slice(10)).join("\n");
+};
 /** A step's commands, without what the text says about them. */
 const commands = (text) =>
   text
@@ -42,7 +57,12 @@ const commands = (text) =>
     .filter((line) => !/^\s*#/.test(line))
     .join("\n");
 
+const INSTALL = "Install the pinned agents outside the workspace, from the committed lock";
+const AUDIT = "Ask the registry what is known against the agents' locked packages";
+const COULD = "Which providers a proxy could be started for";
 const START = "Start a stand-in provider, and a stand-in proxy in front of it";
+const PLAN = "Which configurations run, and which are NOT RUN";
+const PLAN_CONTROL = "Control, a plan asked as the plan of no job hands over no list";
 const RUN = "Run the benchmark with a real agent answered through the proxy";
 const CONTROL = "Control, nothing is shown of states that are not the last";
 const STOP = "Stop the proxy, and then the provider";
@@ -55,6 +75,9 @@ const PROXY_STATE = `"$RUNNER_TEMP/${PROXY_FILES[STANDS_IN_FOR]}"`;
 const PROVIDER_STATE = '"$RUNNER_TEMP/provider.json"';
 const JOB_FILE = '"$RUNNER_TEMP/job.json"';
 const ASKED = `node tools/benchmarks/memory/stand-in/agree.js --job ${JOB_FILE} --proxy ${PROXY_STATE} --provider ${PROVIDER_STATE}`;
+
+/** A test that runs a step's script as the runner runs it, with `bash`. */
+const linux = it.runIf(process.platform === "linux");
 
 describe("memory benchmark: the job that takes a scheduled run's way with a stand-in provider", () => {
   it("names no secret, has no environment, and runs with no more than a read of the contents", () => {
@@ -116,15 +139,191 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
       ` --proxy "${STANDS_IN_FOR}=$d/${STANDS_IN_FOR}.sock,$RUNNER_TEMP/${PROXY_FILES[STANDS_IN_FOR]}" `,
     );
     expect(run).toMatch(/^ {10}d="\$RUNNER_TEMP\/proxies"$/m);
-    // A real agent, in the sandbox, with the work as an account of its own.
-    expect(run).toContain(" --configuration claude-code ");
+    // A real agent, in the sandbox, with the work as an account of its own. Which
+    // configuration and which arms is the plan's to say (below).
+    expect(run).toContain(' --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" ');
     expect(run).toContain(" --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work ");
     expect(run).toContain(' --agents "$ORCA_MEMORY_BENCH_AGENTS" ');
   });
 
+  it("asks the registry about the agents' packages before any of them is installed, and ends as the program does", () => {
+    // The program's own status is the step's: nothing is piped, caught or carried on from.
+    expect(step(AUDIT).split("\n").slice(0, 3)).toEqual([
+      AUDIT,
+      "        shell: bash",
+      "        run: node tools/benchmarks/memory/audit-agents.js",
+    ]);
+    expect(step(AUDIT)).not.toMatch(/^ {8}(if|continue-on-error|env):/m);
+    const asking = steps.filter(([, text]) => commands(text).includes("audit-agents.js")).map(([name]) => name);
+    expect(asking).toEqual([AUDIT]);
+    // Before the lock's packages are installed, and so before anything is started.
+    expect(names.indexOf(AUDIT)).toBeLessThan(names.indexOf(INSTALL));
+    expect(names.indexOf(INSTALL)).toBeLessThan(names.indexOf(START));
+  });
+
+  linux("is told by the plan's program what it runs, and is handed no list of a plan that is not this job's", () => {
+    // The plan is written once, after the proxy is started, for the one provider it stands
+    // in for, and names the job.
+    expect(commands(step(PLAN))).toContain(
+      `          node tools/benchmarks/memory/plan.js --providers ${STANDS_IN_FOR} --job ${JOB_FILE} --out "$RUNNER_TEMP/plan.json" | tee "$RUNNER_TEMP/plan.txt"\n`,
+    );
+    expect(commands(step(PLAN))).toMatch(/^ {10}set -euo pipefail$/m);
+    // The run asks for three of the plan's lists, each of the plan and the job's file, and
+    // nothing else reads the plan: no line of `jq`, and no step's output.
+    const run = commands(step(RUN));
+    expect(run).toContain(
+      `          said() { node tools/benchmarks/memory/plan.js --of "$RUNNER_TEMP/plan.json" --job ${JOB_FILE} --say "$1"; }\n` +
+        '          configurations="$(said run)"\n          arms="$(said arms)"\n          providers="$(said providers)"\n',
+    );
+    for (const [name, text] of steps) {
+      const reads = /\$RUNNER_TEMP\/plan\.json/.test(commands(text));
+      expect([name, reads]).toEqual([name, [PLAN, PLAN_CONTROL, RUN].includes(name)]);
+      if (reads) expect([name, /\bjq\b[^\n]*plan\.json/.test(commands(text))]).toEqual([name, false]);
+    }
+    expect(commands(workflow)).not.toMatch(/GITHUB_OUTPUT|steps\.[a-z_-]+\.outputs/);
+
+    // The steps, run as they are written, on a job's file and the plan this checkout makes
+    // of it. `RUNNER_TEMP` is a directory of this test.
+    const job = {
+      repository: "someone/Some.Repo",
+      workflow: "someone/Some.Repo/.github/workflows/memory-benchmark-stand-in.yml@refs/pull/7/merge",
+      runId: "46654791303",
+      runAttempt: "1",
+      sha: "985cbf4e5d6c7b8a9f0e1d2c3b4a5968778695a4",
+      ref: "refs/pull/7/merge",
+      event: "pull_request",
+    };
+    let made = 0;
+    const runner = (planned) => {
+      const temp = join(scratch, `runner-${made++}`);
+      mkdirSync(temp);
+      writeFileSync(join(temp, "job.json"), JSON.stringify(job));
+      // `inPlace` is a shell script that is found where a step asks for `node`.
+      const bash = (text, inPlace) => {
+        let path = process.env.PATH;
+        if (inPlace !== undefined) {
+          const dir = join(temp, `in-place-${made++}`);
+          mkdirSync(dir);
+          writeFileSync(join(dir, "node"), `#!/bin/sh\n${inPlace}\n`, { mode: 0o755 });
+          path = `${dir}:${path}`;
+        }
+        return spawnSync("bash", ["-c", text], {
+          cwd: repo,
+          encoding: "utf8",
+          env: { PATH: path, RUNNER_TEMP: temp },
+        });
+      };
+      if (planned) expect(bash(script(PLAN)).status).toBe(0);
+      return { temp, bash };
+    };
+    // What the run step does before it starts anything: up to the line that starts the run.
+    const handed = script(RUN);
+    const before = handed.slice(0, handed.indexOf("ran=0\n"));
+    expect(before).toContain('providers="$(said providers)"');
+    const lists = `${before}echo "handed: $configurations / $arms / $providers"\n`;
+
+    // The plan of this job, whole: the lists are handed over, and the control says no.
+    const good = runner(true);
+    expect(readFileSync(join(good.temp, "plan.txt"), "utf8")).toMatch(/^Runs: claude-code \(/);
+    const said = good.bash(lists);
+    expect([said.status, said.stdout]).toEqual([0, "handed: claude-code / no-memory,agent-memory / anthropic\n"]);
+    const control = good.bash(script(PLAN_CONTROL));
+    expect([control.status, control.stdout, control.stderr]).toEqual([
+      0,
+      "control: asked as the plan of no job, the plan of this job hands over no list\n",
+      "",
+    ]);
+
+    // A plan that is not this job's, one that is another plan, and none: the step ends at
+    // the first list, with the program's sentence and nothing handed over.
+    const ends = (change, sentence) => {
+      const { temp, bash } = runner(true);
+      change(join(temp, "plan.json"), temp);
+      const ended = bash(lists);
+      expect([ended.status, ended.stdout, ended.stderr]).toEqual([1, "", `${sentence}\n`]);
+    };
+    const rewrite = (change) => (file) =>
+      writeFileSync(file, JSON.stringify(change(JSON.parse(readFileSync(file, "utf8")))));
+    ends(
+      rewrite((plan) => ({ ...plan, job: { ...plan.job, runAttempt: "2" } })),
+      "the plan is not of this job",
+    );
+    ends(
+      rewrite((plan) => ({ ...plan, run: [...plan.run, "codex"] })),
+      "the plan is not the one this checkout makes of the providers it says a proxy was started for",
+    );
+    ends(
+      rewrite((plan) => ({ ...plan, arms: [] })),
+      "the plan is not the one this checkout makes of the providers it says a proxy was started for",
+    );
+    ends((file) => writeFileSync(file, ""), "the file could not be read as a plan (it is not JSON)");
+    // A plan of no proxy is this checkout's plan and of this job, and runs nothing: the step
+    // ends at its own question, before anything is started.
+    const none = runner(false);
+    expect(none.bash(script(PLAN).replace(`--providers ${STANDS_IN_FOR} `, '--providers "" ')).status).toBe(0);
+    const nothing = none.bash(lists);
+    expect([nothing.status, nothing.stdout, nothing.stderr]).toEqual([
+      1,
+      "the plan's run is not answered by anthropic alone, which is the one provider this job has a proxy for\n",
+      "",
+    ]);
+
+    // The control fails where the program would hand a list over to anyone: of a plan that
+    // names no job, asked as the plan of no job, a list is said.
+    const open = runner(false);
+    expect(open.bash(script(PLAN).replace(` --job ${JOB_FILE}`, "")).status).toBe(0);
+    const failed = open.bash(script(PLAN_CONTROL));
+    expect([failed.status, failed.stdout]).toEqual([
+      1,
+      "the control ended with 0: a plan of this job was not refused as the plan of none\n",
+    ]);
+    // And where it is refused for another reason.
+    const other = runner(true);
+    writeFileSync(join(other.temp, "plan.json"), "{}");
+    expect(other.bash(script(PLAN_CONTROL)).stdout).toBe(
+      "the control was refused for another reason than that the plan is not of the job asked for\n",
+    );
+    // And where a list is printed beside a refusal, which the program does not do: a script
+    // in its place does.
+    const both = runner(true).bash(
+      script(PLAN_CONTROL),
+      'echo claude-code; echo "the plan is not of this job" >&2; exit 1',
+    );
+    expect([both.status, both.stdout]).toEqual([1, "the control printed a list\n"]);
+    // And where it says the same and ends with another status than a refusal's.
+    const ended = runner(true).bash(script(PLAN_CONTROL), 'echo "the plan is not of this job" >&2; exit 2');
+    expect([ended.status, ended.stdout]).toEqual([
+      1,
+      "the control ended with 2: a plan of this job was not refused as the plan of none\n",
+    ]);
+
+    // Before the proxy is started: which providers a proxy could be started for, asked of
+    // this checkout, which has to say the one this job's proxy stands in for.
+    const could = runner(false).bash(script(COULD));
+    expect([could.status, could.stdout]).toEqual([0, `a proxy could be started for: ${STANDS_IN_FOR}\n`]);
+    // Where the program names another provider, or none, the step ends before a proxy is started.
+    for (const [says, shown] of [
+      ["openai", "openai"],
+      [`not-${STANDS_IN_FOR},openai`, `not-${STANDS_IN_FOR},openai`],
+      ["", "no provider"],
+    ]) {
+      const not = runner(false).bash(script(COULD), `echo "${says}"`);
+      expect([says, not.status, not.stdout]).toEqual([
+        says,
+        1,
+        `a proxy could be started for: ${shown}\nno configuration could be run with ${STANDS_IN_FOR}, which this job's proxy stands in for\n`,
+      ]);
+    }
+    const among = runner(false).bash(script(COULD), `echo "openai,${STANDS_IN_FOR}"`);
+    expect([among.status, among.stdout]).toEqual([0, `a proxy could be started for: openai,${STANDS_IN_FOR}\n`]);
+    const unanswered = runner(false).bash(script(COULD), "exit 1");
+    expect([unanswered.status, unanswered.stdout]).toEqual([1, ""]);
+    expect(names.indexOf(COULD)).toBeLessThan(names.indexOf(START));
+  });
+
   it("asks whether the counts agree twice: of states that are not the last, and of the last", () => {
     // The order that makes each answer mean something.
-    const order = [START, RUN, CONTROL, STOP, AGREE, QUALIFY, AGAIN, NAMES];
+    const order = [AUDIT, INSTALL, COULD, START, PLAN, PLAN_CONTROL, RUN, CONTROL, STOP, AGREE, QUALIFY, AGAIN, NAMES];
     expect(names.filter((name) => order.includes(name))).toEqual(order);
     const asking = steps.filter(([, text]) => commands(text).includes("agree.js")).map(([name]) => name);
     expect(asking).toEqual([CONTROL, AGREE]);
@@ -241,12 +440,14 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
       asked.map((name) => `${name}.json`).sort(),
     );
     expect(kept).toContain("job.json");
-    // The two states are among them.
+    // The two states and the plan are among them.
+    expect(asked).toContain("plan");
     expect(asked).toContain("provider");
     expect(asked).toContain(PROXY_FILES[STANDS_IN_FOR].replace(/\.json$/, ""));
     // Everything else that is kept is what a command printed, the copies qualify.js was given,
     // or what a program said of the files.
     expect(kept.filter((name) => !name.endsWith(".json")).filter((name) => !name.endsWith("-output.txt"))).toEqual([
+      "plan.txt",
       "agree.txt",
       "evidence",
       "qualified.txt",
