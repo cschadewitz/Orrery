@@ -58,3 +58,21 @@ it("is handled by the main process, and not admitted during a reserved update dr
   expect(drain).toContain('"orca:agents.list"');
   expect(drain).not.toContain('"orca:agents.ping"');
 });
+
+it("sends agents.detect on its own channel and lets main answer it, also during a drain (#1370)", async () => {
+  const { bridge, invoke } = preload();
+  const answer = {
+    ok: true,
+    result: { host: { platform: "linux", arch: "x64" }, commands: [], asOf: "2026-03-01T09:00:00.000Z" },
+  };
+  invoke.mockResolvedValueOnce(answer);
+  await expect(bridge.agents.detect!({ commands: ["codex-acp"] })).resolves.toEqual(answer);
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orca:agents.detect", { commands: ["codex-acp"] }]);
+  invoke.mockResolvedValueOnce(answer);
+  await bridge.agents.detect!();
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orca:agents.detect", {}]);
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  expect(main).toMatch(/handle\("orca:agents\.detect",[^\n]*client\(\)\.agentsDetect\(params\)\)/);
+  const drain = /const drainCompletionChannels = new Set\(\[([\s\S]*?)\]\);/.exec(main)?.[1] ?? "";
+  expect(drain).toContain('"orca:agents.detect"');
+});

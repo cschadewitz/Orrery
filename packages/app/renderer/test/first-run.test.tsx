@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Directory review controls and safe refusal handling, with no automatic setup, provider or launch. */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FirstRunAgentCheck, FirstRunBridge, FirstRunStatus } from "../../src/first-run-contract.js";
 import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
@@ -316,20 +316,25 @@ function pendingStatus() {
   return { promise, resolve };
 }
 it.each([
-  ["missing", /set the approved executable to an absolute path/],
-  ["unavailable", /Check the configured path, file access and runtime prerequisites/],
-  ["architecture", /Select an approved matching build in Config/],
-  ["handshake-required", /Executable file observed/],
+  ["missing", "Not found. Executable missing from the app PATH"],
+  ["unavailable", "Something is there that could not be read as a program."],
+  ["architecture", "Found, but built for another processor."],
+  ["handshake-required", "Found. Executable file observed"],
 ] as const)(
-  "shows actionable %s recovery while retaining unknown compatibility and the exact-command hold",
-  async (state, recovery) => {
+  "says the %s check in one line per agent, with no line that is always the same (#1370)",
+  async (state, line) => {
     setup({ status: async () => ({ ok: true, result: configReview(state) }), bindConfiguration: vi.fn() });
-    await screen.findByText(recovery);
-    expect(screen.getByText(/Agent\/version support: unknown. Installed version: unknown/)).toBeTruthy();
-    expect(screen.getByText(/ACP: not checked. Sign-in: unknown/)).toBeTruthy();
-    expect(screen.getByText(/Exact-command approval: unsupported \(#594\)/)).toBeTruthy();
-    expect(screen.getByText(/If sign-in is required or expired, use the provider's own sign-in flow/)).toBeTruthy();
-    expect(screen.getByText(/installed identity is unverified/)).toBeTruthy();
+    const item = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`[data-agent-check="${state}"]`);
+      if (!found) throw new Error("no check line yet");
+      return found;
+    });
+    expect(item.textContent).toContain("local");
+    expect(item.textContent).toContain(line);
+    expect(document.querySelectorAll("[data-agent-check]")).toHaveLength(1);
+    // The constants are gone: they said the same thing for every agent on every computer.
+    for (const constant of [/Agent\/version support/, /ACP: not checked/, /Sign-in: unknown/, /Exact-command approval/])
+      expect(screen.queryByText(constant)).toBeNull();
   },
 );
 it("cancels a configuration review without binding or connecting and restores section focus", async () => {

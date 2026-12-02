@@ -38,6 +38,10 @@ import type { PreflightParams, PreflightResult } from "../configuration-launch-c
 import {
   AGENTS_LIST_METHOD,
   AGENTS_PING_METHOD,
+  AGENTS_DETECT_METHOD,
+  AgentsDetectResultSchema,
+  type AgentsDetectParams,
+  type AgentsDetectResult,
   ARTIFACTS_GET_METHOD,
   ARTIFACTS_LIST_METHOD,
   AgentsListResultSchema,
@@ -714,6 +718,11 @@ export class DaemonClient {
    */
   agentsPing(params: AgentsPingParams): Promise<AgentsPingResult> {
     return this.call(AGENTS_PING_METHOD, params, AgentsPingResultSchema);
+  }
+
+  /** Which agent commands resolve on the daemon's machine (#1370); the daemon runs none of them. */
+  agentsDetect(params: AgentsDetectParams = {}): Promise<AgentsDetectResult> {
+    return this.call(AGENTS_DETECT_METHOD, params, AgentsDetectResultSchema);
   }
 
   /**

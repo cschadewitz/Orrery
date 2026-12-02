@@ -8,8 +8,9 @@ save and apply, restarts the daemon when the change needs it, and runs **Test co
 Cancelling before the last step writes nothing.
 
 The app installs nothing. It shows the install and sign-in commands below for you to run in a
-terminal, and looks for the command on the computer running the app (the daemon starts the agent
-where it runs, so Test connection is the check that counts).
+terminal, and looks for the command where the daemon runs, without running it (`agents.detect`,
+#1370; against a daemon older than that, on the computer running the app). Test connection is still
+the check that counts: finding the file says nothing about whether the agent starts.
 
 GitHub Copilot CLI can also be signed in from the app (#1372). **Sign in to GitHub Copilot CLI**
 runs its own device-code sign-in on this computer, `<command> login --device-code` with the

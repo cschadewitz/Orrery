@@ -110,6 +110,10 @@ import {
   type SecretsListResult,
   AGENTS_LIST_METHOD,
   AGENTS_PING_METHOD,
+  AGENTS_DETECT_METHOD,
+  AgentsDetectParamsSchema,
+  type AgentsDetectParams,
+  type AgentsDetectResult,
   ARTIFACTS_GET_METHOD,
   ARTIFACTS_LIST_METHOD,
   AgentsListParamsSchema,
@@ -261,6 +265,7 @@ import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
+import { detectAgentCommands } from "./agent-detect.js";
 
 export interface MethodContext {
   /**
@@ -991,9 +996,16 @@ export const planControlMethods: MethodTable = {
   [RISKS_UPDATE_METHOD]: risksUpdate,
 };
 
+/** `agents.detect` (#1370): which agent commands resolve on this machine, looked at and never run. */
+export const agentsDetect: Method<AgentsDetectParams, AgentsDetectResult> = {
+  params: AgentsDetectParamsSchema,
+  handle: (params) => detectAgentCommands(params),
+};
+
 export const agentMethods: MethodTable = {
   [AGENTS_LIST_METHOD]: agentsList,
   [AGENTS_PING_METHOD]: agentsPing,
+  [AGENTS_DETECT_METHOD]: agentsDetect,
 };
 
 /**

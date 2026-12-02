@@ -12,7 +12,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { AgentView, AgentsListResult, ConfigApplyResult, NotificationMessage } from "@orca/protocol";
+import type {
+  AgentView,
+  AgentsDetectResult,
+  AgentsListResult,
+  ConfigApplyResult,
+  NotificationMessage,
+} from "@orca/protocol";
 import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
 import type { AgentCommandLookup } from "../../src/agent-presets.js";
 import type { AgentSignInView } from "../../src/daemon-connection.js";
@@ -107,9 +113,18 @@ const EMPTY: AgentsListResult = { agents: [], claims: [], asOf: AS_OF };
 type Detect = (params: { command: string }) => Promise<BridgeResult<AgentCommandLookup>>;
 
 function mount(
-  options: { found?: boolean; restart?: DaemonRestartState["phase"]; detect?: Detect; reconnects?: boolean } = {},
+  options: {
+    found?: boolean;
+    restart?: DaemonRestartState["phase"];
+    detect?: Detect;
+    reconnects?: boolean;
+    /** The daemon answers `agents.detect` (#1370) with this for every command. */
+    daemon?: AgentsDetectResult["commands"][number]["state"];
+  } = {},
 ) {
-  fake = installBridge({ connection: live });
+  fake = installBridge({
+    connection: options.daemon ? { ...live, methods: [...(live.methods ?? []), "agents.detect"] } : live,
+  });
   fake.script({ "agents.list": () => ({ ok: true, result: EMPTY }) });
   const detects: string[] = [];
   const restarts: (string | undefined)[] = [];
@@ -117,6 +132,25 @@ function mount(
   if (options.reconnects)
     // Main's connection target: a restart that reconnects moves it to a new epoch.
     Object.assign(fake.bridge, { daemonConnection: { read: () => ({ epoch }) } });
+  const daemonDetects: string[][] = [];
+  if (options.daemon) {
+    const state = options.daemon;
+    Object.assign(fake.bridge.agents, {
+      detect: async ({ commands = [] }: { commands?: string[] } = {}): Promise<BridgeResult<AgentsDetectResult>> => {
+        daemonDetects.push(commands);
+        return {
+          ok: true,
+          result: {
+            host: { platform: "linux", arch: "arm64" },
+            commands: commands.map((command) =>
+              state === "found" ? { command, state, path: `/srv/bin/${command}` } : { command, state },
+            ),
+            asOf: AS_OF,
+          },
+        };
+      },
+    });
+  }
   Object.assign(fake.bridge, {
     agentConnect: {
       detect:
@@ -151,7 +185,7 @@ function mount(
       <AgentsSurface connection="live" />
     </h.Providers>,
   );
-  return { detects, restarts };
+  return { detects, restarts, daemonDetects };
 }
 
 const panel = () => screen.getByRole("complementary", { name: "Connect an agent" });
@@ -218,6 +252,25 @@ describe("Connect an agent", () => {
     expect(s.log).toEqual(["validate", "save", "apply"]);
     expect(restarts).toEqual([undefined]);
     expect(fake.calls.filter((c) => c.method === "agents.ping").map((c) => c.params)).toEqual([{ agentId: "gemini" }]);
+  });
+
+  it("looks where the daemon runs when the daemon answers agents.detect, not on this computer (#1370)", async () => {
+    studio.current = fakeStudio().port;
+    const { detects, daemonDetects } = mount({ daemon: "found" });
+    await open();
+    next();
+    await within(panel()).findByText("Found at /srv/bin/claude-agent-acp");
+    expect(daemonDetects).toEqual([["claude-agent-acp"]]);
+    expect(detects).toEqual([]);
+    cleanup();
+    studio.current = fakeStudio().port;
+    mount({ daemon: "missing" });
+    await open();
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    next();
+    next();
+    expect(panel().textContent).toContain("The command was not found where the daemon runs.");
   });
 
   it("shows the install command for a command it cannot find, and saves only once told to", async () => {
