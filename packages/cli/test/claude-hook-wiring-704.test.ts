@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, SshHostSchema, silentLogger, type Logger } from "@orca/core";
 import {
   CLAUDE_HOOK_VERIFIED_ADAPTERS,
@@ -34,7 +34,10 @@ import { childBundle } from "@orca/testing/child-bundle";
 import { makeSessionFactory, NATIVE_TOOL_HOOK_EXPERIMENTAL, orcaProtectedPaths } from "../src/bootstrap.js";
 
 const dirs: string[] = [];
+// The hook's own wiring, with project memory off; the #1399 cases below turn it on.
+beforeEach(() => vi.stubEnv("ORCA_INCUBATING", ""));
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
 
@@ -381,6 +384,23 @@ describe("installing the hook", () => {
       expect(remote.seen.meta).toBeUndefined();
     }
   });
+
+  it("with project memory on, sets Claude Code's memory switch beside the hook's settings (#1399)", async () => {
+    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    try {
+      const t = await setup(CLAUDE);
+      const session = await t.open();
+      const settings = (t.seen.meta as { claudeCode: { options: { settings: Record<string, unknown> } } }).claudeCode
+        .options.settings;
+      expect(settings["hooks"]).toBeDefined();
+      expect(settings["autoMemoryEnabled"]).toBe(false);
+      expect(settings["env"]).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+      expect(session.ownMemory).toMatchObject({ asked: "off", switch: "claude-code-settings", state: "off" });
+      await session.close();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("installing the hook in Codex (#705)", () => {
@@ -711,4 +731,29 @@ describe("installing the hook in Codex (#705)", () => {
       message: expect.stringContaining("verified the hook only with"),
     });
   });
+
+  it.skipIf(script === undefined || process.platform === "win32")(
+    "with project memory on, hands Codex its memories switch in the same CODEX_CONFIG as the hook (#1399)",
+    async () => {
+      vi.stubEnv("ORCA_INCUBATING", "project-memory");
+      try {
+        const t = await codexSetup();
+        const session = await t.open();
+        const config = JSON.parse(t.seen.options!.env!["CODEX_CONFIG"]!) as Record<string, unknown>;
+        expect(config["model"]).toBe("m");
+        expect(config["features"]).toEqual({ memories: false });
+        expect(config["hooks"]).toBeDefined();
+        expect(session.ownMemory).toEqual({
+          asked: "off",
+          switch: "codex-config",
+          state: "off",
+          observed: true,
+          agentInfo: CODEX,
+        });
+        await session.close();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 });

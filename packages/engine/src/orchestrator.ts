@@ -3446,6 +3446,7 @@ export class Orchestrator {
           cwd: rc.workspace.cwd,
           ...(applied !== undefined ? { model: applied } : {}),
           ...(continuity ? { continuity } : {}),
+          ...(session.ownMemory ? { ownMemory: session.ownMemory } : {}),
         },
       });
       this.keepHookTelemetry(rc, agent, session, current);

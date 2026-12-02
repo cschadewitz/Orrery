@@ -100,3 +100,56 @@ edges: [{ from: work, to: next }, { from: next, to: done }]
     for (const close of closes.slice(1)) expect(close).toHaveBeenCalledTimes(1);
   },
 );
+
+it("records what the session factory did about the agent's own memory, and nothing when it did nothing (#1399)", async () => {
+  const stores = memoryStores();
+  const ownMemory = {
+    asked: "off" as const,
+    switch: "claude-code-settings" as const,
+    state: "off" as const,
+    observed: true,
+    agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" },
+  };
+  let n = 0;
+  const orchestrator = new Orchestrator({
+    stores,
+    logger: silentLogger,
+    agents: new AgentRegistry()
+      .addHost(new LocalHost({ id: "local", type: "local" }))
+      .addAgent(AgentSpecSchema.parse({ id: "fake", command: "unused" })),
+    workflows: new WorkflowRegistry().register(
+      parseWorkflow(`
+id: memory
+name: memory
+start: work
+nodes:
+  work: { type: agent, agent: fake, prompt: "go" }
+  next: { type: agent, agent: fake, prompt: "again" }
+  done: { type: end }
+edges: [{ from: work, to: next }, { from: next, to: done }]
+`),
+    ),
+    templates: new TemplateRegistry(),
+    workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+    sessionFactory: async (opts) => ({
+      id: `sess_${++n}`,
+      agentId: opts.agent.id,
+      hostId: opts.host.id,
+      cwd: opts.cwd,
+      acpSessionId: "acp",
+      closed: new Promise(() => {}),
+      configOptions: [],
+      setConfigOption: async () => [],
+      prompt: async () => ({ stopReason: "end_turn" as const, durationMs: 1 }),
+      onUpdate: () => () => {},
+      cancel: async () => {},
+      close: async () => {},
+      // The first session's factory set the switch; the second's did nothing (project memory off).
+      ...(n === 1 ? { ownMemory } : {}),
+    }),
+  });
+  const result = await orchestrator.startAndRun({ workflowId: "memory" });
+  expect(result.run.status).toBe("completed");
+  const opened = (await stores.events.read(result.run.id)).filter((e) => e.type === "agent.session.opened");
+  expect(opened.map((e) => (e.payload as { ownMemory?: unknown }).ownMemory)).toEqual([ownMemory, undefined]);
+});
