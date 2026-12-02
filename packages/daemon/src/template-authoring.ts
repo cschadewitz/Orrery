@@ -41,7 +41,14 @@ import { coveredBy, templateCreateTarget } from "./workflow-drafts.js";
 type Diagnostic = TemplateSourceReview["errors"][number];
 type Source = { key: string; path: string; text: string; revision: string; template?: PromptTemplate };
 type WorkflowSource = { key: string; path: string; text: string; revision: string; workflow: WorkflowDefinition };
-type Loaded = { view: ConfigGetResult; sources: Source[]; workflows: WorkflowSource[]; snapshot: TemplateCatalog };
+type Loaded = {
+  view: ConfigGetResult;
+  sources: Source[];
+  workflows: WorkflowSource[];
+  /** Configured workflows that could not be parsed, so their template references are unknown. */
+  unparsedWorkflows: string[];
+  snapshot: TemplateCatalog;
+};
 export interface TemplateAuthoringOptions {
   baseDir: string;
   readConfig(): Promise<ConfigGetResult>;
@@ -224,6 +231,7 @@ export class TemplateAuthoringService {
       sources.push({ key: assetKey(path), path, text, revision: sha256(text) });
     }
     const errors: Diagnostic[] = [];
+    const unparsedWorkflows: string[] = [];
     for (const path of workflowPaths) {
       const text = await this.text(path);
       workflowDigests.set(path, sha256(text));
@@ -236,6 +244,7 @@ export class TemplateAuthoringService {
           workflow: parseWorkflow(text, path),
         });
       } catch {
+        unparsedWorkflows.push(path);
         errors.push({
           code: "invalid",
           message: "A configured workflow cannot be parsed. Repair its source before template publication.",
@@ -307,7 +316,21 @@ export class TemplateAuthoringService {
       )
         ? { folder: where.folder, covered: true }
         : { folder: where.folder, covered: false, pattern: `${where.folder === "." ? "" : `${where.folder}/`}**/*.md` };
-    return { view, sources, workflows, snapshot };
+    return { view, sources, workflows, unparsedWorkflows, snapshot };
+  }
+  /**
+   * What uses the template at `key`, and which configured sources could not be read for uses
+   * (#1378): a workflow that does not parse, or another template whose source does not parse.
+   * An empty `usedBy` proves nothing while `unchecked` is not empty.
+   */
+  private uses(loaded: Loaded, key: string): { usedBy: string[]; unchecked: string[] } {
+    return {
+      usedBy: loaded.snapshot.assets.find((asset) => asset.key === key)?.usedBy ?? [],
+      unchecked: [
+        ...loaded.unparsedWorkflows,
+        ...loaded.sources.filter((item) => item.key !== key && !item.template).map((item) => item.path),
+      ].map((path) => this.display(path)),
+    };
   }
   async read(target: TemplateSourceCandidate["target"], authorize: () => Promise<void>): Promise<TemplateCatalog> {
     await authorize();
@@ -627,28 +650,41 @@ export class TemplateAuthoringService {
       const source = loaded.sources.find((item) => item.key === params.key);
       if (!source || source.revision !== params.expectedSourceRevision)
         refuse("Prompt template changed since it was read. Read the catalog and review the delete again.");
-      const usedBy = loaded.snapshot.assets.find((asset) => asset.key === source.key)?.usedBy ?? [];
       const path = this.display(source.path);
-      if (params.validateOnly) return { written: false, path, usedBy, snapshot: loaded.snapshot };
-      if (usedBy.length)
-        invalid(
-          `Prompt template ${source.template?.id ?? path} is used by ${usedBy.map(useLabel).join(", ")}. Choose another template there first, then delete it.`,
-        );
+      const { usedBy, unchecked } = this.uses(loaded, source.key);
+      if (params.validateOnly) return { written: false, path, usedBy, unchecked, snapshot: loaded.snapshot };
+      const unused = (scan: { usedBy: string[]; unchecked: string[] }) => {
+        if (scan.usedBy.length)
+          invalid(
+            `Prompt template ${source.template?.id ?? path} is used by ${scan.usedBy.map(useLabel).join(", ")}. Choose another template there first, then delete it.`,
+          );
+        // Fail closed: a source that cannot be read for references may use this template.
+        if (scan.unchecked.length)
+          invalid(
+            `Could not check ${scan.unchecked.join(", ")} for uses of this template, because ${scan.unchecked.length === 1 ? "it does" : "they do"} not parse. Repair ${scan.unchecked.length === 1 ? "it" : "them"} first, then delete it.`,
+          );
+      };
+      unused({ usedBy, unchecked });
       await this.writable(source.path);
-      const stat = await lstat(source.path);
-      if (!stat.isFile() || stat.isSymbolicLink()) invalid("Prompt template is no longer a regular file.");
+      const reviewed = await lstat(source.path, { bigint: true });
+      if (!reviewed.isFile() || reviewed.isSymbolicLink()) invalid("Prompt template is no longer a regular file.");
       await authorize();
+      // The final guard: the same fence, the same bytes, a complete scan with no use, the same file.
       const current = await this.loaded(params.target);
       this.fence(current, params);
       if (current.sources.find((item) => item.key === params.key)?.revision !== params.expectedSourceRevision)
         refuse("Prompt template changed since it was read. Read the catalog and review the delete again.");
+      unused(this.uses(current, params.key));
+      const now = await lstat(source.path, { bigint: true });
+      if (!now.isFile() || now.isSymbolicLink() || now.dev !== reviewed.dev || now.ino !== reviewed.ino)
+        refuse("Prompt template file was replaced since it was read. Read the catalog and review the delete again.");
       await unlink(source.path);
       await this.options.changed();
       const snapshot = (await this.loaded(params.target)).snapshot;
       await authorize();
       if (snapshot.assets.some((asset) => asset.key === params.key))
         refuse("Prompt template came back before acknowledgement. Read and reconcile.");
-      return { written: true, path, usedBy: [], snapshot };
+      return { written: true, path, usedBy: [], unchecked: [], snapshot };
     });
   }
   async publish(params: TemplatePublicationParams, authorize: () => Promise<void>): Promise<ConfigApplyResult> {

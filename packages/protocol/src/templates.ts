@@ -141,6 +141,12 @@ export const TemplateDeleteResultSchema = z.object({
   path: z.string(),
   /** `workflow:step` and `template:id` uses; a delete is refused while any remain. */
   usedBy: z.array(z.string()),
+  /**
+   * Configured workflows and other templates that could not be parsed, so could not be checked
+   * for uses. An empty `usedBy` means unused only when this is empty too; a delete is refused
+   * otherwise.
+   */
+  unchecked: z.array(z.string()),
   snapshot: TemplateCatalogSchema,
 });
 export const TemplatePublicationParamsSchema = z.strictObject({
