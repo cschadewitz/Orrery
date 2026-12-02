@@ -1805,6 +1805,40 @@ describe("asks through ORCA's policy (#1159)", () => {
     await session.close();
   });
 
+  it("keeps a held reason until Codex accepts a turn/start carrying it (#1174)", async () => {
+    const askPermission = vi.fn(async (_req: acp.RequestPermissionRequest, invocation?: PermissionInvocation) => {
+      invocation?.onNote?.("use the fixture instead");
+      return "decline";
+    });
+    const NOTE = `A person declined "/bin/bash -lc 'cat src/a.ts'" and wrote this note: use the fixture instead`;
+    const c = asking((n) => (n === 1 ? [{ method: "item/commandExecution/requestApproval", params: COMMAND() }] : []));
+    let starts = 0;
+    const s = scriptedHost({
+      ...c.table,
+      "turn/start": (msg, peer) => {
+        // The second start is refused outright: Codex did not take the turn, nor the note with it.
+        if (++starts === 2) {
+          peer.say({ id: msg.id, error: { code: -32600, message: "turn refused" } });
+          return NO_ANSWER;
+        }
+        return c.table["turn/start"]!(msg, peer);
+      },
+    });
+    const session = await open(s.host, { askPermission, agent: withPolicy({ default: "ask" }) });
+    await session.prompt("first");
+    // The scripted Codex answers turn/steer with an error: the note is held for the next prompt.
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    await expect(session.prompt("refused")).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
+    await session.prompt("accepted");
+    await session.prompt("after");
+    const texts = s.peer.received
+      .filter((m) => m.method === "turn/start")
+      .map((m) => (m.params as { input: { text: string }[] }).input.map((i) => i.text));
+    expect(texts).toEqual([["first"], [NOTE, "refused"], [NOTE, "accepted"], ["after"]]);
+    await session.close();
+  });
+
   it("answers only one-time decisions, whatever the policy or the person says, for every ask kind", async () => {
     const kinds: Ask[] = [
       { method: "item/commandExecution/requestApproval", params: COMMAND() },

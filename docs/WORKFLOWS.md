@@ -656,8 +656,12 @@ Codex's `decline` carries no message, so when a person declines an ask and write
 the answer, ORCA hands the note to the model itself (#1174): once the decline is answered it
 steers the running turn (`turn/steer`, bound to that turn's id) with "A person declined …
 and wrote this note: …". A turn that already ended, or that Codex will not steer (a review or
-a compaction), gets the note ahead of the next prompt instead. A note beside an allow is not
-sent. Only a live answer carries a note to the session.
+a compaction: Codex answers the steer with an error), gets the note ahead of the next prompt
+instead, and keeps it until Codex accepts a turn that carries it: a prompt that is cancelled
+before it starts, or whose `turn/start` Codex refuses, does not use it up. A steer with no usable
+answer (it timed out, or the connection ended) may have reached the turn, so the note is not sent
+again; it stays in the run log beside the answer, and the session logs the miss. A note beside an
+allow is not sent. Only a live answer carries a note to the session.
 
 When the app-server exits under a session, the running turn fails, an ask it raised is never
 answered, and the next prompt starts a new app-server on the same thread (`thread/resume`, held
