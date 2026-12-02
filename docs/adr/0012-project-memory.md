@@ -37,6 +37,12 @@ runs, and what was learned in one repository must not leak into another.
   - **Owner**: `shared`, or one `user` (a principal). User memory is the daemon owner's only for
     now; the owner is stored on every entry from the first version, so per‑person memory is
     additive later.
+    A user's entries placed everywhere live outside every workspace store, in that OS account's
+    **user‑memory home** (`orca-user-memory` in its state directory: `$XDG_STATE_HOME` or
+    `~/.local/state`, `~/Library/Application Support`, `%LOCALAPPDATA%`). The home has its own
+    identity and owner‑only permissions, laid out like a store's workspace identity, is bound to
+    the principal it was first opened for, and keeps only that principal's entries placed
+    everywhere; every other entry lives in its workspace's store.
   - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
     `repo` (the remote the workspace's checkout fetches from).
     Two remotes are one repo only where a rule establishes it. A host with a documented
