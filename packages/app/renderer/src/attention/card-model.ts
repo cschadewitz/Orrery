@@ -119,9 +119,10 @@ export const PERMISSION_DETAIL_LIMIT = 20_000;
  * The text an agent shows with a permission ask, verbatim: the text content of the ask's tool
  * call (`context.toolCall.content`), such as the plan Claude asks to start on (`ExitPlanMode`,
  * #1135). Only text the agent put there; nothing is summarised or rendered. Undefined when the
- * ask carries none.
+ * ask carries none. Beyond `PERMISSION_DETAIL_LIMIT` the text is cut and `cut` is set: then the
+ * card must not let a person allow what they could not read whole.
  */
-export function permissionDetail(context: Record<string, unknown>): string | undefined {
+export function permissionDetail(context: Record<string, unknown>): { text: string; cut: boolean } | undefined {
   const toolCall = context["toolCall"];
   if (typeof toolCall !== "object" || toolCall === null) return undefined;
   const content = (toolCall as { content?: unknown }).content;
@@ -137,9 +138,16 @@ export function permissionDetail(context: Record<string, unknown>): string | und
   if (texts.length === 0) return undefined;
   const joined = texts.join("\n\n");
   return joined.length > PERMISSION_DETAIL_LIMIT
-    ? `${joined.slice(0, PERMISSION_DETAIL_LIMIT)}\n… (cut at ${PERMISSION_DETAIL_LIMIT} characters)`
-    : joined;
+    ? {
+        text: `${joined.slice(0, PERMISSION_DETAIL_LIMIT)}\n… (cut at ${PERMISSION_DETAIL_LIMIT} characters)`,
+        cut: true,
+      }
+    : { text: joined, cut: false };
 }
+
+/** Said on a card whose agent text was cut: it can be declined, not allowed. */
+export const PERMISSION_DETAIL_CUT_NOTE =
+  "This is longer than ORCA shows whole, so it can only be declined from here, not allowed.";
 
 /**
  * The exact thing a permission ask is about, for the card's mono block.

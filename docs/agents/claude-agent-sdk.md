@@ -385,7 +385,9 @@ without asking anybody. An option's preview is not shown. MCP servers' own forms
 put to a person on this route.
 
 When Claude has planned and asks to start (`ExitPlanMode`), the permission card shows its plan as
-plain text, cut at 20,000 characters. **Allow** lets Claude start, in the session's usual
+plain text, line breaks and indentation kept, in a box that scrolls on its own. A plan longer than
+the 20,000 characters the card shows is not put to anybody, and no rule approves it: Claude is
+told to keep planning and ask again with a shorter plan. **Allow** lets Claude start, in the session's usual
 permission mode: approving a plan never loosens what ORCA asks you about afterwards. **Decline**
 keeps Claude planning, and the note you write with it is sent to Claude, so say what to change.
 

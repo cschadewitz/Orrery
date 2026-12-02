@@ -81,6 +81,13 @@ export function declinedWith(note: string | undefined): string {
 const STATE_ONLY_TOOLS: ReadonlySet<string> = new Set(["TodoWrite"]);
 
 /** What Claude (and so the model) is told. Fixed text: nothing a person or the CLI wrote. */
+/**
+ * The most of Claude's plan a person is shown on the permission card (#1135), the app's
+ * `PERMISSION_DETAIL_LIMIT`. A longer plan is refused before anyone is asked: nobody approves a
+ * plan they could not read whole, and Claude stays in plan mode to shorten it.
+ */
+export const CLAUDE_PLAN_REVIEW_LIMIT = 20_000;
+
 export const CLAUDE_SDK_DENIALS = {
   search:
     "ORCA does not run recursive searches (Glob, Grep) for a Claude Agent SDK session: what they visit cannot be checked. Read the files instead.",
@@ -101,6 +108,8 @@ export const CLAUDE_SDK_DENIALS = {
   questionRefused: "ORCA could not show this question to a person; it was not asked.",
   /** Claude's question, asked, with no answer (the run went unattended, or the ask was retired). */
   questionUnanswered: "Nobody answered the question.",
+  /** Claude's plan (#1135) is longer than a person is shown whole. */
+  planTooLong: `The plan is longer than ORCA shows a person whole (${CLAUDE_PLAN_REVIEW_LIMIT} characters), so nobody was asked to approve it. Keep planning, and ask again with a shorter plan.`,
 } as const;
 
 /** The turn an ask belongs to, while it is live (not ended, not cancelled). */
@@ -380,6 +389,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const turn = o.liveTurn();
     if (!turn || ctx.signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
     if (toolName === CLAUDE_ASK_USER_QUESTION) return question(toolInput, toolUseId, turn, ctx.signal, refuse);
+    // Before any rule or person: a plan nobody could read whole is not approved by anyone.
+    if ((planOf(toolName, toolInput)?.length ?? 0) > CLAUDE_PLAN_REVIEW_LIMIT)
+      return refuse("plan:too-long", CLAUDE_SDK_DENIALS.planTooLong);
     // A person's note with their answer (#1122): told to the model only with their decline.
     let answerNote: string | undefined;
     const invocation: PermissionInvocation = {

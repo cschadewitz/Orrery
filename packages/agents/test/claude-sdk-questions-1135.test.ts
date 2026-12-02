@@ -16,6 +16,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ElicitationAnswer, ElicitationForm } from "@orca/core";
 import {
+  CLAUDE_PLAN_REVIEW_LIMIT,
   CLAUDE_SDK_DENIALS,
   answeredAskUserQuestion,
   askUserQuestionForm,
@@ -285,6 +286,46 @@ describe("Claude's plan on the SDK route (#1135)", () => {
         .at(-1)!,
     ) as { answer: Answer };
     expect(answer.answer).toMatchObject({ behavior: "deny", message: CLAUDE_SDK_DENIALS.declined });
+  });
+
+  it("asks nobody to approve a plan longer than a person is shown, even with a rule that allows it, and keeps Claude planning", async () => {
+    let asked = 0;
+    const decisions: string[] = [];
+    const session = await open({
+      agent: {
+        id: "claude-sdk",
+        cancelGraceMs: 2_000,
+        permissions: { rules: [{ match: { titlePattern: "." }, decision: "allow" }] },
+      },
+      askPermission: async () => {
+        asked++;
+        return "allow";
+      },
+      onPermission: (info) => decisions.push(info.decision),
+    });
+    const reply = async (plan: string) => {
+      const events: SessionUpdateEvent[] = [];
+      const off = session.onUpdate((e) => events.push(e));
+      await session.prompt(`call ${JSON.stringify({ name: "ExitPlanMode", input: { plan }, asks: true })}`);
+      off();
+      return (
+        JSON.parse(
+          events
+            .filter((e) => e.summary.kind === "agent_message_chunk")
+            .map((e) => e.summary.text ?? "")
+            .at(-1)!,
+        ) as { answer: Answer }
+      ).answer;
+    };
+    expect(await reply("x".repeat(CLAUDE_PLAN_REVIEW_LIMIT + 1))).toMatchObject({
+      behavior: "deny",
+      message: CLAUDE_SDK_DENIALS.planTooLong,
+    });
+    expect(asked).toBe(0);
+    expect(decisions).toContain("plan:too-long");
+    // At the limit it is shown whole, and asked as usual.
+    expect(await reply("x".repeat(CLAUDE_PLAN_REVIEW_LIMIT))).toMatchObject({ behavior: "allow" });
+    expect(asked).toBe(1);
   });
 
   it("adds no shown text to any other ask", async () => {
