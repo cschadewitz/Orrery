@@ -1644,15 +1644,17 @@ within.
 **Deleting a workflow (protocol 2.39, #1378).** `deleteWorkflow` with `validateOnly` reviews
 a published workflow's delete: the file's `path` and `sourceRevision`, what refers to it
 (`usedBy`: `setting:program.workflow`, `setting:program.itemWorkflow`, and
-`workflow:<id>:<node>` for a `subworkflow` step, a loop or parallel body or branch, or a literal
-`forEach.workflow` in another workflow, inline graphs included), the configured workflow files
-that do not parse (`unchecked`) and how many unpublished drafts of it exist (`drafts`). The
+`workflow:<id>:<node>` for a `subworkflow` step or a loop or parallel body or branch in another
+workflow, inline graphs included), what could not be checked (`unchecked`: configured workflow
+files that do not parse, and `workflow:<id>:<node>` for a `forEach.workflow` chosen at run time,
+which may name it unless it is a quoted literal) and how many unpublished drafts of it exist
+(`drafts`). The
 delete names the reviewed `expectedSourceRevision`, and is `CONFIG_INVALID` while anything
 refers to it, while any file is unchecked, while a draft exists, or while another file
 registers the same id: it never leaves a reference dangling and never rewrites one. Under the
 configuration writer lock it checks all of that again against the same file, removes the file
 and its `.layout` sidecar, and applies a configuration generation without the workflow,
-putting both back if activation is refused. A workflow that was never published is discarded,
+putting back the bytes that last check read if activation is refused. A workflow that was never published is discarded,
 not deleted. Past runs keep reading the definition their store recorded when they started.
 
 ## Remaining capability and acceptance work

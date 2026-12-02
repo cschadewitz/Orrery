@@ -31,7 +31,9 @@ edges:
 const OLD = workflow("old");
 const caller: DraftCaller = { principalId: "casey", read: async () => {}, write: async () => {} };
 
-async function fixture(options: { activation?: "invalid"; config?: string } = {}) {
+async function fixture(
+  options: { activation?: "invalid"; config?: string; editOnRead?: { call: number; text: string } } = {},
+) {
   const dir = await mkdtemp(join(tmpdir(), "orca-workflow-delete-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows", ".layout"), { recursive: true });
@@ -46,7 +48,9 @@ async function fixture(options: { activation?: "invalid"; config?: string } = {}
   await writeFile(layout, JSON.stringify({ v: 1, workflowId: "old", graphs: {} }));
   await writeFile(join(dir, "workflows", "keep.yaml"), workflow("keep"));
   const config = new ConfigModel({ configDir: dir });
+  let reads = 0;
   const readConfig = async () => {
+    if (++reads === options.editOnRead?.call) await writeFile(file, options.editOnRead.text);
     const view = await config.get();
     return {
       ...view,
@@ -192,6 +196,40 @@ describe("deleting a workflow (#1378)", () => {
     });
   });
 
+  it("refuses while a step in another workflow chooses its workflow at run time", async () => {
+    const f = await fixture();
+    await writeFile(
+      join(f.dir, "workflows", "fan.yaml"),
+      workflow(
+        "fan",
+        `  each:
+    type: parallel
+    forEach: { items: "=vars.list", workflow: "=item.workflow" }
+`,
+      ),
+    );
+    const review = await f.service.deleteWorkflow({ workflowId: "old", validateOnly: true }, caller);
+    expect(review).toMatchObject({ usedBy: [], unchecked: ["workflow:fan:each"] });
+    await expect(
+      f.service.deleteWorkflow({ workflowId: "old", expectedSourceRevision: review.sourceRevision }, caller),
+    ).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringMatching(/Could not rule out a use of 'old' by step each of fan/),
+    });
+    expect(await readFile(f.file, "utf8")).toBe(OLD);
+    expect(f.activations()).toBe(0);
+  });
+
+  it("puts back the bytes its final check read, not an earlier read, when activation refuses", async () => {
+    const edited = OLD.replace("name: old", "name: Edited");
+    // The file changes after the delete looked the workflow up and before its review read it.
+    const f = await fixture({ activation: "invalid", editOnRead: { call: 2, text: edited } });
+    await expect(
+      f.service.deleteWorkflow({ workflowId: "old", expectedSourceRevision: sha256(edited) }, caller),
+    ).rejects.toMatchObject({ code: "CONFIG_INVALID", message: expect.stringMatching(/Activation refused/) });
+    expect(await readFile(f.file, "utf8")).toBe(edited);
+  });
+
   it("requires the reviewed revision for a delete", () => {
     expect(WorkflowDeleteParamsSchema.safeParse({ workflowId: "old" }).success).toBe(false);
     expect(WorkflowDeleteParamsSchema.safeParse({ workflowId: "old", validateOnly: true }).success).toBe(true);
@@ -199,7 +237,7 @@ describe("deleting a workflow (#1378)", () => {
 });
 
 describe("workflowRefs", () => {
-  it("finds parallel branches, literal forEach workflows and inline graphs, but not expressions", () => {
+  it("finds parallel branches and inline graphs, and counts a run-time forEach workflow as unchecked", () => {
     const definition = parseWorkflow(
       workflow(
         "fan",
@@ -219,7 +257,7 @@ describe("workflowRefs", () => {
             - { from: nested, to: out }
   each:
     type: parallel
-    forEach: { items: "=vars.list", workflow: old }
+    forEach: { items: "=vars.list", workflow: "=vars.which" }
   dynamic:
     type: parallel
     forEach: { items: "=vars.list", workflow: "=item.workflow" }
@@ -227,6 +265,21 @@ describe("workflowRefs", () => {
       ),
       "fan.yaml",
     );
-    expect(workflowRefs(definition, "old")).toEqual(["fan::b::nested", "fan", "each"]);
+    expect(workflowRefs(definition, "old")).toEqual({ uses: ["fan::b::nested", "fan"], dynamic: ["each", "dynamic"] });
+    // A quoted literal is decided now: it names the target, or rules it out.
+    const literal = parseWorkflow(
+      workflow(
+        "lit",
+        `  named:
+    type: parallel
+    forEach: { items: "=vars.list", workflow: "'old'" }
+  other:
+    type: parallel
+    forEach: { items: "=vars.list", workflow: "'keep'" }
+`,
+      ),
+      "lit.yaml",
+    );
+    expect(workflowRefs(literal, "old")).toEqual({ uses: ["named"], dynamic: [] });
   });
 });

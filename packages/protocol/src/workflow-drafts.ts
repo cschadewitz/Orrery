@@ -373,7 +373,11 @@ export const WorkflowDeleteResultSchema = z.object({
    * refused while any remain.
    */
   usedBy: z.array(z.string()),
-  /** Configured workflow files that could not be parsed, so could not be checked for uses. */
+  /**
+   * What could not be checked for uses: configured workflow files that do not parse, and
+   * `workflow:<id>:<node>` for a step that chooses its workflow at run time
+   * (`forEach.workflow`), so may run this one. A delete is refused while any remain.
+   */
   unchecked: z.array(z.string()),
   /** Unpublished drafts of this workflow, anyone's; a delete is refused while any exist. */
   drafts: z.number().int().nonnegative(),

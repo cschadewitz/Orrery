@@ -491,7 +491,7 @@ export class WorkflowDraftService {
       if (source.created)
         invalid(`The workflow '${params.workflowId}' was never published. Discard its draft instead.`);
       return this.locked(source, params.workflowId, async () => {
-        const review = await this.deleteReview(source, params.workflowId);
+        const { review } = await this.deleteReview(source, params.workflowId);
         if (params.validateOnly) {
           await caller.read();
           return review;
@@ -511,7 +511,7 @@ export class WorkflowDraftService {
         const layoutText = await readBounded(layoutPath).catch(missingAsUndefined);
         await caller.write();
         // The final guard: the same bytes, the same file, and still nothing that refers to it.
-        const current = await this.deleteReview(source, params.workflowId);
+        const { review: current, text: checked } = await this.deleteReview(source, params.workflowId);
         if (current.sourceRevision !== params.expectedSourceRevision)
           refuse("The workflow changed since it was reviewed. Review the delete again.");
         deletable(params.workflowId, current);
@@ -520,11 +520,12 @@ export class WorkflowDraftService {
           refuse("The workflow file was replaced since it was reviewed. Review the delete again.");
         await unlink(source.path);
         let removedLayout = false;
-        /* Put back what this delete removed, unless something has since been written there. */
+        /* Put back what this delete removed - the bytes the final check read - unless something
+           has since been written there. */
         const restore = async (cause: unknown): Promise<never> => {
           const left: string[] = [];
           for (const [path, text] of [
-            [source.path, source.text],
+            [source.path, checked],
             ...(removedLayout && layoutText !== undefined ? [[layoutPath, layoutText] as const] : []),
           ] as const) {
             try {
@@ -579,10 +580,13 @@ export class WorkflowDraftService {
   }
 
   /** What refers to a published workflow, and the revision of the file read for it. */
-  private async deleteReview(source: WorkflowSource, workflowId: string): Promise<WorkflowDeleteResult> {
-    const text = await readBounded(source.path);
+  private async deleteReview(
+    source: WorkflowSource,
+    workflowId: string,
+  ): Promise<{ review: WorkflowDeleteResult; text: string }> {
     const view = await this.options.readConfig();
     const config = parseOrcaConfig(view.config.parsed);
+    const text = await readBounded(source.path);
     const usedBy: string[] = [];
     if (config.program.workflow === workflowId) usedBy.push("setting:program.workflow");
     if (config.program.itemWorkflow === workflowId) usedBy.push("setting:program.itemWorkflow");
@@ -598,8 +602,14 @@ export class WorkflowDraftService {
         unchecked.push(this.shown(path));
         continue;
       }
-      if (other.id === workflowId) usedBy.push(`file:${this.shown(path)}`);
-      else for (const node of workflowRefs(other, workflowId)) usedBy.push(`workflow:${other.id}:${node}`);
+      if (other.id === workflowId) {
+        usedBy.push(`file:${this.shown(path)}`);
+        continue;
+      }
+      const refs = workflowRefs(other, workflowId);
+      for (const node of refs.uses) usedBy.push(`workflow:${other.id}:${node}`);
+      // A workflow chosen at run time may be this one: unchecked, not unused.
+      for (const node of refs.dynamic) unchecked.push(`workflow:${other.id}:${node}`);
     }
     const dir = this.draftsDir(source);
     const names = await readdir(dir).catch((error: unknown) => {
@@ -608,12 +618,15 @@ export class WorkflowDraftService {
     });
     const drafts = names.filter((name) => name.startsWith(`${workflowId}@`) && name.endsWith(".json")).length;
     return {
-      deleted: false,
-      path: this.shown(source.path),
-      sourceRevision: sha256(text),
-      usedBy,
-      unchecked,
-      drafts,
+      review: {
+        deleted: false,
+        path: this.shown(source.path),
+        sourceRevision: sha256(text),
+        usedBy,
+        unchecked,
+        drafts,
+      },
+      text,
     };
   }
 
@@ -1930,12 +1943,14 @@ export function copyWorkflow(text: string, workflowId: string, name: string): st
 }
 
 /**
- * The nodes of `workflow` that run `target` by name (#1378): a `subworkflow` step, or a loop or
- * parallel body, branch or `forEach.workflow` that names it, in inline graphs too. A
- * `forEach.workflow` written as an expression is decided per item at run time and not counted.
+ * The nodes of `workflow` that may run `target` (#1378): `uses` name it - a `subworkflow` step,
+ * or a loop or parallel body or branch, in inline graphs too; `dynamic` choose a workflow per
+ * item at run time (`forEach.workflow`, an expression), so they may name it and cannot be ruled
+ * out, unless the expression is a quoted string literal.
  */
-export function workflowRefs(workflow: WorkflowDefinition, target: string): string[] {
-  const out: string[] = [];
+export function workflowRefs(workflow: WorkflowDefinition, target: string): { uses: string[]; dynamic: string[] } {
+  const uses: string[] = [];
+  const dynamic: string[] = [];
   const walk = (graph: WorkflowGraph, prefix: string) => {
     for (const [id, node] of Object.entries<NodeDef>(graph.nodes)) {
       const at = prefix ? `${prefix}::${id}` : id;
@@ -1953,15 +1968,20 @@ export function workflowRefs(workflow: WorkflowDefinition, target: string): stri
         for (const [key, branch] of Object.entries(node.branches ?? {})) hit = ref(branch, key) || hit;
         if (node.forEach) {
           hit = ref(node.forEach.body) || hit;
-          const named = node.forEach.workflow;
-          if (typeof named === "string" && named === target) hit = true;
+          const chosen = node.forEach.workflow;
+          if (chosen !== undefined) {
+            const literal = /^\s*(['"])([^'"]*)\1\s*$/.exec(chosen);
+            if (!literal) {
+              if (!hit) dynamic.push(at);
+            } else if (literal[2] === target) hit = true;
+          }
         }
       }
-      if (hit) out.push(at);
+      if (hit) uses.push(at);
     }
   };
   walk(workflow, "");
-  return out;
+  return { uses, dynamic };
 }
 
 function deletable(workflowId: string, review: WorkflowDeleteResult): void {
@@ -1975,9 +1995,15 @@ function deletable(workflowId: string, review: WorkflowDeleteResult): void {
     invalid(
       `The workflow '${workflowId}' is used by ${uses.map(useLabel).join(", ")}. Point ${uses.length === 1 ? "it" : "them"} at another workflow first, then delete it.`,
     );
-  if (review.unchecked.length)
+  const chosen = review.unchecked.filter((entry) => entry.startsWith("workflow:"));
+  const unparsed = review.unchecked.filter((entry) => !entry.startsWith("workflow:"));
+  if (chosen.length)
     invalid(
-      `Could not check ${review.unchecked.join(", ")} for uses of this workflow, because ${review.unchecked.length === 1 ? "it does" : "they do"} not parse. Repair ${review.unchecked.length === 1 ? "it" : "them"} first, then delete it.`,
+      `Could not rule out a use of '${workflowId}' by ${chosen.map(useLabel).join(", ")}, which ${chosen.length === 1 ? "chooses its workflow" : "choose their workflows"} at run time. Change ${chosen.length === 1 ? "it" : "them"} first, then delete it.`,
+    );
+  if (unparsed.length)
+    invalid(
+      `Could not check ${unparsed.join(", ")} for uses of this workflow, because ${unparsed.length === 1 ? "it does" : "they do"} not parse. Repair ${unparsed.length === 1 ? "it" : "them"} first, then delete it.`,
     );
   if (review.drafts)
     invalid(
@@ -1988,8 +2014,8 @@ function deletable(workflowId: string, review: WorkflowDeleteResult): void {
 function useLabel(use: string): string {
   if (use.startsWith("setting:")) return `the ${use.slice(8)} setting`;
   if (use.startsWith("workflow:")) {
-    const [, id, node] = use.split(":");
-    return `step ${node} of ${id}`;
+    const [, id, ...node] = use.split(":");
+    return `step ${node.join(":")} of ${id}`;
   }
   return use;
 }
