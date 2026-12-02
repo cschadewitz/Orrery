@@ -41,7 +41,7 @@ import { parseArgs } from "node:util";
 
 import { evaluateGate, loadGate, uncounted } from "./gate.js";
 import { ASKED, NotAnswered, RUNS_AT_MOST, githubApi } from "./github.js";
-import { HISTORY_PROBLEMS, SCHEDULED_ARTIFACT, artifactToRead, entryOf, scheduledRun } from "./history.js";
+import { HISTORY_PROBLEMS, artifactToRead, entryOf, scheduledRun } from "./history.js";
 import { AGAIN_PROBLEMS, ARTIFACT_BYTES } from "./qualify.js";
 import { stoppedAt, where } from "./sandbox/stopped.js";
 
@@ -102,7 +102,8 @@ export function render(history, verdict) {
     return `  run ${isNumber(id) ? id : "?"}: ${none ? `no report${why ? ` (${why})` : ""}` : "its report was made again from its artifact"}`;
   });
   const arms = Object.entries(verdict.arms).map(
-    ([arm, said]) => `  ${arm}: ${said.pass ? "passes" : "does not pass"}, ${said.streak} of ${said.needed} runs in a row`,
+    ([arm, said]) =>
+      `  ${arm}: ${said.pass ? "passes" : "does not pass"}, ${said.streak} of ${said.needed} runs in a row`,
   );
   return [
     `The latest ${history.length} completed runs the schedule started, oldest first:`,

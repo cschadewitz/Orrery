@@ -142,7 +142,8 @@ export function githubApi({ repository, token, url = API, fetch = globalThis.fet
         "runs",
         `/actions/workflows/${encodeURIComponent(WORKFLOW_FILE)}/runs?branch=${encodeURIComponent(BRANCH)}&event=${HISTORY_EVENT}&status=completed&per_page=${count}`,
       );
-      if (!Array.isArray(listed.workflow_runs) || listed.workflow_runs.length > count) throw new NotAnswered("runs", failed());
+      if (!Array.isArray(listed.workflow_runs) || listed.workflow_runs.length > count)
+        throw new NotAnswered("runs", failed());
       return listed.workflow_runs;
     },
 
@@ -170,7 +171,8 @@ export function githubApi({ repository, token, url = API, fetch = globalThis.fet
       } catch {
         where = null;
       }
-      if (answer.status !== 302 || where === null || where.protocol !== "https:") throw new NotAnswered("archive", failed());
+      if (answer.status !== 302 || where === null || where.protocol !== "https:")
+        throw new NotAnswered("archive", failed());
       let served;
       try {
         served = await fetch(where.href, { redirect: "error" });
@@ -190,7 +192,8 @@ export function githubApi({ repository, token, url = API, fetch = globalThis.fet
      * such file at that commit or it is more than `LOCK_BYTES`.
      */
     async lock(sha) {
-      if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) throw new TypeError("a commit is asked for by its SHA");
+      if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha))
+        throw new TypeError("a commit is asked for by its SHA");
       const answer = await ask("lock", `/contents/${LOCK_PATH}?ref=${sha}`, "application/vnd.github.raw+json");
       try {
         if (answer.status === 404) {
