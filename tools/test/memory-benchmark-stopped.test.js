@@ -159,12 +159,29 @@ describe("memory benchmark: the sandbox programs, stopped by a failure that is m
       ok: false,
       control: null,
       results: [],
+      job: null,
     });
     expect(ran("boundary-check.js", "--render", out)).toEqual([
       0,
       'The boundary check could not be made: it stopped at "accounts" (OTHER).\n',
       "",
     ]);
+  });
+
+  it("each says that a file names no job, and nothing of the file", () => {
+    const none = join(scratch, "no-job.json");
+    writeFileSync(none, `{"repository": "${MARKER}`);
+    const out = join(scratch, "jobless.json");
+    const given = ["--agents-account", "65534:65534", "--trusted-account", "0:0"];
+    expect(ran("boundary-check.js", ...given, "--work", join(scratch, "jobless"), "--out", out, "--job", none)).toEqual(
+      [2, "", "--job does not name a job\n"],
+    );
+    expect(ran("run-outside.js", ...given, "--report", out, "--job", none, "--", "true")).toEqual([
+      125,
+      "",
+      `--job does not name a job\n${NOT_MADE}It was stopped by an error at "options" (EINVAL).\n`,
+    ]);
+    expect(readFileSync(out, "utf8")).not.toContain("MARKER");
   });
 
   it("each prints one line of its own for anything else: an option that is none, a file that is no report", () => {
