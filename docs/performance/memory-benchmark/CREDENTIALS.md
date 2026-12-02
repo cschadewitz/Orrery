@@ -615,6 +615,14 @@ handed to it. What is not built: no job starts a proxy, and the harness that rea
 file is still a process of the account that runs the agents, so a report's cost does not
 qualify (`qualifies.cost` stays `false`).
 
+A proxy's state says three things for whoever reads the file after the job: the job the proxy
+was started in, where it was given one (`job`, from `--job`, a file `job.js` reads); whether
+the proxy is a stand-in, which holds no key and whose calls no provider billed (`standIn`);
+and whether the proxy has been closed (`closed`, which is `true` only in the last state it
+writes, when nothing reaches it any more). None of the three is an option a caller can set.
+Nothing reads them yet: they are what the row of the proxies' counts will be judged from, and
+that row is not built.
+
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
 the daemon, `git`, the ORCA CLI and an agent's version probe through the door, and every file
