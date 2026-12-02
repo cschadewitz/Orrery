@@ -336,7 +336,7 @@ describe("memory benchmark: what the hosted job keeps, and what it asks to name 
       return report === undefined ? joined : joined.replaceAll('"$report"', report);
     });
     for (const name of asked) {
-      const writes = new RegExp(` --(report|out|output) "\\$RUNNER_TEMP/${name}\\.json"`);
+      const writes = new RegExp(` --(report|out|output|record) "\\$RUNNER_TEMP/${name}\\.json"`);
       const programs = steps
         .flatMap((step) => step.split("\n"))
         .flatMap((command) => command.split(" -- "))

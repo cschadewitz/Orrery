@@ -691,8 +691,9 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 gate is kept to it"), and part of step 5. Built: the job's identity (`job.js`), written by
 the job's first step and copied into every report the hosted job "Memory benchmark agents"
 writes, with a step that asks of each report whether it names the job. What a command wrote
-and the receipts of the stopped wrapper's control name no job and are not evidence. Not built: the record
-of an install, `qualify.js`, the gate making a qualified report again, `history.js`, and the
+and the receipts of the stopped wrapper's control name no job and are not evidence. Built as
+well: the record of a locked install (`install-agents.js --locked --record`), which names the
+lock by its digest and the job, and which nothing reads yet. Not built: `qualify.js`, the gate making a qualified report again, `history.js`, and the
 scheduled workflow. No reason is taken off a report yet, and no figure qualifies.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where

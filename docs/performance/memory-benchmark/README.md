@@ -283,7 +283,11 @@ every package of the graph, each at one version, with the registry's archive and
 digest). npm checks an archive against its digest before it unpacks it, and installs what the
 lock holds or nothing (`npm ci`). A locked install is made only into a directory it makes
 itself: `<dir>` must not be there, and a directory that is, one of this script's own among
-them, is refused and left as it was. The lock is of the benchmark's own definitions: when they
+them, is refused and left as it was. With `--record <file>` it writes down, when it is done,
+that it installed from the lock, the lock's SHA-256 digest, the packages and the job it was
+made in (`--job`). The record is what the install says of itself: nothing reads it yet, and
+no figure qualifies for it. The
+lock is of the benchmark's own definitions: when they
 name other packages or versions than it holds, the script installs nothing and says so, and a
 test of the suite fails. `install-agents.js --update-lock` writes the lock again after a
 definition has moved to another version; it asks the registry and installs nothing. The hosted
@@ -463,9 +467,9 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 - `job`: the job of GitHub Actions the report was made in, where the harness was given one
   (`run.js --job`, a file `job.js --out` wrote from the runner's own variables: repository,
   workflow, run id and attempt, commit, ref, event), and `null` anywhere else. The boundary
-  check, the grading acceptance check, `run-inside.js` and `run-outside.js` take the same file
-  and name the same job in what they write, so the files of one job can be told from
-  another's. The job asks of each of its eight reports whether it names it
+  check, the grading acceptance check, `run-inside.js`, `run-outside.js` and a locked install
+  take the same file and name the same job in what they write, so the files of one job can be
+  told from another's. The job asks of each of its nine reports whether it names it
   (`job.js --job --names`): only a whole job that is the same field for field does, so a
   report that names none, a file that is not there and a job's file that holds none are each a
   report that does not. Every report the job keeps is asked: a file one of these programs
