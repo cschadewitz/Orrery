@@ -32,6 +32,18 @@
 # (memory-benchmark-agents.yml), in the order a scheduled job is to have: the job's own file,
 # the agents from the committed lock, the two accounts, the boundary check and the grading
 # acceptance check.
+#
+# Two questions a scheduled job is to ask before and after it starts a proxy are asked here as
+# well, of the programs that answer them, so that each has been asked on this runner before a
+# job with a key depends on its answer:
+#
+#   - What the npm registry knows today against the packages the agents are installed from
+#     (audit-agents.js), before anything of them is installed. Anything but "nothing known"
+#     ends the job: a finding of any severity, and no answer.
+#   - Which providers a proxy could be started for, and which configurations the job runs
+#     with the proxy it started (plan.js). The run is handed its configurations and arms by
+#     that program, from the plan it wrote. This job runs two tasks with one seed, and not
+#     the tasks and seeds the plan names: a scheduled job runs those.
 name: Memory benchmark stand-in
 
 on:
@@ -72,6 +84,17 @@ jobs:
       - name: Write down which job this is
         shell: bash
         run: node tools/benchmarks/memory/job.js --out "$RUNNER_TEMP/job.json"
+
+      # The agents' packages are outside what scans this repository's own dependencies: their
+      # manifest and lock are not named as npm names them where they are committed. So the
+      # registry is asked what it knows today against every package of the committed lock
+      # (audit-agents.js), before anything of the lock is installed. The program's own status
+      # ends the step: 0 for "nothing known", 1 for a finding of any severity, 2 where nothing
+      # was found out. npm is handed a path and a home of the program's own and nothing else of
+      # this step's environment, and nothing npm wrote is printed.
+      - name: Ask the registry what is known against the agents' locked packages
+        shell: bash
+        run: node tools/benchmarks/memory/audit-agents.js
 
       - name: Install the pinned agents outside the workspace, from the committed lock
         shell: bash
@@ -138,6 +161,19 @@ jobs:
           echo "every control and every assertion of the grading acceptance check holds"
           exit "$ran"
 
+      # Before it starts a proxy, a scheduled job asks which providers a key could be used for
+      # at all, and starts a proxy for no other (plan.js --every-provider, from the committed
+      # definitions, prices and gate file). This job's one proxy stands in for a provider that
+      # has to be among them.
+      - name: Which providers a proxy could be started for
+        shell: bash
+        run: |
+          set -euo pipefail
+          could="$(node tools/benchmarks/memory/plan.js --every-provider)"
+          echo "a proxy could be started for: ${could:-no provider}"
+          [[ ",$could," == *",anthropic,"* ]] \
+            || { echo "no configuration could be run with anthropic, which this job's proxy stands in for"; exit 1; }
+
       # The step that, in the scheduled job, is the only one whose `env:` names a secret. Here
       # it makes a canary and starts the stand-in provider and then the stand-in proxy with it.
       # The canary is in this step's shell and in those two processes, and nowhere else: not in
@@ -171,26 +207,69 @@ jobs:
           [[ -S "$d/anthropic.sock" ]] || { echo "the stand-in proxy did not start"; exit 1; }
           echo "a stand-in provider and a stand-in proxy in front of it are running"
 
+      # What the job runs, said by a program that is told which providers a proxy was started
+      # for and sees no key and no canary (plan.js): the configurations the gate names whose
+      # agents can each be answered and priced. Every other one is NOT RUN, by name and with the
+      # reason. The plan it writes names this job.
+      - name: Which configurations run, and which are NOT RUN
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/benchmarks/memory/plan.js --providers anthropic --job "$RUNNER_TEMP/job.json" \
+            --out "$RUNNER_TEMP/plan.json" | tee "$RUNNER_TEMP/plan.txt"
+
+      # A control of the question the next step asks of the plan. The plan names this job, so
+      # asked as the plan of no job it has to be refused, for exactly that reason: the program
+      # ends with 1, prints no list, and says that the plan is not of this job. A job that
+      # passes has seen the program say no on this runner, and not only hand over a list.
+      - name: Control, a plan asked as the plan of no job hands over no list
+        shell: bash
+        run: |
+          set -euo pipefail
+          c="$RUNNER_TEMP/plan-control"
+          mkdir "$c"
+          said=0
+          node tools/benchmarks/memory/plan.js --of "$RUNNER_TEMP/plan.json" --say run \
+            > "$c/list.txt" 2> "$c/said.txt" || said=$?
+          [[ "$said" -eq 1 ]] || { echo "the control ended with $said: a plan of this job was not refused as the plan of none"; exit 1; }
+          [[ ! -s "$c/list.txt" ]] || { echo "the control printed a list"; exit 1; }
+          [[ "$(< "$c/said.txt")" == "the plan is not of this job" ]] \
+            || { echo "the control was refused for another reason than that the plan is not of the job asked for"; exit 1; }
+          echo "control: asked as the plan of no job, the plan of this job hands over no list"
+
       # The run, arranged as a scheduled run is: the harness and the gateway as this job's own
       # account, outside the sandbox and in its network; the daemon and the agent inside as
       # `orca-bench`; the work, where a check runs it, as `orca-work`; and the agent answered
       # through the proxy, by its socket file. This step is given no canary and no key.
       #
-      # A task none of whose checks runs the work and one whose checks do, under both baseline
-      # arms: 4 runs. The harness's log holds what the agents' side said, so it goes to a file,
-      # and the step prints its own words and checked numbers only.
+      # The configurations and the arms are handed over by the program that wrote the plan
+      # (plan.js --of ... --say), which makes the plan again from this checkout and says a list
+      # only of the file that is that plan, whole, and of this job. Each is a plain assignment,
+      # so a list that is not said ends the step. The plan's run has to be answered by the one
+      # provider this job has a proxy for.
+      #
+      # A task none of whose checks runs the work and one whose checks do, with one seed, in
+      # the one configuration the plan runs today under both baseline arms: 4 runs. The
+      # harness's log holds what the agents' side said, so it goes to a file, and the step
+      # prints its own words and checked numbers only.
       - name: Run the benchmark with a real agent answered through the proxy
         shell: bash
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/proxies"
+          said() { node tools/benchmarks/memory/plan.js --of "$RUNNER_TEMP/plan.json" --job "$RUNNER_TEMP/job.json" --say "$1"; }
+          configurations="$(said run)"
+          arms="$(said arms)"
+          providers="$(said providers)"
+          [[ "$providers" == "anthropic" ]] \
+            || { echo "the plan's run is not answered by anthropic alone, which is the one provider this job has a proxy for"; exit 1; }
           ran=0
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
             --agents-account orca-bench --trusted-account "$USER" --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
             --output "$RUNNER_TEMP/run-output.txt" --report "$RUNNER_TEMP/run.json" \
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
-            --task smoke,preference-changelog --configuration claude-code --arm no-memory,agent-memory \
+            --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" \
             --agents "$ORCA_MEMORY_BENCH_AGENTS" \
             --proxy "anthropic=$d/anthropic.sock,$RUNNER_TEMP/proxy-anthropic.json" \
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
@@ -303,24 +382,25 @@ jobs:
           node tools/benchmarks/memory/qualify.js --again "$again/artifact.zip" > /dev/null
           echo "made again from an archive of the job's files, the qualified report is the same"
 
-      # Each of the nine files below names this job, and no other: the whole of what the runner
+      # Each of the ten files below names this job, and no other: the whole of what the runner
       # said of it, field for field (job.js). They are every file this job keeps that one of
-      # this repository's own programs wrote of what it did or found: seven reports and the two
-      # states. A file that names no job, one that is not there and a job's file that holds
-      # none are each a file that does not name this job.
+      # this repository's own programs wrote of what it did, found or meant to do: seven
+      # reports, the plan and the two states. A file that names no job, one that is not there
+      # and a job's file that holds none are each a file that does not name this job.
       #
-      # What a command printed (each `*-output.txt`) and what a program said of a report
-      # (`qualified.txt`, `agree.txt`) are kept as text for a person to read and name no job.
+      # What a command printed (each `*-output.txt`) and what a program said of a file
+      # (`plan.txt`, `qualified.txt`, `agree.txt`) are kept as text for a person to read and
+      # name no job.
       # `evidence/` holds copies of seven of the files under the names qualify.js reads them by.
       - name: Every report of this job names it
         shell: bash
         run: |
           set -euo pipefail
-          for report in install boundary grading-outside grading run run-report proxy-anthropic provider qualified; do
+          for report in install boundary grading-outside grading plan run run-report proxy-anthropic provider qualified; do
             node tools/benchmarks/memory/job.js --job "$RUNNER_TEMP/job.json" --names "$RUNNER_TEMP/$report.json" \
               > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
           done
-          echo "nine files name this job"
+          echo "ten files name this job"
 
       - name: Summarize
         if: always()
@@ -339,6 +419,14 @@ jobs:
               echo "### The grading acceptance check"
               echo '```'
               node tools/benchmarks/memory/sandbox/grading-check.js --render "$RUNNER_TEMP/grading.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/plan.txt" ]]; then
+            {
+              echo "### What this job's plan runs"
+              echo '```'
+              cat "$RUNNER_TEMP/plan.txt"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -378,6 +466,8 @@ jobs:
             ${{ runner.temp }}/grading-outside.json
             ${{ runner.temp }}/grading.json
             ${{ runner.temp }}/grading-output.txt
+            ${{ runner.temp }}/plan.json
+            ${{ runner.temp }}/plan.txt
             ${{ runner.temp }}/run.json
             ${{ runner.temp }}/run-report.json
             ${{ runner.temp }}/run-output.txt

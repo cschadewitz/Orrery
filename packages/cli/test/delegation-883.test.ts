@@ -1685,13 +1685,18 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await session.close();
     await proxy.close();
     // The remote run was never cancelled; end it here so it holds nothing. Its interpreter may
-    // still hold the run's lease to start it, which the remote refuses as busy: send it again.
-    await until("the remote to take the cancel", async () => {
-      const answer = await remote.call("runs.cancel", { runId: remoteRunId });
-      if (answer.ok) return true;
-      if (answer.error.code === "RUN_LEASED_ELSEWHERE") return undefined;
-      throw new Error(`runs.cancel: ${answer.error.code}: ${answer.error.message}`);
-    });
+    // hold the lease for a moment, which the remote refuses as RUN_LEASED_ELSEWHERE ("busy
+    // now", as `sendCancel` treats it): send the cancel again until it lands.
+    await until(
+      "the remote run's cancel",
+      async () => {
+        const answer = await remote.call("runs.cancel", { runId: remoteRunId });
+        if (answer.ok) return true;
+        if (answer.error.code === "RUN_LEASED_ELSEWHERE") return undefined;
+        throw new Error(`runs.cancel: ${answer.error.code}: ${answer.error.message}`);
+      },
+      20_000,
+    );
     expect(await finished(remote, remoteRunId)).toMatchObject({ status: "cancelled" });
   }, 60_000);
 
