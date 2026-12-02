@@ -238,6 +238,52 @@ describe("restricted list reads cost the visible runs (#367)", () => {
     });
   });
 
+  it("judges visible runs again after the read, so an ownership correction in flight discloses nothing", async () => {
+    const events = h.stores.events as unknown as {
+      readTypes(runId: string, types: readonly string[]): Promise<OrcaEvent[]>;
+    };
+    const readTypes = events.readTypes.bind(events);
+    // The correction lands while the list is building alice's row, after the scope let it through.
+    const correctDuring = () => {
+      let done = false;
+      events.readTypes = async (runId, types) => {
+        const out = await readTypes(runId, types);
+        if (!done && runId === h.runs.alice) {
+          done = true;
+          h.ownership.forget(h.runs.alice, "alice");
+        }
+        return out;
+      };
+    };
+    correctDuring();
+    const runs = result<{ runs: Row[]; total: number; nextCursor?: string }>(
+      await h.rpc(h.tokens.alice, "runs.list", { limit: 1 }),
+    );
+    expect(runs).toMatchObject({ runs: [], total: 0 });
+    expect(runs.nextCursor).toBeUndefined();
+
+    h.ownership.record(h.runs.alice, "alice");
+    expect(result<{ total: number }>(await h.rpc(h.tokens.alice, "runs.list")).total).toBe(2);
+    const getState = h.orchestrator.getState.bind(h.orchestrator);
+    let corrected = false;
+    h.orchestrator.getState = async (runId: string) => {
+      const state = await getState(runId);
+      if (!corrected && runId === h.runs.alice) {
+        corrected = true;
+        h.ownership.forget(h.runs.alice, "alice");
+      }
+      return state;
+    };
+    expect(result(await h.rpc(h.tokens.alice, "inputs.list"))).toMatchObject({ inputs: [], waiting: 0 });
+    // A named run the caller cannot see is not read for its gates at all.
+    const reads = countLogReads(h);
+    expect(result(await h.rpc(h.tokens.alice, "inputs.list", { runId: h.runs.bob }))).toMatchObject({
+      inputs: [],
+      waiting: 0,
+    });
+    expect(reads.runs).toEqual([]);
+  });
+
   it("leaves an unrestricted principal's lists as they were", async () => {
     const reads = countLogReads(h);
     const runs = result<{ total: number }>(await h.rpc(h.tokens.owner, "runs.list", { limit: 1 }));

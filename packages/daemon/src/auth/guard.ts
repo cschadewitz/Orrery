@@ -138,6 +138,48 @@ const RUN_NOTIFICATIONS = new Set<string>([
 
 /** Pages are read this long when a restricted list has to see everything to filter it. */
 const PAGE = 500;
+/** Reads taken through the list scope before a moving ownership sends a list to the slow path. */
+const SCOPED_ATTEMPTS = 3;
+
+/**
+ * What a restricted principal's list reads are filtered through (#367): its runs, by the same
+ * root rule every other check uses. A store-wide artifact listing also leaves out dry runs'
+ * artifacts, as it did when it was rebuilt from a default `runs.list`.
+ *
+ * It remembers every run it let through, so the guard can judge them again once the read
+ * that built the rows has finished, against ownership as it is then.
+ */
+class GuardListScope implements RunListScope {
+  applied = false;
+  private readonly allowed = new Set<string>();
+
+  constructor(
+    private readonly runs: RunAccess,
+    private readonly principal: Principal,
+  ) {}
+
+  reset(): void {
+    this.applied = false;
+    this.allowed.clear();
+  }
+
+  async visible(runId: string): Promise<boolean> {
+    const ok = await this.runs.allows(this.principal, runId);
+    if (ok) this.allowed.add(runId);
+    return ok;
+  }
+
+  async artifactsVisible(runId: string): Promise<boolean> {
+    // A run's dry-run flag is fixed at `run.created`; only its visibility can move.
+    return (await this.visible(runId)) && !(await this.runs.dryRun(runId));
+  }
+
+  /** Whether every run let through is still visible now. */
+  async stillAllowed(): Promise<boolean> {
+    for (const runId of this.allowed) if (!(await this.runs.allows(this.principal, runId))) return false;
+    return true;
+  }
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- params are whatever the method's schema produced.
 type Params = any;
@@ -319,7 +361,7 @@ export class Authorizer {
             this.deny(principal, meta, name, params, "AUTH_FORBIDDEN", `missing-permission:${spec.permission}`);
             throw authForbidden();
           }
-          const listScope = isUnrestricted(principal.scope) ? undefined : this.listScope(principal);
+          const listScope = isUnrestricted(principal.scope) ? undefined : new GuardListScope(this.runs, principal);
           const invocation = bindPrincipal(
             {
               ...ctx,
@@ -418,16 +460,25 @@ export class Authorizer {
     original: (p: Params) => unknown,
     table: MethodTable,
     ctx: MethodContext,
-    listScope?: RunListScope,
+    listScope?: GuardListScope,
   ): Promise<unknown> {
     const restricted = !isUnrestricted(principal.scope);
     /* A restricted list is filtered inside the read model, through `listScope`, before any
-       hidden run's log is read (#367). A table that did not apply the scope - a test's, or a
-       method no read model answers yet - gets the filter-afterwards path below, which pages
-       through everything: slower, never wider. */
+       hidden run's log is read (#367). Visibility is judged before the reads that build the
+       rows, so every run the scope let through is judged again after them: if ownership
+       changed in between (a `forget` correcting a root), the read is taken again, and after
+       SCOPED_ATTEMPTS it falls to the filter-afterwards path. So does a table that did not
+       apply the scope - a test's, or a method no read model answers yet. That path pages
+       through everything: slower, never wider. `undefined` means "use it". */
     const scoped = async (): Promise<unknown> => {
-      const result = await original(params);
-      return listScope?.applied ? result : undefined;
+      if (!listScope) return undefined;
+      for (let attempt = 0; attempt < SCOPED_ATTEMPTS; attempt++) {
+        listScope.reset();
+        const result = await original(params);
+        if (!listScope.applied) return undefined;
+        if (await listScope.stillAllowed()) return result;
+      }
+      return undefined;
     };
     if (name === "hello") return this.hello(principal, (await original(params)) as HelloResult);
 
@@ -489,18 +540,20 @@ export class Authorizer {
         return (await scoped()) ?? this.runsList(principal, params, original);
 
       case "input-list": {
-        const result = (await original(params)) as { inputs: OpenInputView[]; waiting: number };
+        type Inputs = { inputs: OpenInputView[]; waiting: number };
+        const fromScope = restricted ? ((await scoped()) as Inputs | undefined) : undefined;
+        const result = fromScope ?? ((await original(params)) as Inputs);
         let inputs =
-          restricted && !listScope?.applied
-            ? await this.visible(principal, result.inputs, (i) => i.runId)
-            : result.inputs;
+          restricted && !fromScope ? await this.visible(principal, result.inputs, (i) => i.runId) : result.inputs;
         if (!holds(principal, "artifacts.read")) inputs = inputs.map((input) => ({ ...input, artifacts: [] }));
         return { ...result, inputs, waiting: inputs.length };
       }
 
       case "claim-list": {
+        if (!restricted) return original(params);
+        const fromScope = await scoped();
+        if (fromScope !== undefined) return fromScope;
         const result = (await original(params)) as { claims: ClaimView[] };
-        if (!restricted || listScope?.applied) return result;
         return { ...result, claims: await this.visible(principal, result.claims, (c) => c.owner.runId) };
       }
 
@@ -721,18 +774,6 @@ export class Authorizer {
       artifacts: rows.slice(params.offset as number, (params.offset as number) + (params.limit as number)),
       total: rows.length,
       asOf: stamp,
-    };
-  }
-
-  /**
-   * What a restricted principal's list reads are filtered through (#367): its runs, by the
-   * same root rule every other check uses. A store-wide artifact listing also leaves out dry
-   * runs' artifacts, as it did when it was rebuilt from a default `runs.list`.
-   */
-  private listScope(principal: Principal): RunListScope {
-    return {
-      visible: (runId) => this.runs.allows(principal, runId),
-      artifactsVisible: async (runId) => (await this.runs.allows(principal, runId)) && !(await this.runs.dryRun(runId)),
     };
   }
 

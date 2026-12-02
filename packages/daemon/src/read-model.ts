@@ -797,10 +797,13 @@ export class ReadModel {
   /** Every open gate and permission ask, longest-waiting first: the attention surface. */
   async inputsList(params: InputsListParams, scope?: RunListScope): Promise<InputsListResult> {
     const pass = this.pass();
-    // Store-wide, a hidden run's state is never replayed; under a named run, its subtree is
-    // what is read, and each gate is still checked on its own run.
+    // Store-wide, a hidden run's state is never replayed; under a named visible run, its
+    // subtree is what is read, and each gate is still checked on its own run.
+    // A named run the scope hides is not read at all: its descendants share its root.
     const pending = params.runId
-      ? await this.orc.pendingInputs(params.runId)
+      ? !scope || (await scope.visible(params.runId))
+        ? await this.orc.pendingInputs(params.runId)
+        : []
       : await this.orc.pendingInputs(undefined, scope ? (id) => scope.visible(id) : undefined);
     if (scope) scope.applied = true;
     const kinds = params.kind;
