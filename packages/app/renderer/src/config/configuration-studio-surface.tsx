@@ -1,4 +1,4 @@
-/** Actual Config route over the shared feed and merged #333 controls; Save and Apply stay separate. */
+/** Actual Config route over the shared feed and merged #333 controls; one Save and apply after one review (#1363). */
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
 import type { ConfigDocument, ConfigGenerationStatus } from "@orca/protocol";
 import type { ConnectionState } from "@orca/design";
@@ -99,11 +99,13 @@ export function ConfigurationStudioSurface({
     if (showForm !== undefined) switchMode("form");
   }, [showForm, switchMode]);
   const save = useRef(() => {
-    void studio?.save(policyConfirmed);
+    void studio?.saveAndApply(policyConfirmed);
   });
   save.current = () => {
-    void studio?.save(policyConfirmed);
+    void studio?.saveAndApply(policyConfirmed);
   };
+  const [details, setDetails] = useState(false);
+  const detailsId = useId();
   // Every disabled state of Apply names its own reason, never a stale "save first" (#1210).
   const applyBlocked = studio ? (studio.busyReason ?? studio.reason("apply")) : undefined;
   const canSave = !launch && studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
@@ -112,7 +114,7 @@ export function ConfigurationStudioSurface({
     return keyboard.register({
       scope: "config",
       key: "Mod+S",
-      label: "Save reviewed configuration",
+      label: "Save and apply configuration",
       action: () => save.current(),
     });
   }, [canSave, keyboard]);
@@ -273,9 +275,7 @@ export function ConfigurationStudioSurface({
                   {state.message && (
                     <Text style="body">
                       {state.message}
-                      {studio.reopenBinding?.state === "refused" &&
-                      state.applyOutcome !== undefined &&
-                      state.message === studio.applyMessage(state.applyOutcome)
+                      {studio.reopenBinding?.state === "refused" && state.applyOutcome !== undefined
                         ? " The saved configuration is not bound for reopening, so a restart will not open this workspace until it is."
                         : ""}
                     </Text>
@@ -298,7 +298,7 @@ export function ConfigurationStudioSurface({
                         Review configuration changes
                       </Text>
                       <Text style="caption">
-                        Values are withheld from this summary. Save uses these exact reviewed candidate bytes.
+                        Save and apply writes exactly what was reviewed here, then makes it active for new launches.
                       </Text>
                       <ul>
                         {review.changes.map((change, index) => (
@@ -351,19 +351,25 @@ export function ConfigurationStudioSurface({
                       <Button
                         tone="primary"
                         disabled={!canSave || (!!review && studio.policyChange() && !policyConfirmed)}
-                        disabledReason={studio.reason("save") ?? "Validate and review this draft before saving."}
+                        disabledReason={
+                          studio.reason("save") ??
+                          (review && studio.policyChange() && !policyConfirmed
+                            ? "Confirm the reviewed permission-policy changes first."
+                            : "Validate and review this draft first.")
+                        }
                         onClick={() => {
-                          void studio.save(policyConfirmed);
+                          void studio.saveAndApply(policyConfirmed);
                         }}
                       >
-                        Save reviewed changes
+                        Save and apply
                       </Button>
                       <Button disabled={studio.busy} onClick={() => studio.discard()}>
                         Discard draft
                       </Button>
                     </div>
                   )}
-                  {state.phase === "saved" && (
+                  {/* Only when something saved is not active yet: Save and apply did both otherwise (#1363). */}
+                  {studio.applyPending && !studio.dirty && (
                     <Button
                       disabled={applyBlocked !== undefined}
                       {...(applyBlocked ? { disabledReason: applyBlocked } : {})}
@@ -398,20 +404,34 @@ export function ConfigurationStudioSurface({
                       </Button>
                     </>
                   )}
-                  {generation ? (
-                    <>
-                      <Text style="caption">
-                        Saved source state: {GENERATION_STATE[generation.state]}. Apply is separate from Save; existing
-                        runs retain admitted configuration.
-                      </Text>
-                      <Text style="mono-id">Saved revision: {generation.savedRevision}</Text>
-                      <Text style="mono-id">Active generation: {generation.activeGeneration}</Text>
-                    </>
-                  ) : (
-                    <Text style="caption">
-                      Active generation status is unavailable. Saving never claims activation.
-                    </Text>
-                  )}
+                  {/* Revision and generation ids are for diagnosis, folded under Details (#1363). */}
+                  <Button
+                    tone="ghost"
+                    size="sm"
+                    className="orca-config__disclosure"
+                    aria-expanded={details}
+                    aria-controls={detailsId}
+                    onClick={() => setDetails((was) => !was)}
+                  >
+                    {details ? "Hide details" : "Details"}
+                  </Button>
+                  <div id={detailsId} hidden={!details}>
+                    {details &&
+                      (generation ? (
+                        <>
+                          <Text style="caption">
+                            Saved configuration: {GENERATION_STATE[generation.state]}. Runs already started keep the
+                            configuration they were admitted with.
+                          </Text>
+                          <Text style="mono-id">Saved revision: {generation.savedRevision}</Text>
+                          <Text style="mono-id">Active generation: {generation.activeGeneration}</Text>
+                        </>
+                      ) : (
+                        <Text style="caption">
+                          Active generation status is unavailable. Saving never claims activation.
+                        </Text>
+                      ))}
+                  </div>
                 </section>
               )}
               {/* Restart daemon now, while an applied change waits for a restart (#1368). */}

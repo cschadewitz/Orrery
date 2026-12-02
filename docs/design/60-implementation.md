@@ -710,19 +710,29 @@ of Workflows (#1380). Under the header, before the document, sit the first-run p
 diagnostics sections (also in that file); the permission sidecar and the application preferences
 follow the document, as they did before.
 
-**Save is reviewed, and Apply is a separate act** (#332, `docs/configuration-generations.md`).
+**One review, then one Save and apply** (#332, #1363, `docs/configuration-generations.md`).
 The draft bar reads "Draft retained in this window" and carries **Validate and review**,
-**Save reviewed changes** (primary) and **Discard draft**. Validate returns a review: the
+**Save and apply** (primary; Mod+S) and **Discard draft**. Validate returns a review: the
 changed paths in `mono-id` with their kind, with the values withheld, and **Review private
-YAML** to see the exact candidate bytes that Save will send. A change to permission policy adds
-one checkbox, "Confirm the reviewed permission-policy changes", and Save stays disabled until it
-is ticked. Save is `config.set` and only saves. Once a save lands, **Apply saved configuration**
-(`config.apply`) is offered on its own, gated by the method being in `hello.methods`. The
-studio prints the saved source's generation state in words (active, pending, waiting for a
-daemon restart, invalid), the saved revision and the active generation in `mono-id`, and says
-that Apply is separate from Save; with no generation it says activation status is unavailable
-rather than claiming one. An Apply that needs a restart names the step instead of the outcome
-(#1358): "Quit and reopen the app" for the app's own daemon, "Restart orca serve" for any other.
+YAML** to see the exact candidate bytes that will be saved. A change to permission policy adds
+one checkbox, "Confirm the reviewed permission-policy changes", and Save and apply stays
+disabled, saying why, until it is ticked. Underneath, Save and apply is still two calls:
+`config.set` writes the reviewed bytes, then `config.apply` applies exactly that revision
+against the generation the save reported, after the save's reopen bind has settled. It closes
+with one sentence (`ConfigurationStudio.saveAndApply`): "Saved and applied", the restart step
+when the change needs one (#1358: "Quit and reopen the app" for the app's own daemon, "Restart
+orca serve" for any other), or "Saved, but not active" with what to do next. **Apply saved
+configuration** appears only while something saved is not active: an apply that was refused
+by a precondition or not answered, or, after **Read current configuration**, a saved revision
+the daemon reports as pending. The saved source's state in words, the saved revision and the
+active generation are folded under **Details**; with no generation it says activation status is
+unavailable rather than claiming one.
+
+A boolean field is a native switch (`role="switch"`) with On or Off beside it, and deleting a
+number field's text clears it, back to its default where it has one. The daemon supplies the
+default of a non-secret field from an audited table (`packages/daemon/src/config-form-defaults.ts`),
+never by reading Zod's getter, so "Default when absent" shows a value for those fields; a field
+that may carry a credential still shows none.
 A field's reset reads "Reset to default" when leaving it out gives a default and "Clear" when
 it does not.
 

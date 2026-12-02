@@ -185,10 +185,16 @@ describe.each(THEMES)("structured forms in %s", (theme) => {
     fireEvent.click(screen.getByRole("button", { name: "Set fixture.text to null" }));
     expect(form.current()).toEqual({ text: null, flag: true, count: 1 });
     fireEvent.click(screen.getByRole("button", { name: "Reset fixture.text to default" }));
-    fireEvent.click(screen.getByRole("button", { name: "flag fixture.flag" }));
+    // A boolean is a real switch (#1363), checked when on.
+    const flag = screen.getByRole("switch", { name: "flag fixture.flag" });
+    expect((flag as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(flag);
     fireEvent.change(input("count"), { target: { value: "0" } });
     expect(form.current()).toEqual({ flag: false, count: 0 });
     expect(screen.getByText(/Default when absent: "fallback"/)).toBeTruthy();
+    // Deleting a number's text clears it (#1363); zero stays a value of its own.
+    fireEvent.change(input("count"), { target: { value: "" } });
+    expect(form.current()).toEqual({ flag: false });
   });
   it("uses independently authoritative requiredness, including required nullable fields", () => {
     renderForm(

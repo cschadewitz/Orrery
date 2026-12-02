@@ -122,6 +122,13 @@ export class ConfigurationStudio {
   /** The outcome of the last Apply of this saved revision, so a disabled Apply can say it already ran (#1210). */
   private lastApply: ConfigApplyResult["outcome"] | undefined;
   private reopen: ReopenBinding | undefined;
+  /**
+   * What Save and apply came to (#1363), shown in place of the step's own message while the
+   * editor still holds the state it left: one sentence for the whole act, never one per step.
+   */
+  private combined: { sequence: number; phase: EditorSnapshot["phase"]; message: string } | undefined;
+  /** An Apply of the saved revision that this window did not save, in flight (see `savedNotActive`). */
+  private applyingSaved = false;
   private reopenSequence = 0;
   private disposed = false;
   mode: "form" | "raw" = "form";
@@ -170,13 +177,17 @@ export class ConfigurationStudio {
     return richShape(this.data);
   }
   get state(): EditorSnapshot {
-    return this.mode === "form" ? this.session.snapshot() : this.rawState;
+    const state = this.mode === "form" ? this.session.snapshot() : this.rawState;
+    const combined = this.combined;
+    return combined && combined.sequence === state.sequence && combined.phase === state.phase
+      ? { ...state, message: combined.message }
+      : state;
   }
   get dirty(): boolean {
     return this.session.snapshot().edits.length > 0 || this.rawText !== undefined;
   }
   get busy(): boolean {
-    return this.reading || busyPhase(this.state.phase);
+    return this.reading || this.applyingSaved || busyPhase(this.state.phase);
   }
   get retained(): boolean {
     return this.dirty || this.busy || (this.stale && !this.targetOnly);
@@ -216,6 +227,7 @@ export class ConfigurationStudio {
       if (!this.data.generation) return "Saved generation status is unavailable.";
       if (this.dirty) return "Save the reviewed draft before applying it.";
       // Nothing saved waits to be applied: say why, rather than asking for a save that already happened (#1210).
+      if (!this.saved && this.savedNotActive) return undefined;
       if (!this.saved)
         return this.lastApply === "restart-required"
           ? restartStep(this.bridge)
@@ -223,6 +235,7 @@ export class ConfigurationStudio {
             ? APPLIED_REASON[this.lastApply]
             : "Nothing saved is waiting to be applied.";
       if (
+        !this.saved ||
         this.data.config.revision !== this.saved.revision ||
         this.data.generation?.activeGeneration !== this.saved.generation
       )
@@ -409,6 +422,7 @@ export class ConfigurationStudio {
   }
   edit(edits: readonly EditIntent[]): void {
     if (!this.editAccess(edits).allowed || this.mode !== "form") return;
+    this.combined = undefined;
     let value = this.value;
     // Validate the entire display projection before recording any partial edit batch.
     projectEdits(value, edits);
@@ -457,6 +471,7 @@ export class ConfigurationStudio {
   }
   async validate(): Promise<void> {
     if (this.busy || !this.dirty || this.reason("validate")) return;
+    this.combined = undefined;
     if (this.mode === "form") {
       const pending = this.session.validate();
       this.emit();
@@ -527,7 +542,7 @@ export class ConfigurationStudio {
       this.rawState = {
         ...this.rawState,
         phase: "saved",
-        message: "Saved. Apply separately to activate future launches.",
+        message: "Saved. Not active until it is applied.",
       };
       this.changedSource();
     } catch (error) {
@@ -549,6 +564,7 @@ export class ConfigurationStudio {
   }
   async apply(): Promise<void> {
     if (this.busy || this.reason("apply")) return;
+    if (!this.saved) return this.applySaved();
     if (this.mode === "form") {
       const pending = this.session.apply();
       this.emit();
@@ -556,7 +572,7 @@ export class ConfigurationStudio {
       this.emit();
       return;
     }
-    const saved = this.saved!;
+    const saved = this.saved;
     const sequence = this.rawSequence;
     this.rawState = { ...this.rawState, phase: "applying" };
     this.emit();
@@ -587,6 +603,103 @@ export class ConfigurationStudio {
     } finally {
       this.emit();
     }
+  }
+  /**
+   * Whether an Apply is waiting with nothing in this window to save (#1363): the saved file is
+   * not the active one, as after an Apply the daemon did not answer and a reread. Apply then
+   * applies the saved revision the daemon reports, against its own active generation.
+   */
+  get savedNotActive(): boolean {
+    const generation = this.data.generation;
+    return (
+      !this.saved &&
+      !this.dirty &&
+      !this.stale &&
+      generation !== undefined &&
+      generation.state === "pending" &&
+      generation.savedRevision === this.data.config.revision
+    );
+  }
+  /** Whether a separate Apply is offered: something saved is not active yet (#1363). */
+  get applyPending(): boolean {
+    return this.saved !== undefined || this.savedNotActive;
+  }
+  /**
+   * Save and apply (#1363): the reviewed save, then the guarded apply of exactly what it wrote,
+   * as one act with one closing message. The two calls stay separate underneath; a policy
+   * change still needs its confirmation, and an apply that does not take effect says the
+   * change is saved but not active, and what to do next.
+   */
+  async saveAndApply(policyConfirmed = false): Promise<void> {
+    this.combined = undefined;
+    await this.save(policyConfirmed);
+    if (this.state.phase !== "saved") return;
+    const note = (message: string) => {
+      const state = this.mode === "form" ? this.session.snapshot() : this.rawState;
+      this.combined = { sequence: state.sequence, phase: state.phase, message };
+      this.emit();
+    };
+    if (!this.saved) {
+      note(
+        "Saved, but not active yet: this daemon reports no generation to apply it against. Read current configuration.",
+      );
+      return;
+    }
+    const blocked = this.reason("apply");
+    if (blocked) {
+      note(`Saved, but not active yet. ${blocked}`);
+      return;
+    }
+    await this.apply();
+    const after = this.mode === "form" ? this.session.snapshot() : this.rawState;
+    if (after.phase === "active")
+      note(
+        after.applyOutcome === "unchanged"
+          ? "Saved. The daemon was already running these values."
+          : "Saved and applied. New launches use this configuration; runs already started keep theirs.",
+      );
+    else if (after.applyOutcome === "restart-required") note(restartStep(this.bridge));
+    else if (after.applyOutcome === "invalid")
+      note(
+        "Saved, but not active: the daemon refused the saved configuration as invalid. Fix the reported fields, then Save and apply again.",
+      );
+    else if (after.applyOutcome === "validated")
+      note(
+        "Saved, but not active: the daemon only validated it. Read current configuration, then choose Apply saved configuration.",
+      );
+    else
+      note(
+        "Saved, but not active: the daemon did not confirm the apply. Read current configuration, then choose Apply saved configuration if it is still waiting.",
+      );
+  }
+  /** Apply the saved revision the daemon reports as waiting, when this window holds no save of its own. */
+  private async applySaved(): Promise<void> {
+    const generation = this.data.generation;
+    if (this.busy || !this.savedNotActive || !generation || this.reason("apply")) return;
+    this.combined = undefined;
+    this.applyingSaved = true;
+    this.emit();
+    let message: string;
+    try {
+      const result = await this.adapter.apply(
+        { expectedRevision: this.data.config.revision, expectedGeneration: generation.activeGeneration },
+        this.target,
+      );
+      this.acceptApply(result);
+      message =
+        result.outcome === "applied" || result.outcome === "unchanged"
+          ? "Applied. New launches use the saved configuration."
+          : this.applyMessage(result.outcome);
+      this.changedSource();
+    } catch (error) {
+      this.refused(error, true);
+      message = "Apply not acknowledged. Read current state before another action.";
+    } finally {
+      this.applyingSaved = false;
+    }
+    const state = this.mode === "form" ? this.session.snapshot() : this.rawState;
+    this.combined = { sequence: state.sequence, phase: state.phase, message };
+    this.emit();
   }
   /** Reread is inspection. Replacing an unresolved operation list requires explicit discard. */
   async readCurrent(discard = false): Promise<void> {

@@ -590,10 +590,11 @@ describe("Config: a form of named fields, and one region that speaks", () => {
     fireEvent.change(command, { target: { value: "claude-code-next" } });
     fireEvent.click(await screen.findByRole("button", { name: "Validate and review" }));
     await screen.findByText("Review configuration changes");
-    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
 
     // The same element the run transitions come out of: one region, two kinds of sentence.
-    await waitFor(() => expect(announcer.textContent).toMatch(/^Saved\./));
+    // This fixture daemon reports no generation, so Save and apply says what it could not do.
+    await waitFor(() => expect(announcer.textContent).toMatch(/^Saved, but not active yet/));
     expect(announcers()).toHaveLength(1);
   });
 });

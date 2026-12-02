@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Config navigation uses the merged controls and exact validated bytes, with separate Save and Apply. */
+/** Config navigation uses the merged controls and exact validated bytes, with one Save and apply (#1363). */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
@@ -120,7 +120,8 @@ function setup({
   width?: number;
   variant?: boolean;
   firstRun?: FirstRunBridge;
-  applyOutcome?: "applied" | "restart-required" | "invalid";
+  /** `lost`: the daemon never answers the apply, as when the connection drops (#1363). */
+  applyOutcome?: "applied" | "restart-required" | "invalid" | "lost";
   source?: DaemonTargetSnapshot["source"];
   open?: ConfigDocument;
   /** No configuration to read: no workspace has been set up. */
@@ -280,10 +281,15 @@ function setup({
       return { ok: true, result: { document, written: true, generation: data.generation!, asOf: AS_OF } };
     },
   });
+  let lose = applyOutcome === "lost";
   bridge.config.apply = async (params) => {
     applyCount++;
     expect(params).toEqual({ expectedRevision: "reviewed-revision", expectedGeneration: "generation-1" });
-    if (applyOutcome !== "applied") {
+    if (lose) {
+      lose = false;
+      return { ok: false, error: { code: "AGENT_TRANSPORT", message: "No answer." } };
+    }
+    if (applyOutcome !== "applied" && applyOutcome !== "lost") {
       data = {
         ...data,
         generation: {
@@ -418,7 +424,7 @@ describe.each(THEMES)("wired configuration route in %s", (theme) => {
     expect(resolved(command(), "border-top-color")).toBe(expectedToken(theme, "border-control"));
     expect(document.body.textContent).not.toContain("private-form-secret");
     fireEvent.change(command(), { target: { value: "new-command" } });
-    const save = screen.getByRole("button", { name: "Save reviewed changes" });
+    const save = screen.getByRole("button", { name: "Save and apply" });
     expect(save.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(save);
     fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
@@ -428,13 +434,16 @@ describe.each(THEMES)("wired configuration route in %s", (theme) => {
     expect(screen.getByLabelText<HTMLTextAreaElement>("Reviewed configuration candidate").value).toContain(
       "# The agent that does the work",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
-    await screen.findByRole("button", { name: "Apply saved configuration" });
-    expect(screen.getByText(/Saved source state: pending/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Apply saved configuration" }));
-    await screen.findByText("Apply outcome: applied.");
+    // One press saves the reviewed bytes and applies exactly that revision (#1363).
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
+    await screen.findByText(/^Saved and applied\./);
+    expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
+    // Revision and generation ids are folded under Details.
+    expect(screen.queryByText(/Saved revision:/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
     // The status line follows the apply's reread, which can land a render after the outcome.
-    expect(await screen.findByText(/Saved source state: active/)).toBeTruthy();
+    expect(await screen.findByText(/Saved configuration: active/)).toBeTruthy();
+    expect(screen.getByText("Active generation: generation-2")).toBeTruthy();
   });
 });
 it("keeps the draft across surface navigation and asks before replacing it with Raw", async () => {
@@ -565,33 +574,9 @@ describe("keeping the first-run workspace reopenable after a save (#1192)", () =
     fireEvent.change(command(), { target: { value: "new-command" } });
     fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
     await screen.findByText("Review configuration changes");
-    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
-    // The person's very next act: Apply, with no wait for anything the save started.
-    fireEvent.click(await screen.findByRole("button", { name: "Apply saved configuration" }));
+    // Save and apply: the apply half starts at once, and waits for the save's bind itself.
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
   }
-
-  it("keeps Apply available while the save is being bound, with no stale save tooltip (#1210)", async () => {
-    let finish!: () => void;
-    const firstRun = setupBridge(
-      () =>
-        new Promise((resolve) => {
-          finish = () => resolve({ ok: true, result: prepared });
-        }),
-    );
-    setup({ firstRun });
-    await screen.findByRole("group", { name: "Configuration" });
-    fireEvent.change(command(), { target: { value: "new-command" } });
-    fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
-    await screen.findByText("Review configuration changes");
-    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
-    const apply = await screen.findByRole("button", { name: "Apply saved configuration" });
-    await waitFor(() => expect(firstRun.bindConfiguration).toHaveBeenCalled());
-    expect(document.querySelector('[data-reopen-binding="binding"]')).not.toBeNull();
-    // Apply waits for the bind itself (#1192), so binding is not a reason to refuse the click.
-    expect(apply.getAttribute("aria-disabled")).toBeNull();
-    expect(apply.getAttribute("title")).toBeNull();
-    await act(async () => finish());
-  });
 
   it("holds Apply until a slow bind settles, then binds exactly the saved revision", async () => {
     let finish!: () => void;
@@ -606,9 +591,9 @@ describe("keeping the first-run workspace reopenable after a save (#1192)", () =
     await waitFor(() => expect(firstRun.bindConfiguration).toHaveBeenCalledWith("review-1"));
     expect(document.querySelector('[data-reopen-binding="binding"]')).not.toBeNull();
     expect(f.applies()).toBe(0);
-    expect(screen.queryByText(/^Apply outcome/)).toBeNull();
+    expect(screen.queryByText(/^Saved and applied/)).toBeNull();
     await act(async () => finish());
-    await screen.findByText("Apply outcome: applied.");
+    await screen.findByText(/^Saved and applied\./);
     expect(f.applies()).toBe(1);
     expect(document.querySelector('[data-reopen-binding="bound"]')).not.toBeNull();
   });
@@ -620,7 +605,7 @@ describe("keeping the first-run workspace reopenable after a save (#1192)", () =
     }));
     const f = setup({ firstRun });
     await saveThenApplyAtOnce();
-    await screen.findByText(/^Apply outcome: applied\. The saved configuration is not bound for reopening/);
+    await screen.findByText(/^Saved and applied\..* The saved configuration is not bound for reopening/);
     expect(f.applies()).toBe(1);
     const notice = document.querySelector('[data-reopen-binding="refused"]');
     expect(notice?.textContent).toContain("The selected local workspace is no longer live.");
@@ -642,86 +627,81 @@ describe("keeping the first-run workspace reopenable after a save (#1192)", () =
     const firstRun = setupBridge(async () => ({ ok: true, result: prepared }), prepared);
     const f = setup({ firstRun });
     await saveThenApplyAtOnce();
-    await screen.findByText("Apply outcome: applied.");
+    await screen.findByText(/^Saved and applied\./);
     expect(f.applies()).toBe(1);
     expect(firstRun.reviewConfiguration).not.toHaveBeenCalled();
     expect(document.querySelector("[data-reopen-binding]")).toBeNull();
   });
 });
 
-describe("a disabled Apply names the reason it is disabled (#1210)", () => {
-  async function saveReviewed() {
+describe("one Save and apply (#1363)", () => {
+  async function saveAndApply() {
     await screen.findByRole("group", { name: "Configuration" });
     fireEvent.change(command(), { target: { value: "new-command" } });
     fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
     await screen.findByText("Review configuration changes");
-    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
-    return screen.findByRole("button", { name: "Apply saved configuration" });
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
   }
 
-  it("is enabled with no tooltip once the reviewed draft is saved", async () => {
-    setup();
-    const apply = await saveReviewed();
-    expect(apply.getAttribute("aria-disabled")).toBeNull();
-    expect(apply.getAttribute("title")).toBeNull();
+  it("ends with the change active, one confirmation and no second button", async () => {
+    const f = setup();
+    await saveAndApply();
+    await screen.findByText(
+      "Saved and applied. New launches use this configuration; runs already started keep theirs.",
+    );
+    expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
+    expect(f.applies()).toBe(1);
+    expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save and apply" })).toBeNull();
   });
-
-  it.each([
-    ["restart-required", "Applied. Quit and reopen the app to restart its daemon, and the change takes effect."],
-    ["invalid", "The daemon refused this saved revision as invalid. Fix it and save a new revision before applying."],
-  ] as const)(
-    "says the saved revision was already applied after an Apply that came back %s",
-    async (outcome, reason) => {
-      const f = setup({ applyOutcome: outcome });
-      fireEvent.click(await saveReviewed());
-      await screen.findByText(outcome === "restart-required" ? reason : `Apply outcome: ${outcome}.`);
-      expect(f.applies()).toBe(1);
-      const apply = screen.getByRole("button", { name: "Apply saved configuration" });
-      expect(apply.getAttribute("aria-disabled")).toBe("true");
-      expect(apply.getAttribute("title")).toBe(reason);
-      expect(apply.getAttribute("title")).not.toMatch(/save the reviewed draft/i);
-      fireEvent.click(apply);
-      expect(f.applies()).toBe(1);
-    },
-  );
 
   it("names the step a restart-required change needs, for the app's own daemon and for orca serve (#1358)", async () => {
     setup({ applyOutcome: "restart-required" });
-    fireEvent.click(await saveReviewed());
+    await saveAndApply();
     await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
-    expect(await screen.findByText(/Saved source state: waiting for a daemon restart/)).toBeTruthy();
+    // Nothing is left to apply: the restart is the step, not another button.
+    expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(await screen.findByText(/Saved configuration: waiting for a daemon restart/)).toBeTruthy();
     expect(document.body.textContent).not.toContain("restart-required");
     cleanup();
     setup({ applyOutcome: "restart-required", source: "saved" });
-    fireEvent.click(await saveReviewed());
+    await saveAndApply();
     await screen.findByText("Applied. Restart orca serve where this daemon runs, and the change takes effect.");
-    expect(screen.getByRole("button", { name: "Apply saved configuration" }).getAttribute("title")).toBe(
-      "Applied. Restart orca serve where this daemon runs, and the change takes effect.",
-    );
     expect(document.body.textContent).not.toContain("restart-required");
   });
 
-  it("says a read is in progress while Read current configuration is pending", async () => {
-    const f = setup({ applyOutcome: "restart-required" });
-    fireEvent.click(await saveReviewed());
-    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
-    const release = f.fake.hold("config.get");
-    fireEvent.click(screen.getByRole("button", { name: "Read current configuration" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Apply saved configuration" }).getAttribute("title")).toBe(
-        "Reading the current configuration…",
-      ),
+  it("says a refused apply left the change saved but not active, and how to go on", async () => {
+    const f = setup({ applyOutcome: "invalid" });
+    await saveAndApply();
+    await screen.findByText(
+      "Saved, but not active: the daemon refused the saved configuration as invalid. Fix the reported fields, then Save and apply again.",
     );
-    await act(async () => release());
+    expect(f.applies()).toBe(1);
+    expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
   });
 
-  it("asks for a save only while an unsaved draft is retained", async () => {
-    const f = setup({ applyOutcome: "restart-required" });
-    fireEvent.click(await saveReviewed());
-    await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
+  it("offers Apply saved configuration after an unanswered apply, once current state is read", async () => {
+    const f = setup({ applyOutcome: "lost" });
+    await saveAndApply();
+    await screen.findByText(/^Saved, but not active: the daemon did not confirm the apply\./);
+    expect(f.applies()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Read current configuration" }));
+    const apply = await screen.findByRole("button", { name: "Apply saved configuration" });
+    await waitFor(() => expect(apply.getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(apply);
+    await screen.findByText("Applied. New launches use the saved configuration.");
+    expect(f.applies()).toBe(2);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull());
+  });
+
+  it("starts a new draft on the next edit, with nothing left to apply", async () => {
+    const f = setup();
+    await saveAndApply();
+    await screen.findByText(/^Saved and applied\./);
     fireEvent.change(command(), { target: { value: "newer-command" } });
-    // The draft bar is back and Apply is gone: an edit is a new draft, not something to apply.
     await screen.findByRole("group", { name: "Unsaved configuration changes" });
+    expect(screen.queryByText(/^Saved and applied\./)).toBeNull();
     expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
     expect(f.applies()).toBe(1);
   });
@@ -875,13 +855,15 @@ describe("permissions edited in one place (#1365)", () => {
     expect(f.writes.every((write) => write.validateOnly)).toBe(true);
 
     // A permission change is not saved until it is confirmed.
-    const save = screen.getByRole("button", { name: "Save reviewed changes" });
+    const save = screen.getByRole("button", { name: "Save and apply" });
+    expect(save.getAttribute("title")).toBe("Confirm the reviewed permission-policy changes first.");
     fireEvent.click(save);
     await act(async () => {});
     expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
     fireEvent.click(screen.getByRole("checkbox", { name: "Confirm the reviewed permission-policy changes" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save reviewed changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
     await waitFor(() => expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1));
+    await waitFor(() => expect(f.applies()).toBe(1));
     const written = parseYaml(f.writes.find((write) => !write.validateOnly)!.text ?? "") as {
       agents: { permissions: unknown }[];
     };
