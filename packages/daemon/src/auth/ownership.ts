@@ -28,6 +28,24 @@ export class OwnershipStore {
     return durable ?? (pending && !pending.remove ? pending.principalId : undefined);
   }
   /**
+   * One consistent `owner` for many roots (#367): the file is read once and every lookup is
+   * answered from that read, so a check over several roots never mixes two states of it.
+   */
+  ownerView(): (rootRunId: string) => string | undefined {
+    if (!this.file) {
+      const runs = new Map(this.runs);
+      return (rootRunId) => runs.get(rootRunId);
+    }
+    const durable = this.readDisk();
+    const pending = new Map(this.pending);
+    return (rootRunId) => {
+      const owner = durable.get(rootRunId),
+        change = pending.get(rootRunId);
+      if (change?.remove && owner === change.principalId) return undefined;
+      return owner ?? (change && !change.remove ? change.principalId : undefined);
+    };
+  }
+  /**
    * Synchronously, whether `principalId` is the root's durable owner right now: the file is read again, and a
    * missing or unreadable record is `false`. For a check that must sit in the same turn as the act it guards (#701).
    */

@@ -161,11 +161,28 @@ export class RunAccess {
     return this.rootAllows(principal, root);
   }
 
-  rootAllows(principal: Principal, root: RunRoot): boolean {
+  rootAllows(principal: Principal, root: RunRoot, owners?: (rootRunId: string) => string | undefined): boolean {
     if (!workflowAllowed(principal.scope, root.workflowId)) return false;
     if (principal.scope.runs === "all") return true;
-    const owner = this.ownerOf(root);
+    const owner = this.ownerOf(root, owners);
     return owner !== undefined && owner === principal.id;
+  }
+
+  /**
+   * Whether `principal` may see every one of `runIds`, judged against one read of ownership
+   * (#367). Roots come first, since what a run is never changes; then every root is judged
+   * synchronously against the same `ownerView`, so the answer is one state of ownership.
+   */
+  async allowsAll(principal: Principal, runIds: Iterable<string>): Promise<boolean> {
+    if (isUnrestricted(principal.scope)) return true;
+    const roots: RunRoot[] = [];
+    for (const runId of runIds) {
+      const root = await this.root(runId);
+      if (!root) return false;
+      roots.push(root);
+    }
+    const owners = this.ownership.ownerView();
+    return roots.every((root) => this.rootAllows(principal, root, owners));
   }
 
   /**
@@ -175,8 +192,8 @@ export class RunAccess {
    * witness: when it names a different principal, the root is owned by nobody rather than by
    * either. A log from before actors were recorded names nobody and changes nothing.
    */
-  ownerOf(root: RunRoot): string | undefined {
-    const recorded = this.ownership.owner(root.rootRunId);
+  ownerOf(root: RunRoot, owners?: (rootRunId: string) => string | undefined): string | undefined {
+    const recorded = owners ? owners(root.rootRunId) : this.ownership.owner(root.rootRunId);
     if (recorded === undefined) return undefined;
     return root.startedBy === undefined || root.startedBy === recorded ? recorded : undefined;
   }

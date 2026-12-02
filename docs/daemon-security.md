@@ -376,9 +376,11 @@ that moment, before it is written to the socket:
   dry-run flag in memory, learned from the run's `run.created` line, so once a run is known a
   restricted list reads only the logs of the runs its caller can see (an `inputs.list` naming
   a run it cannot see reads nothing). Every run let through is judged again once the rows are
-  built; if ownership changed meanwhile, the list is read again. A store-wide
+  built, against one read of ownership; if ownership changed meanwhile, the list is read
+  again, and after three tries the call fails closed with a retryable `RUN_STATE` that returns
+  nothing it read. A store-wide
   `artifacts.list` leaves out dry runs' artifacts, as it did before; asked for by run, they
-  are listed. A method table that does not apply the scope is filtered after the fact, as
+  are listed. Only a method table that never applies the scope is filtered after the fact, as
   before: slower, never wider.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from

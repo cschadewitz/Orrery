@@ -138,8 +138,13 @@ const RUN_NOTIFICATIONS = new Set<string>([
 
 /** Pages are read this long when a restricted list has to see everything to filter it. */
 const PAGE = 500;
-/** Reads taken through the list scope before a moving ownership sends a list to the slow path. */
+/** Reads taken through the list scope before a moving ownership fails the list closed. */
 const SCOPED_ATTEMPTS = 3;
+
+/** Retryable, and names nothing: not which run moved, nor that one was visible. */
+function visibilityMoved(): OrcaError {
+  return new OrcaError("RUN_STATE", "run visibility changed while this list was read; try again");
+}
 
 /**
  * What a restricted principal's list reads are filtered through (#367): its runs, by the same
@@ -174,10 +179,9 @@ class GuardListScope implements RunListScope {
     return (await this.visible(runId)) && !(await this.runs.dryRun(runId));
   }
 
-  /** Whether every run let through is still visible now. */
-  async stillAllowed(): Promise<boolean> {
-    for (const runId of this.allowed) if (!(await this.runs.allows(this.principal, runId))) return false;
-    return true;
+  /** Whether every run let through is still visible now, judged against one read of ownership. */
+  stillAllowed(): Promise<boolean> {
+    return this.runs.allowsAll(this.principal, this.allowed);
   }
 }
 
@@ -465,11 +469,12 @@ export class Authorizer {
     const restricted = !isUnrestricted(principal.scope);
     /* A restricted list is filtered inside the read model, through `listScope`, before any
        hidden run's log is read (#367). Visibility is judged before the reads that build the
-       rows, so every run the scope let through is judged again after them: if ownership
-       changed in between (a `forget` correcting a root), the read is taken again, and after
-       SCOPED_ATTEMPTS it falls to the filter-afterwards path. So does a table that did not
-       apply the scope - a test's, or a method no read model answers yet. That path pages
-       through everything: slower, never wider. `undefined` means "use it". */
+       rows, so every run the scope let through is judged again after them, against one read
+       of ownership: if ownership changed in between (a `forget` correcting a root), the read
+       is taken again, and after SCOPED_ATTEMPTS the call fails closed with a retryable
+       RUN_STATE and nothing of what was read. Only a table that never applies the scope - a
+       test's, or a method no read model answers yet - gets the filter-afterwards path below;
+       `undefined` means "use it". */
     const scoped = async (): Promise<unknown> => {
       if (!listScope) return undefined;
       for (let attempt = 0; attempt < SCOPED_ATTEMPTS; attempt++) {
@@ -478,7 +483,7 @@ export class Authorizer {
         if (!listScope.applied) return undefined;
         if (await listScope.stillAllowed()) return result;
       }
-      return undefined;
+      throw new Denied(visibilityMoved(), "list-visibility-changed");
     };
     if (name === "hello") return this.hello(principal, (await original(params)) as HelloResult);
 

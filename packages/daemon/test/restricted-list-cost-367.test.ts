@@ -284,6 +284,34 @@ describe("restricted list reads cost the visible runs (#367)", () => {
     expect(reads.runs).toEqual([]);
   });
 
+  it("fails closed, with nothing it read, when visibility keeps moving under every attempt", async () => {
+    // Every recheck sees alice owning nothing, while every scoped read still sees her runs.
+    const ownerView = h.ownership.ownerView.bind(h.ownership);
+    h.ownership.ownerView = () => {
+      const view = ownerView();
+      return (rootRunId) => (view(rootRunId) === "alice" ? undefined : view(rootRunId));
+    };
+    const audited = h.audit.records.length;
+    for (const [method, params] of [
+      ["runs.list", { limit: 1 }],
+      ["inputs.list", {}],
+      ["artifacts.list", {}],
+    ] as const) {
+      const r = await h.rpc(h.tokens.alice, method, params);
+      expect(r.body.ok).toBe(false);
+      expect(r.body.error).toEqual({
+        code: "RUN_STATE",
+        message: "run visibility changed while this list was read; try again",
+      });
+      expect(r.body.result).toBeUndefined();
+    }
+    expect(h.audit.records.slice(audited).filter((record) => record.reason === "list-visibility-changed")).toHaveLength(
+      3,
+    );
+    // Nothing to recheck is nothing to refuse: bob's lists are answered.
+    expect(result<{ total: number }>(await h.rpc(h.tokens.bob, "runs.list")).total).toBe(1);
+  });
+
   it("leaves an unrestricted principal's lists as they were", async () => {
     const reads = countLogReads(h);
     const runs = result<{ total: number }>(await h.rpc(h.tokens.owner, "runs.list", { limit: 1 }));
