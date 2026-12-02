@@ -271,6 +271,11 @@ export interface MethodContext {
    */
   readScope?: SearchScope;
   /**
+   * Set by the guard for a caller restricted in its runs (#366): whether it may see a run. A
+   * plan read that would look inside an item's run asks this first.
+   */
+  planRunVisible?: (runId: string) => Promise<boolean>;
+  /**
    * The protocols this daemon answers `hello` in (#880). Absent means this build's own
    * `PROTOCOL_WINDOW`; a test sets it to stand a daemon one major ahead of its clients.
    */
@@ -700,7 +705,7 @@ export const scheduleGet: Method<Parameters<PlanModel["scheduleGet"]>[0], Schedu
 /** `schedule.explain`: one item's place in the schedule, in `core`'s own words. */
 export const scheduleExplain: Method<Parameters<PlanModel["scheduleExplain"]>[0], ScheduleExplainResult> = {
   params: ScheduleExplainParamsSchema,
-  handle: (params, ctx) => plans(ctx).scheduleExplain(params),
+  handle: (params, ctx) => plans(ctx).scheduleExplain(params, ctx.planRunVisible),
 };
 
 /** `dependencies.list`: the edges, with the scheduler's live evaluation of each. */

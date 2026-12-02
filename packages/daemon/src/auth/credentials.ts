@@ -31,6 +31,8 @@ import {
   DisclosureGrantSchema,
   WORKSPACE_PERMISSIONS,
   isUnrestricted,
+  plansRestricted,
+  PLAN_PERMISSIONS,
   type Permission,
   type PresetName,
   type Principal,
@@ -175,7 +177,10 @@ export class CredentialStore {
     if (permissions.length === 0) throw new CredentialError("a credential needs at least one permission");
     const parsedScope = ResourceScopeSchema.parse(scope);
     if (!isUnrestricted(parsedScope)) {
-      const wide = permissions.filter((p) => WORKSPACE_PERMISSIONS.includes(p));
+      // A scope that names its plans may hold the plan grants, for those plans only (#366).
+      const wide = permissions.filter(
+        (p) => WORKSPACE_PERMISSIONS.includes(p) && !(plansRestricted(parsedScope) && PLAN_PERMISSIONS.includes(p)),
+      );
       if (wide.length)
         throw new CredentialError(
           `${wide.join(", ")} cover the whole workspace and cannot be granted to a restricted scope`,
