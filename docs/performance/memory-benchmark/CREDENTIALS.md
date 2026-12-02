@@ -734,7 +734,8 @@ Their counts are compared, from files that are made up: no job starts a proxy. W
 is not judged: that row never holds, `no-provider-proxy` is named in every qualified report, a report that says
 the row held is not a valid report, and the gate counts only valid reports. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
-for nothing. Also built: reading files out of a run's artifact as data (`artifact.js`) and
+for nothing (`qualify.js --of-another-job`). A job whose calls took a proxy can require of its
+report as well that the proxies' counts hold (`--counts-compared`); no job does yet. Also built: reading files out of a run's artifact as data (`artifact.js`) and
 making the qualified report again from them (`qualify.js --again`, `madeAgain`), both tried on
 archives that are made up. The hosted job runs `--again` as well, on an archive `zip` makes on
 the runner of the job's own files, laid out as its artifact is, and requires the same report;

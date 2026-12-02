@@ -62,7 +62,7 @@ const qualified = (change = () => {}, job = JOB) => {
 };
 
 const USAGE =
-  "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> | qualify.js --again <artifact.zip>\n";
+  "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> [--counts-compared] | qualify.js --again <artifact.zip>\n";
 
 /** Today's qualified report where every row that is built holds. */
 const BEST = { cost: ["no-count-comparison", "no-provider-proxy"], leaks: [], grades: [] };

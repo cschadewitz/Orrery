@@ -6,7 +6,7 @@
  * verdicts. These tests run wherever `pnpm test` does, with or without jq.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,16 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { JUDGED_ROWS, bytesOf, ofAnotherJob, qualify } from "../benchmarks/memory/qualify.js";
-import { ALL_HOLD, JOB, MARKER, content, filesOf, gate, lockSha256 } from "./memory-benchmark-qualify-files.js";
+import {
+  ALL_HOLD,
+  JOB,
+  MARKER,
+  content,
+  contentWithProxies,
+  filesOf,
+  gate,
+  lockSha256,
+} from "./memory-benchmark-qualify-files.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const program = join(here, "../benchmarks/memory/qualify.js");
@@ -23,11 +32,14 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("memory benchmark: the qualified report of a job that is not the scheduled one", () => {
   const PULL = { ...JOB, event: "pull_request", ref: "refs/pull/1/merge" };
-  const made = (change = () => {}, job = PULL) => {
-    const files = content(job);
+  const made = (change = () => {}, job = PULL, from = content) => {
+    const files = from(job);
     change(files);
     return qualify({ files: filesOf(files), gate, lockSha256, verdict: () => true });
   };
+  /** The same of a job whose calls took two proxies, each of which counted what the runs handed to it. */
+  const throughProxies = (change = () => {}, job = PULL) => made(change, job, contentWithProxies);
+  const COUNTS = "the counts of its proxies do not hold";
   const NOT_VALID = ["it is not a valid report with evidence"];
 
   it("is one that qualifies for nothing, says so by the job's row, and holds every other row", () => {
@@ -73,9 +85,58 @@ describe("memory benchmark: the qualified report of a job that is not the schedu
     expect(ofAnotherJob(disagrees)).toEqual(NOT_VALID);
   });
 
+  it("holds the proxies' counts too, where the job's calls took a proxy", () => {
+    const compared = { compared: true };
+    const report = throughProxies();
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, job: false, counts: true, provider: false });
+    expect(ofAnotherJob(report, compared)).toEqual([]);
+    // Asked without it, the same report is one of another job as well: the row is not asked.
+    expect(ofAnotherJob(report)).toEqual([]);
+    expect(ofAnotherJob(report, {})).toEqual([]);
+    // A job with no proxy has no comparison, and is not what a job with one has to get.
+    expect(made().evidence.holds.counts).toBe(false);
+    expect(ofAnotherJob(made(), compared)).toEqual([COUNTS]);
+    // A proxy that counted a call more than the runs handed to it, one that was not closed, and one whose file is not there.
+    for (const change of [
+      (files) => void (files.proxies.anthropic.forwarded += 1),
+      (files) => void (files.proxies.openai.closed = false),
+      (files) => void delete files.proxies.openai,
+    ]) {
+      const differs = throughProxies(change);
+      expect([String(change), ofAnotherJob(differs, compared)]).toEqual([String(change), [COUNTS]]);
+      expect([String(change), ofAnotherJob(differs)]).toEqual([String(change), []]);
+    }
+    // It is one more thing asked, and takes the place of none.
+    expect(
+      ofAnotherJob(
+        throughProxies((files) => void (files.install = undefined)),
+        compared,
+      ),
+    ).toEqual(["a row does not hold of a file the job's own steps judged"]);
+    expect(
+      ofAnotherJob(
+        made((files) => void (files.install = undefined)),
+        compared,
+      ),
+    ).toEqual(["a row does not hold of a file the job's own steps judged", COUNTS]);
+    expect(
+      ofAnotherJob(
+        throughProxies(() => {}, JOB),
+        compared,
+      ),
+    ).toEqual(["a figure of it qualifies", "it does not say that it is not the scheduled job's"]);
+    // What is no valid report is none here either, and the row is `true` as that literal.
+    expect(ofAnotherJob({}, compared)).toEqual(NOT_VALID);
+    for (const said of ["true", 1, null, undefined]) {
+      const another = structuredClone(report);
+      another.evidence.holds.counts = said;
+      expect([said, ofAnotherJob(another, compared)]).toEqual([said, NOT_VALID]);
+    }
+  });
+
   it("is asked by the job's step: a status and one line of the program's own", () => {
-    const ask = (file) => {
-      const ended = spawnSync(process.execPath, [program, "--of-another-job", file], { encoding: "utf8" });
+    const ask = (file, ...more) => {
+      const ended = spawnSync(process.execPath, [program, "--of-another-job", file, ...more], { encoding: "utf8" });
       return [ended.status, ended.stdout, ended.stderr];
     };
     const file = (name, text) => {
@@ -106,5 +167,38 @@ describe("memory benchmark: the qualified report of a job that is not the schedu
       file(`${MARKER}-other.json`, JSON.stringify({ [MARKER]: MARKER })),
     ])
       expect(ask(path)).toEqual([1, `${not}it is not a valid report with evidence.\n`, ""]);
+
+    // A job whose calls took a proxy asks for the counts as well.
+    const through = file("through.json", bytesOf(throughProxies()));
+    expect(ask(through, "--counts-compared")).toEqual([
+      0,
+      "The report qualifies for nothing, and says that it is not the scheduled job's. The counts of its proxies hold.\n",
+      "",
+    ]);
+    expect(ask(through)).toEqual([
+      0,
+      "The report qualifies for nothing, and says that it is not the scheduled job's.\n",
+      "",
+    ]);
+    expect(ask(join(scratch, "another.json"), "--counts-compared")).toEqual([1, `${not}${COUNTS}.\n`, ""]);
+    expect(ask(join(scratch, "no-install.json"), "--counts-compared")).toEqual([
+      1,
+      `${not}a row does not hold of a file the job's own steps judged; ${COUNTS}.\n`,
+      "",
+    ]);
+    // It is an option of this question only: with another, or with none, nothing is asked and nothing made.
+    const usage =
+      "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> [--counts-compared] | qualify.js --again <artifact.zip>\n";
+    const out = join(scratch, "not-made.json");
+    for (const args of [
+      ["--counts-compared"],
+      ["--again", through, "--counts-compared"],
+      ["--evidence", scratch, "--out", out, "--counts-compared"],
+      ["--of-another-job", through, "--counts-compared=yes"],
+    ]) {
+      const ended = spawnSync(process.execPath, [program, ...args], { encoding: "utf8" });
+      expect([args, ended.status, ended.stdout, ended.stderr]).toEqual([args, 2, "", usage]);
+    }
+    expect(existsSync(out)).toBe(false);
   });
 });
