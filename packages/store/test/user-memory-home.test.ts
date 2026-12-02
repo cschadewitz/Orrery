@@ -2,12 +2,18 @@
  * The user-memory home (#1394, incubating flag `project-memory`): one per OS account, outside
  * every workspace store, holding only its owner's entries placed everywhere.
  */
-import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { MemoryEntryInput, MemoryEventInput } from "@orca/core";
-import { fileStores, openUserMemoryHome, userMemoryHomeDir, USER_MEMORY_HOME } from "@orca/store";
+import {
+  fileStores,
+  openUserMemoryHome,
+  restoreUserMemoryHome,
+  userMemoryHomeDir,
+  USER_MEMORY_HOME,
+} from "@orca/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -215,4 +221,178 @@ describe("the user-memory home", () => {
       await expect(openUserMemoryHome(home, "casey")).rejects.toMatchObject({ code: "MEMORY_INVALID" });
     },
   );
+});
+
+describe("backing up and restoring the user-memory home", () => {
+  it("round-trips owner, identity and journal, owner-only, into a new place", async () => {
+    const root = await tmp();
+    const home = await openUserMemoryHome(join(root, "a", USER_MEMORY_HOME), "casey");
+    await home.append(added("mem_1"));
+    await home.append(added("mem_2", { text: "kept" }));
+    await home.append({
+      type: "memory.forgotten",
+      origin: { kind: "person", actor: "casey" },
+      payload: { entryId: "mem_1" },
+    });
+    await home.purge("mem_1");
+    const file = join(root, "home.backup");
+    await home.backup(file);
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o077).toBe(0);
+    expect(await readFile(file, "utf8")).not.toContain("text of mem_1");
+    // The original is lost; the backup brings back the same home.
+    const target = join(root, "b", USER_MEMORY_HOME);
+    const restored = await restoreUserMemoryHome(file, target, "casey");
+    expect(restored.id).toBe(home.id);
+    expect(await restored.read()).toEqual(await home.read());
+    expect(await restored.state()).toEqual(await home.state());
+    await restored.append(added("mem_3"));
+    expect((await restored.read()).map((e) => e.seq)).toEqual([0, 1, 2, 3]);
+    if (process.platform !== "win32")
+      for (const path of ["", "identity", "identity/owner", "identity/id", "memory", `memory/${home.id}.jsonl`])
+        expect((await stat(join(target, path))).mode & 0o077, path).toBe(0);
+    expect((await readdir(join(root, "b"))).sort()).toEqual([USER_MEMORY_HOME]);
+    // A later purge of the live home does not reach the backup taken before it.
+    await home.append({
+      type: "memory.forgotten",
+      origin: { kind: "person", actor: "casey" },
+      payload: { entryId: "mem_2" },
+    });
+    await home.purge("mem_2");
+    expect(await readFile(file, "utf8")).toContain("kept");
+  });
+
+  it("never overwrites a backup file, and refuses another owner, a non-empty target or a bad file", async () => {
+    const root = await tmp();
+    const home = await openUserMemoryHome(join(root, "a", USER_MEMORY_HOME), "casey");
+    await home.append(added("mem_1"));
+    const file = join(root, "home.backup");
+    await home.backup(file);
+    const before = await readFile(file);
+    await expect(home.backup(file)).rejects.toMatchObject({ code: "EEXIST" });
+    expect(await readFile(file)).toEqual(before);
+    await expect(restoreUserMemoryHome(file, join(root, "x"), "robin")).rejects.toMatchObject({
+      code: "MEMORY_INVALID",
+    });
+    await expect(restoreUserMemoryHome(file, home.dir, "casey")).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+    const bad = join(root, "bad.backup");
+    for (const text of ["not json", JSON.stringify({ format: "other" })]) {
+      await writeFile(bad, text, { mode: 0o600 });
+      await expect(restoreUserMemoryHome(bad, join(root, "y"), "casey")).rejects.toMatchObject({
+        code: "MEMORY_INVALID",
+      });
+    }
+    const parsed = JSON.parse(before.toString("utf8")) as { events: { seq: number }[] };
+    parsed.events[0]!.seq = 5;
+    await writeFile(bad, JSON.stringify(parsed), { mode: 0o600 });
+    await expect(restoreUserMemoryHome(bad, join(root, "z"), "casey")).rejects.toMatchObject({
+      code: "MEMORY_INVALID",
+    });
+    // Nothing was put in place by a refused restore.
+    expect((await readdir(root)).sort()).toEqual(["a", "bad.backup", "home.backup"]);
+    // An empty directory is a place to restore into.
+    await mkdir(join(root, "empty"), { mode: 0o700 });
+    expect((await restoreUserMemoryHome(file, join(root, "empty"), "casey")).id).toBe(home.id);
+  });
+
+  it("takes a backup no concurrent append lands halfway through", async () => {
+    const root = await tmp();
+    const dir = join(root, USER_MEMORY_HOME);
+    const home = await openUserMemoryHome(dir, "casey");
+    const other = await openUserMemoryHome(dir, "casey");
+    const files = Array.from({ length: 4 }, (_, i) => join(root, `b${i}.backup`));
+    await Promise.all([
+      ...Array.from({ length: 8 }, (_, i) => other.append(added(`mem_${i}`))),
+      ...files.map((file) => home.backup(file)),
+    ]);
+    for (const [i, file] of files.entries()) {
+      const restored = await restoreUserMemoryHome(file, join(root, `r${i}`), "casey");
+      const events = await restored.read();
+      expect(events.map((e) => e.seq)).toEqual(events.map((_, seq) => seq));
+    }
+  });
+});
+
+describe("what a home backup may hold", () => {
+  it("refuses, before publishing anything, a backup with an entry a home does not keep", async () => {
+    const root = await tmp();
+    const home = await openUserMemoryHome(join(root, "a", USER_MEMORY_HOME), "casey");
+    await home.append(added("mem_1"));
+    await home.append({
+      type: "memory.forgotten",
+      origin: { kind: "person", actor: "casey" },
+      payload: { entryId: "mem_1" },
+    });
+    await home.purge("mem_1");
+    const file = join(root, "home.backup");
+    await home.backup(file);
+    const valid = JSON.parse(await readFile(file, "utf8")) as { events: Record<string, unknown>[] };
+    const foreign = (overrides: Partial<MemoryEntryInput>) => ({
+      ...added("mem_x", overrides),
+      id: "mev_x",
+      seq: valid.events.length,
+      at: "2026-12-02T00:00:00.000Z",
+    });
+    const variants: Record<string, unknown>[][] = [
+      [...valid.events, foreign({ owner: { kind: "shared" } })],
+      [...valid.events, foreign({ owner: { kind: "user", principal: "robin" } })],
+      [...valid.events, foreign({ place: { kind: "project", workspace: "ws-a" } })],
+      [...valid.events, foreign({ place: { kind: "repo", repo: "github.com/o/r" } })],
+      // A purged add keeps its owner: one naming someone else is not this home's.
+      valid.events.map((event, i) =>
+        i === 0
+          ? {
+              ...event,
+              payload: {
+                ...(event.payload as Record<string, unknown>),
+                entry: {
+                  ...((event.payload as Record<string, unknown>).entry as Record<string, unknown>),
+                  owner: { kind: "user", principal: "robin" },
+                },
+              },
+            }
+          : event,
+      ),
+    ];
+    expect((valid.events[0] as { type: string }).type).toBe("memory.redacted");
+    for (const [i, events] of variants.entries()) {
+      const bad = join(root, `bad-${i}.backup`);
+      await writeFile(bad, JSON.stringify({ ...valid, events }), { mode: 0o600 });
+      await expect(
+        restoreUserMemoryHome(bad, join(root, `target-${i}`), "casey"),
+        `variant ${i}`,
+      ).rejects.toMatchObject({
+        code: "MEMORY_INVALID",
+      });
+    }
+    // Nothing was staged or published by any refused restore.
+    expect((await readdir(root)).filter((name) => !name.endsWith(".backup")).sort()).toEqual(["a"]);
+  });
+
+  it("restores the time it was taken: an older backup never replaces the home that moved on", async () => {
+    const root = await tmp();
+    const home = await openUserMemoryHome(join(root, "live", USER_MEMORY_HOME), "casey");
+    await home.append(added("mem_1", { text: "remember the zebra" }));
+    await home.append(added("mem_2", { text: "kept as it was" }));
+    const before = join(root, "before-forget.backup");
+    await home.backup(before);
+    await home.append({
+      type: "memory.forgotten",
+      origin: { kind: "person", actor: "casey" },
+      payload: { entryId: "mem_1" },
+    });
+    await home.purge("mem_1");
+    const after = join(root, "after-purge.backup");
+    await home.backup(after);
+    // The older archive cannot replace the live home.
+    await expect(restoreUserMemoryHome(before, home.dir, "casey")).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+    expect(Object.keys((await home.state()).forgotten)).toEqual(["mem_1"]);
+    // The post-purge archive restores the untouched entry, and not the forgotten text.
+    const fresh = await restoreUserMemoryHome(after, join(root, "fresh", USER_MEMORY_HOME), "casey");
+    expect(Object.keys((await fresh.state()).entries)).toEqual(["mem_2"]);
+    expect(Object.keys((await fresh.state()).forgotten)).toEqual(["mem_1"]);
+    expect(await readFile(after, "utf8")).not.toContain("zebra");
+    // A pre-forget archive restored into an empty place is that earlier time: the entry is back.
+    const earlier = await restoreUserMemoryHome(before, join(root, "earlier", USER_MEMORY_HOME), "casey");
+    expect((await earlier.state()).entries.mem_1!.text).toBe("remember the zebra");
+  });
 });
