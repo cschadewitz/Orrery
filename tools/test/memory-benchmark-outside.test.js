@@ -41,6 +41,7 @@ import { validateReport } from "../benchmarks/memory/report.js";
 import { judgeOutside, render, runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
 import { createSandbox, destroySandbox, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
 import { files, run, sandboxSide, succeed } from "../benchmarks/memory/side.js";
+import { written } from "./memory-benchmark-verdicts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const benchmark = join(here, "../benchmarks/memory");
@@ -351,7 +352,18 @@ describe("memory benchmark: the judge of a sandbox the harness stays outside of"
 
   it("passes when the runs' directory can be written and the tasks are not there", () => {
     const seen = { writes: { [places.runs]: "written", "/repo": "EROFS" }, roots: { [places.tasks]: [] } };
-    expect(judgeOutside(seen, places).map((result) => result.ok)).toEqual([true, true]);
+    expect(judgeOutside(seen, places).map((result) => [result.id, result.ok])).toEqual([
+      ["runs-directory-writable", true],
+      ["tasks-not-readable", true],
+    ]);
+    // They are the last two checks of the report the verdicts' own tests are tried on
+    // (memory-benchmark-boundary-verdicts.test.js), by name and sentence, after the six of a
+    // sandbox a command runs in.
+    const { closed } = written("outside-report.json");
+    expect(judgeOutside(seen, places).map(({ id, check, ok }) => ({ id, check, ok }))).toEqual(
+      closed.slice(-2).map(({ id, check, ok }) => ({ id, check, ok })),
+    );
+    expect(closed.slice(0, -2)).toEqual(written("inside-report.json").closed);
   });
 
   it("fails for a runs' directory that cannot be written, and for tasks that can be read", () => {
@@ -839,7 +851,17 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
       ],
     });
     expect(report.closed.filter((result) => !result.ok)).toEqual([]);
-    expect(report.closed).toHaveLength(8);
+    // The eight checks by name.
+    expect(report.closed.map((result) => result.id)).toEqual([
+      "agents-account-only",
+      "environment-as-given",
+      "loopback-only",
+      "no-route-outside",
+      "roots-hidden",
+      "bound-read-only",
+      "runs-directory-writable",
+      "tasks-not-readable",
+    ]);
     expect(report).toMatchObject({ status: "ran", command: { status: 0 }, output: { file: log } });
     expect(report.error).toBeUndefined();
     expect(said).toEqual(["the sandbox is as described; starting the command outside it, in its network"]);

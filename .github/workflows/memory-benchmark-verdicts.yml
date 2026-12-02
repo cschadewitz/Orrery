@@ -1,7 +1,11 @@
 # The memory benchmark's verdicts (#1392): the jq files that say whether a report of one of
 # the benchmark's checks is taken for a check that held. Here they are tried on reports that
-# are written out as data (tools/test/memory-benchmark-grading-verdict.test.js). No check is
-# made for them, nothing is sandboxed, no work is run, and no secret is named or needed.
+# are written out as data (tools/test/memory-benchmark-*verdict*.test.js). No check is made
+# for them, nothing is sandboxed, no work is run, and no secret is named or needed.
+#
+# The program that makes those verdicts again from a job's files (tools/benchmarks/memory/
+# qualify.js) is tried here as well, on the same reports written out as data
+# (tools/test/memory-benchmark-qualify.test.js): it asks jq, so its tests are skipped without it.
 #
 # This is the lane that verifies the verdicts. jq is not part of the repository's setup
 # (`mise install` gives Node and pnpm), so in `pnpm test` those tests are skipped where there
@@ -16,6 +20,14 @@ on:
     paths:
       - tools/benchmarks/memory/sandbox/*.jq
       - tools/test/memory-benchmark-grading-verdict.test.js
+      - tools/test/memory-benchmark-boundary-verdicts.test.js
+      - tools/test/memory-benchmark-qualify.test.js
+      - tools/test/memory-benchmark-verdicts.js
+      - tools/benchmarks/memory/qualify.js
+      - tools/benchmarks/memory/artifact.js
+      - tools/test/memory-benchmark-zip.js
+      - tools/benchmarks/memory/report.js
+      - tools/benchmarks/memory/job.js
       - tools/test/fixtures/memory-benchmark/**
       - .github/workflows/memory-benchmark-verdicts.yml
   pull_request:
@@ -23,6 +35,14 @@ on:
     paths:
       - tools/benchmarks/memory/sandbox/*.jq
       - tools/test/memory-benchmark-grading-verdict.test.js
+      - tools/test/memory-benchmark-boundary-verdicts.test.js
+      - tools/test/memory-benchmark-qualify.test.js
+      - tools/test/memory-benchmark-verdicts.js
+      - tools/benchmarks/memory/qualify.js
+      - tools/benchmarks/memory/artifact.js
+      - tools/test/memory-benchmark-zip.js
+      - tools/benchmarks/memory/report.js
+      - tools/benchmarks/memory/job.js
       - tools/test/fixtures/memory-benchmark/**
       - .github/workflows/memory-benchmark-verdicts.yml
   workflow_dispatch:
@@ -35,7 +55,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TESTS: tools/test/memory-benchmark-grading-verdict.test.js
+  # The tests of the verdicts, one file to a word.
+  TESTS: >-
+    tools/test/memory-benchmark-grading-verdict.test.js
+    tools/test/memory-benchmark-boundary-verdicts.test.js
+    tools/test/memory-benchmark-qualify.test.js
 
 jobs:
   verdicts:
@@ -69,7 +93,10 @@ jobs:
         shell: bash
         env:
           ORCA_MEMORY_BENCH_VERDICTS: required
-        run: pnpm exec vitest run "$TESTS"
+        run: |
+          set -euo pipefail
+          read -ra tests <<< "$TESTS"
+          pnpm exec vitest run "${tests[@]}"
 
       # The two controls run the same tests with a path that holds node and nothing else, so
       # there is no jq to find. The step before this one says nothing if a missing jq would have
@@ -79,6 +106,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          read -ra tests <<< "$TESTS"
           bare="$RUNNER_TEMP/only-node"
           mkdir "$bare"
           ln -s "$(command -v node)" "$bare/node"
@@ -86,14 +114,14 @@ jobs:
           if env PATH="$bare" jq --version > /dev/null 2>&1; then
             echo "jq is still found on the bare path: the controls would say nothing"; exit 1
           fi
-          if env PATH="$bare" ORCA_MEMORY_BENCH_VERDICTS=required node "$vitest" run "$TESTS" > "$RUNNER_TEMP/required.txt" 2>&1; then
+          if env PATH="$bare" ORCA_MEMORY_BENCH_VERDICTS=required node "$vitest" run "${tests[@]}" > "$RUNNER_TEMP/required.txt" 2>&1; then
             cat "$RUNNER_TEMP/required.txt"
             echo "the tests passed with no jq where it is required"; exit 1
           fi
           grep --quiet "jq is not there" "$RUNNER_TEMP/required.txt" \
             || { cat "$RUNNER_TEMP/required.txt"; echo "the tests failed for another reason than a missing jq"; exit 1; }
           echo "with no jq and ORCA_MEMORY_BENCH_VERDICTS=required, the tests fail and say jq is not there"
-          env -u ORCA_MEMORY_BENCH_VERDICTS PATH="$bare" node "$vitest" run "$TESTS" --reporter=json \
+          env -u ORCA_MEMORY_BENCH_VERDICTS PATH="$bare" node "$vitest" run "${tests[@]}" --reporter=json \
             --outputFile="$RUNNER_TEMP/skipped.json" > /dev/null 2>&1 \
             || { echo "the tests failed with no jq where it is not required"; exit 1; }
           jq --exit-status '.numTotalTests > 0 and .numPassedTests == 0 and .numFailedTests == 0
