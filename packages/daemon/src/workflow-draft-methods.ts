@@ -120,6 +120,13 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
           return s.model.discard(params, s.caller);
         },
       },
+      "workflowDrafts.deleteWorkflow": {
+        params: contracts["workflowDrafts.deleteWorkflow"].params,
+        handle: (params, ctx) => {
+          const s = service(ctx);
+          return s.model.deleteWorkflow(params, s.caller);
+        },
+      },
     } satisfies MethodTable);
   return table;
 }

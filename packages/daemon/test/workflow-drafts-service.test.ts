@@ -594,6 +594,7 @@ describe("the method table", () => {
       [
         "workflowDrafts.apply",
         "workflowDrafts.create",
+        "workflowDrafts.deleteWorkflow",
         "workflowDrafts.discard",
         "workflowDrafts.dryRun",
         "workflowDrafts.get",
