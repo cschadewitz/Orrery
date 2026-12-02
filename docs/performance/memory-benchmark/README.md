@@ -110,7 +110,11 @@ agents' side, on that side's word. Four tasks have
 no such check: `smoke`, `probe-instruction-file`, `probe-own-memory` and
 `leak-other-repository`. The job "Memory benchmark agents" runs those four this way on the
 hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
-Code and Codex, and the other eleven with `--work-account`, under the stand-in agent.
+Code and Codex, and the other eleven with `--work-account`, under the stand-in agent. The same
+job then makes the grading acceptance check (`sandbox/grading-check.js`): a probe that loads
+no work says what the work's account is given there, that is judged against fixtures the check
+makes and throws away, and work that is wrong is graded this way and has to fail its check
+([CREDENTIALS.md](CREDENTIALS.md), "The grading acceptance check, with no secret").
 
 A report made on that side does not qualify either, and says why (`diagnostic`, under
 [The report](#the-report)): nothing in it says the boundary checks held in the job that made

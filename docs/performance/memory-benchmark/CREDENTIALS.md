@@ -323,8 +323,28 @@ did not hold is incomplete whatever the assertions say:
   scratch directory, and connects to a listener it starts itself (`probe-means-work`).
 
 **What is kept.** Each result keeps what was seen, as codes, counts, flags, names and
-yes-or-no. No value of a variable, no content of a file and nothing work printed is in the
+yes-or-no. A code or a name is kept when it is one of a fixed list (the system's names for an
+error; the three variables and the one interface that are asserted), and is `OTHER` when it is
+not, whatever its shape: text that is cut to a length, or that has the shape of a code, is
+still text. No value of a variable, no content of a file and nothing work printed is in the
 report or in the job's log.
+
+**A list is read whole, or not at all.** The groups, the process ids, the variables' names and
+the interfaces are lists, and each is read up to a number of entries (4096 process ids, 64 of
+the others). A list that is longer, or that has an entry that is not what it lists, is unknown:
+no part of it is kept or judged, and what rests on it is incomplete. A part of a list that
+holds says nothing of the rest of it.
+
+**A check that could not be made says where it stopped.** Its report, its output and its
+standard error hold the stage it stopped at and a code, each one of a fixed list, and nothing
+of the error: an error's message can hold what a command wrote, and the job publishes all
+three. The same is so of the boundary check and of the two programs that start a command in a
+sandbox or beside one (`run-inside.js`, `run-outside.js`), by one file that all four use
+(`sandbox/stopped.js`). Of a probe that did not end well they keep its status and how much it
+wrote, and none of what it wrote. An option that is not as it has to be gets a line of the
+program's own words, without what was given: a variable given as `--env` can be a value. The
+job that publishes these stops `run-outside.js` on purpose first, with a marker, and publishes
+of that only copies of what it verified against committed files (`sandbox/stopped-control.js`).
 
 **What it shows, and what it does not.** It shows these properties of the fixtures, on that
 runner, for that job. That the real daemon's token file and RPC are out of the work's reach
@@ -340,11 +360,36 @@ for it, and that its run does not complete.
 Until this check has held on the hosted runner, a grade that came from running the work is
 diagnostic. After that, a job in which it did not hold stamps its report the same way.
 
-**Status: the verdict is built in this form, the check is not.** The verdict on the check's
-report (`sandbox/grading-holds.jq`) names the four controls and the sixteen assertions above,
-in that order, and holds on a report only if each of them is there once and says `holds`. It
-is tried on reports written out as data: no check wrote them, and nothing in the repository
-writes a report of this form yet. The check comes after it.
+**Status: built in this form.** The check is `sandbox/grading-check.js`, with its probes, its
+work and its grader under `sandbox/grading/`, and it is a step of the hosted job "memory
+benchmark agents (linux)". It is started as a run is, by `run-outside.js`, as the trusted
+account beside a sandbox that was judged to be as described, and it grades its work the way a
+run's check is made: the side a run uses with the work's account, a copy by the copier, the
+probe run by `run-work.js`, the verdict by `evaluateCheck`. It writes a report, one result for
+each control and each assertion, and the job's verdict is `jq` on that report
+(`sandbox/grading-holds.jq`): every control and every assertion by name, each once, in their
+order, and all of them holding. The verdict has tests of its own, on reports written out as
+data, and the check's tests show that the report it makes is one of those, result for result.
+
+- **What stands in.** No ORCA daemon runs in this check, and no gateway. The two listeners
+  are the check's own, on the loopback of the agents' sandbox's network, where the gateway
+  and the daemon's RPC listen in a run. They answer nothing and count their connections, and
+  the check connects to each once first, so that "no connection but the check's own" is a
+  count that could have been otherwise. The token-shaped file is a file of the agents'
+  account in the runs' directory, closed to every other account, which holds a random string
+  that is in no other place and opens nothing.
+- **Who says what.** The probe that says what it sees (`grading/probes/sees.js`) loads no
+  work. What it prints is still read as data: counts and yes-or-no are kept, each checked to
+  be one, codes and names of the fixed lists, and the list of numbers `ls` prints. Work
+  that is wrong is run by the probe a task would have (`grading/probes/sum.js`), and its
+  verdict is made by the grader, outside. What is seen from outside is seen there: the copy's
+  digest around each of the ten executions, each listener's count, and whether the path that
+  printed text named was made.
+- **How it ends.** With 0 when the check holds, with 1 when it is open, and with 2 when it is
+  incomplete or could not be made. A listener that was gone by the end leaves what rests on
+  it incomplete. A probe that was cut off, or did not end well, said nothing, and what rests
+  on it is incomplete. So is what rests on a list that was too long to read. A check that
+  could not be made has no results, and its report is `{ stage, code }` under `error`.
 
 The split is built. Every check of the suite that runs the work is a `grader` check
 (`checks.js`): a probe of the task runs the work and prints what came back, and a grader makes
@@ -394,8 +439,8 @@ by itself is judged, and one that ended badly, or returned what correct work wou
 its check as before.
 
 A report made this way does not name `work-in-grader`. Its grades are still diagnostic, as
-everything in it is, by `no-boundary-check`: the grading acceptance check below is not yet a
-job on the hosted runner, and no report holds its result.
+everything in it is, by `no-boundary-check`: the grading acceptance check above is a step of
+the hosted job, but no report holds its result or the boundary check's yet (step 5).
 
 **How the gate is kept to it.** Each report is stamped with which measurements qualified in
 that job (`cost`, `leaks`, `grades`). The harness names what it knows of how it made the
