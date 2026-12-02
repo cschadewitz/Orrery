@@ -173,6 +173,15 @@ the call is made. A count of calls in flight does not do that.
   and is refused, with a reason the harness reports as the run's failure, once none is. A
   ceiling below one call's worst case forwards nothing for that model, and the proxy says so
   when it starts.
+- **What can be spent under a ceiling.** No call is forwarded once more has been spent than
+  the ceiling less that call's worst case, so the benchmark's runs have to cost less than
+  that, and not less than the ceiling, to run to their end. The harness reads the proxy's
+  count of what it refused when each request ends. A request during which a call was refused
+  for the ceiling is the run's failure, with the reason `accounting` and the number of calls
+  refused, whatever the agent made of the refusal and whether or not the request came to an
+  end of its own; what the request cost is kept. Spend does not go down, so the call would be
+  refused again: no run is started after that on a proxy whose count says it has refused a
+  call for its ceiling, and each such run is in the report by name, with that as its failure.
 - **Reconcile.** When the answer has been read to its end, the usage the provider reports in
   it (the body, or the stream's usage events) is priced in whole millionths of a dollar,
   rounded up, and replaces the reservation. The proxy reads an answer to its end even when the

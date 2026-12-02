@@ -492,7 +492,11 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   A run that could not even make its own directory is `incomplete` with `setup` like any
   other, so the runs made before it stay in the report. A run that was not started because
   the command's time was up (`--stop-after-minutes`) is `incomplete` with `timeout`, names no
-  request, and none of its requests ran: nothing was made for it and no model was asked. Only a name that does not exist (a
+  request, and none of its requests ran: nothing was made for it and no model was asked. A
+  run in which a provider's proxy refused a call for its spend ceiling is `incomplete` with
+  `accounting` at the request it happened in, and every run after it that would call through
+  that proxy is `incomplete` with `accounting`, names no request, and none of its requests
+  ran. Only a name that does not exist (a
   task, configuration or arm) or a seed that is not a whole number stops the benchmark, and
   it does so before the first run starts.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's

@@ -347,6 +347,14 @@ export function costMicroUsd(price, tokens) {
 }
 
 /**
+ * What a call is refused as, in the proxy's count of what it refused, when its worst case does
+ * not fit under the ceiling. It is refused so only when no other call is outstanding, so
+ * nothing more can come back: what is spent does not go down, and a call with that worst case
+ * or a greater one is refused from then on.
+ */
+export const SPEND_CEILING = "spend-ceiling";
+
+/**
  * The most a call to a model can be billed, in whole millionths of a dollar, rounded up: its
  * input limit at the dearest input-side price it has (plain input, a cache read, either cache
  * write, and the same for a long prompt) plus its output limit at its dearest output price.
@@ -526,7 +534,7 @@ async function start({
   const whyStopped = () => ["stopped", `the ${provider} proxy has stopped forwarding: ${stopped}`];
   const whyClosing = () => ["closing", `the ${provider} proxy is closing and forwards nothing more`];
   const whyNoRoom = () => [
-    "spend-ceiling",
+    SPEND_CEILING,
     `the call's worst case does not fit under the run's ${provider} spend ceiling`,
   ];
 

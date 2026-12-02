@@ -54,6 +54,7 @@ import { startGateway } from "./gateway.js";
 import { jobProblems } from "./job.js";
 import { gitOnCopy, gitThere, objectsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
+import { SPEND_CEILING } from "./provider-proxy.js";
 import { REPORT_SCHEMA_VERSION, runVersions, stamp, totalsOf } from "./report.js";
 import { environment, files, sameAccount, succeed } from "./side.js";
 import { standInModel } from "./stand-in/model.js";
@@ -108,7 +109,16 @@ async function proxyState(provider, stateFile, { timeoutMs = STATE_SETTLE_MS } =
       if (!Number.isSafeInteger(state?.[field]) || state[field] < 0)
         throw new Error(`the ${provider} proxy's state has no count ${field}`);
     if (state.provider !== provider) throw new Error(`the state file given for ${provider} is another proxy's`);
-    if (state.reservedMicroUsd === 0 && state.waiting === 0) return { ...state, refused: state.refused ?? {} };
+    // What it refused is read as well, so a state that does not say is not one that says none.
+    const refused = state.refused;
+    if (
+      refused === null ||
+      typeof refused !== "object" ||
+      Array.isArray(refused) ||
+      !Object.values(refused).every((count) => Number.isSafeInteger(count) && count >= 0)
+    )
+      throw new Error(`the ${provider} proxy's state has no counts of what it refused`);
+    if (state.reservedMicroUsd === 0 && state.waiting === 0) return state;
     if (performance.now() > deadline) throw new Error(`the ${provider} proxy still had calls outstanding`);
     await delay(POLL_MS);
   }
@@ -116,6 +126,23 @@ async function proxyState(provider, stateFile, { timeoutMs = STATE_SETTLE_MS } =
 
 /** Why a run that was not started has no result: said as its failure, with the reason `timeout`. */
 export const OUT_OF_TIME = "the benchmark's time was up before this run was started";
+
+/**
+ * Why a request has no result when a proxy refused a call for its spend ceiling while the
+ * request ran, said as the run's failure with the reason `accounting`. It is said whatever the
+ * agent made of the refusal, and whether or not the request then came to an end of its own: a
+ * request that was not answered every call it made is not the request the others ran.
+ */
+export const refusedForCeiling = (provider, calls) =>
+  `the ${provider} proxy refused ${calls} call${calls === 1 ? "" : "s"} of this request for its spend ceiling`;
+
+/**
+ * Why a run is not started on a proxy that has refused a call for its spend ceiling, said as
+ * its failure with the reason `accounting`. What a proxy has spent does not go down, so the
+ * call it refused would be refused again; no agent is started to find that out.
+ */
+export const ceilingReached = (provider) =>
+  `the ${provider} proxy has refused a call for its spend ceiling, and no run is started on it after that`;
 
 class RunFailure extends Error {
   constructor(reason, message) {
@@ -587,6 +614,9 @@ export async function runOne({
           // A proxy that has stopped answers nothing more: no agent is started to find that out.
           if (first.stopped)
             throw new RunFailure("accounting", `the ${provider} proxy has stopped forwarding: ${first.stopped}`);
+          // Nor is one started on a proxy that has refused a call for its ceiling, in this run
+          // of the benchmark or in one before it: the next such call would be refused as well.
+          if ((first.refused[SPEND_CEILING] ?? 0) > 0) throw new RunFailure("accounting", ceilingReached(provider));
           hosted.set(provider, { backend: hostedBackend({ provider, socketPath }), stateFile, first, last: first });
         }
         perAgent[id] = hosted.get(provider).backend;
@@ -750,17 +780,27 @@ export async function runOne({
       // What the request cost is what its proxies spent while it ran. A proxy that has stopped
       // can no longer say what the run costs, and that is why the run failed, whatever the
       // agent made of the refusals it got.
+      // A call that a proxy refused for its spend ceiling while the request ran is why the run
+      // failed as well. What the request cost is still known then, and is kept: the proxy
+      // counted every call it did forward.
       let costMicroUsd = null;
       try {
         let spent = 0;
+        const overCeiling = [];
         for (const [provider, each] of hosted) {
           const now = await proxyState(provider, each.stateFile);
           spent += now.spentMicroUsd - each.last.spentMicroUsd;
           each.last = now;
           if (now.stopped)
             throw new RunFailure("accounting", `the ${provider} proxy stopped forwarding: ${now.stopped}`);
+          // The run was started on a proxy that had refused no call for its ceiling, and the
+          // first request in which one is refused is the run's last. So the proxy's count is
+          // this request's.
+          const refused = now.refused[SPEND_CEILING] ?? 0;
+          if (refused > 0) overCeiling.push(refusedForCeiling(provider, refused));
         }
         if (priced) costMicroUsd = spent;
+        if (overCeiling.length) throw new RunFailure("accounting", overCeiling.join("; "));
       } catch (error) {
         const reason = error instanceof RunFailure ? error : new RunFailure("accounting", error.message);
         failure = Object.assign(reason, {
@@ -921,6 +961,11 @@ function diagnosticReasons({ side, definitions, runs }) {
  * runs the benchmark has a limit of its own, it is given a report before that limit and not
  * cut off without one. With 0 no run is started, and without it every run is. `now` is the
  * clock, in milliseconds.
+ *
+ * Money is the other thing a benchmark can run out of. A run in which a proxy refused a call
+ * for its spend ceiling is `incomplete` with the reason `accounting` (`refusedForCeiling`), and
+ * no run after it is started on that proxy (`ceilingReached`): the proxy's own count of what it
+ * has refused is read as each run begins, so that holds across benchmarks on one proxy too.
  */
 export async function runBenchmark({
   definitionDirs,
