@@ -23,6 +23,11 @@
  * `holds`, `open`, `control-caught`, `control-missed` and `not-made`. `--render report.json`
  * prints such a report again.
  *
+ * A check that could not be made says the stage it stopped at and a code, each one of a fixed
+ * list (`STAGES`, and the codes of stopped.js), in its report and in the line it prints, and
+ * nothing of the error: its message can hold a path, or what the probe wrote to its standard
+ * error. Nothing of it goes to this program's standard error either.
+ *
  * The probe only observes; the verdict is made here, outside the sandbox (`judge`). Checks
  * that would pass on a machine where nothing listens have a control first: the listeners the
  * sandbox must not reach are reached from outside before the probe is asked.
@@ -60,6 +65,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
+import { Stopped, code, stoppedAt, where } from "./stopped.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../../..");
@@ -349,7 +355,7 @@ const reach = (target) =>
     const socket = connect({ ...target, timeout: 3000 });
     socket.on("connect", () => (socket.destroy(), done("connected")));
     socket.on("timeout", () => (socket.destroy(), done("timeout")));
-    socket.on("error", (error) => done(error.code));
+    socket.on("error", (error) => done(code(error.code)));
   });
 
 async function output(child) {
@@ -367,29 +373,47 @@ async function firstLine(child, what) {
     said += chunk;
     if (said.includes("\n")) return JSON.parse(said.slice(0, said.indexOf("\n")));
   }
-  throw new Error(`${what} ended before it said where it listens`);
+  throw Object.assign(new Error(`${what} ended before it said where it listens`), { code: "FAILED" });
+}
+
+/** The stages of making the check, in their order: where one that could not be made stopped. */
+export const STAGES = Object.freeze([
+  ...["accounts", "planted-device", "directories", "holder", "controls", "providers"],
+  ...["sandbox", "gateway", "probe", "inherited", "judging", "cleanup"],
+]);
+
+/**
+ * Make the check: `{ ok, results, observed }`. Whatever stops it is thrown as a `Stopped`
+ * (stopped.js), which says the stage and a code and carries nothing of the error.
+ */
+export async function boundaryCheck(given) {
+  let stage = STAGES[0];
+  try {
+    return await check(given, (next) => (stage = next));
+  } catch (error) {
+    throw new Stopped(STAGES, stage, error);
+  }
 }
 
 /** Run the whole check. Returns `{ ok, results, observed }`. */
-export async function boundaryCheck({
-  agentsAccount,
-  trustedAccount,
-  work,
-  hide = [],
-  plantedDevices = [],
-  offline = false,
-}) {
+/** `boundaryCheck`, with `at` told each stage as it starts. */
+async function check({ agentsAccount, trustedAccount, work, hide = [], plantedDevices = [], offline = false }, at) {
   const agents = accountIds(agentsAccount);
   const trusted = accountIds(trustedAccount);
   const since = Math.floor(Date.now() / 1000) - 1;
   const canary = `orca-boundary-canary-${randomBytes(16).toString("hex")}`;
   const node = process.execPath;
-  // The only device files that are ever opened are fixtures: copies of the null device.
+  // The only device files that are ever opened are fixtures: copies of the null device. A
+  // path that is anything else is not opened, and the check stops here (`EINVAL`).
+  at("planted-device");
   for (const path of plantedDevices) {
     const file = lstatSync(path);
     if (!file.isCharacterDevice() || file.rdev !== NULL_DEVICE)
-      throw new Error(`${path} is not a copy of the null device (character device 1:3), and is not opened`);
+      throw Object.assign(new Error("a planted device is not a copy of the null device, and is not opened"), {
+        code: "EINVAL",
+      });
   }
+  at("directories");
 
   // The trusted side's own directory, as the proxies' and the report's will be; the run
   // directory is the agents'.
@@ -410,6 +434,7 @@ export async function boundaryCheck({
   const started = [];
   let sandbox;
   try {
+    at("holder");
     const [file, ...args] = [...asTrusted, node, join(here, "boundary-fixture.js"), "holder", trustedDir];
     const holder = spawn(file, args, {
       stdio: ["ignore", "pipe", "inherit"],
@@ -418,6 +443,7 @@ export async function boundaryCheck({
     started.push(holder);
     const outside = await firstLine(holder, "the holder");
 
+    at("controls");
     const controls = [];
     const control = (id, name, ok, saw) =>
       controls.push({ claim: 0, id, check: `control: ${name}`, ok: Boolean(ok), saw });
@@ -449,11 +475,12 @@ export async function boundaryCheck({
           openSync(path, constants.O_WRONLY | constants.O_NONBLOCK | constants.O_NOCTTY | constants.O_NOFOLLOW),
         );
       } catch (error) {
-        opened = error.code;
+        opened = code(error.code);
       }
       control("planted-device-opens", `the planted null device ${path} opens outside`, opened === "opened", opened);
     }
 
+    at("providers");
     const providers = [];
     if (!offline) {
       for (const name of PROVIDERS) {
@@ -462,6 +489,7 @@ export async function boundaryCheck({
       }
     }
 
+    at("sandbox");
     sandbox = await createSandbox({
       stateDir: join(work, "sandbox"),
       binds: [
@@ -471,6 +499,7 @@ export async function boundaryCheck({
       hide,
       empty: [TASKS],
     });
+    at("gateway");
     const gatewayProcess = joinNetwork(sandbox, {
       account: trustedAccount,
       command: [node, join(here, "boundary-fixture.js"), "gateway"],
@@ -497,6 +526,7 @@ export async function boundaryCheck({
       openDevices: plantedDevices,
     };
     const env = { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: runDir };
+    at("probe");
     const probe = await output(
       launch(sandbox, {
         account: agentsAccount,
@@ -505,10 +535,12 @@ export async function boundaryCheck({
         env,
       }),
     );
-    if (probe.status !== 0) throw new Error(`the probe ended with ${probe.status}: ${probe.err.trim()}`);
+    // What it wrote to its standard error is not kept: the report and the log are published.
+    if (probe.status !== 0) throw Object.assign(new Error("the probe did not end well"), { code: "FAILED" });
     const observed = JSON.parse(probe.out);
 
     // The launcher itself: an open file of the caller's and the caller's environment stay behind.
+    at("inherited");
     const key = openSync(join(trustedDir, "key"), "r");
     process.env.ORCA_BOUNDARY_CANARY = canary;
     const inherited = await output(
@@ -527,6 +559,7 @@ export async function boundaryCheck({
       .filter(Boolean)
       .map((line) => line.split("=")[0]);
 
+    at("judging");
     const results = [
       ...controls,
       ...judge(observed, {
@@ -563,6 +596,8 @@ export async function boundaryCheck({
           result.check += " (not made: --offline)";
       }
     }
+    // From here on what could stop the check is its own tidying up, below.
+    at("cleanup");
     return { ok: results.every((result) => result.ok), results, observed };
   } finally {
     if (sandbox) destroySandbox(sandbox);
@@ -598,7 +633,9 @@ export function render(results) {
 
 /** What a report says, in a sentence or two. */
 export function verdict(report) {
-  if (report.status === "not-made") return `The boundary check could not be made: ${report.error}`;
+  // Read as any report is, whoever wrote it: a stage and a code of the lists, or neither.
+  if (report.status === "not-made")
+    return `The boundary check could not be made: it stopped at ${where(stoppedAt(STAGES, report.error?.stage, report.error))}.`;
   const boundary = report.ok ? "The boundary holds." : "The boundary does not hold.";
   if (!report.control) return boundary;
   return (
@@ -609,7 +646,8 @@ export function verdict(report) {
   );
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+/** The program: see the top of this file. Returns the status it ends with. */
+async function main() {
   const { values } = parseArgs({
     options: {
       "agents-account": { type: "string" },
@@ -623,23 +661,23 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       "expect-failure": { type: "string" },
     },
   });
+  const say = (report) => `${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`;
   if (values.render) {
-    const report = JSON.parse(readFileSync(values.render, "utf8"));
-    process.stdout.write(`${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`);
-    process.exit(0);
+    process.stdout.write(say(JSON.parse(readFileSync(values.render, "utf8"))));
+    return 0;
   }
   // The report is this invocation's: one left by another is not there to be read in its place.
   if (values.out) rmSync(values.out, { force: true });
   for (const name of ["agents-account", "trusted-account", "work"]) {
     if (!values[name]) {
       process.stderr.write(`--${name} is required\n`);
-      process.exit(2);
+      return 2;
     }
   }
   const finish = (report, status) => {
     if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
-    process.stdout.write(`${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`);
-    process.exit(status);
+    process.stdout.write(say(report));
+    return status;
   };
   const expects = values["expect-failure"];
   let checked;
@@ -654,17 +692,30 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     });
   } catch (error) {
     // A check that could not be made is neither a boundary that holds nor one that was found
-    // open, and not a control that was caught either.
-    process.stderr.write(`${error.stack ?? error}\n`);
-    finish({ status: "not-made", error: String(error.message ?? error), ok: false, control: null, results: [] }, 2);
+    // open, and not a control that was caught either. What is said of it is a stage and a
+    // code. The error is not printed and not reported, in whole or in part.
+    const at = error instanceof Stopped ? error.stopped : stoppedAt(STAGES, "unknown", error);
+    return finish({ status: "not-made", error: at, ok: false, control: null, results: [] }, 2);
   }
   const { ok, results, observed } = checked;
   if (expects === undefined)
-    finish({ status: ok ? "holds" : "open", ok, control: null, results, observed }, ok ? 0 : 1);
+    return finish({ status: ok ? "holds" : "open", ok, control: null, results, observed }, ok ? 0 : 1);
   // A control: this sandbox was left open on purpose, and the check named has to be what says so.
   const control = controlVerdict(results, expects);
-  finish(
+  return finish(
     { status: control.caught ? "control-caught" : "control-missed", ok, control, results, observed },
     control.caught ? 0 : 1,
   );
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  let status = 2;
+  try {
+    status = await main();
+  } catch {
+    // Anything else: an option that is none, a file that is no report, a report that cannot be
+    // written. Its text can hold what the program was given, and is not printed.
+    process.stderr.write("boundary-check.js ended on an error, which it does not print.\n");
+  }
+  process.exit(status);
 }
