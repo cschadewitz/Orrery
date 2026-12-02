@@ -9,6 +9,22 @@
 import { z } from "zod";
 import { MemoryEntrySchema, MemoryLevelSchema, MemoryOriginSchema } from "./memory.js";
 
+/**
+ * What a purge keeps of a forgotten entry's add: the fields replaying the journal checks the
+ * events after it against (who owns it, how private it is, its level and status, what it
+ * replaced and what it copies). Never what it said: no text, why, topic, kind, place or sources.
+ */
+export const RedactedMemoryEntrySchema = MemoryEntrySchema.pick({
+  id: true,
+  owner: true,
+  visibility: true,
+  level: true,
+  status: true,
+  supersedes: true,
+  copyOf: true,
+});
+export type RedactedMemoryEntry = z.infer<typeof RedactedMemoryEntrySchema>;
+
 const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
   z.object({
     /** `mev_…`. */
@@ -47,16 +63,50 @@ export const MemoryEventSchema = z.discriminatedUnion("type", [
   /**
    * Forget: the entry is gone from the read model. The event is a tombstone that holds the id
    * only; the time and actor are the event's own. (Removing the text from the stored log is
-   * #1394's purge.)
+   * the purge below.)
    */
   base("memory.forgotten", z.object({ entryId: z.string() })),
+  /**
+   * An event a purge emptied (#1394), in the place of the event it was: same `id`, `seq`, `at`
+   * and `origin`, so the journal stays gap-free and every other entry replays as before. `was`
+   * names the event, and what is left is what replaying it needs: the content-free shape of a
+   * forgotten entry's add, or the id and levels of its stale mark or level move, without the
+   * reason. Only a purge writes one, and only for an entry the journal has forgotten; an append
+   * never does.
+   */
+  base(
+    "memory.redacted",
+    z.discriminatedUnion("was", [
+      z.object({
+        was: z.literal("memory.added"),
+        entry: RedactedMemoryEntrySchema,
+        ownerApprovedBy: z.string().optional(),
+        purgedAt: z.string(),
+      }),
+      z.object({ was: z.literal("memory.marked-stale"), entryId: z.string(), purgedAt: z.string() }),
+      z.object({
+        was: z.literal("memory.level-moved"),
+        entryId: z.string(),
+        from: MemoryLevelSchema,
+        to: MemoryLevelSchema,
+        purgedAt: z.string(),
+      }),
+    ]),
+  ),
 ]);
 
 export type MemoryEvent = z.infer<typeof MemoryEventSchema>;
 export type MemoryEventType = MemoryEvent["type"];
 export type MemoryEventOf<T extends MemoryEventType> = Extract<MemoryEvent, { type: T }>;
 
-/** A journal entry before the store assigns id/seq/at. */
+/** The events a purge writes and an append never does. */
+export type MemoryPurgeEventType = "memory.redacted";
+
+/** A journal entry before the store assigns id/seq/at. A purge's redacted event is not one. */
 export type MemoryEventInput = {
-  [T in MemoryEventType]: { type: T; origin: MemoryEventOf<T>["origin"]; payload: MemoryEventOf<T>["payload"] };
-}[MemoryEventType];
+  [T in Exclude<MemoryEventType, MemoryPurgeEventType>]: {
+    type: T;
+    origin: MemoryEventOf<T>["origin"];
+    payload: MemoryEventOf<T>["payload"];
+  };
+}[Exclude<MemoryEventType, MemoryPurgeEventType>];

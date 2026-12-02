@@ -28,7 +28,7 @@
  * memory - only the chunk and the line being assembled across its boundary - which is what
  * lets a page of a multi-megabyte `agent.update` log cost a page's worth of reading.
  */
-import { mkdir, open, readdir, readFile, stat, truncate, type FileHandle } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, truncate, type FileHandle } from "node:fs/promises";
 import { isUtf8 } from "node:buffer";
 import { dirname, join } from "node:path";
 import {
@@ -205,6 +205,88 @@ export class JsonlLogDir {
             this.tails.delete(key);
             await handle.close();
           }
+        },
+        this.lock,
+      );
+    });
+    this.chains.set(
+      key,
+      next.catch(() => undefined),
+    );
+    return next;
+  }
+
+  /**
+   * Replace `key`'s records with `transform(records)`, under the log's lock, without moving a
+   * `seq`: the transform returns one record for each it was given, at the same `seq`, or
+   * `undefined` to leave the log as it is. This is how a purge removes content from a log that is
+   * otherwise append-only (#1394).
+   *
+   * Crash-safe by rename: the new records go to `<key>.jsonl.rewrite`, which is synced before it
+   * replaces the log, so an interrupted rewrite leaves the old log or the new one, never a torn
+   * one, and a leftover `.rewrite` file is never read as a log and is replaced by the next
+   * rewrite. The new file has a new inode, so a process whose tail cache still describes the old
+   * one reads the log again before its next append.
+   *
+   * Strict where `read` is forgiving: a complete line that does not parse fails the rewrite
+   * rather than being dropped, and an interrupted final append (a torn tail) is left out, as the
+   * next append would truncate it.
+   */
+  rewrite<T>(
+    key: string,
+    parser: JsonlParser<T>,
+    transform: (records: T[]) => T[] | undefined | Promise<T[] | undefined>,
+  ): Promise<boolean> {
+    const prev = this.chains.get(key) ?? Promise.resolve();
+    const next = prev.then(async () => {
+      await this.init();
+      const file = this.file(key);
+      return withFileLock(
+        `${file}.lock`,
+        async () => {
+          let bytes: Buffer;
+          try {
+            bytes = await readFile(file);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            bytes = EMPTY;
+          }
+          const end = bytes.lastIndexOf(NEWLINE) + 1;
+          const records = splitJsonlLines(bytes.toString("utf8", 0, end)).map((line, seq) => {
+            let raw: unknown;
+            try {
+              raw = JSON.parse(line) as unknown;
+            } catch {
+              throw new OrcaError("STORE_WRITE", `${file}: a record that is not JSON; nothing was rewritten`, { seq });
+            }
+            if ((raw as { seq?: unknown } | null)?.seq !== seq)
+              throw new OrcaError("STORE_WRITE", `${file}: records out of sequence; nothing was rewritten`, { seq });
+            return parser.parse(raw);
+          });
+          const replaced = await transform(records);
+          if (replaced === undefined) return false;
+          if (
+            replaced.length !== records.length ||
+            replaced.some((record, seq) => (record as { seq?: unknown } | null)?.seq !== seq)
+          )
+            throw new OrcaError(
+              "STORE_WRITE",
+              `${file}: a rewrite keeps every record at its seq; nothing was rewritten`,
+            );
+          const scratch = `${file}.rewrite`;
+          await rm(scratch, { force: true });
+          const handle = await open(scratch, "wx");
+          try {
+            await handle.writeFile(replaced.map((record) => JSON.stringify(record) + "\n").join(""));
+            await handle.sync();
+          } finally {
+            await handle.close();
+          }
+          // From here the old log's tail is stale whatever happens.
+          this.tails.delete(key);
+          await rename(scratch, file);
+          await this.syncDirectories();
+          return true;
         },
         this.lock,
       );

@@ -141,6 +141,88 @@ describe("JsonlLogDir", () => {
   });
 });
 
+describe("JsonlLogDir.rewrite (#1394)", () => {
+  const Text = z.object({ seq: z.number(), text: z.string() });
+  const text = (value: string) => (seq: number) => ({ seq, text: value });
+
+  it("replaces records at their seq, and a writer whose tail cache describes the old file recovers", async () => {
+    const d = await tmp();
+    const a = new JsonlLogDir(d);
+    const b = new JsonlLogDir(d);
+    for (const value of ["one", "the secret", "three"]) await a.append("k", text(value));
+    expect(
+      await b.rewrite("k", Text, (records) => records.map((r) => (r.text === "the secret" ? { ...r, text: "-" } : r))),
+    ).toBe(true);
+    // `a` cached the old file's size and inode; its next append must re-read, not trust them.
+    await a.append("k", text("four"));
+    expect((await b.read("k", Text)).map((r) => [r.seq, r.text])).toEqual([
+      [0, "one"],
+      [1, "-"],
+      [2, "three"],
+      [3, "four"],
+    ]);
+    expect(await readFile(join(d, "k.jsonl"), "utf8")).not.toContain("secret");
+    expect(await readdir(d)).toEqual(["k.jsonl"]);
+  });
+
+  it("leaves the log byte for byte as it was when the transform declines or breaks the sequence", async () => {
+    const d = await tmp();
+    const log = new JsonlLogDir(d);
+    for (const value of ["one", "two"]) await log.append("k", text(value));
+    const before = await readFile(join(d, "k.jsonl"));
+    expect(await log.rewrite("k", Text, () => undefined)).toBe(false);
+    for (const transform of [
+      (records: { seq: number; text: string }[]) => records.slice(1),
+      (records: { seq: number; text: string }[]) => records.map((r) => ({ ...r, seq: r.seq + 1 })),
+      () => {
+        throw new Error("transform failed");
+      },
+    ])
+      await expect(log.rewrite("k", Text, transform)).rejects.toThrow();
+    expect(await readFile(join(d, "k.jsonl"))).toEqual(before);
+    await log.append("k", text("three"));
+    expect((await log.read("k", Text)).map((r) => r.seq)).toEqual([0, 1, 2]);
+  });
+
+  it("refuses to drop a complete line it cannot parse, and leaves out a torn tail", async () => {
+    const d = await tmp();
+    const log = new JsonlLogDir(d);
+    await writeFile(join(d, "bad.jsonl"), '{"seq":0,"text":"a"}\nnot json\n{"seq":2,"text":"c"}\n');
+    const bad = await readFile(join(d, "bad.jsonl"));
+    await expect(log.rewrite("bad", Text, (r) => r)).rejects.toSatisfy((e: unknown) => isOrcaError(e, "STORE_WRITE"));
+    expect(await readFile(join(d, "bad.jsonl"))).toEqual(bad);
+    await writeFile(join(d, "torn.jsonl"), '{"seq":0,"text":"a"}\n{"seq":1,"te');
+    expect(await log.rewrite("torn", Text, (r) => r)).toBe(true);
+    expect(await readFile(join(d, "torn.jsonl"), "utf8")).toBe('{"seq":0,"text":"a"}\n');
+  });
+
+  it("is never read from a scratch file an interrupted rewrite left, and replaces it next time", async () => {
+    const d = await tmp();
+    const log = new JsonlLogDir(d);
+    await log.append("k", text("one"));
+    // What a crash between writing the scratch file and the rename leaves: the old log, whole.
+    await writeFile(join(d, "k.jsonl.rewrite"), '{"seq":0,"te');
+    expect((await log.read("k", Text)).map((r) => r.text)).toEqual(["one"]);
+    expect(await log.keys()).toEqual(["k"]);
+    expect(await log.rewrite("k", Text, (records) => records.map((r) => ({ ...r, text: "-" })))).toBe(true);
+    expect((await log.read("k", Text)).map((r) => r.text)).toEqual(["-"]);
+    expect(await readdir(d)).toEqual(["k.jsonl"]);
+  });
+
+  it("is atomic against appends from another handle", async () => {
+    const d = await tmp();
+    const a = new JsonlLogDir(d);
+    const b = new JsonlLogDir(d);
+    await a.append("k", text("x"));
+    await Promise.all([
+      ...Array.from({ length: 6 }, (_, i) => a.append("k", text(`a${i}`))),
+      ...Array.from({ length: 3 }, () => b.rewrite("k", Text, (records) => records.map((r) => ({ ...r, text: "-" })))),
+      ...Array.from({ length: 6 }, (_, i) => b.append("k", text(`b${i}`))),
+    ]);
+    expect((await a.read("k", Text)).map((r) => r.seq)).toEqual(Array.from({ length: 13 }, (_, i) => i));
+  });
+});
+
 describe("withFileLock", () => {
   it("runs critical sections one at a time and releases on both paths", async () => {
     const d = await tmp();

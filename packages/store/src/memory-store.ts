@@ -13,13 +13,19 @@
  * schema migration, and a released ORCA refuses a database newer than its own schema; a new
  * directory is one an older ORCA never opens. Nothing reads or writes this journal unless the
  * flag is on.
+ *
+ * Purge (#1394) is the one change that is not an append: it rewrites each event that carries a
+ * forgotten entry's content to a content-free `memory.redacted` event at the same `seq`, and
+ * checks that the rewritten journal replays to exactly the state it had before.
  */
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   applyMemoryEvent,
   MemoryEventSchema,
   newId,
   OrcaError,
+  redactMemoryEvent,
   reduceMemory,
   systemClock,
   type Clock,
@@ -57,6 +63,14 @@ export interface MemoryJournal {
   state(journalId: string): Promise<MemoryState>;
   /** The ids of the journals in this store. */
   list(): Promise<string[]>;
+  /**
+   * Remove the content of `entryId`, which must already be forgotten, from the stored journal:
+   * its add, and the reasons of its stale marks and level moves, become `memory.redacted`
+   * events at the same `seq`, holding ids, levels, times and actors only. Returns how many
+   * events were rewritten; `0` when there was nothing left to remove, and the journal is not
+   * touched. An entry that is not forgotten is refused with `MEMORY_INVALID`.
+   */
+  purge(journalId: string, entryId: string): Promise<number>;
 }
 
 /** Losing the sequence number to another writer between the check and the write. */
@@ -69,6 +83,14 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
   /** Persist `build(seq)` as the next event of `journalId`. */
   protected abstract write(journalId: string, build: (seq: number) => MemoryEvent): Promise<MemoryEvent>;
   protected abstract readEvents(journalId: string): Promise<MemoryEvent[]>;
+  /**
+   * Replace every event of `journalId` with `transform(events)`, one for one at the same `seq`,
+   * atomically against appends; `undefined` leaves the journal untouched.
+   */
+  protected abstract rewrite(
+    journalId: string,
+    transform: (events: MemoryEvent[]) => MemoryEvent[] | undefined,
+  ): Promise<void>;
   abstract list(): Promise<string[]>;
 
   async read(journalId: string): Promise<MemoryEvent[]> {
@@ -103,6 +125,35 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
       journalId,
     });
   }
+
+  async purge(journalId: string, entryId: string): Promise<number> {
+    checkJournalId(journalId);
+    let count = 0;
+    await this.rewrite(journalId, (events) => {
+      const before = reduceMemory(events);
+      if (!before.forgotten[entryId])
+        throw new OrcaError(
+          "MEMORY_INVALID",
+          `memory journal ${journalId}: entry ${entryId} is not forgotten; forget it before purging it`,
+          { journalId, entryId },
+        );
+      const purgedAt = this.clock.isoNow();
+      const purged = events.map((event) => {
+        const redacted = redactMemoryEvent(event, entryId, purgedAt);
+        if (redacted) count++;
+        return redacted ?? event;
+      });
+      if (count === 0) return undefined;
+      // A purge removes content and changes nothing a reader sees.
+      if (!isDeepStrictEqual(reduceMemory(purged), before))
+        throw new OrcaError("INTERNAL", `memory journal ${journalId}: purging ${entryId} would change its entries`, {
+          journalId,
+          entryId,
+        });
+      return purged;
+    });
+    return count;
+  }
 }
 
 function checkJournalId(journalId: string): string {
@@ -131,6 +182,13 @@ export class InMemoryMemoryJournal extends BaseMemoryJournal {
   protected async readEvents(journalId: string): Promise<MemoryEvent[]> {
     return structuredClone(this.journals.get(journalId) ?? []);
   }
+  protected async rewrite(
+    journalId: string,
+    transform: (events: MemoryEvent[]) => MemoryEvent[] | undefined,
+  ): Promise<void> {
+    const replaced = transform(structuredClone(this.journals.get(journalId) ?? []));
+    if (replaced) this.journals.set(journalId, structuredClone(replaced));
+  }
   async list(): Promise<string[]> {
     return [...this.journals.keys()];
   }
@@ -148,6 +206,12 @@ export class JsonlMemoryJournal extends BaseMemoryJournal {
   }
   protected readEvents(journalId: string): Promise<MemoryEvent[]> {
     return this.logs.read(journalId, MemoryEventSchema);
+  }
+  protected async rewrite(
+    journalId: string,
+    transform: (events: MemoryEvent[]) => MemoryEvent[] | undefined,
+  ): Promise<void> {
+    await this.logs.rewrite(journalId, MemoryEventSchema, transform);
   }
   list(): Promise<string[]> {
     return this.logs.keys();

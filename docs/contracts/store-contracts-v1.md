@@ -120,7 +120,17 @@ backend makes no durability promise (`durable: false`).
   nothing, so a stored journal always replays.
 - **Ordering, durability, retention:** as the plan journal. The log is JSONL files on the file
   and the SQLite backend alike (`memory/`), so it adds no table, migration or format epoch.
-  Removing an entry's text from the log is a purge (#1394), not yet part of this contract.
+- **Purge:** `purge(journalId, entryId)` removes a forgotten entry's content from the stored
+  log, the one change that is not an append. Its add, and the reasons of its stale marks and
+  level moves, become `memory.redacted` events with the same `id`, `seq`, `at` and `origin`;
+  what is left is the ids, levels, owner and visibility that replaying the events after them
+  checks. The purged journal replays to exactly the state it had, which the purge checks before
+  it writes. On disk the log is rewritten under its lock to `<journalId>.jsonl.rewrite`, synced,
+  and renamed over the log, so an interrupted purge leaves the old log or the new one, never a
+  torn one; a leftover `.rewrite` file is never read and is replaced by the next purge. The new
+  file has a new inode, so another process's tail cache is not trusted. A complete line that
+  does not parse fails the purge instead of being dropped. Purging an entry that is not forgotten
+  is `MEMORY_INVALID`; purging one with nothing left to remove returns `0` and writes nothing.
 - **Errors:** an unknown journal reads as empty.
 
 ## Capability matrix
