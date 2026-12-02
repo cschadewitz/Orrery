@@ -42,10 +42,13 @@ nodes:
 edges: [{ from: s, to: verdict }, { from: verdict, to: next }, { from: next, to: e }]
 `;
 
-function setup(answer: string | undefined, structuredOutput = true) {
+// A synthetic secret value, standing in for one a session of the run read (#336).
+const SECRET = "ghp_typed-output-synthetic-secret-1172";
+
+function setup(answer: string | undefined, structuredOutput = true, workflow = typed) {
   const config = parseOrcaConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
   const workflows = new WorkflowRegistry();
-  workflows.register(parseWorkflow(typed));
+  workflows.register(parseWorkflow(workflow));
   const stores = memoryStores();
   const prompts: { text: string; options: PromptOptions | undefined }[] = [];
   const orchestrator = new Orchestrator({
@@ -57,6 +60,7 @@ function setup(answer: string | undefined, structuredOutput = true) {
     secretUse: async () => {},
     clock: new FakeClock(Date.parse("2026-12-02T10:00:00.000Z")),
     sessionFactory: async (o: OpenSessionOptions) => {
+      o.onSecretValues?.([SECRET]);
       let close!: () => void;
       const closed = new Promise<void>((r) => (close = r));
       const session: AgentSession = {
@@ -116,6 +120,34 @@ describe("a typed step result (#1172)", () => {
     expect(run.error?.code).toBe("ARTIFACT_INVALID");
     expect(run.error?.message).toMatch(message);
     // Nothing was recorded and the next step never ran.
+    expect(prompts).toHaveLength(1);
+    expect((await stores.artifacts.list({ runId: run.id })).some((a) => a.name === "verdict")).toBe(false);
+  });
+
+  it("stores the redacted answer when it still matches, so no secret value reaches the artifact", async () => {
+    const { orchestrator, stores } = setup(JSON.stringify({ approve: true, reason: `token ${SECRET} works` }));
+    const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
+    expect(run.status, JSON.stringify(run.error)).toBe("completed");
+    const [artifact] = (await stores.artifacts.list({ runId: run.id })).filter((a) => a.name === "verdict");
+    expect(artifact!.data).toMatchObject({ approve: true });
+    expect(JSON.stringify(artifact!.data)).not.toContain(SECRET);
+    const body = await stores.artifacts.content(artifact!.id);
+    expect(body).not.toContain(SECRET);
+    // The stored bytes are JSON that still matches the schema.
+    expect(JSON.parse(body)).toEqual(artifact!.data);
+  });
+
+  it("fails the step, recording nothing, when the redacted answer no longer matches", async () => {
+    const pinned = typed.replace(
+      "properties: { approve: { type: boolean }, reason: { type: string } }",
+      'properties: { approve: { type: boolean }, reason: { type: string, pattern: "^ghp_" } }',
+    );
+    const { orchestrator, stores, prompts } = setup(JSON.stringify({ approve: true, reason: SECRET }), true, pinned);
+    const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
+    expect(run.status).toBe("failed");
+    expect(run.error?.code).toBe("ARTIFACT_INVALID");
+    expect(run.error?.message).toMatch(/once ORCA redacts it the answer no longer matches/);
+    expect(JSON.stringify(run.error)).not.toContain(SECRET);
     expect(prompts).toHaveLength(1);
     expect((await stores.artifacts.list({ runId: run.id })).some((a) => a.name === "verdict")).toBe(false);
   });

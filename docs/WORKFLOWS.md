@@ -781,6 +781,9 @@ verdict:
   shape. On any other agent the step fails with `NOT_SUPPORTED` before a prompt is sent.
 - `output` needs `completion.mode: turn-end`: an `artifact-present` step is cancelled before its
   final answer.
+- A secret value the run's sessions read is redacted before the answer is stored, as in any
+  artifact. If the redacted answer no longer matches the schema, the step fails and nothing is
+  recorded.
 - A step can declare both `output` and `produces`; the files are collected first.
 - Codex passes the schema to the model as a strict response format, so give every property in
   `required` and set `additionalProperties: false`, as above.

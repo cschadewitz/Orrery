@@ -1190,6 +1190,39 @@ describe("a turn", () => {
     await session.close();
   });
 
+  it("keeps a final answer that came before turn/start answered only when it names this turn (#1172)", async () => {
+    let n = 0;
+    let earlyFor: (turnId: string) => string[] = () => [];
+    const s = scriptedHost({
+      ...BASE,
+      "turn/start": (_msg, peer) => {
+        const turnId = `turn_${++n}`;
+        // Answers Codex reports before it answers turn/start: the session does not know its id yet.
+        for (const [i, turn] of earlyFor(turnId).entries())
+          peer.notify("item/completed", {
+            threadId: "thr_1",
+            turnId: turn,
+            item: { type: "agentMessage", id: `e${n}_${i}`, text: `{"from":"${turn}"}`, phase: "final_answer" },
+          });
+        setImmediate(() =>
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: turnId, status: "completed", error: null } }),
+        );
+        return { turn: { id: turnId, status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host);
+    const schema = { type: "object" };
+    // Another turn's early answer is not this turn's, whichever order they came in.
+    earlyFor = (turnId) => [turnId, "turn_old"];
+    await expect(session.prompt("go", { outputSchema: schema })).resolves.toMatchObject({
+      finalAnswer: '{"from":"turn_1"}',
+    });
+    earlyFor = () => ["turn_old"];
+    const other = await session.prompt("again", { outputSchema: schema });
+    expect(other.finalAnswer).toBeUndefined();
+    await session.close();
+  });
+
   it("reports a message, a command and a patch as ACP updates, then end_turn", async () => {
     const cmd = {
       type: "commandExecution",
