@@ -347,9 +347,7 @@ export class Authorizer {
                 ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
               },
               // A plan read that would look inside an item's run asks first (#366).
-              ...(runsUnrestricted(principal.scope)
-                ? {}
-                : { planRunVisible: (runId: string) => this.runs.allows(principal, runId) }),
+              ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
               configurationAuthority: async (write, read = true, grant = false) => {
                 if (!this.currentPrincipal) throw authRequired();
                 const current = this.currentPrincipal(principal);
@@ -451,7 +449,7 @@ export class Authorizer {
       }
 
       case "plan":
-        return this.plan(name, principal, params, original, restricted);
+        return this.plan(name, principal, params, original);
       case "subscription":
         return original(params);
 
@@ -635,10 +633,10 @@ export class Authorizer {
   /**
    * The plan methods (#366). A plan outside a plan-scoped principal's scope is the not-found a
    * plan that does not exist gets, by id or by key, before the model reads anything. Inside a
-   * visible plan, a principal restricted in its runs is not shown the id of a run it cannot
-   * see: an item's `runId` and `claim` are omitted, and the journal drops those ids from its
-   * entries and summaries. `schedule.explain` asks before it reads an item's run
-   * (`planRunVisible`). Plan structure - items, edges, risks, decisions - is the plan's, and
+   * visible plan, a principal is not shown the id of a run it could not read with `runs.read`
+   * (the grant and its run scope, both): an item's `runId` and `claim` are omitted, and the
+   * journal drops those ids from its entries and summaries. `schedule.explain` asks before it
+   * reads an item's run (`planRunVisible`). Plan structure - items, edges, risks, decisions - is the plan's, and
    * a principal that may see the plan sees all of it (per-item access is not a goal).
    */
   private async plan(
@@ -646,17 +644,17 @@ export class Authorizer {
     principal: Principal,
     params: Params,
     original: (p: Params) => unknown,
-    restricted: boolean,
   ): Promise<unknown> {
     const planId = params.planId as string;
+    const redact = !seesEveryRun(principal);
     if (plansRestricted(principal.scope) && !(await this.planVisible(principal, planId)))
       throw new Denied(planNotFound(planId), "plan-not-visible");
     let result = await original(params);
     if (name === "journal.list") {
       if (!holds(principal, "artifacts.read")) result = journalWithoutArtifacts(result as JournalListResult);
-      if (restricted) result = await this.journalWithoutHiddenRuns(principal, result as JournalListResult);
+      if (redact) result = await this.journalWithoutHiddenRuns(principal, result as JournalListResult);
     }
-    if (name === "items.list" && restricted) {
+    if (name === "items.list" && redact) {
       const page = result as ItemsListResult;
       const items: PlanItemView[] = [];
       for (const item of page.items) items.push(await this.itemWithoutHiddenRuns(principal, item));
@@ -678,12 +676,17 @@ export class Authorizer {
     return plan !== undefined && planAllowed(principal.scope, plan);
   }
 
+  /** Whether the principal could read this run: `runs.read`, and the run in its run scope. */
+  private async seesRun(principal: Principal, runId: string): Promise<boolean> {
+    return holds(principal, "runs.read") && (await this.runs.allows(principal, runId));
+  }
+
   private async itemWithoutHiddenRuns(principal: Principal, item: PlanItemView): Promise<PlanItemView> {
     const { runId, claim, ...rest } = item;
     return {
       ...rest,
-      ...(claim && (await this.runs.allows(principal, claim.runId)) ? { claim } : {}),
-      ...(runId !== undefined && (await this.runs.allows(principal, runId)) ? { runId } : {}),
+      ...(claim && (await this.seesRun(principal, claim.runId)) ? { claim } : {}),
+      ...(runId !== undefined && (await this.seesRun(principal, runId)) ? { runId } : {}),
     };
   }
 
@@ -696,7 +699,7 @@ export class Authorizer {
     const named = new Set<string>();
     for (const entry of page.entries) collectRunIds(entry, named);
     const hidden = new Set<string>();
-    for (const runId of named) if (!(await this.runs.allows(principal, runId))) hidden.add(runId);
+    for (const runId of named) if (!(await this.seesRun(principal, runId))) hidden.add(runId);
     if (hidden.size === 0) return page;
     return {
       ...page,
@@ -1038,6 +1041,11 @@ function grants(principal: Principal, spec: OperationSpec, permission: Permissio
   if ((spec.resource === "plan" || spec.resource === "plan-list") && PLAN_PERMISSIONS.includes(permission))
     return holdsPlan(principal, permission);
   return holds(principal, permission);
+}
+
+/** Whether every run id is the principal's to see: `runs.read` over an unrestricted run scope. */
+function seesEveryRun(principal: Principal): boolean {
+  return holds(principal, "runs.read") && runsUnrestricted(principal.scope);
 }
 
 /** Every string under a `runId` key, at any depth. */

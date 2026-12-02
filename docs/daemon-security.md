@@ -196,8 +196,9 @@ and they apply to the plan methods below for those plans only:
 - `plans.list` lists only the plans in scope. Every other plan method checks the plan it
   names, by id or key, before the model reads anything; a plan outside the scope gets the same
   `PLAN_NOT_FOUND` a plan that does not exist gets, whether it was named by id or by key.
-- When the run scope is restricted too, a visible plan's views leave out run ids the
-  principal cannot see: `items.list` omits an item's `runId` and `claim`, `journal.list`
+- A visible plan's views leave out the ids of runs the principal could not read itself, which
+  takes `runs.read` and the run in its run scope (so a principal without `runs.read`, plan-scoped
+  or not, sees no run ids in a plan): `items.list` omits an item's `runId` and `claim`, `journal.list`
   removes `runId` fields from entries, origins and payloads and replaces the id in summaries
   with `(hidden run)`, and `schedule.explain` leaves out what a hidden run is waiting on. The
   plan's own structure (items, dependencies, risks, decisions) is shown in full; access is per
@@ -211,9 +212,12 @@ and they apply to the plan methods below for those plans only:
 `plan.read` and `plan.write`. It fits the `client` preset: the other presets carry
 workspace-wide grants, which a plan-scoped credential cannot hold. A plan list does not narrow runs:
 a principal with `runs: "all"` and every workflow still reads runs as an unrestricted one does,
-but it holds no other workspace-wide grant. Credential records with a `plans` list must be
-revoked before rolling the daemon back to a version without #366, which would read the record
-as covering every plan.
+but it holds no other workspace-wide grant.
+
+A plan-scoped record keeps its plan grants in `planPermissions`, beside `scope.plans`, not in
+`permissions`. A daemon from before #366 drops both fields, so after a rollback the credential
+holds no plan grant at all rather than one over every plan; its other grants and every other
+credential read as they did.
 
 Presets are expanded into the record at issue time:
 

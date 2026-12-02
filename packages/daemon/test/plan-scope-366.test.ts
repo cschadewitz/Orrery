@@ -8,7 +8,11 @@
  * The plan is `plan-fixture.ts`'s, driven through the real method table and the guard, so
  * what is asserted is what a socket or HTTP caller would receive.
  */
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { PLAN_CHANGED, type HelloResult, type ItemsListResult, type JournalListResult } from "@orca/protocol";
 import { methodsFor, type MethodContext } from "../src/index.js";
 import {
@@ -19,6 +23,7 @@ import {
   OwnershipStore,
   PRESETS,
   bindPrincipal,
+  holds,
   orchestratorResolver,
   type Principal,
   type ResourceScope,
@@ -197,6 +202,24 @@ describe("a principal scoped to one plan", () => {
     await expect(call(lead, "runs.get", { runId: "run-mine" })).resolves.toBeTruthy();
   });
 
+  it("sees no run id at all without runs.read, whatever its run scope", async () => {
+    const { f, call } = await setup();
+    // Plan grants alone, over every run: still not a run reader.
+    const planner = principal("planner", PLAN_GRANTS, { workflows: "*", runs: "all", plans: ["sso"] });
+    const items = (await call(planner, "items.list", { planId: "sso", limit: 200, offset: 0 })) as ItemsListResult;
+    expect(JSON.stringify(items)).not.toContain("run-metrics");
+    expect(JSON.stringify(items)).not.toContain("run-mine");
+    const journal = (await call(planner, "journal.list", { planId: "sso", limit: 500 })) as JournalListResult;
+    expect(JSON.stringify(journal)).not.toContain("run-metrics");
+    const slots = vi.spyOn(f.plan, "agentSlotWaits");
+    await call(planner, "schedule.explain", { planId: f.planId, workItemId: f.ids["auth-metrics"]! });
+    expect(slots).not.toHaveBeenCalled();
+    // The same holds for an unrestricted principal with plan.read and no runs.read.
+    const reader = principal("reader", ["plan.read"], { workflows: "*", runs: "all" });
+    const all = (await call(reader, "items.list", { planId: "sso", limit: 200, offset: 0 })) as ItemsListResult;
+    expect(JSON.stringify(all)).not.toContain("run-metrics");
+  });
+
   it("receives plan.changed only for its plan", async () => {
     const { f, other, authorizer, bot } = await setup();
     const viewer = principal("viewer", PRESETS.viewer.permissions, PRESETS.viewer.scope);
@@ -235,6 +258,26 @@ describe("a principal scoped to one plan", () => {
   });
 });
 
+/**
+ * The credential record as every reader before #366 parsed it, copied here so the rollback
+ * check does not move with the current schema: a scope of `workflows` and `runs` only, and
+ * zod's default of dropping fields it does not name.
+ */
+const PreviousReaderFileSchema = z.object({
+  version: z.literal(1),
+  credentials: z.array(
+    z.object({
+      id: z.string(),
+      principal: z.string(),
+      permissions: z.array(z.string()),
+      scope: z.object({
+        workflows: z.union([z.literal("*"), z.array(z.string().min(1))]),
+        runs: z.enum(["all", "owned"]),
+      }),
+    }),
+  ),
+});
+
 describe("issuing a plan-scoped credential", () => {
   it("grants the plan permissions to a scope that names its plans, and nothing else workspace-wide", async () => {
     const store = new CredentialStore();
@@ -254,5 +297,40 @@ describe("issuing a plan-scoped credential", () => {
         scope: { workflows: "*", runs: "all", plans: ["sso"] },
       }),
     ).rejects.toThrow(/config\.read/);
+  });
+
+  it("is read by a daemon from before #366 as holding no plan grant, and other credentials survive", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "orca-366-")), "credentials.json");
+    const store = new CredentialStore({ file });
+    const plain = await store.issue({ principal: "viewer", preset: "viewer" });
+    const scoped = await store.issue({
+      principal: "lead",
+      permissions: ["runs.read", "workflows.read", ...PLAN_GRANTS],
+      scope: { workflows: "*", runs: "all", plans: ["sso"] },
+    });
+    // This reader: the plan grants, for the plan scope.
+    const now = store.authenticate(scoped.token);
+    expect(now.ok && [...now.principal.permissions].sort()).toEqual([...PLAN_GRANTS, "runs.read", "workflows.read"]);
+    expect(now.ok && holds(now.principal, "plan.read")).toBe(false);
+
+    // The previous reader: the same file parses, the plan list is gone, and so are the grants.
+    const previous = PreviousReaderFileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+    const lead = previous.credentials.find((c) => c.id === scoped.credential.id)!;
+    expect(lead.scope).toEqual({ workflows: "*", runs: "all" });
+    expect(lead.permissions.sort()).toEqual(["runs.read", "workflows.read"]);
+    const asRead = principal("lead", lead.permissions, lead.scope);
+    expect(holds(asRead, "plan.read")).toBe(false);
+    expect(holds(asRead, "plan.write")).toBe(false);
+    // Existing credentials are untouched.
+    expect(previous.credentials.find((c) => c.id === plain.credential.id)!.permissions).toEqual([
+      ...PRESETS.viewer.permissions,
+    ]);
+
+    // A rotation keeps the grants, still stored apart.
+    const rotated = await store.rotate(scoped.credential.id);
+    const after = store.authenticate(rotated.token);
+    expect(after.ok && after.principal.permissions.has("plan.write")).toBe(true);
+    const reread = PreviousReaderFileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+    expect(reread.credentials.find((c) => c.id === rotated.credential.id)!.permissions).not.toContain("plan.read");
   });
 });
