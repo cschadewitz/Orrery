@@ -178,7 +178,7 @@ describe("memory benchmark: the job a file of evidence names", () => {
     const size = statSync(same).size;
     expect(namesJob(job, same, { limit: size })).toBe(true);
     expect(namesJob(job, same, { limit: size - 1 })).toBe(false);
-    expect(REPORT_BYTES).toBe(64 * 1024 * 1024);
+    expect([JOB_BYTES, REPORT_BYTES]).toEqual([64 * 1024, 64 * 1024 * 1024]);
     // A job's file that holds none names nothing, whatever the report says: not a report
     // that names no job either, which would be the same as a file that holds none.
     for (const [name, content] of [
