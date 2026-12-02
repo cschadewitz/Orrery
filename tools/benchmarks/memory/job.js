@@ -22,15 +22,24 @@
  * hold a job, the report's `job` has to be one, and every field has to be the same. A report
  * that names none, or a file that cannot be read, does not name it.
  *
+ * A file is read only where its name is an ordinary file itself (no link is followed), and up
+ * to a limit that is held while it is read (ordinary-file.js): `JOB_BYTES` of a job's file and
+ * `REPORT_BYTES` of a report. A larger one is a file that cannot be read.
+ *
  * Nothing of a file is printed, and nothing of an error: what is wrong with a job is said by
  * the names of a job's own fields, a field that is none of them is not named, and a file that
  * could not be read or written gets a code of a fixed list (sandbox/stopped.js).
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { ordinaryFile } from "./ordinary-file.js";
 import { code } from "./sandbox/stopped.js";
+
+/** The most of a job's file that is read, and the most of a report that is asked whether it names one. */
+export const JOB_BYTES = 64 * 1024;
+export const REPORT_BYTES = 64 * 1024 * 1024;
 
 const NAME = "[A-Za-z0-9_.-]+";
 /** Each field of a job, the runner's variable it is read from, and the form it has. */
@@ -71,14 +80,15 @@ export function jobOfRunner(env = process.env) {
 }
 
 /**
- * The job in `file`. Throws where the file does not hold one, in this file's own words: the
- * error names neither the file nor anything in it, and keeps no error it was made from.
+ * The job in `file`, of which at most `limit` bytes are read (`JOB_BYTES` where none is given).
+ * Throws where the file does not hold one, in this file's own words: the error names neither
+ * the file nor anything in it, and keeps no error it was made from.
  */
-export function readJob(file) {
+export function readJob(file, { limit = JOB_BYTES } = {}) {
   let text;
   let stopped;
   try {
-    text = readFileSync(file, "utf8");
+    text = ordinaryFile(file, limit).toString("utf8");
   } catch (error) {
     // Only its code is kept, and only where it is one of a fixed list.
     stopped = code(error?.code);
@@ -102,10 +112,12 @@ export const sameJob = (a, b) =>
 /**
  * Whether the report in `reportFile` names the job in `jobFile`. A file that cannot be read,
  * is not JSON or holds no job names none, and so does a report whose `job` is not a whole one.
+ * At most `limit` bytes of the report are read (`REPORT_BYTES` where none is given): a larger
+ * one cannot be read.
  */
-export function namesJob(jobFile, reportFile) {
+export function namesJob(jobFile, reportFile, { limit = REPORT_BYTES } = {}) {
   try {
-    const report = JSON.parse(readFileSync(reportFile, "utf8"));
+    const report = JSON.parse(ordinaryFile(reportFile, limit).toString("utf8"));
     if (report === null || typeof report !== "object" || Array.isArray(report)) return false;
     return sameJob(readJob(jobFile), report.job);
   } catch {

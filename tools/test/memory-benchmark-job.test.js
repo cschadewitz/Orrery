@@ -3,14 +3,23 @@
  * says of itself, written once by the job and copied into what its programs write.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { JOB_FIELDS, jobOfRunner, jobProblems, namesJob, readJob, sameJob } from "../benchmarks/memory/job.js";
+import {
+  JOB_BYTES,
+  JOB_FIELDS,
+  REPORT_BYTES,
+  jobOfRunner,
+  jobProblems,
+  namesJob,
+  readJob,
+  sameJob,
+} from "../benchmarks/memory/job.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const memory = join(here, "../benchmarks/memory");
@@ -119,7 +128,22 @@ describe("memory benchmark: the job a file of evidence names", () => {
       "the file could not be read as a job (ENOENT)",
       undefined,
     ]);
-    expect(refused(scratch)).toEqual(["the file could not be read as a job (EISDIR)", undefined]);
+    // Only an ordinary file itself is read: not a directory, and not a link to a job's file.
+    expect(refused(scratch)).toEqual(["the file could not be read as a job (EINVAL)", undefined]);
+    const link = join(scratch, "link-to-good.json");
+    symlinkSync(join(scratch, "good.json"), link);
+    expect(refused(link)).toEqual(["the file could not be read as a job (ELOOP)", undefined]);
+    // And only up to a limit: a job's file with more behind it than a job's file holds.
+    const text = JSON.stringify(JOB);
+    expect(readJob(file("full.json", text.padEnd(JOB_BYTES)))).toEqual(JOB);
+    expect(refused(file("over.json", text.padEnd(JOB_BYTES + 1)))).toEqual([
+      "the file could not be read as a job (FAILED)",
+      undefined,
+    ]);
+    expect(readJob(join(scratch, "good.json"), { limit: text.length })).toEqual(JOB);
+    expect(() => readJob(join(scratch, "good.json"), { limit: text.length - 1 })).toThrow(
+      "the file could not be read as a job (FAILED)",
+    );
     expect(refused(file("short.json", { ...JOB, sha: MARKER }))).toEqual([
       "the file does not name a job: the job's sha is not one",
       undefined,
@@ -145,6 +169,16 @@ describe("memory benchmark: the job a file of evidence names", () => {
     expect(namesJob(job, report("null", "null"))).toBe(false);
     expect(namesJob(job, report("text", `{"job": "${MARKER}`))).toBe(false);
     expect(namesJob(job, join(scratch, "names-absent.json"))).toBe(false);
+    // A report is read as an ordinary file itself, up to a limit: a link to one that names
+    // the job, or one with more bytes than are read, does not name it.
+    const same = join(scratch, "names-same.json");
+    const linked = join(scratch, "names-linked.json");
+    symlinkSync(same, linked);
+    expect(namesJob(job, linked)).toBe(false);
+    const size = statSync(same).size;
+    expect(namesJob(job, same, { limit: size })).toBe(true);
+    expect(namesJob(job, same, { limit: size - 1 })).toBe(false);
+    expect(REPORT_BYTES).toBe(64 * 1024 * 1024);
     // A job's file that holds none names nothing, whatever the report says: not a report
     // that names no job either, which would be the same as a file that holds none.
     for (const [name, content] of [
