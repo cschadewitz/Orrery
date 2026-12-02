@@ -4,8 +4,11 @@ import type { ConfigFieldMetadata } from "@orca/protocol";
 // Arbitrary execution/transport strings may contain credentials. Preserve them in source,
 // but do not echo values, enum literals or descriptions into new semantic summaries.
 const withheldRoots = [
+  // An agent's arguments (#1364) stay withheld: an argument can be a token, and nothing here
+  // tells a flag from its value, so every summary, preview and diagnostic keeps saying
+  // "withheld". The app edits them with a write-only control that shows only how many are
+  // set until the person reveals that one agent's list; that control is not a classification.
   "agents[].args",
-  "agents[].env",
   "agents[].mcpServers",
   // Catalog MCP server arguments (#335) may carry credentials; the catalog id and the
   // command are shown like an agent's. Its environment's variable names are shown, and each
@@ -61,6 +64,11 @@ const nonSecret = new Set([
   "agents[].models[].name",
   "agents[].defaultModel",
   "agents[].maxSessions",
+  // An agent's environment (#1364) is classified like a catalog MCP server's below: variable
+  // names are shown and each value stays opaque (`agents[].env.<key>` is unclassified), so a
+  // literal is never shown. The form binds variables to `secrets:` ids only. Before #1364 the
+  // whole map was withheld, which left agents that need a variable unfinishable in the form.
+  "agents[].env",
   // Policy enums (#1000, #1026): the native hook and the Codex gate are `on`/`off`/
   // `experimental` choices, not command text. Withheld, Config could not say the hook is off
   // or how to opt in (#1109).

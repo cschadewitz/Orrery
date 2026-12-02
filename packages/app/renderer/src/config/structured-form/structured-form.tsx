@@ -17,6 +17,7 @@ import {
 import { CapabilityChecklist } from "./capability-checklist.js";
 import { RoleOverrides } from "./role-overrides.js";
 import { PermissionsLink } from "./permissions-link.js";
+import { AgentArguments } from "./agent-arguments.js";
 import {
   initialValue,
   isObject,
@@ -234,6 +235,8 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
   if (presentation?.control === "role-overrides" && !unavailable(shape))
     return <RoleOverrides form={form} document={form.document} />;
   if (presentation?.control === "permissions-link") return <PermissionsLink form={form} />;
+  // A withheld key with its own write-only control (#1364): drawn by it, never by value.
+  if (presentation?.control === "agent-arguments" && writeOnlyList(shape)) return <AgentArguments form={form} />;
   if (unavailable(shape)) {
     // A withheld default key is named with the file-only keys around it instead (#1362).
     if (compact && shape.visibility === "withheld") return null;
@@ -334,6 +337,17 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
   );
 }
 
+/** A withheld list of strings whose wrappers are known, which the write-only control edits (#1364). */
+function writeOnlyList(shape: FieldShape): boolean {
+  return (
+    shape.kind === "array" &&
+    shape.item.kind === "scalar" &&
+    shape.item.field.type === "string" &&
+    typeof shape.acceptsAbsent === "boolean" &&
+    typeof shape.acceptsNull === "boolean"
+  );
+}
+
 /** A list of plain words, such as an agent's roles, which the short view edits in one field. */
 function stringItems(shape: Extract<FieldShape, { kind: "array" }>): boolean {
   const item = shape.item;
@@ -431,7 +445,10 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
     // Drawn with the rest of its group at another level (#1365).
     if (presentation?.drawnIn !== undefined && presentation.drawnIn !== form.group) continue;
     const withheldDefault =
-      presentation?.tier === "default" && compactNode(form) && entry.shape.visibility === "withheld";
+      presentation?.tier === "default" &&
+      compactNode(form) &&
+      entry.shape.visibility === "withheld" &&
+      presentation.control === undefined;
     if (presentation?.tier === "hidden" || withheldDefault) {
       if (entry.value !== undefined)
         fileOnly.push({ entry, label: presentation?.label ?? entry.key, group: presentation?.group });
@@ -630,7 +647,12 @@ function FileOnlyErrors({ form }: { form: StructuredFormProps }): JSX.Element | 
     const node = shapeAt(form.shape, error.path);
     const presentation = (node && withWirePresentation(table[spelling], node)) ?? presentationFor(spelling, table);
     const hidden = presentation?.tier === "hidden";
-    const withheld = presentation?.tier === "default" && node !== undefined && node.visibility === "withheld";
+    // A withheld key with its own control says its errors there (#1364).
+    const withheld =
+      presentation?.tier === "default" &&
+      node !== undefined &&
+      node.visibility === "withheld" &&
+      presentation.control === undefined;
     return hidden || withheld
       ? [{ label: presentation.label, path: pathLabel(error.path), message: error.message }]
       : [];
@@ -979,6 +1001,10 @@ function RecordEntries({
   );
 }
 
+/** Typed `NAME=value` is a literal, which the form never takes (#1364). */
+export const LITERAL_REFUSED =
+  "Values here are secret references only. Write a literal value in Edit YAML, under Advanced.";
+
 const isSecretRef = (value: unknown): value is { secret: string } =>
   isObject(value) && Object.keys(value).length === 1 && typeof value.secret === "string";
 
@@ -1000,7 +1026,7 @@ function EnvEntries({
   const entries = Object.entries(isObject(value) ? value : {});
   const choicesFor = (variable: string): readonly string[] =>
     form.referenceChoices?.([...path, variable, "secret"]) ?? [];
-  const issue = recordKeyError(name, value, shape.keyFormat);
+  const issue = name.includes("=") ? LITERAL_REFUSED : recordKeyError(name, value, shape.keyFormat);
   const newChoices = choicesFor(name === "" ? "variable" : name);
   const addEdits: readonly EditIntent[] = [{ kind: "set", path: [...path, name], value: { secret } }];
   const pick = (variable: string, id: string): void => {
@@ -1026,7 +1052,7 @@ function EnvEntries({
                     {isSecretRef(entry)
                       ? "Secret reference: the value is read on the secret's host when the server starts."
                       : typeof entry === "string"
-                        ? "Literal value withheld. Replace it with a secret reference to keep it out of config."
+                        ? "Literal value withheld. Replace it with a secret reference to keep it out of config, or change it in Edit YAML."
                         : "This value requires authorized raw editing."}
                   </Text>
                   {(isSecretRef(entry) || typeof entry === "string") && (
@@ -1083,6 +1109,7 @@ function EnvEntries({
           />
         )}
       </ConfigField>
+      <Text style="caption">{LITERAL_REFUSED}</Text>
       {newChoices.length === 0 ? (
         <Text style="caption">Define a secret under secrets first, then reference it here.</Text>
       ) : (
