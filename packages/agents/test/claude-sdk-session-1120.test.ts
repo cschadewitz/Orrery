@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OrcaError, configOptionValues } from "@orca/core";
 import {
   claudeContent,
+  CLAUDE_AGENT_SDK_VERSION,
   claudeModelChoices,
   claudeSdkConfigOptions,
   openClaudeSdkSession,
@@ -120,6 +121,39 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     expect((init!.in as { request: Record<string, unknown> }).request).toMatchObject({
       hooks: { PreToolUse: [{ onFailure: "block" }] },
     });
+  });
+
+  it("switches Claude Code's own memory in its --settings layer and records it, only when asked (#1585)", async () => {
+    const settingsOf = async (logFile: string) => {
+      const argv = (await readFile(logFile, "utf8"))
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as { argv?: string[] })
+        .find((l) => l.argv)!.argv!;
+      const i = argv.findIndex((a) => a === "--settings" || a.startsWith("--settings="));
+      if (i < 0) return undefined;
+      return JSON.parse(argv[i] === "--settings" ? argv[i + 1]! : argv[i]!.slice("--settings=".length)) as unknown;
+    };
+    const plain = await open({ STAND_IN_LOG: join(dir, "plain.jsonl") });
+    expect(plain.ownMemory).toBeUndefined();
+    expect(await settingsOf(join(dir, "plain.jsonl"))).toBeUndefined();
+
+    for (const mode of ["off", "on"] as const) {
+      const log = join(dir, `${mode}.jsonl`);
+      const session = await open({ STAND_IN_LOG: log }, { ownMemory: mode });
+      expect(await settingsOf(log)).toEqual({
+        autoMemoryEnabled: mode === "on",
+        env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: mode === "on" ? "0" : "1" },
+      });
+      expect(session.ownMemory).toEqual({
+        asked: mode,
+        switch: "claude-code-settings",
+        sent: mode,
+        effect: "unknown",
+        acceptanceCoveredAdapter: true,
+        agentInfo: { name: "@anthropic-ai/claude-agent-sdk", version: CLAUDE_AGENT_SDK_VERSION },
+      });
+    }
   });
 
   it("offers Claude Code's models and effort levels and applies a choice through the SDK", async () => {
