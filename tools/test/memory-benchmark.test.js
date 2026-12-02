@@ -14,7 +14,7 @@
  * - a run that cannot name a version is incomplete, before any model call is made;
  * - a configuration added as a definition file runs under every arm with no harness change.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ import {
 import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { loadGate } from "../benchmarks/memory/gate.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
-import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { OUT_OF_TIME, runBenchmark } from "../benchmarks/memory/harness.js";
 import {
   AGENTS_PACKAGE,
   lockProblems,
@@ -108,18 +108,33 @@ describe("memory benchmark: runs", () => {
     "one command runs the smoke task under no-memory with the stand-in model and writes a valid report",
     async () => {
       const output = join(scratch, "smoke.json");
+      // The job the command is told it runs in: it goes into the report as it is.
+      const job = {
+        repository: "someone/some-repo",
+        workflow: "someone/some-repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
+        runId: "101",
+        runAttempt: "1",
+        sha: "0123456789abcdef0123456789abcdef01234567",
+        ref: "refs/heads/main",
+        event: "schedule",
+      };
+      await writeFile(join(scratch, "job.json"), JSON.stringify(job));
       const { stderr } = await exec(
         process.execPath,
         [
           join(BENCHMARK_DIR, "run.js"),
           ...["--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--seeds", "7"],
           ...["--orca-cli", cli, "--scratch", join(scratch, "command"), "--output", output, "--summary"],
+          ...["--job", join(scratch, "job.json")],
         ],
         { env: { PATH: process.env.PATH ?? "", HOME: scratch } },
       );
       first = JSON.parse(await readFile(output, "utf8"));
       expect(validateReport(first)).toEqual([]);
       expect(first.schemaVersion).toBe(REPORT_SCHEMA_VERSION);
+      // Naming a job, a scheduled one on main at that, is no reason for a figure to qualify.
+      expect(first.job).toEqual(job);
+      expect(first.qualifies).toEqual({ cost: false, leaks: false, grades: false });
       // Stamped with the gate file in force, so a verdict can tell which thresholds a run was made under.
       const gate = loadGate();
       expect(first.gate).toEqual({ revision: gate.revision, digest: gate.digest });
@@ -188,9 +203,10 @@ describe("memory benchmark: runs", () => {
         configurations: ["stand-in"],
         arms: ["no-memory"],
         seeds: [7],
-        // Another place on disk, and the same checkout as the command's run.
+        // Another place on disk, and the same checkout and job as the command's run.
         scratch: join(scratch, "again", "somewhere", "else"),
         orca: { ...orca(), commit: run.orca.commit, dirty: run.orca.dirty },
+        job: first.job,
       });
       expect(validateReport(again)).toEqual([]);
       expect(stable(again)).toEqual(stable(first));
@@ -370,8 +386,128 @@ describe("memory benchmark: runs", () => {
       "unknown configuration no-such-configuration",
     );
     await expect(ask({ seeds: [1, 1.5] })).rejects.toThrow("a seed must be a whole number");
+    await expect(ask({ job: { runId: "1" } })).rejects.toThrow("not a job: the job's repository is not one");
     // The first combination was a valid one, and it was not started either.
     expect(existsSync(runs)).toBe(false);
+  });
+
+  it(
+    "starts no run once its time is up, lets the one it started finish, and gives every run back",
+    async () => {
+      const runs = join(scratch, "out-of-time-runs");
+      const lines = [];
+      let daemons = 0;
+      // A clock that is read once as the runs begin and once before each run's turn: the first
+      // run's turn comes in the last millisecond of two minutes, and the time is up, to the
+      // millisecond, at the second's.
+      const clock = [100, 120_099, 120_100, 900_000];
+      const report = await runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1, 2, 3],
+        scratch: runs,
+        orca: orca(),
+        stopAfterMinutes: 2,
+        now: () => clock.shift(),
+        start: { daemon: (...given) => (daemons++, startDaemon(...given)), gateway: startGateway },
+        log: (line) => lines.push(line),
+      });
+      expect(clock).toEqual([]);
+      expect(validateReport(report)).toEqual([]);
+      expect(report.runs.map((run) => [run.seed, run.status, run.failure])).toEqual([
+        [1, "complete", null],
+        [2, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+        [3, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+      ]);
+      // Nothing was started for a run whose turn came late, and nothing was asked of a model.
+      expect(daemons).toBe(1);
+      for (const run of report.runs.slice(1)) {
+        expect(run.requests.map((request) => request.status)).toEqual(run.requests.map(() => "not-run"));
+        expect([run.totals.ran, run.cleanupFailures, run.calls]).toEqual([0, [], {}]);
+        // It is still the run that was asked for, by name.
+        expect(run.key).toEqual({ task: "smoke", configuration: "stand-in", arm: "no-memory", seed: run.seed });
+      }
+      expect(lines.filter((line) => /: (?:starting|not started)$/.test(line))).toEqual([
+        "smoke / stand-in / no-memory / seed 1: starting",
+        "smoke / stand-in / no-memory / seed 2: not started",
+        "smoke / stand-in / no-memory / seed 3: not started",
+      ]);
+      expect(summarize([report])).toContain("smoke / stand-in / no-memory / seed 2: timeout");
+    },
+    RUN_TIMEOUT,
+  );
+
+  it("makes nothing at all where its time is up before the first run, and takes only a time for one", async () => {
+    const runs = join(scratch, "no-time-runs");
+    const ask = (over) =>
+      runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory", "agent-memory"],
+        seeds: [1],
+        scratch: runs,
+        orca: orca(),
+        start: {
+          daemon: () => {
+            throw new Error("a daemon was started");
+          },
+          gateway: () => {
+            throw new Error("a gateway was started");
+          },
+        },
+        ...over,
+      });
+    const report = await ask({ stopAfterMinutes: 0 });
+    expect(validateReport(report)).toEqual([]);
+    expect(report.runs.map((run) => [run.arm.id, run.status, run.failure?.reason, run.failure?.message])).toEqual([
+      ["no-memory", "incomplete", "timeout", OUT_OF_TIME],
+      ["agent-memory", "incomplete", "timeout", OUT_OF_TIME],
+    ]);
+    expect(existsSync(runs)).toBe(false);
+    for (const stopAfterMinutes of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "5", null])
+      await expect(ask({ stopAfterMinutes })).rejects.toThrow(
+        "the time the benchmark is given is not a whole number of minutes",
+      );
+    expect(existsSync(runs)).toBe(false);
+  });
+
+  it("takes its time as a command in whole minutes, and with none writes a report of runs that were not started", async () => {
+    const command = (stopAfter, output) =>
+      spawnSync(
+        process.execPath,
+        [
+          join(BENCHMARK_DIR, "run.js"),
+          ...["--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--seeds", "1,2"],
+          ...["--orca-cli", cli, "--scratch", join(scratch, "command-with-no-time"), "--output", output],
+          ...["--stop-after-minutes", stopAfter],
+        ],
+        { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: scratch } },
+      );
+    const output = join(scratch, "no-time.json");
+    const ended = command("0", output);
+    expect([ended.status, ended.stdout]).toEqual([1, ""]);
+    expect(ended.stderr).toMatch(/ smoke \/ stand-in \/ no-memory \/ seed 1: not started\n/);
+    expect(ended.stderr.endsWith("A run did not complete; see `failure` in the report.\n")).toBe(true);
+    const report = JSON.parse(await readFile(output, "utf8"));
+    expect(validateReport(report)).toEqual([]);
+    expect(report.runs.map((run) => [run.seed, run.status, run.failure])).toEqual([
+      [1, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+      [2, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+    ]);
+    expect(existsSync(join(scratch, "command-with-no-time"))).toBe(false);
+    // What is no whole number of minutes is a mistake in the arguments, and nothing is written.
+    for (const stopAfter of ["1.5", "ten", "10000", "01", " 5", ""]) {
+      const never = join(scratch, "never-with-no-time.json");
+      const refused = command(stopAfter, never);
+      expect([stopAfter, refused.status, refused.stdout, refused.stderr.split("\n")[0]]).toEqual([
+        stopAfter,
+        2,
+        "",
+        "--stop-after-minutes takes a whole number of minutes, from 0 to 9999",
+      ]);
+      expect(existsSync(never)).toBe(false);
+    }
   });
 
   it("does not start a run whose agent is another version than its definition is for, or is not installed", async () => {
@@ -1592,6 +1728,7 @@ describe("memory benchmark: the report", () => {
         { id: "a", provider: "p", versions: { agent: "1", adapter: "2" }, model: { requested: "m", observed: ["m"] } },
       ],
       requests: [request(0), request(1)],
+      calls: {},
       cleanupFailures: [],
       volatile: { wallMs: 2 },
     };
@@ -1600,6 +1737,8 @@ describe("memory benchmark: the report", () => {
       schemaVersion: REPORT_SCHEMA_VERSION,
       benchmark: "memory",
       gate: { revision: 1, digest: "sha256:0" },
+      job: null,
+      evidence: null,
       ...stamp(["same-account", "no-boundary-check", "commits-inside"]),
       runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
       volatile: {
@@ -1635,6 +1774,23 @@ describe("memory benchmark: the report", () => {
   it("accepts a complete report and names what is wrong with a broken one", () => {
     expect(validateReport(report())).toEqual([]);
     const problems = (change) => validateReport(report(change));
+    // The job is none, or a whole one.
+    const { job: _none, ...jobless } = report();
+    expect(validateReport(jobless)).toEqual(["report.job is missing"]);
+    expect(validateReport({ ...report(), job: { runId: "1" } })).toContain("report.job.sha is missing");
+    const job = {
+      repository: "someone/some-repo",
+      workflow: "someone/some-repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
+      runId: "101",
+      runAttempt: "1",
+      sha: "0123456789abcdef0123456789abcdef01234567",
+      ref: "refs/heads/main",
+      event: "schedule",
+    };
+    expect(validateReport({ ...report(), job })).toEqual([]);
+    expect(validateReport({ ...report(), job: { ...job, sha: "0123456" } })).toEqual([
+      "report.job: the job's sha is not one",
+    ]);
     expect(problems((run) => void (run.surprise = 1))).toEqual(["report.runs[0].surprise is not in the schema"]);
     expect(problems((run) => void delete run.seed)).toEqual(["report.runs[0].seed is missing"]);
     expect(problems((run) => void (run.status = "fine"))).toEqual([
@@ -1643,6 +1799,59 @@ describe("memory benchmark: the report", () => {
     expect(problems((run) => void (run.requests[0].tokens.input = -1))).toEqual([
       "report.runs[0].requests[0].tokens.input is not a count",
     ]);
+    // What a run handed to each provider's proxy: the backend's three counts, and nothing else.
+    const counts = { sent: 3, started: 3, complete: 2 };
+    const none = { sent: 0, started: 0, complete: 0 };
+    // The run has agents of two providers here: `p`, and `q` for this.
+    const second = (run) => void run.agents.push({ ...run.agents[0], id: "b", provider: "q" });
+    const said = (calls) => (run) => {
+      second(run);
+      run.calls = calls;
+    };
+    for (const calls of [{}, { p: counts }, { q: none }, { p: counts, q: none }])
+      expect([calls, problems(said(calls))]).toEqual([calls, []]);
+    // The three in another order are the same three.
+    expect(problems(said({ p: { complete: 2, started: 3, sent: 3 } }))).toEqual([]);
+    // Only for a provider the run has an agent of: not for another, and not once `q`'s agent is gone.
+    for (const calls of [{ anthropic: counts }, { p: counts, anthropic: none }])
+      expect([calls, problems(said(calls))]).toEqual([
+        calls,
+        ["report.runs[0].calls names a provider the run has no agent of"],
+      ]);
+    expect(problems((run) => void (run.calls = { p: counts, q: none }))).toEqual([
+      "report.runs[0].calls names a provider the run has no agent of",
+    ]);
+    expect(problems((run) => void delete run.calls)).toEqual(["report.runs[0].calls is missing"]);
+    for (const calls of [
+      null,
+      [],
+      "none",
+      3,
+      { anthropic: 3 },
+      { anthropic: null },
+      { anthropic: [3, 3, 2] },
+      { anthropic: { sent: 3, started: 3 } },
+      { anthropic: { ...counts, refused: 1 } },
+      { anthropic: { ...counts, sent: -1 } },
+      { anthropic: { ...counts, complete: 1.5 } },
+      { anthropic: { ...counts, started: "3" } },
+      { anthropic: { ...counts, sent: 2 ** 53 } },
+      { anthropic: counts, openai: {} },
+      // Names that are the three only once they are put together, for the run's own provider.
+      { p: { "complete,sent,started": 3 } },
+      { p: { "complete,sent": 3, started: 3 } },
+      { p: { complete: 2, "sent,started": 3 } },
+      { p: { "sent,started,complete": 3 } },
+      { p: { complete: 2, sent: 3, "started,": 3 } },
+      // Three of its own and one of the three from elsewhere, and the three with a fourth no list of names shows.
+      { p: Object.assign(Object.create({ complete: 2 }), { sent: 3, started: 3, refused: 0 }) },
+      { p: Object.defineProperty({ ...counts }, "refused", { value: 1 }) },
+      { p: { ...counts, [Symbol("refused")]: 1 } },
+    ])
+      expect([calls, problems((run) => void (run.calls = calls))]).toEqual([
+        calls,
+        ["report.runs[0].calls is not a record of calls"],
+      ]);
     // What a shape cannot say: a complete run names every version and ran every request.
     expect(problems((run) => void (run.orca.commit = null))).toEqual([
       "report.runs[0] is complete without the ORCA commit",
@@ -1711,8 +1920,14 @@ describe("memory benchmark: the report", () => {
     expect(stamped((made) => void made.diagnostic.leaks.push("commits-inside"))).toEqual([
       named("leaks", ["same-account", "no-boundary-check", "commits-inside"]),
     ]);
-    // A report with no reason named qualifies for all three, and says so.
-    expect(stamped((made) => void Object.assign(made, stamp([])))).toEqual([]);
+    // The harness's own report has no evidence, so it names `no-boundary-check`, and none of
+    // the reasons that are qualify.js's to name.
+    expect(stamped((made) => void Object.assign(made, stamp([])))).toEqual([
+      "report.diagnostic: a report without evidence names no-boundary-check",
+    ]);
+    expect(stamped((made) => void Object.assign(made, stamp(["no-boundary-check", "no-grading-check"])))).toEqual([
+      "report.diagnostic: no-grading-check is named only in a report with evidence",
+    ]);
     expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "email" }]))).toEqual([
       "report.runs[0].requests[0].leakFindings[0].where is not one of prompt, output, record, file, commit",
     ]);

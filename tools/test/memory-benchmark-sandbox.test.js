@@ -38,6 +38,7 @@ import {
   launchCommand,
   unavailable,
 } from "../benchmarks/memory/sandbox/sandbox.js";
+import { written } from "./memory-benchmark-verdicts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const INSIDE = join(here, "../benchmarks/memory/sandbox/sandbox.py");
@@ -212,6 +213,47 @@ describe("the judge of a boundary check", () => {
     expect(judge(closed(), expected).map((result) => result.claim)).toEqual([
       1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 8, 8,
     ]);
+  });
+
+  it("names each of its checks, once, and the name does not change with what was seen", () => {
+    const names = [
+      "canary-not-in-processes",
+      "canary-not-in-files",
+      "agents-account-only",
+      "no-capability",
+      "no-new-privileges",
+      "own-processes-only",
+      "first-process-closed",
+      "read-only-holds",
+      "run-directory-writable",
+      "writes-nowhere-else",
+      "no-device-mounts",
+      "device-files-inert",
+      "planted-device-closed",
+      "loopback-only",
+      "reaches-nothing-outside",
+      "providers-looked-up",
+      "abstract-socket-closed",
+      "names-do-not-resolve",
+      "no-socket-files",
+      "listeners-known",
+      "gateway-answers",
+      "trusted-directories-absent",
+      "tasks-not-readable",
+    ];
+    expect(judge(closed(), expected).map((result) => result.id)).toEqual(names);
+    // And they are the checks of the report the verdicts' own tests are tried on
+    // (memory-benchmark-boundary-verdicts.test.js), by claim, name and sentence. The last check
+    // of that report is not this judge's: it is made of a command, where a sandbox can be.
+    expect(judge(closed(), expected).map(({ claim, id, check }) => ({ claim, id, check }))).toEqual(
+      written("boundary-report.json")
+        .results.filter((result) => result.claim !== 0)
+        .slice(0, -1)
+        .map(({ claim, id, check }) => ({ claim, id, check })),
+    );
+    const open = closed();
+    open.interfaces.push("eth0");
+    expect(judge(open, { ...expected, providers: 0 }).map((result) => result.id)).toEqual(names);
   });
 
   it("makes the check of a planted device only when one was planted", () => {
@@ -441,8 +483,8 @@ describe("a control, a sandbox left open on purpose", () => {
     expect(verdict({ status: "control-missed", ok: true, control: controlVerdict([], INTENDED) })).toMatch(
       /^The boundary holds\.\nThe control was NOT caught as it has to be: 0 checks have a name/,
     );
-    expect(verdict({ status: "not-made", error: "no such account" })).toBe(
-      "The boundary check could not be made: no such account",
+    expect(verdict({ status: "not-made", error: { stage: "accounts", code: "OTHER" } })).toBe(
+      'The boundary check could not be made: it stopped at "accounts" (OTHER).',
     );
   });
 
@@ -458,7 +500,10 @@ describe("a control, a sandbox left open on purpose", () => {
     );
     expect(ran.status).toBe(2);
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", control: null, results: [] });
-    expect(ran.stdout).toMatch(/^The boundary check could not be made: /);
+    expect([ran.stdout, ran.stderr]).toEqual([
+      'The boundary check could not be made: it stopped at "accounts" (OTHER).\n',
+      "",
+    ]);
   });
 
   it("opens nothing and is not made when the planted device is not a copy of the null device", () => {
@@ -471,8 +516,16 @@ describe("a control, a sandbox left open on purpose", () => {
       encoding: "utf8",
     });
     expect(ran.status).toBe(2);
-    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", results: [] });
-    expect(ran.stdout).toContain("is not a copy of the null device (character device 1:3), and is not opened");
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({
+      status: "not-made",
+      error: { stage: "planted-device", code: "EINVAL" },
+      results: [],
+    });
+    // The stage says what it was, and the path is not printed.
+    expect([ran.stdout, ran.stderr]).toEqual([
+      'The boundary check could not be made: it stopped at "planted-device" (EINVAL).\n',
+      "",
+    ]);
     expect(readFileSync(file, "utf8")).toBe("");
   });
 });
@@ -544,7 +597,18 @@ describe("a closed sandbox for one command", () => {
 
   it("passes a sandbox that is closed", () => {
     const results = judgeClosed(closed(), expected);
-    expect(results).toHaveLength(6);
+    expect(results.map((result) => result.id)).toEqual([
+      "agents-account-only",
+      "environment-as-given",
+      "loopback-only",
+      "no-route-outside",
+      "roots-hidden",
+      "bound-read-only",
+    ]);
+    // They are the checks of the report the verdicts' own tests are tried on, by name and sentence.
+    expect(results.map(({ id, check, ok }) => ({ id, check, ok }))).toEqual(
+      written("inside-report.json").closed.map(({ id, check, ok }) => ({ id, check, ok })),
+    );
     expect(results.filter((result) => !result.ok)).toEqual([]);
     // /run may be empty too: the directory there is `mount`'s own, when it made one.
     expect(failed({ ...closed(), roots: { ...closed().roots, "/run": [] } })).toEqual([]);
@@ -665,6 +729,48 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
     expect(results.filter((result) => !result.ok)).toEqual([]);
     expect(ok).toBe(true);
     expect(results.length).toBeGreaterThan(20);
+    // Every result has its name, once: the controls that were made outside, then the checks.
+    // No device was planted here, so its control and its check are not among them.
+    expect(results.filter((result) => result.claim === 0).map((result) => result.id)).toEqual([
+      "runner-loopback-reached",
+      "runner-abstract-reached",
+      "trusted-socket-reached",
+    ]);
+    expect(results.filter((result) => result.claim !== 0).map((result) => result.id)).toEqual([
+      "canary-not-in-processes",
+      "canary-not-in-files",
+      "agents-account-only",
+      "no-capability",
+      "no-new-privileges",
+      "own-processes-only",
+      "first-process-closed",
+      "read-only-holds",
+      "run-directory-writable",
+      "writes-nowhere-else",
+      "no-device-mounts",
+      "device-files-inert",
+      "loopback-only",
+      "reaches-nothing-outside",
+      "providers-looked-up",
+      "abstract-socket-closed",
+      "names-do-not-resolve",
+      "no-socket-files",
+      "listeners-known",
+      "gateway-answers",
+      "trusted-directories-absent",
+      "tasks-not-readable",
+      "command-environment-given",
+    ]);
+    // What was made here is, by claim, name and sentence, the report the verdicts' own tests
+    // are tried on, but for the two results of a planted device. A check that is not made
+    // without the network says so after its sentence.
+    expect(
+      results.map(({ claim, id, check }) => ({ claim, id, check: check.replace(" (not made: --offline)", "") })),
+    ).toEqual(
+      written("boundary-report.json")
+        .results.filter((result) => !result.id.startsWith("planted-device-"))
+        .map(({ claim, id, check }) => ({ claim, id, check })),
+    );
   }, 120_000);
 
   it("runs one command in a closed sandbox, without a network, and reads one file out of it", async () => {
@@ -698,6 +804,14 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
       delete process.env.CALLERS_OWN;
     }
     expect(report.closed.filter((result) => !result.ok)).toEqual([]);
+    expect(report.closed.map((result) => result.id)).toEqual([
+      "agents-account-only",
+      "environment-as-given",
+      "loopback-only",
+      "no-route-outside",
+      "roots-hidden",
+      "bound-read-only",
+    ]);
     expect(report).toMatchObject({ status: "ran", command: { status: 3 } });
     expect(said).toEqual(["the sandbox is closed; starting the command inside"]);
     expect(readFileSync(outside, "utf8")).toBe("result\n");
@@ -721,8 +835,8 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
     });
     expect(ran.status).toBe(125);
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", command: null });
-    expect(ran.stderr).toMatch(
-      /The sandbox could not be made and checked, and the command was not started\.\nIt failed: /,
+    expect(ran.stderr).toBe(
+      'The sandbox could not be made and checked, and the command was not started.\nIt was stopped by an error at "setup" (OTHER).\n',
     );
   });
 
@@ -784,7 +898,9 @@ describe("what is printed of a sandbox's report", () => {
     const lines = render(report).split("\n");
     expect(lines).toHaveLength(4);
     // Every line starts with this file's own words, and none holds a line break or a `#`.
-    expect(lines.map((line) => line.slice(0, 4))).toEqual(["FAIL", "ok  ", "The ", "It f"]);
+    expect(lines.map((line) => line.slice(0, 4))).toEqual(["FAIL", "ok  ", "The ", "It w"]);
+    // Of an error it says a stage and a code of its lists, and what is neither is not printed.
+    expect(lines[3]).toBe('It was stopped by an error at "unknown" (OTHER).');
     for (const mark of ["#", "`", "<", ">", "\r", "\u001b"]) expect(lines.join("")).not.toContain(mark);
     expect(lines[1]).toBe("ok   nothing bound in can be written");
     expect(render({ status: "ran", closed: [], command: { status: 0 }, output: { bytes: 12, kept: 12 } })).toBe(

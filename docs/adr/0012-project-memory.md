@@ -1,0 +1,88 @@
+# ADR 0012 — Project memory: scoped entries on a journal, read through one filter
+
+**Status:** accepted (incubating behind the `project-memory` flag, #1387)
+
+## Context
+ORCA keeps what happened (the run event log, ADR 0001), what is being done and why (the plan,
+ADR 0006/0007), hand‑off artifacts (ADR 0002) and procedure (workflows, rules). It has no place
+for what was learned across unrelated requests: a preference, a convention, a lesson, how a
+person likes to work. Coding agents keep their own memory, outside ORCA, per agent and per
+machine. ORCA's orchestrator is a deterministic engine, so "the coordinator remembers" means a
+store the engine owns and a brief it composes when it opens an agent session.
+
+Memory also carries risk the plan does not: a user's preferences must not reach another user's
+runs, and what was learned in one repository must not leak into another.
+
+## Decision
+- **Entries** (`model/memory.ts`) are typed: `kind` (preference, convention, lesson, person,
+  rationale, context), `text`, `why`, `sources`, `trust` (stated, confirmed, inferred), `level`,
+  `status` (proposed, active, stale, superseded), `validFrom` / `lastConfirmed`, `supersedes`,
+  `visibility` (private, shareable) and links to copies. **No source, no entry**: the schema
+  refuses an entry without one. An optional `topic` names what an entry is about, so entries on
+  one topic can be ranked and their conflicts shown.
+- **A journal is the source of truth** (`model/memory-events.ts`). Every change is an event:
+  added, activated, confirmed, marked stale, superseded, level moved (with a reason; a pin is a
+  move to L3), forgotten. `reduceMemory` folds a journal into the current entries, copy‑on‑write,
+  so replaying any valid journal gives the same entries however it is batched. An entry's text
+  never changes; a correction supersedes it. Forgetting leaves a tombstone with the id, time and
+  actor only. The store's purge (#1394) then removes the text from the stored log: each event
+  carrying the forgotten entry's content becomes a `memory.redacted` event at the same `seq`,
+  holding only what replaying the journal checks (ids, owner, visibility, level, status), and
+  the purged journal replays to the same entries.
+- **Promotion ladder.** L0 the record and marks (searched, never loaded), L1 notes, L2 topic
+  pages, L3 pinned core under a hard budget, L4 out of memory into a rule, workflow step or
+  `AGENTS.md` through a reviewed pull request. Entries hold L1 to L3. Level is separate from
+  trust; a move to L3 needs a person or a named policy, and the reducer refuses it otherwise.
+- **Scope has two axes**, checked when memory is read, never trusted from where it is stored:
+  - **Owner**: `shared`, or one `user` (a principal). User memory is the daemon owner's only for
+    now; the owner is stored on every entry from the first version, so per‑person memory is
+    additive later.
+  - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
+    `repo` (the remote the workspace's checkout fetches from).
+    Two remotes are one repo only where a rule establishes it. A host with a documented
+    repository identity merges the spellings it documents: on github.com a repo is
+    `owner/name`, case‑insensitive, the same over HTTPS and SSH (URL, or SCP‑style with a relative
+    path) with or without `.git`, so all give `github.com/owner/name`. Every other host keeps
+    transport and path as written (`https://host:8443/Team/App.git`, `scp:host:/srv/app`,
+    `scp:host:~alice/app`), merging only what URL syntax makes equal: credentials are dropped,
+    the host is lower case, a scheme's default port is dropped. A remote that is ambiguous or
+    malformed (a local path, `file://`, an unknown scheme, a query or fragment, an empty, `.` or
+    `..` segment, an encoded separator, broken percent‑encoding) names no repo, and so does a
+    path relative to the login's home off a documented host (`git@host:team/app`,
+    `ssh://host/~/app`): the login is not kept, so one such path is a different repository for
+    each account. A missing remote names none either: such a session is in no
+    repo, and repo entries never reach it.
+  - `memoryInScope` admits an entry when its owner is shared or the person the run works for,
+    and its place contains the session's place. A run that works for nobody reads shared entries
+    only. `selectMemory` applies it, keeps active entries, and ranks one topic within one owner
+    narrowest first (repo, then project, then everywhere). A personal entry never overrides a
+    shared one: both are kept, shared first, and the pair is returned as a labelled conflict.
+- **Copy and link, never move.** Changing an entry's scope adds a linked copy. A copy is never
+  less private than its original, a user's entry is never copied to another user, and a copy
+  that makes a user's entry shared carries that user's OK.
+- **Learn narrow, widen by policy.** New inferred entries take the narrowest scope on both axes.
+- **Admission.** Inferred notes with two sources become active at narrow scope without review;
+  notes about other people wait for review; a weekly digest lists what was learned, with undo.
+- **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the
+  driver allows; repository instruction files are still read.
+- **The judge does not read memory.** The plain‑language rule judge sees the written rule and
+  the call only.
+- **Experimental until a benchmark says otherwise.** Everything ships dark behind
+  `project-memory`. A benchmark built first (#1388–#1392) compares no memory, agent memory,
+  ORCA memory and both; the flag becomes `stable` only when its written gate (#1391) passes.
+
+## Consequences
++ The two‑axis guarantee is one pure function, tested over every combination of owner, place,
+  person and session; the brief composer (#1396) reads through it and nothing else.
++ Every entry has a source and every change a journal event, so "why does the agent think
+  this?" has an answer.
++ Per‑person memory, replicas and scope moves need no format change: owner and links are there
+  from the first entry.
+− A third persistence shape beside run events and plan documents: memory's read model is
+  derived from its journal.
+− Forgetting needs a purge the append‑only JSONL log did not have: the log is rewritten whole,
+  by rename, for each purge (#1394).
+− A repo identity errs towards two identities, never one: off a documented host, HTTPS and SSH
+  remotes of one repository, `app` and `app.git`, or an SSH host alias and its host name are
+  separate repos until a rule for that host is added, and a checkout without a usable remote
+  has no repo.

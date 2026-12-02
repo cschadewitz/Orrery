@@ -247,14 +247,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemons section only to a daemon that lists them.
  */
 /**
- * 2.14 is the rename to Orrery (0.9). `hello` and `operator.discover` add `orcaVersion`, the
+ * 2.14 (#365) adds optional `startedBy` and `cancelledBy` on `RunSummaryView`: the verified
+ * principal that started or cancelled a run, from its log. Optional fields a 2.13 client strips.
+ * The log's `human.answered.actor` (seen through `runs.events`) likewise names who answered;
+ * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
+ */
+/**
+ * 2.15 is the rename to Orrery (0.9). `hello` and `operator.discover` add `orcaVersion`, the
  * daemon's release under the product's new name, and keep sending it under the name before the
- * rename (legacy-wire.ts); readers take either, so a 2.13 peer still finds the field it requires.
+ * rename (legacy-wire.ts); readers take either, so a 2.14 peer still finds the field it requires.
  * The daemon also selects the socket subprotocol and reads the bearer prefix under their names
  * from before the rename. Additions by this file's rule; nothing sent before stops being sent.
  * 0.10 drops the old names, which is a major.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 15 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

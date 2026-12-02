@@ -1,11 +1,11 @@
 /**
- * Versioned contracts for the seven store seams (#338).
+ * Versioned contracts for the eight store seams (#338).
  *
- * ORCA persists through seven interfaces: the run event log (`EventStore`), artifacts
+ * ORCA persists through eight interfaces: the run event log (`EventStore`), artifacts
  * (`ArtifactStore`), keyed document collections (`DocumentStore<T>`), work-item claims
- * (`ClaimStore`), run leases (`LeaseStore`), the plan journal (`PlanJournal`) and pinned
- * workflow versions (`WorkflowVersionStore`). The memory and file backends were the only ones,
- * so what callers relied on was whatever those two happened to do. This module names the
+ * (`ClaimStore`), run leases (`LeaseStore`), the plan journal (`PlanJournal`), pinned
+ * workflow versions (`WorkflowVersionStore`) and the memory journal (`MemoryJournal`, incubating).
+ * The memory and file backends were the only ones, so what callers relied on was whatever those two happened to do. This module names the
  * guarantees instead, so a new backend (SQLite, #339) can be held to them by the conformance
  * suite in `packages/store/test/conformance/` rather than by rereading the file store.
  *
@@ -48,6 +48,7 @@ export const STORE_CONTRACT_VERSIONS = {
   lease: 1,
   journal: 1,
   workflowVersion: 1,
+  memoryJournal: 1,
 } as const;
 
 export type StoreSeam = keyof typeof STORE_CONTRACT_VERSIONS;
