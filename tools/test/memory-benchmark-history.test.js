@@ -182,6 +182,25 @@ describe("memory benchmark: which artifact of a run is read", () => {
       expect([size, refused({ size_in_bytes: size })]).toEqual([size, HISTORY_PROBLEMS.large]);
   });
 
+  it("is none of a run that GitHub does not list as ended in success, whatever is listed under it", () => {
+    const listed = [listingOf(run, zip)];
+    expect(read(listed).artifact.id).toBe(listed[0].id);
+    for (const conclusion of [
+      ...["failure", "cancelled", "timed_out", "skipped", "neutral", "action_required", "stale", "startup_failure"],
+      ...[null, undefined, "", "SUCCESS", "success ", true, ["success"]],
+    ])
+      expect([conclusion, read(listed, undefined, runOf(JOB, { conclusion }))]).toEqual([
+        conclusion,
+        { problem: HISTORY_PROBLEMS.ended },
+      ]);
+    // A run that has not ended has no conclusion to go by, and is not taken at one it gives.
+    for (const status of ["in_progress", "queued", "waiting", undefined, null])
+      expect([status, read(listed, undefined, runOf(JOB, { status }))]).toEqual([
+        status,
+        { problem: HISTORY_PROBLEMS.ended },
+      ]);
+  });
+
   it("is none of a run that was started again, or that GitHub's listing does not say enough of", () => {
     const again = runOf({ ...JOB, runAttempt: "2" });
     expect(read([listingOf(again, zip)], undefined, again)).toEqual({ problem: HISTORY_PROBLEMS.again });
@@ -282,6 +301,35 @@ describe("memory benchmark: the report of a run of the history", () => {
         verdict: holds,
       }),
     ).toEqual({ problem: HISTORY_PROBLEMS.again });
+  });
+
+  it("is none of a run that failed, was cancelled or says no conclusion, though its artifact is whole", () => {
+    // The artifact is the one that gives a report where the run ended in success: nothing of
+    // it differs. No verdict is asked of it, and it is not fetched for.
+    const files = made();
+    expect(reportOf(given(files))).toEqual({ report: qualified(files) });
+    const never = () => {
+      throw new Error("a verdict was asked");
+    };
+    for (const conclusion of ["failure", "cancelled", "timed_out", null, undefined]) {
+      const run = runOf(JOB, { conclusion });
+      expect([conclusion, reportOf(given(files, { run, verdict: never }))]).toEqual([
+        conclusion,
+        { problem: HISTORY_PROBLEMS.ended },
+      ]);
+      // It is a run of the schedule all the same: it keeps its place, as a run with no report.
+      expect(scheduledRun(run, JOB.repository)).toBe(true);
+      const entry = entryOf({ repository: JOB.repository, ...given(files, { run, verdict: never }) });
+      expect([conclusion, entry]).toEqual([conclusion, uncounted(HISTORY_PROBLEMS.ended)]);
+      for (const arm of gate.arms.candidates) expect(evaluateRun(gate, entry).arms[arm].pass).toBe(false);
+    }
+    // Between two runs with a report it ends the count: it is not dropped from the history.
+    const report = entryOf({ repository: JOB.repository, ...given(files) });
+    const failed = entryOf({
+      repository: JOB.repository,
+      ...given(files, { run: runOf(JOB, { conclusion: "failure" }) }),
+    });
+    expect(evaluateGate(gate, [report, failed, report]).runs).toBe(3);
   });
 
   it("is none where the files name another job than the run GitHub lists", () => {

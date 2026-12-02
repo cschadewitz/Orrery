@@ -18,6 +18,11 @@
  *   whatever its report says: it adds nothing to a count of runs in a row and ends none.
  *   (`qualify.js` lets the report of such a run qualify. That is a statement about the report.
  *   This is about which runs the gate counts.)
+ * - **GitHub lists the run as ended in success**: its status is `completed` and its
+ *   conclusion is `success`, each as that literal. A run that failed, was cancelled or timed
+ *   out, or whose conclusion is not said, has no report, whatever it uploaded: evidence of a
+ *   run that did not end well is not evidence the gate is given. It keeps its place in the
+ *   history as a run that did not pass.
  * - **It is the run's first attempt.** A run that was started again has no report: what its
  *   first attempt found is not what is listed any more, and a run is not made to pass by
  *   running it until it does.
@@ -57,6 +62,7 @@ const BRANCH = SCHEDULED_REF.replace("refs/heads/", "");
 /** Why a run of the schedule has no report. Each is a sentence of this file's own. */
 export const HISTORY_PROBLEMS = {
   run: "GitHub's listing of the run does not say which run it is or when it began",
+  ended: "GitHub does not list the run as one that ended in success",
   again: "the run was started again, and only a run's first attempt has a report",
   none: "GitHub lists no artifact of the name under the run",
   several: "GitHub lists more than one artifact of the name under the run",
@@ -117,13 +123,15 @@ export const scheduledRun = (run, repository) =>
  * Which artifact of `run` is to be fetched, of the `artifacts` GitHub lists under it:
  * `{ artifact: { id, digest, size } }`, or `{ problem }`, one of `HISTORY_PROBLEMS`, where
  * there is none to fetch. `name` is the artifact's name and `limit` the most of one that is
- * read. Nothing is fetched here.
+ * read. A run that did not end in success, or that was started again, has none to fetch,
+ * whatever is listed under it. Nothing is fetched here.
  */
 export function artifactToRead(run, artifacts, { name = SCHEDULED_ARTIFACT, limit = ARTIFACT_BYTES } = {}) {
   if (!isText(name) || !Number.isSafeInteger(limit) || limit < 0)
     throw new TypeError("an artifact is asked for by a name and a limit in bytes");
   const began = when(run?.run_started_at);
   if (jobOfRun(run) === null || !Number.isFinite(began)) return { problem: HISTORY_PROBLEMS.run };
+  if (run.status !== "completed" || run.conclusion !== "success") return { problem: HISTORY_PROBLEMS.ended };
   if (run.run_attempt !== 1) return { problem: HISTORY_PROBLEMS.again };
   if (!Array.isArray(artifacts)) return { problem: HISTORY_PROBLEMS.none };
   const named = artifacts.filter((artifact) => artifact?.name === name);
