@@ -175,8 +175,19 @@ type UserMemoryHomeBackup = z.infer<typeof UserMemoryHomeBackupSchema>;
 
 /**
  * Put the home backed up in `file` in place at `dir`, for `owner`, and open it. The backup must
- * be `owner`'s, and its journal must replay. `dir` must not exist or be an empty directory: a
- * restore never merges into or replaces a home. The home is assembled, owner-only, in a sibling
+ * name `owner`, its journal must replay, and every entry in it must be one a home keeps:
+ * `owner`'s own, placed everywhere (a purged entry, whose place is gone, still `owner`'s).
+ *
+ * A backup is not authenticated: the owner it names is a field, not proof. Restore only a
+ * backup you trust, and keep backups where only their owner can read them (on Windows they
+ * get the ACLs of the folder they are written to, which nothing here verifies).
+ *
+ * A restore is a return to the time of the backup. A backup taken before an entry was
+ * forgotten brings that entry back as it was, active, because it holds no record of the
+ * forget; that is why a restore only ever fills an empty place and never replaces the home
+ * that did forget it. Take a new backup after a purge.
+ *
+ * `dir` must not exist or be an empty directory: a restore never merges into or replaces a home. The home is assembled, owner-only, in a sibling
  * directory (`<dir>.restore-<uuid>`) and renamed into place whole, so a home that opens is a
  * complete one; an interrupted restore leaves only that sibling, which can be deleted.
  */
@@ -200,6 +211,24 @@ export async function restoreUserMemoryHome(
       throw new OrcaError("MEMORY_INVALID", `the backup ${file} has a journal out of sequence`, { file, seq });
   });
   reduceMemory(backup.events); // throws MEMORY_INVALID for a journal that does not replay
+  // Replay is a check of any journal; a home also keeps only its owner's entries placed
+  // everywhere, as `append` enforces. A purged add has no place left, but still its owner.
+  for (const event of backup.events) {
+    const entry =
+      event.type === "memory.added"
+        ? event.payload.entry
+        : event.type === "memory.redacted" && event.payload.was === "memory.added"
+          ? event.payload.entry
+          : undefined;
+    if (!entry) continue;
+    const placedEverywhere = event.type !== "memory.added" || event.payload.entry.place.kind === "everywhere";
+    if (entry.owner.kind !== "user" || entry.owner.principal !== owner || !placedEverywhere)
+      throw new OrcaError(
+        "MEMORY_INVALID",
+        `the backup ${file} holds an entry a user-memory home does not keep: ${entry.id}`,
+        { file, entryId: entry.id, seq: event.seq },
+      );
+  }
   if ((await present(dir)) && (await readdir(dir)).length > 0)
     throw new OrcaError("MEMORY_INVALID", `${dir} is not empty; a restore never merges into a home`, { dir });
 

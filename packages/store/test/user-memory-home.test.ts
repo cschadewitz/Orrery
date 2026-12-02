@@ -311,3 +311,88 @@ describe("backing up and restoring the user-memory home", () => {
     }
   });
 });
+
+describe("what a home backup may hold", () => {
+  it("refuses, before publishing anything, a backup with an entry a home does not keep", async () => {
+    const root = await tmp();
+    const home = await openUserMemoryHome(join(root, "a", USER_MEMORY_HOME), "casey");
+    await home.append(added("mem_1"));
+    await home.append({
+      type: "memory.forgotten",
+      origin: { kind: "person", actor: "casey" },
+      payload: { entryId: "mem_1" },
+    });
+    await home.purge("mem_1");
+    const file = join(root, "home.backup");
+    await home.backup(file);
+    const valid = JSON.parse(await readFile(file, "utf8")) as { events: Record<string, unknown>[] };
+    const foreign = (overrides: Partial<MemoryEntryInput>) => ({
+      ...added("mem_x", overrides),
+      id: "mev_x",
+      seq: valid.events.length,
+      at: "2026-12-02T00:00:00.000Z",
+    });
+    const variants: Record<string, unknown>[][] = [
+      [...valid.events, foreign({ owner: { kind: "shared" } })],
+      [...valid.events, foreign({ owner: { kind: "user", principal: "robin" } })],
+      [...valid.events, foreign({ place: { kind: "project", workspace: "ws-a" } })],
+      [...valid.events, foreign({ place: { kind: "repo", repo: "github.com/o/r" } })],
+      // A purged add keeps its owner: one naming someone else is not this home's.
+      valid.events.map((event, i) =>
+        i === 0
+          ? {
+              ...event,
+              payload: {
+                ...(event.payload as Record<string, unknown>),
+                entry: {
+                  ...((event.payload as Record<string, unknown>).entry as Record<string, unknown>),
+                  owner: { kind: "user", principal: "robin" },
+                },
+              },
+            }
+          : event,
+      ),
+    ];
+    expect((valid.events[0] as { type: string }).type).toBe("memory.redacted");
+    for (const [i, events] of variants.entries()) {
+      const bad = join(root, `bad-${i}.backup`);
+      await writeFile(bad, JSON.stringify({ ...valid, events }), { mode: 0o600 });
+      await expect(
+        restoreUserMemoryHome(bad, join(root, `target-${i}`), "casey"),
+        `variant ${i}`,
+      ).rejects.toMatchObject({
+        code: "MEMORY_INVALID",
+      });
+    }
+    // Nothing was staged or published by any refused restore.
+    expect((await readdir(root)).filter((name) => !name.endsWith(".backup")).sort()).toEqual(["a"]);
+  });
+
+  it("restores the time it was taken: an older backup never replaces the home that moved on", async () => {
+    const root = await tmp();
+    const home = await openUserMemoryHome(join(root, "live", USER_MEMORY_HOME), "casey");
+    await home.append(added("mem_1", { text: "remember the zebra" }));
+    await home.append(added("mem_2", { text: "kept as it was" }));
+    const before = join(root, "before-forget.backup");
+    await home.backup(before);
+    await home.append({
+      type: "memory.forgotten",
+      origin: { kind: "person", actor: "casey" },
+      payload: { entryId: "mem_1" },
+    });
+    await home.purge("mem_1");
+    const after = join(root, "after-purge.backup");
+    await home.backup(after);
+    // The older archive cannot replace the live home.
+    await expect(restoreUserMemoryHome(before, home.dir, "casey")).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+    expect(Object.keys((await home.state()).forgotten)).toEqual(["mem_1"]);
+    // The post-purge archive restores the untouched entry, and not the forgotten text.
+    const fresh = await restoreUserMemoryHome(after, join(root, "fresh", USER_MEMORY_HOME), "casey");
+    expect(Object.keys((await fresh.state()).entries)).toEqual(["mem_2"]);
+    expect(Object.keys((await fresh.state()).forgotten)).toEqual(["mem_1"]);
+    expect(await readFile(after, "utf8")).not.toContain("zebra");
+    // A pre-forget archive restored into an empty place is that earlier time: the entry is back.
+    const earlier = await restoreUserMemoryHome(before, join(root, "earlier", USER_MEMORY_HOME), "casey");
+    expect((await earlier.state()).entries.mem_1!.text).toBe("remember the zebra");
+  });
+});
