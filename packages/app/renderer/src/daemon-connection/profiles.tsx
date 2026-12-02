@@ -727,8 +727,8 @@ export function HostAgents({
       {settings && (
         <div className="orca-connection-stack">
           <Text style="caption" as="p">
-            To run it there, add this to the server&apos;s orca.config.yaml (Config &gt; Raw after connecting), then
-            apply it:
+            To run it there, add this to the server&apos;s orca.config.yaml (Settings &gt; Edit YAML after connecting),
+            then apply it:
           </Text>
           <pre className={textClass("mono-id")} aria-label={`Server config for ${settings.agent}`}>
             {settings.text}

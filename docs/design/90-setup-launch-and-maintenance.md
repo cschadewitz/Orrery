@@ -2,7 +2,7 @@
 
 The surfaces in `10-information-architecture.md` are about work: what is waiting, what is
 running, what is planned. This file covers the parts of the app that prepare that work or look
-after the app itself. Most of them live on Config (`⌘6`) and arrived in 0.7.0. Each entry
+after the app itself. Most of them live on Settings (`⌘6`, called Config before 0.9.0) and arrived in 0.7.0. Each entry
 below is short on purpose. It says what the screen is, where it lives in code, and which
 design rules it leans on. The protocol, trust and recovery contracts behind each one are in
 the docs it links, not here.
@@ -18,7 +18,9 @@ matter most here:
 ## Guided launch
 
 **Where:** `guided-launch/` (start at its `README.md`), opened by `orca://launch`, the
-**Launch work** button in Config's object header, or the palette (`palette-launch.tsx`).
+**Launch work** button first in the Runs filter bar, or the palette (`palette-launch.tsx`). It
+stands in the Runs list's place while open, and closing it returns to the surface it was opened
+from (#1366).
 
 Guided launch is how a person starts work from the app. It has two modes: **Submit a Request**
 creates a Request and admits its workflow, and **Start a workflow** starts a run with no

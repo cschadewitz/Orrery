@@ -186,7 +186,7 @@ describe("deep links", () => {
 
     fake.link("orca://config/permissions");
 
-    await waitFor(() => expect(activeSurface()).toContain("Config"));
+    await waitFor(() => expect(activeSurface()).toContain("Settings"));
     // The sidecar has the keyboard: landing on a document means being in it, and a person
     // who followed that link did not ask for the YAML.
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("orca.permissions.json"));
@@ -202,7 +202,7 @@ describe("deep links", () => {
     // keyboard rather than the form the person did not ask for.
     fake.link("orca://config");
 
-    await waitFor(() => expect(activeSurface()).toContain("Config"));
+    await waitFor(() => expect(activeSurface()).toContain("Settings"));
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("orca.config.yaml"));
   });
 

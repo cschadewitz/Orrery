@@ -1,6 +1,6 @@
 /**
  * Visual sweep of the installed app on a seeded fresh install: first-run setup, the demo seed
- * (tools/demo-seed) applied through Config > Raw, then every surface and the main detail views,
+ * (tools/demo-seed) applied through Settings > Edit YAML, then every surface and the main detail views,
  * at several window sizes, 150% zoom and in the dark theme. Each capture also records an in-page layout audit
  * (overlapping, covered, clipped and off-window controls) in audit.json.
  *
@@ -189,7 +189,7 @@ let launches = 0;
 /** The app this test launched last, quit after the test whatever happened. */
 let running: Launched | undefined;
 
-const SURFACES = ["Attention", "Runs", "Plan", "Workflows", "Agents", "Config", "Machines"];
+const SURFACES = ["Attention", "Runs", "Plan", "Workflows", "Agents", "Settings", "Machines"];
 
 async function openSurface(page: Page, name: string) {
   await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name }).click();
@@ -259,9 +259,9 @@ async function explore(page: Page, surface: string) {
     });
 }
 
-/** Config > Edit YAML: replace the document, Validate and review, Save and apply, as a person would. */
+/** Settings > Edit YAML: replace the document, Validate and review, Save and apply, as a person would. */
 async function saveRawConfig(page: Page, text: string, label: string) {
-  await openSurface(page, "Config");
+  await openSurface(page, "Settings");
   await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
   await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
   await capture(page, `${label}-raw-pasted`);
@@ -282,9 +282,9 @@ async function saveRawConfig(page: Page, text: string, label: string) {
   await capture(page, `${label}-applied`);
 }
 
-/** Config's "Review saved configuration for reopening" and Bind, while the daemon that saved it is live. */
+/** Settings' "Review saved configuration for reopening" and Bind, while the daemon that saved it is live. */
 async function bindWhileLive(page: Page, label: string) {
-  await openSurface(page, "Config");
+  await openSurface(page, "Settings");
   await page.getByRole("button", { name: "Form", exact: true }).click();
   await page.getByRole("button", { name: "Review saved configuration for reopening" }).click();
   const bind = page.getByRole("button", { name: "Bind reviewed saved configuration" });
@@ -370,12 +370,12 @@ async function deepViews(page: Page, prefix: string) {
     page.locator("main article, main [role=listitem]").first().click({ timeout: 5000 }),
   );
   await step("workflows-prompts", "Workflows", () => click("Prompts"));
-  await step("config-raw", "Config", () => click("Edit YAML"));
-  await step("config-form", "Config", () => click("Form"));
+  await step("config-raw", "Settings", () => click("Edit YAML"));
+  await step("config-form", "Settings", () => click("Form"));
   await step("machines-watch", "Machines", () => click(/^Watch a machine/, false));
   await closeOverlays(page);
-  // Last of the Config views: opening Launch work collapses Config's view switcher (#1112).
-  await step("config-launch-work", "Config", () => click("Launch work"));
+  // Launch work opens from Runs since #1366, standing in the list's place.
+  await step("runs-launch-work", "Runs", () => click("Launch work"));
   await step("connect-add-profile", "Runs", async () => {
     await click(/Connect to a daemon/, false);
     await click("Add profile…");

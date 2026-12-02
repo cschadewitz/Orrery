@@ -2,7 +2,7 @@
 /**
  * #1369: an agent card says what the agent is (display name, kind, default model, command),
  * still renders against a daemon that sends none of it, leads "Command not found" to that
- * agent's entry in Config, and `orca://agent/<id>` lands on its card.
+ * agent's entry in Settings, and `orca://agent/<id>` lands on its card.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -109,12 +109,12 @@ describe("agent cards (#1369)", () => {
     });
   });
 
-  it("lead Command not found to that agent's entry in Config", async () => {
+  it("lead Command not found to that agent's entry in Settings", async () => {
     const opened: string[] = [];
     renderAgents({ onOpen: (url) => opened.push(url) });
     await waitFor(() => expect(card("gone")).toBeTruthy());
     expect(card("gone").textContent).toContain("Command not found on this host.");
-    fireEvent.click(screen.getByRole("button", { name: "Check the command of gone in Config" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check the command of gone in Settings" }));
     expect(opened).toEqual([agentSettingsUrl("gone")]);
     expect(resolveRoute(opened[0]!)).toEqual({ kind: "agent-settings", surface: "config", agentId: "gone" });
   });

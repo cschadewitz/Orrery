@@ -75,7 +75,10 @@ async function launch() {
   page = await application.firstWindow();
   page.setDefaultTimeout(20_000);
   await page.waitForFunction(() => window.orca?.firstRun !== undefined);
-  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Config", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Surfaces" })
+    .getByRole("button", { name: "Settings", exact: true })
+    .click();
 }
 async function firstStatus() {
   const response = await page.evaluate(() => window.orca.firstRun.status());
@@ -164,7 +167,8 @@ try {
   await section.getByRole("button", { name: "Connect selected local workspace" }).click();
   await until(async () => (await page.evaluate(() => window.orca.connection.read())).state === "live");
   check("owned-authenticated-daemon-live", (await firstStatus()).state === "prepared");
-  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Config", exact: true }).click();
+  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Runs", exact: true }).click();
+  // Launch work's entry is on Runs since #1366.
   await page.getByRole("button", { name: "Launch work", exact: true }).click();
   const launchPanel = page.getByRole("region", { name: "Guided launch", exact: true });
   await page.getByRole("button", { name: "Choose harmless launch smoke check", exact: true }).click();

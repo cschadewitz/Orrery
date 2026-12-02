@@ -139,9 +139,9 @@
       "note": "A ring around a filled centre: one who is doing the work. Solid ring, so it never reads as the half-filled running glyph."
     },
     "config": {
-      "word": "Config",
+      "word": "Settings",
       "glyph": "❋",
-      "note": "Radial, in the place a cog would sit: U+2699 is in no OFL face ORCA bundles, so a cog here would be the OS's drawing on every platform."
+      "note": "Radial, in the place a cog would sit: U+2699 is in no OFL face ORCA bundles, so a cog here would be the OS's drawing on every platform. The id stays `config` so `orca://config` links and the ⌘<n> shortcut keep working; the word is Settings (#1366)."
     },
     "machines": {
       "word": "Machines",

@@ -1053,6 +1053,26 @@ test("a mounted live step keeps tool disclosures and focus through live update b
   }
 });
 
+/* #1366: the surface is called Settings in the rail, and starting work is Runs' entry rather than
+   a button inside Settings. Closing Launch work returns to the surface it was opened from. */
+test("Settings is the rail's word, and Launch work opens from Runs and returns there (#1366)", async () => {
+  const rail = page.getByRole("navigation", { name: "Surfaces" });
+  await expect(rail.getByRole("button", { name: "Settings" })).toBeVisible();
+  await expect(rail.getByRole("button", { name: "Config", exact: true })).toHaveCount(0);
+  const settings = await gotoSurface("config");
+  await expect(settings.getByRole("button", { name: "Launch work" })).toHaveCount(0);
+  const runs = await gotoSurface("runs");
+  const entry = runs.getByRole("button", { name: "Launch work" });
+  await entry.click();
+  const workspace = page.getByLabel("Launch work workspace");
+  await expect(workspace).toBeVisible();
+  await expect(rail.getByRole("button", { name: "Runs" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await expect(workspace).toHaveCount(0);
+  await expect(runs.getByRole("searchbox", { name: "Filter runs" })).toBeVisible();
+  await expect(entry).toBeFocused();
+});
+
 /* Last, because it adds a workflow to the fixture daemon (#1373): from the Workflows list, a
    person creates a blank workflow, publishes it as v1 and opens Launch work on it, with no file
    edited by hand. The daemon's half (collisions, exclusive create) is its own test. */

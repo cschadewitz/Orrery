@@ -220,7 +220,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
           action={
             target !== undefined
               ? { label: "New workflow", onClick: () => setSheet({}) }
-              : { label: "Open Config", onClick: () => onOpen(configUrl()) }
+              : { label: "Open Settings", onClick: () => onOpen(configUrl()) }
           }
         />
         {sheetView}

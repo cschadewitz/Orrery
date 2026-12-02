@@ -120,7 +120,8 @@ export function App(): JSX.Element {
     crumbs: [],
     actions: null,
   });
-  const crumbs = header.surface === active ? header.crumbs : NO_CRUMBS;
+  // Launch work stands in Runs' place (#1366) and has no object of its own to name.
+  const crumbs = header.surface === active && route?.kind !== "launch" ? header.crumbs : NO_CRUMBS;
   const setCrumbs = useCallback(
     (next: readonly Crumb[]) => setHeader({ surface: "runs", crumbs: next, actions: null }),
     [],
@@ -156,6 +157,14 @@ export function App(): JSX.Element {
     if (content !== null && options.open) setPanelOpen(true);
   }, []);
 
+  /* Read by `navigate`, which stays one function: where a person was when they opened Launch
+     work is where closing it takes them (#1366). */
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const launchFrom = useRef<SurfaceId>("runs");
+
   const connection = useConnection();
   /* Read by `navigate` when a link arrives, without making the opener a new function on
      every connection change: whether a daemon was answering *then* is what the landing says. */
@@ -185,6 +194,8 @@ export function App(): JSX.Element {
   const selectSurface = useCallback((id: SurfaceId) => {
     setActive(id);
     if (id === "workflows") setRoute((current) => (current?.kind === "workflow" ? undefined : current));
+    // The rail's Runs means the list, so it leaves an open Launch work; its draft is the provider's (#1366).
+    if (id === "runs") setRoute((current) => (current?.kind === "launch" ? undefined : current));
   }, []);
 
   /**
@@ -203,6 +214,8 @@ export function App(): JSX.Element {
       setNotice({ kind: "unresolved", url });
       return;
     }
+    // Launch work returns to where it was opened from (#1366); a second launch link keeps the first origin.
+    if (next.kind === "launch" && routeRef.current?.kind !== "launch") launchFrom.current = activeRef.current;
     setRoute(next);
     setActive(next.surface);
     setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
@@ -217,7 +230,7 @@ export function App(): JSX.Element {
   const closeLaunch = useCallback(() => {
     setRoute(undefined);
     setNotice(undefined);
-    setActive("config");
+    setActive(launchFrom.current);
   }, []);
 
   /* Plan is the one surface that reports a link's object is not there (#170): a work item
@@ -348,7 +361,20 @@ export function App(): JSX.Element {
           ) : activeSurface.id === "runs" ? (
             /* A `run` route selects the row; an `artifact` route names the run that
                produced it, which is the run to land on while the panel opens over it. */
-            <RunsSurface connection={connection.state} onCrumbs={setCrumbs} open={openRunRoute} onOpen={navigate} />
+            /* Launch work (#1366) is Runs' to start: its entry is in the Runs filter bar and the
+               palette, it stands in the list's place while open, and closing it returns to
+               the surface it was opened from. */
+            route?.kind === "launch" ? (
+              <GuidedLaunchRoute onConfiguration={() => navigate(configUrl())} onClose={closeLaunch} />
+            ) : (
+              <RunsSurface
+                connection={connection.state}
+                onCrumbs={setCrumbs}
+                open={openRunRoute}
+                onOpen={navigate}
+                {...(window.orca.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
+              />
+            )
           ) : activeSurface.id === "plan" ? (
             /* `orca://item/<slug-or-id>` lands here with the item selected and its
                explanation open, which is the information architecture's promise for that
@@ -412,20 +438,13 @@ export function App(): JSX.Element {
               </WorkflowsHome>
             )
           ) : activeSurface.id === "config" ? (
-            /* Its own header rather than the chrome's: the two documents Config shows are
+            /* Its own header rather than the chrome's: the two documents Settings shows are
                its objects, and the segmented control that switches between the form and the
                raw text is an action on the one in view (#175). A workflow route lands on the
                Workflows surface above (#177, #181) rather than on a config document. */
             <ConfigSurface
               connection={connection.state}
               onOpen={navigate}
-              {...(window.orca.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
-              {...(route?.kind === "launch"
-                ? {
-                    launch: <GuidedLaunchRoute onConfiguration={() => navigate(configUrl())} onClose={closeLaunch} />,
-                    onCloseLaunch: closeLaunch,
-                  }
-                : {})}
               {...(route?.kind === "config"
                 ? { open: route.document, openRequest: route, ...(route.form ? { openForm: true } : {}) }
                 : {})}
@@ -496,7 +515,7 @@ export function App(): JSX.Element {
     <ArtifactPanelProvider onOpen={() => setPanelOpen(true)}>
       <ConfigProvider>
         <GuidedLaunchProvider
-          active={active === "config" && route?.kind === "launch"}
+          active={active === "runs" && route?.kind === "launch"}
           onOpen={navigate}
           preselect={launchLink}
         >

@@ -212,8 +212,8 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
         phase: "refused",
         message:
           committed.outcome === "invalid"
-            ? "Saved, but the daemon refused the saved configuration as invalid. Fix it in Config."
-            : "Saved, but the daemon only validated it. Apply it from Config.",
+            ? "Saved, but the daemon refused the saved configuration as invalid. Fix it in Settings."
+            : "Saved, but the daemon only validated it. Apply it from Settings.",
       });
     },
     [studio, entry, restart, test],
@@ -903,7 +903,7 @@ function OutcomeView({
 }): JSX.Element | null {
   const editInConfig = onOpen && (
     <Button size="sm" tone="ghost" onClick={() => onOpen("orca://config")}>
-      Edit in Config
+      Edit in Settings
     </Button>
   );
   switch (outcome.phase) {
@@ -1000,7 +1000,7 @@ function OutcomeView({
         <div className="orca-connect__section" role="alert">
           <Text style="body" as="p" className="orca-connect__caution">
             Saved, but the test failed: {report.error.message} The entry is kept. Check the install and sign-in, then
-            retry, or edit it in Config.
+            retry, or edit it in Settings.
           </Text>
           <div className="orca-connect__row">
             <Button size="sm" onClick={() => onRetry(outcome)}>

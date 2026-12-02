@@ -39,7 +39,7 @@ export async function observePreparedCheckout(
     (setting.hostId !== undefined && setting.hostId !== "local")
   )
     return unavailable(
-      "Configure an explicit local prepared project checkout in Config. Other workspace profiles require their verified adapter.",
+      "Configure an explicit local prepared project checkout in Settings. Other workspace profiles require their verified adapter.",
     );
   try {
     const cwd = await realpath(

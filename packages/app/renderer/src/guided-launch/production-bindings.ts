@@ -89,7 +89,9 @@ export function launchContext(snapshot: GuidedLaunchSnapshot): LaunchContext {
               `Task ${FIRST_RUN_SAMPLE_ASSETS.task.revision}; instruction ${FIRST_RUN_SAMPLE_ASSETS.instruction.revision}; result ${FIRST_RUN_SAMPLE_ASSETS.result.revision}.`,
             ]
           : workflow.selectionProvenance === undefined
-            ? ["Detailed agent, model and instruction provenance is unavailable here; review the workflow and Config."]
+            ? [
+                "Detailed agent, model and instruction provenance is unavailable here; review the workflow and Settings.",
+              ]
             : launchSelectionLines(workflow.selectionProvenance)),
       ],
     })),

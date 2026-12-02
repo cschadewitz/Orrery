@@ -559,7 +559,7 @@ describe("Config: a form of named fields, and one region that speaks", () => {
 
   it("names every field and its error without adding a live region of its own", async () => {
     renderChrome(h);
-    await goTo("Config");
+    await goTo("Settings");
     await screen.findByRole("group", { name: "Configuration" });
 
     /* Every control is reachable by its label, which is what the structured form wiring the
@@ -583,7 +583,7 @@ describe("Config: a form of named fields, and one region that speaks", () => {
 
   it("says a save happened in the app's one region, from the surface that did it", async () => {
     renderChrome(h);
-    await goTo("Config");
+    await goTo("Settings");
     const command = await screen.findByLabelText(/^Command/);
     const announcer = announcers()[0]!;
 

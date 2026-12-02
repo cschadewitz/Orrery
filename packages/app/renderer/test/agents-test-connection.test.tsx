@@ -97,7 +97,7 @@ describe("Test connection on an agent card", () => {
     const after = card("codex");
     expect(after.textContent).toContain("Command not found on this host.");
     // With nowhere to open Config (no route table here), the hint stays words (#1369).
-    expect(after.textContent).toContain("Check the agent's command in Config.");
+    expect(after.textContent).toContain("Check the agent's command in Settings.");
     expect(after.textContent).toContain("AGENT_SPAWN");
     // The test's failure is the one the daemon recorded, so it is said once.
     expect(after.querySelectorAll(".orca-agents__error")).toHaveLength(1);

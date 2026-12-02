@@ -1,4 +1,4 @@
-/** Mounted Config journey; closing/navigation keeps the provider's draft and encrypted intent. */
+/** Launch work, standing in Runs' place (#1366); closing/navigation keeps the provider's draft and encrypted intent. */
 import { useEffect, useRef, type JSX } from "react";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Menu, StateView, Text, Well } from "../ui/index.js";
@@ -51,8 +51,8 @@ export function GuidedLaunchRoute({
         </div>
       )}
       <Text style="caption" as="p">
-        The project checkout comes from applied Config. A beta sample is available only when its reviewed workflow is
-        registered. Publication is unavailable.
+        The project checkout comes from the applied configuration in Settings. A beta sample is available only when its
+        reviewed workflow is registered. Publication is unavailable.
       </Text>
       <Text style="caption" as="p">
         Harmless local sample: agent-free launch smoke check. Completion proves no coding fix or real-agent first job.
@@ -136,7 +136,7 @@ export function GuidedLaunchRoute({
         </>
       ) : (
         <>
-          <Button onClick={onConfiguration}>Edit configuration</Button>
+          <Button onClick={onConfiguration}>Open Settings</Button>
           <Button onClick={() => window.orca.daemonConnection?.show()}>Connection settings</Button>
           <Button onClick={close}>Close</Button>
         </>

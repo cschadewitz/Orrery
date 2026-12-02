@@ -48,9 +48,9 @@ export type CommitOutcome =
 /** Why the flow cannot write at all right now, or undefined. */
 export function writeBlocked(studio: StudioPort | undefined): string | undefined {
   if (!studio) return "The configuration has not been read yet.";
-  if (studio.busy) return "Config is busy with another action. Try again in a moment.";
+  if (studio.busy) return "Settings is busy with another action. Try again in a moment.";
   if (studio.dirty || studio.retained)
-    return "Config has changes that are not saved. Save or discard them in Config first, so that connecting writes only this agent.";
+    return "Settings has changes that are not saved. Save or discard them in Settings first, so that connecting writes only this agent.";
   return studio.reason("save");
 }
 
@@ -67,12 +67,12 @@ export async function stageAgentEntry(studio: StudioPort, entry: Record<string, 
   const blocked = writeBlocked(studio);
   if (blocked) return { kind: "refused", message: blocked };
   if (studio.mode !== "form" && !studio.switchMode("form"))
-    return { kind: "refused", message: "Config's form is not available, so the entry cannot be added here." };
+    return { kind: "refused", message: "The Settings form is not available, so the entry cannot be added here." };
   const edits = addAgentEdits(studio.value, entry);
   const access = studio.editAccess(edits);
   if (!access.allowed) return { kind: "refused", message: access.reason };
   studio.edit(edits);
-  if (!studio.dirty) return { kind: "refused", message: "Config did not take the new entry. Nothing was written." };
+  if (!studio.dirty) return { kind: "refused", message: "Settings did not take the new entry. Nothing was written." };
   await studio.validate();
   const state = studio.state;
   if (state.phase !== "reviewed") {
@@ -100,7 +100,7 @@ export async function commitAgentEntry(studio: StudioPort, policyConfirmed: bool
   if (outcome === undefined)
     return {
       kind: "saved",
-      message: `Saved, but not applied: ${studio.state.message ?? "the apply did not finish"}. Apply it from Config.`,
+      message: `Saved, but not applied: ${studio.state.message ?? "the apply did not finish"}. Apply it from Settings.`,
     };
   return { kind: "applied", outcome };
 }
