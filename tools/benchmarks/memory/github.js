@@ -117,13 +117,15 @@ export function githubApi({ repository, token, url = API, fetch = globalThis.fet
       if (answer.status !== 200) throw failed();
       const bytes = await bodyAtMost(answer, LISTING_BYTES);
       if (bytes === null) throw failed();
+      const text = bytes.toString("utf8");
       let listed;
       try {
-        listed = JSON.parse(bytes.toString("utf8"));
+        listed = JSON.parse(text);
       } catch {
         listed = null;
       }
-      if (listed === null || typeof listed !== "object" || Array.isArray(listed)) throw failed();
+      // What is listed in it, and whether that is a list, is asked by what asked for the listing.
+      if (listed === null) throw failed();
       return listed;
     } catch (error) {
       throw error instanceof NotAnswered ? error : new NotAnswered(asked, codeOf(error));

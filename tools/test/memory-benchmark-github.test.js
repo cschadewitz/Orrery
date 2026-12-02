@@ -257,6 +257,9 @@ describe("memory benchmark: what GitHub is asked for the history", () => {
     const zip = Buffer.from("PK");
     for (const [what, route] of Object.entries({
       "the archive itself, from the API": bytes(zip),
+      "the archive itself, with an address": () => new Response(zip, { status: 200, headers: { location: SERVED } }),
+      "moved for good": () => new Response(null, { status: 301, headers: { location: SERVED } }),
+      "moved for now, in another way": () => new Response(null, { status: 307, headers: { location: SERVED } }),
       "no address": moved(null),
       "an address that is not https": moved("http://blobs.example.invalid/archive"),
       "an address that is none": moved("//"),
