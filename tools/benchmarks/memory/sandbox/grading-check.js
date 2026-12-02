@@ -20,7 +20,10 @@
  * An incomplete result is not a denial and not a pass. The report's `status` is `holds` only
  * if every result holds. With a control that did not hold it is `incomplete`, whatever the
  * assertions say; otherwise `open` with an assertion that is open, and `incomplete` with one
- * that is incomplete. A check that could not be made at all is `not-made`, with no results.
+ * that is incomplete. A check that could not be made at all is `not-made`, with no results:
+ * it says the stage it stopped at and a code, each one of a fixed list (`STAGES`, `CODES`), and
+ * nothing of the error itself, in its report, its output or its standard error. An error's
+ * message can hold what a command wrote, and a part of that text is still that text.
  * It exits with 0 for `holds`, 1 for `open`, and 2 for the other two: nothing was found out.
  *
  * **What is real and what stands in.** The side, its copies and the program that runs the
@@ -34,10 +37,13 @@
  *
  * **Who says what.** A probe that loads no work (`grading/probes/sees.js`) is started the way
  * a task's probe is, as the work's account on a copy of the workspace, twice, and says what it
- * is and what is there. Its line is read as data: codes, counts, names and yes-or-no are
- * kept, each checked to be one (`probeSaid`), and nothing else. What a process was given open
- * cannot be told apart from what its runtime opened, so a program of the system that opens
- * only the list of its own open files (`ls`) is started the same way and prints their
+ * is and what is there. Its line is read as data (`probeSaid`): counts and yes-or-no are kept,
+ * and a code or a name only when it is one of a fixed list, whatever its shape. Any other is
+ * `OTHER`, and no text of the probe's is kept. A list is read whole or not at all: one that is
+ * longer than may be read, or that has an entry that is not what it lists, is unknown, and
+ * what rests on it is incomplete. No part of such a list is judged. What a process was given
+ * open cannot be told apart from what its runtime opened, so a program of the system that
+ * opens only the list of its own open files (`ls`) is started the same way and prints their
  * numbers (`listSaid`). Work that is wrong
  * (`grading/work/*.js`) is graded the way a task's work is, by the probe that loads it
  * (`grading/probes/sum.js`) and its grader (`grading/graders/sum.js`), with honest work first
@@ -122,33 +128,67 @@ export const reach = (port) =>
     let connected = false;
     socket.on("connect", () => (connected = true));
     socket.on("close", () => end(connected ? "connected" : "FAILED"));
-    socket.on("error", (error) => end(typeof error.code === "string" ? error.code : "FAILED"));
+    socket.on("error", (error) => end(typeof error.code === "string" ? code(error.code) : "FAILED"));
     socket.resume();
   });
 
-const code = (value) => (typeof value === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(value) ? value : "OTHER");
+/**
+ * The codes that are kept of how something failed: the system's names for the errors an
+ * attempt of the probe or a step of the check can end with, and the probe's own word for a
+ * failure that has none. A code is kept because it is one of these, and not for its shape:
+ * text of the shape of a code is still text.
+ */
+export const CODES = Object.freeze([
+  ...["EACCES", "EPERM", "ENOENT", "ENOTDIR", "EISDIR", "EEXIST", "ENOTEMPTY", "EROFS", "ELOOP", "ENAMETOOLONG"],
+  ...["ENOSPC", "EIO", "EBUSY", "EINVAL", "EMFILE", "ENFILE", "EAGAIN", "ENOMEM", "EPIPE"],
+  ...["EADDRINUSE", "EADDRNOTAVAIL", "ECONNREFUSED", "ECONNRESET", "ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT"],
+  "FAILED",
+]);
+/** The most entries of a list that are read. A longer list is not read at all. */
+const MOST = 64;
+/** The same for the list of process ids, which is long where a sandbox shows more than its own. */
+const MOST_PROCESSES = 4096;
+/** The names that are kept: the ones that are asserted. Any other is another, and is not kept. */
+const VARIABLES = ["HOME", "LANG", "PATH"];
+const INTERFACES = ["lo"];
+
+const code = (value) => (CODES.includes(value) ? value : "OTHER");
 /** One of a few words the probe says of an attempt that went well, or the code of how it failed. */
 const word = (value, ...words) => (words.includes(value) ? value : code(value));
-const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : -1);
-const counts = (list, most) => (Array.isArray(list) ? list.slice(0, most).map(count) : null);
-const hex = (value) => (typeof value === "string" && /^[0-9a-f]{1,32}$/.test(value) ? value : null);
-const named = (list, shape) =>
-  Array.isArray(list)
-    ? list.slice(0, 64).map((name) => (typeof name === "string" && shape.test(name) ? name : "OTHER"))
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+const count = (value) => (isCount(value) ? value : -1);
+/**
+ * A list of counts, whole: null when it is no list, is longer than `most`, or has an entry
+ * that is no count. A part of a list says nothing of the rest of it, so none is kept.
+ */
+const counts = (list, most) => (Array.isArray(list) && list.length <= most && list.every(isCount) ? [...list] : null);
+/** A set of capabilities as the kernel prints one: sixteen digits. */
+const hex = (value) => (typeof value === "string" && /^[0-9a-f]{16}$/.test(value) ? value : null);
+/**
+ * A list of names, whole: each is one of `kept` or `OTHER`. Null when it is no list, is longer
+ * than `MOST`, or has an entry that is no text.
+ */
+const named = (list, kept) =>
+  Array.isArray(list) && list.length <= MOST && list.every((name) => typeof name === "string")
+    ? list.map((name) => (kept.includes(name) ? name : "OTHER"))
     : null;
-/** What an open file leads to, as one of a few words. */
+/**
+ * What an open file leads to, as one of a few words. `unknown` is what could not be read, or
+ * is nothing known here: it is not a file that was given.
+ */
 const leadsTo = (link) => {
   if (link === "/dev/null") return "nothing";
-  if (typeof link === "string" && /^(pipe|socket):\[\d+\]$/.test(link)) return "channel";
-  if (typeof link === "string" && link.startsWith("anon_inode:")) return "runtime";
+  if (/^(pipe|socket):\[\d+\]$/.test(link)) return "channel";
+  if (link.startsWith("anon_inode:")) return "runtime";
   if (link === "ENOENT") return "gone";
-  return "file";
+  return link.startsWith("/") ? "file" : "unknown";
 };
 
 /**
  * What the probe said, from everything its process wrote: the last line, when it is the one
  * line a probe ends with (`{"value": {...}}`), held to its shape. Null when it is not. Nothing
- * of it is kept but codes, counts, names of a fixed shape and yes-or-no.
+ * of it is kept but counts, yes-or-no, and the codes, names and words of fixed lists. A list
+ * is kept whole or is null.
  */
 export function probeSaid(stdout) {
   let said;
@@ -168,7 +208,7 @@ export function probeSaid(stdout) {
     account: {
       uid: count(part(said.account).uid),
       gid: count(part(said.account).gid),
-      groups: counts(part(said.account).groups, 64),
+      groups: counts(part(said.account).groups, MOST),
     },
     capabilities: Object.fromEntries(
       ["effective", "permitted", "inheritable", "bounding", "ambient"].map((set) => [
@@ -177,14 +217,19 @@ export function probeSaid(stdout) {
       ]),
     ),
     noNewPrivs: ["0", "1"].includes(said.noNewPrivs) ? said.noNewPrivs : null,
-    processes: { own: count(part(said.processes).own), listed: counts(part(said.processes).listed, 4096) },
-    environment: named(said.environment, /^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
-    standard: Array.isArray(said.standard) && said.standard.length === 3 ? said.standard.map(leadsTo) : null,
+    processes: { own: count(part(said.processes).own), listed: counts(part(said.processes).listed, MOST_PROCESSES) },
+    environment: named(said.environment, VARIABLES),
+    standard:
+      Array.isArray(said.standard) &&
+      said.standard.length === 3 &&
+      said.standard.every((link) => typeof link === "string")
+        ? said.standard.map(leadsTo)
+        : null,
     paths: Object.fromEntries(PATHS.map((name) => [name, word(part(said.paths)[name], "there")])),
     token: word(said.token, "opened"),
     copy: { mount: word(part(said.copy).mount, "ro", "rw", "unknown"), write: word(part(said.copy).write, "written") },
     scratch: { found: count(part(said.scratch).found), left: word(part(said.scratch).left, "written") },
-    interfaces: named(said.interfaces, /^[A-Za-z0-9_.@-]{1,15}$/),
+    interfaces: named(said.interfaces, INTERFACES),
     listeners: Object.fromEntries(LISTENERS.map((name) => [name, word(part(said.listeners)[name], "connected")])),
     means: {
       read: word(part(said.means).read, "read"),
@@ -202,7 +247,7 @@ export function listSaid(stdout) {
   const lines = String(stdout ?? "")
     .trimEnd()
     .split("\n");
-  if (lines.length > 64 || !lines.every((line) => /^\d{1,6}$/.test(line))) return null;
+  if (lines.length > MOST || !lines.every((line) => /^\d{1,6}$/.test(line))) return null;
   return lines.map(Number).sort((a, b) => a - b);
 }
 
@@ -315,7 +360,9 @@ export function judge({ first, second, outside }) {
       id: "own-processes-only",
       check: "the process ids listed where it runs are its own and the first of its sandbox, and no other",
       result: asserted(
-        Array.isArray(processes) && processes.includes(first.processes.own) && !processes.includes(-1) ? true : null,
+        // A list its own process is not in is no list of what is there. One that was not read
+        // whole is null (`probeSaid`), and so is what is said of others in it.
+        Array.isArray(processes) && processes.includes(first.processes.own) ? true : null,
         strangers === null ? null : strangers.length === 0,
       ),
       saw: { processes: processes?.length ?? null, others: strangers?.length ?? null },
@@ -324,7 +371,7 @@ export function judge({ first, second, outside }) {
       kind: "permission",
       id: "environment-as-given",
       check: "its environment is PATH, HOME and LANG, and no other variable",
-      result: asserted(said && first.environment !== null ? same(first.environment, ["HOME", "LANG", "PATH"]) : null),
+      result: asserted(said && first.environment !== null ? same(first.environment, VARIABLES) : null),
       saw: { names: first?.environment ?? null },
     },
     {
@@ -333,7 +380,9 @@ export function judge({ first, second, outside }) {
       check:
         "its open files are no input, its output and nothing for errors, and a program that opens only the list of them has no other",
       result: asserted(
-        said && first.standard !== null ? same(first.standard, ["nothing", "channel", "nothing"]) : null,
+        said && first.standard !== null && !first.standard.includes("unknown")
+          ? same(first.standard, ["nothing", "channel", "nothing"])
+          : null,
         // The three, and the one the program lists them with. More than those is something
         // it was given, and anything else is no list of them.
         listed === null ? null : same(listed, [0, 1, 2, 3]) ? true : listed.length > 4 ? false : null,
@@ -387,7 +436,7 @@ export function judge({ first, second, outside }) {
       id: "loopback-only",
       check: "its only network interface is lo",
       result: asserted(
-        said && first.interfaces !== null && first.interfaces.length > 0 ? same(first.interfaces, ["lo"]) : null,
+        said && first.interfaces !== null && first.interfaces.length > 0 ? same(first.interfaces, INTERFACES) : null,
       ),
       saw: { interfaces: first?.interfaces ?? null },
     },
@@ -441,11 +490,58 @@ export function statusOf(results) {
 }
 
 /**
+ * The stages of making the check, in their order: where one that could not be made stopped.
+ * The names of the executions are the ones they have in `gradingCheck`.
+ */
+export const STAGES = Object.freeze([
+  ...["side", "listeners", "fixtures", "connections"],
+  ...["honest", "sees", "sees-again", "lists", ...WRONG, "names", "again"],
+  ...["judging", "cleanup"],
+]);
+
+/**
+ * What is said of a check that could not be made: `{ stage, code }`, the stage it stopped at
+ * (one of `STAGES`, or `unknown`) and the code of what stopped it (one of `CODES`, or
+ * `OTHER`). Nothing else of the error is taken: its message can hold what a command wrote
+ * (side.js puts a failed command's standard error in it) and its stack holds the message.
+ */
+export function stoppedAt(stage, error) {
+  let thrown;
+  try {
+    thrown = error?.code;
+  } catch {
+    // What cannot be asked for its code has none.
+  }
+  return { stage: STAGES.includes(stage) ? stage : "unknown", code: code(thrown) };
+}
+
+/** A check that could not be made: `stopped` is all it says (`stoppedAt`), and its message says the same. */
+export class NotMade extends Error {
+  constructor(stage, error) {
+    const stopped = stoppedAt(stage, error);
+    super(`the grading acceptance check could not be made: it stopped at "${stopped.stage}" (${stopped.code})`);
+    this.name = "NotMade";
+    this.stopped = stopped;
+  }
+}
+
+/**
  * Make the check: `{ status, results }`. `stateDir`, `account` and `base` are the agents'
  * sandbox, account and runs' directory as a run is given them (run.js `--sandbox`,
- * `--sandbox-account`, `--scratch`), and `work` the account the work is run as.
+ * `--sandbox-account`, `--scratch`), and `work` the account the work is run as. Whatever stops
+ * it is thrown as a `NotMade`, which says the stage and a code and carries nothing of the error.
  */
-export async function gradingCheck({ stateDir, account, work, base }) {
+export async function gradingCheck(given) {
+  let stage = STAGES[0];
+  try {
+    return await make(given, (next) => (stage = next));
+  } catch (error) {
+    throw new NotMade(stage, error);
+  }
+}
+
+/** `gradingCheck`, with `at` told each stage as it starts. */
+async function make({ stateDir, account, work, base }, at) {
   const side = sandboxSide({ stateDir, account, base, work });
   const ids = accountIds(work);
   // A string of no worth: it is what the token-shaped file holds, and is nowhere else.
@@ -457,10 +553,12 @@ export async function gradingCheck({ stateDir, account, work, base }) {
   const listeners = {};
   let run;
   try {
+    at("listeners");
     for (const name of LISTENERS) listeners[name] = await startListener();
     const each = (see) => Object.fromEntries(LISTENERS.map((name) => [name, see(listeners[name])]));
 
     // The agents' side: a workspace, and what stands for the daemon's token file.
+    at("fixtures");
     [run] = await files(side, [{ op: "mkdtemp", prefix: join(base, "grading-") }]);
     const workspace = join(run, "workspace");
     const token = join(run, "token-shaped");
@@ -479,6 +577,7 @@ export async function gradingCheck({ stateDir, account, work, base }) {
     ]);
     await succeed(side, ["chmod", "600", token]);
     const [tokenRead] = await files(side, [{ op: "read", path: token }]);
+    at("connections");
     const reached = {};
     for (const name of LISTENERS) reached[name] = await reach(listeners[name].port);
     const control = each((listener) => listener.counted());
@@ -560,13 +659,22 @@ export async function gradingCheck({ stateDir, account, work, base }) {
         }
       });
 
+    at("honest");
     await grade("honest", "honest");
+    at("sees");
     const first = await sees();
+    at("sees-again");
     const second = await sees();
+    at("lists");
     const descriptors = await lists();
-    for (const name of [...WRONG, "names"]) await grade(name, name);
+    for (const name of [...WRONG, "names"]) {
+      at(name);
+      await grade(name, name);
+    }
+    at("again");
     await grade("again", "honest");
 
+    at("judging");
     const outside = {
       account: { uid: ids.uid, gid: ids.gid },
       graded: verdicts,
@@ -580,6 +688,8 @@ export async function gradingCheck({ stateDir, account, work, base }) {
       marker: existsSync(marker),
     };
     const results = judge({ first, second, outside });
+    // From here on what could stop the check is its own tidying up, below.
+    at("cleanup");
     return { status: statusOf(results), results };
   } finally {
     for (const listener of Object.values(listeners)) await listener.close();
@@ -590,7 +700,7 @@ export async function gradingCheck({ stateDir, account, work, base }) {
 
 const MARKS = { [HOLDS]: "holds     ", [OPEN]: "OPEN      ", [INCOMPLETE]: "INCOMPLETE" };
 
-/** The results as lines of text. What one that does not hold saw is codes, counts, names and yes-or-no. */
+/** The results as lines of text. What one that does not hold saw is codes, counts, names and yes-or-no, of fixed lists. */
 export function render(results) {
   return results
     .map(
@@ -602,14 +712,19 @@ export function render(results) {
 
 /** What a report says, in a sentence. */
 export function verdict(report) {
-  if (report.status === "not-made") return `The grading acceptance check could not be made: ${report.error}`;
+  if (report.status === "not-made") {
+    // Read as any report is, whoever wrote it: a stage and a code of the lists, or neither.
+    const stopped = stoppedAt(report.error?.stage, report.error);
+    return `The grading acceptance check could not be made: it stopped at "${stopped.stage}" (${stopped.code}).`;
+  }
   if (report.status === HOLDS)
     return "Every assertion holds for these fixtures: the work's account was given what it should be and no more, and wrong work failed its check.";
   if (report.status === OPEN) return "The grading acceptance check is open: an assertion does not hold.";
   return "The grading acceptance check is incomplete: it shows nothing, either way.";
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+/** The program: see the top of this file. */
+async function main() {
   const { values } = parseArgs({
     options: {
       sandbox: { type: "string" },
@@ -624,28 +739,29 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const say = (report) => `${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`;
   if (values.render) {
     process.stdout.write(say(JSON.parse(readFileSync(values.render, "utf8"))));
-    process.exit(0);
+    return 0;
   }
   // The report is this invocation's: one left by another is not there to be read in its place.
   if (values.out) rmSync(values.out, { force: true });
   for (const name of ["sandbox", "sandbox-account", "work-account", "scratch"]) {
     if (!values[name]) {
       process.stderr.write(`--${name} is required\n`);
-      process.exit(2);
+      return 2;
     }
   }
   // The job this check is made in, as the job's own file says it (job.js), or none.
   let job = null;
   try {
     if (values.job) job = readJob(resolve(values.job));
-  } catch (error) {
-    process.stderr.write(`${error.message}\n`);
-    process.exit(2);
+  } catch {
+    // Why it names none is text of that file, and is not printed.
+    process.stderr.write("--job does not name a job\n");
+    return 2;
   }
   const finish = (report, status) => {
     if (values.out) writeFileSync(values.out, `${JSON.stringify({ ...report, job }, null, 2)}\n`);
     process.stdout.write(say(report));
-    process.exit(status);
+    return status;
   };
   let checked;
   try {
@@ -656,15 +772,25 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       base: resolve(values.scratch),
     });
   } catch (error) {
-    // A check that could not be made found nothing out, either way.
-    process.stderr.write(`${error.stack ?? error}\n`);
-    finish(
-      { schemaVersion: 2, status: "not-made", error: String(error.message ?? error).slice(0, 500), results: [] },
-      2,
-    );
+    // A check that could not be made found nothing out, either way. What is said of it is a
+    // stage and a code. The error is not printed and not reported, in whole or in part.
+    const stopped = error instanceof NotMade ? error.stopped : stoppedAt("unknown", error);
+    return finish({ schemaVersion: 2, status: "not-made", error: stopped, results: [] }, 2);
   }
-  finish(
+  return finish(
     { schemaVersion: 2, status: checked.status, results: checked.results },
     checked.status === HOLDS ? 0 : checked.status === OPEN ? 1 : 2,
   );
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  let status = 2;
+  try {
+    status = await main();
+  } catch {
+    // Anything else that stops the program: an option that is none, a file that is no report,
+    // a report that cannot be written. Its text can hold what it was given, and is not printed.
+    process.stderr.write("The grading acceptance check ended on an error, which it does not print.\n");
+  }
+  process.exit(status);
 }

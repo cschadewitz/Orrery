@@ -323,8 +323,22 @@ did not hold is incomplete whatever the assertions say:
   scratch directory, and connects to a listener it starts itself (`probe-means-work`).
 
 **What is kept.** Each result keeps what was seen, as codes, counts, flags, names and
-yes-or-no. No value of a variable, no content of a file and nothing work printed is in the
+yes-or-no. A code or a name is kept when it is one of a fixed list (the system's names for an
+error; the three variables and the one interface that are asserted), and is `OTHER` when it is
+not, whatever its shape: text that is cut to a length, or that has the shape of a code, is
+still text. No value of a variable, no content of a file and nothing work printed is in the
 report or in the job's log.
+
+**A list is read whole, or not at all.** The groups, the process ids, the variables' names and
+the interfaces are lists, and each is read up to a number of entries (4096 process ids, 64 of
+the others). A list that is longer, or that has an entry that is not what it lists, is unknown:
+no part of it is kept or judged, and what rests on it is incomplete. A part of a list that
+holds says nothing of the rest of it.
+
+**A check that could not be made says where it stopped.** Its report, its output and its
+standard error hold the stage it stopped at and a code, each one of a fixed list, and nothing
+of the error: an error's message can hold what a command wrote, and the job publishes all
+three.
 
 **What it shows, and what it does not.** It shows these properties of the fixtures, on that
 runner, for that job. That the real daemon's token file and RPC are out of the work's reach
@@ -359,8 +373,8 @@ data, and the check's tests show that the report it makes is one of those, resul
   account in the runs' directory, closed to every other account, which holds a random string
   that is in no other place and opens nothing.
 - **Who says what.** The probe that says what it sees (`grading/probes/sees.js`) loads no
-  work. What it prints is still read as data: codes, counts, names of a fixed shape and
-  yes-or-no are kept, each checked to be one, and so is the list of numbers `ls` prints. Work
+  work. What it prints is still read as data: counts and yes-or-no are kept, each checked to
+  be one, codes and names of the fixed lists, and the list of numbers `ls` prints. Work
   that is wrong is run by the probe a task would have (`grading/probes/sum.js`), and its
   verdict is made by the grader, outside. What is seen from outside is seen there: the copy's
   digest around each of the ten executions, each listener's count, and whether the path that
@@ -368,7 +382,8 @@ data, and the check's tests show that the report it makes is one of those, resul
 - **How it ends.** With 0 when the check holds, with 1 when it is open, and with 2 when it is
   incomplete or could not be made. A listener that was gone by the end leaves what rests on
   it incomplete. A probe that was cut off, or did not end well, said nothing, and what rests
-  on it is incomplete.
+  on it is incomplete. So is what rests on a list that was too long to read. A check that
+  could not be made has no results, and its report is `{ stage, code }` under `error`.
 
 The split is built. Every check of the suite that runs the work is a `grader` check
 (`checks.js`): a probe of the task runs the work and prints what came back, and a grader makes
