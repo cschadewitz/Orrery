@@ -156,6 +156,11 @@ const digestOf = (bytes) => `sha256:${createHash("sha256").update(bytes).digest(
  * file is not a program of it, it was stopped, it ended some way its manual does not name).
  * That is a fault of this side and no finding about the evidence, so it is neither a yes nor
  * a no. `files` is for this file's tests.
+ *
+ * A `jq` that ended before it had taken the whole value (`EPIPE` on writing it) did run, so
+ * it is not one that could not be run. It made no verdict either, whatever it ended with: it
+ * cannot have judged what it did not take. A file that is no program of `jq` ends so, sooner
+ * or later than the value is written, and is no verdict both ways.
  */
 export function jqVerdict(row, value, files = VERDICTS) {
   const ran = spawnSync("jq", ["--exit-status", "--from-file", files[row]], {
@@ -163,11 +168,14 @@ export function jqVerdict(row, value, files = VERDICTS) {
     stdio: ["pipe", "ignore", "ignore"],
     timeout: 60_000,
   });
+  const early = ran.error?.code === "EPIPE";
   // What stopped jq is kept as its code alone (ENOENT where there is no jq, ETIMEDOUT).
-  if (ran.error)
+  if (ran.error && !early)
     throw Object.assign(new Error(`jq could not be run for the verdict of ${row}`), { code: ran.error.code });
-  if (ran.status === 0) return true;
-  if ([1, 4, 5].includes(ran.status)) return false;
+  if (!early) {
+    if (ran.status === 0) return true;
+    if ([1, 4, 5].includes(ran.status)) return false;
+  }
   // 2 is a mistake in how jq was called and 3 a program that does not compile (jq's manual).
   throw Object.assign(new Error(`jq made no verdict of ${row}`), { code: "FAILED" });
 }
