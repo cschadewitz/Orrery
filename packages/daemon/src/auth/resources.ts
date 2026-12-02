@@ -17,7 +17,7 @@
  */
 import type { OrcaEvent } from "@orca/core";
 import type { OwnershipStore } from "./ownership.js";
-import { isUnrestricted, workflowAllowed, type Principal } from "./principal.js";
+import { runsUnrestricted, workflowAllowed, type Principal } from "./principal.js";
 
 export interface RunFacts {
   workflowId: string;
@@ -43,6 +43,11 @@ export interface ResourceResolver {
   claimRun(workItemId: string): Promise<string | undefined>;
   /** Whether a workflow id is registered (an inline `parent::node` id is judged by its root). */
   workflowExists(workflowId: string): boolean;
+  /**
+   * A plan's id and key, looked up by either (#366); `undefined` when there is no such plan. A
+   * resolver without it places no plan, so a plan-scoped principal sees none.
+   */
+  plan?(idOrKey: string): Promise<{ id: string; key: string } | undefined>;
 }
 
 /** The slice of `Orchestrator` the resolver reads. `Orchestrator` satisfies it as it stands. */
@@ -52,6 +57,12 @@ export interface ResolverSource {
   stores: {
     artifacts: { get(id: string): Promise<{ producedBy: { runId: string } } | undefined> };
     claims: { get(workItemId: string): Promise<{ runId: string } | undefined> };
+    plan?: {
+      plans: {
+        get(id: string): Promise<{ id: string; key: string } | undefined>;
+        list(filter?: (p: { id: string; key: string }) => boolean): Promise<{ id: string; key: string }[]>;
+      };
+    };
   };
   workflows: { has(id: string): boolean };
   generations?: { current: { workflows: { has(id: string): boolean } } } | undefined;
@@ -77,6 +88,13 @@ export function orchestratorResolver(source: ResolverSource): ResourceResolver {
     },
     async claimRun(workItemId) {
       return (await source.stores.claims.get(workItemId))?.runId;
+    },
+    async plan(idOrKey) {
+      const plans = source.stores.plan?.plans;
+      if (!plans) return undefined;
+      // The lookup `PlanService.getPlan` makes: by id, then by key.
+      const found = (await plans.get(idOrKey)) ?? (await plans.list((p) => p.key === idOrKey))[0];
+      return found ? { id: found.id, key: found.key } : undefined;
     },
     workflowExists(workflowId) {
       return (source.generations?.current.workflows ?? source.workflows).has(workflowId.split("::")[0]!);
@@ -151,11 +169,12 @@ export class RunAccess {
   }
 
   /**
-   * Whether `principal` may see `runId`. For an unrestricted principal this is true without
+   * Whether `principal` may see `runId`. For a principal whose runs are unrestricted (a plan
+   * list does not narrow runs) this is true without
    * a lookup - including for an id that names nothing, whose not-found is then the model's.
    */
   async allows(principal: Principal, runId: string): Promise<boolean> {
-    if (isUnrestricted(principal.scope)) return true;
+    if (runsUnrestricted(principal.scope)) return true;
     const root = await this.root(runId);
     if (!root) return false;
     return this.rootAllows(principal, root);
@@ -174,7 +193,7 @@ export class RunAccess {
    * synchronously against the same `ownerView`, so the answer is one state of ownership.
    */
   async allowsAll(principal: Principal, runIds: Iterable<string>): Promise<boolean> {
-    if (isUnrestricted(principal.scope)) return true;
+    if (runsUnrestricted(principal.scope)) return true;
     const roots: RunRoot[] = [];
     for (const runId of runIds) {
       const root = await this.root(runId);

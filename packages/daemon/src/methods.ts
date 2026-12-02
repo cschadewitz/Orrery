@@ -271,6 +271,16 @@ export interface MethodContext {
    */
   readScope?: SearchScope;
   /**
+   * Set by the guard for a caller restricted in its runs (#366): whether it may see a run. A
+   * plan read that would look inside an item's run asks this first.
+   */
+  planRunVisible?: (runId: string) => Promise<boolean>;
+  /**
+   * Set by the guard for a plan-scoped caller (#366): which plans `plans.list` may build a view
+   * of. The plan model filters by it before it reads a plan's snapshot.
+   */
+  planScope?: (plan: { id: string; key: string }) => boolean;
+  /**
    * Which runs `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list` may
    * show, installed by the guard for a restricted caller (#367). The read model filters
    * through it before it reads a run's log, so the list costs what the caller can see.
@@ -682,7 +692,7 @@ export const configGet: Method<ConfigGetParams, ConfigGetResult> = {
 /** `plans.list`: every plan in the store, with its item counts per classification. */
 export const plansList: Method<PlansListParams, PlansListResult> = {
   params: PlansListParamsSchema,
-  handle: (_params, ctx) => plans(ctx).plansList(),
+  handle: (_params, ctx) => plans(ctx).plansList(ctx.planScope),
 };
 
 /** `plan.get`: one plan's header - requests, counts, matrix and policy. */
@@ -706,7 +716,7 @@ export const scheduleGet: Method<Parameters<PlanModel["scheduleGet"]>[0], Schedu
 /** `schedule.explain`: one item's place in the schedule, in `core`'s own words. */
 export const scheduleExplain: Method<Parameters<PlanModel["scheduleExplain"]>[0], ScheduleExplainResult> = {
   params: ScheduleExplainParamsSchema,
-  handle: (params, ctx) => plans(ctx).scheduleExplain(params),
+  handle: (params, ctx) => plans(ctx).scheduleExplain(params, ctx.planRunVisible),
 };
 
 /** `dependencies.list`: the edges, with the scheduler's live evaluation of each. */

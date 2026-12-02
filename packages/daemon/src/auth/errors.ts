@@ -78,3 +78,8 @@ export function inputNotFound(requestId: string, runId: string | undefined): Orc
 export function claimNotFound(workItemId: string): OrcaError {
   return new OrcaError("CLAIM_NOT_FOUND", `work item ${workItemId} is not claimed`, { workItemId });
 }
+
+/** What `PlanService.requirePlan` says for a plan id or key that names nothing (#366). */
+export function planNotFound(idOrKey: string): OrcaError {
+  return new OrcaError("PLAN_NOT_FOUND", `plan '${idOrKey}' not found`);
+}
