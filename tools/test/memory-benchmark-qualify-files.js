@@ -26,14 +26,17 @@ export const JOB = {
 /** Text that is in nothing the program prints of a file it could not take. */
 export const MARKER = "MARKER-5d02e8b4";
 
-/** The content of each file of a job in which every row holds, by its row. */
-export const content = (job = JOB) => ({
+/**
+ * The content of each file of a job in which every row holds, by its row. `lock` is the
+ * digest of the lock the install says it was made from: this checkout's, where none is given.
+ */
+export const content = (job = JOB, { lock = lockSha256 } = {}) => ({
   job,
   boundary: { ...written("boundary-report.json"), job },
   grading: { ...written("grading-report.json"), job },
   outside: { ...written("outside-report.json"), job },
   install: installRecord({
-    lock: { sha256: lockSha256, lock: { packages: { "": {}, "node_modules/runtime": {} } } },
+    lock: { sha256: lock, lock: { packages: { "": {}, "node_modules/runtime": {} } } },
     packages: ["runtime@0.9.0"],
     job,
   }),
