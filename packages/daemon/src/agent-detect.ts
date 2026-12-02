@@ -1,5 +1,9 @@
 /**
- * `agents.detect` (#1370): which agent commands resolve on this daemon's machine.
+ * `agents.detect` (#1370): whether an agent's command resolves on this daemon's machine.
+ *
+ * The caller names presets or configured agents, never a path: the daemon turns each into the
+ * command it already knows (a preset's default, or the agent's configured `command`), and an id
+ * it does not know refuses the whole call before anything is looked at. No path goes back.
  *
  * A look, never a run. Each command is resolved the way a local agent's would be (an absolute
  * path as given, a bare name through `PATH`, with `PATHEXT` on Windows), the candidate is
@@ -12,12 +16,16 @@
 import { constants } from "node:fs";
 import { access, lstat, open, realpath } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
+import { OrcaError } from "@orca/core";
 import {
-  KNOWN_AGENT_COMMANDS,
+  AGENT_DETECT_PRESETS,
+  AGENT_DETECT_PRESET_IDS,
   type AgentCommandDetection,
   type AgentsDetectParams,
   type AgentsDetectResult,
 } from "@orca/protocol";
+
+type CommandState = Exclude<AgentCommandDetection["state"], "remote">;
 
 /** Only a complete, known thin Mach-O header can establish this narrow negative observation. */
 export function machOArchitectureMismatch(header: Buffer, platform: string, arch: string): boolean {
@@ -55,7 +63,7 @@ function candidates(command: string, env: DetectEnvironment): string[] | undefin
 }
 
 /** One candidate: `found`, `architecture`, `missing` (nothing there) or `unavailable` (could not be read). */
-async function inspect(path: string, env: DetectEnvironment): Promise<AgentCommandDetection["state"]> {
+async function inspect(path: string, env: DetectEnvironment): Promise<CommandState> {
   try {
     await access(path, env.platform === "win32" ? constants.F_OK : constants.X_OK);
     const real = await realpath(path);
@@ -82,26 +90,67 @@ async function inspect(path: string, env: DetectEnvironment): Promise<AgentComma
 export async function detectAgentCommand(
   command: string,
   env: DetectEnvironment = processEnvironment(),
-): Promise<AgentCommandDetection> {
-  const paths = candidates(command, env);
-  if (!paths) return { command, state: "unavailable" };
-  let state: AgentCommandDetection["state"] = "missing";
+): Promise<{ state: CommandState; path?: string }> {
+  const paths = command === "" ? undefined : candidates(command, env);
+  if (!paths) return { state: "unavailable" };
+  let state: CommandState = "missing";
   for (const path of paths) {
     const found = await inspect(path, env);
-    if (found === "found" || found === "architecture") return { command, state: found, path };
+    if (found === "found" || found === "architecture") return { state: found, path };
     if (found === "unavailable") state = "unavailable";
   }
-  return { command, state };
+  return { state };
+}
+
+/** A configured agent as the registry knows it: its command, whether it runs here, its literal `env.PATH`. */
+export interface DetectableAgent {
+  command: string;
+  local: boolean;
+  path?: string | undefined;
+}
+
+type Target =
+  { preset: (typeof AGENT_DETECT_PRESET_IDS)[number]; command: string } | { agentId: string; agent: DetectableAgent };
+
+/** Every id resolved to what the daemon already knows, or the call is refused before any look. */
+function targets(params: AgentsDetectParams, agent: (id: string) => DetectableAgent | undefined): Target[] {
+  const presets = params.presets ?? (params.agents ? [] : AGENT_DETECT_PRESET_IDS);
+  const agentIds = params.agents ?? [];
+  const unknown = agentIds.filter((id) => agent(id) === undefined);
+  if (unknown.length)
+    throw new OrcaError(
+      "AGENT_NOT_FOUND",
+      `agents.detect looks only for configured agents; not configured: ${unknown.map((id) => `'${id}'`).join(", ")}`,
+      {
+        agents: unknown,
+      },
+    );
+  return [
+    ...presets.map((preset) => ({ preset, command: AGENT_DETECT_PRESETS[preset] })),
+    ...agentIds.map((agentId) => ({ agentId, agent: agent(agentId)! })),
+  ];
 }
 
 export async function detectAgentCommands(
   params: AgentsDetectParams,
+  agent: (id: string) => DetectableAgent | undefined,
   env: DetectEnvironment = processEnvironment(),
   now: () => Date = () => new Date(),
 ): Promise<AgentsDetectResult> {
-  const commands = params.commands ?? KNOWN_AGENT_COMMANDS;
   const detected: AgentCommandDetection[] = [];
-  // One after another: at most 32 commands, and a look-up is a handful of stats each.
-  for (const command of commands) detected.push(await detectAgentCommand(command, env));
+  // One after another: at most 39 commands, and a look-up is a handful of stats each.
+  for (const target of targets(params, agent)) {
+    if ("preset" in target) {
+      detected.push({ preset: target.preset, state: (await detectAgentCommand(target.command, env)).state });
+    } else if (!target.agent.local) {
+      detected.push({ agentId: target.agentId, state: "remote" });
+    } else {
+      const agentEnv = target.agent.path === undefined ? env : { ...env, path: target.agent.path };
+      detected.push({
+        agentId: target.agentId,
+        state: (await detectAgentCommand(target.agent.command, agentEnv)).state,
+      });
+    }
+  }
   return { host: { platform: env.platform, arch: env.arch }, commands: detected, asOf: now().toISOString() };
 }

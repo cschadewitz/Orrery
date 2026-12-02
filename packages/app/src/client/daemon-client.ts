@@ -720,7 +720,7 @@ export class DaemonClient {
     return this.call(AGENTS_PING_METHOD, params, AgentsPingResultSchema);
   }
 
-  /** Which agent commands resolve on the daemon's machine (#1370); the daemon runs none of them. */
+  /** Whether presets' or configured agents' commands resolve on the daemon's machine (#1370); nothing runs. */
   agentsDetect(params: AgentsDetectParams = {}): Promise<AgentsDetectResult> {
     return this.call(AGENTS_DETECT_METHOD, params, AgentsDetectResultSchema);
   }

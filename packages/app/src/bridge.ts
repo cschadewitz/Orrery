@@ -568,7 +568,8 @@ export interface OrcaBridge {
      */
     ping?: (params: AgentsPingParams) => Promise<BridgeResult<AgentsPingResult>>;
     /**
-     * Which agent commands resolve on the daemon's machine (#1370), looked at and never run, so a
+     * Whether a preset's or a configured agent's command resolves on the daemon's machine (#1370),
+     * by id and never by path, looked at and never run, so a
      * remote daemon answers for its own host rather than this computer. Optional like `ping`;
      * callers ask `hello.methods` for `agents.detect` as well.
      */

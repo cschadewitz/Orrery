@@ -19,12 +19,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { stringify } from "yaml";
+import { AGENT_DETECT_PRESETS, AGENT_DETECT_PRESET_IDS, type AgentDetectPreset } from "@orca/protocol";
 import {
   AGENT_PRESETS,
   agentChoiceProblems,
   agentEntry,
   agentPreset,
-  type AgentCommandLookup,
   type AgentPreset,
   type AgentPresetKind,
 } from "../../../src/agent-presets.js";
@@ -121,7 +121,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const blocked = writeBlocked(studio) ?? (live ? undefined : "The daemon is not connected.");
 
   const check = useCallback(async () => {
-    const where = lookupPlace();
+    const where = lookupPlace(daemonPreset(command.trim()));
     const request = ++lookupFor.current;
     if (!where || command.trim() === "") return setLookup(undefined);
     setLookup("checking");
@@ -135,7 +135,8 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
     }
   }, [command]);
   useEffect(() => {
-    if (step === 1 && lookup === undefined && command.trim() !== "" && lookupPlace()) void check();
+    if (step === 1 && lookup === undefined && command.trim() !== "" && lookupPlace(daemonPreset(command.trim())))
+      void check();
   }, [step, lookup, command, check]);
 
   /* Not found, or not runnable here. A look-up that failed is neither: it says nothing about the
@@ -345,7 +346,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   />
                 )}
               </ConfigField>
-              <LookupLine lookup={lookup} onRecheck={() => void check()} />
+              <LookupLine lookup={lookup} command={command.trim()} onRecheck={() => void check()} />
               {preset.install && lookup !== "checking" && lookup?.state !== "found" && (
                 <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
               )}
@@ -454,7 +455,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 <label className="orca-connect__choice">
                   <input type="checkbox" checked={anyway} onChange={(event) => setAnyway(event.target.checked)} />
                   <Text style="caption">
-                    {typeof lookup === "object" && "where" in lookup && lookup.where === "daemon"
+                    {typeof lookup === "object" && "where" in lookup && lookup.where.on === "daemon"
                       ? "The command was not found where the daemon runs. Save it anyway (I will install it before testing)."
                       : "The command was not found on this computer. Save it anyway (the daemon runs elsewhere, or I will install it before testing)."}
                   </Text>
@@ -556,26 +557,34 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
  * What looking for the command came to: the answer and where it was looked for, a look-up in
  * flight, or a failed look-up.
  */
-type Lookup = (AgentCommandLookup & { where: LookupPlace }) | "checking" | { state: "error"; message: string };
+type Lookup =
+  | ({ state: "found"; path?: string } & { where: LookupPlace })
+  | ({ state: "missing" | "unavailable" | "architecture" } & { where: LookupPlace })
+  | "checking"
+  | { state: "error"; message: string };
 
 /**
- * Where to look (#1370): the daemon's own machine when it answers `agents.detect`, since that is
- * where the agent would run, else this computer through the app's own look-up.
+ * Where to look (#1370): the daemon's own machine when it answers `agents.detect` and the
+ * command is a preset's default, since that is where the agent would run. The daemon looks only
+ * for presets and configured agents, never a path the app names, so any other command is looked
+ * for on this computer through the app's own look-up, and the line says so.
  */
-type LookupPlace = "daemon" | "computer";
-function lookupPlace(): LookupPlace | undefined {
-  if (window.orca.agents.detect && window.orca.connection.read().methods?.includes("agents.detect")) return "daemon";
-  return window.orca.agentConnect ? "computer" : undefined;
+type LookupPlace = { on: "daemon"; preset: AgentDetectPreset } | { on: "computer" };
+function daemonPreset(command: string): AgentDetectPreset | undefined {
+  return AGENT_DETECT_PRESET_IDS.find((preset) => AGENT_DETECT_PRESETS[preset] === command);
+}
+function lookupPlace(preset: AgentDetectPreset | undefined): LookupPlace | undefined {
+  if (preset && window.orca.agents.detect && window.orca.connection.read().methods?.includes("agents.detect"))
+    return { on: "daemon", preset };
+  return window.orca.agentConnect ? { on: "computer" } : undefined;
 }
 async function lookUp(where: LookupPlace, command: string): Promise<Lookup> {
-  if (where === "daemon") {
-    const result = await window.orca.agents.detect!({ commands: [command] });
+  if (where.on === "daemon") {
+    const result = await window.orca.agents.detect!({ presets: [where.preset] });
     if (!result.ok) return { state: "error", message: result.error.message };
-    const found = result.result.commands.find((entry) => entry.command === command);
+    const found = result.result.commands.find((entry) => entry.preset === where.preset);
     if (!found) return { state: "error", message: "The daemon did not answer for this command." };
-    return found.state === "found" && found.path
-      ? { state: "found", path: found.path, where }
-      : { state: found.state === "found" ? "unavailable" : found.state, where };
+    return { state: found.state === "remote" ? "unavailable" : found.state, where };
   }
   const result = await window.orca.agentConnect!.detect({ command });
   return result.ok ? { ...result.result, where } : { state: "error", message: result.error.message };
@@ -632,12 +641,20 @@ function Input({
   );
 }
 
-function LookupLine({ lookup, onRecheck }: { lookup: Lookup | undefined; onRecheck: () => void }): JSX.Element | null {
-  const place = lookupPlace();
+function LookupLine({
+  lookup,
+  command,
+  onRecheck,
+}: {
+  lookup: Lookup | undefined;
+  command: string;
+  onRecheck: () => void;
+}): JSX.Element | null {
+  const place = lookupPlace(daemonPreset(command));
   if (!place) return null;
   const where = lookup !== undefined && lookup !== "checking" && "where" in lookup ? lookup.where : place;
-  const here = where === "daemon" ? "where the daemon runs" : "on this computer";
-  const machine = where === "daemon" ? "the daemon's machine" : "this computer";
+  const here = where.on === "daemon" ? "where the daemon runs" : "on this computer";
+  const machine = where.on === "daemon" ? "the daemon's machine" : "this computer";
   const text =
     lookup === undefined
       ? "Not looked for yet."
@@ -646,7 +663,9 @@ function LookupLine({ lookup, onRecheck }: { lookup: Lookup | undefined; onReche
         : lookup.state === "error"
           ? `Could not look for it: ${lookup.message} Recheck to try again.`
           : lookup.state === "found"
-            ? `Found at ${lookup.path}`
+            ? lookup.path
+              ? `Found at ${lookup.path}`
+              : `Found ${here}.`
             : lookup.state === "architecture"
               ? `Found ${here}, but built for another processor.`
               : lookup.state === "unavailable"

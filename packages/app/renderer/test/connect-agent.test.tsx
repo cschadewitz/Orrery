@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type {
   AgentView,
+  AgentsDetectParams,
   AgentsDetectResult,
   AgentsListResult,
   ConfigApplyResult,
@@ -132,19 +133,17 @@ function mount(
   if (options.reconnects)
     // Main's connection target: a restart that reconnects moves it to a new epoch.
     Object.assign(fake.bridge, { daemonConnection: { read: () => ({ epoch }) } });
-  const daemonDetects: string[][] = [];
+  const daemonDetects: unknown[] = [];
   if (options.daemon) {
     const state = options.daemon;
     Object.assign(fake.bridge.agents, {
-      detect: async ({ commands = [] }: { commands?: string[] } = {}): Promise<BridgeResult<AgentsDetectResult>> => {
-        daemonDetects.push(commands);
+      detect: async (params: AgentsDetectParams = {}): Promise<BridgeResult<AgentsDetectResult>> => {
+        daemonDetects.push(params);
         return {
           ok: true,
           result: {
             host: { platform: "linux", arch: "arm64" },
-            commands: commands.map((command) =>
-              state === "found" ? { command, state, path: `/srv/bin/${command}` } : { command, state },
-            ),
+            commands: (params.presets ?? []).map((preset) => ({ preset, state })),
             asOf: AS_OF,
           },
         };
@@ -259,8 +258,9 @@ describe("Connect an agent", () => {
     const { detects, daemonDetects } = mount({ daemon: "found" });
     await open();
     next();
-    await within(panel()).findByText("Found at /srv/bin/claude-agent-acp");
-    expect(daemonDetects).toEqual([["claude-agent-acp"]]);
+    await within(panel()).findByText("Found where the daemon runs.");
+    // The daemon is asked by preset, never handed a command or a path.
+    expect(daemonDetects).toEqual([{ presets: ["claude"] }]);
     expect(detects).toEqual([]);
     cleanup();
     studio.current = fakeStudio().port;
@@ -271,6 +271,19 @@ describe("Connect an agent", () => {
     next();
     next();
     expect(panel().textContent).toContain("The command was not found where the daemon runs.");
+  });
+
+  it("never hands the daemon a path: an edited command is looked for on this computer and says so (#1370)", async () => {
+    studio.current = fakeStudio().port;
+    const { detects, daemonDetects } = mount({ daemon: "found" });
+    await open();
+    next();
+    await within(panel()).findByText("Found where the daemon runs.");
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), { target: { value: "/opt/claude/claude-agent-acp" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await within(panel()).findByText("Found at /usr/local/bin//opt/claude/claude-agent-acp");
+    expect(detects).toEqual(["/opt/claude/claude-agent-acp"]);
+    expect(daemonDetects).toEqual([{ presets: ["claude"] }]);
   });
 
   it("shows the install command for a command it cannot find, and saves only once told to", async () => {

@@ -996,10 +996,16 @@ export const planControlMethods: MethodTable = {
   [RISKS_UPDATE_METHOD]: risksUpdate,
 };
 
-/** `agents.detect` (#1370): which agent commands resolve on this machine, looked at and never run. */
+/**
+ * `agents.detect` (#1370): whether a preset's or a configured agent's command resolves on this
+ * machine, looked at and never run. Only ids the daemon knows; no caller-chosen path.
+ */
 export const agentsDetect: Method<AgentsDetectParams, AgentsDetectResult> = {
   params: AgentsDetectParamsSchema,
-  handle: (params) => detectAgentCommands(params),
+  handle: (params, ctx) => {
+    const model = agents(ctx);
+    return detectAgentCommands(params, (id) => model.detectable(id));
+  },
 };
 
 export const agentMethods: MethodTable = {
