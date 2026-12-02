@@ -1,0 +1,4 @@
+/** Project memory (#1387, incubating flag `project-memory`): the journal reducer, places and the scope filter. */
+export * from "./reduce.js";
+export * from "./place.js";
+export * from "./scope.js";

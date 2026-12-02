@@ -63,7 +63,9 @@ export function accountIds(account) {
   const numeric = /^(\d+):(\d+)$/.exec(account);
   if (numeric) return { uid: Number(numeric[1]), gid: Number(numeric[2]) };
   if (!/^[a-z_][a-z0-9_-]*$/.test(account)) throw new Error(`not an account name: ${JSON.stringify(account)}`);
-  const id = (flag) => Number(execFileSync("id", [flag, account], { encoding: "utf8" }).trim());
+  // What `id` says of an account that is none names what was given, and is not passed on.
+  const id = (flag) =>
+    Number(execFileSync("id", [flag, account], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
   return { uid: id("-u"), gid: id("-g") };
 }
 
@@ -122,7 +124,12 @@ export async function createSandbox({ stateDir, binds = [], hide = [], empty = [
   outer.unref();
 
   // `unshare --fork` stays as the parent of the first process; the namespaces are the child's.
-  const pid = Number(execFileSync("ps", ["-o", "pid=", "--ppid", String(outer.pid)], { encoding: "utf8" }).trim());
+  const pid = Number(
+    execFileSync("ps", ["-o", "pid=", "--ppid", String(outer.pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim(),
+  );
   if (!Number.isInteger(pid) || pid <= 1) throw new Error("could not find the sandbox's first process");
   writeFileSync(join(stateDir, "sandbox.json"), JSON.stringify({ pid, writable }), { mode: 0o600 });
   return { pid, writable };

@@ -249,6 +249,8 @@ function parentOf(path: string): string {
 
 /** How long a cancel is read for before it is left to a later session to confirm. */
 const CANCEL_CONFIRM_MS = 30_000;
+/** Refusals of `runs.cancel` that say only that the run is busy right now: send it again. */
+const CANCEL_AGAIN = new Set(["RUN_LEASED_ELSEWHERE", "RUN_STATE", "STORE_LOCK_TIMEOUT"]);
 /** Event pages read per follow round, so a long log cannot hold the loop past its checks. */
 const MAX_PAGES_PER_ROUND = 50;
 /** How deep a remote input's run may sit below the delegated run. */
@@ -1305,29 +1307,43 @@ class DaemonSession implements AgentSession {
    */
   private async cancelAndConfirm(runId: string, reason: string): Promise<Terminal["status"] | undefined> {
     const until = this.clock.now() + CANCEL_CONFIRM_MS;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    /** What is left of the bound for one call or wait, capped at `cap`; 0 once it is spent. */
+    const left = (cap: number) => Math.max(0, Math.min(cap, until - this.clock.now()));
+    // Sent until the remote takes it or refuses it for good, between reads, within the bound:
+    // nothing is sent, read or waited for once it is spent, and each call gets only what is left.
+    let cancelled = false;
+    while (left(1) > 0) {
+      if (!cancelled) cancelled = await this.sendCancel(runId, reason, left(10_000));
+      if (left(1) === 0) break;
       try {
-        await this.client.call("runs.cancel", { runId, reason }, { timeoutMs: 10_000 });
-        break;
-      } catch (error) {
-        // Refused (a run that already ended, say): what the run's state says decides.
-        if (error instanceof RemoteFault) break;
-        await sleep(this.pollMs);
-      }
-    }
-    for (;;) {
-      try {
-        const status = RunsGetResultSchema.parse(await this.client.call("runs.get", { runId }, { timeoutMs: 10_000 }))
-          .run.status;
+        const status = RunsGetResultSchema.parse(
+          await this.client.call("runs.get", { runId }, { timeoutMs: left(10_000) }),
+        ).run.status;
         if (status === "succeeded" || status === "failed" || status === "cancelled") return status;
       } catch {
-        // Read again until the bound.
+        // Read again while the bound lasts.
       }
-      if (this.clock.now() > until) break;
-      await sleep(this.pollMs);
+      if (left(1) === 0) break;
+      await sleep(left(this.pollMs));
     }
     this.logger.warn("could not confirm the remote run's cancellation", { profile: this.options.profile, runId });
     return undefined;
+  }
+
+  /**
+   * One `runs.cancel`: true once it needs no resending. A refusal that says the run is only busy
+   * now is sent again: its lease held by the remote's own interpreter while it starts the run
+   * (`RUN_LEASED_ELSEWHERE`, as when the cancel lands just after the admission), its log being
+   * written (`RUN_STATE`) or a store briefly locked (`STORE_LOCK_TIMEOUT`). Any other refusal (a
+   * run that already ended, say) is final, and what the run's state says decides.
+   */
+  private async sendCancel(runId: string, reason: string, timeoutMs: number): Promise<boolean> {
+    try {
+      await this.client.call("runs.cancel", { runId, reason }, { timeoutMs });
+      return true;
+    } catch (error) {
+      return error instanceof RemoteFault && !CANCEL_AGAIN.has(error.code);
+    }
   }
 
   // ------------------------------------------------------------------ artifacts

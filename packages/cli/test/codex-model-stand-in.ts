@@ -25,6 +25,8 @@ export interface ModelStandIn {
    * reached: 429 `usage_limit_reached` with the `x-codex-primary-*` headers (#1164).
    */
   usageLimit?: { usedPercent: number; windowMinutes: number; resetsAt: number };
+  /** The body of every Responses request, as Codex sent it. */
+  requests: string[];
 }
 
 /** The script a user message is, when its text starts with `SCRIPT:`. */
@@ -43,6 +45,7 @@ export function modelStandIn(): Promise<ModelStandIn> {
   const seen: string[] = [];
   /** Every tool Codex offered the model, by name (or type, for hosted tools). */
   const tools = new Set<string>();
+  const requests: string[] = [];
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (d: Buffer) => (body += d.toString()));
@@ -52,6 +55,7 @@ export function modelStandIn(): Promise<ModelStandIn> {
         res.end(JSON.stringify({ object: "list", data: [] }));
         return;
       }
+      requests.push(body);
       if (standIn.usageLimit) {
         const { usedPercent, windowMinutes, resetsAt } = standIn.usageLimit;
         res.writeHead(429, {
@@ -127,7 +131,7 @@ export function modelStandIn(): Promise<ModelStandIn> {
       res.end();
     });
   });
-  const standIn: ModelStandIn = { server, url: "", tools, outputs: seen };
+  const standIn: ModelStandIn = { server, url: "", tools, outputs: seen, requests };
   return new Promise((resolve) =>
     server.listen(0, "127.0.0.1", () => {
       standIn.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;

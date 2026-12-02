@@ -133,6 +133,13 @@ describe("boundedCheck", () => {
     await expect(result).resolves.toBe(LATE);
   });
 
+  it("does not start the check at all when the deadline has already passed", async () => {
+    let started = false;
+    const work = async () => ((started = true), undefined);
+    await expect(boundedCheck(0, work)).resolves.toBe("ORCA's check of the Codex package did not finish within 0 ms");
+    expect(started).toBe(false);
+  });
+
   it("refuses with the reason when the work throws", async () => {
     await expect(boundedCheck(1_000, () => Promise.reject(new Error("broke")))).resolves.toBe("broke");
   });

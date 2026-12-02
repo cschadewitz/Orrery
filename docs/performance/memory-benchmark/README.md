@@ -32,6 +32,8 @@ model id to ask an agent for instead of its definition's), `--definitions DIR` (
 further directory of definition files), `--agents DIR` (where `install-agents.js` put the
 agents that are installed from npm; see [Agents from npm](#agents-from-npm)), `--scratch DIR` (default the OS temp directory),
 `--keep` (leave each run's directory behind), `--request-timeout-ms` (default 30 minutes),
+`--stop-after-minutes N` (the time the command is given to start runs in; a run whose turn
+comes later is not started, a run that was started is let finish, and the report is written),
 `--orca-cli FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
 overwrite; default stdout), `--proxy provider=SOCKET,STATE` (repeatable; a provider proxy that
 is already running, see [The model gateway](#the-model-gateway)), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
@@ -110,7 +112,11 @@ agents' side, on that side's word. Four tasks have
 no such check: `smoke`, `probe-instruction-file`, `probe-own-memory` and
 `leak-other-repository`. The job "Memory benchmark agents" runs those four this way on the
 hosted runner, with the harness as the runner's own account, under the stand-in agent, Claude
-Code and Codex, and the other eleven with `--work-account`, under the stand-in agent.
+Code and Codex, and the other eleven with `--work-account`, under the stand-in agent. The same
+job then makes the grading acceptance check (`sandbox/grading-check.js`): a probe that loads
+no work says what the work's account is given there, that is judged against fixtures the check
+makes and throws away, and work that is wrong is graded this way and has to fail its check
+([CREDENTIALS.md](CREDENTIALS.md), "The grading acceptance check, with no secret").
 
 A report made on that side does not qualify either, and says why (`diagnostic`, under
 [The report](#the-report)): nothing in it says the boundary checks held in the job that made
@@ -186,7 +192,15 @@ sandbox's own loopback. A probe in that same sandbox has to find all of this so 
 command is started, and what the command writes is gone with the sandbox but for the files
 named with `--collect`. What comes out is data: the command's output goes to the `--output`
 file, up to 8 MiB, and is never printed, because a job's log is read for commands by the
-runner that keeps it. The harness, the daemons, the agents and the stand-in model are all
+runner that keeps it. An error that stops one of these programs (`run-inside.js`,
+`run-outside.js`, `boundary-check.js`) is not printed and not put into its report either: an
+error's message can hold a path, a value given as `--env` or what a command wrote, and a job
+keeps the reports and the log. They say the stage they stopped at and a code, each one of a
+fixed list (`sandbox/stopped.js`), and of a probe that did not end well its status and how
+much it wrote. The job stops `run-outside.js` on purpose, with a marker
+(`sandbox/stopped-control.js`): what it then writes and prints is captured in a directory that
+is the control's alone, compared with files committed here, byte for byte, and only copies of
+what was verified are put where the job publishes from. The harness, the daemons, the agents and the stand-in model are all
 processes of that command, so the sandbox confines the agents and is not yet the boundary
 between the agents and a key: any other benchmark run is still the processes of one account
 described above.
@@ -202,12 +216,44 @@ call that the proxy does not answer whole within the backend's limits, or that t
 cancels, fails for the agent and is not made again. Its tests run a whole benchmark run
 through gateway, backend, proxy and a stand-in provider.
 
+A stand-in provider that is a program of its own is built as well (`stand-in/provider.js`), for
+a job that takes the way a call takes with no key: a stand-in proxy's upstream on the machine's
+loopback. It answers the Messages calls with the stand-in model and no task, so it names the
+model a call asked for and writes a step's deliverables and nothing of any task. It counts
+every request that reached it, by what it carried where a key goes (the canary, something
+else, nothing) and by what became of it (a call, a broken one, one not found), and its state
+names the job it was started in and says whether it is the last. It has Anthropic's face only.
+What a job asks afterwards is built too (`stand-in/agree.js`): from
+the job's file and the last states of a stand-in proxy and of the provider, whether the two
+counts agree, which is that the provider answered as many calls as the proxy forwarded, counted
+as many requests with the canary where a key goes, and counted no other request. That is
+agreement of totals, and does not show by itself that the proxy is the only way to the
+provider. A state that is missing, not the last, not settled, of another job or not of the
+shape shows nothing, and no count of it is compared.
+
+The job "Memory benchmark stand-in" (`.github/workflows/memory-benchmark-stand-in.yml`) puts
+these together on the hosted runner, with no key: it starts the stand-in provider and a
+stand-in proxy with a canary, runs Claude Code in the sandbox through gateway, backend and
+proxy, stops both, and then requires that the provider's counts agree with the proxy's, that
+the proxy counted exactly what the runs handed to it, and that the qualified report qualifies
+for nothing. The provider is no model: the job shows the way a call takes, and its report's
+figures mean nothing. On the way it asks the two programs a job with a key is to ask: what the
+registry knows against the agents' locked packages, before any of them is installed
+(`audit-agents.js`, below), and which configurations it runs with the proxy it started
+(`plan.js`), whose answer is what the run is handed.
+
 A run can be given a proxy that is already running, by its socket file and its state file
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
 through it, each request's `costMicroUsd` is what the proxy spent while the request ran, and
 when the run is over the proxy has to have counted exactly the calls the run handed to it.
-`run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
-today uses the backends below and has no cost.
+The run's report says what it handed over (`calls`: for each provider, how many calls its
+backend sent, how many the proxy began to answer and how many answers arrived whole), whether
+or not the proxy's count agreed, so that the comparison can be made again from files.
+`run.js` starts no proxy and is given no key. The scheduled job starts one for each provider
+whose key is set (`.github/workflows/memory-benchmark.yml`; [CREDENTIALS.md](CREDENTIALS.md),
+"The scheduled job"). The job "Memory benchmark stand-in" starts a
+stand-in proxy, which holds no key. A run that is given no proxy uses the backends below and
+has no cost.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
@@ -271,7 +317,10 @@ every package of the graph, each at one version, with the registry's archive and
 digest). npm checks an archive against its digest before it unpacks it, and installs what the
 lock holds or nothing (`npm ci`). A locked install is made only into a directory it makes
 itself: `<dir>` must not be there, and a directory that is, one of this script's own among
-them, is refused and left as it was. The lock is of the benchmark's own definitions: when they
+them, is refused and left as it was. With `--record <file>` it writes down, when it is done,
+that it installed from the lock, the lock's SHA-256 digest and the job it was made in
+(`--job`): one of the files a qualified report is made from ([The report](#the-report)). The
+lock is of the benchmark's own definitions: when they
 name other packages or versions than it holds, the script installs nothing and says so, and a
 test of the suite fails. `install-agents.js --update-lock` writes the lock again after a
 definition has moved to another version; it asks the registry and installs nothing. The hosted
@@ -281,6 +330,34 @@ to qualify for the gate.
 The two files are not named `package.json` and `package-lock.json` where they are committed:
 they are not a package of this repository, and what they list are the agents' dependencies,
 not ORCA's. Nothing that reads a repository's manifests for its dependencies reads them there.
+
+So nothing that scans this repository's dependencies scans the agents' either, and a program
+of the benchmark's own asks instead: `audit-agents.js` runs `npm audit` on the committed
+manifest and lock, in a directory of its own, and installs nothing. It ends with 0 only where
+the registry answered, of this lock, that it knows of nothing against any package of it: the
+answer has to be of as many packages as the lock holds, to name only packages the lock holds,
+and to count what it names. It ends with 1 where the registry knows of something, and says
+how much and against which packages. It ends with 2 where nothing was found out: npm could
+not be run, did not end in the time it is given or wrote more than is read, or what it wrote
+is not such an answer. A 2 is no finding and no answer of "nothing known". Nothing npm wrote
+is printed.
+
+What npm is asked does not depend on how the machine is set up. npm leaves out whole classes
+of dependencies where a setting tells it to, and it takes settings from its environment and
+from files of the user and the machine. So every setting that says what is audited is on the
+command line, which npm takes before anything else: the registry by name, the lock alone,
+every class of dependency by name (`--include` of `prod`, `dev`, `optional` and `peer`), and
+an end with 1 for a finding of any severity. The user's and the machine's files of settings
+are two empty files the program makes, the directory npm runs in holds the manifest and the
+lock and nothing else, and npm's environment is two variables: `PATH`, and a `HOME` the
+program makes. No setting, no token and no key of the machine's reaches npm, by a variable or
+by a file. The number of packages in npm's answer does not show that every class was audited;
+what npm was asked does. A test asks npm itself what it would run with (`npm config list`,
+which asks nothing of a network) on a machine set up to leave classes out, and no test asks a
+registry. **The job "Memory benchmark stand-in" asks it on the hosted runner, with no key,
+before it installs the agents, and ends where the answer is anything but "nothing known".** A
+job that is to hold a provider's key asks it first ([CREDENTIALS.md](CREDENTIALS.md), "Build
+order", step 5), and no such job is built. What it finds out is of the day it is asked.
 
 A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
 another field of a manifest than `version` (`"field"`). A run whose agent is any other version,
@@ -413,7 +490,14 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   would not stop, the run's directory could not be removed); any makes the run `incomplete`,
   and none replaces a failure that came first.
   A run that could not even make its own directory is `incomplete` with `setup` like any
-  other, so the runs made before it stay in the report. Only a name that does not exist (a
+  other, so the runs made before it stay in the report. A run that was not started because
+  the command's time was up (`--stop-after-minutes`) is `incomplete` with `timeout`, names no
+  request, and none of its requests ran: nothing was made for it and no model was asked. A
+  run in which a provider's proxy refused a call for its spend ceiling is `incomplete` with
+  `accounting` at the request it happened in, and every run after it that would call through
+  that proxy is `incomplete` with `accounting`, names no request, and none of its requests
+  ran: the harness starts none there by rule, and does not find out whether a cheaper call
+  would still have fitted. Only a name that does not exist (a
   task, configuration or arm) or a seed that is not a whole number stops the benchmark, and
   it does so before the first run starts.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's
@@ -448,6 +532,24 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   its requests has a cost and its total has none: each was read from the proxy's running
   total, and a total with another caller's calls in it measures no request of the run.
 - `gate`: the revision and digest of the gate file the run was made under (below).
+- `job`: the job of GitHub Actions the report was made in, where the harness was given one
+  (`run.js --job`, a file `job.js --out` wrote from the runner's own variables: repository,
+  workflow, run id and attempt, commit, ref, event), and `null` anywhere else. The boundary
+  check, the grading acceptance check, `run-inside.js`, `run-outside.js` and a locked install
+  take the same file and name the same job in what they write, so the files of one job can be
+  told from another's. The job asks of each of its ten reports, the qualified report among
+  them, whether it names it
+  (`job.js --job --names`): only a whole job that is the same field for field does, so a
+  report that names none, a file that is not there and a job's file that holds none are each a
+  report that does not. Every report the job keeps is asked: a file one of these programs
+  wrote, outside any sandbox, of what it did or found. Two other kinds of file are kept and
+  name no job, and neither is evidence of the run. What a command wrote is data for a person
+  to read (`agents.json`, the suite's own result file read out of the sandbox, and each
+  `*-output.txt`); the report beside it is what says the command ran. And the receipts of the
+  control that stops a wrapper on purpose (`stopped-control/`) are of no run: each says
+  `"job": null`, and is the committed file byte for byte. It is the
+  job's own account that says so: naming a job is no reason for a figure to qualify, and the
+  report's reasons are what they were.
 - `qualifies` and `diagnostic`: for `cost`, `leaks` and `grades`, whether the figure was
   collected outside what the account that ran the agents can write, signal or trace, and under
   each figure the reasons it was not. A figure qualifies exactly when no reason is named for
@@ -456,8 +558,8 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   - `same-account` (all three): the harness, the gateway and the graders ran as the account
     that ran the agents, so what the report says is that account's word for it.
   - `no-boundary-check` (all three): the report does not hold the result of the boundary checks
-    of the job that made it. Nothing tells the harness about its job yet, so every report
-    names this one, wherever it was made.
+    of the job that made it. Every report the harness writes names this one, wherever it was
+    made: what those checks found is not the harness's to say.
   - `commits-inside` (leaks): the commits the leak detector looked at are what `git` said on
     the agents' side, because the harness was given no other account to run `git` as on its
     copy.
@@ -465,7 +567,61 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     probe ran the work as a process of the harness's account, because the harness was given no
     other account to run it as.
 
-  So all three are `false` today (#1392 is the work that removes the reasons).
+  So all three are `false` in every report the harness writes.
+
+- `evidence`: `null` in a report the harness wrote. `qualify.js --evidence <dir> --out <file>`
+  makes the **qualified report** of a job from the job's files, each under its name in
+  `<dir>`: `job.json`, `boundary.json`, `grading.json`, `outside.json` (what `run-outside.js`
+  reported of the run), `install.json` (what `install-agents.js --locked --record` wrote),
+  `report.json`, and the last state of each provider's proxy where one was started
+  (`proxy-anthropic.json`, `proxy-openai.json`). Each has a row that holds or does not, and a
+  file that is not there, is not JSON or names another job than `job.json` is a row that does
+  not. The proxies' files have two rows between them (below). The verdicts on the
+  boundary check, the grading acceptance check and the run outside the sandbox are made again
+  from those files by the committed files of `jq` (`sandbox/boundary-holds.jq`,
+  `grading-holds.jq`, `outside-ran.jq`), which are the ones the job's own steps use. The
+  qualified report is the harness's with `evidence` filled in (the job, the SHA-256 digest of
+  each file, and which rows held) and with the reasons that follow from the rows:
+  - `no-boundary-check` is taken off where the rows of `boundary.json`, `outside.json`,
+    `install.json` and `report.json` all hold. The report's row asks that it was made under
+    the gate file of the checkout and names no reason but this one.
+  - `no-grading-check` (grades) is named where the row of `grading.json` does not hold.
+  - `not-the-scheduled-job` (all three) is named where the job is not one of the scheduled
+    workflow (`memory-benchmark.yml`) on `main`, started by its schedule or by hand.
+  - `no-count-comparison` (cost) is named where the proxies' counts are not shown to be the
+    gateway's. They are where every proxy whose file is there, and the proxy of every provider
+    a run has an agent of, wrote its last state in this job (`closed: true`), never stopped
+    forwarding and left nothing waiting or reserved; every run says what it handed to the
+    proxy of each provider it has an agent of (`calls`); in each run, every call handed over
+    got a whole answer, which is asked of a run before its calls are added to another's; and
+    each proxy counted, as forwarded or refused, exactly as many calls as the runs handed to
+    it in all. A report none of whose runs has an agent has no such comparison. It is the
+    number of calls that is compared, and not what they cost.
+  - `no-provider-proxy` (cost) is named where the proxies are not shown to have been the
+    providers' own, which hold a key, and not stand-ins, which hold none and whose calls no
+    provider billed. Nothing judges that yet, so every qualified report names it and no cost
+    qualifies.
+
+  A report's reasons have to be the ones its rows give (`validateReport`), and the same files
+  give the same report, byte for byte. A report that says its counts were compared has to show
+  what from: a job, a run with an agent, what every run handed to the proxy of each provider
+  it has an agent of, and that proxy's file among its evidence's. One that does not is not a
+  valid report. And the row of the proxies' provider holds in no valid report, since nothing
+  judges it: one that says it does, with or without the reason named, is not a valid report.
+  No report counts for the gate today, since no valid one has a cost that qualifies and the
+  gate counts only valid reports ([The gate](#the-gate)). Before one can, that row has to be
+  judged, a job has to start a provider's proxy, and the gate has to make the report again
+  from the run's artifact. None of the three is in a job ([CREDENTIALS.md](CREDENTIALS.md),
+  "The job's evidence").
+
+  What is built of the second is the making again. `qualify.js --again <artifact.zip>`
+  (`madeAgain`) reads `evidence/` and `qualified.json` out of an archive as data
+  (`artifact.js`), makes the report again with its own checkout's gate file, lock and files of
+  `jq`, and exits with 0 only where what it made is, byte for byte, the report the archive
+  holds; with 1 where the archive holds no such report; and with 2 where nothing was found out.
+  It says nothing of which run an archive is of. The hosted job "Memory benchmark agents"
+  runs it on an archive of its own files that it makes on the runner, with a control that has
+  to be refused; it reads no artifact GitHub serves.
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes
@@ -494,3 +650,13 @@ arm has produced a number. `gate.js` computes the verdict from the scheduled run
 
 `reasons` says in words what stopped the latest run from counting, and `configurations` holds
 the figures that were compared. The scheduled workflow (#1392) is what will call it.
+
+The verdict is two things, kept apart in `gate.js`. The arithmetic is what a report's figures
+say against the thresholds (`compareRun`) and how many passes in a row that makes
+(`streaksOf`); it says nothing of whether a report counts, and its tests are on figures that
+are made up. What counts is `evaluateRun`'s to say: only a report that `validateReport` takes
+and whose cost, leaks and grades all qualify. A report that is not valid is not compared at
+all, and its one reason is `the report is not a valid report (<n> wrong with it)`.
+`evaluateGate` is both together. Since no valid report has a cost that qualifies
+([The report](#the-report), `evidence`), `evaluateGate` passes on no history today, whatever
+the figures are and whatever a report says of itself, and a test holds it to that.

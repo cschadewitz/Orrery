@@ -246,7 +246,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * method names in `hello.methods`: a 2.12 client never calls them, and the app offers its Remote
  * daemons section only to a daemon that lists them.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 13 };
+/**
+ * 2.14 (#365) adds optional `startedBy` and `cancelledBy` on `RunSummaryView`: the verified
+ * principal that started or cancelled a run, from its log. Optional fields a 2.13 client strips.
+ * The log's `human.answered.actor` (seen through `runs.events`) likewise names who answered;
+ * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

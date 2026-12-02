@@ -60,6 +60,20 @@
  *
  * It keeps counts and totals (`state()`), and writes them to `stateFile` after every call when
  * given one. It never logs or stores a header or a body, and nothing it writes holds the key.
+ * The state names the job the proxy was started in, where it was given one (`job`, `--job`:
+ * job.js), and says whether the proxy has been closed (`closed`): a state file with `closed`
+ * true is the last the proxy wrote, and its counts are of everything it was ever asked. It
+ * says as well whether the proxy is a stand-in (`standIn`), which holds no key and whose calls
+ * no provider billed.
+ *
+ * **Closing.** `close()` first stops taking work: a call that comes then, or that was waiting
+ * for room, is refused (`closing`) and counted as refused. A call that was already forwarded
+ * is let run to its end, since what it cost is not known before. `closed: true` is written
+ * only once every call that was taken has been accounted for, every connection is ended and
+ * no call is being handled, so that nothing is left that could write after it. Where that
+ * does not come within `settleMs` (`CLOSE_SETTLE_MS` where none is given), the proxy is shut
+ * all the same and the state it leaves says `closed: false`: it is not the last word on what
+ * was spent, and `close()` resolves to false. The command line then ends with 1.
  * It has no token of its own: one would have to be held in the account it is meant to keep
  * out. Its count of forwarded calls is compared with the gateway's instead.
  *
@@ -76,7 +90,11 @@ import { request as httpsRequest } from "node:https";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { jobProblems, readJob } from "./job.js";
+
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
+/** How long `close()` waits for the calls that were taken to be accounted for, where it is not told. */
+export const CLOSE_SETTLE_MS = 30 * 1000;
 /** How long a provider may be silent, before its answer begins or between two parts of it. */
 export const UPSTREAM_IDLE_MS = 15 * 60 * 1000;
 
@@ -329,6 +347,14 @@ export function costMicroUsd(price, tokens) {
 }
 
 /**
+ * What a call is refused as, in the proxy's count of what it refused, when its worst case does
+ * not fit under the ceiling. It is refused so only when no other call is outstanding, so
+ * nothing more can come back: what is spent does not go down, and a call with that worst case
+ * or a greater one is refused from then on. A call with a smaller worst case can still fit.
+ */
+export const SPEND_CEILING = "spend-ceiling";
+
+/**
  * The most a call to a model can be billed, in whole millionths of a dollar, rounded up: its
  * input limit at the dearest input-side price it has (plain input, a cache read, either cache
  * write, and the same for a long prompt) plus its output limit at its dearest output price.
@@ -395,7 +421,7 @@ export const STAND_IN_CANARY = /^orca-canary-[0-9a-f]{32}$/;
 /** Where the command line reads that canary from. A provider's key is never read from it. */
 export const STAND_IN_CANARY_ENV = "ORCA_MEMORY_BENCH_STAND_IN_CANARY";
 
-const OPTIONS = ["provider", "prices", "ceilingMicroUsd", "socketPath", "stateFile"];
+const OPTIONS = ["provider", "prices", "ceilingMicroUsd", "socketPath", "stateFile", "job"];
 const onlyOptions = (given, more) => {
   for (const name of Object.keys(given))
     if (![...OPTIONS, ...more].includes(name)) throw new Error(`a proxy has no option ${JSON.stringify(name)}`);
@@ -412,6 +438,7 @@ const onlyOptions = (given, more) => {
  *   socketPath       the socket file to listen on. Its directory has to belong to this
  *                    account and be closed to every other (mode 700).
  *   stateFile        when given, `state()` is written there after every call (mode 600)
+ *   job              the job this proxy is started in (job.js), named in its state, or null
  *
  * Returns `{ socketPath, state(), close() }`.
  */
@@ -420,7 +447,7 @@ export async function startProviderProxy(options) {
   const { provider, key } = options;
   if (!PROVIDERS[provider]) throw new Error(`unknown provider ${JSON.stringify(provider)}`);
   if (typeof key !== "string" || key.length === 0) throw new Error(`the ${provider} proxy was given no key`);
-  return start({ ...options, credential: key, upstream: new URL(PROVIDERS[provider].host) });
+  return start({ ...options, credential: key, upstream: new URL(PROVIDERS[provider].host), standIn: false });
 }
 
 /**
@@ -437,10 +464,21 @@ export async function startStandInProxy(options) {
     throw new Error("a stand-in proxy sends a canary (orca-canary- and 32 hex digits) and nothing else as a key");
   if (typeof standInHost !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(standInHost))
     throw new Error("a stand-in host must be http://127.0.0.1:<port>");
-  return start({ ...options, credential: canary, upstream: new URL(standInHost) });
+  return start({ ...options, credential: canary, upstream: new URL(standInHost), standIn: true });
 }
 
-async function start({ provider, credential: key, upstream, prices, ceilingMicroUsd, socketPath, stateFile = null }) {
+async function start({
+  provider,
+  credential: key,
+  upstream,
+  prices,
+  ceilingMicroUsd,
+  socketPath,
+  stateFile = null,
+  job = null,
+  standIn,
+}) {
+  if (job !== null && jobProblems(job).length > 0) throw new Error(`not a job: ${jobProblems(job).join("; ")}`);
   const rules = PROVIDERS[provider];
   const problems = priceProblems(prices);
   if (problems.length) throw new Error(`the ${provider} prices: ${problems.join("; ")}`);
@@ -461,13 +499,24 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
     models: {},
   };
   let stopped = null;
+  /** `close()` was called: no more work is taken. */
+  let closing = false;
+  /** Every call that was taken is accounted for, and nothing more is written. */
+  let closed = false;
+  /** The calls that are being handled: each may still change the counts and write them. */
+  let handling = 0;
+  /** Called when the last of them is over, while `close()` waits for that. */
+  let whenSettled = null;
   /** Billed calls that do not fit yet, in the order they came: `{ worst, go(reason | null) }`. */
   const waiting = [];
 
   const state = () => ({
     provider,
+    standIn,
+    job,
     ceilingMicroUsd,
     stopped,
+    closed,
     waiting: waiting.length,
     // A model whose single call can never fit under this ceiling is never called.
     neverFits: Object.keys(prices).filter((model) => worstCaseMicroUsd(prices[model]) > ceilingMicroUsd),
@@ -483,8 +532,9 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
   };
   const fits = (worst) => totals.spentMicroUsd + totals.reservedMicroUsd + worst <= ceilingMicroUsd;
   const whyStopped = () => ["stopped", `the ${provider} proxy has stopped forwarding: ${stopped}`];
+  const whyClosing = () => ["closing", `the ${provider} proxy is closing and forwards nothing more`];
   const whyNoRoom = () => [
-    "spend-ceiling",
+    SPEND_CEILING,
     `the call's worst case does not fit under the run's ${provider} spend ceiling`,
   ];
 
@@ -493,6 +543,7 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
     while (waiting.length) {
       const [next] = waiting;
       if (stopped) next.go(whyStopped());
+      else if (closing) next.go(whyClosing());
       else if (fits(next.worst)) {
         totals.reservedMicroUsd += next.worst;
         next.go(null);
@@ -635,7 +686,7 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
     });
   }
 
-  const server = createServer(async (req, res) => {
+  const handle = async (req, res) => {
     try {
       const at = req.url.indexOf("?");
       const pathname = at < 0 ? req.url : req.url.slice(0, at);
@@ -676,6 +727,8 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
 
       if (!route.billed) {
         if (stopped) return refuse(res, 403, ...whyStopped());
+        // A proxy that is closing takes no more work. (A billed call is told so where it asks for room.)
+        if (closing) return refuse(res, 403, ...whyClosing());
         await forward({ path: pathname + query, worst: null, model, headers, body: received, res });
         return save();
       }
@@ -723,21 +776,60 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
       if (!res.headersSent) refusal(res, 500, "proxy-error", `the ${provider} proxy failed`);
       else res.destroy();
     }
+  };
+  const server = createServer(async (req, res) => {
+    handling++;
+    try {
+      await handle(req, res);
+    } finally {
+      handling--;
+      if (handling === 0) whenSettled?.();
+    }
   });
   rmSync(socketPath, { force: true });
   server.listen(socketPath);
   await once(server, "listening");
   chmodSync(socketPath, 0o600);
   save();
+  /** What `close()` gives, once it was called. */
+  let shut = null;
 
   return {
     socketPath,
     state,
-    async close() {
-      server.closeAllConnections();
-      server.close();
-      await once(server, "close");
-      save();
+    /**
+     * Stops taking work, waits at most `settleMs` for the calls that were taken to be accounted
+     * for, and shuts the proxy. Resolves to whether the state it left is the last one
+     * (`closed: true`). Called again, it gives what the first call gives.
+     */
+    close({ settleMs = CLOSE_SETTLE_MS } = {}) {
+      if (!Number.isSafeInteger(settleMs) || settleMs < 0)
+        throw new Error("how long closing waits is a whole number of milliseconds");
+      shut ??= (async () => {
+        closing = true;
+        // The calls that wait for room are told now, and no connection is taken from here on.
+        admitWaiting();
+        const shutServer = once(server, "close");
+        server.close();
+        server.closeIdleConnections();
+        // Until no call is being handled, or the time is over.
+        let timer;
+        await new Promise((resolve) => {
+          if (handling === 0) return resolve();
+          whenSettled = resolve;
+          timer = setTimeout(resolve, settleMs);
+        });
+        clearTimeout(timer);
+        whenSettled = null;
+        // Every connection is ended, so no call can come after this. Where none is being handled
+        // either, nothing is left that could write: what is written now is the last state.
+        server.closeAllConnections();
+        closed = handling === 0;
+        save();
+        await shutServer;
+        return closed;
+      })();
+      return shut;
     },
   };
 }
@@ -745,9 +837,11 @@ async function start({ provider, credential: key, upstream, prices, ceilingMicro
 function usage() {
   return [
     "usage: node provider-proxy.js --provider <anthropic|openai> --prices <file> --ceiling-micro-usd <n>",
-    "                              --socket <file> [--state-file <file>]",
+    "                              --socket <file> [--state-file <file>] [--job <file>] [--settle-ms <n>]",
     "       The key is read from the provider's environment variable and from nowhere else,",
-    "       and is sent to the provider's host and nowhere else.",
+    "       and is sent to the provider's host and nowhere else. Told to end (SIGTERM, SIGINT), it",
+    "       waits --settle-ms for the calls it took to be accounted for, and ends with 1 where they",
+    "       were not: the state it leaves then does not say it is closed.",
     "",
     "       node provider-proxy.js ... --stand-in-host http://127.0.0.1:<port>",
     `       A stand-in for tests: it sends the canary in ${STAND_IN_CANARY_ENV} to that host,`,
@@ -777,6 +871,8 @@ async function main(argv, env) {
   const rules = PROVIDERS[options.provider];
   if (!rules || !options.prices || !options.socket || options["ceiling-micro-usd"] === undefined)
     throw new Error(usage());
+  if (options["settle-ms"] !== undefined && !/^(0|[1-9][0-9]{0,8})$/.test(options["settle-ms"]))
+    throw new Error(usage());
   const from = standIn ? STAND_IN_CANARY_ENV : rules.keyEnv;
   const credential = env[from];
   delete env[from];
@@ -788,6 +884,7 @@ async function main(argv, env) {
     ceilingMicroUsd: Number(options["ceiling-micro-usd"]),
     socketPath: options.socket,
     stateFile: options["state-file"] ?? null,
+    job: options.job === undefined ? null : readJob(options.job),
   };
   const proxy = standIn
     ? await startStandInProxy({ ...shared, canary: credential, standInHost: options["stand-in-host"] })
@@ -797,7 +894,13 @@ async function main(argv, env) {
     console.error(
       `one call's worst case is over the ceiling for: ${neverFits.join(", ")}. Nothing is forwarded for these.`,
     );
-  const stop = () => proxy.close().then(() => process.exit(0));
+  // A proxy that was shut with calls unaccounted for did not leave its last state: that is said, and it ends with 1.
+  const settleMs = options["settle-ms"] === undefined ? CLOSE_SETTLE_MS : Number(options["settle-ms"]);
+  const stop = () =>
+    proxy.close({ settleMs }).then((last) => {
+      if (!last) console.error("the proxy was shut with calls that were not accounted for: its state is not its last");
+      process.exit(last ? 0 : 1);
+    });
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
 }
