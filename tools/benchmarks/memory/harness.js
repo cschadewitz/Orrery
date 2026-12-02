@@ -138,8 +138,11 @@ export const refusedForCeiling = (provider, calls) =>
 
 /**
  * Why a run is not started on a proxy that has refused a call for its spend ceiling, said as
- * its failure with the reason `accounting`. What a proxy has spent does not go down, so the
- * call it refused would be refused again; no agent is started to find that out.
+ * its failure with the reason `accounting`. This is the benchmark's rule, and a cautious one.
+ * What a proxy has spent does not go down, so a call with the refused call's worst case or a
+ * greater one would be refused again; a call with a smaller worst case might still fit, and
+ * no run is started to try one. The failure says a run was not started. It does not say that
+ * nothing more would have been forwarded.
  */
 export const ceilingReached = (provider) =>
   `the ${provider} proxy has refused a call for its spend ceiling, and no run is started on it after that`;
@@ -615,7 +618,8 @@ export async function runOne({
           if (first.stopped)
             throw new RunFailure("accounting", `the ${provider} proxy has stopped forwarding: ${first.stopped}`);
           // Nor is one started on a proxy that has refused a call for its ceiling, in this run
-          // of the benchmark or in one before it: the next such call would be refused as well.
+          // of the benchmark or in one before it. That is a rule and not a finding: a cheaper
+          // call might still fit (`ceilingReached`).
           if ((first.refused[SPEND_CEILING] ?? 0) > 0) throw new RunFailure("accounting", ceilingReached(provider));
           hosted.set(provider, { backend: hostedBackend({ provider, socketPath }), stateFile, first, last: first });
         }
@@ -964,8 +968,9 @@ function diagnosticReasons({ side, definitions, runs }) {
  *
  * Money is the other thing a benchmark can run out of. A run in which a proxy refused a call
  * for its spend ceiling is `incomplete` with the reason `accounting` (`refusedForCeiling`), and
- * no run after it is started on that proxy (`ceilingReached`): the proxy's own count of what it
- * has refused is read as each run begins, so that holds across benchmarks on one proxy too.
+ * by rule no run after it is started on that proxy (`ceilingReached`), whether or not a
+ * cheaper call would still fit: the proxy's own count of what it has refused is read as each
+ * run begins, so that holds across benchmarks on one proxy too.
  */
 export async function runBenchmark({
   definitionDirs,

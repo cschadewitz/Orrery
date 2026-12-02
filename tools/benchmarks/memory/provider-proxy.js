@@ -350,7 +350,7 @@ export function costMicroUsd(price, tokens) {
  * What a call is refused as, in the proxy's count of what it refused, when its worst case does
  * not fit under the ceiling. It is refused so only when no other call is outstanding, so
  * nothing more can come back: what is spent does not go down, and a call with that worst case
- * or a greater one is refused from then on.
+ * or a greater one is refused from then on. A call with a smaller worst case can still fit.
  */
 export const SPEND_CEILING = "spend-ceiling";
 
