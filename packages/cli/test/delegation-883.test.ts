@@ -1013,6 +1013,8 @@ edges:
   }, 180_000);
 });
 
+type AnswerOptions = { keep?: boolean; onAnswer?: () => void };
+
 describe("delegation through a proxy the test controls (#883)", () => {
   let remote: TestDaemon;
   let token: string;
@@ -1057,11 +1059,11 @@ describe("delegation through a proxy the test controls (#883)", () => {
       tamper?: { method: string; from: string; to: string } | undefined;
       /**
        * Answer the next call of `method` with `result`, or refuse it with `error`, instead of the
-       * remote's own answer.
+       * remote's own answer; every call while `keep` is set. `onAnswer` runs before the answer is sent.
        */
       answer?:
-        | { method: string; result: unknown; error?: undefined }
-        | { method: string; result?: undefined; error: { code: string; message: string } }
+        | ({ method: string; result: unknown; error?: undefined } & AnswerOptions)
+        | ({ method: string; result?: undefined; error: { code: string; message: string } } & AnswerOptions)
         | undefined;
       /**
        * Once a stream has carried this method, the next request on that same stream is never
@@ -1150,8 +1152,9 @@ describe("delegation through a proxy the test controls (#883)", () => {
         }
         if (rules.answer && text.includes(`"method":"${rules.answer.method}"`)) {
           // Answered here, never sent on: the remote does nothing for this call.
-          const { result, error } = rules.answer;
-          rules.answer = undefined;
+          const { result, error, keep, onAnswer } = rules.answer;
+          if (!keep) rules.answer = undefined;
+          onAnswer?.();
           const split = text.indexOf("\r\n\r\n");
           const id = (JSON.parse(split === -1 ? text : text.slice(split + 4)) as { id: unknown }).id;
           const body = JSON.stringify(
@@ -1619,6 +1622,54 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await session.close();
     await proxy.close();
   }, 120_000);
+
+  it("stops sending and reading a busy-refused cancel once its bound is spent, and does not settle it cancelled", async () => {
+    // The remote refuses every cancel as busy. Its first refusal moves this session's clock past
+    // the cancel's 30 s bound: nothing more may be sent or read, and the run is not taken as
+    // cancelled.
+    const proxy = await proxied();
+    const receipts = new DelegationReceipts(join(work, "receipts-cancel-bound"));
+    let offset = 0;
+    const clock = { now: () => Date.now() + offset, isoNow: () => new Date(Date.now() + offset).toISOString() };
+    const session = await open(proxy.transport(), receipts, { agent: agentFor("remote-gated"), clock });
+    const notes: string[] = [];
+    session.onUpdate((e) => notes.push(e.summary.text ?? ""));
+    const abort = new AbortController();
+    const running = session.prompt("ignored", {
+      timeoutMs: 60_000,
+      signal: abort.signal,
+      turn: turn("run_cancel_bound", join(work, "cancel-bound", "report.md")),
+    });
+    await until("admission", async () => (notes.some((n) => n.startsWith("Delegated to")) ? true : undefined));
+    const remoteRunId = receipts.read("run_cancel_bound", "run_cancel_bound_step1")!.remoteRunId!;
+    let readsAfter: number | undefined;
+    proxy.state.rules.answer = {
+      method: "runs.cancel",
+      keep: true,
+      error: { code: "RUN_LEASED_ELSEWHERE", message: "run is being interpreted by pid 1 on remote" },
+      onAnswer: () => {
+        offset += 31_000;
+        readsAfter ??= (proxy.state.paramsByMethod["runs.get"] ?? []).length;
+      },
+    };
+    const started = Date.now();
+    abort.abort();
+    // The turn ends as cancelled, at once: the bound is spent, so nothing more is awaited.
+    await expect(running).resolves.toMatchObject({ stopReason: "cancelled" });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    // One cancel, refused, and nothing sent or read after the bound ran out.
+    expect(proxy.state.paramsByMethod["runs.cancel"] ?? []).toHaveLength(1);
+    expect((proxy.state.paramsByMethod["runs.get"] ?? []).length).toBe(readsAfter);
+    expect(receipts.read("run_cancel_bound", "run_cancel_bound_step1")).not.toMatchObject({
+      state: "settled",
+      outcome: "cancelled",
+    });
+    proxy.state.rules.answer = undefined;
+    await session.close();
+    await proxy.close();
+    // The remote run was never cancelled; end it here so it holds nothing.
+    await call(remote, "runs.cancel", { runId: remoteRunId });
+  }, 60_000);
 
   it("refuses an artifact copy that does not match the remote's record of it", async () => {
     const proxy = await proxied();
