@@ -431,7 +431,7 @@ describe.skipIf(process.platform === "win32" || typeof process.getuid !== "funct
       const prepared = await setup.prepare(review.review.id, current);
       expect(prepared).toEqual({ state: "prepared", project, workspace, sample: FIRST_RUN_SAMPLE });
       expect(prepareConnection).not.toHaveBeenCalled();
-      expect((await readdir(workspace)).sort()).toEqual(["first-run", "orca.config.yaml"]);
+      expect((await readdir(workspace)).sort()).toEqual(["first-run", "orca.config.yaml", "templates", "workflows"]);
       const assets = (await readdir(join(workspace, "first-run"))).sort();
       expect(assets).toEqual(["instruction.md", "result.json", "task.json", "workflow.yaml"]);
       let bytes = (await stat(join(workspace, "orca.config.yaml"))).size;
