@@ -116,7 +116,11 @@ preview form (`template-authoring/preview-form.ts`) asks for what the previewed 
 and the partials it includes read: a body for each artifact it requires or names, a value for each
 context path, and a list, one item per line, for each path a `{{#each}}` walks. Nothing real is
 read. When the daemon cannot render the preview, it says why (an unknown function, a bound it
-hit), and the editor shows that reason. **Insert variable** (`template-authoring/variables.ts`) puts what a template
+hit), and the editor shows that reason. That preview is the prompt template alone. The prompt a
+step sends, with the instruction paragraph and deliverables block the engine appends, is in the
+workflow editor's inspector under **Prompt this step sends**
+(`workflow/editor/step-prompt-preview.tsx`): it is the dry run's own prompt for that step, read
+from a dry run of the draft's current revision, so it is the text the dry run records. **Insert variable** (`template-authoring/variables.ts`) puts what a template
 can read at the cursor: the artifacts it declares in `requires:` first, then the documented context
 (`docs/DATA-MODEL.md`, "Expression / template context"), then the catalog's partials by exact id. The mounted flow (`template-authoring/surface.tsx`) changes a template in one
 review and one confirmation (#1380):

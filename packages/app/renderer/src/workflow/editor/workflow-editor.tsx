@@ -41,6 +41,7 @@ import { EditorCanvas, type CanvasHandle, type EditorSelection } from "./editor-
 import { EditorInspector, type InspectorHandle } from "./editor-inspector.js";
 import { EditorSidebar, ValidationPanel, type PaletteHandle } from "./editor-panels.js";
 import { DryRunPanel, traceOf } from "./dry-run-panel.js";
+import { stepPrompts } from "./step-prompt-preview.js";
 import { useWorkflowDraft } from "./use-workflow-draft.js";
 import { registerWorkflowFolder } from "../new-workflow.js";
 import "./editor.css";
@@ -183,8 +184,34 @@ function Editor({
   >(undefined);
   const [dryNotice, setDryNotice] = useState<string | undefined>(undefined);
   const dryRequest = useRef(0);
+  /* The fixtures the last dry run was asked with, and the scope they were given in (#1380): the
+     inspector's step preview reuses them across revisions of the same draft, owner, daemon target
+     and grant, and starts from none once any of those moves. */
+  // Above the "does not parse" return, as every hook here is, so the hook order never changes.
+  const [registering, setRegistering] = useState(false);
+  const lastFixtures = useRef<
+    | {
+        fixtures: DryRunFixtures;
+        workflowId: string;
+        owner: string;
+        epoch: number | undefined;
+        authority: number | undefined;
+      }
+    | undefined
+  >(undefined);
+  const fixturesInScope = (): DryRunFixtures => {
+    const last = lastFixtures.current;
+    return last &&
+      last.workflowId === draft.workflowId &&
+      last.owner === draft.owner.principalId &&
+      last.epoch === window.orca.daemonConnection?.read().epoch &&
+      last.authority === window.orca.connection.read().authority
+      ? last.fixtures
+      : {};
+  };
   const invalidateDry = useCallback(() => {
     dryRequest.current += 1;
+    lastFixtures.current = undefined;
     setDryResult(undefined);
     setDryNotice(undefined);
   }, []);
@@ -398,7 +425,6 @@ function Editor({
       setReview({ value: result, request, targetEpoch });
   };
 
-  const [registering, setRegistering] = useState(false);
   const registerFolder = async (pattern: string, key: "workflows" | "templates" = "workflows") => {
     setRegistering(true);
     const outcome = await registerWorkflowFolder(pattern, key);
@@ -438,6 +464,7 @@ function Editor({
       epoch: window.orca.daemonConnection?.read().epoch,
       authority: window.orca.connection.read().authority,
     };
+    lastFixtures.current = { fixtures, ...scope };
     const current = (): boolean => {
       const now = latest.current;
       return (
@@ -767,6 +794,16 @@ function Editor({
             templateIds={templateIds}
             onOpenConfig={onOpen ? () => onOpen(configUrl()) : undefined}
             workflowScope={workflowScopeSupported(daemonProtocol)}
+            stepPrompt={
+              !readOnly && canDryRun && path.length === 0
+                ? {
+                    prompts: stepPrompts(shownDry, draft.revision),
+                    busy: controller.busy,
+                    onPreview: () => void dryRun(fixturesInScope()),
+                    disabledReason: errors > 0 ? "Fix the validation errors first" : undefined,
+                  }
+                : undefined
+            }
             onApply={apply}
             onSelect={setSelection}
             onDelete={remove}

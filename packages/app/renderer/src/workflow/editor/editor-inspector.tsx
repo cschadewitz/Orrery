@@ -33,6 +33,7 @@ import { CapabilityScopeEditor } from "./capability-scope-editor.js";
 import { readScope, type CapabilityChoices } from "./capability-scope.js";
 import { readSelector, type AgentChoices } from "./step-choices.js";
 import { SaveAsTemplateDialog, useSaveAsTemplateReason } from "./save-as-template-dialog.js";
+import { StepPromptPreview, type StepPromptSource } from "./step-prompt-preview.js";
 
 export interface InspectorHandle {
   /** F2: put the cursor in the selected node's name. */
@@ -64,6 +65,11 @@ export interface EditorInspectorProps {
    * (#1374). The draft lives on the daemon, so leaving the editor keeps it. Absent, no action.
    */
   onOpenConfig?: (() => void) | undefined;
+  /**
+   * The prompt an agent step sends, from a dry run of this draft (#1380). Absent where dry runs
+   * are unavailable or in a nested graph.
+   */
+  stepPrompt?: StepPromptSource | undefined;
   /** Whether the daemon takes a workflow-level capability scope (protocol 2.10). */
   workflowScope?: boolean;
   /** Registered workflow ids, for a subworkflow's target. */
@@ -257,6 +263,7 @@ function NodeInspector({
   agentChoices,
   templateIds,
   onOpenConfig,
+  stepPrompt,
   onApply,
   onSelect,
   onDelete,
@@ -432,6 +439,7 @@ function NodeInspector({
             </Button>
           </div>
         )}
+        {node.type === "agent" && !removed && stepPrompt && <StepPromptPreview nodeId={node.id} source={stepPrompt} />}
         {savingAs && inlinePrompt !== undefined && (
           <SaveAsTemplateDialog
             stepName={typeof node.raw.name === "string" && node.raw.name.trim() !== "" ? node.raw.name : node.id}
