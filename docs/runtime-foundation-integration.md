@@ -74,7 +74,12 @@ acquire another caller's identity. The verified actor is also recorded on `run.c
 `human.answered` and explicit `run.cancelled` events; caller-supplied actor fields are not
 accepted as identity. Since #365 the public log keeps only the principal ID of every
 `actor` (and of a journal `decision.actor`): the credential ID stays in the sealed execution
-record, where resume and admission checks read it. `runs.get` and `runs.list` show the
+record, where resume and admission checks read it. Logs written before #365 keep their
+credential IDs on disk: nothing rewrites them, and no supported migration does yet. Every
+public reader scrubs them instead (`publicEvent` in `@orca/core`, applied by `runs.events`
+and by the `event.appended` notification, live and on replay), while exact-event
+synchronization and the sealed resume and admission paths read the rows unchanged.
+`runs.get` and `runs.list` show the
 principal as `startedBy` and `cancelledBy` (protocol 2.14). Visibility still follows the
 durable `ownership.json` record, which `forget` can correct; a root's `run.created.actor`
 is a second witness, and a root whose log names a different principal is owned by nobody.

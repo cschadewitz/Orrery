@@ -61,6 +61,39 @@ export function publicActor(actor: MutationActor): RunActor {
 }
 
 /**
+ * A payload as the public log and every public view of it show it (#365): a top-level `actor`
+ * and a journal `decision.actor` keep their principal id only. Returns the same object when
+ * there is nothing to scrub. Appends apply it before writing; readers that disclose events
+ * apply it again, because logs written before #365 still hold credential ids on disk.
+ */
+export function publicActors<P>(payload: P): P {
+  if (!payload || typeof payload !== "object") return payload;
+  const record = payload as Record<string, unknown>;
+  const decision = record.decision;
+  const decided =
+    decision && typeof decision === "object"
+      ? MutationActorSchema.safeParse((decision as { actor?: unknown }).actor)
+      : undefined;
+  const actor = "actor" in record ? MutationActorSchema.safeParse(record.actor) : undefined;
+  const scrubActor = actor?.success && Object.keys(actor.data).length > 1 ? actor.data : undefined;
+  const scrubDecision = decided?.success && Object.keys(decided.data).length > 1 ? decided.data : undefined;
+  if (!scrubActor && !scrubDecision) return payload;
+  return {
+    ...record,
+    ...(scrubActor ? { actor: publicActor(scrubActor) } : {}),
+    ...(scrubDecision
+      ? { decision: { ...(decision as Record<string, unknown>), actor: publicActor(scrubDecision) } }
+      : {}),
+  } as P;
+}
+
+/** An event as a public reader receives it: `publicActors` applied to its payload (#365). */
+export function publicEvent<E extends { payload: unknown }>(event: E): E {
+  const payload = publicActors(event.payload);
+  return payload === event.payload ? event : { ...event, payload };
+}
+
+/**
  * The most characters of one tool call body - its args, or its result - that go
  * into the event log. A tool that reads a 48,000-character file must not put the
  * file in the log: the log is replayed in full on every read of a run, and it is

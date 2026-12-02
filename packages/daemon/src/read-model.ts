@@ -39,6 +39,7 @@ import {
   type ErrorInfo,
   type HumanInputRequest,
   type OrcaEvent,
+  publicEvent,
   type Request,
   type RunState,
   type RunSummary,
@@ -763,7 +764,8 @@ export class ReadModel {
     const first = page[0];
     const last = page[page.length - 1];
     return {
-      events: page,
+      // A log written before #365 still holds credential ids on disk; no reader is shown one.
+      events: page.map(publicEvent),
       ...(last ? { nextCursor: last.seq } : {}),
       ...(first ? { prevCursor: first.seq } : {}),
       hasMore,

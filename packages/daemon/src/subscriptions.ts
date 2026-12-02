@@ -23,7 +23,7 @@
  */
 import type { ConfigGenerationStatus } from "@orca/protocol";
 
-import type { OrcaEvent } from "@orca/core";
+import { publicEvent, type OrcaEvent } from "@orca/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -291,7 +291,9 @@ export class Subscription {
   }
 
   /** Route one event, returning how many frames it produced. */
-  private deliver(event: OrcaEvent): number {
+  private deliver(raw: OrcaEvent): number {
+    // A log written before #365 still holds credential ids on disk; no subscriber is sent one.
+    const event = publicEvent(raw);
     if (this.stopped) return 0;
     if (event.type === "agent.update") return this.batch(event);
     // Order over latency: anything held for this run goes first, so frames stay in seq order.
