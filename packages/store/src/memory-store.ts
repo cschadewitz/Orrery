@@ -58,13 +58,17 @@ const APPEND_ATTEMPTS = 8;
 
 export interface MemoryAppendOptions {
   /**
-   * Secret values this write must not keep: the resolved secrets of the run or session it came
-   * from, the same values its run records are redacted of. Each occurrence in the event's text
-   * (an entry's text, why and source quotes, a stale mark's or level move's reason) becomes
-   * `[REDACTED]` before the event is checked or written. Ids, topics and refs are not text and
-   * are left alone.
+   * Secret values this write must not keep, in the same shape run redaction takes
+   * (`ExecutionSensitivity.secrets`): the resolved secrets of the run or session the memory came
+   * from, nested values and numbers or booleans included, redacted exactly as that run's records
+   * are (`redactExecutionValue`). Each occurrence in the event's text (an entry's text, why and
+   * source quotes, a stale mark's or level move's reason) becomes `[REDACTED]` before the event
+   * is checked or written.
+   *
+   * Ids, topics, refs, owners and places are trusted metadata and are not scanned: the caller
+   * (#1395) must not put a secret in one, and must enforce that before it enables writes.
    */
-  readonly secrets?: readonly string[];
+  readonly secrets?: readonly unknown[];
 }
 
 export interface MemoryJournal {
@@ -187,12 +191,14 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
   }
 }
 
-/** `input` with every occurrence of a secret in its text replaced by `[REDACTED]`. */
-export function redactMemoryText(input: MemoryEventInput, secrets: readonly string[]): MemoryEventInput {
-  const values = secrets.filter((secret) => typeof secret === "string" && secret.length > 0);
-  if (!values.length) return input;
+/**
+ * `input` with every occurrence of a secret in its text replaced by `[REDACTED]`, by the
+ * redaction run records get (`redactExecutionValue`, over the same `secrets`).
+ */
+export function redactMemoryText(input: MemoryEventInput, secrets: readonly unknown[]): MemoryEventInput {
+  if (!secrets.length) return input;
   const text = <T extends string | undefined>(value: T): T =>
-    (value === undefined ? value : redactExecutionValue(value, values));
+    value === undefined ? value : redactExecutionValue(value, secrets);
   switch (input.type) {
     case "memory.added": {
       const { entry } = input.payload;

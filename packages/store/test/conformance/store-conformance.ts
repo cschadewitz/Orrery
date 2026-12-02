@@ -725,6 +725,29 @@ export function runStoreConformance(backend: ConformanceBackend): void {
         expect((await journal.state("ws")).entries.mem_2!.text).toBe("text of mem_2");
       });
 
+      it("takes secrets in the shape run redaction does: nested values, numbers and booleans", async () => {
+        const b = await create();
+        // Fixture values, not real secrets: a structured secret, a numeric PIN, a nested list.
+        const secrets: unknown[] = [{ api: { token: "nested-zebra-token" } }, 739215, ["listed-zebra-value"]];
+        // As in run records, a structured secret's keys are redacted too ("api", "token").
+        const text = "the token nested-zebra-token, pin 739215, and listed-zebra-value";
+        await b
+          .stores()
+          .memory!.append(
+            "ws",
+            { type: "memory.added", origin: { kind: "agent" }, payload: { entry: { ...entry("mem_1"), text } } },
+            { secrets },
+          );
+        // Read back through another handle: what was persisted, not what the append returned.
+        const stored = (await b.stores().memory!.state("ws")).entries.mem_1!;
+        expect(stored.text).toBe("the [REDACTED] [REDACTED], pin [REDACTED], and [REDACTED]");
+        if (b.dir) {
+          const bytes = await everyByte(b.dir);
+          for (const value of ["nested-zebra-token", "739215", "listed-zebra-value"])
+            expect(bytes).not.toContain(value);
+        }
+      });
+
       it("never appends a record only a purge writes", async () => {
         const b = await create();
         const journal = b.stores().memory!;
