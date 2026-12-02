@@ -423,7 +423,7 @@ describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
   });
 });
 
-describe("memory benchmark: a qualified report made again from its artifact", () => {
+describe.skipIf(!hasJq)("memory benchmark: a qualified report made again from its artifact", () => {
   /** The artifact of a run: its evidence files under `evidence/`, and the qualified report beside them. */
   const artifact = (made, { report = bytesOf(qualify({ files: filesOf(made), gate, lockSha256 })), also = [] } = {}) =>
     zipOf([
