@@ -11,6 +11,18 @@
  * an arm only when everything holds; anything else (a missing configuration, an incomplete
  * run, a figure that was not measured, another gate file) is not a pass and ends the streak.
  *
+ * The verdict is made of two things that are kept apart. One is the arithmetic: what the
+ * figures of a report say against the thresholds (`compareRun`), and how many passes in a row
+ * that makes (`streaksOf`). It says nothing of whether a report counts, and is exported so
+ * that it can be tried on figures that are made up. The other is what counts (`evaluateRun`):
+ * only a valid report (report.js `validateReport`) whose cost, leaks and grades all qualify.
+ * `evaluateGate` is the two together, and there is no way to ask it for the arithmetic alone.
+ *
+ * **No report counts today.** A valid report of the report's schema as it is names a reason
+ * against its cost, whatever it is (report.js, "Evidence": nothing shows the proxies' counts
+ * to be the gateway's), and a report that says otherwise is not a valid one. So `evaluateGate`
+ * passes on no history, and that is held by a test and not only by this sentence.
+ *
  * A comparison is between rows, not between sets. Within a report, a configuration's two arms
  * must each have exactly one run per task and seed, and the two runs of a task and seed must be
  * pinned alike: the same task revision and digest, the same agents, adapters and models. Three
@@ -26,14 +38,15 @@
  * a report counts only when its cost, leaks and grades all qualify, which means they were
  * collected outside the account that ran the agents; a report that does not say so for all
  * three, or that names a reason against one of them (report.js `qualified`), is diagnostic and
- * is never a pass.
+ * is never a pass. A report that is not a valid report is not compared at all: nothing is
+ * computed from what it holds, and of what is wrong with it only the count is said.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { QUALIFYING, qualified } from "./report.js";
+import { QUALIFYING, qualified, validateReport } from "./report.js";
 
 export const GATE_FILE = join(dirname(fileURLToPath(import.meta.url)), "gate.json");
 export const GATE_SCHEMA_VERSION = 1;
@@ -281,8 +294,12 @@ function pinsOf(gate, report, arm) {
   );
 }
 
-/** One scheduled run against the gate: for each candidate arm, whether it passed and why not. */
-export function evaluateRun(gate, report) {
+/**
+ * The arithmetic of one report against the gate: for each candidate arm, whether its figures
+ * clear the thresholds and why not. This says nothing of whether the report counts, and is not
+ * a verdict on it: `evaluateRun` is.
+ */
+export function compareRun(gate, report) {
   const stamped = report.gate?.digest === gate.digest;
   const arms = {};
   for (const arm of gate.arms.candidates) {
@@ -292,9 +309,6 @@ export function evaluateRun(gate, report) {
       : [
           `the run was made under another gate file (${report.gate?.digest ?? "none"}, revision ${report.gate?.revision ?? "unknown"})`,
         ];
-    // What the account that ran the agents collected about itself is diagnostic, never a pass.
-    const diagnostic = QUALIFYING.filter((what) => !qualified(report, what));
-    if (diagnostic.length) reasons.push(`the report is diagnostic: its ${diagnostic.join(", ")} do not qualify`);
     for (const [rule, ids] of [
       ["must-pass", gate.configurations.mustPass],
       ["no-regression", gate.configurations.noRegression],
@@ -309,13 +323,45 @@ export function evaluateRun(gate, report) {
 }
 
 /**
- * The verdict over `history`, the scheduled runs' reports oldest first. An arm passes when the
- * latest `consecutiveRuns` reports each pass for it and share their pins; the gate passes when
- * a candidate arm does. `streak` counts back from the latest report and stops at the first
- * report that did not pass or was pinned differently.
+ * One scheduled run against the gate: for each candidate arm, whether it passed and why not.
+ * A report that is not a valid report does not pass and is not compared. A valid one passes
+ * for an arm when its cost, leaks and grades all qualify and its figures clear the thresholds.
  */
-export function evaluateGate(gate, history) {
-  const evaluated = history.map((report) => evaluateRun(gate, report));
+export function evaluateRun(gate, report) {
+  const wrong = validateReport(report).length;
+  if (wrong) {
+    const reasons = [`the report is not a valid report (${wrong} wrong with it)`];
+    return {
+      arms: Object.fromEntries(
+        gate.arms.candidates.map((arm) => [
+          arm,
+          { pass: false, reasons: [...reasons], configurations: {}, pins: null },
+        ]),
+      ),
+    };
+  }
+  // What the account that ran the agents collected about itself is diagnostic, never a pass.
+  const diagnostic = QUALIFYING.filter((what) => !qualified(report, what));
+  const not = diagnostic.length ? [`the report is diagnostic: its ${diagnostic.join(", ")} do not qualify`] : [];
+  const compared = compareRun(gate, report);
+  return {
+    arms: Object.fromEntries(
+      Object.entries(compared.arms).map(([arm, each]) => [
+        arm,
+        { ...each, pass: each.pass && not.length === 0, reasons: [...not, ...each.reasons] },
+      ]),
+    ),
+  };
+}
+
+/**
+ * The streaks of `evaluated`, one entry per run, oldest first, each as `evaluateRun` or
+ * `compareRun` gives it. An arm passes when the latest `consecutiveRuns` entries each pass for
+ * it and share their pins; the gate passes when a candidate arm does. `streak` counts back
+ * from the latest entry and stops at the first that did not pass or was pinned differently.
+ * This is arithmetic over what it is given: whether a run counts is in the entries.
+ */
+export function streaksOf(gate, evaluated) {
   const arms = {};
   for (const arm of gate.arms.candidates) {
     const latest = evaluated.at(-1)?.arms[arm] ?? null;
@@ -335,7 +381,18 @@ export function evaluateGate(gate, history) {
   return {
     pass: Object.values(arms).some((arm) => arm.pass),
     gate: { revision: gate.revision, digest: gate.digest },
-    runs: history.length,
+    runs: evaluated.length,
     arms,
   };
+}
+
+/**
+ * The verdict over `history`, the scheduled runs' reports oldest first: the streaks of what
+ * `evaluateRun` says of each. Only a valid report whose figures all qualify can be a pass.
+ */
+export function evaluateGate(gate, history) {
+  return streaksOf(
+    gate,
+    history.map((report) => evaluateRun(gate, report)),
+  );
 }

@@ -3,6 +3,12 @@
 # are written out as data (tools/test/memory-benchmark-*verdict*.test.js). No check is made
 # for them, nothing is sandboxed, no work is run, and no secret is named or needed.
 #
+# The program that makes those verdicts again from a job's files (tools/benchmarks/memory/
+# qualify.js) is tried here as well, on the same reports written out as data
+# (tools/test/memory-benchmark-qualify.test.js): it asks jq, so its tests are skipped without it.
+# A test that needs no jq is not in a file of this lane (the second control requires that every
+# test here is skipped without jq): it is in a file `pnpm test` runs everywhere.
+#
 # This is the lane that verifies the verdicts. jq is not part of the repository's setup
 # (`mise install` gives Node and pnpm), so in `pnpm test` those tests are skipped where there
 # is no jq. Here a step installs jq, and ORCA_MEMORY_BENCH_VERDICTS=required makes a jq that
@@ -17,7 +23,14 @@ on:
       - tools/benchmarks/memory/sandbox/*.jq
       - tools/test/memory-benchmark-grading-verdict.test.js
       - tools/test/memory-benchmark-boundary-verdicts.test.js
+      - tools/test/memory-benchmark-qualify.test.js
       - tools/test/memory-benchmark-verdicts.js
+      - tools/test/memory-benchmark-qualify-files.js
+      - tools/benchmarks/memory/qualify.js
+      - tools/benchmarks/memory/report.js
+      - tools/benchmarks/memory/job.js
+      - tools/benchmarks/memory/gate.js
+      - tools/benchmarks/memory/install-agents.js
       - tools/test/fixtures/memory-benchmark/**
       - .github/workflows/memory-benchmark-verdicts.yml
   pull_request:
@@ -26,7 +39,14 @@ on:
       - tools/benchmarks/memory/sandbox/*.jq
       - tools/test/memory-benchmark-grading-verdict.test.js
       - tools/test/memory-benchmark-boundary-verdicts.test.js
+      - tools/test/memory-benchmark-qualify.test.js
       - tools/test/memory-benchmark-verdicts.js
+      - tools/test/memory-benchmark-qualify-files.js
+      - tools/benchmarks/memory/qualify.js
+      - tools/benchmarks/memory/report.js
+      - tools/benchmarks/memory/job.js
+      - tools/benchmarks/memory/gate.js
+      - tools/benchmarks/memory/install-agents.js
       - tools/test/fixtures/memory-benchmark/**
       - .github/workflows/memory-benchmark-verdicts.yml
   workflow_dispatch:
@@ -43,6 +63,7 @@ env:
   TESTS: >-
     tools/test/memory-benchmark-grading-verdict.test.js
     tools/test/memory-benchmark-boundary-verdicts.test.js
+    tools/test/memory-benchmark-qualify.test.js
 
 jobs:
   verdicts:

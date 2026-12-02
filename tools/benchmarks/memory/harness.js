@@ -953,6 +953,8 @@ export async function runBenchmark({
     benchmark: "memory",
     gate: { revision: gate.revision, digest: gate.digest },
     job,
+    // The harness has no evidence of the job's other programs, and says so (qualify.js).
+    evidence: null,
     ...stamp(diagnosticReasons({ side, definitions, runs })),
     runs,
     volatile: {

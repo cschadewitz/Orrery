@@ -455,19 +455,22 @@ toward the three in a row only when all three qualified.
 
 The first half of the stamp is built. A report names, under each of the three, every reason it
 is diagnostic (`diagnostic`, with the reasons in `report.js`), and says a measurement
-qualifies exactly when no reason is named for it. The gate counts a report only when it says
-all three qualify and names no reason against any. The harness names the reasons from what it
+qualifies exactly when no reason is named for it. The gate counts a report only when it is a
+valid report (`validateReport`) that says all three qualify and names no reason against any.
+A report that says the proxies' counts were compared is not a valid one: a report of this
+schema holds nothing that would show it, so the gate is closed to every report until that is
+built, and does not rest on what a report says of itself. The harness names the reasons from what it
 knows of how it made the report: that it ran as the agents' account (`same-account`), that a
 check ran the work in a grader of its own account (`work-in-grader`), that the commits were
 `git`'s word on the agents' side (`commits-inside`), and one that it names in every report
 today:
 
-- `no-boundary-check`. The second half is not built. A report names the job it was made in
-  where the harness is given one (`run.js --job`), and that is all: nothing tells the harness
-  what that job's boundary checks and acceptance check found, so no report holds
-  those results, and none can qualify for anything. That is for the scheduled workflow
-  (step 5) to supply, and what it supplies is reviewed with it: the design is
-  [The job's evidence](#the-jobs-evidence).
+- `no-boundary-check`. The harness does not know what its job's boundary checks and
+  acceptance check found, and does not give its word for them. The second half of the stamp
+  is another program's, `qualify.js`, which takes the reason off from the files of the job:
+  [The job's evidence](#the-jobs-evidence). It is built but for the comparison of the proxies'
+  counts, so no cost qualifies and no report counts for the gate. The gate making a qualified
+  report again from a run's artifact is not built either.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
@@ -687,14 +690,17 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 
 ## The job's evidence
 
-**Status: a design, built in one part. It is the second half of the report's stamp ("How the
-gate is kept to it"), and part of step 5. Built: the job's identity (`job.js`), written by
-the job's first step and copied into every report the hosted job "Memory benchmark agents"
-writes, with a step that asks of each report whether it names the job. What a command wrote
-and the receipts of the stopped wrapper's control name no job and are not evidence. Built as
-well: the record of a locked install (`install-agents.js --locked --record`), which names the
-lock by its digest and the job, and which nothing reads yet. Not built: `qualify.js`, the gate making a qualified report again, `history.js`, and the
-scheduled workflow. No reason is taken off a report yet, and no figure qualifies.**
+**Status: part of step 5, and built in part. It is the second half of the report's stamp
+("How the gate is kept to it"). Built: the job's identity in every report (`job.js`; what a
+command wrote and the receipts of the stopped wrapper's control name no job and are not
+evidence), the record of a locked install, and `qualify.js` with every row of the table but the proxies', which
+never holds: `no-count-comparison` is named in every qualified report, a report that says
+that row held is not a valid report, and the gate counts only valid reports. No job runs
+`qualify.js` yet: it is tried on files that are made up (`memory-benchmark-qualify.test.js`,
+and `memory-benchmark-qualify-question.test.js` for what needs no `jq`).
+Not built: the step of the hosted job that runs it, the row of the proxies' counts, the gate
+making a qualified report again from an artifact, `history.js`, and the scheduled workflow
+itself. No report counts for the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
