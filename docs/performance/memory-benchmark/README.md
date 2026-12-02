@@ -191,8 +191,10 @@ runner that keeps it. An error that stops one of these programs (`run-inside.js`
 error's message can hold a path, a value given as `--env` or what a command wrote, and a job
 keeps the reports and the log. They say the stage they stopped at and a code, each one of a
 fixed list (`sandbox/stopped.js`), and of a probe that did not end well its status and how
-much it wrote. The job stops `run-outside.js` on purpose, with a marker, and compares what it
-then publishes with files committed here, byte for byte. The harness, the daemons, the agents and the stand-in model are all
+much it wrote. The job stops `run-outside.js` on purpose, with a marker
+(`sandbox/stopped-control.js`): what it then writes and prints is captured in a directory that
+is the control's alone, compared with files committed here, byte for byte, and only copies of
+what was verified are put where the job publishes from. The harness, the daemons, the agents and the stand-in model are all
 processes of that command, so the sandbox confines the agents and is not yet the boundary
 between the agents and a key: any other benchmark run is still the processes of one account
 described above.
