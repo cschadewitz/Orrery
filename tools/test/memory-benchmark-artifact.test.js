@@ -1,7 +1,9 @@
 /**
  * Reading a run's artifact (#1392, step 5: "The job's evidence" in
  * docs/performance/memory-benchmark/CREDENTIALS.md): an archive is data, and a file of it is
- * the bytes its directory names, whole, or it is not there.
+ * the bytes every record of the archive names for it, whole, or it is not there.
+ *
+ * The archives are made up, in memory (memory-benchmark-zip.js). None is a run's artifact.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -10,8 +12,10 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { filesOf } from "../benchmarks/memory/artifact.js";
-import { zipOf } from "./memory-benchmark-zip.js";
+import { deflateRawSync } from "node:zlib";
+
+import { DOS_HOSTS, filesOf } from "../benchmarks/memory/artifact.js";
+import { extraField, zipOf } from "./memory-benchmark-zip.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-artifact-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -20,6 +24,9 @@ const limit = 1024 * 1024;
 const text = (words) => Buffer.from(words, "utf8");
 const report = text('{ "status": "holds" }\n');
 const long = text("every row of it holds\n".repeat(400));
+/** The two forms that are read: as a stream, with a descriptor behind the data, and in place. */
+const STREAM = { flags: 0x8 };
+const PLACE = { flags: 0 };
 /** What the reader gives for the one file `name` of an archive of `entries`. */
 const read = (entries, name = "report.json", options = { limit }) => filesOf(zipOf(entries), [name], options)[name];
 
@@ -194,5 +201,116 @@ describe("memory benchmark: the files of an artifact", () => {
     expect(changed((copy) => void (copy[30] ^= 1))["report.json"]).toBeNull();
     expect(changed((copy) => void copy.writeUInt16LE(0, 8))["report.json"]).toBeNull();
     expect(changed((copy) => void copy.writeUInt16LE(copy.readUInt16LE(6) | 0x1, 6))["report.json"]).toBeNull();
+  });
+  it("reads an entry only where its records say the same of it, in both forms", () => {
+    const entry = (form, more) => [{ name: "report.json", bytes: long, ...form, ...more }];
+    for (const form of [STREAM, PLACE]) expect(read(entry(form))).toEqual(long);
+    for (const method of [0, 8]) expect(read(entry(STREAM, { method }))).toEqual(long);
+    for (const method of [0, 8]) expect(read(entry(PLACE, { method }))).toEqual(long);
+    const packed = deflateRawSync(long).length;
+    // In place: the record in front of the data says what the directory says, each of the three.
+    for (const [field, value] of Object.entries({ crc: 7, packed: packed + 1, size: long.length - 1 }))
+      expect([field, read(entry(PLACE, { local: { [field]: value } }))]).toEqual([field, null]);
+    // The three left at zero, as a stream leaves them, with no descriptor to give them.
+    expect(read(entry(PLACE, { local: { crc: 0, packed: 0, size: 0 } }))).toBeNull();
+    // And no flag for a descriptor that is there is an entry in place: what follows is not its.
+    expect(read(entry(PLACE, { descriptor: true }))).toEqual(long);
+    // As a stream: nothing in front of the data, each of the three.
+    for (const [field, value] of Object.entries({ crc: 7, packed, size: long.length }))
+      expect([field, read(entry(STREAM, { local: { [field]: value } }))]).toEqual([field, null]);
+    // The descriptor says what the directory says, each of the three, and has its signature.
+    for (const [field, value] of Object.entries({ crc: 7, packed: packed + 1, size: long.length - 1 }))
+      expect([field, read(entry(STREAM, { descriptor: { [field]: value } }))]).toEqual([field, null]);
+    expect(read(entry(STREAM, { descriptor: { signature: false } }))).toBeNull();
+    expect(read(entry(STREAM, { descriptor: { signature: 0x08074b51 } }))).toBeNull();
+    expect(read(entry(STREAM, { descriptor: false }))).toBeNull();
+    // The flags, the method and the version needed of the two records are the same.
+    expect(read(entry(STREAM, { local: { flags: 0x808 } }))).toBeNull();
+    expect(read(entry(PLACE, { local: { flags: 0x8 } }))).toBeNull();
+    expect(read(entry(PLACE, { method: 0, local: { method: 8 } }))).toBeNull();
+    expect(read(entry(STREAM, { local: { needed: 10 } }))).toBeNull();
+    expect(read(entry(STREAM, { local: { name: "repord.json" } }))).toBeNull();
+  });
+
+  it("takes the whole of the span the records give for the data, and no less", () => {
+    const some = Buffer.from([0x41, 0x42, 0x43]);
+    for (const form of [STREAM, PLACE]) {
+      // A deflated stream that ends before the span does: the bytes behind it are no one's.
+      expect(read([{ name: "report.json", bytes: long, ...form, pad: some }])).toBeNull();
+      expect(read([{ name: "report.json", bytes: long, ...form, pad: Buffer.alloc(1) }])).toBeNull();
+      // The same where the span is larger than what one read of the stream takes in.
+      const noise = Buffer.alloc(300_000);
+      for (let i = 0; i < noise.length; i++) noise[i] = (i * 7919 + (i >> 3) * 104_729) & 0xff;
+      expect(read([{ name: "report.json", bytes: noise, ...form }])).toEqual(noise);
+      expect(read([{ name: "report.json", bytes: noise, ...form, pad: some }])).toBeNull();
+      // A second stream behind the first is bytes behind it like any others.
+      expect(read([{ name: "report.json", bytes: report, ...form, pad: deflateRawSync(long) }])).toBeNull();
+      // A stored file's span is its size.
+      expect(read([{ name: "report.json", bytes: long, ...form, method: 0, pad: some }])).toBeNull();
+      // A stream cut short of its end.
+      const cut = deflateRawSync(long).length - 2;
+      expect(read([{ name: "report.json", bytes: long, ...form, packed: cut }])).toBeNull();
+      expect(read([{ name: "report.json", bytes: long, ...form, method: 8, packed: 0 }])).toBeNull();
+    }
+  });
+
+  it("has no file whose entry says it is not an ordinary one, on Unix or elsewhere", () => {
+    const file = (more) => read([{ name: "report.json", bytes: report, ...more }]);
+    // Made on a system that keeps DOS attributes: a file unless they say otherwise.
+    for (const host of DOS_HOSTS) {
+      expect([host, file({ host })]).toEqual([host, report]);
+      expect([host, file({ host, dos: 0x20 })]).toEqual([host, report]);
+      expect([host, file({ host, dos: 0x10 })]).toEqual([host, null]);
+      expect([host, file({ host, dos: 0x08 })]).toEqual([host, null]);
+      expect([host, file({ host, dos: 0x30 })]).toEqual([host, null]);
+    }
+    expect(read([{ name: "dir/", bytes: Buffer.alloc(0), unix: false, dos: 0x10 }], "dir/")).toBeNull();
+    expect(read([{ name: "dir", bytes: Buffer.alloc(0), unix: false, dos: 0x10 }], "dir")).toBeNull();
+    // Made on Unix: the mode says a regular file, and the DOS attributes do not say otherwise.
+    expect(file({ dos: 0x20 })).toEqual(report);
+    expect(file({ dos: 0x10 })).toBeNull();
+    expect(file({ dos: 0x08 })).toBeNull();
+    // Made on a system whose attributes this does not know.
+    for (const host of [1, 2, 7, 19, 255]) expect([host, file({ host })]).toEqual([host, null]);
+  });
+
+  it("has no file that needs more than it reads: a flag, a version, the 64-bit format", () => {
+    const file = (more) => read([{ name: "report.json", bytes: long, ...more }]);
+    // How hard it was deflated and a name in UTF-8 are flags it knows.
+    for (const flags of [0x8, 0xa, 0xc, 0x808, 0, 0x2, 0x800]) expect([flags, file({ flags })]).toEqual([flags, long]);
+    // A password, a patch, strong encryption, a masked directory, and bits that say nothing yet.
+    for (const bit of [0x1, 0x10, 0x20, 0x40, 0x1000, 0x2000, 0x4000, 0x8000])
+      expect([bit, file({ flags: 0x8 | bit })]).toEqual([bit, null]);
+    for (const needed of [10, 20]) expect([needed, file({ needed })]).toEqual([needed, long]);
+    for (const needed of [21, 45, 63]) expect([needed, file({ needed })]).toEqual([needed, null]);
+    // Extra fields that are read to their end and are not the 64-bit format's are passed over.
+    const times = extraField(0x5455, Buffer.from([1, 2, 3, 4, 5]));
+    const ids = extraField(0x7875, Buffer.alloc(11));
+    expect(file({ extra: Buffer.concat([times, ids]) })).toEqual(long);
+    expect(file({ local: { extra: times } })).toEqual(long);
+    // The 64-bit format's field, in either record, with nothing or with sizes in it.
+    const wide = extraField(0x0001, Buffer.alloc(16));
+    const none = Buffer.alloc(0);
+    expect(file({ extra: wide })).toBeNull();
+    expect(file({ extra: wide, local: { extra: none } })).toBeNull();
+    expect(file({ extra: Buffer.concat([times, extraField(0x0001)]), local: { extra: times } })).toBeNull();
+    expect(file({ local: { extra: wide } })).toBeNull();
+    expect(file({ flags: 0, local: { extra: wide, packed: 0xffffffff, size: 0xffffffff } })).toBeNull();
+    // Extra fields that end in the middle of one.
+    expect(file({ extra: Buffer.from([0x55, 0x54, 9]), local: { extra: none } })).toBeNull();
+    expect(
+      file({ extra: Buffer.concat([times, Buffer.from([0x55, 0x54, 9, 0, 1])]), local: { extra: none } }),
+    ).toBeNull();
+    expect(file({ local: { extra: Buffer.from([0x55]) } })).toBeNull();
+  });
+
+  it("refuses an archive with an entry that starts in another file of it", () => {
+    const zip = zipOf([
+      { name: "report.json", bytes: report },
+      { name: "other.json", bytes: long, disk: 1 },
+    ]);
+    // Asked for or not: the directory is what cannot be read as one archive.
+    expect(() => filesOf(zip, ["report.json"], { limit })).toThrow("the archive is split over several files");
+    expect(() => filesOf(zip, [], { limit })).toThrow("the archive is split over several files");
   });
 });
