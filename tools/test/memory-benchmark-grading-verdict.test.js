@@ -13,7 +13,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { asking, hasJq, judgesOneReport, misnamed, whereVerified, written } from "./memory-benchmark-verdicts.js";
+import {
+  asking,
+  hasJq,
+  judgesOneReport,
+  misnamed,
+  unlisted,
+  whereVerified,
+  written,
+} from "./memory-benchmark-verdicts.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-grading-verdict-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -85,10 +93,10 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the gradin
     expect(said("null")).toBe("does not hold");
     expect(said({ schemaVersion: 2 })).toBe("does not hold");
     expect(said({ status: "holds" })).toBe("does not hold");
-    // Where the verdict gets as far as the results and there are none to go through, jq ends
-    // in an error. That is no verdict, and it is not one of holding.
-    expect(said({ schemaVersion: 2, status: "holds" })).toBe("cannot be judged");
-    expect(said({ schemaVersion: 2, status: "holds", results: "all" })).toBe("cannot be judged");
+    // Results that are no list do not hold. In a list, an entry that is no result cannot be
+    // gone through, and jq ends in an error. That is no verdict, and it is not one of holding.
+    expect(said({ schemaVersion: 2, status: "holds" })).toBe("does not hold");
+    expect(said({ schemaVersion: 2, status: "holds", results: "all" })).toBe("does not hold");
     expect(said({ schemaVersion: 2, status: "holds", results: [1] })).toBe("cannot be judged");
     expect(said([])).toBe("cannot be judged");
     expect(said("true")).toBe("cannot be judged");
@@ -146,6 +154,15 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the gradin
     expect(having([...results.slice(0, 5), results[6], results[5], ...results.slice(7)])).toBe(false);
     // A result with no name at all, after the others.
     expect(having([...results, { kind: "grade", check: "one more", result: "holds" }])).toBe(false);
+    expect(having(results)).toBe(true);
+  });
+
+  // jq goes through the values of an object as it goes through the entries of a list, so each
+  // object below reads, to a verdict that does not ask for a list, as the report that holds.
+  it("does not hold for results that are no list, though an object holds the same ones in the same order", () => {
+    const { results } = whole();
+    for (const [what, object] of unlisted(results)) expect([what, having(object)]).toEqual([what, false]);
+    for (const other of [undefined, null, "all", 20, true, {}]) expect([other, having(other)]).toEqual([other, false]);
     expect(having(results)).toBe(true);
   });
 
