@@ -127,7 +127,7 @@ it as **v1**, with an exclusive create that never overwrites a file. After publi
 viewer's **Launch this workflow** opens Launch work with it chosen
 (`orca://launch?workflow=<id>`).
 
-**Starters (#1377).** Where the daemon takes them (protocol 2.15), "Start from" also offers the
+**Starters (#1377).** Where the daemon takes them (protocol 2.31), "Start from" also offers the
 standard workflows the app ships (`ai-sdlc`, `program`, `plan-resume`), read from the app's
 own resources and sent with the prompt templates they use. The sheet names the agent roles a
 starter's steps ask for, since each needs an agent in the configuration, and after creating it

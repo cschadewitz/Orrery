@@ -354,7 +354,7 @@ it("preserves exact lifetime and offered one-shot choices, while exposing the co
   await f.done;
   expect(f.wire.executions()).toBe(1);
   expect((await f.history()).filter((e) => e.type === "human.answered")).toMatchObject([
-    { payload: { answer: "allow-once", actor: f.authority.actor } },
+    { payload: { answer: "allow-once", actor: { principalId: f.authority.actor.principalId } } },
   ]);
   await expect(f.answer(target)).rejects.toMatchObject({ code: "RUN_STATE" });
   expect(f.wire.executions()).toBe(1);

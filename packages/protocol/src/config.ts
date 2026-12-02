@@ -151,7 +151,7 @@ export const ConfigSchemaDescriptionSchema = z.array(ConfigFieldDescriptionSchem
 export type ConfigSchemaDescription = z.infer<typeof ConfigSchemaDescriptionSchema>;
 
 /**
- * How a client presents one key (#1367, protocol 2.19): a person's label, its tier, the group
+ * How a client presents one key (#1367, protocol 2.35): a person's label, its tier, the group
  * an advanced or hidden key is collected in, and a line of help. Sent on a key with an entry of
  * its own in `CONFIG_PRESENTATION`; absent from an older daemon, whose clients fall back to
  * that table. `group` is an open set of names, so a client draws a group it does not know by
@@ -348,8 +348,8 @@ export type ConfigEffectiveCapabilities = z.infer<typeof ConfigEffectiveCapabili
 
 export const ConfigGetParamsSchema = z.object({
   /**
-   * `false` (protocol 2.19, #1367): leave out the flat `schema`, which only a client older than
-   * the form schema reads. A daemon older than 2.19 ignores the key and sends it anyway, and a
+   * `false` (protocol 2.35, #1367): leave out the flat `schema`, which only a client older than
+   * the form schema reads. A daemon older than 2.35 ignores the key and sends it anyway, and a
    * client that does not send it gets it as before.
    */
   flatSchema: z.boolean().optional(),
@@ -385,7 +385,7 @@ export const ConfigGetResultSchema = z.object({
   permissions: ConfigDocumentViewSchema,
   /**
    * The flat description, for a client older than `formSchema`. Left out when the caller asks
-   * with `flatSchema: false` (2.19, #1367); every 2.x daemon sends it to a caller that does not.
+   * with `flatSchema: false` (2.35, #1367); every 2.x daemon sends it to a caller that does not.
    */
   schema: ConfigSchemaDescriptionSchema.optional(),
   formSchema: ConfigFormSchemaSchema.optional(),

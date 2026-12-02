@@ -32,7 +32,7 @@
  * - **It says what the agent is (#1369).** The display name leads when the configuration sets
  *   one, with the id under it; then the kind (the product its command starts, which the daemon
  *   reads from the command's file name), the default model, and the command itself. A daemon
- *   before protocol 2.18 sends none of these, and the card is then the id alone, as before.
+ *   before protocol 2.34 sends none of these, and the card is then the id alone, as before.
  *   The command is the executable only: no argument or environment value is on `AgentView`.
  * - **Command not found leads somewhere (#1369).** "Check its command" opens Config on this
  *   agent's entry, when the surface has somewhere to open it.

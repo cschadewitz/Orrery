@@ -3,7 +3,7 @@
  *
  * The labels, tiers, groups and help are one description shared by every client
  * (`CONFIG_PRESENTATION` in `@orca/protocol`). The daemon sends each key's on the form schema
- * (`shape.presentation`, protocol 2.19), and the form prefers that; this table is what it
+ * (`shape.presentation`, protocol 2.35), and the form prefers that; this table is what it
  * reads for a daemon one minor older. The one thing kept here is which of the app's own
  * controls edits a key whole (`control`), since that names this app's widgets.
  */
