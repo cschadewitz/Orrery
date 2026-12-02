@@ -697,9 +697,10 @@ evidence), the record of a locked install, and `qualify.js` with every row of th
 never holds: `no-count-comparison` is named in every qualified report, a report that says
 that row held is not a valid report, and the gate counts only valid reports. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
-for nothing. Not built: the row of the proxies' counts, the gate making a qualified report
-again from an artifact, `history.js`, and the scheduled workflow itself. No report counts for
-the gate.**
+for nothing. Also built, and used by nothing yet: reading files out of a run's artifact as
+data (`artifact.js`), tried on archives that are made up. Not built: the row of the proxies'
+counts, the gate making a qualified report again from an artifact, `history.js`, and the
+scheduled workflow itself. No report counts for the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -782,6 +783,16 @@ schema of each file are taken from the checkout the gate runs from, chosen befor
 artifact is opened. An artifact is data. Nothing in one is run, and nothing in one says how
 it is to be judged. There is one implementation of each verdict, the reviewed file of `jq`,
 for the job's step, for `qualify.js` and for the gate.
+
+The reading is built (`artifact.js`); making the report again from what it reads is not. An
+artifact is a ZIP archive, and `filesOf` is given its bytes and the names it wants: it gives
+the bytes of each, or nothing for one that is not there as an ordinary file of at most a
+limit, whole and as the archive's directory describes it. No entry is written to a disk, no
+name in the archive is used as a path, and nothing is inflated past the size the directory
+gives. An archive whose directory cannot be read to its end, or that holds a name it was
+asked for twice, is refused whole. And a file whose own record in the archive is of another
+name or method than the directory says is not there: two readers of such an archive would
+not agree on whose bytes those are.
 
 **Which run an artifact is of is GitHub's word, not the artifact's.** The gate's history is
 collected by a program (`history.js`) that asks the API for the completed runs of the
