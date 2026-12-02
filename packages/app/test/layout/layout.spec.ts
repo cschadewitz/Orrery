@@ -220,6 +220,201 @@ test("#1193 at 800×600 and 150% the step detail folds under the tree, and only 
   await frame(...LARGE);
 });
 
+/**
+ * What of each element matching `selector` the window can show, cut by every ancestor that
+ * clips and by the window: `{ height, visibleHeight }` per element, in document order.
+ */
+async function shownHeights(selector: string): Promise<{ height: number; visible: number }[]> {
+  return page.evaluate((sel) => {
+    return [...document.querySelectorAll<HTMLElement>(sel)].map((el) => {
+      const r = el.getBoundingClientRect();
+      let top = Math.max(r.top, 0);
+      let bottom = Math.min(r.bottom, innerHeight);
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const style = getComputedStyle(p);
+        if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+        const c = p.getBoundingClientRect();
+        top = Math.max(top, c.top);
+        bottom = Math.min(bottom, c.bottom);
+      }
+      return { height: r.height, visible: Math.max(0, bottom - top) };
+    });
+  }, selector);
+}
+
+/** Selects the first run in the tree, retrying a click that met a row being redrawn. */
+async function selectFirstRun() {
+  await expect(async () => {
+    await page.getByRole("treeitem").first().click({ timeout: 2_000 });
+    await expect(page.locator(".orca-runs__detail")).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(page.locator(".orca-runs__timeline .orca-timeline-entry").first()).toBeAttached({ timeout: 30_000 });
+}
+
+test("#1557 the Event timeline keeps rows at 175% and in an 800 px window at 150% and 200%", async () => {
+  await frame(...LARGE);
+  await surface("Runs");
+  await expect(page.locator(".orca-runs__tree .orca-tree-row").first()).toBeVisible({ timeout: 30_000 });
+  for (const [width, height, zoom, name] of [
+    // Windows at 175% on a 1280×800 display: about 730×430 CSS pixels at the default size.
+    [1280, 800, 1.75, "1557-runs-1280x800-175"],
+    [800, 600, 1.5, "1557-runs-800x600-150"],
+    // GNOME at 200% with the window about 800 px wide, as the native check found it.
+    [800, 800, 2, "1557-runs-800x800-200"],
+  ] as const) {
+    await frame(width, height, zoom);
+    await selectFirstRun();
+    // Where the window is too short for every pane's floor, the surface scrolls as a whole; the
+    // timeline is then where scrolling it brings it, and keeps its rows there.
+    await page.locator(".orca-runs__timeline-pane").evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    await settled();
+    await shot(name);
+    const rows = (await shownHeights(".orca-runs__timeline .orca-timeline-entry")).filter(
+      (row) => row.visible >= row.height - 1,
+    );
+    expect(rows.length, `${name}: whole timeline rows on screen`).toBeGreaterThanOrEqual(2);
+    await page.locator(".orca-runs__tree").evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    await settled();
+    const tree = (await shownHeights(".orca-runs__tree .orca-tree-row")).filter((row) => row.visible >= row.height - 1);
+    expect(tree.length, `${name}: whole tree rows on screen`).toBeGreaterThanOrEqual(1);
+    await page.keyboard.press("Escape");
+  }
+  await frame(...LARGE);
+});
+
+test("#1558 at 800 px and 200%: nothing under the status bar, its text cut with an ellipsis, and the duration column kept", async () => {
+  await frame(...LARGE);
+  await surface("Runs");
+  await expect(page.locator(".orca-runs__tree .orca-tree-row").first()).toBeVisible({ timeout: 30_000 });
+  for (const [width, height, zoom, name] of [
+    [800, 600, 1.5, "1558-runs-800x600-150"],
+    [800, 600, 2, "1558-runs-800x600-200"],
+  ] as const) {
+    await frame(width, height, zoom);
+    // No run selected, the state the native check found clipped: a filter that matches nothing
+    // drops the selection (use-run-selection.ts), and clearing it brings the runs back alone.
+    const text = page.locator(".orca-runs__text");
+    await text.fill("no-run-is-called-this");
+    await expect(page.locator(".orca-runs__tree .orca-tree-row")).toHaveCount(0, { timeout: 30_000 });
+    await text.fill("");
+    await expect(page.locator(".orca-runs__tree .orca-tree-row").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".orca-runs__timeline-state").first()).toBeAttached({ timeout: 30_000 });
+    await shot(name);
+    const measured = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>(".orca-statusbar")!;
+      const barBox = bar.getBoundingClientRect();
+      /* Every text-bearing element of the surface, as far as the window can show it. */
+      const under: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>(".orca-main *")) {
+        if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()))
+          continue;
+        const r = el.getBoundingClientRect();
+        let top = r.top;
+        let bottom = r.bottom;
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const style = getComputedStyle(p);
+          if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+          const c = p.getBoundingClientRect();
+          top = Math.max(top, c.top);
+          bottom = Math.min(bottom, c.bottom);
+        }
+        if (bottom - top > 1 && bottom > barBox.top + 0.5) under.push((el.textContent ?? "").trim().slice(0, 40));
+      }
+      const items = [...bar.children].map((child) => {
+        const el = child as HTMLElement;
+        const r = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return {
+          text: (el.textContent ?? "").trim(),
+          right: r.right,
+          cut: el.scrollWidth > el.clientWidth + 1,
+          ellipsis: style.textOverflow === "ellipsis",
+          title: el.title,
+        };
+      });
+      return { under, items, barRight: barBox.right };
+    });
+    expect(measured.under, `${name}: text drawn under the status bar`).toEqual([]);
+    for (const item of measured.items) {
+      expect(item.right, `${name}: "${item.text}" inside the bar`).toBeLessThanOrEqual(measured.barRight + 0.5);
+      if (item.cut) {
+        expect(item.ellipsis, `${name}: "${item.text}" cut with an ellipsis`).toBe(true);
+        expect(item.title, `${name}: "${item.text}" whole in its tooltip`).toBe(item.text);
+      }
+    }
+    // The duration column is still there, on screen, in the first run's row.
+    const duration = await shownHeights(".orca-runs__tree .orca-tree-row .orca-runs__dur");
+    expect(duration.length, `${name}: a duration column`).toBeGreaterThan(0);
+    expect(duration[0]!.visible, `${name}: the first duration on screen`).toBeGreaterThan(0);
+    const column = await page
+      .locator(".orca-runs__tree .orca-tree-row .orca-runs__dur")
+      .first()
+      .evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const tree = el.closest<HTMLElement>(".orca-runs__tree")!;
+        let pane: HTMLElement | null = el.parentElement;
+        while (pane && pane !== tree && getComputedStyle(pane).overflowX === "visible") pane = pane.parentElement;
+        const edge = (pane ?? tree).getBoundingClientRect().left + (pane ?? tree).clientWidth;
+        return { display: getComputedStyle(el).display, width: r.width, right: r.right, edge };
+      });
+    expect(column.display, `${name}: the duration is displayed`).not.toBe("none");
+    expect(column.width, `${name}: the duration has room`).toBeGreaterThan(0);
+    expect(column.right, `${name}: the duration inside the tree`).toBeLessThanOrEqual(column.edge + 0.5);
+  }
+  await frame(...LARGE);
+});
+
+test("#1559 the title bar keeps its content in its own room, and the window has a minimum size", async () => {
+  const min = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getMinimumSize());
+  expect(min[0], "a minimum width").toBeGreaterThanOrEqual(480);
+  expect(min[1], "a minimum height").toBeGreaterThanOrEqual(360);
+  await surface("Config");
+  for (const [width, height, zoom, name] of [
+    [800, 600, 1.75, "1559-titlebar-800x600-175"],
+    [min[0]!, min[1]!, 1, `1559-titlebar-min-${min[0]}x${min[1]}`],
+    [min[0]!, min[1]!, 1.5, `1559-titlebar-min-${min[0]}x${min[1]}-150`],
+  ] as const) {
+    await frame(width, height, zoom);
+    await shot(name);
+    const measured = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>(".orca-titlebar")!;
+      const box = bar.getBoundingClientRect();
+      const style = getComputedStyle(bar);
+      // The content box: inside the padding, which on Windows is the caption buttons' room.
+      const left = box.left + parseFloat(style.paddingLeft);
+      const right = box.right - parseFloat(style.paddingRight);
+      // Where the OS draws its buttons, when it says (Windows' overlay); otherwise the padding.
+      const overlay = (
+        navigator as Navigator & { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): DOMRect } }
+      ).windowControlsOverlay;
+      const area = overlay?.visible ? overlay.getTitlebarAreaRect() : undefined;
+      return {
+        children: [...bar.children]
+          .filter((el) => el.getClientRects().length > 0)
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return { text: (el.textContent ?? "").trim(), left: r.left, right: r.right };
+          }),
+        left,
+        right,
+        areaRight: area ? area.x + area.width : undefined,
+      };
+    });
+    for (const child of measured.children) {
+      if (!child.text) continue;
+      expect(child.left, `${name}: "${child.text}" after the bar's start`).toBeGreaterThanOrEqual(measured.left - 0.5);
+      expect(child.right, `${name}: "${child.text}" before the bar's end`).toBeLessThanOrEqual(measured.right + 0.5);
+      if (measured.areaRight !== undefined)
+        expect(child.right, `${name}: "${child.text}" clear of the caption buttons`).toBeLessThanOrEqual(
+          measured.areaRight + 0.5,
+        );
+    }
+    // The palette button is still there and still named, with or without its word.
+    await expect(page.getByRole("button", { name: /^Commands/ })).toBeVisible();
+  }
+  await frame(...LARGE);
+});
+
 test("#1112 Plan schedule header cells never overlap", async () => {
   await frame(...LARGE);
   await surface("Plan");
@@ -476,11 +671,20 @@ async function expectFittedOrCentred(measured: { view: Box; nodes: (Box & { id: 
  * is opened at each size and zoom; the page never scrolls sideways, and no two visible buttons
  * are drawn over each other. The surface-specific checks above cover the sites the sweeps found.
  */
-test("#1112 every surface at a large window and 800×600, at 100%, 125% and 150%: no sideways page and no button on a button", async () => {
+test("#1112 #1559 every surface at a large window and 800×600 at 100%, 125% and 150%, and at the minimum size: no sideways page and no button on a button", async () => {
   test.setTimeout(300_000);
   const problems: string[] = [];
-  for (const [width, height] of [LARGE, [800, 600] as const]) {
-    for (const zoom of [1, 1.25, 1.5]) {
+  const min = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getMinimumSize());
+  // The window's minimum size (#1559) at 100%: a display scale changes the DIPs a window has,
+  // not the CSS pixels per DIP, so this is the smallest window any display scale can give.
+  const frames = [
+    ...[LARGE, [800, 600] as const].flatMap(([width, height]) =>
+      [1, 1.25, 1.5].map((zoom) => [width, height, zoom] as const),
+    ),
+    [min[0]!, min[1]!, 1] as const,
+  ];
+  for (const [width, height, zoom] of frames) {
+    {
       await frame(width, height, zoom);
       for (const name of ["Attention", "Runs", "Plan", "Workflows", "Agents", "Config", "Machines"]) {
         await surface(name);
@@ -544,7 +748,8 @@ test("#1112 every surface at a large window and 800×600, at 100%, 125% and 150%
         const where = `${name} at ${width}×${height} ${Math.round(zoom * 100)}%`;
         if (found.sideways) problems.push(`${where}: the page scrolls sideways (${found.wide.join("; ")})`);
         for (const pair of found.pairs) problems.push(`${where}: ${pair} overlap`);
-        if (zoom === 1.5) await shot(`1112-audit-${name.toLowerCase()}-${width}x${height}-150`);
+        if (zoom === 1.5 || width === min[0])
+          await shot(`1112-audit-${name.toLowerCase()}-${width}x${height}-${Math.round(zoom * 100)}`);
       }
     }
   }

@@ -64,13 +64,15 @@ extraResources:
     filter:
       - "**/*.mjs"
   # Server setup (#881): the app sends these to a machine it makes an ORCA server (and, for
-  # agents there, #1236), so they are this build's own, never fetched.
+  # agents there, #1236), so they are this build's own, never fetched. The Windows OpenSSH
+  # bootstrap (#1238) is shipped for its digest: a Windows host runs it only if its download matches.
   - from: ../../tools/deploy
     to: server-setup
     filter:
       [
         "orca-server-setup.py",
         "orca-server-setup.ps1",
+        "orca-windows-ssh.ps1",
         "orca-release.py",
         "orca-host-agents.py",
         "host-agents.lock.json",
@@ -80,6 +82,12 @@ extraResources:
 # the architecture the runner happened to have is the bug this spells out to avoid: GitHub's
 # macOS runners are arm64 and its Windows and Linux runners are x64.
 linux:
+  # The launcher icon: one PNG per hicolor size, which the .deb installs as
+  # /usr/share/icons/hicolor/<n>x<n>/apps/orca-desktop.png and the AppImage carries. With only
+  # build/icon.png the package shipped a single 1024x1024 icon, a size Ubuntu 24.04's hicolor
+  # index has no directory for, so GNOME drew a generic gear in the app grid, dock and Alt+Tab
+  # (#1556). The file names are the sizes; electron-builder reads them, not the pixels.
+  icon: build/icons
   # The window icon, beside app.asar where the window manager can read it. The tar.gz is the
   # bare unpacked app with no launcher metadata, so this is the only icon its window has
   # (src/main/window-icon.ts). AppImage also carries it in its desktop entry.

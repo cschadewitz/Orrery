@@ -251,6 +251,7 @@ if (process.env.C15_SOURCE) {
     verifyBuild(path.resolve(process.env.C15_SOURCE));
     assert.equal(Object.keys(specification.compiled).length, 365);
     // Recompute the Windows native source digest from the selected product bytes.
+    // Frozen list: it matches the pinned C15 candidate tree, so newer native files stay out.
     const digestInputs = [
       "binding.gyp",
       "clock.c",

@@ -574,6 +574,23 @@ above), no MCP servers and no session files. Until ORCA answers Claude's permiss
 `Read` (of a file ORCA does not protect) and `TodoWrite` run; every other tool call, searches
 included, and every ask is denied. Linux and macOS only for now; Windows is refused. Leave `driver` out to run Claude over ACP as before.
 
+#### The agent's own memory (`ownMemory`, incubating)
+
+With project memory on (incubating flag `project-memory`, #1387), ORCA switches off the memory
+an agent keeps for itself between sessions (Claude Code's auto memory, Codex's memories), so
+what is remembered comes from ORCA alone. `ownMemory: on` keeps the agent's own memory on
+beside ORCA's; `off` is the meaning of leaving it out. Workspace instruction files (`CLAUDE.md`,
+`AGENTS.md`) are read either way. With the flag off it does nothing. Which agents have a switch,
+and what each session records about it, is in [agent-support.md](agent-support.md).
+
+```yaml
+agents:
+  - id: claude
+    command: npx
+    args: ["@agentclientprotocol/claude-agent-acp"]
+    ownMemory: on              # keep Claude Code's auto memory beside ORCA's
+```
+
 ## Completion policies (agent steps)
 
 - `mode: turn-end` (default): wait for the agent's prompt turn to finish, then collect.

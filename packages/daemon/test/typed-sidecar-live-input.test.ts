@@ -248,7 +248,7 @@ describe("typed standing writes at the existing live-input boundary", () => {
     expect(saved.actor).toEqual(f.grant.actor);
     const restarted = fileStores(join(f.root, "store"));
     expect(await restarted.events.readTypes("run", ["human.answered"])).toMatchObject([
-      { payload: { actor: f.grant.actor } },
+      { payload: { actor: { principalId: f.grant.actor.principalId } } },
     ]);
     await expect(f.answer()).rejects.toMatchObject({ code: "RUN_STATE" });
     expect(f.writer).toHaveBeenCalledTimes(1);

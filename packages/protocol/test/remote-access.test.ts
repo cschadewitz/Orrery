@@ -1018,34 +1018,137 @@ describe("following one command on the server (#879)", () => {
 
 describe("CredentialSlots", () => {
   const token = "orca_abcdefghijklmnop.0123456789";
-  it("stores sealed, owner-only, and removes", () => {
+  it("stores sealed, owner-only, and removes", async () => {
     const d = dir();
-    const slots = new CredentialSlots(d, cipher());
+    const slots = new CredentialSlots(d, cipher(), "darwin");
     expect(slots.has("lab")).toBe(false);
-    expect(slots.read("lab")).toBeUndefined();
-    slots.write("lab", `${token}\n`);
+    expect(await slots.read("lab")).toBeUndefined();
+    await slots.write("lab", `${token}\n`);
     expect(slots.has("lab")).toBe(true);
-    expect(slots.read("lab")).toBe(token);
+    expect(await slots.read("lab")).toBe(token);
+    expect(slots.readSync("lab")).toBe(token);
     expect(readFileSync(join(d, "lab.credential"), "utf8")).not.toContain(token);
     if (process.platform !== "win32") expect(statSync(join(d, "lab.credential")).mode & 0o077).toBe(0);
     slots.remove("lab");
     expect(existsSync(join(d, "lab.credential"))).toBe(false);
   });
-  it("refuses without a real keychain and never writes plaintext", () => {
+  it("refuses without a real keychain and never writes plaintext", async () => {
     const d = dir();
     for (const c of [
       cipher({ isEncryptionAvailable: () => false }),
       cipher({ getSelectedStorageBackend: () => "basic_text" }),
     ]) {
-      expect(() => new CredentialSlots(d, c).write("lab", token)).toThrow(CredentialStorageUnavailable);
+      await expect(new CredentialSlots(d, c, "win32").write("lab", token)).rejects.toThrow(
+        CredentialStorageUnavailable,
+      );
       expect(existsSync(join(d, "lab.credential"))).toBe(false);
     }
   });
-  it("refuses malformed tokens and ids", () => {
-    const slots = new CredentialSlots(dir(), cipher());
-    expect(() => slots.write("lab", "short")).toThrow();
-    expect(() => slots.write("lab", "has space in it 0123456789")).toThrow();
-    expect(() => slots.write("../x", token)).toThrow();
+  it("refuses malformed tokens and ids", async () => {
+    const slots = new CredentialSlots(dir(), cipher(), "darwin");
+    await expect(slots.write("lab", "short")).rejects.toThrow();
+    await expect(slots.write("lab", "has space in it 0123456789")).rejects.toThrow();
+    await expect(slots.write("../x", token)).rejects.toThrow();
+  });
+  it("copies sealed bytes into another slot without asking the cipher", async () => {
+    const d = dir();
+    const from = new CredentialSlots(d, cipher(), "darwin");
+    await from.write("lab", token);
+    const asked: string[] = [];
+    const refusing = cipher({
+      isEncryptionAvailable: () => (asked.push("available"), true),
+      decryptString: (value) => (asked.push("decrypt"), cipher().decryptString(value)),
+    });
+    const to = new CredentialSlots(join(d, "vault"), refusing, "darwin");
+    expect(from.copyTo("lab", to, "abcdefghij0123456789")).toBe(true);
+    expect(asked).toEqual([]);
+    expect(from.copyTo("missing", to, "other")).toBe(false);
+    expect(await to.read("abcdefghij0123456789")).toBe(token);
+  });
+
+  /**
+   * Linux (#1460): Electron's asynchronous calls, which keep the main process running while the
+   * keyring's prompt is up. After Cancel they still report available and seal with the fixed
+   * fallback key (`v10`); a keyring key gives `v11` (or `v12` from the secret portal).
+   */
+  describe("on Linux, asynchronously", () => {
+    const seal = (prefix: string, value: string) => Buffer.from(`${prefix}${Buffer.from(value).toString("base64")}`);
+    const open = (value: Buffer) => Buffer.from(value.subarray(3).toString(), "base64").toString();
+    /** A keyring whose synchronous calls fail the test: they would block the window. */
+    const keyring = (state: { prefix: string; available?: boolean; refuseDecrypt?: boolean }) => {
+      const blocking = () => {
+        throw new Error("a synchronous safeStorage call on Linux");
+      };
+      return {
+        isEncryptionAvailable: blocking,
+        encryptString: blocking,
+        decryptString: blocking,
+        getSelectedStorageBackend: () => "gnome_libsecret",
+        isAsyncEncryptionAvailable: async () => state.available ?? true,
+        encryptStringAsync: async (value: string) => seal(state.prefix, value),
+        decryptStringAsync: async (value: Buffer) => {
+          if (state.refuseDecrypt) throw new Error("Error while decrypting the ciphertext provided to safeStorage");
+          return { result: open(value), shouldReEncrypt: false };
+        },
+      } satisfies SecretCipher;
+    };
+
+    it("seals and reads with the keyring's key, never through a synchronous call", async () => {
+      for (const prefix of ["v11", "v12"]) {
+        const d = dir();
+        const slots = new CredentialSlots(d, keyring({ prefix }), "linux");
+        expect(slots.asynchronous).toBe(true);
+        await slots.write("lab", token);
+        expect(readFileSync(join(d, "lab.credential")).subarray(0, 3).toString()).toBe(prefix);
+        expect(await slots.read("lab")).toBe(token);
+        expect(() => slots.readSync("lab")).toThrow("asynchronously");
+      }
+    });
+
+    it("writes nothing after a cancelled prompt: the fallback key is refused", async () => {
+      const d = dir();
+      const slots = new CredentialSlots(d, keyring({ prefix: "v10" }), "linux");
+      await expect(slots.write("lab", token)).rejects.toThrow(CredentialStorageUnavailable);
+      expect(existsSync(join(d, "lab.credential"))).toBe(false);
+      expect(readdirSync(d)).toEqual([]);
+    });
+
+    it("refuses when the keyring is unavailable or basic_text", async () => {
+      const d = dir();
+      await expect(
+        new CredentialSlots(d, keyring({ prefix: "v11", available: false }), "linux").write("lab", token),
+      ).rejects.toThrow(CredentialStorageUnavailable);
+      const basic = { ...keyring({ prefix: "v11" }), getSelectedStorageBackend: () => "basic_text" };
+      await expect(new CredentialSlots(d, basic, "linux").write("lab", token)).rejects.toThrow(
+        CredentialStorageUnavailable,
+      );
+      expect(existsSync(join(d, "lab.credential"))).toBe(false);
+    });
+
+    it("reads a credential 0.8.x sealed synchronously, and refuses one not sealed with a keyring key", async () => {
+      const d = dir();
+      // What the synchronous call wrote with the keyring's key: the same `v11` the asynchronous one reads.
+      writeFileSync(join(d, "old.credential"), seal("v11", token));
+      writeFileSync(join(d, "fallback.credential"), seal("v10", token));
+      const slots = new CredentialSlots(d, keyring({ prefix: "v11" }), "linux");
+      expect(await slots.read("old")).toBe(token);
+      await expect(slots.read("fallback")).rejects.toThrow("Invalid stored profile credential");
+      expect(await slots.read("missing")).toBeUndefined();
+    });
+
+    it("refuses to read when the keyring did not hand over its key", async () => {
+      const d = dir();
+      writeFileSync(join(d, "lab.credential"), seal("v11", token));
+      const slots = new CredentialSlots(d, keyring({ prefix: "v10", refuseDecrypt: true }), "linux");
+      await expect(slots.read("lab")).rejects.toThrow(CredentialStorageUnavailable);
+    });
+
+    it("keeps the synchronous calls where the asynchronous ones are missing, and off Linux", () => {
+      const { isAsyncEncryptionAvailable: _a, ...withoutAsync } = keyring({ prefix: "v11" });
+      expect(new CredentialSlots(dir(), withoutAsync, "linux").asynchronous).toBe(false);
+      expect(new CredentialSlots(dir(), keyring({ prefix: "v11" }), "darwin").asynchronous).toBe(false);
+      expect(new CredentialSlots(dir(), keyring({ prefix: "v11" }), "win32").asynchronous).toBe(false);
+    });
   });
 });
 

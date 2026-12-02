@@ -169,6 +169,34 @@ describe("JEV restoration adapter", () => {
     expect(JSON.stringify(result)).not.toContain("private");
   });
 
+  it.each([
+    ["https://jev.example", "https://jev.example"],
+    ["https://jev.example/", "https://jev.example"],
+    ["https://jev.example///", "https://jev.example"],
+    ["https://jev.example/proxy/", "https://jev.example/proxy"],
+    ["https://jev.example//proxy", "https://jev.example//proxy"],
+  ])("captures base URL %s as %s, and restores it as recorded (#1314)", (configured, recorded) => {
+    const captured = unwrap(
+      createJevEvalRestorationAdapter({ model: "jev-1.13.0", baseUrl: configured, env: {} }, context()).capture(),
+    );
+    expect(captured.defaults.baseUrl).toBe(recorded);
+    expect(unwrap(readJevRestorationDescriptor(captured)).defaults.baseUrl).toBe(recorded);
+  });
+
+  it("refuses a recorded base URL that is not the one capture would write, or past its documented 2,048 characters (#1314)", () => {
+    const record = (baseUrl: string) => ({ ...descriptor(), defaults: { model: null, baseUrl } });
+    // A trailing separator is never recorded, so a record with one was not written by capture.
+    expect(readJevRestorationDescriptor(record("https://jev.example/"))).toMatchObject({
+      reason: "descriptor-invalid",
+    });
+    expect(readJevRestorationDescriptor(record(`https://jev.example${"/".repeat(5_000)}x`))).toMatchObject({
+      reason: "descriptor-invalid",
+    });
+    const longest = `https://jev.example/${"p".repeat(2_048 - "https://jev.example/".length)}`;
+    expect(readJevRestorationDescriptor(record(longest)).ok).toBe(true);
+    expect(readJevRestorationDescriptor(record(`${longest}p`))).toMatchObject({ reason: "descriptor-invalid" });
+  });
+
   it.each(["codeIdentity", "dependencyIdentity"] as const)("refuses changed %s before credentials or HTTP", (field) => {
     const authority = context();
     const record = descriptor();

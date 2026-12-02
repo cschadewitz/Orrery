@@ -23,20 +23,20 @@
     "electron-updater": "^6.8.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "ws": "^8.22.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@orca/daemon": "workspace:*",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.2.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.0",
-    "electron": "^45.3.2",
+    "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "vite": "^8.3.8"
+    "vite": "^8.4.0"
   }
 }

@@ -1,0 +1,50 @@
+# The memory benchmark's one-agent workflow (#1388): an agent does the request, then the person
+# accepts the change, sends it back with a correction, or gives up. The correction travels as a
+# revision, the way "Request changes" does in the app, so it reaches the agent's next attempt as
+# ORCA delivers one and not as something the harness slipped into a prompt.
+id: memory-bench-single
+name: Memory benchmark, one agent
+version: "1"
+description: One agent does a request; a person accepts it, corrects it or rejects it.
+inputs:
+  request: The Request record (title, body).
+start: start
+nodes:
+  start: { type: start }
+
+  work:
+    type: agent
+    name: "Do the request"
+    agent: { role: bench-worker }
+    template: memory-bench/work
+    produces:
+      - kind: report
+        path: ".orca/memory-bench/{{ request.id }}/report.md"
+
+  accept:
+    type: gate
+    name: "Accept the change"
+    question: "Accept the change for '{{ request.title }}'?"
+    options:
+      - approve
+      - id: changes
+        label: "Request changes"
+        consequence: "The agent does the request again with your correction."
+      - id: reject
+        label: "Reject"
+        consequence: "The request ends as a failure."
+    revision:
+      actionId: changes
+      destinationNodeId: work
+      composition: replace-revision-slot
+      payload: { kind: text, maxBytes: 8192 }
+
+  done: { type: end, outcome: success, message: "Change accepted." }
+  rejected: { type: end, outcome: failure, message: "Change rejected." }
+
+edges:
+  - { from: start, to: work }
+  - { from: work, to: accept }
+  - { from: accept, to: done, when: "choice == 'approve'" }
+  - { from: accept, to: work, when: "choice == 'changes'" }
+  - { from: accept, to: rejected, when: "choice == 'reject'" }

@@ -8,6 +8,7 @@ import { piFindings } from "./pi.js";
 
 export * from "./gemini-cli.js";
 export * from "./pi.js";
+export * from "./own-memory.js";
 
 /** Every finding the per-agent modules report for an agent's configuration. */
 export function agentProfileFindings(agent: {

@@ -1967,6 +1967,13 @@
   /* The whole bar drags the window; interactive children opt back out with
      [data-app-region="no-drag"]. */
   -webkit-app-region: drag;
+  /* Its own width is what the narrow rule below reads (#1559). */
+  container: titlebar / inline-size;
+  /* Nothing is drawn past the content box, where the padding below is the room the OS keeps
+     for its own buttons: a bar with more in it than room cuts its last item at the padding
+     rather than painting it under the Windows caption buttons (#1559). */
+  overflow: clip;
+  overflow-clip-margin: content-box;
 }
 .orca-titlebar [data-app-region="no-drag"] {
   -webkit-app-region: no-drag;
@@ -1974,11 +1981,35 @@
 .orca-titlebar[data-platform="darwin"] {
   padding-left: var(--titlebar-inset-traffic-lights);
 }
+/* On Windows the caption buttons' room is the one the OS reports for the overlay
+   (`titlebar-area-*`), which follows the display scale and the page zoom; the token is the
+   fallback where the overlay reports nothing. A fixed inset was right at 100% and short of
+   the buttons once the page was zoomed (#1559). */
 .orca-titlebar[data-platform="win32"] {
-  padding-right: var(--titlebar-inset-caption-buttons);
+  padding-right: calc(
+    100vw - env(titlebar-area-x, 0vw) - env(titlebar-area-width, calc(100vw - var(--titlebar-inset-caption-buttons)))
+  );
+}
+/* A narrow bar (a small window, or a large display scale or zoom) stops drawing the palette
+   button's word and keeps its shortcut chip (#1559). The word stays in the button's name, so a
+   screen reader still hears "Commands": it is taken out of the flow and given no box, the way
+   `.orca-visually-hidden` does it, rather than `display: none`. The brand and the waiting pill
+   never give way. */
+@container titlebar (max-width: 30em) {
+  .orca-titlebar__palette-word {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 /* type: label-strong, over-weighted and tracked out for the brand mark */
 .orca-titlebar__brand {
+  flex: none;
   font-weight: 600;
   letter-spacing: 0.04em;
 }

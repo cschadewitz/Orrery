@@ -37,6 +37,23 @@
   color: var(--ink-secondary);
 }
 
+/* Everything under the heading, so a finished setup folds to its heading on Config (#1356). */
+.orca-first-run__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.orca-first-run__body[hidden] {
+  display: none;
+}
+
+/* As wide as its words, under the heading (rule 15). */
+.orca-first-run__toggle {
+  align-self: flex-start;
+}
+
 .orca-first-run__notes {
   border-top: var(--stroke-hairline) solid var(--border-hairline);
   padding-top: var(--space-3);

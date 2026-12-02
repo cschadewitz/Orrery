@@ -20,7 +20,7 @@ There are two independent version numbers, and neither implies the other:
 | **Contract version**, one per seam | `STORE_CONTRACT_VERSIONS` | A documented guarantee below is weakened or changed. Adding an optional capability does not bump it. |
 | **Store format epoch** | `store-format.json`, `STORE_FORMAT_EPOCH` | The bytes on disk change shape. Governed by #566 and #897. |
 
-All seven seams are at contract version **1**. A backend's
+All eight seams are at contract version **1**. A backend's
 `StoreCapabilityMatrix` states the contract versions it meets and every optional
 capability as `true` or `false`; `Stores.capabilities` carries it.
 
@@ -35,8 +35,9 @@ capability as `true` or `false`; `Stores.capabilities` carries it.
 | Lease | One file per lease (`leases/`). | `lapsed()` is computed from `renewedAt`, `ttlMs`, host and pid on every read. |
 | Journal | The plan's append-only log (`plans/<planId>.jsonl`). | Plan read models. The plan/dependency/risk/decision collections are documents of their own, authoritative for current state. |
 | Workflow version | The first snapshot written for `(id, version)`. | `versions()` is a directory listing. |
+| Memory journal | Each journal's append-only log (`memory/<journalId>.jsonl`, on every durable backend). | The current entries (`state()`): the journal folded by `reduceMemory`. |
 
-## The seven seams
+## The eight seams
 
 Each seam lists identity, ordering, durability, retention and errors. "Durable"
 means the file backend has synced the bytes before the call resolves; the memory
@@ -106,6 +107,53 @@ backend makes no durability promise (`durable: false`).
 - **Retention:** snapshots are never removed; a run resumes on the definition it started with.
 - **Errors:** a missing pair is `undefined`; an unreadable snapshot is `WORKFLOW_INVALID`.
 
+### 8. Memory journal (`MemoryJournal`, incubating flag `project-memory`)
+
+- **Identity:** `(journalId, seq)`; `id` is a unique `mev_` id. A journal id is a workspace
+  identity or another opaque id with one portable spelling: lower‑case letters, digits, `_` and
+  `-`, never a path or a Windows device name, so it names the same file on every volume.
+  Other spellings are refused, not folded.
+- **Isolation:** events handed to a caller are copies; changing one never changes the history.
+- **Validity:** every append is checked against the entries it follows (`applyMemoryEvent`,
+  ADR 0012) and written at exactly the `seq` the check saw; an append that loses its `seq` to
+  another writer checks again. A change that does not apply is `MEMORY_INVALID` and writes
+  nothing, so a stored journal always replays.
+- **Ordering, durability, retention:** as the plan journal. The log is JSONL files on the file
+  and the SQLite backend alike (`memory/`), so it adds no table, migration or format epoch.
+- **Purge:** `purge(journalId, entryId)` removes a forgotten entry's content from the stored
+  log, the one change that is not an append. Its add, and the reasons of its stale marks and
+  level moves, become `memory.redacted` events with the same `id`, `seq`, `at` and `origin`;
+  what is left is the ids, levels, owner and visibility that replaying the events after them
+  checks. The purged journal replays to exactly the state it had, which the purge checks before
+  it writes. On disk the log is rewritten under its lock to `<journalId>.jsonl.rewrite`, synced,
+  and renamed over the log, so an interrupted purge leaves the old log or the new one, never a
+  torn one; a leftover `.rewrite` file is never read and is replaced by the next purge. The new
+  file has a new inode, so another process's tail cache is not trusted. A complete line that
+  does not parse fails the purge instead of being dropped. Purging an entry that is not forgotten
+  is `MEMORY_INVALID`; purging one with nothing left to remove returns `0` and writes nothing.
+- **Where a purged entry can still exist.** A purge removes the text from the live journal only.
+  Each other copy, and what is done about it:
+
+  | Where | What is done |
+  |---|---|
+  | Store backups that copy the whole store: `format-backups/` (made by a format change) and the Windows backup slot archive | Not reached; they hold the `memory/` journal as it was. Delete a backup made before the purge to remove the text from it. |
+  | `orca store sqlite backup` files | They never hold the memory journal itself, which is JSONL outside the database. They do hold run and plan records, which can carry copies of memory text (below): treat a backup made before the purge as holding those copies. |
+  | Backups of the user-memory home | Not reached, for the same reason. Store backups never include the home. |
+  | Run event logs and artifacts of runs that were given the entry in a brief (#1396) | Not reached: they record what a run saw. Delete those runs to remove it. |
+  | An agent's own transcripts or memory outside ORCA | Not reached. ORCA turns agent auto memory off where the driver allows (#1399). |
+  | Scratch files `<journalId>.jsonl.rewrite` | One holds the output of the purge that wrote it, and an interrupted purge can leave one behind. The next purge of that journal replaces it; an old one may hold text the journal had then, so delete a leftover one after purging again. |
+  | Disk blocks freed by the rename, file-system snapshots, OS or cloud file backups | Outside ORCA's control. |
+  | Replicas (#1410) and export bundles (#1409) | Do not exist yet; each must carry purges when it is added. |
+
+- **Redaction.** `append(journalId, input, { secrets })` takes the secret values in the shape run
+  redaction does (`ExecutionSensitivity.secrets`: nested values and their keys, numbers and booleans)
+  and redacts them from the event's text (an entry's text, why and source quotes, a reason) with
+  the redaction run records get, `[REDACTED]` for each occurrence, before the event is checked
+  or written. The caller (#1395) passes the resolved secrets of the run or session the memory
+  came from. Ids, topics, refs, owners and places are trusted metadata and are not scanned: the
+  caller must keep secrets out of them, and must enforce that before it enables writes.
+- **Errors:** an unknown journal reads as empty.
+
 ## Capability matrix
 
 | Capability | memory | file | sqlite |
@@ -156,7 +204,7 @@ format epoch that goes with that, wait for the format carry-over gates (#897,
 
 ## Adding a backend
 
-1. Implement the seven interfaces, `VersionedDocumentStore` for collections when
+1. Implement the eight interfaces, `VersionedDocumentStore` for collections when
    you can, and `Stores.unitOfWork` only if writes across metadata collections
    really commit together.
 2. Declare a `StoreCapabilityMatrix` that states only what you guarantee.

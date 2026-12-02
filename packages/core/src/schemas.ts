@@ -18,11 +18,14 @@ export * from "./errors.js";
 export * from "./model/artifact.js";
 export * from "./model/request.js";
 export * from "./model/agent.js";
+export * from "./model/agent-own-memory.js";
 export * from "./model/command-words.js";
 export * from "./model/run.js";
 export * from "./model/workflow.js";
 export * from "./model/plan.js";
 export * from "./model/plan-events.js";
+export * from "./model/memory.js";
+export * from "./model/memory-events.js";
 
 export * from "./events/events.js";
 export * from "./events/reduce.js";
