@@ -47,9 +47,9 @@ runs, and what was learned in one repository must not leak into another.
     never rebound, and repaired only explicitly and offline. On Windows the home keeps the ACLs it
     inherits from the profile, which nothing validates yet; native protection is to be verified
     before the service (#1395) opens a home there. Ordinary store backups do not include the
-    home, and a purge of its journal does not reach copies made before it; an account‑scoped
-    backup and restore of the home (owner, identity and journal together, owner‑only) is part of
-    #1394.
+    home; it has its own account‑scoped backup and restore, one owner‑only file holding owner,
+    identity and journal together, restored only into an empty place and never merged. A purge
+    of its journal does not reach a backup made before it.
   - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
     `repo` (the remote the workspace's checkout fetches from).
     Two remotes are one repo only where a rule establishes it. A host with a documented
