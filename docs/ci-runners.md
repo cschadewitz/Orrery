@@ -76,7 +76,8 @@ missing, stale or wrong one costs speed, never correctness.
 
 ## Temporary files
 
-The `check` job sets `TMPDIR` to `$RUNNER_TEMP/tmp` before anything else runs, so
+Each self-hosted runner container mounts `/tmp` as a 512 MB `tmpfs` that starts empty; the
+suite at 20 workers outgrew it (ENOSPC, December 2026). The `check` job sets `TMPDIR` to `$RUNNER_TEMP/tmp` before anything else runs, so
 `os.tmpdir()`, `mktemp` and other tools that honor `TMPDIR` write to the job's own temp
 directory, which the runner clears between jobs. That keeps the test suite's temporary
 repositories off `/tmp` when `/tmp` is short and the job's temp directory has room. It is

@@ -141,8 +141,10 @@ jobs:
         run: |
           df -h /tmp "$RUNNER_TEMP" || true
           df -i /tmp "$RUNNER_TEMP" || true
-          dir="$RUNNER_TEMP/tmp"
-          mkdir -p "$dir"
+          mkdir -p "$RUNNER_TEMP/tmp"
+          # The canonical path: on some runners the work directory is reached through a
+          # symlink, and tests compare real paths or refuse paths that pass through links.
+          dir="$(realpath "$RUNNER_TEMP/tmp")"
           echo "TMPDIR=$dir" >> "$GITHUB_ENV"
 
       # Must precede setup-node: `cache: pnpm` needs the pnpm binary on PATH to
