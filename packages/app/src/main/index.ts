@@ -1683,8 +1683,8 @@ ipcMain.handle("orca:profiles.importCredential", (event, id: unknown) =>
     } catch {
       throw new ConnectionRefusal("That file could not be read as a daemon credential.");
     }
-    return fleet.whileReleased(valid, () => {
-      const view = remoteProfiles.importCredential(valid, token, ticket);
+    return fleet.whileReleased(valid, async () => {
+      const view = await remoteProfiles.importCredential(valid, token, ticket);
       refreshFleet();
       return view;
     });

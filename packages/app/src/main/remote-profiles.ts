@@ -284,6 +284,8 @@ export interface RemoteProfilesDeps {
   courierFetch?: CourierFetch;
   /** Test seam over how the local tailnet is read (`@orca/protocol/tailnet`, #1226). */
   tailnet?: ReadTailnetOptions;
+  /** Test seam: the platform the credential slots act for (#1460: Linux asks the keyring asynchronously). */
+  platform?: NodeJS.Platform;
   /** Test seam: ask the daemon, over the tunnel's streams, whether it accepts `token`. */
   verify?: (connect: () => Duplex, url: string, token: string, principal?: string) => Promise<HelloAnswer>;
 }
@@ -363,8 +365,8 @@ export class RemoteProfiles {
   private closed = false;
 
   constructor(private readonly deps: RemoteProfilesDeps) {
-    this.vault = new CredentialSlots(join(deps.dir, "credentials", "vault"), deps.cipher);
-    this.legacy = new CredentialSlots(join(deps.dir, "credentials"), deps.cipher);
+    this.vault = new CredentialSlots(join(deps.dir, "credentials", "vault"), deps.cipher, deps.platform);
+    this.legacy = new CredentialSlots(join(deps.dir, "credentials"), deps.cipher, deps.platform);
     this.records = new CredentialRecords(join(deps.dir, "credentials"), deps.beforeRecordWrite);
     this.sweep();
   }
@@ -386,19 +388,34 @@ export class RemoteProfiles {
   }
   private changed(id: string): void {
     this.generations.set(id, this.generation(id) + 1);
+    for (const load of this.credentialWatchers.get(id) ?? []) void load();
+  }
+
+  /** Linux (#1460): leases that decrypt the profile's credential again whenever its record changes. */
+  private readonly credentialWatchers = new Map<string, Set<() => Promise<void>>>();
+  private watchCredential(id: string, load: () => Promise<void>): void {
+    const watchers = this.credentialWatchers.get(id) ?? new Set();
+    watchers.add(load);
+    this.credentialWatchers.set(id, watchers);
+  }
+  private unwatchCredential(id: string, load: () => Promise<void>): void {
+    const watchers = this.credentialWatchers.get(id);
+    watchers?.delete(load);
+    if (watchers?.size === 0) this.credentialWatchers.delete(id);
   }
 
   /**
    * The profile's record, after moving a token imported before #875 (a bare slot named for
-   * the profile) into the vault as an import. The token is copied into its own slot, the
-   * record that names it is committed, and only then is the old file deleted.
+   * the profile) into the vault as an import. The token's sealed bytes are copied into a slot
+   * of their own, the record that names it is committed, and only then is the old file
+   * deleted. Nothing is decrypted, so this never asks the keyring (#1460): the copy is checked
+   * like any slot when a connect reads it.
    */
   private record(id: string): CredentialRecord | undefined {
     const record = this.records.read(id);
     if (record?.current || record?.imported || !this.legacy.has(id)) return record;
-    const token = this.legacy.read(id);
-    if (!token) return record;
-    const slot = this.put(token);
+    const slot = newSlotId();
+    if (!this.legacy.copyTo(id, this.vault, slot)) return record;
     try {
       this.records.write(id, { ...(record ?? { version: 1 as const }), imported: { slot } });
     } catch (error) {
@@ -415,10 +432,14 @@ export class RemoteProfiles {
     return slot && this.vault.has(slot) ? slot : undefined;
   }
 
-  /** Seal a token into a new slot of its own. */
-  private put(token: string): string {
+  /**
+   * Seal a token into a new slot of its own. On Linux this waits for the keyring without
+   * blocking (#1460), so whoever calls it decides what to do with the slot only after it
+   * returns, from the record as it is then.
+   */
+  private async put(token: string): Promise<string> {
     const slot = newSlotId();
-    this.vault.write(slot, token);
+    await this.vault.write(slot, token);
     return slot;
   }
 
@@ -1168,23 +1189,25 @@ export class RemoteProfiles {
    * A credential ORCA had issued moves to the list still to revoke; the import is never
    * renewed, replaced or revoked by ORCA.
    */
-  importCredential(id: string, token: string, ticket?: ProfileTicket): RemoteProfileView {
-    const profile = this.get(id);
-    if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
-    if (
-      ticket &&
-      (ticket.id !== id || ticket.revision !== this.revision(id) || ticket.destination !== profile.destination)
-    )
-      throw new ConnectionRefusal("The profile changed while the credential was being chosen. Import it again.");
-    this.assertIdle(id, "importing");
+  async importCredential(id: string, token: string, ticket?: ProfileTicket): Promise<RemoteProfileView> {
+    const pinned = ticket ?? this.ticket(id);
+    const profile = this.importable(id, pinned);
     // The import gets a slot of its own, and becomes the profile's credential in one record
     // commit, which also moves what ORCA had issued to the list still to revoke. Interrupted
     // before that commit, the previous credential and record stand as they were.
     let slot: string;
     try {
-      slot = this.put(token);
+      slot = await this.put(token);
     } catch (error) {
       throw new ConnectionRefusal(error instanceof Error ? error.message : "The credential could not be stored.");
+    }
+    // Sealing can wait on the keyring's prompt (#1460): everything is checked again, and the
+    // record read, decided on and committed below in one step, from the profile as it is now.
+    try {
+      this.importable(id, pinned);
+    } catch (error) {
+      this.vault.remove(slot);
+      throw error;
     }
     const record = this.record(id);
     const retired = this.retiredWith(record, record?.current, record?.next);
@@ -1194,6 +1217,16 @@ export class RemoteProfiles {
       throw new ConnectionRefusal("The credential could not be stored.");
     }
     return this.view(profile);
+  }
+
+  /** The profile an import may still be written into: the one `ticket` names, and idle. */
+  private importable(id: string, ticket: ProfileTicket): ConnectionProfile {
+    const profile = this.get(id);
+    if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
+    if (ticket.id !== id || ticket.revision !== this.revision(id) || ticket.destination !== profile.destination)
+      throw new ConnectionRefusal("The profile changed while the credential was being chosen. Import it again.");
+    this.assertIdle(id, "importing");
+    return profile;
   }
 
   /** Drop an imported credential, so the next connect signs in automatically. */
@@ -1354,9 +1387,56 @@ export class RemoteProfiles {
     let cached: string | undefined;
     let cachedKeys: string | undefined;
     let cachedGeneration = -1;
+    // Linux (#1460): what reading the slot last threw, for the generation it was read at.
+    let cachedError: { generation: number; error: unknown } | undefined;
     // The keys this tunnel sealed: every stream of this lease is verified against them, and
     // they cannot change while the tunnel lives.
     const sealed = current.tunnel.pinnedKeys;
+    // Whatever the record names as the profile's credential now, from its own slot, with the
+    // keys it is bound to.
+    const source = () => {
+      const record = mode === "observe" ? this.records.read(id) : this.record(id);
+      const slot = this.activeSlot(record);
+      return { slot, keys: record?.current ? record.current.target.hostKeys : record?.imported?.hostKeys };
+    };
+    // On Linux the slot is decrypted without blocking (#1460), ahead of the daemon client's
+    // synchronous `read`: once before the lease is handed out, and again each time the
+    // record changes. A read in between finds no token for the current record and is refused
+    // as an unreachable daemon, never answered with the credential a renewal replaced.
+    let loading: Promise<void> | undefined;
+    const load = (): Promise<void> =>
+      (loading ??= (async () => {
+        try {
+          for (;;) {
+            const generation = this.generation(id);
+            let token: string | undefined;
+            let keys: string | undefined;
+            try {
+              const found = source();
+              keys = found.keys;
+              token = found.slot ? await this.vault.read(found.slot) : undefined;
+            } catch (error) {
+              if (this.generation(id) !== generation) continue;
+              cachedError = { generation, error };
+              cachedGeneration = -1;
+              return;
+            }
+            if (this.generation(id) !== generation) continue;
+            cached = token;
+            cachedKeys = keys;
+            cachedGeneration = generation;
+            cachedError = undefined;
+            return;
+          }
+        } finally {
+          loading = undefined;
+        }
+      })());
+    const asynchronous = this.vault.asynchronous;
+    if (asynchronous) {
+      await load();
+      this.watchCredential(id, load);
+    }
     // Nothing of this lease outlives its release or a change to the profile.
     const usable = () => !released && this.revision(id) === revision && sealed !== undefined;
     const transport = streamTransport(() => {
@@ -1375,12 +1455,14 @@ export class RemoteProfiles {
           if (!usable() || phase === "failed" || phase === "closed") throw new CredentialTransportUnavailable();
           // A renewal replaces the credential: read the new one, never the revoked one.
           if (cachedGeneration !== this.generation(id)) {
-            // Whatever the record names as the profile's credential now, from its own slot,
-            // with the keys it is bound to.
-            const record = mode === "observe" ? this.records.read(id) : this.record(id);
-            const slot = this.activeSlot(record);
-            cached = slot ? this.vault.read(slot) : undefined;
-            cachedKeys = record?.current ? record.current.target.hostKeys : record?.imported?.hostKeys;
+            if (asynchronous) {
+              if (cachedError?.generation === this.generation(id)) throw cachedError.error;
+              void load();
+              throw new CredentialTransportUnavailable();
+            }
+            const { slot, keys } = source();
+            cached = slot ? this.vault.readSync(slot) : undefined;
+            cachedKeys = keys;
             cachedGeneration = this.generation(id);
           }
           // Sent only on streams verified against the keys it is bound to. An import not yet
@@ -1390,6 +1472,9 @@ export class RemoteProfiles {
           return cached;
         },
         refresh: () => {
+          // Linux: the slot was decrypted for this very record, so a re-read gives the same
+          // token; a changed record is read again by `read` itself.
+          if (asynchronous) return false;
           cachedGeneration = -1;
           return true;
         },
@@ -1406,6 +1491,7 @@ export class RemoteProfiles {
       release: async () => {
         if (released) return;
         released = true;
+        this.unwatchCredential(id, load);
         transport.close();
         // Renewal belongs to signing leases: a tunnel only observed renews nothing.
         if (mode === "sign-in") {
@@ -1516,7 +1602,7 @@ export class RemoteProfiles {
       const imported = record.imported;
       if (imported.reauthorize || (imported.hostKeys !== undefined && imported.hostKeys !== keys))
         throw credentialRefusal("imported-reauthorize", profile);
-      const token = this.vault.read(active);
+      const token = await this.vault.read(active);
       const answer = token ? await ask(token) : { verdict: "unknown" as const };
       if (answer.verdict === "refused") throw credentialRefusal("imported-refused", profile);
       // Bound only on positive proof; an unproven answer leaves it as the person imported it.
@@ -1544,7 +1630,7 @@ export class RemoteProfiles {
     }
     record = this.record(id);
     const slot = this.activeSlot(record);
-    const token = slot ? this.vault.read(slot) : undefined;
+    const token = slot ? await this.vault.read(slot) : undefined;
     const answer = token ? await ask(token, record?.current?.principal) : { verdict: "refused" as const };
     if (answer.verdict === "unproven") throw credentialRefusal("unverified", profile);
     if (answer.verdict === "accepted") {
@@ -1599,8 +1685,15 @@ export class RemoteProfiles {
       ...(issued.expiresAt ? { expiresAt: issued.expiresAt } : {}),
       issuedAt: new Date(this.now()).toISOString(),
     };
+    const revision = this.revision(profile.id);
     try {
-      const slot = this.put(issued.token);
+      const slot = await this.put(issued.token);
+      // Sealing can wait on the keyring's prompt (#1460): the record is read and committed
+      // after it, in one step, and only into the profile as it was when the credential was issued.
+      if (this.revision(profile.id) !== revision) {
+        this.vault.remove(slot);
+        throw new ConnectionRefusal("The profile changed while connecting. Connect again.");
+      }
       const record = this.record(profile.id) ?? { version: 1 as const };
       this.commit(profile.id, { ...record, next: { ...entry, slot } }, [slot]);
     } catch {
@@ -1646,7 +1739,7 @@ export class RemoteProfiles {
     const record = this.record(id);
     const next = record?.next;
     if (!record || !next) return "unknown";
-    const token = this.vault.has(next.slot) ? this.vault.read(next.slot) : undefined;
+    const token = this.vault.has(next.slot) ? await this.vault.read(next.slot) : undefined;
     if (!token) {
       // Staged on record, but its token is gone: only still to revoke.
       this.remember(id, next);

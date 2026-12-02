@@ -9,6 +9,7 @@ import {
   pinState,
   tunnelKeyIdentity,
   TunnelRefusal,
+  CredentialStorageUnavailable,
   type SecretCipher,
   type SshTunnel,
   type RemoteResult,
@@ -277,25 +278,27 @@ function store(
 }
 
 describe("RemoteProfiles", () => {
-  it("saves nonsecret profiles, seals credentials, and never returns them", () => {
+  it("saves nonsecret profiles, seals credentials, and never returns them", async () => {
     const { dir, profiles } = store();
     const view = profiles.save({ name: "Build box", destination: "casey@build", sshPort: 2222 });
     expect(view).toMatchObject({ id: "build-box", remotePort: 6722, hasCredential: false, hostKeyPinned: false });
     expect(() => profiles.save({ name: "x", destination: "casey@build", token: TOKEN })).toThrow();
-    const imported = profiles.importCredential("build-box", `${TOKEN}\n`);
+    const imported = await profiles.importCredential("build-box", `${TOKEN}\n`);
     expect(imported.hasCredential).toBe(true);
     expect(JSON.stringify(profiles.list())).not.toContain(TOKEN);
     expect(readFileSync(join(dir, "profiles.json"), "utf8")).not.toContain(TOKEN);
     const vault = join(dir, "credentials", "vault");
     expect(readdirSync(vault)).toHaveLength(1);
     expect(readFileSync(join(vault, readdirSync(vault)[0]!), "utf8")).not.toContain(TOKEN);
-    expect(() => profiles.importCredential("build-box", "not a token")).toThrow("not an ORCA daemon credential");
+    await expect(profiles.importCredential("build-box", "not a token")).rejects.toThrow(
+      "not an ORCA daemon credential",
+    );
   });
 
   it("removing a profile removes its keychain entry and pinned key", async () => {
     const { dir, profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
     writeFileSync(join(dir, "known_hosts", "lab"), "lab ssh-ed25519 AAAA\n");
     expect(profiles.list()[0]?.hostKeyPinned).toBe(true);
@@ -306,10 +309,10 @@ describe("RemoteProfiles", () => {
     expect(existsSync(join(dir, "known_hosts", "lab"))).toBe(false);
   });
 
-  it("pointing a profile at another server forgets its key and credential", () => {
+  it("pointing a profile at another server forgets its key and credential", async () => {
     const { dir, profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
     writeFileSync(join(dir, "known_hosts", "lab"), "lab ssh-ed25519 AAAA\n");
     expect(profiles.save({ id: "lab", name: "Lab 2", destination: "lab" })).toMatchObject({
@@ -358,7 +361,7 @@ describe("RemoteProfiles", () => {
   it("keeps a lease's sealed pins across host-key observations, and a pin replacement changes them", async () => {
     const { dir, profiles, tunnels } = store();
     profiles.save({ name: "Lab", destination: "lab" });
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     const a = await profiles.open("lab");
     const sealed = a.pinnedKeys();
     expect(sealed).toBe(tunnels[0]!.pinnedKeys);
@@ -377,7 +380,7 @@ describe("RemoteProfiles", () => {
     // A real pin replacement: forget the key and pin the one the server presents now.
     profiles.forgetHostKey("lab");
     writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAAREPLACEDKEY\n");
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     const b = await profiles.open("lab");
     expect(b.pinnedKeys()).toBeDefined();
     expect(b.pinnedKeys()).not.toBe(sealed);
@@ -387,7 +390,7 @@ describe("RemoteProfiles", () => {
   it("shares one tunnel per profile, closes it with its last user, and refuses edits while in use", async () => {
     const { profiles, tunnels } = store();
     profiles.save({ name: "Lab", destination: "lab" });
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     const a = await profiles.open("lab");
     const b = await profiles.open("lab");
     expect(tunnels).toHaveLength(1);
@@ -415,7 +418,7 @@ describe("RemoteProfiles", () => {
       fail ? Promise.reject(new Error("refused")) : Promise.resolve("http://127.0.0.1:41001"),
     );
     profiles.save({ name: "Lab", destination: "lab" });
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     await expect(profiles.open("lab")).rejects.toThrow("refused");
     expect(tunnels[0]!.closed).toBe(1);
     fail = false;
@@ -431,7 +434,7 @@ describe("pending work does not outlive a profile change", () => {
     profiles.save({ name: "Lab", destination: "lab" });
 
     // Unchanged while the picker was open: stored.
-    expect(profiles.importCredential("lab", TOKEN, profiles.ticket("lab")).hasCredential).toBe(true);
+    expect((await profiles.importCredential("lab", TOKEN, profiles.ticket("lab"))).hasCredential).toBe(true);
 
     for (const change of [
       () => profiles.save({ id: "lab", name: "Lab", destination: "other" }),
@@ -441,30 +444,30 @@ describe("pending work does not outlive a profile change", () => {
       profiles.save({ id: "lab", name: "Lab", destination: "lab" });
       const ticket = profiles.ticket("lab");
       change();
-      expect(() => profiles.importCredential("lab", TOKEN, ticket)).toThrow("profile changed");
+      await expect(profiles.importCredential("lab", TOKEN, ticket)).rejects.toThrow("profile changed");
     }
 
     // Removed, then recreated under the same id: still not the profile the picker was for.
     const ticket = profiles.ticket("lab");
     await profiles.remove("lab");
-    expect(() => profiles.importCredential("lab", TOKEN, ticket)).toThrow("no longer exists");
+    await expect(profiles.importCredential("lab", TOKEN, ticket)).rejects.toThrow("no longer exists");
     profiles.save({ name: "Lab", destination: "lab" });
-    expect(() => profiles.importCredential("lab", TOKEN, ticket)).toThrow("profile changed");
+    await expect(profiles.importCredential("lab", TOKEN, ticket)).rejects.toThrow("profile changed");
     expect(profiles.list()[0]?.hasCredential).toBe(false);
   });
 
-  it("raises the revision a watcher keys on for every change, a credential import included (#882)", () => {
+  it("raises the revision a watcher keys on for every change, a credential import included (#882)", async () => {
     const { profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     const seen = [profiles.revisionOf("lab")];
     for (const change of [
-      () => profiles.importCredential("lab", TOKEN),
+      async () => profiles.importCredential("lab", TOKEN),
       () => profiles.save({ id: "lab", name: "Lab", destination: "lab" }),
       () => profiles.forgetHostKey("lab"),
-      () => profiles.importCredential("lab", TOKEN),
+      async () => profiles.importCredential("lab", TOKEN),
       () => profiles.useAutomaticSignIn("lab"),
     ]) {
-      change();
+      await Promise.resolve(change());
       seen.push(profiles.revisionOf("lab"));
     }
     for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1]!);
@@ -474,7 +477,7 @@ describe("pending work does not outlive a profile change", () => {
     let finish!: (url: string) => void;
     const { profiles, tunnels } = store(() => new Promise<string>((resolve) => (finish = resolve)));
     profiles.save({ name: "Lab", destination: "lab" });
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     const pending = profiles.open("lab");
     await vi.waitFor(() => expect(tunnels).toHaveLength(1));
     expect(() => profiles.forgetHostKey("lab")).toThrow("Connect to another daemon");
@@ -664,7 +667,7 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
     try {
       const { profiles, tunnels } = store(() => Promise.resolve(daemon.url), daemon.port);
       profiles.save({ name: "Lab", destination: "lab" });
-      profiles.importCredential("lab", TOKEN);
+      await profiles.importCredential("lab", TOKEN);
       const lease = await profiles.open("lab");
       const client = new DaemonClient(lease.url, lease.transport.fetch, {
         auth: lease.auth,
@@ -697,7 +700,7 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
     try {
       const { profiles, tunnels } = store(() => Promise.resolve(daemon.url), daemon.port);
       profiles.save({ name: "Lab", destination: "lab" });
-      profiles.importCredential("lab", TOKEN);
+      await profiles.importCredential("lab", TOKEN);
       const lease = await profiles.open("lab");
       const streams: Socket[] = [];
       tunnels[0]!.onStream = (stream) => streams.push(stream);
@@ -723,7 +726,7 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
     try {
       const { profiles, tunnels } = store(() => Promise.resolve(daemon.url), daemon.port);
       profiles.save({ name: "Lab", destination: "lab" });
-      profiles.importCredential("lab", TOKEN);
+      await profiles.importCredential("lab", TOKEN);
 
       // Released: the transport has nothing to connect through.
       const first = await profiles.open("lab");
@@ -1178,7 +1181,7 @@ describe("automatic sign-in (#875)", () => {
   it("keeps an imported credential the daemon accepts, and never renews it", async () => {
     const { profiles, server } = store();
     profiles.save({ name: "Lab", destination: "lab" });
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     expect(profiles.list()[0]).toMatchObject({ credentialImported: true });
     await (await profiles.open("lab")).release();
     expect(server.commands).toEqual([]);
@@ -1281,7 +1284,7 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
     profiles.save({ name: "Lab", destination: "lab" });
     await (await profiles.open("lab")).release();
     const [issued] = server.live();
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     expect(profiles.list()[0]).toMatchObject({ credentialImported: true, pendingRevocations: 1 });
     const lease = await profiles.open("lab");
     expect(lease.auth.read()).toBe(TOKEN);
@@ -1309,7 +1312,7 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
     server.gate = new Promise<void>((resolve) => (release = resolve));
     const removing = profiles.remove("lab");
     expect(() => profiles.save({ id: "lab", name: "Lab", destination: "elsewhere" })).toThrow("being removed");
-    expect(() => profiles.importCredential("lab", TOKEN)).toThrow("being removed");
+    await expect(profiles.importCredential("lab", TOKEN)).rejects.toThrow("being removed");
     expect(() => profiles.forgetHostKey("lab")).toThrow("being removed");
     expect(() => profiles.useAutomaticSignIn("lab")).toThrow("being removed");
     await expect(profiles.open("lab")).rejects.toThrow("being removed");
@@ -1375,14 +1378,14 @@ describe("credentials are bound to the server's keys and this installation (#875
     const { dir, profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     pinKey(dir, "AAAAoldkey");
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     await (await profiles.open("lab")).release();
     profiles.forgetHostKey("lab");
     expect(profiles.list()[0]).toMatchObject({ hasCredential: true, credentialImported: true });
     pinKey(dir, "AAAAnewkey");
     await expect(profiles.open("lab")).rejects.toMatchObject({ code: "imported-reauthorize" });
     // Importing it again is the person's authorization for the new key.
-    profiles.importCredential("lab", TOKEN);
+    await profiles.importCredential("lab", TOKEN);
     const lease = await profiles.open("lab");
     expect(lease.auth.read()).toBe(TOKEN);
     await lease.release();
@@ -1467,7 +1470,7 @@ describe("a credential changes role only in one record commit (#875 review 3)", 
     const before = vaultFiles(dir);
 
     interruptWhen((record) => record.imported !== undefined);
-    expect(() => profiles.importCredential("lab", TOKEN)).toThrow("could not be stored");
+    await expect(profiles.importCredential("lab", TOKEN)).rejects.toThrow("could not be stored");
     interruptWhen(undefined);
     // After a restart: the same managed credential, its record, and no stray slot.
     const again = restart();
@@ -1479,7 +1482,7 @@ describe("a credential changes role only in one record commit (#875 review 3)", 
     await kept.release();
 
     // Committed: the import is the person's, after any restart, and ORCA never manages it.
-    again.importCredential("lab", TOKEN);
+    await again.importCredential("lab", TOKEN);
     const third = restart();
     expect(third.list()[0]).toMatchObject({ credentialImported: true, pendingRevocations: 1 });
     const imported = await third.open("lab");
@@ -1536,10 +1539,10 @@ describe("a credential changes role only in one record commit (#875 review 3)", 
     expect(again.list()[0]!.hasCredential).toBe(true);
   });
 
-  it("moves a credential imported before automatic sign-in into its own slot, as an import", () => {
+  it("moves a credential imported before automatic sign-in into its own slot, as an import", async () => {
     const { dir, profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
-    new CredentialSlots(join(dir, "credentials"), cipher).write("lab", TOKEN);
+    await new CredentialSlots(join(dir, "credentials"), cipher).write("lab", TOKEN);
     expect(profiles.list()[0]).toMatchObject({ hasCredential: true, credentialImported: true });
     expect(existsSync(join(dir, "credentials", "lab.credential"))).toBe(false);
     expect(readdirSync(join(dir, "credentials", "vault"))).toHaveLength(1);
@@ -2121,5 +2124,143 @@ describe("the server command across the orca-cli default (#1207)", () => {
     writeFileSync(file, JSON.stringify(record));
     await expect(profiles.remove("lab")).resolves.toBe("revoked");
     expect(verbs(server.commands)).toEqual(["orca-cli auth issue", "orca auth revoke"]);
+  });
+});
+
+/**
+ * Linux (#1460): profile credentials ask the keyring through Electron's asynchronous calls, so the
+ * main process, and every window with it, keeps running while the unlock prompt is up. They fail
+ * closed as the run-intent journal does (#1293): after Cancel the asynchronous calls still report
+ * available and seal with Chromium's fixed fallback key (`v10`), which is never written or read.
+ */
+describe("the Linux keyring is asked without blocking (#1460)", () => {
+  const seal = (prefix: string, value: string) => Buffer.from(`${prefix}${Buffer.from(value).toString("base64")}`);
+  const open = (value: Buffer) => Buffer.from(value.subarray(3).toString(), "base64").toString();
+  /** A keyring whose prompt is up until `answer`; its synchronous calls fail the test, since they block. */
+  function keyring() {
+    const state = { prefix: "v11", prompt: undefined as Promise<void> | undefined, syncCalls: 0 };
+    let answer: (prefix: string) => void = () => undefined;
+    const blocking = () => {
+      state.syncCalls += 1;
+      throw new Error("a synchronous safeStorage call on Linux");
+    };
+    const asked = async () => {
+      if (state.prompt) await state.prompt;
+    };
+    const cipher: SecretCipher = {
+      isEncryptionAvailable: blocking,
+      encryptString: blocking,
+      decryptString: blocking,
+      getSelectedStorageBackend: () => "gnome_libsecret",
+      isAsyncEncryptionAvailable: async () => (await asked(), true),
+      encryptStringAsync: async (value) => (await asked(), seal(state.prefix, value)),
+      decryptStringAsync: async (value) => {
+        await asked();
+        if (state.prefix !== "v11") throw new Error("Error while decrypting the ciphertext provided to safeStorage");
+        return { result: open(value), shouldReEncrypt: false };
+      },
+    };
+    const prompt = () => {
+      state.prompt = new Promise<void>((resolve) => {
+        answer = (prefix) => {
+          state.prefix = prefix;
+          state.prompt = undefined;
+          resolve();
+        };
+      });
+    };
+    return { state, cipher, prompt, unlock: () => answer("v11"), cancel: () => answer("v10") };
+  }
+  const linux = (k: ReturnType<typeof keyring>, extra: Partial<RemoteProfilesDeps> = {}) =>
+    store(undefined, undefined, { cipher: k.cipher, platform: "linux", ...extra });
+  const vaultFiles = (dir: string) => {
+    try {
+      return readdirSync(join(dir, "credentials", "vault"));
+    } catch {
+      return [];
+    }
+  };
+
+  it("imports while the prompt is up, and the profiles stay readable meanwhile", async () => {
+    const k = keyring();
+    const { dir, profiles } = linux(k);
+    profiles.save({ name: "Lab", destination: "lab" });
+    k.prompt();
+    const importing = profiles.importCredential("lab", TOKEN);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The prompt is up: nothing waits on it but the import itself.
+    expect(profiles.list()[0]).toMatchObject({ hasCredential: false });
+    expect(profiles.save({ id: "lab", name: "Lab", destination: "lab" }).id).toBe("lab");
+    k.unlock();
+    // An edit while the prompt was up: the import is for a profile that changed, so nothing is kept.
+    await expect(importing).rejects.toThrow("profile changed");
+    expect(vaultFiles(dir)).toEqual([]);
+    expect((await profiles.importCredential("lab", TOKEN)).hasCredential).toBe(true);
+    expect(
+      readFileSync(join(dir, "credentials", "vault", vaultFiles(dir)[0]!))
+        .subarray(0, 3)
+        .toString(),
+    ).toBe("v11");
+    const lease = await profiles.open("lab");
+    expect(lease.auth.read()).toBe(TOKEN);
+    await lease.release();
+    expect(k.state.syncCalls).toBe(0);
+  });
+
+  it("writes nothing after Cancel and shows the keychain refusal", async () => {
+    const k = keyring();
+    const { dir, profiles, server } = linux(k);
+    profiles.save({ name: "Lab", destination: "lab" });
+    k.prompt();
+    const importing = profiles.importCredential("lab", TOKEN);
+    k.cancel();
+    await expect(importing).rejects.toThrow(new CredentialStorageUnavailable().message);
+    expect(vaultFiles(dir)).toEqual([]);
+    expect(profiles.list()[0]).toMatchObject({ hasCredential: false });
+    // Connecting signs in, but a credential sealed with the fallback key is never kept: it is taken back.
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "store-failed" });
+    expect(vaultFiles(dir)).toEqual([]);
+    expect(server.live()).toHaveLength(0);
+    expect(k.state.syncCalls).toBe(0);
+  });
+
+  it("signs in and renews with the keyring's key, and a lease never reads the replaced credential", async () => {
+    let now = Date.now();
+    const k = keyring();
+    const { profiles, server } = linux(k, {
+      credentialPolicy: { ttlMs: 10_000, renewBeforeMs: 4_000, checkEveryMs: 20 },
+      now: () => now,
+    });
+    profiles.save({ name: "Lab", destination: "lab" });
+    const lease = await profiles.open("lab");
+    const first = lease.auth.read();
+    expect(server.credentials.get(server.live()[0]!)!.token).toBe(first);
+    now += 7_000;
+    await vi.waitFor(() => expect(server.commands.map((c) => c[2])).toEqual(["issue", "issue", "revoke"]));
+    await vi.waitFor(() => expect(lease.auth.read()).not.toBe(first));
+    expect(server.credentials.get(server.live()[0]!)!.token).toBe(lease.auth.read());
+    // The same record: a refused token is not read again, it would be the same one.
+    expect(lease.auth.refresh()).toBe(false);
+    await lease.release();
+    expect(k.state.syncCalls).toBe(0);
+  });
+
+  it("reads a credential 0.8.x sealed synchronously, after Unlock, moved without asking the keyring", async () => {
+    const k = keyring();
+    const { dir, profiles } = linux(k);
+    profiles.save({ name: "Lab", destination: "lab" });
+    // Imported before #875 by 0.8.x's synchronous call, with the keyring's key.
+    mkdirSync(join(dir, "credentials"), { recursive: true });
+    writeFileSync(join(dir, "credentials", "lab.credential"), seal("v11", TOKEN), { mode: 0o600 });
+    k.prompt();
+    // Listing moves it into the vault as an import, without waiting on the prompt.
+    expect(profiles.list()[0]).toMatchObject({ hasCredential: true, credentialImported: true });
+    expect(existsSync(join(dir, "credentials", "lab.credential"))).toBe(false);
+    const leasing = profiles.open("lab");
+    k.unlock();
+    const lease = await leasing;
+    expect(lease.auth.read()).toBe(TOKEN);
+    await lease.release();
+    expect(k.state.syncCalls).toBe(0);
   });
 });
