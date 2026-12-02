@@ -107,6 +107,55 @@ jobs:
             --planted-device /opt/orca-planted-device
           jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
 
+      # A control of what this job publishes of a wrapper that an error stopped. The reports of
+      # run-inside.js and run-outside.js go into the artifact and what they print goes into this
+      # log, so neither may hold an error's text: a message can hold a path, a value given as
+      # `--env` or what a command wrote. They say the stage they stopped at and a code, each one
+      # of a fixed list (tools/benchmarks/memory/sandbox/stopped.js).
+      #
+      # Here run-outside.js is stopped on purpose, twice, by something that carries a marker
+      # made for this step: an agents' account that does not exist, which the system's `id`
+      # names in what it writes, and a variable given without a name. Each time it has to end
+      # with 125, and its report and what it printed have to be the files committed for that
+      # case, byte for byte, with the marker in neither. Both are then published as every other
+      # report of this job is: what it printed is printed here, the report is printed again by
+      # the program (`--render`) and has to come out the same, and the files are in the
+      # artifact. Nothing is started, inside a sandbox or outside one.
+      - name: Control, a wrapper that is stopped publishes a stage and a code
+        shell: bash
+        run: |
+          set -euo pipefail
+          wrapper=tools/benchmarks/memory/sandbox/run-outside.js
+          committed=tools/test/fixtures/memory-benchmark
+          marker="orca-none-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          [[ "$marker" =~ ^orca-none-[0-9a-f]{16}$ ]] || { echo "no marker could be made"; exit 1; }
+          if id "$marker" > /dev/null 2>&1; then echo "the marker names an account"; exit 1; fi
+          stopped() {
+            local name=$1 ran=0
+            shift
+            sudo env "PATH=$PATH" node "$wrapper" "$@" --report "$RUNNER_TEMP/stopped-$name-report.json" \
+              -- true > "$RUNNER_TEMP/stopped-$name-printed.txt" 2>&1 || ran=$?
+            [[ "$ran" == 125 ]] || { echo "$name: the wrapper ended with $ran, and not with 125"; exit 1; }
+            for file in "stopped-$name-report.json" "stopped-$name-printed.txt"; do
+              if grep --fixed-strings --quiet -- "$marker" "$RUNNER_TEMP/$file"; then
+                echo "$name: $file holds the marker"; exit 1
+              fi
+              cmp --silent "$committed/$file" "$RUNNER_TEMP/$file" \
+                || { echo "$name: $file is not the file committed for it"; exit 1; }
+            done
+            cat "$RUNNER_TEMP/stopped-$name-printed.txt"
+          }
+          stopped setup --agents-account "$marker" --trusted-account "$USER"
+          stopped options --agents-account orca-bench --trusted-account "$USER" --env "$marker"
+          node "$wrapper" --render "$RUNNER_TEMP/stopped-setup-report.json" \
+            | cmp --silent - "$committed/stopped-setup-printed.txt" \
+            || { echo "the report is not printed again as it was printed"; exit 1; }
+          # The search for the marker finds one where there is one.
+          printf '%s\n' "$marker" > "$RUNNER_TEMP/stopped-marked.txt"
+          grep --fixed-strings --quiet -- "$marker" "$RUNNER_TEMP/stopped-marked.txt" \
+            || { echo "the search for the marker finds nothing"; exit 1; }
+          echo "a wrapper that is stopped publishes a stage and a code, and nothing of what stopped it"
+
       # The harness of the last step starts the ORCA daemon from the built CLI. (The suite of the
       # next one bundles its own.)
       - name: Build the ORCA CLI
@@ -247,6 +296,10 @@ jobs:
           name: memory-benchmark-agents
           path: |
             ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/stopped-setup-report.json
+            ${{ runner.temp }}/stopped-setup-printed.txt
+            ${{ runner.temp }}/stopped-options-report.json
+            ${{ runner.temp }}/stopped-options-printed.txt
             ${{ runner.temp }}/inside.json
             ${{ runner.temp }}/agents.json
             ${{ runner.temp }}/agents-output.txt

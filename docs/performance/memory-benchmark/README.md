@@ -186,7 +186,13 @@ sandbox's own loopback. A probe in that same sandbox has to find all of this so 
 command is started, and what the command writes is gone with the sandbox but for the files
 named with `--collect`. What comes out is data: the command's output goes to the `--output`
 file, up to 8 MiB, and is never printed, because a job's log is read for commands by the
-runner that keeps it. The harness, the daemons, the agents and the stand-in model are all
+runner that keeps it. An error that stops one of these programs (`run-inside.js`,
+`run-outside.js`, `boundary-check.js`) is not printed and not put into its report either: an
+error's message can hold a path, a value given as `--env` or what a command wrote, and a job
+keeps the reports and the log. They say the stage they stopped at and a code, each one of a
+fixed list (`sandbox/stopped.js`), and of a probe that did not end well its status and how
+much it wrote. The job stops `run-outside.js` on purpose, with a marker, and compares what it
+then publishes with files committed here, byte for byte. The harness, the daemons, the agents and the stand-in model are all
 processes of that command, so the sandbox confines the agents and is not yet the boundary
 between the agents and a key: any other benchmark run is still the processes of one account
 described above.

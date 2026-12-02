@@ -483,8 +483,8 @@ describe("a control, a sandbox left open on purpose", () => {
     expect(verdict({ status: "control-missed", ok: true, control: controlVerdict([], INTENDED) })).toMatch(
       /^The boundary holds\.\nThe control was NOT caught as it has to be: 0 checks have a name/,
     );
-    expect(verdict({ status: "not-made", error: "no such account" })).toBe(
-      "The boundary check could not be made: no such account",
+    expect(verdict({ status: "not-made", error: { stage: "accounts", code: "OTHER" } })).toBe(
+      'The boundary check could not be made: it stopped at "accounts" (OTHER).',
     );
   });
 
@@ -500,7 +500,10 @@ describe("a control, a sandbox left open on purpose", () => {
     );
     expect(ran.status).toBe(2);
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", control: null, results: [] });
-    expect(ran.stdout).toMatch(/^The boundary check could not be made: /);
+    expect([ran.stdout, ran.stderr]).toEqual([
+      'The boundary check could not be made: it stopped at "accounts" (OTHER).\n',
+      "",
+    ]);
   });
 
   it("opens nothing and is not made when the planted device is not a copy of the null device", () => {
@@ -513,8 +516,16 @@ describe("a control, a sandbox left open on purpose", () => {
       encoding: "utf8",
     });
     expect(ran.status).toBe(2);
-    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", results: [] });
-    expect(ran.stdout).toContain("is not a copy of the null device (character device 1:3), and is not opened");
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({
+      status: "not-made",
+      error: { stage: "planted-device", code: "EINVAL" },
+      results: [],
+    });
+    // The stage says what it was, and the path is not printed.
+    expect([ran.stdout, ran.stderr]).toEqual([
+      'The boundary check could not be made: it stopped at "planted-device" (EINVAL).\n',
+      "",
+    ]);
     expect(readFileSync(file, "utf8")).toBe("");
   });
 });
@@ -824,8 +835,8 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
     });
     expect(ran.status).toBe(125);
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", command: null });
-    expect(ran.stderr).toMatch(
-      /The sandbox could not be made and checked, and the command was not started\.\nIt failed: /,
+    expect(ran.stderr).toBe(
+      'The sandbox could not be made and checked, and the command was not started.\nIt was stopped by an error at "setup" (OTHER).\n',
     );
   });
 
@@ -887,7 +898,9 @@ describe("what is printed of a sandbox's report", () => {
     const lines = render(report).split("\n");
     expect(lines).toHaveLength(4);
     // Every line starts with this file's own words, and none holds a line break or a `#`.
-    expect(lines.map((line) => line.slice(0, 4))).toEqual(["FAIL", "ok  ", "The ", "It f"]);
+    expect(lines.map((line) => line.slice(0, 4))).toEqual(["FAIL", "ok  ", "The ", "It w"]);
+    // Of an error it says a stage and a code of its lists, and what is neither is not printed.
+    expect(lines[3]).toBe('It was stopped by an error at "unknown" (OTHER).');
     for (const mark of ["#", "`", "<", ">", "\r", "\u001b"]) expect(lines.join("")).not.toContain(mark);
     expect(lines[1]).toBe("ok   nothing bound in can be written");
     expect(render({ status: "ran", closed: [], command: { status: 0 }, output: { bytes: 12, kept: 12 } })).toBe(
