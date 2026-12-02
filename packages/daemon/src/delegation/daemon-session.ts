@@ -134,8 +134,7 @@ export type DelegationRefusalReason =
   | "workflow"
   | "git-ref"
   | "scope-changed"
-  | "enrollment-in-progress"
-  | "pool-not-dispatched";
+  | "enrollment-in-progress";
 
 export function delegationRefusal(
   profile: string,

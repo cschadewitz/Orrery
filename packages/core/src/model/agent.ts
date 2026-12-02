@@ -1344,6 +1344,13 @@ export const AgentSpecSchema = z
         path: ["pool"],
         message: "an orca-daemon agent delegates to one remote profile or one pool, not both",
       });
+    if (agent.pool !== undefined && agent.sessionMode === "per-run")
+      ctx.addIssue({
+        code: "custom",
+        path: ["sessionMode"],
+        message:
+          "a pool agent opens a session per step, so each step can go to a member with room and stay with it; use sessionMode: per-step",
+      });
     if (agent.workflow === undefined)
       ctx.addIssue({
         code: "custom",

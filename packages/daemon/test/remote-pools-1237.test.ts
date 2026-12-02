@@ -1,8 +1,9 @@
 /**
  * Delegation pools in the config (#1237, incubating flag `tailnet-hosts`): `pools[]` names
  * groups of `remotes[]`, and a `type: orca-daemon` agent targets one with `pool:` instead of
- * `profile:`. This slice checks the configuration and refuses to dispatch to a pool until the
- * daemon picks a member at session open.
+ * `profile:`. The engine picks a member at session open (`session-slots.test.ts`); here, the
+ * configuration, the delegating factory's refusal of a spec with no chosen member, and the
+ * receipt lookup that sends a retried delegation back to its member.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, OrcaConfigSchema } from "@orca/core";
 import type { AgentHost } from "@orca/agents";
-import { delegatingSessionFactory } from "../src/index.js";
+import { DelegationReceipts, delegatingSessionFactory, delegationKey, receiptMember } from "../src/index.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -85,6 +86,12 @@ describe("pools in the config (#1237)", () => {
     ).toMatchObject([{ path: ["profile"] }]);
   });
 
+  it("refuses a per-run session for a pool agent", () => {
+    expect(AgentSpecSchema.safeParse({ ...poolAgent, sessionMode: "per-run" }).error?.issues).toMatchObject([
+      { path: ["sessionMode"], message: expect.stringMatching(/opens a session per step/) },
+    ]);
+  });
+
   it("refuses pool on an ACP agent", () => {
     expect(AgentSpecSchema.safeParse({ id: "a", command: "agent", pool: "builders" }).error?.issues).toMatchObject([
       { path: ["pool"], message: "pool applies only to type: orca-daemon" },
@@ -93,7 +100,7 @@ describe("pools in the config (#1237)", () => {
 });
 
 describe("dispatching to a pool (#1237)", () => {
-  it("refuses before reading remotes or opening anything", async () => {
+  it("refuses a spec that still names its pool, before reading remotes or opening anything", async () => {
     const base = vi.fn();
     const remotes = vi.fn(() => []);
     const factory = delegatingSessionFactory(base, {
@@ -105,10 +112,35 @@ describe("dispatching to a pool (#1237)", () => {
       factory({ host: {} as AgentHost, agent: AgentSpecSchema.parse(poolAgent), cwd: tmpdir() }),
     ).rejects.toMatchObject({
       code: "DELEGATION_REFUSED",
-      details: { reason: "pool-not-dispatched", profile: "builders" },
-      message: expect.stringMatching(/does not dispatch to pools yet[\s\S]*Nothing was sent/),
+      details: { reason: "profile-invalid", profile: "builders" },
+      message: expect.stringMatching(/no chosen member\. Nothing was sent/),
     });
     expect(remotes).not.toHaveBeenCalled();
     expect(base).not.toHaveBeenCalled();
+  });
+
+  it("finds the member a delegation's receipt names, and none without a receipt", async () => {
+    const dir = await tempDir();
+    const lookup = receiptMember(dir);
+    expect(lookup("run_1", "srun_1")).toBeUndefined();
+    new DelegationReceipts(dir).write({
+      profile: "box-b",
+      binding: {
+        workspaceId: "ws",
+        principalId: "prn",
+        credentialId: "cred",
+        workflowId: "build",
+        configGeneration: "gen",
+        enrollment: "enr",
+        target: "tgt",
+      },
+      parentRunId: "run_1",
+      delegationId: "srun_1",
+      generation: 0,
+      key: delegationKey("run_1", "srun_1", 0),
+      state: "reserved",
+    });
+    expect(lookup("run_1", "srun_1")).toBe("box-b");
+    expect(lookup("run_1", "srun_2")).toBeUndefined();
   });
 });
