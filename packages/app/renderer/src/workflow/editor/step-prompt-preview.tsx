@@ -9,7 +9,7 @@
  */
 import type { JSX } from "react";
 import type { WorkflowDraftDryRunResult } from "@orca/protocol";
-import { Button, Text, Well } from "../../ui/index.js";
+import { Button, Text, Well, counted } from "../../ui/index.js";
 
 type Prompts = NonNullable<WorkflowDraftDryRunResult["simulatedPrompts"]>;
 
@@ -54,7 +54,7 @@ export function StepPromptPreview({ nodeId, source }: { nodeId: string; source: 
           ? "The dry run's prompts reached their size bound before this step."
           : "The dry run did not reach this step."
         : `From the dry run of this draft${source.prompts.stale ? ", before the latest edits" : ""}. No agent was called.${
-            visits.length > 1 ? ` This is the first of ${visits.length} visits.` : ""
+            visits.length > 1 ? ` This is the first of ${counted(visits.length, "visit")}.` : ""
           }${first.truncated ? " Cut short at the dry run's size bound." : ""}`;
   return (
     <div className="orca-inspector__step-prompt">
