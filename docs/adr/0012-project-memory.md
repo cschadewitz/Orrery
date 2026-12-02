@@ -79,17 +79,26 @@ runs, and what was learned in one repository must not leak into another.
 - **Learn narrow, widen by policy.** New inferred entries take the narrowest scope on both axes.
 - **One writer, which decides whose run this is** (#1395). The engine's memory service is the
   only writer, as the plan service is of the plan. A run works for the person its root run's
-  verified actor maps to, found by following `parentRunId`, never from vars, params or any
-  field a caller writes. The mapping from principals to people is configuration: under
-  daemon‑owner‑only user memory, the local bootstrap principal, the loopback compatibility
-  principal and any principal with a current owner‑preset credential are the daemon owner, and
-  every other principal is nobody. A run that works for nobody (a bounded client's, one the CLI
-  started in process, a run delegated from another daemon) reads shared entries only. ORCA has
-  no trigger that starts runs by itself yet; such a run would be a root with no actor, and read
-  shared entries only. A person's explicit entry is active at once with trust `stated`; any
-  other principal may only propose a shared entry. Forget purges. Reading and writing memory
-  over the daemon need `memory.read` and `memory.write`, workspace‑wide grants in the owner
-  preset only.
+  verified actor maps to: the actor sealed in the root's execution record (principal and the
+  credential that authenticated it), found by following `parentRunId`, never the public log,
+  vars, params or any field a caller writes. The mapping from actors to people is configuration
+  and is decided from that exact credential: under daemon‑owner‑only user memory, an actor whose
+  credential is current, belongs to its principal and is an owner credential (unrestricted, with
+  the grants only the owner preset gives) is the daemon owner, and so is the loopback
+  compatibility principal in loopback mode; every other actor is nobody, including a bounded
+  credential on a principal that also holds an owner credential. A run whose root credential is
+  revoked or rotated (the local bootstrap credential is, at every daemon start) reads shared
+  entries only from then on. A run that works for nobody (a bounded client's, one the CLI started
+  in process, a run delegated from another daemon) reads shared entries only. ORCA has no trigger
+  that starts runs by itself yet; such a run would be a root with no actor, and read shared
+  entries only. A person's explicit entry is active at once with trust `stated`; any other actor
+  may only propose a shared entry. A repo entry is placed only in the repository the workspace's
+  configuration names (`memory.repo`), never a caller's string or the checkout's remote. Stored
+  metadata the journal does not scan (topic, place, owner, actor) is refused when it holds one of
+  the write's secrets, and a pin's reason is redacted like text. Forget is a tombstone then a
+  purge; a forget whose purge failed is finished by asking again, without a second tombstone.
+  Reading and writing memory over the daemon need `memory.read` and `memory.write`,
+  workspace‑wide grants in the owner preset only.
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the

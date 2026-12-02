@@ -1,4 +1,7 @@
-/** Who a daemon principal is to project memory (#1395): the daemon owner, or nobody. */
+/**
+ * Who a daemon actor is to project memory (#1395): decided from the exact credential that
+ * authenticated it. Synthetic credential records only.
+ */
 import { describe, expect, it } from "vitest";
 import {
   CredentialStore,
@@ -10,32 +13,54 @@ import {
   PRESETS,
 } from "../src/index.js";
 
-describe("memoryPeople", () => {
-  it("maps the bootstrap and loopback principals to the daemon owner, and nothing else without credentials", () => {
-    const people = memoryPeople();
-    expect(people.personFor(LOCAL_OWNER)).toBe(DAEMON_OWNER_PERSON);
-    expect(people.personFor(LOCAL_PRINCIPAL.id)).toBe(DAEMON_OWNER_PERSON);
-    expect(people.personFor("laptop")).toBeUndefined();
-  });
-
-  it("maps a principal with a current owner-preset credential to the daemon owner, and every other preset to nobody", async () => {
+describe("memoryPeople under token authentication", () => {
+  it("an owner credential is the daemon owner; a bounded credential on the same principal is nobody", async () => {
     const credentials = new CredentialStore();
-    await credentials.issue({ principal: "laptop", preset: "owner" });
-    await credentials.issue({ principal: "ops", preset: "operator" });
-    await credentials.issue({ principal: "watcher", preset: "viewer" });
-    await credentials.issue({ principal: "bot", preset: "client" });
-    const revoked = await credentials.issue({ principal: "old-laptop", preset: "owner" });
-    await credentials.revoke(revoked.credential.id);
+    const ownerCred = (await credentials.issue({ principal: "laptop", preset: "owner" })).credential.id;
+    const clientCred = (await credentials.issue({ principal: "laptop", preset: "client" })).credential.id;
     const people = memoryPeople(credentials);
-    expect(people.personFor("laptop")).toBe(DAEMON_OWNER_PERSON);
-    expect(people.personFor("ops")).toBeUndefined();
-    expect(people.personFor("watcher")).toBeUndefined();
-    expect(people.personFor("bot")).toBeUndefined();
-    expect(people.personFor("old-laptop")).toBeUndefined();
-    expect(people.personFor("nobody")).toBeUndefined();
+    expect(people.personFor({ principalId: "laptop", credentialId: ownerCred })).toBe(DAEMON_OWNER_PERSON);
+    expect(people.personFor({ principalId: "laptop", credentialId: clientCred })).toBeUndefined();
+    // No credential, or one that belongs to another principal, is nobody.
+    expect(people.personFor({ principalId: "laptop" })).toBeUndefined();
+    expect(people.personFor({ principalId: "someone", credentialId: ownerCred })).toBeUndefined();
+    expect(people.personFor({ principalId: "laptop", credentialId: "unknown-cred" })).toBeUndefined();
   });
 
-  it("gives the memory grants to the owner preset only, and never to a restricted principal", () => {
+  it("every other preset is nobody, and so is a revoked owner credential", async () => {
+    const credentials = new CredentialStore();
+    const issue = async (principal: string, preset: keyof typeof PRESETS) =>
+      (await credentials.issue({ principal, preset })).credential.id;
+    const people = memoryPeople(credentials);
+    for (const preset of ["operator", "viewer", "client"] as const)
+      expect(people.personFor({ principalId: preset, credentialId: await issue(preset, preset) })).toBeUndefined();
+    const revoked = await issue("old-laptop", "owner");
+    await credentials.revoke(revoked);
+    expect(people.personFor({ principalId: "old-laptop", credentialId: revoked })).toBeUndefined();
+  });
+
+  it("the local bootstrap credential is the owner while current, and its name alone is not", async () => {
+    const credentials = new CredentialStore();
+    const bootstrap = (await credentials.issue({ principal: LOCAL_OWNER, preset: "owner", bootstrap: true })).credential
+      .id;
+    const people = memoryPeople(credentials);
+    expect(people.personFor({ principalId: LOCAL_OWNER, credentialId: bootstrap })).toBe(DAEMON_OWNER_PERSON);
+    expect(people.personFor({ principalId: LOCAL_OWNER })).toBeUndefined();
+    expect(people.personFor({ principalId: LOCAL_PRINCIPAL.id })).toBeUndefined();
+  });
+});
+
+describe("memoryPeople in the loopback compatibility mode", () => {
+  it("the loopback principal is the daemon owner, and nothing else is", () => {
+    const people = memoryPeople();
+    expect(people.personFor({ principalId: LOCAL_PRINCIPAL.id })).toBe(DAEMON_OWNER_PERSON);
+    expect(people.personFor({ principalId: LOCAL_OWNER })).toBeUndefined();
+    expect(people.personFor({ principalId: "laptop", credentialId: "x" })).toBeUndefined();
+  });
+});
+
+describe("memory grants", () => {
+  it("are in the owner preset only, and never held by a restricted principal", () => {
     expect(PRESETS.owner.permissions).toEqual(expect.arrayContaining(["memory.read", "memory.write"]));
     for (const preset of ["operator", "viewer", "client"] as const) {
       expect(PRESETS[preset].permissions as readonly string[]).not.toContain("memory.read");

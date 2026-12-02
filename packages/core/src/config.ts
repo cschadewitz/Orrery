@@ -203,6 +203,17 @@ export const OrcaConfigSchema = z
     humanInput: HumanInputConfigSchema.default({ mode: "pause" }),
     /** Plugin module specifiers (ESM) loaded at startup; see docs/EXTENSIBILITY.md. */
     plugins: z.array(z.string()).default([]),
+    /** Project memory (#1395, incubating flag `project-memory`): read only with the flag on. */
+    memory: z
+      .object({
+        /**
+         * The remote that names this workspace's repository, for entries placed in a repo. Set
+         * here by the owner, never read from the checkout, which an agent can change. Absent:
+         * no entry is placed in a repo here, and repo entries reach no session here.
+         */
+        repo: z.string().optional(),
+      })
+      .optional(),
   })
   .superRefine((config, ctx) => {
     // Catalog references in the config scopes are checked here, so a typo fails the config

@@ -13,8 +13,8 @@ import { createMemoryService, daemonOwnerPeople, MemoryService, type MemoryWrite
 const WORKSPACE = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
 const OWNER = "local-owner";
 const people = daemonOwnerPeople(OWNER, [OWNER, "local-unauthenticated"]);
-const owner = { principalId: OWNER };
-const client = { principalId: "adapter-bot" };
+const owner = { principalId: OWNER, credentialId: "cred-owner" };
+const client = { principalId: "adapter-bot", credentialId: "cred-bot" };
 const place = { workspace: WORKSPACE };
 const ws = { hostId: "local", cwd: "/w" };
 
@@ -25,11 +25,34 @@ const note = (text: string, extra: Partial<MemoryWrite> = {}): MemoryWrite => ({
   ...extra,
 });
 
+/** Stores whose run logs seal each run's verified actor (memory stores' events are protected). */
+const sealedStores = (): Stores => memoryStores();
+
+/**
+ * A run's `run.created`. With `actor`, sealed: its execution record holds the verified actor, as a
+ * daemon-started run's does. With `publicActor`, a public-only log naming an actor nobody sealed.
+ */
 async function run(
   stores: Stores,
   runId: string,
-  payload: { actor?: string; parentRunId?: string; vars?: Record<string, unknown>; origin?: boolean } = {},
+  payload: {
+    actor?: string;
+    publicActor?: string;
+    parentRunId?: string;
+    vars?: Record<string, unknown>;
+    origin?: boolean;
+  } = {},
 ) {
+  if (payload.actor || payload.parentRunId)
+    await stores.execution.putInputs({
+      runId,
+      workflowId: "wf",
+      workflowVersion: "1",
+      vars: payload.vars ?? {},
+      sensitiveNames: [],
+      secrets: [],
+    });
+  const actor = payload.actor ?? payload.publicActor;
   await stores.events.append({
     type: "run.created",
     runId,
@@ -38,10 +61,10 @@ async function run(
       workflowVersion: "1",
       workspace: ws,
       vars: payload.vars ?? {},
-      ...(payload.actor ? { actor: { principalId: payload.actor } } : {}),
+      ...(actor ? { actor: { principalId: actor, credentialId: `cred-${actor}` } } : {}),
       ...(payload.parentRunId ? { parentRunId: payload.parentRunId } : {}),
       ...(payload.origin
-        ? { origin: { workspaceId: "ws_01HZY0000000000000000000AA", runId: "run_01HZY0000000000000000000AA" } }
+        ? { origin: { workspaceId: "1a2b3c4d-1a2b-4c3d-8e9f-0a1b2c3d4e5f", runId: "run_01HZY0000000000000000000AA" } }
         : {}),
     },
   });
@@ -62,6 +85,7 @@ const service = (stores: Stores, extra: Partial<ConstructorParameters<typeof Mem
   const made = new MemoryService({
     journal: stores.memory!,
     events: stores.events,
+    execution: stores.execution,
     workspace: WORKSPACE,
     people,
     ...extra,
@@ -79,7 +103,7 @@ afterEach(() => {
 
 describe("who a run works for", () => {
   it("a child and a grandchild resolve to the root run's person", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     await run(stores, "run_root", { actor: OWNER });
     await run(stores, "run_child", { parentRunId: "run_root" });
     await run(stores, "run_grandchild", { parentRunId: "run_child", actor: "adapter-bot" });
@@ -90,7 +114,7 @@ describe("who a run works for", () => {
   });
 
   it("a run a bounded client started works for nobody and is told shared entries only", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     await run(stores, "run_bot", { actor: "adapter-bot" });
     await run(stores, "run_bot_child", { parentRunId: "run_bot" });
     await run(stores, "run_owner", { actor: OWNER });
@@ -103,7 +127,7 @@ describe("who a run works for", () => {
   });
 
   it("a run with no actor, a delegated run and an unknown run work for nobody", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     await run(stores, "run_cli");
     await run(stores, "run_delegated", { actor: OWNER, origin: true });
     const memory = service(stores);
@@ -113,7 +137,7 @@ describe("who a run works for", () => {
   });
 
   it("a caller cannot name a person in vars or in a write", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     await run(stores, "run_bot", { actor: "adapter-bot", vars: { person: OWNER, actor: OWNER, principalId: OWNER } });
     const memory = service(stores);
     const mine = await memory.add(owner, note("the owner's own", { owner: "user" }));
@@ -134,7 +158,7 @@ describe("who a run works for", () => {
 
 describe("writes", () => {
   it("a person's entry is active at once with trust stated; anyone else's is a proposal", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     const memory = service(stores);
     const stated = await memory.add(owner, note("use pnpm"));
     expect(stated).toMatchObject({ status: "active", trust: "stated", origin: { kind: "person", actor: OWNER } });
@@ -145,7 +169,7 @@ describe("writes", () => {
   });
 
   it("journals every write with its actor", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     const memory = service(stores);
     const a = await memory.add(owner, note("first", { topic: "pkg-manager" }));
     const b = await memory.supersede(owner, a.id, note("second", { topic: "pkg-manager" }));
@@ -180,7 +204,7 @@ describe("writes", () => {
   });
 
   it("only a person changes an entry, and only a shared one or their own", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     const memory = service(stores);
     const shared = await memory.add(owner, note("shared"));
     expect(await code(memory.pin(client, shared.id))).toBe("not-a-person");
@@ -188,8 +212,9 @@ describe("writes", () => {
     expect(await code(memory.forget(client, shared.id))).toBe("not-a-person");
     expect(await code(memory.supersede(client, shared.id, note("x")))).toBe("not-a-person");
     const other = new MemoryService({
-      journal: memoryStores().memory!,
+      journal: sealedStores().memory!,
       events: stores.events,
+      execution: stores.execution,
       workspace: WORKSPACE,
       people: daemonOwnerPeople("someone-else", ["someone-else"]),
     });
@@ -215,15 +240,121 @@ describe("writes", () => {
   });
 
   it("refuses a project place in another workspace and a topic holding a secret", async () => {
-    const memory = service(memoryStores());
+    const memory = service(sealedStores());
     expect(await code(memory.add(owner, note("x", { place: { kind: "project", workspace: "other" } })))).toBe(
       "other-workspace",
     );
     expect(await code(memory.add(owner, note("x", { topic: "token-hunter2" }), { secrets: ["hunter2"] }))).toBe(
-      "secret-in-topic",
+      "secret-in-metadata",
     );
     const redacted = await memory.add(owner, note("the token is hunter2"), { secrets: ["hunter2"] });
     expect(redacted.text).toBe("the token is [REDACTED]");
+  });
+});
+
+describe("review fixes (#1395)", () => {
+  it("decides from the sealed actor and its credential, never from a public-only log", async () => {
+    const stores = sealedStores();
+    await run(stores, "run_sealed", { actor: OWNER });
+    await run(stores, "run_public", { publicActor: OWNER });
+    const seen: unknown[] = [];
+    const memory = service(stores, {
+      people: { personFor: (actor) => (seen.push(actor), actor.principalId === OWNER ? OWNER : undefined) },
+    });
+    expect(await memory.personForRun("run_sealed")).toBe(OWNER);
+    expect(await memory.personForRun("run_public")).toBeUndefined();
+    expect(seen).toEqual([{ principalId: OWNER, credentialId: `cred-${OWNER}` }]);
+  });
+
+  it("places a repo entry only in the workspace's configured repository", async () => {
+    const stores = sealedStores();
+    const repo = "github.com/acme/app";
+    const unconfigured = service(stores);
+    const inRepo = (name: string) => note("x", { place: { kind: "repo", repo: name } });
+    expect(await code(unconfigured.add(owner, inRepo(repo)))).toBe("other-repo");
+    unconfigured.close();
+    const configured = service(stores, { repo: () => repo });
+    expect(await code(configured.add(owner, inRepo("github.com/acme/other")))).toBe("other-repo");
+    expect((await configured.add(owner, inRepo(repo))).place).toEqual({ kind: "repo", repo });
+  });
+
+  it("refuses a secret in any stored metadata, and redacts a pin's reason", async () => {
+    const stores = sealedStores();
+    const memory = service(stores, { repo: () => "github.com/acme/hunter2" });
+    const secrets = { secrets: ["hunter2"] };
+    expect(await code(memory.add(owner, note("x", { topic: "hunter2-topic" }), secrets))).toBe("secret-in-metadata");
+    expect(
+      await code(memory.add(owner, note("x", { place: { kind: "repo", repo: "github.com/acme/hunter2" } }), secrets)),
+    ).toBe("secret-in-metadata");
+    expect(await code(memory.add({ principalId: "hunter2-bot" }, note("x"), secrets))).toBe("secret-in-metadata");
+    const entry = await memory.add(owner, note("pin me"));
+    await memory.pin(owner, entry.id, { reason: "pinned: the key is hunter2", ...secrets });
+    await memory.unpin(owner, entry.id, { reason: "hunter2 again", ...secrets });
+    const stored = JSON.stringify(await stores.memory!.read(WORKSPACE));
+    expect(stored).not.toContain("hunter2");
+    expect(stored).toContain("pinned: the key is [REDACTED]");
+  });
+
+  it("finishes a forget whose purge failed when asked again, without a second tombstone", async () => {
+    const stores = sealedStores();
+    const journal = stores.memory!;
+    const purge = journal.purge.bind(journal);
+    let fail = true;
+    journal.purge = async (journalId, entryId) => {
+      if (fail) {
+        fail = false;
+        throw new Error("disk went away");
+      }
+      return purge(journalId, entryId);
+    };
+    const memory = service(stores);
+    const entry = await memory.add(owner, note("forget this text"));
+    await expect(memory.forget(owner, entry.id)).rejects.toThrow("disk went away");
+    expect(JSON.stringify(await journal.read(WORKSPACE))).toContain("forget this text");
+    // A bounded client cannot finish it for the owner.
+    expect(await code(memory.forget(client, entry.id))).toBe("not-a-person");
+    expect(await memory.forget(owner, entry.id)).toEqual({ forgotten: false, purged: 1 });
+    const events = await journal.read(WORKSPACE);
+    expect(events.filter((e) => e.type === "memory.forgotten")).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain("forget this text");
+    // Asking once more changes nothing.
+    expect(await memory.forget(owner, entry.id)).toEqual({ forgotten: false, purged: 0 });
+  });
+
+  it("does not let another person finish a forget of an entry that was not theirs", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    const theirs = await stores.memory!.append(WORKSPACE, {
+      type: "memory.added",
+      origin: { kind: "person", actor: "someone-else" },
+      payload: {
+        entry: {
+          id: "mem_theirs",
+          kind: "preference",
+          owner: { kind: "user", principal: "someone-else" },
+          place: { kind: "project", workspace: WORKSPACE },
+          text: "their text",
+          sources: [{ kind: "statement", ref: "someone-else" }],
+          trust: "stated",
+          level: "L1",
+          status: "active",
+          visibility: "private",
+          validFrom: "2026-12-01T00:00:00.000Z",
+          supersedes: [],
+          copies: [],
+          origin: { kind: "person", actor: "someone-else" },
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      },
+    });
+    await stores.memory!.append(WORKSPACE, {
+      type: "memory.forgotten",
+      origin: { kind: "person", actor: "someone-else" },
+      payload: { entryId: "mem_theirs" },
+    });
+    expect(theirs.type).toBe("memory.added");
+    expect(await code(memory.forget(owner, "mem_theirs"))).toBe("not-yours");
   });
 });
 
@@ -237,7 +368,7 @@ describe("where an entry is kept", () => {
   });
 
   it("a user's entry placed everywhere goes to their home; everything else to the workspace", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     const homeDir = join(dir, "home");
     const opened = vi.fn(() => openUserMemoryHome(homeDir, OWNER));
     const memory = service(stores, { home: opened });
@@ -265,17 +396,24 @@ describe("where an entry is kept", () => {
   });
 
   it("without a home, a user's entry placed everywhere is refused", async () => {
-    const memory = service(memoryStores());
+    const memory = service(sealedStores());
     expect(await code(memory.add(owner, note("x", { owner: "user", place: { kind: "everywhere" } })))).toBe("no-home");
   });
 });
 
 describe("one writer, and only with the flag on", () => {
   it("refuses a second writer on the same journal until the first is closed", async () => {
-    const stores = memoryStores();
+    const stores = sealedStores();
     const first = service(stores);
     expect(
-      () => new MemoryService({ journal: stores.memory!, events: stores.events, workspace: WORKSPACE, people }),
+      () =>
+        new MemoryService({
+          journal: stores.memory!,
+          events: stores.events,
+          execution: stores.execution,
+          workspace: WORKSPACE,
+          people,
+        }),
     ).toThrow(/already has a writer/);
     first.close();
     service(stores);
@@ -284,12 +422,24 @@ describe("one writer, and only with the flag on", () => {
 
   it("is not constructed with the flag off", () => {
     vi.stubEnv("ORCA_INCUBATING", "");
-    const stores = memoryStores();
-    expect(createMemoryService({ journal: stores.memory, events: stores.events, workspace: WORKSPACE, people })).toBe(
-      undefined,
-    );
+    const stores = sealedStores();
+    expect(
+      createMemoryService({
+        journal: stores.memory,
+        events: stores.events,
+        execution: stores.execution,
+        workspace: WORKSPACE,
+        people,
+      }),
+    ).toBe(undefined);
     vi.stubEnv("ORCA_INCUBATING", "project-memory");
-    const made = createMemoryService({ journal: stores.memory, events: stores.events, workspace: WORKSPACE, people });
+    const made = createMemoryService({
+      journal: stores.memory,
+      events: stores.events,
+      execution: stores.execution,
+      workspace: WORKSPACE,
+      people,
+    });
     expect(made).toBeInstanceOf(MemoryService);
     made!.close();
   });

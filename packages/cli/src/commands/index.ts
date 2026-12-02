@@ -87,6 +87,7 @@ import {
   loadTemplates,
   loadWorkflows,
   OrcaError,
+  repoIdentity,
   type OrcaConfig,
   type RunState,
   consoleLogger,
@@ -1126,7 +1127,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   app.memory = createMemoryService({
     journal: app.orchestrator.stores.memory,
     events: app.orchestrator.stores.events,
+    execution: app.orchestrator.stores.execution,
     workspace: workspaceId,
+    // The repository only as the owner's configuration names it (ADR 0012), never the checkout's remote.
+    repo: () => repoIdentity(app.generations.effectiveConfig().memory?.repo),
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: () => openUserMemoryHome(memoryHome, DAEMON_OWNER_PERSON) } : {}),
   });

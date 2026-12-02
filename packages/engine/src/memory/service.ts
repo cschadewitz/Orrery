@@ -2,12 +2,12 @@
  * MemoryService (#1395, incubating flag `project-memory`; ADR 0012): the only writer of project
  * memory, as `PlanService` is of the plan, and the one place that decides whose run this is.
  *
- * **Who a run works for.** The person comes from the verified `actor` on the root run's
- * `run.created`, found by following `parentRunId` from any child, and is mapped from that
- * principal by `MemoryPeople` (configuration the daemon supplies). Never from workflow vars,
- * params or any field a caller writes: nothing here takes a person from its input. Today a run is
- * one of:
- * - started by a verified principal (a daemon client): its root carries `actor`;
+ * **Who a run works for.** The person comes from the verified `actor` (principal and the
+ * credential that authenticated it) in the root run's sealed `run.created`, the execution record's
+ * copy, found by following `parentRunId` from any child, and is mapped by `MemoryPeople`
+ * (configuration the daemon supplies). Never from the public log, workflow vars, params or any
+ * field a caller writes: nothing here takes a person from its input. Today a run is one of:
+ * - started by a verified principal (a daemon client): its sealed root carries `actor`;
  * - started in process by the CLI (`orca run`): its root has no actor;
  * - delegated from another daemon (#883): its root carries `origin`, and its actor is the parent
  *   daemon's enrolment principal, which is not a person here (delegation across daemons is #1410).
@@ -15,8 +15,8 @@
  * hand" is today exactly a root with no actor or with an origin. Both work for nobody and read
  * shared entries only, and so does a root whose principal maps to no person.
  *
- * **Who may write what.** A write is made by a verified principal (`MutationActor`). A principal
- * that maps to a person makes explicit entries that are active at once with trust `stated`, and
+ * **Who may write what.** A write is made by a verified actor (`MutationActor`, with the
+ * credential that authenticated it). An actor that maps to a person makes explicit entries that are active at once with trust `stated`, and
  * may supersede, pin, unpin and forget entries that are shared or their own. Any other principal
  * may only propose a shared entry. The journal records the principal on every event
  * (`origin.actor`).
@@ -24,7 +24,15 @@
  * **Where an entry is kept.** A user's entry placed everywhere lives in that user's user-memory
  * home (store/user-memory-home.ts), opened on first use and only when one is configured; every
  * other entry lives in the workspace store's journal, under the workspace identity. A
- * supersede stays in the journal of the entry it replaces.
+ * supersede stays in the journal of the entry it replaces. A `repo` place must be this
+ * workspace's repository as its configuration names it (`repo`), never a caller's string.
+ *
+ * **Secrets.** The journal redacts the secrets a write passes from its text, why, quotes and
+ * reasons. The rest of what is stored (topic, place, owner, the actor) is metadata the journal
+ * does not scan, so a write whose metadata holds one of those secrets is refused here.
+ *
+ * **Forget** appends a tombstone and then purges the entry's content. If the purge fails, the
+ * same forget, asked again, finishes it without a second tombstone.
  *
  * **One writer.** One service per journal in a process: a second is refused until the first is
  * closed. Across processes the journal's own sequence check keeps every append consistent.
@@ -51,26 +59,42 @@ import {
   type MemoryOwner,
   type MemoryPlace,
   type MemorySessionPlace,
+  type MemoryState,
   type MemoryVisibility,
   type MutationActor,
   type OrcaEvent,
   type ScopedMemory,
 } from "@orca/core";
-import type { MemoryAppendOptions, MemoryJournal, UserMemoryHome } from "@orca/store";
+import {
+  executionEvents,
+  type ExecutionStore,
+  type MemoryAppendOptions,
+  type MemoryJournal,
+  type UserMemoryHome,
+} from "@orca/store";
 
-/** Maps a verified principal to the person it works for. Configuration, so per-person memory is additive. */
+/**
+ * Maps a verified actor to the person it works for. Configuration, so per-person memory is
+ * additive. The daemon's mapping decides from the exact credential that authenticated the actor
+ * (packages/daemon/src/memory-people.ts).
+ */
 export interface MemoryPeople {
-  /** The person `principalId` acts for, or `undefined`: it then reads and writes shared entries only. */
-  personFor(principalId: string): string | undefined;
+  /** The person `actor` acts for, or `undefined`: it then reads and writes shared entries only. */
+  personFor(actor: MutationActor): string | undefined;
 }
 
 /**
- * Daemon-owner-only user memory: every principal in `principals` is the daemon owner, `owner`;
- * every other principal is nobody.
+ * Every actor whose principal is in `principals` is `owner`; every other is nobody. For tests and
+ * for an embedder whose actors are trusted as given; the daemon uses its credential-checked mapping.
  */
 export function daemonOwnerPeople(owner: string, principals: Iterable<string>): MemoryPeople {
   const set = new Set(principals);
-  return { personFor: (principalId) => (set.has(principalId) ? owner : undefined) };
+  return { personFor: (actor) => (set.has(actor.principalId) ? owner : undefined) };
+}
+
+/** A pin's or unpin's options: its reason, redacted with `secrets` like an entry's text. */
+export interface MemoryLevelOptions extends MemoryAppendOptions {
+  reason?: string;
 }
 
 /** What a caller says about a new entry. Never who it belongs to beyond "mine" or "shared": the service decides who "mine" is. */
@@ -89,8 +113,16 @@ export interface MemoryServiceOptions {
   journal: MemoryJournal;
   /** Where runs' `run.created` events are read from, to resolve their person. */
   events: { readTypes(runId: string, types: readonly OrcaEvent["type"][]): Promise<OrcaEvent[]> };
+  /** The private execution record, whose sealed `run.created` holds the verified actor. */
+  execution: ExecutionStore;
   /** The workspace identity: the workspace journal's id and every `project` place here. */
   workspace: string;
+  /**
+   * This workspace's repository identity now (`repoIdentity` of the remote its configuration
+   * names), the only repo an entry written here may be placed in. Absent or `undefined`: no repo
+   * entries are written.
+   */
+  repo?: (() => string | undefined) | undefined;
   people: MemoryPeople;
   /**
    * Opens the daemon owner's user-memory home, bound to the person it is for. Absent: no home
@@ -140,7 +172,7 @@ export class MemoryService {
 
   /** The person `actor` acts for, if any. */
   personOf(actor: MutationActor | undefined): string | undefined {
-    return actor ? this.options.people.personFor(actor.principalId) : undefined;
+    return actor ? this.options.people.personFor(actor) : undefined;
   }
 
   /**
@@ -161,7 +193,16 @@ export class MemoryService {
         continue;
       }
       if (created.payload.origin) return undefined;
-      return this.personOf(created.payload.actor);
+      // Only the sealed copy names the credential; public metadata is never authority.
+      if (!created.executionPayloadRef) return undefined;
+      const [sealed] = await executionEvents([created], this.options.execution);
+      if (
+        !sealed ||
+        sealed.type !== "run.created" ||
+        sealed.payload.actor?.principalId !== created.payload.actor?.principalId
+      )
+        return undefined;
+      return this.personOf(sealed.payload.actor);
     }
     return undefined;
   }
@@ -196,46 +237,61 @@ export class MemoryService {
   ): Promise<MemoryEntry> {
     const person = this.requirePerson(actor);
     const target = await this.find(entryId);
-    this.mayChange(person, target.entry);
+    this.mayChangeOwner(person, target.owner, entryId);
     return this.addEntry(actor, write, [entryId], options, target.journalId);
   }
 
-  /** Move an entry to L3, the pinned core. Only a person. */
-  async pin(actor: MutationActor, entryId: string, reason = "pinned by hand"): Promise<MemoryEvent> {
-    return this.moveLevel(actor, entryId, "L3", reason);
+  /** Move an entry to L3, the pinned core. Only a person. `reason` is redacted like an entry's text. */
+  async pin(actor: MutationActor, entryId: string, options: MemoryLevelOptions = {}): Promise<MemoryEvent> {
+    return this.moveLevel(actor, entryId, "L3", options.reason ?? "pinned by hand", options);
   }
 
   /** Move a pinned entry back to L1. Only a person. */
-  async unpin(actor: MutationActor, entryId: string, reason = "unpinned by hand"): Promise<MemoryEvent> {
-    return this.moveLevel(actor, entryId, "L1", reason);
+  async unpin(actor: MutationActor, entryId: string, options: MemoryLevelOptions = {}): Promise<MemoryEvent> {
+    return this.moveLevel(actor, entryId, "L1", options.reason ?? "unpinned by hand", options);
   }
 
   /**
    * Forget an entry and purge its content from the stored journal: what a person asks for when
    * they say forget. Only a person, over an entry they may change.
    */
-  async forget(actor: MutationActor, entryId: string): Promise<MemoryEvent> {
+  async forget(actor: MutationActor, entryId: string): Promise<{ forgotten: boolean; purged: number }> {
     const person = this.requirePerson(actor);
-    const target = await this.find(entryId);
-    this.mayChange(person, target.entry);
-    const event = await this.append(target.journalId, {
-      type: "memory.forgotten",
-      origin: this.origin(actor),
-      payload: { entryId },
-    });
-    await this.purge(target.journalId, entryId);
-    return event;
+    const target = await this.find(entryId, { forgotten: true });
+    this.mayChangeOwner(person, target.owner, entryId);
+    let forgotten = false;
+    if (target.live) {
+      await this.append(target.journalId, {
+        type: "memory.forgotten",
+        origin: this.origin(actor),
+        payload: { entryId },
+      });
+      forgotten = true;
+    }
+    // Idempotent: a forget whose purge failed is finished by asking again.
+    return { forgotten, purged: await this.purge(target.journalId, entryId) };
   }
 
-  private async moveLevel(actor: MutationActor, entryId: string, to: MemoryLevel, reason: string) {
+  private async moveLevel(
+    actor: MutationActor,
+    entryId: string,
+    to: MemoryLevel,
+    reason: string,
+    options: MemoryAppendOptions,
+  ) {
     const person = this.requirePerson(actor);
+    this.refuseSecrets(actor, [], options);
     const target = await this.find(entryId);
-    this.mayChange(person, target.entry);
-    return this.append(target.journalId, {
-      type: "memory.level-moved",
-      origin: this.origin(actor),
-      payload: { entryId, from: target.entry.level, to, reason },
-    });
+    this.mayChangeOwner(person, target.owner, entryId);
+    return this.append(
+      target.journalId,
+      {
+        type: "memory.level-moved",
+        origin: this.origin(actor),
+        payload: { entryId, from: target.entry!.level, to, reason },
+      },
+      options,
+    );
   }
 
   private async addEntry(
@@ -253,16 +309,15 @@ export class MemoryService {
     const visibility = MemoryVisibilitySchema.parse(write.visibility ?? "private");
     if (place.kind === "project" && place.workspace !== this.options.workspace)
       refuse("other-workspace", "a project entry here is placed in this workspace", { workspace: place.workspace });
+    if (place.kind === "repo" && place.repo !== this.options.repo?.())
+      refuse("other-repo", "a repo entry here is placed in this workspace's configured repository");
     let owner: MemoryOwner = { kind: "shared" };
     if (write.owner === "user") {
       if (person === undefined)
         return refuse("not-a-person", "only a person has their own memory", { principalId: actor.principalId });
       owner = { kind: "user", principal: person };
     }
-    // Ids, topics and places are not scanned for secrets by the journal (`MemoryAppendOptions`):
-    // ids and sources are made here, places are checked above, and a topic naming one is refused.
-    if (topic !== undefined && options.secrets?.some((secret) => secretIn(topic, secret)))
-      refuse("secret-in-topic", "a memory topic cannot hold a secret");
+    this.refuseSecrets(actor, [topic, ...Object.values(place), ...Object.values(owner)], options);
     const now = this.clock.isoNow();
     const entry: MemoryEntry = {
       id: newId("mem", this.clock.now()),
@@ -315,9 +370,21 @@ export class MemoryService {
     return person;
   }
 
-  private mayChange(person: string, entry: MemoryEntry): void {
-    if (entry.owner.kind === "user" && entry.owner.principal !== person)
-      refuse("not-yours", `entry ${entry.id} is another person's`, { entryId: entry.id });
+  private mayChangeOwner(person: string, owner: MemoryOwner, entryId: string): void {
+    if (owner.kind === "user" && owner.principal !== person)
+      refuse("not-yours", `entry ${entryId} is another person's`, { entryId });
+  }
+
+  /**
+   * Refuse a write whose stored metadata would hold one of the write's secrets: the journal
+   * redacts text, why, quotes and reasons, and nothing else. Ids and sources are made here from
+   * the actor, which is checked too.
+   */
+  private refuseSecrets(actor: MutationActor, metadata: unknown[], options: MemoryAppendOptions): void {
+    const secrets = options.secrets ?? [];
+    const values = [actor.principalId, ...metadata].filter((value): value is string => typeof value === "string");
+    if (values.some((value) => secrets.some((secret) => secretIn(value, secret))))
+      refuse("secret-in-metadata", "a memory entry's topic, place or owner cannot hold a secret");
   }
 
   /** The journal an entry belongs in: the person's home for a user entry placed everywhere. */
@@ -327,14 +394,42 @@ export class MemoryService {
     return `home:${home!.id}`;
   }
 
-  /** The current entry `entryId`, and the journal it is in. */
-  private async find(entryId: string): Promise<{ entry: MemoryEntry; journalId: string }> {
-    const workspace = await this.journal.state(this.options.workspace);
-    const here = workspace.entries[entryId];
-    if (here) return { entry: here, journalId: this.options.workspace };
-    const home = this.options.home ? await this.openHome() : undefined;
-    const there = home ? (await home.state()).entries[entryId] : undefined;
-    if (there && home) return { entry: there, journalId: `home:${home.id}` };
+  /**
+   * Entry `entryId`, its owner and the journal it is in. With `forgotten`, also an entry that was
+   * forgotten (`live: false`), whose owner is read from the add the journal still holds, whole or
+   * redacted.
+   */
+  private async find(
+    entryId: string,
+    options: { forgotten?: boolean } = {},
+  ): Promise<{ entry?: MemoryEntry; owner: MemoryOwner; journalId: string; live: boolean }> {
+    const journals: { id: string; read: () => Promise<MemoryEvent[]>; state: () => Promise<MemoryState> }[] = [
+      {
+        id: this.options.workspace,
+        read: () => this.journal.read(this.options.workspace),
+        state: () => this.journal.state(this.options.workspace),
+      },
+    ];
+    if (this.options.home) {
+      const home = await this.openHome();
+      journals.push({ id: `home:${home.id}`, read: () => home.read(), state: () => home.state() });
+    }
+    for (const journal of journals) {
+      const state = await journal.state();
+      const entry = state.entries[entryId];
+      if (entry) return { entry, owner: entry.owner, journalId: journal.id, live: true };
+      if (options.forgotten && state.forgotten[entryId]) {
+        for (const event of await journal.read()) {
+          const added =
+            event.type === "memory.added"
+              ? event.payload.entry
+              : event.type === "memory.redacted" && event.payload.was === "memory.added"
+                ? event.payload.entry
+                : undefined;
+          if (added?.id === entryId) return { owner: added.owner, journalId: journal.id, live: false };
+        }
+      }
+    }
     return refuse("not-found", `no memory entry ${entryId}`, { entryId });
   }
 
