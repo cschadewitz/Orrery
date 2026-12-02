@@ -202,6 +202,41 @@ describe("renaming a workflow (#1378)", () => {
     expect(g.activations()).toBe(0);
   });
 
+  it("refuses when the layout changed since review, and moves nothing", async () => {
+    const f = await fixture();
+    const review = await f.service.renameWorkflow({ workflowId: "old", newId: "fresh", validateOnly: true }, caller);
+    const moved = JSON.stringify({ v: 1, workflowId: "old", graphs: { "": { done: { x: 9, y: 9 } } } });
+    await writeFile(f.layout, moved);
+    await expect(
+      f.service.renameWorkflow({ workflowId: "old", newId: "fresh", reviewToken: review.reviewToken }, caller),
+    ).rejects.toMatchObject({ code: "CONFIG_STALE" });
+    expect(await readFile(f.layout, "utf8")).toBe(moved);
+    expect(await readFile(f.file, "utf8")).toBe(OLD);
+    expect(await gone(join(f.dir, "workflows", ".layout", "fresh.json"))).toBe(true);
+  });
+
+  it("refuses a run-time choice on a node that also names the workflow in a branch", async () => {
+    const f = await fixture();
+    await writeFile(
+      join(f.dir, "workflows", "fan.yaml"),
+      workflow(
+        "fan",
+        `  each:
+    type: parallel
+    branches:
+      a: { workflow: old }
+    forEach: { items: "=vars.list", workflow: "=item.workflow" }
+`,
+      ),
+    );
+    const review = await f.service.renameWorkflow({ workflowId: "old", newId: "fresh", validateOnly: true }, caller);
+    expect(review.updates).toContain("workflow:fan:each");
+    expect(review.unchecked).toEqual(["workflow:fan:each"]);
+    await expect(
+      f.service.renameWorkflow({ workflowId: "old", newId: "fresh", reviewToken: review.reviewToken }, caller),
+    ).rejects.toMatchObject({ code: "CONFIG_INVALID", message: expect.stringMatching(/at run time/) });
+  });
+
   it("requires a review token, and a new id that differs", async () => {
     expect(WorkflowRenameParamsSchema.safeParse({ workflowId: "old", newId: "fresh" }).success).toBe(false);
     const f = await fixture();
@@ -237,6 +272,22 @@ describe("rewriteRefs", () => {
     expect(next.version).toBe("2");
     expect(JSON.stringify(next.nodes)).not.toContain('"old"');
     expect(next.nodes.each).toMatchObject({ forEach: { workflow: "'fresh'" } });
+
+    // Two fields on one node, beside one that already names the new id: each is checked.
+    const two = workflow(
+      "two",
+      `  fan:
+    type: parallel
+    branches:
+      a: { workflow: old }
+      b: { workflow: old }
+      c: { workflow: fresh }
+`,
+    );
+    const rewritten = parseWorkflow(rewriteRefs(two, "old", "fresh", "two.yaml"), "two.yaml");
+    expect(rewritten.nodes.fan).toMatchObject({
+      branches: { a: { workflow: "fresh" }, b: { workflow: "fresh" }, c: { workflow: "fresh" } },
+    });
 
     const aliased = workflow(
       "two",

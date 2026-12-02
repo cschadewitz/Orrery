@@ -644,7 +644,8 @@ export class WorkflowDraftService {
           refuse("The workflow, a file it updates or the configuration changed since review. Review the rename again.");
         renamable(workflowId, current.review);
 
-        const layoutText = await readBounded(oldLayout).catch(missingAsUndefined);
+        // The layout as the token bound it: generated from and restored to this one snapshot.
+        const layoutText = current.layout;
         const moved = newPath !== source.path;
         /* Every write, with what was there before (undefined: nothing), undone newest first and
            only while the bytes on disk are still the ones this rename wrote. */
@@ -693,7 +694,8 @@ export class WorkflowDraftService {
             removed.push({ path: source.path, text: current.text });
           } else await write(source.path, current.next, current.text);
           if (layoutText !== undefined) {
-            const relaid = layoutFileText(newId, await this.publishedLayout(source.path, workflowId));
+            const parsed = LayoutFileSchema.safeParse(safeJson(layoutText));
+            const relaid = layoutFileText(newId, parsed.success ? { graphs: parsed.data.graphs } : emptyLayout());
             await mkdir(dirname(newLayout), { recursive: true });
             await write(newLayout, relaid, undefined);
             await unlink(oldLayout);
@@ -743,6 +745,7 @@ export class WorkflowDraftService {
     next: string;
     files: { path: string; text: string; next: string }[];
     config?: { path: string; text: string; next: string };
+    layout: string | undefined;
   }> {
     const view = await this.options.readConfig();
     const config = parseOrcaConfig(view.config.parsed);
@@ -806,6 +809,10 @@ export class WorkflowDraftService {
     if (document.errors.length) invalid("The workflow does not parse.");
     document.set("id", newId);
     const next = document.toString();
+    const layout = await readBounded(this.layoutPath(source.path, workflowId)).catch(missingAsUndefined);
+    const newLayout = this.layoutPath(newPath, newId);
+    if (layout !== undefined && (await this.present(this.shown(newLayout))))
+      invalid(`A layout file is already at ${this.shown(newLayout)}. Remove it by hand first.`);
     const reviewToken = sha256(
       JSON.stringify([
         workflowId,
@@ -816,6 +823,7 @@ export class WorkflowDraftService {
         reads.map(([path, otherText]) => [this.shown(path), sha256(otherText)]),
         unchecked,
         drafts,
+        layout === undefined ? null : sha256(layout),
       ]),
     );
     return {
@@ -832,6 +840,7 @@ export class WorkflowDraftService {
       next,
       files,
       ...(configPlan ? { config: configPlan } : {}),
+      layout,
     };
   }
 
@@ -2342,9 +2351,10 @@ export function workflowRefs(
           if (chosen !== undefined) {
             // No backslash: the expression lexer decodes escapes, so only a plain literal is decided here.
             const literal = /^\s*(['"])([^'"\\]*)\1\s*$/.exec(chosen);
-            if (!literal) {
-              if (!hit) dynamic.push(at);
-            } else if (literal[2] === target) {
+            // Recorded whether or not the node also names the target elsewhere: a rename that
+            // rewrote the known reference would otherwise leave this choice behind.
+            if (!literal) dynamic.push(at);
+            else if (literal[2] === target) {
               hit = true;
               edits?.push({ node: at, path: [...here, "forEach", "workflow"], quote: literal[1]! });
             }
@@ -2372,7 +2382,8 @@ export interface RefEdit {
  */
 export function rewriteRefs(text: string, oldId: string, newId: string, path: string): string {
   const before = parseWorkflow(text, path);
-  const already = workflowRefs(before, newId).uses.length;
+  const already: RefEdit[] = [];
+  workflowRefs(before, newId, already);
   const edits: RefEdit[] = [];
   workflowRefs(before, oldId, edits);
   const document = parseDocument(text);
@@ -2386,7 +2397,18 @@ export function rewriteRefs(text: string, oldId: string, newId: string, path: st
   document.set("version", nextWorkflowVersion(before.version));
   const next = document.toString();
   const after = parseWorkflow(next, path);
-  if (workflowRefs(after, oldId).uses.length || workflowRefs(after, newId).uses.length !== already + edits.length)
+  // Field by field: every rewritten path names the new id now, no field names the old one, and
+  // the fields naming the new id are exactly the ones that did before plus the rewritten ones.
+  const reparsed = parseDocument(next);
+  const left: RefEdit[] = [];
+  const named: RefEdit[] = [];
+  workflowRefs(after, oldId, left);
+  workflowRefs(after, newId, named);
+  if (
+    left.length ||
+    named.length !== already.length + edits.length ||
+    edits.some((edit) => reparsed.getIn(edit.path) !== (edit.quote ? `${edit.quote}${newId}${edit.quote}` : newId))
+  )
     invalid(`Could not rewrite the references to '${oldId}' in ${path}. Change them by hand first.`);
   return next;
 }
