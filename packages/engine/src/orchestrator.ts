@@ -3279,6 +3279,7 @@ export class Orchestrator {
             // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
             // never the rule's revision (a content digest) or which judge configuration decided.
             context: { toolCall: req.toolCall, ...(judged ? { judge: askJudgeNote(judged) } : {}) },
+            ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
             onRequested: () => {
               pendingAsks++;
             },

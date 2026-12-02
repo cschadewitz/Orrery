@@ -65,7 +65,7 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
     no_proxy: "127.0.0.1",
   });
 
-  const session = (answer: (req: AskRequest) => string | undefined) => {
+  const session = (answer: (req: AskRequest) => string | undefined, note?: string) => {
     const asked: AskRequest[] = [];
     const opened = openCodexAppServerSession({
       host: host(),
@@ -79,7 +79,11 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
       cwd: workspace,
       thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
       logger: silentLogger,
-      askPermission: async (req) => (asked.push(req), answer(req)),
+      askPermission: async (req, invocation) => {
+        asked.push(req);
+        if (note !== undefined) invocation?.onNote?.(note);
+        return answer(req);
+      },
     });
     return { opened, asked };
   };
@@ -133,5 +137,24 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
     }
     expect(commands(declined.asked)).toHaveLength(1);
     expect(await exists(join(workspace, "declined.txt"))).toBe(false);
+  }, 120_000);
+
+  it("tells the model why a person declined a command (#1174)", async () => {
+    const NOTE = "orca-1174: use the fixture, not the shared box";
+    const declined = session(() => "decline", NOTE);
+    const s = await declined.opened;
+    model.requests.length = 0;
+    try {
+      await s.prompt(script(escalated("touch declined.txt")), { timeoutMs: 60_000 });
+      // The reason reaches the model in the declined turn if Codex takes the steer before the
+      // turn ends, and with the next prompt if not: either way after the declined command.
+      await s.prompt(script(), { timeoutMs: 60_000 });
+    } finally {
+      await s.close();
+    }
+    expect(await exists(join(workspace, "declined.txt"))).toBe(false);
+    const seen = model.requests.findIndex((r) => r.includes(NOTE));
+    expect(seen).toBeGreaterThan(0);
+    expect(model.requests[seen]).toContain("A person declined");
   }, 120_000);
 });

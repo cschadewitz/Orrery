@@ -269,6 +269,11 @@ export interface PermissionInvocation {
   turnId: string;
   invocationId: string;
   signal: AbortSignal;
+  /**
+   * Given by a session that can hand a person's reason to the agent (#1174): called, before the
+   * ask settles, with the note the person wrote beside a live answer. Only some answers carry one.
+   */
+  onNote?: (note: string) => void;
 }
 
 export interface SessionContinuity {

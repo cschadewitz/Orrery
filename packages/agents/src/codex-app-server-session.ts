@@ -759,6 +759,11 @@ interface ActiveTurn {
   fail: (error: Error) => void;
 }
 
+/** What the model is told when a person declined an ask and wrote why (#1174). */
+export function declineNote(title: string, note: string): string {
+  return `A person declined ${title ? `"${title}"` : "your request"} and wrote this note: ${note}`;
+}
+
 /** The command statuses that report a command ended (#1299); `completed` means it ran to its end. */
 const TERMINAL_COMMAND_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "declined"]);
 
@@ -966,6 +971,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * further prompt, whether or not the command has since ended.
    */
   let cancelNotCarriedOut = false;
+  /**
+   * A person's reasons for declining that are known not to have reached the turn they were
+   * about (#1174): it ended first, or Codex answered the steer with an error. Each goes to the
+   * model ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
+   */
+  let undelivered: { text: string }[] = [];
   /** Set once the session cannot take another prompt: Codex may still be running a turn. */
   let broken: OrcaError | undefined;
   /** The account the session started on, which every later answer is compared to. */
@@ -1281,11 +1292,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const callLive = () => !mcpKey || turn.mcpCalls.get(mcpKey) === mcpCall;
     const { effects, review } = mapping;
     const title = review.toolCall.title ?? "";
+    /** What the person wrote beside their answer, when they wrote anything (#1174). */
+    let note: string | undefined;
     const invocation: PermissionInvocation = {
       sessionId: id,
       turnId: turn.turnId,
       invocationId: randomUUID(),
       signal: turn.asks.signal,
+      onNote: (text) => {
+        if (text.trim()) note = text.trim();
+      },
     };
     const askFailed = (error: unknown): never => {
       const failure =
@@ -1376,7 +1392,45 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (turn.cancelReason) return respond("cancel", "turn-cancelled", title);
     if (!live()) return respond("decline", "turn-ended", title);
     if (!callLive()) return respond("decline", "call-ended", title);
+    // Codex's decline carries no message: a person's reason reaches the model by steering the
+    // turn once the decline is answered (#1174).
+    if (!accepted && note !== undefined) {
+      const reason = declineNote(title, note);
+      const turnId = turn.turnId;
+      setImmediate(() => steerWithNote(c, turn, turnId, reason));
+    }
     return codexAskResponse(method, accepted ? "accept" : "decline");
+  };
+
+  /**
+   * Hands the turn a person's reason for a decline with `turn/steer`, bound to that turn's id.
+   * A turn that ended, or that Codex will not steer (a review or a compaction: Codex answers with
+   * an error), gets it with the next prompt instead. A steer whose outcome is unknown (no answer
+   * in time, the connection ended) may have reached the turn, so it is not sent again: the note
+   * stays in the run log beside the answer, and the miss is logged.
+   */
+  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) => {
+    const later = (why: string) => {
+      logger.info("a person's decline note goes with the next prompt", { agentId: agent.id, why });
+      undelivered.push({ text });
+    };
+    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken()) return later("the turn ended");
+    c.client
+      .request("turn/steer", {
+        threadId,
+        expectedTurnId: turnId,
+        input: [{ type: "text", text, text_elements: [] }],
+      })
+      .then(
+        () => logger.debug("steered the turn with a person's decline note", { agentId: agent.id }),
+        (error: unknown) => {
+          if (error instanceof CodexRpcError) return later(error.message);
+          logger.warn("whether a person's decline note reached the turn is unknown; it is not sent again", {
+            agentId: agent.id,
+            why: error instanceof Error ? error.message : "steer failed",
+          });
+        },
+      );
   };
 
   const onNotification = (method: string, params: unknown) => {
@@ -2317,13 +2371,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             { agentId: agent.id, reason: "codex-cancel-unconfirmed", commands: unsettled.size },
           );
         if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
-        const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : input;
+        const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : [...input];
         const other = blocks.find((b) => b.type !== "text");
         if (other)
           throw new OrcaError(
             "NOT_SUPPORTED",
             `agent ${agent.id}: the Codex app-server driver takes text prompts only, not ${other.type}`,
           );
+        // A person's decline reasons that missed their turn go first (#1174). They are dropped
+        // only once Codex accepts a turn/start carrying them; a note that arrives meanwhile waits.
+        const held = [...undelivered];
+        if (held.length) blocks.unshift(...held.map((n) => ({ type: "text" as const, text: n.text })));
         const started = clock.now();
         // Only limits Codex reports during this turn can name the window a failure ran into.
         const limitsAtStart = limitSeq;
@@ -2433,6 +2491,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               ? answer.turn.id
               : undefined;
           if (!turnId) throw unknownStart("an answer without a turn id");
+          // Codex took the turn and with it the held notes.
+          if (held.length) undelivered = undelivered.filter((n) => !held.includes(n));
           turn.turnId = turnId;
           const early = turn.earlyAnswers.get(turnId);
           if (early !== undefined) turn.finalAnswer = early;
