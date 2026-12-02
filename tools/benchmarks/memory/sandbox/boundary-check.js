@@ -64,6 +64,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { readJob } from "../job.js";
 import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
 import { Stopped, code, stoppedAt, where } from "./stopped.js";
 
@@ -659,6 +660,7 @@ async function main() {
       out: { type: "string" },
       render: { type: "string" },
       "expect-failure": { type: "string" },
+      job: { type: "string" },
     },
   });
   const say = (report) => `${[render(report.results), verdict(report)].filter(Boolean).join("\n\n")}\n`;
@@ -674,8 +676,17 @@ async function main() {
       return 2;
     }
   }
+  // The job this check is made in, as the job's own file says it (job.js), or none.
+  let job = null;
+  try {
+    if (values.job) job = readJob(resolve(values.job));
+  } catch {
+    // Why it names none is text of that file, and is not printed.
+    process.stderr.write("--job does not name a job\n");
+    return 2;
+  }
   const finish = (report, status) => {
-    if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
+    if (values.out) writeFileSync(values.out, `${JSON.stringify({ ...report, job }, null, 2)}\n`);
     process.stdout.write(say(report));
     return status;
   };

@@ -160,6 +160,7 @@ function scheduled({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: stamp.revision, digest: stamp.digest },
+    job: null,
     ...stampOf(diagnostic),
     runs,
     volatile: {

@@ -7,5 +7,6 @@
   "error": {
     "stage": "setup",
     "code": "OTHER"
-  }
+  },
+  "job": null
 }

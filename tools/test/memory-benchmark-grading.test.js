@@ -477,6 +477,7 @@ describe("memory benchmark: the results of the grading check", () => {
       status: "not-made",
       error: { stage: "side", code: "OTHER" },
       results: [],
+      job: null,
     });
     expect(readFileSync(out, "utf8")).not.toContain("MARKER");
     const again = spawnSync(node, [CHECK, "--render", out], { encoding: "utf8" });
@@ -493,6 +494,10 @@ describe("memory benchmark: the results of the grading check", () => {
     ]);
     const unknown = spawnSync(node, [CHECK, `--${MARKER}`, MARKER], { encoding: "utf8" });
     expect([unknown.status, unknown.stdout, unknown.stderr]).toEqual([2, "", unread.stderr]);
+    // A file that names no job: that it names none is said, and nothing of the file.
+    const given = ["--sandbox", "/state", "--sandbox-account", "1:1", "--work-account", "2:2", "--scratch", scratch];
+    const jobless = spawnSync(node, [CHECK, ...given, "--job", none], { encoding: "utf8" });
+    expect([jobless.status, jobless.stdout, jobless.stderr]).toEqual([2, "", "--job does not name a job\n"]);
   });
 
   // The verdict on a report (grading-holds.jq) has tests of its own, on a report written out
@@ -549,6 +554,17 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
   it("holds, with the work run as an account of its own beside a sandbox that is as described", async () => {
     chmodSync(scratch, 0o755);
     const out = join(scratch, "grading.json");
+    // The job it is told it is made in goes into its report as it is.
+    const job = {
+      repository: "someone/some-repo",
+      workflow: "someone/some-repo/.github/workflows/memory-benchmark.yml@refs/heads/main",
+      runId: "101",
+      runAttempt: "1",
+      sha: "0123456789abcdef0123456789abcdef01234567",
+      ref: "refs/heads/main",
+      event: "schedule",
+    };
+    writeFileSync(join(scratch, "job.json"), JSON.stringify(job));
     const outside = await runOutside({
       agentsAccount: "65534:65534",
       trustedAccount: "0:0",
@@ -556,7 +572,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
         node,
         CHECK,
         ...["--sandbox", "{state}", "--sandbox-account", "65534:65534", "--work-account", "65531:65531"],
-        ...["--scratch", "{scratch}", "--out", out],
+        ...["--scratch", "{scratch}", "--out", out, "--job", join(scratch, "job.json")],
       ],
     });
     // What did not hold comes first, so that a check that does not hold here names its results.
@@ -564,6 +580,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
     const report = JSON.parse(readFileSync(out, "utf8"));
     expect(report.results.filter((each) => each.result !== "holds")).toEqual([]);
     expect(outside).toMatchObject({ status: "ran", command: { status: 0 } });
+    expect(report.job).toEqual(job);
     expect([report.schemaVersion, report.status]).toEqual([2, "holds"]);
     expect(report.results.map((each) => each.id)).toEqual([...CONTROLS, ...ASSERTIONS]);
     // It is the report the verdict's tests are tried on, but for what was seen on this machine.
@@ -597,6 +614,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
       status: "not-made",
       error: { stage: "fixtures", code: "ENOENT" },
       results: [],
+      job: null,
     });
   }, 120_000);
 });

@@ -77,6 +77,7 @@ import {
   output,
   safe,
 } from "./run-inside.js";
+import { readJob } from "../job.js";
 import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
 import { stoppedAt, where } from "./stopped.js";
 
@@ -275,6 +276,7 @@ async function main() {
       output: { type: "string" },
       report: { type: "string" },
       render: { type: "string" },
+      job: { type: "string" },
     },
   });
   if (values.render) {
@@ -283,7 +285,15 @@ async function main() {
   }
   if (values.report) rmSync(values.report, { force: true });
   let report = { status: "not-made", closed: [], command: null };
+  // The job the command is run in, as the job's own file says it (job.js), or none.
+  let job = null;
   try {
+    try {
+      if (values.job) job = readJob(resolve(values.job));
+    } catch {
+      // Why it names none is text of that file, and is not printed.
+      throw new Usage("--job does not name a job");
+    }
     if (!values["agents-account"] || !values["trusted-account"] || positionals.length === 0)
       throw new Usage(
         "usage: run-outside.js --agents-account <account> --trusted-account <account> [options] -- command...",
@@ -310,7 +320,7 @@ async function main() {
     if (error instanceof Usage) process.stderr.write(`${error.message}\n`);
     report.error = stoppedAt(STAGES, "options", error);
   }
-  if (values.report) writeFileSync(values.report, `${JSON.stringify(report, null, 2)}\n`);
+  if (values.report) writeFileSync(values.report, `${JSON.stringify({ ...report, job }, null, 2)}\n`);
   if (report.status !== "ran" || report.error) process.stderr.write(`${render(report)}\n`);
   const status = report.command?.status;
   process.exit(report.status !== "ran" ? NOT_RUN : Number.isInteger(status) && !report.error ? status : 1);
