@@ -307,6 +307,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * lists it, falling back to its own computer's look-up otherwise.
  */
 /**
+ * 2.37 (#1378) adds `templates.delete` (a `config.write` command): delete a saved prompt
+ * template that no step or template uses, refused with the uses named otherwise. It follows
+ * 2.36 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
+ * calls it, and the app offers Delete only to a daemon that lists it.
+ */
+/**
  * 2.38 (#1376) widens the draft operation `setWorkflow` with `vars`, `inputs` and
  * `inputSchema`, so the workflow editor can build what Launch work asks for, and adds an
  * optional `customNodeTypes` to `WorkflowDraftView`: the `custom:*` types the active
