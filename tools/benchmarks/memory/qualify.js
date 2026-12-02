@@ -75,7 +75,10 @@
  * files (`ofAnotherJob`): it exits with 0 only where the file is a valid report with evidence
  * that qualifies for nothing and names `not-the-scheduled-job` under every figure, the row of
  * `job.json` says `false`, and the row of each other file says `true`. Each is asked as that
- * literal: a row that says nothing, or says it another way, is neither.
+ * literal: a row that says nothing, or says it another way, is neither. With
+ * `--counts-compared`, which a job whose calls took a proxy adds, the row of the proxies'
+ * counts has to say `true` as well: a job that started a proxy and whose counts were not
+ * compared, or do not agree, did not get the report it has to get.
  *
  *   node tools/benchmarks/memory/qualify.js --again artifact.zip
  *
@@ -332,9 +335,10 @@ export const JUDGED_ROWS = ["boundary", "grading", "outside", "install", "report
 /**
  * What keeps `qualified` from being the qualified report a job that is not the scheduled one
  * has to get of its own files, as a list of this file's own sentences; empty where nothing
- * does. Each `true` and `false` is asked as that literal.
+ * does. Each `true` and `false` is asked as that literal. `compared` is for a job whose calls
+ * took a proxy: the row of the proxies' counts has to hold then as well.
  */
-export function ofAnotherJob(qualified) {
+export function ofAnotherJob(qualified, { compared = false } = {}) {
   if (!isRecord(qualified) || validateReport(qualified).length > 0 || !isRecord(qualified.evidence))
     return ["it is not a valid report with evidence"];
   const { qualifies, diagnostic, evidence } = qualified;
@@ -344,6 +348,7 @@ export function ofAnotherJob(qualified) {
     said.push("it does not say that it is not the scheduled job's");
   if (!JUDGED_ROWS.every((row) => evidence.holds[row] === true))
     said.push("a row does not hold of a file the job's own steps judged");
+  if (compared && evidence.holds.counts !== true) said.push("the counts of its proxies do not hold");
   return said;
 }
 
@@ -468,6 +473,7 @@ function main() {
         evidence: { type: "string" },
         out: { type: "string" },
         "of-another-job": { type: "string" },
+        "counts-compared": { type: "boolean" },
         again: { type: "string" },
       },
     }));
@@ -475,7 +481,9 @@ function main() {
     values = {};
   }
   const USAGE =
-    "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> | qualify.js --again <artifact.zip>\n";
+    "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> [--counts-compared] | qualify.js --again <artifact.zip>\n";
+  // Only the question of another job's report takes `--counts-compared`.
+  if (values["counts-compared"] && !values["of-another-job"]) values = {};
   if (values.again && !values.evidence && !values.out && !values["of-another-job"]) {
     let stage = "checkout";
     let again;
@@ -507,10 +515,11 @@ function main() {
     } catch {
       // Not there, not an ordinary file of a report's size, or not JSON: not a report.
     }
-    const said = ofAnotherJob(qualified);
+    const compared = values["counts-compared"] === true;
+    const said = ofAnotherJob(qualified, { compared });
     process.stdout.write(
       said.length === 0
-        ? "The report qualifies for nothing, and says that it is not the scheduled job's.\n"
+        ? `The report qualifies for nothing, and says that it is not the scheduled job's.${compared ? " The counts of its proxies hold." : ""}\n`
         : `The report is not what a job that is not the scheduled one has to get: ${said.join("; ")}.\n`,
     );
     process.exit(said.length === 0 ? 0 : 1);
