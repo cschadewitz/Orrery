@@ -862,6 +862,9 @@ in a row and ends none, though `qualify.js` lets its report qualify. A run of th
 a report there only where all of this holds, and is otherwise a run with no report, which did
 not pass and ends a count of runs in a row:
 
+- GitHub lists the run as ended in success: its status is `completed` and its conclusion is
+  `success`, each as that literal (a run that failed, was cancelled or timed out, or whose
+  conclusion is not said, has no report, whatever it uploaded);
 - it is the run's first attempt (a run that was started again has no report: a run is not
   made to pass by running it until it does);
 - GitHub lists exactly one artifact of the name under the run, with the run's id and commit,

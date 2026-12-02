@@ -114,7 +114,8 @@ counts as a run that did not pass, whatever its later attempt found
 back from the latest run and stops at the first run that did not pass. **Anything that is not
 a pass ends the count**: a threshold missed, a configuration that did not run (a missing
 provider key, say), an incomplete run, a figure that was not measured, a diagnostic report, a
-run with no report. A run cannot be left out of the count for being inconvenient.
+run with no report. A scheduled run that GitHub does not list as ended in success has no
+report, whatever it uploaded. A run cannot be left out of the count for being inconvenient.
 
 The three runs must also be the same comparison. They have to share the gate file, by the
 digest every report is stamped with, and the same rows. A row is one configuration, one arm
