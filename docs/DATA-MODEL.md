@@ -70,6 +70,19 @@ agent | human | api | system` (+ `runId`, `artifactId`, `actor`). Types: `plan.c
 same way as a run's event log: an append holds `plans/<planId>.jsonl.lock` while it numbers
 and writes the record, so two processes over one store extend one journal.
 
+## Memory entry and journal (`model/memory.ts`, `model/memory-events.ts`)
+
+Incubating behind the `project-memory` flag (#1387); nothing reads it yet. The design is
+[ADR 0012](adr/0012-project-memory.md). A `MemoryEntry` (`mem_…`) has `kind`, `owner`
+(`{kind: shared}` \| `{kind: user, principal}`), `place` (`{kind: everywhere}` \|
+`{kind: project, workspace}` by workspace identity \| `{kind: repo, repo}` by `repoIdentity`: `github.com/owner/name` on github.com, the remote's transport and path as written elsewhere),
+`text`, `why`, `topic`, `sources` (at least one), `trust`, `level` (`L1`–`L3`), `status`
+(`proposed | active | stale | superseded`), `visibility`, `validFrom`, `lastConfirmed`,
+`supersedes` / `supersededBy` and `copyOf` / `copies`. The journal (`mev_…`, gap-free `seq` from
+0) holds `memory.added/activated/confirmed/marked-stale/superseded/level-moved/forgotten`;
+`reduceMemory` (`memory/reduce.ts`) folds it into the entries, and `memoryInScope` /
+`selectMemory` (`memory/scope.ts`) decide what a session may read.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

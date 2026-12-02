@@ -17,6 +17,7 @@ that the other Playwright projects cannot see:
 | `remote-enroll.spec.ts` | #1206 | After first-run setup, a remote and an agent that delegates to it are added in Config > Raw (saved, applied and bound for reopening), and the app is quit and reopened so its daemon starts on them. Config's Remote daemons section then enrolls it with the fingerprint typed in: the record lands in the app's own workspace, with the key pinned and the credential issued by the worker over a loopback sshd. A delegated run then runs exactly once on a real worker daemon and succeeds in the app (screenshots attached). Needs `/usr/sbin/sshd`. |
 | `relaunch-sample.spec.ts` | #1019 | After first-run setup, the harmless sample runs and succeeds, then Launch work launches it again in the same window after Start explicit new work, with no abandon prompt (a second run that succeeds, with no "unavailable" refusal), and after quit and reopen once more (a third run). The earlier runs stay listed and nothing is admitted twice. |
 | `keyring-prompt.spec.ts` | #857 | With a locked GNOME login keyring and the real gcr unlock prompt: Cancel on a fresh install gives the before-send refusal and no run, with no in-app Retry. Quit, reopen and Unlock admits the sample once and it succeeds. Another reopen still lists exactly one run. Locking again with a journal on disk and cancelling gives the recovery-only refusal, Launch disabled, and no new run. Locking once more and holding the prompt open for 8 s (#1293): the main process answers within 1 s throughout and the window takes clicks, then Unlock reads the journal with no refusal and still one run. |
+| `remote-profile-keyring.spec.ts` | #1460 | With a locked GNOME login keyring: a remote profile is saved and a credential imported through the app's bridge (file picker stubbed to a token file) while the unlock prompt is held open for 8 s. The main process answers within 1 s throughout and the profile list is served while the same prompt waits; Unlock then stores the credential sealed with the keyring's key (`v11`). Locked again, reopened and cancelled: the import is refused with the keychain refusal and no credential bytes are written. |
 
 ## Run it
 
@@ -88,8 +89,8 @@ Before #1293 the run-intent journal asked the keyring through Electron's synchro
 process was inside that call. Playwright reaches the window through the main process: every
 locator, `expect` and screenshot waited until then, with its timeout running, and a failure
 in that time said "element(s) not found" next to a page from before the prompt. That is how
-#1177 looked. The journal now uses the asynchronous calls on Linux and the window stays live,
-which the last keyring test checks by holding the prompt open (`answerPrompts(action, { holdMs })`).
+#1177 looked. The journal (#1293) and remote profile credentials (#1460) now use the asynchronous
+calls on Linux and the window stays live, which the last keyring test and `remote-profile-keyring.spec.ts` check by holding the prompt open (`answerPrompts(action, { holdMs })`).
 Any other synchronous keyring call would bring the stall back, so when a spec times out near
 a keyring ask, still look at the prompts before the page: `keyring-prompt.spec.ts` attaches the
 watcher's log on failure (`keyring-prompts`: each prompt's window, how often it was answered

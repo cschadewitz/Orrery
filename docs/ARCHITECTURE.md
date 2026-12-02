@@ -522,6 +522,8 @@ Recorded as ADRs in `docs/adr/`:
 - 0008 Daemon, protocol package and desktop app in one workspace; the app sees only the protocol
 - 0009 "Allow always" writes to a workspace sidecar, layered under the configured rules —
   and, since #140, over the built‑in default rules, which are the last layer of the three
+- 0012 Project memory: scoped entries on a journal, read through one owner x place filter
+  (incubating, `project-memory`)
 
 Request admission and recovery are described in [Request submission](request-submission.md).
 Opt-in built-in root isolation and its retained-evidence recovery limits are described in
