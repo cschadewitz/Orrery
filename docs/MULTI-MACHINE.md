@@ -402,7 +402,10 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
   which way that went: `1` when `sshd` was stopped (or is not installed), `3` when it could not
   confirm `sshd` stopped. On `3`, stop it yourself (`Stop-Service sshd` in an administrator
   PowerShell). To recover either way, run the setup line again: it puts the rules and the task
-  back and starts `sshd` only once the block holds.
+  back and starts `sshd` only once the block holds. If one of its own rules is still there but
+  no longer blocks what it should (disabled or edited, rather than deleted), that run first
+  refuses and changes nothing, naming the rule. Remove that one rule (`Remove-NetFirewallRule
+  -Name <name>` in an administrator PowerShell), then run the line again.
 - It refuses, changing nothing, outside an administrator session, without the Tailscale
   adapter, on a Windows too old to have the feature (before Windows 10 1809 or Windows Server
   2019), or when the block would not hold: a firewall profile that is off or does not block
