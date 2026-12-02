@@ -25,12 +25,14 @@ const FLOW: Doc = {
     start: { type: "start" },
     build: { type: "agent", agent: { role: "builder" }, template: "sdlc/build" },
     review: { type: "agent", agent: { role: "reviewer" }, prompt: "Review it." },
+    gate: { type: "gate", question: "Ship it?", options: ["ship", "hold"] },
     done: { type: "end" },
   },
   edges: [
     { from: "start", to: "build" },
     { from: "build", to: "review" },
-    { from: "review", to: "done" },
+    { from: "review", to: "gate" },
+    { from: "gate", to: "done" },
   ],
 };
 
@@ -87,8 +89,9 @@ async function openEditor() {
   const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
   teardown.push(fake.install());
   const drafts = draftBridge(fake, { base: FLOW, dryRun: answer });
+  let epoch = 1;
   fake.bridge.daemonConnection = {
-    read: () => ({ epoch: 1, url: "http://localhost:6722", source: "saved", environmentOverride: false }),
+    read: () => ({ epoch, url: "http://localhost:6722", source: "saved", environmentOverride: false }),
     subscribe: () => () => {},
     onShow: () => () => {},
     show: () => {},
@@ -102,7 +105,10 @@ async function openEditor() {
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   await screen.findByRole("listbox", { name: "ai-sdlc draft graph" });
   await act(async () => {});
-  return drafts;
+  return Object.assign(drafts, {
+    retarget: () => (epoch += 1),
+    regrant: () => fake.connect({ ...fake.connection, authority: (fake.connection.authority ?? 0) + 1 }),
+  });
 }
 
 const select = (id: string) =>
@@ -157,5 +163,49 @@ describe("an agent step's prompt in the inspector (#1380)", () => {
     await openEditor();
     select("done");
     expect(within(inspector()).queryByText("Prompt this step sends")).toBeNull();
+  });
+
+  it("reuses the dry run's fixtures across revisions, and none once the draft's scope moves", async () => {
+    const drafts = await openEditor();
+    const dryCalls = () => drafts.calls.filter((c) => c.method === "workflowDrafts.dryRun").map((c) => c.params);
+    fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+    const panel = await screen.findByRole("region", { name: "Dry run" });
+    fireEvent.click(within(panel).getByRole("button", { name: /What gate answers in the dry run/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "hold" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Run a dry run" }));
+    await waitFor(() => expect(dryCalls()).toHaveLength(1));
+    const synthetic = { choices: { gate: "hold" } };
+    expect(dryCalls()[0]!.fixtures).toEqual(synthetic);
+
+    // A later revision of the same draft, owner, target and grant keeps them.
+    fireEvent.click(screen.getByRole("button", { name: "Tidy layout" }));
+    select("build");
+    await waitFor(() => expect(within(inspector()).getByText(/before the latest edits/)).toBeTruthy());
+    fireEvent.click(within(inspector()).getByRole("button", { name: "Preview with a dry run" }));
+    await waitFor(() => expect(dryCalls()).toHaveLength(2));
+    expect(dryCalls()[1]).toEqual({ workflowId: "ai-sdlc", expectedRevision: 1, fixtures: synthetic });
+
+    // Access lost and given back on the same target: the old fixtures are not reused.
+    await act(async () => drafts.regrant());
+    select("build");
+    fireEvent.click(await within(inspector()).findByRole("button", { name: "Preview with a dry run" }));
+    await waitFor(() => expect(dryCalls()).toHaveLength(3));
+    expect(dryCalls()[2]!.fixtures).toEqual({});
+  });
+
+  it("does not reuse fixtures given to another daemon target", async () => {
+    const drafts = await openEditor();
+    const dryCalls = () => drafts.calls.filter((c) => c.method === "workflowDrafts.dryRun").map((c) => c.params);
+    fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+    const panel = await screen.findByRole("region", { name: "Dry run" });
+    fireEvent.click(within(panel).getByRole("button", { name: /What gate answers in the dry run/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "ship" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Run a dry run" }));
+    await waitFor(() => expect(dryCalls()).toHaveLength(1));
+    drafts.retarget();
+    select("build");
+    fireEvent.click(within(inspector()).getByRole("button", { name: /Preview with a dry run|Run the dry run again/ }));
+    await waitFor(() => expect(dryCalls()).toHaveLength(2));
+    expect(dryCalls()[1]!.fixtures).toEqual({});
   });
 });

@@ -184,8 +184,34 @@ function Editor({
   >(undefined);
   const [dryNotice, setDryNotice] = useState<string | undefined>(undefined);
   const dryRequest = useRef(0);
+  /* The fixtures the last dry run was asked with, and the scope they were given in (#1380): the
+     inspector's step preview reuses them across revisions of the same draft, owner, daemon target
+     and grant, and starts from none once any of those moves. */
+  // Above the "does not parse" return, as every hook here is, so the hook order never changes.
+  const [registering, setRegistering] = useState(false);
+  const lastFixtures = useRef<
+    | {
+        fixtures: DryRunFixtures;
+        workflowId: string;
+        owner: string;
+        epoch: number | undefined;
+        authority: number | undefined;
+      }
+    | undefined
+  >(undefined);
+  const fixturesInScope = (): DryRunFixtures => {
+    const last = lastFixtures.current;
+    return last &&
+      last.workflowId === draft.workflowId &&
+      last.owner === draft.owner.principalId &&
+      last.epoch === window.orca.daemonConnection?.read().epoch &&
+      last.authority === window.orca.connection.read().authority
+      ? last.fixtures
+      : {};
+  };
   const invalidateDry = useCallback(() => {
     dryRequest.current += 1;
+    lastFixtures.current = undefined;
     setDryResult(undefined);
     setDryNotice(undefined);
   }, []);
@@ -399,7 +425,6 @@ function Editor({
       setReview({ value: result, request, targetEpoch });
   };
 
-  const [registering, setRegistering] = useState(false);
   const registerFolder = async (pattern: string, key: "workflows" | "templates" = "workflows") => {
     setRegistering(true);
     const outcome = await registerWorkflowFolder(pattern, key);
@@ -430,10 +455,8 @@ function Editor({
      (its epoch) and the grant on it (its authority, which moves on the same target when access
      is refused or re-granted) - and that binding is checked again just before the call goes
      out and when its answer comes back; an answer from outside it is never shown. */
-  const lastFixtures = useRef<DryRunFixtures>({});
   const dryRun = async (fixtures: DryRunFixtures) => {
     if (readOnly || !canDryRun) return;
-    lastFixtures.current = fixtures;
     const request = ++dryRequest.current;
     const scope = {
       workflowId: draft.workflowId,
@@ -441,6 +464,7 @@ function Editor({
       epoch: window.orca.daemonConnection?.read().epoch,
       authority: window.orca.connection.read().authority,
     };
+    lastFixtures.current = { fixtures, ...scope };
     const current = (): boolean => {
       const now = latest.current;
       return (
@@ -775,7 +799,7 @@ function Editor({
                 ? {
                     prompts: stepPrompts(shownDry, draft.revision),
                     busy: controller.busy,
-                    onPreview: () => void dryRun(lastFixtures.current),
+                    onPreview: () => void dryRun(fixturesInScope()),
                     disabledReason: errors > 0 ? "Fix the validation errors first" : undefined,
                   }
                 : undefined
