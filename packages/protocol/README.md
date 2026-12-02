@@ -307,7 +307,7 @@ The conditions use these words:
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
 | `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
-| `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow` | `config.write` and `config.read` | writable, generations, identity |
+| `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow`, `workflowDrafts.renameWorkflow` | `config.write` and `config.read` | writable, generations, identity |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -1591,6 +1591,8 @@ workflowDrafts.listNew  {}                                          → { target
                         // 2.31: from may be { kind: "starter"; starterId; text; templates }
 workflowDrafts.deleteWorkflow { workflowId; expectedSourceRevision?; validateOnly? }
                         → { deleted; path; sourceRevision; usedBy; unchecked; drafts; apply? } // 2.39
+workflowDrafts.renameWorkflow { workflowId; newId; reviewToken?; validateOnly? }
+                        → { renamed; path; newPath; updates; unchecked; drafts; reviewToken; apply? } // 2.40
 ```
 
 **Editing never touches the live file.** A draft is the workflow's YAML, comments and all,
@@ -1656,6 +1658,21 @@ configuration writer lock it checks all of that again against the same file, rem
 and its `.layout` sidecar, and applies a configuration generation without the workflow,
 putting back the bytes that last check read if activation is refused. A workflow that was never published is discarded,
 not deleted. Past runs keep reading the definition their store recorded when they started.
+
+**Renaming a workflow (protocol 2.40, #1378).** `renameWorkflow` with `validateOnly` reviews
+changing a published workflow's id to `newId`: where the file is (`path`) and goes
+(`newPath`: `<newId>.yaml` beside it when the file is named for its id, else the same file),
+every reference it rewrites (`updates`, in a delete's `usedBy` shapes), what could not be
+checked (`unchecked`, as for a delete), `drafts`, and a `reviewToken` over the workflow file,
+every file it rewrites, the configuration revision and those findings. The rename names that
+token and is `CONFIG_STALE` when anything it covers changed, and `CONFIG_INVALID` while
+anything is unchecked, a draft exists, `newId` is registered or its path is taken, or a
+reference cannot be rewritten (one shared through a YAML alias). Under the configuration
+writer lock it rewrites each referring workflow (comments kept, at its next version), the
+program settings in the configuration file, and the workflow's `id`, moves the file and its
+`.layout` sidecar, and applies one generation, putting every file back if activation is refused.
+The renamed workflow keeps its version; past runs keep the old id and read the definition their
+store recorded.
 
 ## Remaining capability and acceptance work
 

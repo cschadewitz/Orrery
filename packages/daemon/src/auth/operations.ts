@@ -249,6 +249,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     resource: "none",
     audit: "mutation",
   },
+  "workflowDrafts.renameWorkflow": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
   "config.get": { permission: "config.read", resource: "none" },
   "config.apply": { permission: "config.write", resource: "none", audit: "mutation" },
   // Every Save/validation receipt includes unredacted document bytes, even for an empty patch.

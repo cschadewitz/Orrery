@@ -409,6 +409,50 @@ export const WorkflowDeleteResultSchema = z.object({
 });
 export type WorkflowDeleteResult = z.infer<typeof WorkflowDeleteResultSchema>;
 
+/**
+ * Protocol 2.40 (#1378): rename a published workflow's id, updating every reference in the
+ * same reviewed change: the program settings, and each step in another workflow that runs it
+ * by name. `validateOnly` is the review and returns the `reviewToken` the rename must name,
+ * which binds the workflow file, every file it updates and the configuration. Refused while a
+ * reference cannot be checked or updated, while any unpublished draft of it exists, or while
+ * the new id is taken. Past runs keep the old id and read the definition their store recorded.
+ */
+export const WorkflowRenameParamsSchema = z
+  .strictObject({
+    workflowId,
+    newId: workflowId,
+    reviewToken: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    validateOnly: z.boolean().optional(),
+  })
+  .refine((p) => p.validateOnly === true || p.reviewToken !== undefined, {
+    message: "reviewToken is required to rename",
+    path: ["reviewToken"],
+  });
+export type WorkflowRenameParams = z.infer<typeof WorkflowRenameParamsSchema>;
+
+export const WorkflowRenameResultSchema = z.object({
+  renamed: z.boolean(),
+  /** The file now, and where the renamed workflow goes; both relative, `/`-separated. */
+  path: z.string(),
+  newPath: z.string(),
+  /**
+   * The references the rename rewrites, in the same shapes as a delete's `usedBy`:
+   * `setting:program.workflow`, `setting:program.itemWorkflow`, `workflow:<id>:<node>`. Each
+   * workflow it rewrites is published at its next version.
+   */
+  updates: z.array(z.string()),
+  /** As a delete's: unparseable workflow files and run-time `forEach.workflow` choices. */
+  unchecked: z.array(z.string()),
+  drafts: z.number().int().nonnegative(),
+  /** Binds the rename to this review: every file it reads or writes, and the configuration. */
+  reviewToken: z.string(),
+  apply: ConfigApplyResultSchema.optional(),
+});
+export type WorkflowRenameResult = z.infer<typeof WorkflowRenameResultSchema>;
+
 export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
   "workflowDrafts.get": { params: target, result: WorkflowDraftGetResultSchema },
   "workflowDrafts.open": { params: target, result: WorkflowDraftViewSchema },
@@ -438,6 +482,8 @@ export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
   "workflowDrafts.dryRun": { params: WorkflowDraftDryRunParamsSchema, result: WorkflowDraftDryRunResultSchema },
   /** Protocol 2.39 (#1378): delete a workflow nothing refers to; see `WorkflowDeleteParamsSchema`. */
   "workflowDrafts.deleteWorkflow": { params: WorkflowDeleteParamsSchema, result: WorkflowDeleteResultSchema },
+  /** Protocol 2.40 (#1378): rename a workflow and its references; see `WorkflowRenameParamsSchema`. */
+  "workflowDrafts.renameWorkflow": { params: WorkflowRenameParamsSchema, result: WorkflowRenameResultSchema },
 } as const;
 export type WorkflowDraftMethod = keyof typeof WORKFLOW_DRAFT_METHOD_CONTRACTS;
 /** The draft reads; every other method in the table writes. */
