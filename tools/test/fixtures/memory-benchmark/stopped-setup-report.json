@@ -1,0 +1,11 @@
+{
+  "status": "not-made",
+  "sandbox": null,
+  "closed": [],
+  "command": null,
+  "output": null,
+  "error": {
+    "stage": "setup",
+    "code": "OTHER"
+  }
+}
