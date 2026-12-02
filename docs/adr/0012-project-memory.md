@@ -40,12 +40,14 @@ runs, and what was learned in one repository must not leak into another.
     repository identity merges the spellings it documents: on github.com a repo is
     `owner/name`, case‑insensitive, the same over HTTPS and SSH (URL, or SCP‑style with a relative
     path) with or without `.git`, so all give `github.com/owner/name`. Every other host keeps
-    transport and path as written (`https://host:8443/Team/App.git`, `scp:host:team/app`; an
-    SCP path is relative to the login's home unless it starts with `/`), merging only what URL
-    syntax makes equal: credentials are dropped, the host is lower case, a scheme's default port
-    is dropped. A remote that is ambiguous or malformed (a local path, `file://`, an unknown
-    scheme, a query or fragment, an empty, `.` or `..` segment, an encoded separator, broken
-    percent‑encoding) names no repo, and neither does a missing one: such a session is in no
+    transport and path as written (`https://host:8443/Team/App.git`, `scp:host:/srv/app`,
+    `scp:host:~alice/app`), merging only what URL syntax makes equal: credentials are dropped,
+    the host is lower case, a scheme's default port is dropped. A remote that is ambiguous or
+    malformed (a local path, `file://`, an unknown scheme, a query or fragment, an empty, `.` or
+    `..` segment, an encoded separator, broken percent‑encoding) names no repo, and so does a
+    path relative to the login's home off a documented host (`git@host:team/app`,
+    `ssh://host/~/app`): the login is not kept, so one such path is a different repository for
+    each account. A missing remote names none either: such a session is in no
     repo, and repo entries never reach it.
   - `memoryInScope` admits an entry when its owner is shared or the person the run works for,
     and its place contains the session's place. A run that works for nobody reads shared entries

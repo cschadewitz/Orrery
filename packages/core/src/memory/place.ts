@@ -34,9 +34,9 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
  * HTTPS, SSH (URL or `git@github.com:owner/name`) and an optional `.git`
  * all reach the same one. Every other host gets no equivalence beyond URL syntax.
  */
-const DOCUMENTED_HOSTS: Readonly<Record<string, { schemes: readonly string[]; segments: number }>> = {
-  "github.com": { schemes: ["https:", "ssh:", "git+ssh:", "ssh+git:", "scp:"], segments: 2 },
-};
+const DOCUMENTED_HOSTS: ReadonlyMap<string, { schemes: readonly string[]; segments: number }> = new Map([
+  ["github.com", { schemes: ["https:", "ssh:", "git+ssh:", "ssh+git:", "scp:"], segments: 2 }],
+]);
 
 /**
  * The identity of a repository from a git remote URL. Two remotes get one identity only where a
@@ -48,16 +48,19 @@ const DOCUMENTED_HOSTS: Readonly<Record<string, { schemes: readonly string[]; se
  *   `https://user:token@github.com/owner/repo` and `ssh://git@github.com/owner/repo` are all
  *   `github.com/owner/repo`.
  * - Anywhere else the transport and the path are kept as written:
- *   `<scheme>://<host>[:port]<path>` for a URL, and `scp:<host>:<path>` for an SCP-style remote,
- *   whose path is relative to the login's home unless it starts with `/`. Only what URL syntax
+ *   `<scheme>://<host>[:port]<path>` for a URL, and `scp:<host>:<path>` for an SCP-style remote
+ *   with an absolute path (`/srv/app`) or a named home (`~alice/app`). Only what URL syntax
  *   makes equal is merged: user name and password are dropped (a credential is never kept), the
  *   host is lower case, a scheme's own default port is dropped. A `.git` suffix, a trailing `/`,
  *   path case and the scheme all stay.
  *
  * `undefined`, never a throw, when the remote is ambiguous or malformed: a path, `file://`, a
  * Windows drive, an unknown scheme, a query or fragment, an empty, `.` or `..` segment, an
- * encoded separator, or broken percent-encoding. Such a session is in no repo. An SSH host alias
- * stays as written (`work:owner/repo` is `scp:work:owner/repo`); git resolves it, ORCA does not.
+ * encoded separator, broken percent-encoding, or, off a documented host, a path relative to the
+ * login's home (`git@host:team/app`, `host:~/app`, `ssh://host/~/app`): the login is dropped, so
+ * such a path cannot tell one account's repository from another's. Such a session is in no repo.
+ * An SSH host alias stays as written (`work:/srv/app` is `scp:work:/srv/app`); git resolves it,
+ * ORCA does not.
  */
 export function repoIdentity(remote: string | undefined): string | undefined {
   const text = remote?.trim();
@@ -92,13 +95,16 @@ export function repoIdentity(remote: string | undefined): string | undefined {
   if (segments.some((segment) => segment === "" || segment === "." || segment === ".." || /[\\\s]/.test(segment)))
     return undefined;
 
-  const documented = DOCUMENTED_HOSTS[host];
+  const documented = DOCUMENTED_HOSTS.get(host);
   if (documented?.schemes.includes(scheme) && !(scheme === "scp:" && path.startsWith("/"))) {
     const last = segments.length - 1;
     segments[last] = segments[last]!.replace(/\.git$/i, "");
     if (segments.length !== documented.segments || segments[last] === "") return undefined;
     return `${host}/${segments.join("/")}`.toLowerCase();
   }
+  // Off a documented host, a path relative to the login's home (SCP without a leading `/`, or a
+  // bare `~`) names a different repository for each account, and the login is not kept.
+  if ((scheme === "scp:" && !path.startsWith("/") && !/^~[^/]/.test(path)) || segments[0] === "~") return undefined;
   return scheme === "scp:" ? `scp:${host}:${path}` : `${scheme}//${host}${path}`;
 }
 

@@ -21,10 +21,11 @@ describe("repoIdentity", () => {
     ["ssh://git@git.example.com:2222/team/app.git", "ssh://git.example.com:2222/team/app.git"],
     ["https://git.example.com:443/team/app", "https://git.example.com/team/app"],
     ["https://bot:secret@git.example.com/team/app", "https://git.example.com/team/app"],
-    ["git@Git.Example.com:Team/App.git", "scp:git.example.com:Team/App.git"],
+    ["git@Git.Example.com:~alice/Team/App.git", "scp:git.example.com:~alice/Team/App.git"],
     ["git@git.example.com:/srv/Team/App", "scp:git.example.com:/srv/Team/App"],
     ["https://git.example.com/team/caf%C3%A9", "https://git.example.com/team/café"],
-    ["work:owner/repo", "scp:work:owner/repo"],
+    ["work:/srv/owner/repo", "scp:work:/srv/owner/repo"],
+    ["ssh://git@git.example.com/~alice/app", "ssh://git.example.com/~alice/app"],
     // github.com outside what it documents is treated like any other host.
     ["https://github.com:8443/owner/repo", "https://github.com:8443/owner/repo"],
     ["git://github.com/owner/repo.git", "git://github.com/owner/repo.git"],
@@ -59,6 +60,13 @@ describe("repoIdentity", () => {
     ["https://github.com/owner"],
     ["https://github.com/owner/repo/tree"],
     ["git@github.com:owner/.git"],
+    // Relative to the login's home off a documented host: one path, a repository per account.
+    ["git@git.example.com:team/app"],
+    ["alice@git.example.com:team/app"],
+    ["git.example.com:team/app"],
+    ["work:owner/repo"],
+    ["git@git.example.com:~/team/app"],
+    ["ssh://alice@git.example.com/~/team/app"],
   ])("names no repo for %s", (remote) => {
     expect(repoIdentity(remote)).toBeUndefined();
   });
@@ -71,7 +79,8 @@ describe("repoIdentity", () => {
       "http://git.example.com/team/app",
       "ssh://git@git.example.com/team/app",
       "git://git.example.com/team/app",
-      "git@git.example.com:team/app",
+      "git@git.example.com:~alice/team/app",
+      "git@git.example.com:~bob/team/app",
       "git@git.example.com:/team/app",
       "https://git.example.com:8443/team/app",
       "ssh://git@git.example.com:2222/team/app",
@@ -94,6 +103,22 @@ describe("repoIdentity", () => {
     ];
     expect(new Set(remotes.map(repoIdentity))).toEqual(new Set(["github.com/team/app"]));
   });
+
+  it("never lets two accounts' login-relative paths share an identity", () => {
+    expect(repoIdentity("alice@git.example.com:team/app")).toBeUndefined();
+    expect(repoIdentity("bob@git.example.com:team/app")).toBeUndefined();
+    // github.com documents a relative SCP path as owner/name, whatever the login.
+    expect(repoIdentity("git@github.com:team/app")).toBe("github.com/team/app");
+  });
+
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"])(
+    "treats a host named %s as an ordinary host, without throwing",
+    (host) => {
+      expect(() => repoIdentity(`git@${host}:team/app`)).not.toThrow();
+      expect(() => repoIdentity(`ssh://git@${host}/team/app`)).not.toThrow();
+      expect(repoIdentity(`ssh://git@${host}/team/app`)).toBe(`ssh://${host.toLowerCase()}/team/app`);
+    },
+  );
 
   it("returns no identity for malformed input instead of throwing", () => {
     for (const remote of ["https://%", "https://[::1", "ssh://git@host:99999/r", "https://h/%", "\u0000", "::"])
