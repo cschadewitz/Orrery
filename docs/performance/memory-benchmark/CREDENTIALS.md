@@ -455,8 +455,11 @@ toward the three in a row only when all three qualified.
 
 The first half of the stamp is built. A report names, under each of the three, every reason it
 is diagnostic (`diagnostic`, with the reasons in `report.js`), and says a measurement
-qualifies exactly when no reason is named for it. The gate counts a report only when it says
-all three qualify and names no reason against any. The harness names the reasons from what it
+qualifies exactly when no reason is named for it. The gate counts a report only when it is a
+valid report (`validateReport`) that says all three qualify and names no reason against any.
+A report that says the proxies' counts were compared is not a valid one: a report of this
+schema holds nothing that would show it, so the gate is closed to every report until that is
+built, and does not rest on what a report says of itself. The harness names the reasons from what it
 knows of how it made the report: that it ran as the agents' account (`same-account`), that a
 check ran the work in a grader of its own account (`work-in-grader`), that the commits were
 `git`'s word on the agents' side (`commits-inside`), and one that it names in every report
@@ -691,7 +694,8 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 ("How the gate is kept to it"). Built: the job's identity in every report (`job.js`; what a
 command wrote and the receipts of the stopped wrapper's control name no job and are not
 evidence), the record of a locked install, and `qualify.js` with every row of the table but the proxies', which
-never holds: `no-count-comparison` is named in every qualified report. The hosted job
+never holds: `no-count-comparison` is named in every qualified report, a report that says
+that row held is not a valid report, and the gate counts only valid reports. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
 for nothing. Not built: the row of the proxies' counts, the gate making a qualified report
 again from an artifact, `history.js`, and the scheduled workflow itself. No report counts for
