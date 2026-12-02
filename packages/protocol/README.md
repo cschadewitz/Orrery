@@ -1661,7 +1661,8 @@ not deleted. Past runs keep reading the definition their store recorded when the
 
 **Renaming a workflow (protocol 2.40, #1378).** `renameWorkflow` with `validateOnly` reviews
 changing a published workflow's id to `newId`: where the file is (`path`) and goes
-(`newPath`: `<newId>.yaml` beside it when the file is named for its id, else the same file),
+(`newPath`: `<newId>.yaml` beside it when the file is named for its id and a configured
+`workflows` pattern registers that path, else the same file),
 every reference it rewrites (`updates`, in a delete's `usedBy` shapes), what could not be
 checked (`unchecked`, as for a delete), `drafts`, and a `reviewToken` over the workflow file,
 every file it rewrites, the configuration revision and those findings. The rename names that

@@ -45,12 +45,12 @@ const CONFIG =
   "workflows: ['workflows/*.yaml']\ntemplates: []\n# The program.\nprogram: { workflow: old, itemWorkflow: keep }\n";
 const caller: DraftCaller = { principalId: "casey", read: async () => {}, write: async () => {} };
 
-async function fixture(options: { activation?: "invalid"; oldName?: string } = {}) {
+async function fixture(options: { activation?: "invalid"; oldName?: string; config?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "orca-workflow-rename-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows", ".layout"), { recursive: true });
   const configFile = join(dir, "orca.config.yaml");
-  await writeFile(configFile, CONFIG);
+  await writeFile(configFile, options.config ?? CONFIG);
   const file = join(dir, "workflows", options.oldName ?? "old.yaml");
   const layout = join(dir, "workflows", ".layout", "old.json");
   await writeFile(file, OLD);
@@ -142,6 +142,20 @@ describe("renaming a workflow (#1378)", () => {
     expect(review.newPath).toBe("workflows/custom.yaml");
     await f.service.renameWorkflow({ workflowId: "old", newId: "fresh", reviewToken: review.reviewToken }, caller);
     expect(parseWorkflow(await readFile(f.file, "utf8"), "custom.yaml").id).toBe("fresh");
+  });
+
+  it("keeps the filename when no configured pattern would register the new path", async () => {
+    const f = await fixture({
+      config:
+        "workflows: ['workflows/old.yaml', 'workflows/keep.yaml', 'workflows/caller.yaml']\ntemplates: []\nprogram: { workflow: keep, itemWorkflow: keep }\n",
+    });
+    const review = await f.service.renameWorkflow({ workflowId: "old", newId: "fresh", validateOnly: true }, caller);
+    expect(review.newPath).toBe("workflows/old.yaml");
+    await f.service.renameWorkflow({ workflowId: "old", newId: "fresh", reviewToken: review.reviewToken }, caller);
+    expect(parseWorkflow(await readFile(f.file, "utf8"), "old.yaml").id).toBe("fresh");
+    // Still registered, under its new id: the draft service finds it through the same patterns.
+    expect(await f.service.get("fresh", caller)).toMatchObject({ editable: true });
+    await expect(f.service.get("old", caller)).rejects.toMatchObject({ code: "WORKFLOW_NOT_FOUND" });
   });
 
   it("refuses when a file it updates changed since review, and changes nothing", async () => {

@@ -757,7 +757,13 @@ export class WorkflowDraftService {
     if (paths.length > 500) invalid("Too many workflow files to search.");
     const name = basename(source.path);
     const ext = name.endsWith(".yml") ? ".yml" : ".yaml";
-    const newPath = name === `${workflowId}${ext}` ? join(dirname(source.path), `${newId}${ext}`) : source.path;
+    // Moved to `<newId>.yaml` only when it was named for its id and a configured pattern still
+    // registers the new path; an exact entry or a narrow glob keeps the file where it is.
+    const moveTo = join(dirname(source.path), `${newId}${ext}`);
+    const newPath =
+      name === `${workflowId}${ext}` && coveredBy(config.workflows, this.shown(moveTo), this.options.baseDir)
+        ? moveTo
+        : source.path;
     const reads: [string, string][] = [];
     for (const path of paths) {
       if (resolve(path) === resolve(source.path)) continue;
