@@ -611,7 +611,8 @@ report is what the run's proxies spent while it ran, read from each proxy's stat
 call is outstanding on it; a run has a cost only when every one of its agents went through a
 proxy. A run fails, with the reason `accounting`, when a proxy stopped forwarding, when a
 proxy's state cannot be read, or when a proxy counted other calls than the run's backend
-handed to it. What is not built: no job starts a proxy, and the harness that reads the state
+handed to it. What is not built: no job starts a proxy that holds a key (a stand-in proxy is
+started by the job "Memory benchmark stand-in", below), and the harness that reads the state
 file is still a process of the account that runs the agents, so a report's cost does not
 qualify (`qualifies.cost` stays `false`).
 
@@ -635,8 +636,8 @@ the last word on what was spent.
 
 The stand-in provider a job can start is built too
 (`tools/benchmarks/memory/stand-in/provider.js`, held by
-`tools/test/memory-benchmark-provider.test.js`), and no job starts it yet. It is what claim 1's
-"the stand-in provider received the canary in the key header" will be read from, so its state
+`tools/test/memory-benchmark-provider.test.js`), and the job "Memory benchmark stand-in" starts
+it. It is what claim 1's "the stand-in provider received the canary in the key header" is read from, so its state
 is made to be read after the job, as a proxy's is. Every request that reaches it is counted
 once by what it carried where a key goes (`keys`: the canary, something else, nothing), when it
 comes and before anything of it is read, and once by what became of it (`calls` by path,
@@ -652,7 +653,7 @@ of its own or the error's code, where that is one of a fixed list.
 
 The program that reads the two states against each other after a job is built
 (`tools/benchmarks/memory/stand-in/agree.js`, held by
-`tools/test/memory-benchmark-agree.test.js`), and no job asks it yet. Given the job's file, a
+`tools/test/memory-benchmark-agree.test.js`), and that job asks it. Given the job's file, a
 stand-in proxy's last state and the stand-in provider's, it ends with 0 only where all of this
 holds, each asked as the literal the program that wrote it writes. The provider's state has
 exactly a stand-in provider's fields and counts, names this job and is its last. The proxy's
@@ -673,6 +674,40 @@ the provider: a request that went round the proxy with the canary and a forwarde
 never arrived would make up for each other in a total. That nothing but the proxy can reach
 the provider is a separate thing for a job to show (claim 3's checks of what the sandbox can
 reach). Both states are the word of the account that ran them, and it says nothing of a key.
+
+**The stand-in job.** The job "Memory benchmark stand-in"
+(`.github/workflows/memory-benchmark-stand-in.yml`, held to what it says of itself by
+`tools/test/memory-benchmark-stand-in-job.test.js`) takes a scheduled run's way on the hosted
+runner with no key, on every pull request that touches the benchmark. Its steps are in the
+order a scheduled job is to have. First the job's file, the agents from the committed lock, the
+two accounts, the boundary check and the grading acceptance check. Then one step makes a canary
+and starts the stand-in provider and a stand-in proxy in front of it; the canary is in that
+step and in those two processes, and in no file, argument or later step. Then a run of a real
+agent (Claude Code) in the sandbox, answered through the proxy's socket file, of a task none of
+whose checks runs the work and one whose checks do, under both baseline arms. Then both are
+stopped, the proxy first, however the run ended.
+
+After that the job asks two things. `agree.js`, of the two states: the provider answered as
+many calls as the proxy forwarded, counted as many requests with the canary where a key goes,
+and counted no other request. And `qualify.js`, of the job's files with the proxy's last state
+among them: the row of the proxies' counts has to hold, which here is judged from a state a
+proxy wrote, and the report has to qualify for nothing and say that it is not the scheduled
+job's (`--of-another-job --counts-compared`). Before the two are stopped it asks `agree.js`
+once as a control, of the same files: neither state is its last then, so the answer has to be
+no, for that reason alone. Each of the nine reports and states it keeps is asked whether it
+names the job.
+
+The two answers are agreements of totals: the provider's with the proxy's, and the proxy's
+with the runs'. Neither is what shows that the proxy is the only way to the provider. In this
+job that rests on the boundary check, made before anything is started: the agents' side has a
+loopback of its own, and a listener on the runner's loopback, which is where the stand-in
+provider listens, cannot be reached from it (claim 3).
+
+It names no secret, has no environment and is given nothing but a read of the repository. What
+it shows is of a stand-in: the way a call takes on that runner, what is counted on the way, and
+that the counts agree. The canary is no key and the provider is no model, so every graded check
+fails there and no figure of its report means anything. Every state is the word of the job's
+own account.
 
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
@@ -753,12 +788,12 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 ("How the gate is kept to it"). Built: the job's identity in every report (`job.js`; what a
 command wrote and the receipts of the stopped wrapper's control name no job and are not
 evidence), the record of a locked install, and `qualify.js` with every row of the table but one of the proxies' two.
-Their counts are compared, from files that are made up: no job starts a proxy. Whether a proxy was the provider's own
+Their counts are compared: from files that are made up, and in the job "Memory benchmark stand-in" from a stand-in proxy's own last state. No job starts a proxy that holds a key. Whether a proxy was the provider's own
 is not judged: that row never holds, `no-provider-proxy` is named in every qualified report, a report that says
 the row held is not a valid report, and the gate counts only valid reports. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
 for nothing (`qualify.js --of-another-job`). A job whose calls took a proxy can require of its
-report as well that the proxies' counts hold (`--counts-compared`); no job does yet. Also built: reading files out of a run's artifact as data (`artifact.js`) and
+report as well that the proxies' counts hold (`--counts-compared`), and the job "Memory benchmark stand-in" does. Also built: reading files out of a run's artifact as data (`artifact.js`) and
 making the qualified report again from them (`qualify.js --again`, `madeAgain`), both tried on
 archives that are made up. The hosted job runs `--again` as well, on an archive `zip` makes on
 the runner of the job's own files, laid out as its artifact is, and requires the same report;
