@@ -7,20 +7,28 @@ import { featureEnabled, featuresAt, memorySessionPlace, placeContains, repoIden
 
 describe("repoIdentity", () => {
   it.each([
+    // github.com documents these as one repository: owner/name, case-insensitive, any transport.
     ["git@github.com:Owner/Repo.git", "github.com/owner/repo"],
     ["https://github.com/owner/repo", "github.com/owner/repo"],
     ["https://github.com/owner/repo.git/", "github.com/owner/repo"],
     ["https://user:token@github.com/owner/repo.git", "github.com/owner/repo"],
     ["ssh://git@github.com:22/owner/repo/", "github.com/owner/repo"],
     ["git+ssh://git@GitHub.com/owner/repo", "github.com/owner/repo"],
-    ["git://example.org/group/sub/project.git", "example.org/group/sub/project"],
-    ["https://GitLab.Example.com:8443/Group/Project", "gitlab.example.com:8443/Group/Project"],
-    ["ssh://git@git.example.com:2222/team/app.git", "git.example.com:2222/team/app"],
-    ["https://git.example.com:443/team/app", "git.example.com/team/app"],
-    ["git@git.example.com:Team/App.git", "git.example.com/Team/App"],
-    ["https://git.example.com/team/caf%C3%A9", "git.example.com/team/café"],
-    ["work:owner/repo", "work/owner/repo"],
     ["  git@github.com:owner/repo.git\n", "github.com/owner/repo"],
+    // Anywhere else: transport and path as written; only URL syntax is merged.
+    ["git://example.org/group/sub/project.git", "git://example.org/group/sub/project.git"],
+    ["https://GitLab.Example.com:8443/Group/Project", "https://gitlab.example.com:8443/Group/Project"],
+    ["ssh://git@git.example.com:2222/team/app.git", "ssh://git.example.com:2222/team/app.git"],
+    ["https://git.example.com:443/team/app", "https://git.example.com/team/app"],
+    ["https://bot:secret@git.example.com/team/app", "https://git.example.com/team/app"],
+    ["git@Git.Example.com:Team/App.git", "scp:git.example.com:Team/App.git"],
+    ["git@git.example.com:/srv/Team/App", "scp:git.example.com:/srv/Team/App"],
+    ["https://git.example.com/team/caf%C3%A9", "https://git.example.com/team/café"],
+    ["work:owner/repo", "scp:work:owner/repo"],
+    // github.com outside what it documents is treated like any other host.
+    ["https://github.com:8443/owner/repo", "https://github.com:8443/owner/repo"],
+    ["git://github.com/owner/repo.git", "git://github.com/owner/repo.git"],
+    ["git@github.com:/owner/repo", "scp:github.com:/owner/repo"],
   ])("names %s as %s", (remote, identity) => {
     expect(repoIdentity(remote)).toBe(identity);
   });
@@ -48,21 +56,43 @@ describe("repoIdentity", () => {
     ["https://git.example.com/team/app?x=1"],
     ["https://git.example.com/team/app#main"],
     ["https://:8443/team/app"],
+    ["https://github.com/owner"],
+    ["https://github.com/owner/repo/tree"],
+    ["git@github.com:owner/.git"],
   ])("names no repo for %s", (remote) => {
     expect(repoIdentity(remote)).toBeUndefined();
   });
 
-  it("keeps separate origins separate: another port, another case on a case-sensitive host, another host", () => {
-    const identities = [
+  it("keeps distinct remotes distinct wherever no documented rule makes them one repository", () => {
+    const remotes = [
       "https://git.example.com/team/app",
+      "https://git.example.com/team/app.git",
+      "https://git.example.com/team/app/",
+      "http://git.example.com/team/app",
+      "ssh://git@git.example.com/team/app",
+      "git://git.example.com/team/app",
+      "git@git.example.com:team/app",
+      "git@git.example.com:/team/app",
       "https://git.example.com:8443/team/app",
       "ssh://git@git.example.com:2222/team/app",
       "https://git.example.com/Team/App",
       "https://git.example.org/team/app",
       "https://git.example.com/team/app-two",
-    ].map(repoIdentity);
+      "https://github.com/team/app",
+    ];
+    const identities = remotes.map(repoIdentity);
     expect(identities.every((identity) => identity !== undefined)).toBe(true);
-    expect(new Set(identities).size).toBe(identities.length);
+    expect(new Set(identities).size).toBe(remotes.length);
+  });
+
+  it("merges github.com spellings only because github.com documents them as one repository", () => {
+    const remotes = [
+      "https://github.com/Team/App",
+      "https://github.com/team/app.git",
+      "ssh://git@github.com/team/app",
+      "git@github.com:team/app.git",
+    ];
+    expect(new Set(remotes.map(repoIdentity))).toEqual(new Set(["github.com/team/app"]));
   });
 
   it("returns no identity for malformed input instead of throwing", () => {

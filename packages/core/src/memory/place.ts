@@ -18,7 +18,7 @@ export interface MemorySessionPlace {
 
 const SCP_LIKE = /^(?:[^@/]+@)?([^:/]+):(.+)$/;
 
-/** The port each scheme uses when a URL names none. */
+/** The schemes a remote may use, and the port each uses when a URL names none. */
 const DEFAULT_PORTS: Readonly<Record<string, string>> = {
   "https:": "443",
   "http:": "80",
@@ -29,32 +29,41 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Hosts whose own rules make owner and repository names case-insensitive, so the path is lower
- * cased there and nowhere else. Every other server is taken to be case-sensitive.
+ * Hosts with a documented repository identity, under which different spellings of a remote are
+ * one repository. On github.com a repository is `owner/name`: names are case-insensitive, and
+ * HTTPS, SSH (URL or `git@github.com:owner/name`) and an optional `.git`
+ * all reach the same one. Every other host gets no equivalence beyond URL syntax.
  */
-const CASE_INSENSITIVE_PATH_HOSTS: ReadonlySet<string> = new Set(["github.com"]);
+const DOCUMENTED_HOSTS: Readonly<Record<string, { schemes: readonly string[]; segments: number }>> = {
+  "github.com": { schemes: ["https:", "ssh:", "git+ssh:", "ssh+git:", "scp:"], segments: 2 },
+};
 
 /**
- * The identity of a repository from a git remote URL: `host[:port]/path`. Distinct remotes stay
- * distinct unless a rule below makes them the same repository:
- * - user name and password are dropped (a credential is never kept);
- * - the scheme is dropped, and so is a port that is the scheme's default; any other port stays
- *   (`git.example.com:8443/team/app` is not `git.example.com/team/app`);
- * - the host is lower case (DNS names are); the path keeps its case except on a host listed in
- *   `CASE_INSENSITIVE_PATH_HOSTS`;
- * - one trailing `/` and one trailing `.git` are dropped (git servers serve a repository by both).
- * So `git@github.com:Owner/Repo.git`, `https://user:token@github.com/owner/repo` and
- * `ssh://git@github.com:22/owner/repo/` are all `github.com/owner/repo`.
+ * The identity of a repository from a git remote URL. Two remotes get one identity only where a
+ * rule establishes they are one repository; otherwise they stay apart, and a remote whose
+ * identity cannot be established gets none.
+ *
+ * - On a host in `DOCUMENTED_HOSTS` (github.com), every spelling that host documents as the same
+ *   repository gives `host/owner/name` in lower case: `git@github.com:Owner/Repo.git`,
+ *   `https://user:token@github.com/owner/repo` and `ssh://git@github.com/owner/repo` are all
+ *   `github.com/owner/repo`.
+ * - Anywhere else the transport and the path are kept as written:
+ *   `<scheme>://<host>[:port]<path>` for a URL, and `scp:<host>:<path>` for an SCP-style remote,
+ *   whose path is relative to the login's home unless it starts with `/`. Only what URL syntax
+ *   makes equal is merged: user name and password are dropped (a credential is never kept), the
+ *   host is lower case, a scheme's own default port is dropped. A `.git` suffix, a trailing `/`,
+ *   path case and the scheme all stay.
  *
  * `undefined`, never a throw, when the remote is ambiguous or malformed: a path, `file://`, a
- * Windows drive, an unknown scheme, an empty path segment, a `.` or `..` segment, or broken
- * percent-encoding. Such a session is in no repo. An SSH host alias stays as written
- * (`work:owner/repo` is `work/owner/repo`); git resolves it, ORCA does not.
+ * Windows drive, an unknown scheme, a query or fragment, an empty, `.` or `..` segment, an
+ * encoded separator, or broken percent-encoding. Such a session is in no repo. An SSH host alias
+ * stays as written (`work:owner/repo` is `scp:work:owner/repo`); git resolves it, ORCA does not.
  */
 export function repoIdentity(remote: string | undefined): string | undefined {
   const text = remote?.trim();
   // A URL parser resolves `.`/`..` segments (also percent-encoded) before the path is seen here.
   if (!text || /(?:^|[/:])(?:\.|%2e){1,2}(?:[/?#]|$)/i.test(text) || /%2f|%5c/i.test(text)) return undefined;
+  let scheme: string;
   let host: string;
   let path: string;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
@@ -67,23 +76,30 @@ export function repoIdentity(remote: string | undefined): string | undefined {
     }
     const defaultPort = DEFAULT_PORTS[url.protocol];
     if (defaultPort === undefined || url.search || url.hash) return undefined;
+    scheme = url.protocol;
     host = url.port && url.port !== defaultPort ? `${url.hostname}:${url.port}` : url.hostname;
   } else {
     const match = SCP_LIKE.exec(text);
     // One letter before the colon is a Windows drive (`C:\repo`, `C:/repo`), not a host.
     if (!match || match[1]!.length < 2) return undefined;
+    scheme = "scp:";
     host = match[1]!;
     path = match[2]!;
   }
   host = host.toLowerCase();
   if (!host || host.startsWith(":")) return undefined;
   const segments = path.replace(/^\//, "").replace(/\/$/, "").split("/");
-  const last = segments.length - 1;
-  segments[last] = segments[last]!.replace(/\.git$/, "");
   if (segments.some((segment) => segment === "" || segment === "." || segment === ".." || /[\\\s]/.test(segment)))
     return undefined;
-  const joined = segments.join("/");
-  return `${host}/${CASE_INSENSITIVE_PATH_HOSTS.has(host) ? joined.toLowerCase() : joined}`;
+
+  const documented = DOCUMENTED_HOSTS[host];
+  if (documented?.schemes.includes(scheme) && !(scheme === "scp:" && path.startsWith("/"))) {
+    const last = segments.length - 1;
+    segments[last] = segments[last]!.replace(/\.git$/i, "");
+    if (segments.length !== documented.segments || segments[last] === "") return undefined;
+    return `${host}/${segments.join("/")}`.toLowerCase();
+  }
+  return scheme === "scp:" ? `scp:${host}:${path}` : `${scheme}//${host}${path}`;
 }
 
 /** A session's place from its workspace identity and the remote its checkout fetches from. */
