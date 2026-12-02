@@ -256,3 +256,62 @@ export const AgentsPingResultSchema = z.object({
   asOf: z.string(),
 });
 export type AgentsPingResult = z.infer<typeof AgentsPingResultSchema>;
+
+/**
+ * `agents.detect` (2.20, #1370): whether an agent's command resolves on the daemon's own machine.
+ *
+ * The Connect an agent sheet asks the daemon rather than the app's own computer, so the answer
+ * describes the machine the agent would run on, which for a remote daemon is not the app's. The
+ * caller names agents, never paths: a preset id, whose default command the daemon knows, or the
+ * id of a configured agent, whose command `agents.list` already shows to the same caller. Any id
+ * the daemon does not know refuses the whole call before anything on disk is looked at. It is a
+ * look, never a run: the daemon resolves the command through its `PATH` (or the agent's own
+ * literal `env.PATH`), stats the file and reads at most its first eight bytes for a Mach-O
+ * architecture check. It starts no process, reads no credential and returns no path, so it fits
+ * under `agents.read`.
+ */
+export const AGENTS_DETECT_METHOD = "agents.detect";
+
+/** The presets the daemon can look for, and the default command each one runs. */
+export const AGENT_DETECT_PRESETS = {
+  claude: "claude-agent-acp",
+  codex: "codex-acp",
+  gemini: "gemini",
+  pi: "pi-acp",
+  copilot: "copilot",
+  cline: "cline",
+  opencode: "opencode",
+} as const;
+export type AgentDetectPreset = keyof typeof AGENT_DETECT_PRESETS;
+export const AGENT_DETECT_PRESET_IDS = Object.keys(AGENT_DETECT_PRESETS) as [AgentDetectPreset, ...AgentDetectPreset[]];
+
+export const AgentsDetectParamsSchema = z.strictObject({
+  /** Presets whose default command to look for. With neither field, every preset. */
+  presets: z.array(z.enum(AGENT_DETECT_PRESET_IDS)).min(1).max(AGENT_DETECT_PRESET_IDS.length).optional(),
+  /** Configured agents (`agents[].id`) whose command to look for. */
+  agents: z.array(z.string().min(1).max(256)).min(1).max(32).optional(),
+});
+export type AgentsDetectParams = z.infer<typeof AgentsDetectParamsSchema>;
+
+/**
+ * `found`: an executable file is there (its contents are not verified). `missing`: nothing by
+ * that name. `architecture`: a Mach-O build for another CPU. `unavailable`: something is there
+ * but could not be read, or a relative path, which only a run's workspace could resolve.
+ * `remote`: a configured agent that runs on another host, which this machine cannot answer for.
+ */
+export const AGENT_COMMAND_STATES = ["found", "missing", "architecture", "unavailable", "remote"] as const;
+export const AgentCommandDetectionSchema = z.object({
+  /** Exactly one of `preset` and `agentId`: what was asked about. */
+  preset: z.enum(AGENT_DETECT_PRESET_IDS).optional(),
+  agentId: z.string().optional(),
+  state: z.enum(AGENT_COMMAND_STATES),
+});
+export type AgentCommandDetection = z.infer<typeof AgentCommandDetectionSchema>;
+
+export const AgentsDetectResultSchema = z.object({
+  /** The machine that answered: the daemon's `process.platform` and `process.arch`. */
+  host: z.object({ platform: z.string(), arch: z.string() }),
+  commands: z.array(AgentCommandDetectionSchema),
+  asOf: z.string(),
+});
+export type AgentsDetectResult = z.infer<typeof AgentsDetectResultSchema>;

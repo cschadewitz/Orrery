@@ -461,6 +461,7 @@ const bridge: OrcaBridge = {
   agents: {
     list: (params = {}) => call("orca:agents.list", params),
     ping: (params) => call("orca:agents.ping", params),
+    detect: (params = {}) => call("orca:agents.detect", params),
   },
   scopedPermissions: { call: (method, params) => call("orca:scopedPermissions", { method, params }) },
   templates: {

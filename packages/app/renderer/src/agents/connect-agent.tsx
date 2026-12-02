@@ -3,7 +3,8 @@
  *
  * 1. **Choose** a documented agent (`src/agent-presets.ts`, tied to `docs/agents/connect.md` by a
  *    test), or another command.
- * 2. **Install and sign in.** The command is looked for on this computer, without running it; the
+ * 2. **Install and sign in.** The command is looked for where the daemon runs (`agents.detect`,
+ *    #1370), or on this computer when the daemon does not offer that, without running it; the
  *    install and sign-in commands are the agent's own, shown to copy. The app installs nothing.
  *    Where the agent offers a device-code sign-in (Codex, Copilot CLI), the app can run it here
  *    (#1372): it shows the code and opens the agent's page, and the agent keeps the credential.
@@ -18,12 +19,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { stringify } from "yaml";
+import { AGENT_DETECT_PRESETS, AGENT_DETECT_PRESET_IDS, type AgentDetectPreset } from "@orca/protocol";
 import {
   AGENT_PRESETS,
   agentChoiceProblems,
   agentEntry,
   agentPreset,
-  type AgentCommandLookup,
   type AgentPreset,
   type AgentPresetKind,
 } from "../../../src/agent-presets.js";
@@ -120,22 +121,22 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const blocked = writeBlocked(studio) ?? (live ? undefined : "The daemon is not connected.");
 
   const check = useCallback(async () => {
-    const bridge = window.orca.agentConnect;
+    const where = lookupPlace(daemonPreset(command.trim()));
     const request = ++lookupFor.current;
-    if (!bridge || command.trim() === "") return setLookup(undefined);
+    if (!where || command.trim() === "") return setLookup(undefined);
     setLookup("checking");
     const settle = (next: Lookup) => {
       if (request === lookupFor.current) setLookup(next);
     };
     try {
-      const result = await bridge.detect({ command: command.trim() });
-      settle(result.ok ? result.result : { state: "error", message: result.error.message });
+      settle(await lookUp(where, command.trim()));
     } catch {
       settle({ state: "error", message: "The app could not look for the command." });
     }
   }, [command]);
   useEffect(() => {
-    if (step === 1 && lookup === undefined && command.trim() !== "" && window.orca.agentConnect) void check();
+    if (step === 1 && lookup === undefined && command.trim() !== "" && lookupPlace(daemonPreset(command.trim())))
+      void check();
   }, [step, lookup, command, check]);
 
   /* Not found, or not runnable here. A look-up that failed is neither: it says nothing about the
@@ -345,7 +346,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   />
                 )}
               </ConfigField>
-              <LookupLine lookup={lookup} onRecheck={() => void check()} />
+              <LookupLine lookup={lookup} command={command.trim()} onRecheck={() => void check()} />
               {preset.install && lookup !== "checking" && lookup?.state !== "found" && (
                 <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
               )}
@@ -454,8 +455,9 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 <label className="orca-connect__choice">
                   <input type="checkbox" checked={anyway} onChange={(event) => setAnyway(event.target.checked)} />
                   <Text style="caption">
-                    The command was not found on this computer. Save it anyway (the daemon runs elsewhere, or I will
-                    install it before testing).
+                    {typeof lookup === "object" && "where" in lookup && lookup.where.on === "daemon"
+                      ? "The command was not found where the daemon runs. Save it anyway (I will install it before testing)."
+                      : "The command was not found on this computer. Save it anyway (the daemon runs elsewhere, or I will install it before testing)."}
                   </Text>
                 </label>
               )}
@@ -551,8 +553,42 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   }
 }
 
-/** What looking for the command came to: the bridge's answer, a look-up in flight, or a failed look-up. */
-type Lookup = AgentCommandLookup | "checking" | { state: "error"; message: string };
+/**
+ * What looking for the command came to: the answer and where it was looked for, a look-up in
+ * flight, or a failed look-up.
+ */
+type Lookup =
+  | ({ state: "found"; path?: string } & { where: LookupPlace })
+  | ({ state: "missing" | "unavailable" | "architecture" } & { where: LookupPlace })
+  | "checking"
+  | { state: "error"; message: string };
+
+/**
+ * Where to look (#1370): the daemon's own machine when it answers `agents.detect` and the
+ * command is a preset's default, since that is where the agent would run. The daemon looks only
+ * for presets and configured agents, never a path the app names, so any other command is looked
+ * for on this computer through the app's own look-up, and the line says so.
+ */
+type LookupPlace = { on: "daemon"; preset: AgentDetectPreset } | { on: "computer" };
+function daemonPreset(command: string): AgentDetectPreset | undefined {
+  return AGENT_DETECT_PRESET_IDS.find((preset) => AGENT_DETECT_PRESETS[preset] === command);
+}
+function lookupPlace(preset: AgentDetectPreset | undefined): LookupPlace | undefined {
+  if (preset && window.orca.agents.detect && window.orca.connection.read().methods?.includes("agents.detect"))
+    return { on: "daemon", preset };
+  return window.orca.agentConnect ? { on: "computer" } : undefined;
+}
+async function lookUp(where: LookupPlace, command: string): Promise<Lookup> {
+  if (where.on === "daemon") {
+    const result = await window.orca.agents.detect!({ presets: [where.preset] });
+    if (!result.ok) return { state: "error", message: result.error.message };
+    const found = result.result.commands.find((entry) => entry.preset === where.preset);
+    if (!found) return { state: "error", message: "The daemon did not answer for this command." };
+    return { state: found.state === "remote" ? "unavailable" : found.state, where };
+  }
+  const result = await window.orca.agentConnect!.detect({ command });
+  return result.ok ? { ...result.result, where } : { state: "error", message: result.error.message };
+}
 
 function labelOf(entry: Record<string, unknown>): string {
   return (entry.name as string | undefined) ?? (entry.id as string);
@@ -605,22 +641,36 @@ function Input({
   );
 }
 
-function LookupLine({ lookup, onRecheck }: { lookup: Lookup | undefined; onRecheck: () => void }): JSX.Element | null {
-  if (!window.orca.agentConnect) return null;
+function LookupLine({
+  lookup,
+  command,
+  onRecheck,
+}: {
+  lookup: Lookup | undefined;
+  command: string;
+  onRecheck: () => void;
+}): JSX.Element | null {
+  const place = lookupPlace(daemonPreset(command));
+  if (!place) return null;
+  const where = lookup !== undefined && lookup !== "checking" && "where" in lookup ? lookup.where : place;
+  const here = where.on === "daemon" ? "where the daemon runs" : "on this computer";
+  const machine = where.on === "daemon" ? "the daemon's machine" : "this computer";
   const text =
     lookup === undefined
       ? "Not looked for yet."
       : lookup === "checking"
-        ? "Looking for it on this computer…"
+        ? `Looking for it ${here}…`
         : lookup.state === "error"
           ? `Could not look for it: ${lookup.message} Recheck to try again.`
           : lookup.state === "found"
-            ? `Found at ${lookup.path}`
+            ? lookup.path
+              ? `Found at ${lookup.path}`
+              : `Found ${here}.`
             : lookup.state === "architecture"
-              ? "Found, but built for another processor."
+              ? `Found ${here}, but built for another processor.`
               : lookup.state === "unavailable"
-                ? "Found something there, but not a file this computer can run."
-                : "Not found on this computer.";
+                ? `Found something there, but not a file ${machine} can run.`
+                : `Not found ${here}.`;
   return (
     <div className="orca-connect__row" role="status">
       <Text
