@@ -1089,13 +1089,25 @@ asks"). What it holds to:
 **The job that asks.** `.github/workflows/memory-benchmark-gate.yml` runs the program on a
 GitHub-hosted runner and keeps the verdict it writes, held to what it says of itself by
 `tools/test/memory-benchmark-gate-job.test.js`. It is started when a run of the scheduled
-workflow has completed, by hand, and on a pull request that changes the benchmark, where it
-asks the same history with the pull request's code.
+workflow has completed and by hand, and by no pull request.
 
-- **It names no secret and has no environment.** It is given a read of the repository's
-  contents and of its runs and artifacts, and nothing else. The token is in one step's
-  environment, which hands it to the program. Nothing is installed: the program needs Node and
-  `jq`.
+- **The program that is handed the token is `main`'s.** A step's own environment does not
+  hold back a program that is handed a token, so the program a pull request brings is never
+  handed one: no event of a pull request starts the workflow, and its job runs in this
+  repository and on `main` only. After a run of the scheduled workflow it runs only where
+  that run was of this repository's `main`, because a workflow of that name can be run from
+  a branch or a fork. Started by hand on another branch it is not run.
+- **A pull request's program is tried with no token,** by another workflow
+  (`.github/workflows/memory-benchmark-gate-checks.yml`), which a pull request starts and
+  nothing else does. It is given a read of the contents and nothing else: no read of the
+  runs or their artifacts, no token in any step, no secret and no environment. It runs the
+  control below, the same text, and the tests of the history on answers that are made up
+  (`github.js`, `history.js`, `collect-history.js` and the two workflows' own test). The
+  test holds the two files apart: no event starts both, and which of them may read what.
+- **The job that asks names no secret and has no environment.** It is given a read of the
+  repository's contents and of its runs and artifacts, and nothing else. The token is in one
+  step's environment, which hands it to the program. Nothing is installed: the program needs
+  Node and `jq`.
 - **A control first, with no token.** Asked with a file that holds no job, the program has to
   end with 2, print no history, write no verdict and say that it stopped at the job. A job
   that passes has seen the program find nothing out on that runner.

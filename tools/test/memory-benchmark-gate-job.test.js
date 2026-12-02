@@ -1,15 +1,17 @@
 /**
  * The job that asks the memory benchmark's gate for its verdict over the history (#1392, step
- * 5; .github/workflows/memory-benchmark-gate.yml), held to what its header says of it. Two
- * ways:
+ * 5; .github/workflows/memory-benchmark-gate.yml), and the job that tries the same program on
+ * a pull request with no token (memory-benchmark-gate-checks.yml), each held to what its
+ * header says of it. Two ways:
  *
- * - **By its text.** Which events start it; that it names no secret, has no environment and
- *   is given a read of the contents and of the runs and nothing else; which step has the
- *   token; which steps it has, in which order and under which conditions; and what it keeps.
- * - **By running the scripts of its own steps as they are written,** with `bash`, in a
+ * - **By their text.** Which events start each, and that no event starts both; that the one
+ *   with the token runs on this repository's `main` and nowhere else; what each is given to
+ *   read; that neither names a secret or has an environment; which step has the token; which
+ *   steps each has, in which order and under which conditions; and what is kept.
+ * - **By running the scripts of their own steps as they are written,** with `bash`, in a
  *   directory that stands for the runner's: the control against the program itself, which
  *   asks GitHub nothing where the file it is given holds no job, and the other steps with a
- *   shell script where `node` is, for each way the program can end.
+ *   shell script where `node` or `pnpm` is, for each way the program can end.
  *
  * Nothing here asks GitHub anything or holds a token. It needs no `jq` and no root. The steps'
  * scripts need `bash`, so they are run on Linux, which is where the job runs and where CI
@@ -28,10 +30,13 @@ import { commands, jobSteps, runner } from "./memory-benchmark-job-steps.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
 const FILE = ".github/workflows/memory-benchmark-gate.yml";
+const CHECKS_FILE = ".github/workflows/memory-benchmark-gate-checks.yml";
 const workflow = readFileSync(join(repo, FILE), "utf8");
+const checksWorkflow = readFileSync(join(repo, CHECKS_FILE), "utf8");
 const scheduled = readFileSync(join(repo, SCHEDULED_WORKFLOW), "utf8");
 const standIn = readFileSync(join(repo, ".github/workflows/memory-benchmark-stand-in.yml"), "utf8");
 const job = jobSteps(workflow);
+const checks = jobSteps(checksWorkflow);
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-gate-job-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let places = 0;
@@ -42,6 +47,11 @@ const CONTROL = "Control, asked with a file that holds no job the program finds 
 const ASK = "Ask GitHub for the history, and the gate for its verdict over it";
 const NAMES = "The verdict names this job";
 const SUMMARIZE = "Summarize";
+const MADE_UP = "The history on answers that are made up";
+/** What a workflow's `on:` holds, as written. */
+const startedBy = (text) => text.match(/^on:\n((?: {2}.*\n)+)/m)?.[1] ?? "";
+/** Every `permissions:` of a workflow, the workflow's own and a job's, as written. */
+const given = (text) => [...text.matchAll(/^ *permissions:.*\n((?: +\S.*\n)*)/gm)].map((match) => match[0]);
 
 const A_JOB = {
   repository: "someone/Some.Repo",
@@ -57,47 +67,52 @@ const TOKEN = "a-made-up-token";
 const NO_JOB = 'Nothing was found out of the history: it stopped at "job" (OTHER).';
 
 describe("memory benchmark: the job that asks the gate, by its text", () => {
-  it("is started when a scheduled run has completed, by hand or by a pull request, and by nothing else", () => {
+  it("is started when a scheduled run has completed or by hand, and by no pull request", () => {
     const text = commands(workflow);
-    const on = text.match(/^on:\n((?: {2}.*\n)+)/m)?.[1] ?? "";
     // The workflow it follows is named as the scheduled workflow names itself.
     const followed = scheduled.match(/^name: (.+)$/m)?.[1];
     expect(followed).toBe("Memory benchmark");
-    expect(on).toBe(
-      [
-        "  workflow_run:",
-        `    workflows: ["${followed}"]`,
-        "    types: [completed]",
-        "  pull_request:",
-        "    branches: [main]",
-        "    paths:",
-        "      - tools/benchmarks/memory/**",
-        `      - ${FILE}`,
-        "  workflow_dispatch:",
-        "",
-      ].join("\n"),
+    expect(startedBy(text)).toBe(
+      ["  workflow_run:", `    workflows: ["${followed}"]`, "    types: [completed]", "  workflow_dispatch:", ""].join(
+        "\n",
+      ),
     );
-    expect(text).not.toMatch(/pull_request_target|workflow_call|repository_dispatch|\bpush:|schedule:/);
+    // Nothing a pull request brings is run by the workflow with the token: no event of one
+    // is named anywhere in the file's commands, whatever a job's condition says.
+    expect(text).not.toMatch(/pull_request|workflow_call|repository_dispatch|\bpush:|schedule:|issue|merge_group/);
   });
 
-  it("names no secret, has no environment, and may read the contents and the runs and nothing else", () => {
+  it("runs its job on this repository's main and nowhere else, whichever way it was started", () => {
     const text = commands(workflow);
-    expect(text).not.toMatch(/secrets\.|\benvironment:|\bvars\./);
-    expect([...text.matchAll(/^permissions:\n((?: {2}.*\n)+)/gm)].map((match) => match[1])).toEqual([
-      "  actions: read\n  contents: read\n",
-    ]);
-    expect(text).not.toMatch(/^ {4}permissions:/m);
-    // One job, on GitHub's own runner, with a limit of its own, and with no condition.
+    // One job, on GitHub's own runner, with a limit of its own, and with this condition.
     expect(text.match(/^jobs:\n((?: {2}\S.*\n)+)/m)?.[1]).toBe("  gate:\n");
+    const onMain = "github.repository == 'cschadewitz/Project_Orca' && github.ref == 'refs/heads/main'";
     expect(text.match(/^ {2}gate:\n((?: {4}.*\n)+? {4}steps:\n)/m)?.[1]).toBe(
       [
         "    name: memory benchmark, the gate over the history",
+        "    if: >-",
+        `      ${onMain} &&`,
+        "      (github.event_name == 'workflow_dispatch' ||",
+        "      (github.event_name == 'workflow_run' &&",
+        "      github.event.workflow_run.head_branch == 'main' &&",
+        "      github.event.workflow_run.head_repository.full_name == github.repository))",
         "    runs-on: ubuntu-24.04",
         "    timeout-minutes: 30",
         "    steps:",
         "",
       ].join("\n"),
     );
+    // The first of it is the scheduled job's own condition, word for word.
+    expect(commands(scheduled).match(/^ {4}if: (.+)$/m)?.[1]).toBe(onMain);
+    // It is the file's only condition on where it runs: no step has one of its own but the summary's.
+    expect(text.match(/^ *if: .*$/gm)).toEqual(["    if: >-", "        if: always()", "        if: always()"]);
+  });
+
+  it("names no secret, has no environment, and may read the contents and the runs and nothing else", () => {
+    const text = commands(workflow);
+    expect(text).not.toMatch(/secrets\.|\benvironment:|\bvars\./);
+    // The workflow's own, and no job's.
+    expect(given(text)).toEqual(["permissions:\n  actions: read\n  contents: read\n"]);
     // Every action is pinned to a commit, the checkout keeps no credential, and nothing is installed.
     const used = [...text.matchAll(/^\s+- uses: (\S+)/gm)].map((match) => match[1]);
     expect(used).toHaveLength(3);
@@ -157,6 +172,109 @@ describe("memory benchmark: the job that asks the gate, by its text", () => {
       ].join("\n"),
     );
     expect(workflow.endsWith(upload)).toBe(true);
+  });
+});
+
+/** The tests the job on a pull request runs, in the order the workflow names them. */
+const MADE_UP_TESTS = [
+  "tools/test/memory-benchmark-github.test.js",
+  "tools/test/memory-benchmark-history.test.js",
+  "tools/test/memory-benchmark-collect-history.test.js",
+  "tools/test/memory-benchmark-gate-job.test.js",
+];
+
+describe("memory benchmark: the job that tries the gate's program on a pull request, by its text", () => {
+  it("is started by a pull request and by nothing else, and no event starts both workflows", () => {
+    const text = commands(checksWorkflow);
+    expect(startedBy(text)).toBe(
+      [
+        "  pull_request:",
+        "    branches: [main]",
+        "    paths:",
+        "      - tools/benchmarks/memory/**",
+        "      - tools/test/memory-benchmark-collect-history.test.js",
+        "      - tools/test/memory-benchmark-github.test.js",
+        "      - tools/test/memory-benchmark-history.test.js",
+        "      - tools/test/memory-benchmark-history-files.js",
+        "      - tools/test/memory-benchmark-gate-job.test.js",
+        "      - tools/test/memory-benchmark-job-steps.js",
+        `      - ${FILE}`,
+        `      - ${CHECKS_FILE}`,
+        "",
+      ].join("\n"),
+    );
+    expect(text).not.toMatch(
+      /pull_request_target|workflow_run|workflow_dispatch|workflow_call|repository_dispatch|\bpush:|schedule:/,
+    );
+    const events = (of) => [...startedBy(commands(of)).matchAll(/^ {2}(\S+):/gm)].map((match) => match[1]);
+    expect([events(workflow), events(checksWorkflow)]).toEqual([
+      ["workflow_run", "workflow_dispatch"],
+      ["pull_request"],
+    ]);
+    // Every test it runs, and each file here that those tests are made of, starts it when it changes.
+    for (const file of [
+      ...MADE_UP_TESTS,
+      "tools/test/memory-benchmark-history-files.js",
+      "tools/test/memory-benchmark-job-steps.js",
+    ])
+      expect([file, startedBy(text).includes(`      - ${file}\n`), existsSync(join(repo, file))]).toEqual([
+        file,
+        true,
+        true,
+      ]);
+  });
+
+  it("may read the contents and nothing else, and names no token, secret, variable or environment", () => {
+    const text = commands(checksWorkflow);
+    // The workflow's own, and no job's: no read of the runs or of their artifacts.
+    expect(given(text)).toEqual(["permissions:\n  contents: read\n"]);
+    expect(text).not.toMatch(/\bactions: |id-token|write\b/);
+    expect(text).not.toMatch(/secrets\.|\benvironment:|\bvars\.|github\.token|TOKEN|\$\{\{ *(?:secrets|vars|env)\b/);
+    // What is set for a step or for all of them: the tests to run, and that no binary of
+    // Electron is fetched for the install. Nothing else.
+    const lines = text.split("\n");
+    const set = lines.flatMap((line, index) => {
+      if (!/^ *env:$/.test(line)) return [];
+      const own = [];
+      for (let at = index + 1; at < lines.length && lines[at].search(/\S/) > line.search(/\S/); at++)
+        own.push(lines[at].trim());
+      return [own];
+    });
+    expect(set).toEqual([["TESTS: >-", ...MADE_UP_TESTS], ['ELECTRON_SKIP_BINARY_DOWNLOAD: "1"']]);
+    // One job, on GitHub's own runner, with a limit of its own and no condition.
+    expect(text.match(/^jobs:\n((?: {2}\S.*\n)+)/m)?.[1]).toBe("  checks:\n");
+    expect(text.match(/^ {2}checks:\n((?: {4}.*\n)+? {4}steps:\n)/m)?.[1]).toBe(
+      [
+        "    name: memory benchmark, the gate's program with no token",
+        "    runs-on: ubuntu-24.04",
+        "    timeout-minutes: 15",
+        "    steps:",
+        "",
+      ].join("\n"),
+    );
+    expect(text).not.toMatch(/^ *if: /m);
+    // Every action is pinned to a commit and the checkout keeps no credential.
+    const used = [...text.matchAll(/^\s+- uses: (\S+)/gm)].map((match) => match[1]);
+    expect(used).toHaveLength(3);
+    for (const uses of used) expect(uses).toMatch(/^[a-z-]+\/[a-z-]+@[0-9a-f]{40}$/);
+    expect(text).toMatch(
+      /^ {6}- uses: actions\/checkout@[0-9a-f]{40} # v[0-9.]+\n {8}with:\n {10}persist-credentials: false$/m,
+    );
+    expect(text).not.toMatch(/\b(?:sudo|curl|gh|npx)\b/);
+    expect(text).not.toMatch(/set -[a-z]*x|xtrace/);
+  });
+
+  it("asks the program with no token, as the other workflow does before it hands the token over", () => {
+    expect(checks.names).toEqual([CONTROL, MADE_UP]);
+    // The control is one text in both files, and it is the only step here that names the program.
+    expect(checks.script(CONTROL)).toBe(job.script(CONTROL));
+    expect(checks.keys(CONTROL)).toEqual(job.keys(CONTROL));
+    expect(checks.keys(CONTROL)).toEqual(["        shell: bash"]);
+    for (const name of checks.names) {
+      const asks = /collect-history\.js/.test(commands(checks.step(name)));
+      expect([name, asks]).toEqual([name, name === CONTROL]);
+    }
+    expect(checks.keys(MADE_UP)).toEqual(["        shell: bash"]);
   });
 });
 
@@ -275,5 +393,25 @@ onLinux("memory benchmark: the job that asks the gate, by running its steps' scr
       null,
     ])
       expect([other, ...named(other)]).toEqual([other, 1, "verdict.json does not name this job\n"]);
+  });
+
+  it("runs the tests of the history on made-up answers, each by name, and ends as they do", () => {
+    const tests = MADE_UP_TESTS.join(" ");
+    const ran = (does) => {
+      const at = place();
+      const ended = at.bash(checks.script(MADE_UP), { env: { TESTS: tests }, inPlace: { pnpm: does } });
+      return { ...at, status: ended.status };
+    };
+    const passed = ran('printf "%s\\n" "$@" > "$seen/arguments"; exit 0');
+    expect(passed.status).toBe(0);
+    expect(readFileSync(join(passed.seen, "arguments"), "utf8").split("\n")).toEqual([
+      "exec",
+      "vitest",
+      "run",
+      ...MADE_UP_TESTS,
+      "",
+    ]);
+    // A test that fails ends the step.
+    expect(ran("exit 1").status).toBe(1);
   });
 });

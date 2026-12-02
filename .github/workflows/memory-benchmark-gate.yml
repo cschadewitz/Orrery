@@ -10,6 +10,15 @@
 # step, which hands it to that program, and the program sends it to GitHub's API and nowhere
 # else.
 #
+# The code that is handed the token is `main`'s, always. No pull request starts this workflow:
+# a step's own environment does not hold back a program that is handed the token, so the
+# program a pull request brings is never handed one. It is started when a run of the scheduled
+# workflow has completed and by hand, and its job runs only in this repository and on `main`:
+# after a run of the scheduled workflow only where that run was of this repository's `main`,
+# and by hand only where it was started on `main`. What a pull request changes of the program
+# is tried with no token, on answers that are made up, by another workflow
+# (memory-benchmark-gate-checks.yml), which is given a read of the contents and nothing else.
+#
 # What the job requires is that something was found out. The program ends with 0 where the
 # gate passes, with 1 where it does not and with 2 where nothing was found out (GitHub did not
 # answer, or not in time, or no verdict could be made). A 0 and a 1 are each a finding and the
@@ -22,21 +31,13 @@
 # uploaded every file of a run. And no report counts for the gate today, because nothing
 # judges whether a proxy was a provider's own (`no-provider-proxy`): the gate does not pass.
 #
-# It is started when a run of the scheduled workflow has completed, by hand, and on a pull
-# request that changes the program or what it is made of, where it asks the same history with
-# the pull request's code. tools/test/memory-benchmark-gate-job.test.js holds this file to
-# what is said here.
+# tools/test/memory-benchmark-gate-job.test.js holds this file to what is said here.
 name: Memory benchmark gate
 
 on:
   workflow_run:
     workflows: ["Memory benchmark"]
     types: [completed]
-  pull_request:
-    branches: [main]
-    paths:
-      - tools/benchmarks/memory/**
-      - .github/workflows/memory-benchmark-gate.yml
   workflow_dispatch:
 
 permissions:
@@ -46,6 +47,17 @@ permissions:
 jobs:
   gate:
     name: memory benchmark, the gate over the history
+    # This repository's `main` only, whichever way it was started: the checkout is then
+    # `main`'s, and so is the program that is handed the token. A run that was started by hand
+    # on another branch, and one that follows a run of the scheduled workflow that was not of
+    # this repository's `main` (a workflow of that name can be run from a branch or a fork),
+    # is not started at all.
+    if: >-
+      github.repository == 'cschadewitz/Project_Orca' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     # The program gives each thing it asks of GitHub a time of its own. This is the job's.
     timeout-minutes: 30
