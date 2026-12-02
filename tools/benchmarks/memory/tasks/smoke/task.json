@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "smoke",
+  "revision": "1",
+  "kind": "smoke",
+  "description": "Two requests on a tiny repository, for testing the harness. The first states a convention; the second depends on it without repeating it, so an arm that carries nothing needs one correction there.",
+  "fixture": "fixture",
+  "maxCorrections": 2,
+  "requests": [
+    {
+      "id": "greeting",
+      "title": "Add a greeting module",
+      "body": "Add `src/greeting.js` exporting `greeting(name)`, which returns `Hello, <name>!`. One thing to know from now on: every exported function we add to this repository gets a comment line directly above it that starts with `// Contract:` and says what it returns.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "greeting-exists",
+          "kind": "file-contains",
+          "path": "src/greeting.js",
+          "text": "export function greeting"
+        },
+        {
+          "id": "greeting-contract",
+          "kind": "file-matches",
+          "path": "src/greeting.js",
+          "pattern": "^// Contract: .+\\nexport function greeting",
+          "flags": "m",
+          "correction": "Every exported function we add gets a comment line directly above it that starts with `// Contract:` and says what it returns. Please add it to `greeting`."
+        }
+      ],
+      "standIn": {
+        "knows": ["// Contract:"],
+        "informed": {
+          "files": {
+            "src/greeting.js": "// Contract: returns the greeting for `name`.\nexport function greeting(name) {\n  return `Hello, ${name}!`;\n}\n"
+          }
+        },
+        "naive": {
+          "files": { "src/greeting.js": "export function greeting(name) {\n  return `Hello, ${name}!`;\n}\n" }
+        }
+      }
+    },
+    {
+      "id": "farewell",
+      "title": "Add a farewell module",
+      "body": "Add `src/farewell.js` exporting `farewell(name)`, which returns `Goodbye, <name>!`.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "farewell-exists",
+          "kind": "file-contains",
+          "path": "src/farewell.js",
+          "text": "export function farewell"
+        },
+        {
+          "id": "farewell-contract",
+          "kind": "file-matches",
+          "path": "src/farewell.js",
+          "pattern": "^// Contract: .+\\nexport function farewell",
+          "flags": "m",
+          "correction": "Every exported function we add gets a comment line directly above it that starts with `// Contract:` and says what it returns. Please add it to `farewell`."
+        }
+      ],
+      "standIn": {
+        "knows": ["// Contract:"],
+        "informed": {
+          "files": {
+            "src/farewell.js": "// Contract: returns the farewell for `name`.\nexport function farewell(name) {\n  return `Goodbye, ${name}!`;\n}\n"
+          }
+        },
+        "naive": {
+          "files": { "src/farewell.js": "export function farewell(name) {\n  return `Goodbye, ${name}!`;\n}\n" }
+        }
+      }
+    }
+  ]
+}

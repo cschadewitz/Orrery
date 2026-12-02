@@ -15,7 +15,8 @@ that the other Playwright projects cannot see:
 | `connect-agent.spec.ts` | #1371 | From a first-run workspace with no agents, **Connect an agent** on the Agents surface connects Claude Code, then Gemini CLI (arguments and a path), through the four steps, with each command given as a stand-in launcher for ORCA's scripted ACP agent. The daemon restarts for each, the panel ends "connected and ready", both cards read ok, and the saved file holds exactly the documented entries (screenshot attached). |
 | `agent-sign-in.spec.ts` | #1372 | In **Connect an agent**, a stand-in `copilot` (not the pinned build) is refused when **Sign in to GitHub Copilot CLI** is pressed: no confirmation dialog is shown and the stand-in never runs. Codex offers no in-app sign-in (its command is there to copy), and the connection test with the stand-in `codex-acp` then passes (screenshot attached). The sign-in that does run is unit-tested against real processes. |
 | `remote-enroll.spec.ts` | #1206 | After first-run setup, a remote and an agent that delegates to it are added in Config > Raw (saved, applied and bound for reopening), and the app is quit and reopened so its daemon starts on them. Config's Remote daemons section then enrolls it with the fingerprint typed in: the record lands in the app's own workspace, with the key pinned and the credential issued by the worker over a loopback sshd. A delegated run then runs exactly once on a real worker daemon and succeeds in the app (screenshots attached). Needs `/usr/sbin/sshd`. |
-| `keyring-prompt.spec.ts` | #857 | With a locked GNOME login keyring and the real gcr unlock prompt: Cancel on a fresh install gives the before-send refusal and no run, with no in-app Retry. Quit, reopen and Unlock admits the sample once and it succeeds. Another reopen still lists exactly one run. Locking again with a journal on disk and cancelling gives the recovery-only refusal, Launch disabled, and no new run. |
+| `relaunch-sample.spec.ts` | #1019 | After first-run setup, the harmless sample runs and succeeds, then Launch work launches it again in the same window after Start explicit new work, with no abandon prompt (a second run that succeeds, with no "unavailable" refusal), and after quit and reopen once more (a third run). The earlier runs stay listed and nothing is admitted twice. |
+| `keyring-prompt.spec.ts` | #857 | With a locked GNOME login keyring and the real gcr unlock prompt: Cancel on a fresh install gives the before-send refusal and no run, with no in-app Retry. Quit, reopen and Unlock admits the sample once and it succeeds. Another reopen still lists exactly one run. Locking again with a journal on disk and cancelling gives the recovery-only refusal, Launch disabled, and no new run. Locking once more and holding the prompt open for 8 s (#1293): the main process answers within 1 s throughout and the window takes clicks, then Unlock reads the journal with no refusal and still one run. |
 
 ## Run it
 
@@ -82,15 +83,17 @@ publishing.
 
 ## While a keyring prompt is up
 
-Electron's `safeStorage` asks the keyring synchronously, so from the first prompt until the
-last one is answered the app's main process is inside that call. Playwright reaches the
-window through the main process: every locator, `expect` and screenshot waits until then,
-and its timeout keeps running. A failure in that time says "element(s) not found" and
-attaches a page from before the prompt, whatever the page shows by then. That is how #1177
-looked: the page was right, and the prompts had gone unanswered for 20 s. So when a spec
-times out near a keyring ask, look at the prompts before the page. `keyring-prompt.spec.ts`
-attaches the watcher's log on failure (`keyring-prompts`: each prompt's window, how often it
-was answered and how long it stayed up).
+Before #1293 the run-intent journal asked the keyring through Electron's synchronous
+`safeStorage` calls, so from the first prompt until the last one was answered the app's main
+process was inside that call. Playwright reaches the window through the main process: every
+locator, `expect` and screenshot waited until then, with its timeout running, and a failure
+in that time said "element(s) not found" next to a page from before the prompt. That is how
+#1177 looked. The journal now uses the asynchronous calls on Linux and the window stays live,
+which the last keyring test checks by holding the prompt open (`answerPrompts(action, { holdMs })`).
+Any other synchronous keyring call would bring the stall back, so when a spec times out near
+a keyring ask, still look at the prompts before the page: `keyring-prompt.spec.ts` attaches the
+watcher's log on failure (`keyring-prompts`: each prompt's window, how often it was answered
+and how long it stayed up).
 
 ## Checked against the bugs
 

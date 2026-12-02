@@ -140,6 +140,14 @@ export type CheckoutEvidence =
 export interface LaunchReview {
   readonly target: EditorTarget;
   readonly draftSequence: number;
+  /**
+   * A fresh random id for each review the person makes, and when it was made (#1019). Together they are what can
+   * make a review new work: a resubmitted review keeps both, so a launch already made from it is never made again,
+   * and a review older than ORCA's record of finished launches is refused. A review without them can only retry
+   * the intent it is already retained as.
+   */
+  readonly reviewId?: string | undefined;
+  readonly reviewedAt?: number | undefined;
   /** User input material: private to editor/main storage, never a public summary. */
   readonly command: LaunchCommand;
   readonly workflowId: string;
