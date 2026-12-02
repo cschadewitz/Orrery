@@ -204,7 +204,7 @@ it("executes the original accepted root with the same principal's current author
   expect(await f.orc.listRuns()).toEqual([f.admitted.runId]);
   expect(f.ownership.owner(f.admitted.runId)).toBe("owner");
   expect((await f.orc.events(f.admitted.runId))[0]).toMatchObject({
-    payload: { actor: { principalId: "owner", credentialId: f.first.bootstrap.credentialId } },
+    payload: { actor: { principalId: "owner" } },
   });
   expect(JSON.stringify(await f.orc.events(f.admitted.runId))).not.toContain("orca1.");
 });

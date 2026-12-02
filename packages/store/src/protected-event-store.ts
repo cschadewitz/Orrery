@@ -11,6 +11,8 @@ import {
   type OrcaEvent,
   EffectReviewDecisionSchema,
   type OrcaEventInput,
+  publicActor,
+  MutationActorSchema,
 } from "@orca/core";
 import type { WorkflowVersionStore } from "./workflow-store.js";
 import type {
@@ -22,6 +24,24 @@ import type {
   EventStore,
 } from "./event-store.js";
 import { publicInputVars, redactExecutionValue, unavailable, type ExecutionStore } from "./execution-store.js";
+
+/**
+ * The public log names who acted, never the credential they used (#365): a top-level `actor`
+ * and a journal `decision.actor` keep their principal id only. The sealed execution record
+ * keeps the whole actor, which is where resume and admission checks read it.
+ */
+function withPublicActors<P>(payload: P): P {
+  const record = payload as Record<string, unknown>;
+  const actor = MutationActorSchema.safeParse(record.actor);
+  const decision = record.decision as Record<string, unknown> | undefined;
+  const decided = MutationActorSchema.safeParse(decision && typeof decision === "object" ? decision.actor : undefined);
+  if (!actor.success && !decided.success) return payload;
+  return {
+    ...record,
+    ...(actor.success ? { actor: publicActor(actor.data) } : {}),
+    ...(decided.success ? { decision: { ...decision, actor: publicActor(decided.data) } } : {}),
+  } as P;
+}
 
 export class ProtectedEventStore implements EventStore {
   private readonly publicOnlyRuns = new Set<string>();
@@ -200,7 +220,7 @@ export class ProtectedEventStore implements EventStore {
     await this.execution.putPayload(executionPayloadRef, input);
     const { entry: _entry, ...metadata } = input.payload;
     return this.publicEvents.appendDurableUnique(
-      { ...input, payload: metadata, executionPayloadRef } as OrcaEventInput,
+      { ...input, payload: withPublicActors(metadata), executionPayloadRef } as OrcaEventInput,
       {
         ...options,
         equivalent: async (existing) => {
@@ -232,7 +252,11 @@ export class ProtectedEventStore implements EventStore {
       // are disclosure authority. Keep their original values in the encrypted payload.
       const publicMetadata =
         input.type === "agent.permission" ? redactExecutionValue(metadata, inputs.secrets) : metadata;
-      return this.publicEvents.append({ ...input, payload: publicMetadata, executionPayloadRef } as OrcaEventInput);
+      return this.publicEvents.append({
+        ...input,
+        payload: withPublicActors(publicMetadata),
+        executionPayloadRef,
+      } as OrcaEventInput);
     }
     if (!inputs) {
       if (!this.publicOnlyRuns.has(input.runId)) {
@@ -247,7 +271,8 @@ export class ProtectedEventStore implements EventStore {
         if (this.publicOnlyRuns.size >= 256) this.publicOnlyRuns.clear();
         this.publicOnlyRuns.add(input.runId);
       }
-      return this.publicEvents.append(input);
+      // No sealed record here: nothing reads a credential back from a public-only run's log.
+      return this.publicEvents.append({ ...input, payload: withPublicActors(input.payload) } as OrcaEventInput);
     }
     this.publicOnlyRuns.delete(input.runId);
     const previous = (await this.publicEvents.readRange(input.runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 }))[0];
@@ -291,6 +316,7 @@ export class ProtectedEventStore implements EventStore {
       "choice",
     ])
       if (Object.hasOwn(original, key)) publicPayload[key] = original[key];
+    if (Object.hasOwn(original, "actor")) publicPayload.actor = withPublicActors(original).actor;
     for (const key of ["context", "raw", "item"])
       if (Object.hasOwn(original, key)) publicPayload[key] = redactExecutionValue(original[key], inputs.secrets, true);
     if (original.error && publicPayload.error) {

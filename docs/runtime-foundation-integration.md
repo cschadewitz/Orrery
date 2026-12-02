@@ -70,9 +70,14 @@ rotated by restarting the daemon, so CLI rotation cannot race its token-file pub
 The auth wrapper supplies a server-bound, per-invocation ownership callback. Control calls
 it with the actual newly admitted run ID and waits for durable ownership before execution.
 There is no global first-matching `run.created` listener. Interleaved direct starts cannot
-acquire another caller's identity. Verified principal/credential IDs are also recorded on
-`run.created`, `human.answered` and explicit `run.cancelled` events; caller-supplied actor
-fields are not accepted as identity.
+acquire another caller's identity. The verified actor is also recorded on `run.created`,
+`human.answered` and explicit `run.cancelled` events; caller-supplied actor fields are not
+accepted as identity. Since #365 the public log keeps only the principal ID of every
+`actor` (and of a journal `decision.actor`): the credential ID stays in the sealed execution
+record, where resume and admission checks read it. `runs.get` and `runs.list` show the
+principal as `startedBy` and `cancelledBy` (protocol 2.14). Visibility still follows the
+durable `ownership.json` record, which `forget` can correct; a root's `run.created.actor`
+is a second witness, and a root whose log names a different principal is owned by nobody.
 
 An `always` answer first checks grant prerequisites without writing. The engine acquires
 the exact run's answer lease, rereads the durable gate, validates its pending state and

@@ -22,6 +22,7 @@ import {
   RunStatusSchema,
   StepResultSchema,
   WorkspaceSchema,
+  type RunActor,
 } from "../model/run.js";
 
 /** Safe stable correlation for atomic journal publication; never a client retry key. */
@@ -49,6 +50,15 @@ const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
 /** Verified server-side actor; never accepted from workflow vars or caller-supplied RPC fields. */
 export const MutationActorSchema = z.object({ principalId: z.string(), credentialId: z.string().optional() });
 export type MutationActor = z.infer<typeof MutationActorSchema>;
+
+/**
+ * The public form of a verified actor (#365): its principal id only. The credential that
+ * authenticated the call stays in the sealed execution record, where resume and admission
+ * checks need it; a reader of the public log learns who, never which credential.
+ */
+export function publicActor(actor: MutationActor): RunActor {
+  return { principalId: actor.principalId };
+}
 
 /**
  * The most characters of one tool call body - its args, or its result - that go

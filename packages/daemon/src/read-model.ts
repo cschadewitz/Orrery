@@ -554,6 +554,8 @@ class Pass {
             },
           }
         : {}),
+      ...(summary.startedBy ? { startedBy: { principalId: summary.startedBy.principalId } } : {}),
+      ...(summary.cancelledBy ? { cancelledBy: { principalId: summary.cancelledBy.principalId } } : {}),
       ...(summary.requestId ? { requestId: summary.requestId } : {}),
       ...(workItem ? { workItem } : {}),
       ...(facts.agentId ? { agentId: facts.agentId } : {}),
