@@ -6,8 +6,8 @@
  * **This file is the judging, and asks GitHub nothing.** It is given what GitHub listed of a
  * run and of the run's artifacts, the bytes of an archive and the bytes of a lock, and says
  * what follows from them. Asking GitHub for those, and fetching them within limits, is another
- * program's, which is not built. Nothing here opens a connection or reads a file, and every
- * function here is tried on listings and archives that are made up.
+ * program's (github.js, collect-history.js). Nothing here opens a connection or reads a file,
+ * and every function here is tried on listings and archives that are made up.
  *
  * Which run an artifact is of is GitHub's word, not the artifact's. A run is in the gate's
  * history, and has a report there, only where all of this holds:

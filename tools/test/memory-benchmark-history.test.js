@@ -9,8 +9,6 @@
  * run a report is taken for, and not the verdicts, which have their own tests. These tests run
  * wherever `pnpm test` does.
  */
-import { createHash } from "node:crypto";
-
 import { describe, expect, it } from "vitest";
 
 import { evaluateGate, evaluateRun, uncounted } from "../benchmarks/memory/gate.js";
@@ -24,60 +22,22 @@ import {
   reportOf,
   scheduledRun,
 } from "../benchmarks/memory/history.js";
-import { AGAIN_PROBLEMS, ARTIFACT, ARTIFACT_BYTES, bytesOf, qualify } from "../benchmarks/memory/qualify.js";
+import { AGAIN_PROBLEMS, ARTIFACT_BYTES, bytesOf } from "../benchmarks/memory/qualify.js";
+import {
+  LOCK,
+  LOCK_SHA256,
+  OTHER_LOCK,
+  archiveOf,
+  digestOf,
+  holds,
+  listingOf,
+  made,
+  qualified,
+  runOf,
+  sha256,
+} from "./memory-benchmark-history-files.js";
 import { JOB, MARKER, content, filesOf, gate, lockSha256 } from "./memory-benchmark-qualify-files.js";
-import { zipOf } from "./memory-benchmark-zip.js";
 
-const holds = () => true;
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const digestOf = (bytes) => `sha256:${sha256(bytes)}`;
-
-/** The lock at a run's commit: bytes that are not this checkout's lock, and their digest. */
-const LOCK = Buffer.from(`{"lockfileVersion": 3, "packages": {"": {}}, "of": "${JOB.sha}"}\n`);
-const LOCK_SHA256 = sha256(LOCK);
-/** Another lock: what the checkout that judges might hold instead. */
-const OTHER_LOCK = Buffer.from('{"lockfileVersion": 3, "packages": {"": {}}, "of": "another commit"}\n');
-
-/** The files of a run of `job`, installed from the lock at its commit. */
-const made = (job = JOB) => content(job, { lock: LOCK_SHA256 });
-/** The qualified report those files give, under the run's lock. */
-const qualified = (files, lock = LOCK_SHA256) =>
-  qualify({ files: filesOf(files), gate, lockSha256: lock, verdict: holds });
-/** An artifact's archive: the evidence files under `evidence/`, and a qualified report beside them. */
-const archiveOf = (files, { report = bytesOf(qualified(files)) } = {}) =>
-  zipOf([
-    ...Object.entries(filesOf(files))
-      .filter(([, bytes]) => bytes)
-      .map(([name, bytes]) => ({ name: `${ARTIFACT.evidence}${name}`, bytes })),
-    ...(report === null ? [] : [{ name: ARTIFACT.qualified, bytes: Buffer.from(report) }]),
-  ]);
-
-/** What GitHub lists of the run that is `job`. */
-const runOf = (job = JOB, more = {}) => ({
-  id: Number(job.runId),
-  run_attempt: Number(job.runAttempt),
-  head_sha: job.sha,
-  head_branch: job.ref.replace("refs/heads/", ""),
-  event: job.event,
-  path: job.workflow.slice(job.repository.length + 1).split("@")[0],
-  repository: { full_name: job.repository },
-  head_repository: { full_name: job.repository },
-  run_started_at: "2026-12-01T09:17:05Z",
-  status: "completed",
-  conclusion: "success",
-  ...more,
-});
-/** What GitHub lists of an artifact of `run` whose archive is `zip`. */
-const listingOf = (run, zip, more = {}) => ({
-  id: 15573254474,
-  name: SCHEDULED_ARTIFACT,
-  expired: false,
-  created_at: "2026-12-01T09:31:44Z",
-  size_in_bytes: zip.length,
-  digest: digestOf(zip),
-  workflow_run: { id: run.id, head_sha: run.head_sha, head_branch: run.head_branch },
-  ...more,
-});
 /** Everything `reportOf` is given for a run whose files are `files`, with what is `changed`. */
 const given = (files = made(), changed = {}) => {
   const run = runOf();

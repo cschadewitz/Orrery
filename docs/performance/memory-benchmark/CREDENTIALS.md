@@ -703,10 +703,11 @@ archives that are made up. The hosted job runs `--again` as well, on an archive 
 the runner of the job's own files, laid out as its artifact is, and requires the same report;
 beside it, as a control, an archive with the harness's report in place of the qualified one
 has to be refused. That archive is not the artifact GitHub serves, and no job reads one of
-those. Built too, on listings that are made up: the judging of what GitHub lists of a run and
-its artifacts (`history.js`). Not built: the row of the proxies' counts, the program that asks
-GitHub for the runs and their artifacts and gives the gate its history, and the scheduled
-workflow itself. No report counts for the gate.**
+those. Built too, on listings and answers that are made up: the judging of what GitHub lists
+of a run and its artifacts (`history.js`), and the program that asks GitHub for the runs and
+their artifacts and gives the gate its history (`github.js`, `collect-history.js`). No job
+runs that program, and it has asked GitHub nothing. Not built: the row of the proxies' counts
+and the scheduled workflow itself. No report counts for the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -852,8 +853,46 @@ made from what the API lists: the completed runs of the scheduled workflow on `m
 artifact each one uploaded. The judging of that is built (`history.js`), and is tried on
 listings and archives that are made up. It is given what GitHub listed of a run and of its
 artifacts, the bytes of the archive and the bytes of the lock at the run's commit, and asks
-GitHub nothing itself. The program that asks GitHub and fetches those within limits is not
-built, and no job reads an artifact GitHub serves.
+GitHub nothing itself.
+
+The asking is another program's (`github.js`, and `collect-history.js` which prints the gate's
+verdict over what was collected). It is built and tried on answers that are made up, with a
+function in place of `fetch`. No job runs it, it has asked GitHub nothing, and no job reads an
+artifact GitHub serves. What it holds to:
+
+- **It asks four things and no others:** the latest completed runs of the scheduled
+  workflow's file on `main` whose event is `schedule` (one page, 100 at most), the artifacts
+  listed under a run (a run with more than one page of them is not answered), an artifact's
+  archive, and the lock's file at a run's commit.
+- **The token goes to the API and nowhere else.** The API is asked at an `https` address and
+  is not followed anywhere. It answers a request for an archive with another address: that
+  one is fetched without the token or any header of this side's, has to be an `https` one, and
+  is not followed further.
+- **Every answer is read within a limit that is held during the read.** No more than the
+  limit and one byte is kept, and a body that is more is not read to its end. A listing that
+  is larger is not an answer. An archive that is larger is not got, and its run has no report.
+  A lock that is larger, or that the repository does not have at the commit (a 404), is no
+  lock, and its run has no report. Any other answer for the lock is not an answer, and is not
+  taken for "no lock".
+- **Everything is asked within a time, which covers the answer's headers and its body.** A
+  limit in bytes is no limit in time. A listing or a lock has a minute, and an archive five,
+  for both of its addresses together. Where the time is over, what was waited for is left,
+  whether or not it heeds being told to stop, and that is GitHub not answering (`ETIMEDOUT`):
+  the program ends with 2, and it is no finding about a run. An archive that is late is not
+  one that is larger than is read.
+- **No answer's body is left unread and open.** The body of an answer that was not what was
+  asked for, that was larger than is read, or that was late, is cancelled, and nothing of it
+  is read.
+- **Every run GitHub lists is judged, and a listing that is not what was asked for is not
+  judged at all.** Where a run in the listing is not one the schedule started on `main`
+  (`scheduledRun`), or two share an id or a number, nothing is said of any run. The runs are
+  put in the order of GitHub's count of the workflow's runs, oldest first.
+- **Where it was stopped it says a stage and a code, each of a fixed list, and nothing of an
+  error or of what GitHub answered.** Of a run it prints the run's id and one of this side's
+  own sentences.
+- **It ends with 0 where the gate passes, 1 where it does not, and 2 where nothing was found
+  out** (GitHub did not answer, no verdict could be made, the file could not be written, or it
+  was called wrongly). A 2 is no finding about any run. It does not write over a file.
 
 A run is in the history only where GitHub lists it as a completed run of the scheduled
 workflow's file, in this repository and from it, on `main`, whose event is `schedule`. A run a
