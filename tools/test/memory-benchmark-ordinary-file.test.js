@@ -22,7 +22,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { atMost, ordinaryFile } from "../benchmarks/memory/ordinary-file.js";
 import { ARTIFACT_BYTES, EVIDENCE_BYTES, readArtifact, readEvidence } from "../benchmarks/memory/qualify.js";
-import { EVIDENCE_FILES } from "../benchmarks/memory/report.js";
+import { EVIDENCE_NAMES } from "../benchmarks/memory/report.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-ordinary-file-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -114,11 +114,12 @@ describe("memory benchmark: a file read up to a limit", () => {
 
   it("holds the readers of a job's files and of an artifact to their limits", () => {
     expect(EVIDENCE_BYTES).toBe(64 * 1024 * 1024);
-    expect(ARTIFACT_BYTES).toBe((Object.keys(EVIDENCE_FILES).length + 2) * EVIDENCE_BYTES);
+    expect(ARTIFACT_BYTES).toBe((EVIDENCE_NAMES.length + 2) * EVIDENCE_BYTES);
+    expect(EVIDENCE_NAMES).toHaveLength(8);
     // An evidence file over the limit is a file that is not there, and the others are read.
     const dir = join(scratch, "evidence");
     mkdirSync(dir);
-    const names = Object.values(EVIDENCE_FILES);
+    const names = EVIDENCE_NAMES;
     names.forEach((name, at) => writeFileSync(join(dir, name), bytesOf(at === 0 ? 9 : 8)));
     expect(readEvidence(dir, { limit: 8 })).toEqual(
       Object.fromEntries(names.map((name, at) => [name, at === 0 ? null : bytesOf(8)])),
