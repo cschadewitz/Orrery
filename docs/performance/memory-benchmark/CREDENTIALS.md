@@ -648,8 +648,24 @@ time it waits, the state says `closed: false` and the command line ends with 1. 
 the three of `keys` add up to the other three, so a request that was never accounted for cannot
 hide in it. It is given the canary the way a stand-in proxy is, from
 `ORCA_MEMORY_BENCH_STAND_IN_CANARY`, and what its command line says of an error is a sentence
-of its own or the error's code, where that is one of a fixed list. Nothing compares its counts
-with a proxy's yet.
+of its own or the error's code, where that is one of a fixed list.
+
+The program that reads the two states against each other after a job is built
+(`tools/benchmarks/memory/stand-in/reached.js`, held by
+`tools/test/memory-benchmark-reached.test.js`), and no job asks it yet. Given the job's file, a
+stand-in proxy's last state and the stand-in provider's, it ends with 0 only where all of this
+holds, each asked as the literal the program that wrote it writes. The provider's state has
+exactly a stand-in provider's fields and counts, names this job and is its last. The proxy's
+state is of a stand-in proxy of the provider this stands in for, names this job, is its last,
+and the proxy never stopped forwarding. The proxy forwarded a call; the provider answered as
+many calls as the proxy forwarded and the canary came with as many requests; and no request
+came with anything else where a key goes, with nothing there, broken, or for anything that is
+no call. A state that cannot be read, is not JSON or is not of that shape shows nothing, and
+the program ends with 1: it is not read as a state in which nothing went wrong. It prints
+sentences of its own, and of a file it could not read a code of a fixed list. What it says is
+about one job with a canary and a stand-in: that a call could reach the provider by the proxy
+only and came with what the proxy holds. Both states are the word of the account that ran
+them, and it says nothing of a key.
 
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts

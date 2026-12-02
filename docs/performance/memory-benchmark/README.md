@@ -221,7 +221,11 @@ model a call asked for and writes a step's deliverables and nothing of any task.
 every request that reached it, by what it carried where a key goes (the canary, something
 else, nothing) and by what became of it (a call, a broken one, one not found), and its state
 names the job it was started in and says whether it is the last. It has Anthropic's face only.
-No job starts it yet.
+No job starts it yet. What a job will ask afterwards is built too (`stand-in/reached.js`): from
+the job's file and the last states of a stand-in proxy and of the provider, whether every call
+the proxy forwarded reached the provider with the canary where a key goes, and nothing else
+reached it. A state that is missing, not the last, of another job or not of the shape shows
+nothing.
 
 A run can be given a proxy that is already running, by its socket file and its state file
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered

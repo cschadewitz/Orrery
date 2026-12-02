@@ -66,8 +66,10 @@ import { standInModel } from "./model.js";
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 /** How long closing waits for the requests it has. None waits for anything but its own body. */
 const CLOSE_SETTLE_MS = 2 * 1000;
+/** The provider whose face it has: the one a proxy has to be of to have it for an upstream. */
+export const STANDS_IN_FOR = "anthropic";
 /** The calls it answers. */
-const CALLS = ["/v1/messages", "/v1/messages/count_tokens"];
+export const CALLS = ["/v1/messages", "/v1/messages/count_tokens"];
 
 /** What is wrong with how it was started, in a sentence that holds nothing of what it was given. */
 class Refusal extends Error {}
