@@ -268,6 +268,27 @@ edges: [{ from: s, to: child }, { from: child, to: e }]
     await expect(orchestrator.answer(pending!.id, "ship", pending!.runId)).rejects.toMatchObject({ code: "RUN_STATE" });
   });
 
+  it("cancels a run whose cancel arrived while it was parking at its gate (#1545)", async () => {
+    // The interpreter has passed its last abort check and is writing `run.paused`; the run is
+    // still live, so `cancel` only aborts its context. Nothing reads that abort any more: the
+    // run must still end cancelled, not stay parked with the cancel answered as done.
+    const { orchestrator, stores } = make([GATED]);
+    let cancelling: Promise<void> | undefined;
+    const stop = stores.events.subscribe((event) => {
+      if (event.type === "run.paused") cancelling ??= orchestrator.cancel(event.runId, "changed my mind");
+    });
+    const done = await orchestrator.startAndRun({ workflowId: "gated" });
+    stop();
+    await cancelling;
+    expect(cancelling).toBeDefined();
+    expect(done.run.status).toBe("cancelled");
+    expect(nodes(done)).toEqual(["s:completed", "gate:cancelled"]);
+    expect(await orchestrator.pendingInputs()).toEqual([]);
+    const events = (await stores.events.read(done.run.id)).map((e) => e.type);
+    expect(events.slice(-2)).toEqual(["step.cancelled", "run.cancelled"]);
+    expect((await stores.events.read(done.run.id)).at(-1)?.payload).toMatchObject({ reason: "changed my mind" });
+  });
+
   it("carries a workflow's consequence clauses and destructive flag through to the answer", async () => {
     // The authoring shape, widened by #247: what a gate *says*, not only what it offers.
     const { orchestrator } = make([
