@@ -86,7 +86,8 @@ import {
   type Workspace,
   type SecretRef,
 } from "@orca/core";
-import { reduceRun, type OrcaConfig } from "@orca/core";
+import { featureEnabled, reduceRun, type OrcaConfig } from "@orca/core";
+import { firstAttemptOf } from "./executors/agent-step.js";
 import {
   DEFAULT_LEASE_TTL_MS,
   executionEvents,
@@ -213,6 +214,18 @@ export interface OrchestratorOptions {
    * queue; call `sessionSlots.pump()` when an answer changes.
    */
   remoteSessionCap?: (remoteId: string) => number | undefined;
+  /**
+   * Pools (#1237, incubating flag `tailnet-hosts`): the `remotes[]` id an earlier attempt of
+   * this delegation went to, from the delegating daemon's own record (its receipt), or
+   * undefined when it has none. A pool step that has one goes back there, never to another
+   * member, so reattach, gates, cancellation and artifacts stay with the worker that has them.
+   */
+  delegatedMember?: (runId: string, delegationId: string) => string | undefined;
+  /**
+   * The configured pools (#1237), for a run with no configuration generation. A run bound to a
+   * generation always takes that generation's pools.
+   */
+  remotePools?: () => OrcaConfig["pools"];
   /**
    * The server-verified use check for secret references (#336): resolves when the run may use
    * every one of `uses` now, throws when not. Asked at every session open, immediately before
@@ -569,6 +582,8 @@ export class Orchestrator {
   workspaceProvider: WorkspaceProvider;
   sessionFactory: SessionFactory;
   remoteSessionCap: ((remoteId: string) => number | undefined) | undefined;
+  private readonly delegatedMember: ((runId: string, delegationId: string) => string | undefined) | undefined;
+  private readonly remotePools: (() => OrcaConfig["pools"]) | undefined;
   /**
    * The use check for secret references (#336). Settable so an embedder can wire its
    * authority once it exists (the daemon builds it after the orchestrator); a launch that
@@ -651,6 +666,8 @@ export class Orchestrator {
     this.workspaceProvider = o.workspaceProvider ?? new LocalWorkspaceProvider(process.cwd());
     this.sessionFactory = o.sessionFactory ?? openAcpSession;
     this.remoteSessionCap = o.remoteSessionCap;
+    this.delegatedMember = o.delegatedMember;
+    this.remotePools = o.remotePools;
     this.secretUse = o.secretUse;
     this.capabilityUse = o.capabilityUse;
     this.maxAgentSessions = o.maxAgentSessions;
@@ -3191,7 +3208,11 @@ export class Orchestrator {
         // Only the step's resolved MCP servers reach `session/new` (#335).
         // Secret launch inputs join the agent's env as references, read on its host like any
         // other (#336): the use decision, host binding, redaction and no fallback all apply.
-        agent: { ...agent, mcpServers, ...(secretEnv ? { env: { ...agent.env, ...secretEnv } } : {}) },
+        agent: {
+          ...poolMemberAgent(agent, slot.remoteId),
+          mcpServers,
+          ...(secretEnv ? { env: { ...agent.env, ...secretEnv } } : {}),
+        },
         // An agent that cannot take the step's skills is refused right after `initialize`,
         // before `session/new` configures its servers (#337).
         ...(delivered.skills.length
@@ -3556,12 +3577,16 @@ export class Orchestrator {
     /** The session will be pooled for the run: its slot is held until the run ends. */
     pinned: boolean,
   ): Promise<SessionSlot> {
-    const remoteId = this.delegatedRemote(agent);
+    const target = this.delegatedPool(rc, step, agent);
+    // A retried pool step bound to its member is an ordinary request for that one remote.
+    const pool = target && "remotes" in target ? target : undefined;
+    const remoteId = target && "member" in target ? target.member : this.delegatedRemote(agent);
     const request = {
       agentId: agent.id,
       hostId: host.id,
       ...(remoteId !== undefined ? { remoteId } : {}),
-      caps: () => this.sessionSlotCaps(agent, host, remoteId),
+      ...(pool ? { pool } : {}),
+      caps: () => this.sessionSlotCaps(agent, host, remoteId, pool !== undefined),
       signal: rc.abort.signal,
       runs: this.runAncestry(rc),
       deadlineMs: this.sessionSlotWaitMs(),
@@ -3607,6 +3632,7 @@ export class Orchestrator {
     agent: { id: string; maxSessions?: number | undefined },
     host: AgentHost,
     remoteId: string | undefined,
+    pool = false,
   ): SessionSlotCaps {
     const registry = this.generations?.current.agents ?? this.agents;
     const currentAgent = registry.listAgents().find((a) => a.id === agent.id);
@@ -3618,7 +3644,40 @@ export class Orchestrator {
       agent: (currentAgent ?? agent).maxSessions,
       host: hostCap(currentHost ?? host),
       ...(remoteId !== undefined ? { remote: this.remoteSessionCap?.(remoteId) } : {}),
+      ...(pool ? { poolMember: (id: string) => this.remoteSessionCap?.(id) } : {}),
     };
+  }
+
+  /**
+   * The pool a pool agent's session goes to (#1237, incubating flag `tailnet-hosts`), with the
+   * members it may take, else undefined. The members are those of the configuration generation
+   * the run is bound to. A delegation an earlier attempt already sent goes back to the member
+   * it went to, and only there: that is `{ member }`, waited for like a `profile:` remote.
+   */
+  private delegatedPool(
+    rc: RunContext,
+    step: StepRun,
+    agent: { id: string },
+  ): { id: string; remotes: readonly string[] } | { member: string } | undefined {
+    const spec = agent as { type?: string; pool?: string };
+    if (spec.type !== "orca-daemon" || spec.pool === undefined) return undefined;
+    const id = spec.pool;
+    if (!featureEnabled("tailnet-hosts"))
+      throw new OrcaError(
+        "DELEGATION_REFUSED",
+        `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (incubating flag tailnet-hosts, #1237). Nothing was sent. Point the agent at one remote with profile: instead.`,
+        { reason: "pool-not-dispatched", profile: id },
+      );
+    const generation = this.contextGenerations.get(rc) ?? this.generations?.current;
+    const pools = generation ? generation.snapshot.config.pools : (this.remotePools?.() ?? []);
+    const pool = pools.find((p) => p.id === id);
+    if (!pool)
+      throw new OrcaError("DELEGATION_REFUSED", `no pools[] entry has id ${id}. Nothing was sent.`, {
+        reason: "profile-invalid",
+        profile: id,
+      });
+    const bound = this.delegatedMember?.(rc.id, firstAttemptOf(rc.state, step));
+    return bound !== undefined ? { member: bound } : { id, remotes: pool.remotes };
   }
 
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */
@@ -3767,4 +3826,24 @@ function skillBlocks(skills: DeliveredSkill[]): acp.ContentBlock[] {
       },
     })),
   );
+}
+
+/**
+ * The spec a pool agent's session opens with (#1237): the member its slot was granted on as
+ * `profile`, and no `pool`, so the delegating session goes to that one remote and records it.
+ * Every other agent is returned as it is.
+ */
+function poolMemberAgent<T extends { type?: string; pool?: string | undefined }>(
+  agent: T,
+  member: string | undefined,
+): T {
+  if (agent.type !== "orca-daemon" || agent.pool === undefined) return agent;
+  if (member === undefined)
+    throw new OrcaError("DELEGATION_REFUSED", `no member of pool ${agent.pool} was chosen. Nothing was sent.`, {
+      reason: "profile-invalid",
+      profile: agent.pool,
+    });
+  const chosen: T = { ...agent, profile: member };
+  delete chosen.pool;
+  return chosen;
 }

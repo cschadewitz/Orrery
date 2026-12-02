@@ -924,6 +924,7 @@ export const commands: Record<string, Command> = {
           }),
         ],
         remotes: [],
+        pools: [],
         roles: {},
         workflows: [join(repoRoot, "workflows", "*.yaml").replaceAll("\\", "/")],
         templates: [join(repoRoot, "templates", "**", "*.md").replaceAll("\\", "/")],

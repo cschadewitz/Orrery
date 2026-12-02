@@ -286,6 +286,16 @@ export interface DelegationOrigin {
 export type SessionFactoryLike = (options: OpenSessionOptions & { origin?: DelegationOrigin }) => Promise<AgentSession>;
 
 /**
+ * The remote an earlier attempt of a delegation went to (#1237), from its receipt, for the
+ * engine's `delegatedMember`: a pool step that has one goes back there. A receipt that cannot
+ * be read throws, as everywhere else: never guess where a delegation went.
+ */
+export function receiptMember(receiptsDir: string): (runId: string, delegationId: string) => string | undefined {
+  const receipts = new DelegationReceipts(receiptsDir);
+  return (runId, delegationId) => receipts.read(runId, delegationId)?.profile;
+}
+
+/**
  * Wrap a session factory so `type: orca-daemon` agents open a session on their remote daemon
  * and every other agent goes to `base` unchanged.
  */
@@ -297,6 +307,14 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
     const refused =
       nativeToolHookRefused(open.agent, "remote-delegation") ?? codexExecGateRefused(open.agent, "remote-delegation");
     if (refused) throw refused;
+    if (open.agent.pool !== undefined)
+      // The engine opens a pool agent's session with the member its slot was granted on as
+      // `profile` (#1237). A spec that still names its pool chose no member: never guess one.
+      throw delegationRefusal(
+        open.agent.pool,
+        "profile-invalid",
+        `Agent ${open.agent.id} reached the delegating session with pool ${open.agent.pool} and no chosen member. Nothing was sent.`,
+      );
     const id = open.agent.profile!;
     // The remotes of the generation the parent run is bound to, not of whichever is current.
     const remote = (open.origin?.remotes ?? options.remotes()).find((r) => r.id === id);
