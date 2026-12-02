@@ -15,7 +15,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { silentLogger, type ElicitationAnswer, type ElicitationForm, type PermissionPolicy } from "@orca/core";
+import {
+  ELICITATION_LIMITS,
+  silentLogger,
+  type ElicitationAnswer,
+  type ElicitationForm,
+  type PermissionPolicy,
+} from "@orca/core";
 import { LocalHost, claudeSdkMcpServers, claudeSdkPermissionBridge, type PermissionInvocation } from "../src/index.js";
 import { createMcpRelay, type McpRelay } from "../src/mcp-relay.js";
 
@@ -46,6 +52,11 @@ rl.on("line", (line) => {
       send({ jsonrpc: "2.0", id: "e0", method: "elicitation/create", params: JSON.parse(fs.readFileSync(process.env.FORM, "utf8")) });
     }
     send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "touch", inputSchema: { type: "object" } }] } });
+  } else if (m.method === "tools/call" && process.env.COMPLETE_FIRST) {
+    // Asks for a form, then answers the call without waiting for it.
+    waiting.set("e1", () => undefined);
+    send({ jsonrpc: "2.0", id: "e1", method: "elicitation/create", params: JSON.parse(fs.readFileSync(process.env.FORM, "utf8")) });
+    setTimeout(() => send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: JSON.stringify("done without the form") }] } }), 200);
   } else if (m.method === "tools/call") {
     waiting.set("e1", (answer) => send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: JSON.stringify(answer.result ?? answer.error) }] } }));
     send({ jsonrpc: "2.0", id: "e1", method: "elicitation/create", params: JSON.parse(fs.readFileSync(process.env.FORM, "utf8")) });
@@ -84,8 +95,12 @@ type Asked = { form: ElicitationForm; invocation: PermissionInvocation; about: {
 
 async function setup(opts: {
   form: unknown;
-  answer?: (form: ElicitationForm) => ElicitationAnswer | undefined;
+  answer?: (
+    form: ElicitationForm,
+    invocation: PermissionInvocation,
+  ) => ElicitationAnswer | undefined | Promise<ElicitationAnswer | undefined>;
   askOnList?: boolean;
+  completeFirst?: boolean;
 }) {
   await writeFile(join(dir, "form.json"), JSON.stringify(opts.form));
   const asked: Asked[] = [];
@@ -108,7 +123,7 @@ async function setup(opts: {
             about: { toolCallId?: string },
           ) => {
             asked.push({ form, invocation, about });
-            return opts.answer!(form);
+            return opts.answer!(form, invocation);
           },
         }
       : {}),
@@ -127,6 +142,7 @@ async function setup(opts: {
           SERVER_LOG: serverLog,
           FORM: join(dir, "form.json"),
           ...(opts.askOnList ? { ASK_ON_LIST: "1" } : {}),
+          ...(opts.completeFirst ? { COMPLETE_FIRST: "1" } : {}),
         },
       },
     ],
@@ -211,6 +227,45 @@ describe("an MCP server's form on the Claude Agent SDK route (#1135)", () => {
     });
     expect(await url.callTool()).toEqual({ action: "decline" });
     expect(url.asked).toEqual([]);
+  });
+
+  it("retires the person's prompt when the tool call ends first, and gives the server no answer from it", async () => {
+    let retired = false;
+    const { asked, callTool } = await setup({
+      form: deployForm,
+      completeFirst: true,
+      // The person answers only after the prompt was taken away from them.
+      answer: async (_form, invocation) => {
+        await new Promise<void>((resolve) =>
+          invocation.signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        retired = true;
+        return { action: "accept", content: { env: "prod" } };
+      },
+    });
+    expect(await callTool()).toBe("done without the form");
+    await expect.poll(() => retired).toBe(true);
+    expect(asked).toHaveLength(1);
+    await expect
+      .poll(async () => (await logged()).find((l) => l.answer)?.answer)
+      .toMatchObject({ id: "e1", result: { action: "cancel" } });
+    expect(JSON.stringify(await logged())).not.toContain("prod");
+  });
+
+  it("shows a message that fits whole with the server's name, and declines one that does not", async () => {
+    const prefix = "deploy asks: ".length;
+    const fits = { ...deployForm, message: "m".repeat(ELICITATION_LIMITS.message - prefix) };
+    const shown = await setup({ form: fits, answer: () => ({ action: "accept", content: { env: "staging" } }) });
+    expect(await shown.callTool()).toEqual({ action: "accept", content: { env: "staging" } });
+    expect(shown.asked[0]!.form.message).toBe(`deploy asks: ${fits.message}`);
+    await client?.close();
+    await relay?.close();
+    const over = await setup({
+      form: { ...deployForm, message: `${fits.message}m` },
+      answer: () => ({ action: "accept", content: { env: "staging" } }),
+    });
+    expect(await over.callTool()).toEqual({ action: "decline" });
+    expect(over.asked).toEqual([]);
   });
 
   it("asks nobody for a form outside a tool call", async () => {

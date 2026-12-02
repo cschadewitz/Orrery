@@ -33,7 +33,6 @@ import { randomUUID } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { CanUseTool, HookCallback, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import {
-  ELICITATION_LIMITS,
   HOOK_TELEMETRY_LINE_VERSION,
   elicitationForm,
   type ElicitationAnswer,
@@ -636,17 +635,15 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       note("mcp-question:no-answerer");
       return { action: "cancel" };
     }
-    const checked = elicitationForm(request.message, request.requestedSchema);
+    // Whose form it is, in ORCA's words, ahead of what the server wrote; checked as shown, so a
+    // message that no longer fits whole with it is declined rather than cut.
+    const checked = elicitationForm(`${request.server} asks: ${request.message}`, request.requestedSchema);
     if ("refused" in checked) {
       o.logger.debug("MCP server's form not shown", { server: request.server, reason: checked.refused });
       note("mcp-question:refused");
       return { action: "decline" };
     }
-    // Whose form it is, in ORCA's words, ahead of what the server wrote.
-    const form = {
-      ...checked.form,
-      message: `${request.server} asks: ${checked.form.message}`.slice(0, ELICITATION_LIMITS.message),
-    };
+    const form = checked.form;
     const invocation: PermissionInvocation = {
       sessionId: o.sessionId,
       turnId: turn.id,

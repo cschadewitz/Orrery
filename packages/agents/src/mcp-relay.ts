@@ -508,7 +508,10 @@ async function startUpstream(
   /** Requests that were written and then cancelled: a late answer to one is expected, and dropped. */
   const cancelled = new Set<number>();
   /** Tool calls written to the server and not yet settled: what a form it asks for belongs to. */
-  const toolCalls = new Map<number, { signal: AbortSignal; context?: McpRelayContext | undefined }>();
+  const toolCalls = new Map<
+    number,
+    { signal: AbortSignal; retired: AbortController; context?: McpRelayContext | undefined }
+  >();
   /** A form the server asks for (#1135): put to `elicit` when it belongs to one tool call, else `cancel`. */
   const answerElicitation = async (id: string | number, params: unknown) => {
     const respond = (result: McpRelayElicitationResult) => enqueue({ id, result }).catch(() => undefined);
@@ -518,6 +521,9 @@ async function startUpstream(
     // Only forms are offered: a page the server would send a person to is not shown.
     if (params.mode !== undefined && params.mode !== "form") return respond({ action: "decline" });
     const [call] = calls as [(typeof calls)[number]];
+    // The form lives only as long as its call: once the call settles in any way (a reply, an
+    // error, a cancel, the server gone), the person's prompt is retired and nothing is forwarded.
+    const live = AbortSignal.any([call.signal, call.retired.signal]);
     let result: McpRelayElicitationResult;
     try {
       result = await opts.elicit!(
@@ -526,14 +532,14 @@ async function startUpstream(
           message: typeof params.message === "string" ? params.message : "",
           requestedSchema: params.requestedSchema,
         },
-        call.signal,
+        live,
         call.context,
       );
     } catch (error) {
       opts.logger.debug("relayed MCP form not answered", { server: server.name, error: describeError(error) });
       result = { action: "cancel" };
     }
-    if (call.signal.aborted) result = { action: "cancel" };
+    if (live.aborted || ![...toolCalls.values()].includes(call)) result = { action: "cancel" };
     await respond(
       result.action === "accept" ? { action: "accept", content: result.content } : { action: result.action },
     );
@@ -660,6 +666,7 @@ async function startUpstream(
         if (settled) return;
         settled = true;
         pending.delete(id);
+        toolCalls.get(id)?.retired.abort();
         toolCalls.delete(id);
         signal.removeEventListener("abort", onAbort);
         outcome();
@@ -704,7 +711,7 @@ async function startUpstream(
             // Only now can an answer to it be taken: a reply to anything not yet sent is a reply
             // to nothing.
             written = true;
-            if (method === "tools/call") toolCalls.set(id, { signal, context });
+            if (method === "tools/call") toolCalls.set(id, { signal, retired: new AbortController(), context });
             pending.set(id, {
               resolve: (v) => settle(() => resolve(v)),
               reject: (e) => settle(() => reject(e)),
