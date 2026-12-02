@@ -240,11 +240,11 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
 
   it("takes a verdict that was not made for neither a yes nor a no", () => {
     // Files of jq that are made up, each asked in place of the boundary check's verdict.
-    const asked = (name, program) => {
+    const asked = (name, program, value = { any: "value" }) => {
       const file = join(scratch, `${name}.jq`);
       writeFileSync(file, program);
       try {
-        return jqVerdict("boundary", { any: "value" }, { boundary: file });
+        return jqVerdict("boundary", value, { boundary: file });
       } catch (error) {
         return [error.message, error.code];
       }
@@ -267,6 +267,27 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
       absent = [error.message, error.code];
     }
     expect(absent).toEqual(NONE);
+    // A jq that ends before it has taken the value. A value larger than a pipe holds cannot be
+    // written to a jq that has ended, so the writing fails (EPIPE) every time and not only where
+    // jq is the quicker of the two. That jq did run, and what it made is no verdict.
+    const large = { any: "x".repeat(1024 * 1024) };
+    expect(asked("yes-large", "true", large)).toBe(true);
+    expect(asked("false-large", "false", large)).toBe(false);
+    expect(asked("no-program-large", `this is no program of jq ${MARKER}`, large)).toEqual(NONE);
+    // Whatever it ended with: a made-up `jq` that takes nothing and ends with a yes's status,
+    // or a no's, has judged nothing.
+    const made = join(scratch, "made-up-jq");
+    mkdirSync(made);
+    const path = process.env.PATH;
+    try {
+      process.env.PATH = made;
+      for (const status of [0, 1, 4, 5]) {
+        writeFileSync(join(made, "jq"), `#!/bin/sh\nexit ${status}\n`, { mode: 0o755 });
+        expect([status, asked("made-up", "true", large)]).toEqual([status, NONE]);
+      }
+    } finally {
+      process.env.PATH = path;
+    }
     // And a verdict that was not made is no row of a report: it stops the report being made.
     const stopped = () => {
       throw Object.assign(new Error("jq made no verdict of boundary"), { code: "FAILED" });
