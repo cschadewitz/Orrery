@@ -33,7 +33,7 @@ import { PaneSplitter } from "../../chrome/pane-splitter.js";
 import { useConnection, useWritability } from "../../chrome/use-connection.js";
 import { useOptionalConfig } from "../../config/config-context.js";
 import { agentChoices, defaultSelector, useTemplateIds } from "./step-choices.js";
-import { configUrl } from "../../route-table.js";
+import { configUrl, promptsUrl } from "../../route-table.js";
 import { catalogChoices, workflowScopeSupported } from "./capability-scope.js";
 import { Button, Menu, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
 import { changeCount, editorGraph, freshId, issuesAt, nestedSteps, newNode, type EditorGraph } from "./draft-model.js";
@@ -802,6 +802,14 @@ function Editor({
                     onPreview: () => void dryRun(fixturesInScope()),
                     disabledReason: errors > 0 ? "Fix the validation errors first" : undefined,
                   }
+                : undefined
+            }
+            onOpenTemplate={
+              onOpen
+                ? (templateId, nodeId) =>
+                    onOpen(
+                      promptsUrl(templateId, path.length === 0 ? { workflowId: draft.workflowId, nodeId } : undefined),
+                    )
                 : undefined
             }
             onApply={apply}

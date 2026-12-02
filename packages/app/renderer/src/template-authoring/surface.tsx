@@ -9,12 +9,14 @@ import { Button, ConfigField, StateView, Text, textClass } from "../ui/index.js"
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useUpdateDraft } from "../update-drafts.js";
 import { useTemplateStudio, type TemplateStudio } from "./context.js";
-import { TemplateAuthoringEditor } from "./editor.js";
+import { TemplateAuthoringEditor, type TemplateAuthoringEditorProps } from "./editor.js";
 import type { AuthoringSnapshot } from "./model.js";
 export interface TemplateSelection {
   /** The asset key on screen; the Prompts list owns it. */
   selection?: string | undefined;
   onSelect?: ((key: string) => void) | undefined;
+  /** The step the editor was opened from, with its own context (#1380). */
+  fromStep?: TemplateAuthoringEditorProps["fromStep"];
 }
 export function TemplateStudioSurface(props: TemplateSelection = {}): JSX.Element {
   const { studio, error } = useTemplateStudio();
@@ -32,6 +34,7 @@ function ConnectedTemplates({
   studio,
   selection,
   onSelect,
+  fromStep,
 }: { studio: TemplateStudio } & TemplateSelection): JSX.Element {
   const state = useSyncExternalStore(studio.controller.subscribe, studio.controller.getSnapshot);
   const [exported, setExported] = useState<{ key: string; text: string }>();
@@ -96,6 +99,7 @@ function ConnectedTemplates({
         onExport={(key, text) => setExported({ key, text })}
         embedded
         {...(selection !== undefined ? { selection } : {})}
+        {...(fromStep ? { fromStep } : {})}
         {...(onSelect !== undefined ? { onSelect } : {})}
       />
       {exported && studio.controller.exportSource(exported.key) !== undefined && (

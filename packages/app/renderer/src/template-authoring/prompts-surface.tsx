@@ -14,10 +14,11 @@
  */
 import { useEffect, useState, useSyncExternalStore, type JSX } from "react";
 import { Button, StateView, Text, textClass } from "../ui/index.js";
-import { promptsUrl } from "../route-table.js";
+import { promptsUrl, type PromptStep } from "../route-table.js";
 import { useTemplateStudio, type TemplateStudio } from "./context.js";
 import { promptGroups, type PromptRow } from "./prompt-groups.js";
 import { TemplateStudioSurface } from "./surface.js";
+import { useStepVariables } from "./use-step-variables.js";
 import { NewTemplateSheet } from "./new-template-sheet.js";
 import "./prompts.css";
 
@@ -28,9 +29,11 @@ export interface PromptsSurfaceProps {
   onOpen: (url: string) => void;
   /** A new identity each time the route asks for the New template sheet (#1379). */
   createRequest?: object | undefined;
+  /** The step the route says the template was opened from (#1380). */
+  fromStep?: PromptStep | undefined;
 }
 
-export function PromptsSurface({ templateId, onOpen, createRequest }: PromptsSurfaceProps): JSX.Element {
+export function PromptsSurface({ templateId, onOpen, createRequest, fromStep }: PromptsSurfaceProps): JSX.Element {
   const { studio, error } = useTemplateStudio();
   if (!studio)
     return (
@@ -40,7 +43,15 @@ export function PromptsSurface({ templateId, onOpen, createRequest }: PromptsSur
         body={error ?? "This daemon does not offer prompt template editing, or its catalog has not been read yet."}
       />
     );
-  return <Prompts studio={studio} templateId={templateId} onOpen={onOpen} createRequest={createRequest} />;
+  return (
+    <Prompts
+      studio={studio}
+      templateId={templateId}
+      onOpen={onOpen}
+      createRequest={createRequest}
+      fromStep={fromStep}
+    />
+  );
 }
 
 function Prompts({
@@ -48,7 +59,9 @@ function Prompts({
   templateId,
   onOpen,
   createRequest,
+  fromStep,
 }: { studio: TemplateStudio } & PromptsSurfaceProps): JSX.Element {
+  const stepVariables = useStepVariables(fromStep);
   const state = useSyncExternalStore(studio.controller.subscribe, studio.controller.getSnapshot);
   const groups = promptGroups(state.base.assets, state.variants ?? []);
   const rows = [...groups.templates, ...groups.partials, ...groups.variants];
@@ -149,6 +162,7 @@ function Prompts({
           ) : (
             <TemplateStudioSurface
               selection={selected.key}
+              {...(fromStep && stepVariables ? { fromStep: { ...fromStep, variables: stepVariables } } : {})}
               onSelect={(key) => {
                 const row = rows.find((entry) => entry.key === key);
                 if (row) choose(row);

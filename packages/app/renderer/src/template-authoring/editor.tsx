@@ -6,7 +6,7 @@ import { Button, ConfigField, Menu, Text, counted, textClass } from "../ui/index
 import { TemplateAuthoringController } from "./controller.js";
 import { catalogErrors, resolveTemplate, type AuthoringSnapshot } from "./model.js";
 import { key as previewKey, previewBodies, previewFields, previewFixtures } from "./preview-form.js";
-import { insertAt, templateVariables } from "./variables.js";
+import { insertAt, templateVariables, type TemplateVariable } from "./variables.js";
 import "./editor.css";
 
 export interface TemplateAuthoringEditorProps {
@@ -28,6 +28,11 @@ export interface TemplateAuthoringEditorProps {
    * on to Apply (the Prompts tab's Save and apply, #1380).
    */
   onSaved?: (receipt: AuthoringSnapshot) => void;
+  /**
+   * The step the editor was opened from and its own context (#1380): Insert variable offers that
+   * step's inputs, variables and outputs after the required artifacts.
+   */
+  fromStep?: { workflowId: string; nodeId: string; variables: readonly TemplateVariable[] } | undefined;
 }
 
 /** Independent surface; the integrator supplies discovery, target feeds and draft retention. */
@@ -39,6 +44,7 @@ export function TemplateAuthoringEditor({
   selection: controlled,
   onSelect,
   onSaved,
+  fromStep,
 }: TemplateAuthoringEditorProps): JSX.Element {
   const save = (): void => {
     void controller.publish().then((receipt) => {
@@ -95,7 +101,7 @@ export function TemplateAuthoringEditor({
   ];
   const writeReason = state.blocked ?? state.base.writeReason;
   const editable = source !== undefined && writeReason === undefined;
-  const variables = templateVariables(asset, state.base.assets);
+  const variables = templateVariables(asset, state.base.assets, fromStep?.variables);
   const publicationReason = controller.publicationReason();
   const keyboard = useKeyboard();
   useEffect(() => {
@@ -236,7 +242,11 @@ export function TemplateAuthoringEditor({
             label: variable.label,
             hint: variable.group,
           }))}
-          note="Inserted at the cursor in the prompt template text."
+          note={
+            fromStep
+              ? `Inserted at the cursor in the prompt template text. Includes what step ${fromStep.nodeId} of ${fromStep.workflowId} reads.`
+              : "Inserted at the cursor in the prompt template text."
+          }
           onChoose={(item) => {
             const variable = variables[Number(item.id)];
             const area = sourceRef.current;

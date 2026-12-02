@@ -31,6 +31,8 @@ function mount(
   readOnly = false,
   templateId?: string,
   text = source,
+  fromStep?: { workflowId: string; nodeId: string },
+  workflowDrafts?: (method: string, params: { workflowId: string }) => unknown,
 ) {
   const opened: string[] = [];
   stubMatchMedia(1440);
@@ -227,6 +229,10 @@ function mount(
       throw new Error("Unexpected method");
     },
   } as TemplateBridge;
+  if (workflowDrafts)
+    (fake.bridge as unknown as { workflowDrafts: unknown }).workflowDrafts = {
+      call: async (method: string, params: { workflowId: string }) => workflowDrafts(method, params),
+    };
   disposers.push(fake.install());
   const h = harness();
   disposers.push(h.dispose);
@@ -239,7 +245,7 @@ function mount(
         </button>
         <button onClick={() => show("config")}>Go to Config</button>
         {view === "prompts" ? (
-          <PromptsSurface templateId={templateId} onOpen={(url) => opened.push(url)} />
+          <PromptsSurface templateId={templateId} fromStep={fromStep} onOpen={(url) => opened.push(url)} />
         ) : view === "config" ? (
           <ConfigSurface connection="live" />
         ) : (
@@ -408,6 +414,58 @@ it("inserts a variable at the cursor from the Insert variable menu (#1380)", asy
   fireEvent.click(within(menu).getByRole("menuitem", { name: /Work item title/ }));
   await waitFor(() => expect(control.value).toBe(source.slice(0, at) + "{{ workItem.title }}" + source.slice(at)));
   expect(screen.getByText("1 changed source")).toBeTruthy();
+});
+describe("Insert variable opened from a step (#1380)", () => {
+  const step = {
+    type: "agent",
+    template: "sdlc/review",
+    inputs: [{ kind: "design", as: "design" }],
+    vars: { strict: true },
+    produces: [{ kind: "review", path: "review.md" }],
+  };
+  const menuLabels = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Insert variable" }));
+    const menu = screen.getByRole("menu", { name: "Insert variable" });
+    return {
+      menu,
+      labels: within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent ?? ""),
+    };
+  };
+
+  it("offers the step's draft inputs, variables and outputs after the required artifacts", async () => {
+    const drafts: string[] = [];
+    mount(
+      false,
+      false,
+      [],
+      false,
+      "sdlc/review",
+      source,
+      { workflowId: "review-work", nodeId: "review" },
+      (method, params) => {
+        drafts.push(`${method} ${params.workflowId}`);
+        return {
+          ok: true,
+          result: { draft: { document: { id: "review-work", nodes: { review: step } } }, editable: true },
+        };
+      },
+    );
+    const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
+    await waitFor(() => expect(control.value).toBe(source));
+    await waitFor(() => expect(drafts).toEqual(["workflowDrafts.get review-work"]));
+    const { menu, labels } = await menuLabels();
+    expect(labels[0]).toContain("The spec artifact");
+    expect(labels[1]).toContain("The design input of review");
+    expect(labels.some((label) => label.includes("The strict variable"))).toBe(true);
+    expect(labels.some((label) => label.includes("The outputs review is asked for"))).toBe(true);
+    expect(menu.textContent).toContain("Includes what step review of review-work reads.");
+    const at = control.value.length;
+    control.setSelectionRange(at, at);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /The design input of review/ }));
+    await waitFor(() => expect(control.value).toBe(source + "{{ inputs.design.content }}"));
+  });
 });
 it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#1473 review)", async () => {
   const crlf = source.replace(/\n/g, "\r\n");

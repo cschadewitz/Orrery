@@ -120,7 +120,13 @@ hit), and the editor shows that reason. That preview is the prompt template alon
 step sends, with the instruction paragraph and deliverables block the engine appends, is in the
 workflow editor's inspector under **Prompt this step sends**
 (`workflow/editor/step-prompt-preview.tsx`): it is the dry run's own prompt for that step, read
-from a dry run of the draft's current revision, so it is the text the dry run records. **Insert variable** (`template-authoring/variables.ts`) puts what a template
+from a dry run of the draft's current revision, so it is the text the dry run records. **Edit prompt
+template** there opens the step's template on the Prompts tab from that step
+(`orca://prompts/<id>?workflow=<id>&step=<node>`), and **Insert variable** then also offers that
+step's own context (`template-authoring/step-variables.ts`), read from the caller's draft of the
+workflow, or the published workflow when there is no draft: its inputs by alias
+(`inputs.<as>.content`), the variables its run reads (`vars.*`, never a secret launch input), the
+outputs it is asked for (`deliverables`), and the artifacts other steps produce. **Insert variable** (`template-authoring/variables.ts`) puts what a template
 can read at the cursor: the artifacts it declares in `requires:` first, then the documented context
 (`docs/DATA-MODEL.md`, "Expression / template context"), then the catalog's partials by exact id. The mounted flow (`template-authoring/surface.tsx`) changes a template in one
 review and one confirmation (#1380):

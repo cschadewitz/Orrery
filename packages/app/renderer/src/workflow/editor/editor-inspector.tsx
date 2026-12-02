@@ -70,6 +70,12 @@ export interface EditorInspectorProps {
    * are unavailable or in a nested graph.
    */
   stepPrompt?: StepPromptSource | undefined;
+  /**
+   * Opens a step's prompt template in the Prompts tab, from this step (#1380), so Insert variable
+   * there offers the step's own inputs, variables and outputs. The draft lives on the daemon, so
+   * leaving the editor keeps it. Absent, no action.
+   */
+  onOpenTemplate?: ((templateId: string, nodeId: string) => void) | undefined;
   /** Whether the daemon takes a workflow-level capability scope (protocol 2.10). */
   workflowScope?: boolean;
   /** Registered workflow ids, for a subworkflow's target. */
@@ -264,6 +270,7 @@ function NodeInspector({
   templateIds,
   onOpenConfig,
   stepPrompt,
+  onOpenTemplate,
   onApply,
   onSelect,
   onDelete,
@@ -427,6 +434,13 @@ function NodeInspector({
             onCommit={(value) => void (spec.key === "template" ? setTemplate(value) : set(spec.key, value))}
           />
         ))}
+        {node.type === "agent" && !removed && typeof node.raw.template === "string" && onOpenTemplate && (
+          <div className="orca-wfedit__row">
+            <Button size="sm" onClick={() => onOpenTemplate(node.raw.template as string, node.id)}>
+              Edit prompt template
+            </Button>
+          </div>
+        )}
         {inlinePrompt !== undefined && !locked && saveAsReason !== null && (
           <div className="orca-wfedit__row">
             <Button
