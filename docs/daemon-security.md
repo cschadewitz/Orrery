@@ -144,8 +144,8 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `inputs.answer`      | Answer one open gate or permission ask, once.                              |
 | `permissions.grant`  | Answer a permission ask with `always`, which writes a standing rule; save a plain-language rule (`permissions.saveJudgedRule`, with `config.write` and `config.read`). |
 | `claims.release`     | Release a work-item claim.                                                 |
-| `plan.read`          | The plan reads; `plan.changed`.                                            |
-| `plan.write`         | Waive dependencies, decide and reopen decisions, update risks.             |
+| `plan.read`          | The plan reads; `plan.changed`. Per plan for a plan-scoped principal.      |
+| `plan.write`         | Waive dependencies, decide and reopen decisions, update risks. Per plan for a plan-scoped principal. |
 | `agents.read`        | Agent health; `agent.changed`.                                             |
 | `agents.ping`        | Spawn an agent to perform a handshake.                                     |
 | `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`. |
@@ -180,13 +180,44 @@ A **resource scope** limits which resources those permissions apply to:
   only these workflows, and may see only runs whose root run belongs to one of them.
 - `runs`: `"all"`, or `"owned"`, which limits the principal to runs it started itself and
   their descendants.
+- `plans` (#366): `"*"` (the default, and what a record without the field means) or a list of
+  plan ids or keys. The plan methods answer only for these plans.
 
-A scope that is anything other than `{ workflows: "*", runs: "all" }` is **restricted**. A
-restricted principal can never hold the workspace-wide permissions (`permissions.grant`,
-`plan.*`, `agents.*`, `config.*`, `daemon.maintenance`, `secrets.read`). Each of them would reveal or change
-something the scope hides: the plan links runs across owners, agent health names claimed
-work, and the configuration lists everything. `issue` rejects such a credential, and the
-permission check rejects it again at call time.
+A scope that is anything other than `{ workflows: "*", runs: "all" }` with every plan is
+**restricted**. A restricted principal can never hold the workspace-wide permissions
+(`permissions.grant`, `plan.*`, `agents.*`, `config.*`, `daemon.maintenance`, `secrets.read`).
+Each of them would reveal or change something the scope hides: the plan links runs across
+owners, agent health names claimed work, and the configuration lists everything. `issue`
+rejects such a credential, and the permission check rejects it again at call time.
+
+The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
+and they apply to the plan methods below for those plans only:
+
+- `plans.list` lists only the plans in scope. Every other plan method checks the plan it
+  names, by id or key, before the model reads anything; a plan outside the scope gets the same
+  `PLAN_NOT_FOUND` a plan that does not exist gets, whether it was named by id or by key.
+- A visible plan's views leave out the ids of runs the principal could not read itself, which
+  takes `runs.read` and the run in its run scope (so a principal without `runs.read`, plan-scoped
+  or not, sees no run ids in a plan): `items.list` omits an item's `runId` and `claim`, `journal.list`
+  removes `runId` fields from entries, origins and payloads and replaces the id in summaries
+  with `(hidden run)`, and `schedule.explain` leaves out what a hidden run is waiting on. The
+  plan's own structure (items, dependencies, risks, decisions) is shown in full; access is per
+  plan, not per item. Entries and journal cursors are never dropped.
+- `plan.changed` is delivered only for plans in scope.
+- Nothing else accepts the plan grants from such a principal: request submission, starting a
+  run linked to a request or work item, and the operator `requests` and `items` collections
+  still need the workspace-wide grants.
+
+`orca auth issue --plan-scope <id or key>` (repeatable) issues such a credential and adds
+`plan.read` and `plan.write`. It fits the `client` preset: the other presets carry
+workspace-wide grants, which a plan-scoped credential cannot hold. A plan list does not narrow runs:
+a principal with `runs: "all"` and every workflow still reads runs as an unrestricted one does,
+but it holds no other workspace-wide grant.
+
+A plan-scoped record keeps its plan grants in `planPermissions`, beside `scope.plans`, not in
+`permissions`. A daemon from before #366 drops both fields, so after a rollback the credential
+holds no plan grant at all rather than one over every plan; its other grants and every other
+credential read as they did.
 
 Presets are expanded into the record at issue time:
 
@@ -286,19 +317,19 @@ that the two match. A method that is missing from the table is refused with
 | `config.set` | `config.write` | additionally config.read; workspace-wide unredacted Save/validation receipt | mutation |
 | `permissions.saveJudgedRule` | `permissions.grant` | additionally config.write and config.read (its answer, duplicate included, says whether an equal rule is on file, its place and its end); workspace-wide; appends one plain-language rule to the sidecar under its lock, all three rechecked before the write | mutation |
 | `config.apply` | `config.write` | workspace-wide | mutation |
-| `plans.list` | `plan.read` | workspace-wide | — |
-| `plan.get` | `plan.read` | workspace-wide | — |
-| `items.list` | `plan.read` | workspace-wide | — |
-| `schedule.get` | `plan.read` | workspace-wide | — |
-| `schedule.explain` | `plan.read` | workspace-wide | — |
-| `dependencies.list` | `plan.read` | workspace-wide | — |
-| `risks.list` | `plan.read` | workspace-wide | — |
-| `decisions.list` | `plan.read` | workspace-wide | — |
-| `journal.list` | `plan.read` | workspace-wide | — |
-| `dependencies.waive` | `plan.write` | workspace-wide | decision |
-| `decisions.decide` | `plan.write` | workspace-wide | decision |
-| `decisions.reopen` | `plan.write` | workspace-wide | decision |
-| `risks.update` | `plan.write` | workspace-wide | decision |
+| `plans.list` | `plan.read` | filtered to the plan scope | — |
+| `plan.get` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `items.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `schedule.get` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `schedule.explain` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `dependencies.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `risks.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `decisions.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `journal.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `dependencies.waive` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
+| `decisions.decide` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
+| `decisions.reopen` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
+| `risks.update` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
 | `agents.list` | `agents.read` | workspace-wide | — |
 | `agents.ping` | `agents.ping` | workspace-wide | mutation |
 | `secrets.list` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
@@ -351,7 +382,7 @@ that moment, before it is written to the socket:
 | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `input.invalidated`, `event.appended` | `runs.read`, and the run visible                       |
 | `agent.changed`                                                                                | `agents.read`                                          |
 | `config.changed`                                                                               | `config.read`                                          |
-| `plan.changed`                                                                                 | `plan.read`                                            |
+| `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | anything else                                                                                  | withheld                                               |
 
@@ -369,6 +400,19 @@ that moment, before it is written to the socket:
   The code, message and details are identical. Lists come back empty rather than refused. A
   subscription to an invisible run succeeds with `replayed: 0` and delivers nothing.
   `WORKFLOW_NOT_FOUND` omits the `known` list for a principal with a workflow allowlist.
+- **Restricted lists are filtered before they are read (#367).** For a principal whose scope
+  is restricted, `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list`
+  are filtered inside the read model, by the same root rule, before a run's log is read and
+  before anything is counted or paged. The guard keeps each run's workflow, parent and
+  dry-run flag in memory, learned from the run's `run.created` line, so once a run is known a
+  restricted list reads only the logs of the runs its caller can see (an `inputs.list` naming
+  a run it cannot see reads nothing). Every run let through is judged again once the rows are
+  built, against one read of ownership; if ownership changed meanwhile, the list is read
+  again, and after three tries the call fails closed with a retryable `RUN_STATE` that returns
+  nothing it read. A store-wide
+  `artifacts.list` leaves out dry runs' artifacts, as it did before; asked for by run, they
+  are listed. Only a method table that never applies the scope is filtered after the fact, as
+  before: slower, never wider.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from
   a caller-supplied path.

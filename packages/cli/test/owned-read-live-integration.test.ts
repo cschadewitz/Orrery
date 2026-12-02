@@ -465,7 +465,7 @@ it("actual explicit live delivery reaches the original callback exactly once but
   expect((await f.call("operator.answer", { optionId: "once" })).ok).toBe(false);
   expect(await f.stores.events.readTypes("run", ["human.answered"])).toHaveLength(1);
   const answer = (await f.stores.events.readTypes("run", ["human.answered"]))[0]!;
-  expect(answer.payload).toMatchObject({ actor: f.actor, answer: "once" });
+  expect(answer.payload).toMatchObject({ actor: { principalId: f.actor.principalId }, answer: "once" });
   const proof = await readOriginalDelivery(delivery, f.input.query, f.actor, "once");
   expect(proof.acceptedAnswerRef).toBe(JSON.stringify(["run", answer.id]));
   await expect(readOriginalDelivery({ ...delivery }, f.input.query, f.actor, "once")).rejects.toThrow();

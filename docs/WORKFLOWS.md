@@ -713,6 +713,23 @@ agents:
 Both go to Claude Code in `session/new`, so ORCA refuses the session if the agent turns out
 not to be the Claude adapter, rather than run it without them.
 
+#### The agent's own memory (`ownMemory`, incubating)
+
+With project memory on (incubating flag `project-memory`, #1387), ORCA switches off the memory
+an agent keeps for itself between sessions (Claude Code's auto memory, Codex's memories), so
+what is remembered comes from ORCA alone. `ownMemory: on` keeps the agent's own memory on
+beside ORCA's; `off` is the meaning of leaving it out. Workspace instruction files (`CLAUDE.md`,
+`AGENTS.md`) are read either way. With the flag off it does nothing. Which agents have a switch,
+and what each session records about it, is in [agent-support.md](agent-support.md).
+
+```yaml
+agents:
+  - id: claude
+    command: npx
+    args: ["@agentclientprotocol/claude-agent-acp"]
+    ownMemory: on              # keep Claude Code's auto memory beside ORCA's
+```
+
 ## Completion policies (agent steps)
 
 - `mode: turn-end` (default): wait for the agent's prompt turn to finish, then collect.

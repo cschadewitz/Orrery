@@ -1,7 +1,7 @@
 /** Fold a run's events into a RunState. Pure and deterministic. */
 import { OrcaError } from "../errors.js";
 import type { HumanInputRequest, RunState, RunSummary, StepRun } from "../model/run.js";
-import type { OrcaEvent } from "./events.js";
+import { publicActor, type OrcaEvent } from "./events.js";
 
 // Event-indexed dictionaries (steps, artifacts, human inputs, vars) are plain objects keyed by
 // ids and names that arrive in events. Read them by own key only and write them by defining an
@@ -42,6 +42,7 @@ export function reduceRun(events: readonly OrcaEvent[]): RunState {
         : {}),
       ...(first.payload.origin ? { origin: { ...first.payload.origin } } : {}),
       ...(first.payload.dryRun ? { dryRun: { ...first.payload.dryRun } } : {}),
+      ...(first.payload.actor ? { startedBy: publicActor(first.payload.actor) } : {}),
     },
     steps: {},
     stepOrder: [],
@@ -124,6 +125,7 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
       state.run.status = "cancelled";
       state.run.outcome = "cancelled";
       state.run.completedAt = e.at;
+      if (e.payload.actor) state.run.cancelledBy = publicActor(e.payload.actor);
       break;
     case "vars.set":
       putAll(state.run.vars, e.payload.vars);
@@ -318,6 +320,7 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
       if (r) {
         r.answer = e.payload.answer;
         r.answeredAt = e.at;
+        if (e.payload.actor) r.answeredBy = publicActor(e.payload.actor);
       }
       break;
     }
@@ -398,6 +401,8 @@ export function runSummary(state: RunState): RunSummary {
     ...(r.checkpoint ? { checkpoint: r.checkpoint } : {}),
     ...(r.origin ? { origin: r.origin } : {}),
     ...(r.dryRun ? { dryRun: r.dryRun } : {}),
+    ...(r.startedBy ? { startedBy: { ...r.startedBy } } : {}),
+    ...(r.cancelledBy ? { cancelledBy: { ...r.cancelledBy } } : {}),
     ...(r.startedAt ? { startedAt: r.startedAt } : {}),
     ...(r.completedAt ? { completedAt: r.completedAt } : {}),
   };
@@ -429,6 +434,7 @@ export function reduceRunSummary(events: readonly OrcaEvent[]): RunSummary {
       : {}),
     ...(first.payload.origin ? { origin: { ...first.payload.origin } } : {}),
     ...(first.payload.dryRun ? { dryRun: { ...first.payload.dryRun } } : {}),
+    ...(first.payload.actor ? { startedBy: publicActor(first.payload.actor) } : {}),
   };
   for (let i = 1; i < events.length; i++) {
     const e = events[i]!;
@@ -457,6 +463,7 @@ export function reduceRunSummary(events: readonly OrcaEvent[]): RunSummary {
         s.status = "cancelled";
         s.outcome = "cancelled";
         s.completedAt = e.at;
+        if (e.payload.actor) s.cancelledBy = publicActor(e.payload.actor);
         break;
       case "step.waiting":
         if (s.status === "running") s.status = "waiting";

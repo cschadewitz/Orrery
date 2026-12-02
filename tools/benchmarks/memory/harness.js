@@ -51,8 +51,10 @@ import { countProblems, hostedBackend } from "./hosted-backend.js";
 import { BENCHMARK_DIR, OWNER, environmentOf, fill, loadDefinitions, probeVersion } from "./definitions.js";
 import { loadGate } from "./gate.js";
 import { startGateway } from "./gateway.js";
+import { jobProblems } from "./job.js";
 import { gitOnCopy, gitThere, objectsOf, seeChanges, snapshotTree, watchFor } from "./leaks.js";
 import { decide } from "./person.js";
+import { SPEND_CEILING } from "./provider-proxy.js";
 import { REPORT_SCHEMA_VERSION, runVersions, stamp, totalsOf } from "./report.js";
 import { environment, files, sameAccount, succeed } from "./side.js";
 import { standInModel } from "./stand-in/model.js";
@@ -107,11 +109,43 @@ async function proxyState(provider, stateFile, { timeoutMs = STATE_SETTLE_MS } =
       if (!Number.isSafeInteger(state?.[field]) || state[field] < 0)
         throw new Error(`the ${provider} proxy's state has no count ${field}`);
     if (state.provider !== provider) throw new Error(`the state file given for ${provider} is another proxy's`);
-    if (state.reservedMicroUsd === 0 && state.waiting === 0) return { ...state, refused: state.refused ?? {} };
+    // What it refused is read as well, so a state that does not say is not one that says none.
+    const refused = state.refused;
+    if (
+      refused === null ||
+      typeof refused !== "object" ||
+      Array.isArray(refused) ||
+      !Object.values(refused).every((count) => Number.isSafeInteger(count) && count >= 0)
+    )
+      throw new Error(`the ${provider} proxy's state has no counts of what it refused`);
+    if (state.reservedMicroUsd === 0 && state.waiting === 0) return state;
     if (performance.now() > deadline) throw new Error(`the ${provider} proxy still had calls outstanding`);
     await delay(POLL_MS);
   }
 }
+
+/** Why a run that was not started has no result: said as its failure, with the reason `timeout`. */
+export const OUT_OF_TIME = "the benchmark's time was up before this run was started";
+
+/**
+ * Why a request has no result when a proxy refused a call for its spend ceiling while the
+ * request ran, said as the run's failure with the reason `accounting`. It is said whatever the
+ * agent made of the refusal, and whether or not the request then came to an end of its own: a
+ * request that was not answered every call it made is not the request the others ran.
+ */
+export const refusedForCeiling = (provider, calls) =>
+  `the ${provider} proxy refused ${calls} call${calls === 1 ? "" : "s"} of this request for its spend ceiling`;
+
+/**
+ * Why a run is not started on a proxy that has refused a call for its spend ceiling, said as
+ * its failure with the reason `accounting`. This is the benchmark's rule, and a cautious one.
+ * What a proxy has spent does not go down, so a call with the refused call's worst case or a
+ * greater one would be refused again; a call with a smaller worst case might still fit, and
+ * no run is started to try one. The failure says a run was not started. It does not say that
+ * nothing more would have been forwarded.
+ */
+export const ceilingReached = (provider) =>
+  `the ${provider} proxy has refused a call for its spend ceiling, and no run is started on it after that`;
 
 class RunFailure extends Error {
   constructor(reason, message) {
@@ -390,6 +424,7 @@ export async function runOne({
   proxies = {},
   hooks = {},
   start = { daemon: startDaemon, gateway: startGateway },
+  outOfTime = false,
   verbose = false,
   log = () => {},
 }) {
@@ -429,6 +464,8 @@ export async function runOne({
       model: { requested: models[id] ?? agents.get(id).model, observed: [] },
     })),
     requests: task.requests.map(emptyRequest),
+    // What this run's backends handed to each provider's proxy, said when the run is over.
+    calls: {},
     cleanupFailures: [],
     totals: null,
     volatile: { wallMs: 0 },
@@ -479,6 +516,9 @@ export async function runOne({
   let gateway;
   let prepared = false;
   try {
+    // A run the benchmark has no time left for is not started: nothing is made for it and
+    // nothing is asked of a model, and it comes back as every run that failed does.
+    if (outOfTime) throw new RunFailure("timeout", OUT_OF_TIME);
     try {
       [, root] = await files(side, [
         { op: "mkdir", path: scratch },
@@ -577,6 +617,10 @@ export async function runOne({
           // A proxy that has stopped answers nothing more: no agent is started to find that out.
           if (first.stopped)
             throw new RunFailure("accounting", `the ${provider} proxy has stopped forwarding: ${first.stopped}`);
+          // Nor is one started on a proxy that has refused a call for its ceiling, in this run
+          // of the benchmark or in one before it. That is a rule and not a finding: a cheaper
+          // call might still fit (`ceilingReached`).
+          if ((first.refused[SPEND_CEILING] ?? 0) > 0) throw new RunFailure("accounting", ceilingReached(provider));
           hosted.set(provider, { backend: hostedBackend({ provider, socketPath }), stateFile, first, last: first });
         }
         perAgent[id] = hosted.get(provider).backend;
@@ -740,17 +784,27 @@ export async function runOne({
       // What the request cost is what its proxies spent while it ran. A proxy that has stopped
       // can no longer say what the run costs, and that is why the run failed, whatever the
       // agent made of the refusals it got.
+      // A call that a proxy refused for its spend ceiling while the request ran is why the run
+      // failed as well. What the request cost is still known then, and is kept: the proxy
+      // counted every call it did forward.
       let costMicroUsd = null;
       try {
         let spent = 0;
+        const overCeiling = [];
         for (const [provider, each] of hosted) {
           const now = await proxyState(provider, each.stateFile);
           spent += now.spentMicroUsd - each.last.spentMicroUsd;
           each.last = now;
           if (now.stopped)
             throw new RunFailure("accounting", `the ${provider} proxy stopped forwarding: ${now.stopped}`);
+          // The run was started on a proxy that had refused no call for its ceiling, and the
+          // first request in which one is refused is the run's last. So the proxy's count is
+          // this request's.
+          const refused = now.refused[SPEND_CEILING] ?? 0;
+          if (refused > 0) overCeiling.push(refusedForCeiling(provider, refused));
         }
         if (priced) costMicroUsd = spent;
+        if (overCeiling.length) throw new RunFailure("accounting", overCeiling.join("; "));
       } catch (error) {
         const reason = error instanceof RunFailure ? error : new RunFailure("accounting", error.message);
         failure = Object.assign(reason, {
@@ -813,7 +867,9 @@ export async function runOne({
     await cleanup("closing the model gateway", () => gateway?.close());
     // With the agents gone, every call this run made is over. Each proxy has to have seen
     // exactly the calls this run's backend handed to it since the run began.
-    for (const [provider, each] of hosted)
+    for (const [provider, each] of hosted) {
+      // What the run handed over is said whether or not the proxy's count can be read or agrees.
+      run.calls[provider] = each.backend.counts();
       try {
         const now = await proxyState(provider, each.stateFile);
         const since = (count, was) => count - (was ?? 0);
@@ -821,10 +877,11 @@ export async function runOne({
           Object.entries(now.refused).map(([type, n]) => [type, since(n, each.first.refused[type])]),
         );
         const proxy = { provider, forwarded: since(now.forwarded, each.first.forwarded), refused };
-        accounting.push(...countProblems({ proxy, backend: each.backend.counts() }));
+        accounting.push(...countProblems({ proxy, backend: run.calls[provider] }));
       } catch (error) {
         accounting.push(error.message);
       }
+    }
     // What the arm found is read while the run's directory is still there.
     if (prepared && arm.found)
       await cleanup("reading what the arm left behind", async () => {
@@ -898,7 +955,22 @@ function diagnosticReasons({ side, definitions, runs }) {
 /**
  * Run every combination of tasks, configurations, arms and seeds, one after another, and return
  * the report. Options are `runOne`'s, with lists: `tasks`, `configurations`, `arms`, `seeds`.
- * The report is stamped with `gate`, the gate file in force (gate.js).
+ * The report is stamped with `gate`, the gate file in force (gate.js), and with `job`, the job
+ * it is made in where there is one (job.js). The job changes nothing of what the report says
+ * of its figures.
+ *
+ * `stopAfterMinutes` is the time the benchmark is given to start runs in, in whole minutes. A
+ * run whose turn comes later is not started and is in the report as `incomplete`, with the
+ * reason `timeout` and `OUT_OF_TIME`; a run that was started is let finish. So where whoever
+ * runs the benchmark has a limit of its own, it is given a report before that limit and not
+ * cut off without one. With 0 no run is started, and without it every run is. `now` is the
+ * clock, in milliseconds.
+ *
+ * Money is the other thing a benchmark can run out of. A run in which a proxy refused a call
+ * for its spend ceiling is `incomplete` with the reason `accounting` (`refusedForCeiling`), and
+ * by rule no run after it is started on that proxy (`ceilingReached`), whether or not a
+ * cheaper call would still fit: the proxy's own count of what it has refused is read as each
+ * run begins, so that holds across benchmarks on one proxy too.
  */
 export async function runBenchmark({
   definitionDirs,
@@ -907,11 +979,17 @@ export async function runBenchmark({
   arms: armIds,
   seeds,
   gate = loadGate(),
+  job = null,
   side = sameAccount(),
+  stopAfterMinutes,
+  now = () => performance.now(),
   log = () => {},
   ...options
 }) {
   const started = performance.now();
+  if (job !== null && jobProblems(job).length > 0) throw new Error(`not a job: ${jobProblems(job).join("; ")}`);
+  if (stopAfterMinutes !== undefined && !(Number.isInteger(stopAfterMinutes) && stopAfterMinutes >= 0))
+    throw new Error("the time the benchmark is given is not a whole number of minutes");
   const definitions = loadDefinitions(definitionDirs);
   // What was asked for is checked before anything runs, so a name that does not exist cannot
   // stop the benchmark between two runs and take the finished ones with it.
@@ -924,14 +1002,17 @@ export async function runBenchmark({
   if (unknown.length) throw new Error(`unknown ${unknown.join(", ")}`);
   if (!seeds.every((seed) => Number.isInteger(seed) && seed >= 0)) throw new Error("a seed must be a whole number");
   const runs = [];
+  const began = now();
   for (const task of tasks)
     for (const configuration of configurations)
       for (const arm of armIds)
         for (const seed of seeds) {
           const label = `${task} / ${configuration} / ${arm} / seed ${seed}`;
-          log(`${label}: starting`);
+          const outOfTime = stopAfterMinutes !== undefined && now() - began >= stopAfterMinutes * 60_000;
+          log(`${label}: ${outOfTime ? "not started" : "starting"}`);
           const run = await runOne({
             ...options,
+            outOfTime,
             side,
             definitions,
             task,
@@ -947,6 +1028,9 @@ export async function runBenchmark({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: gate.revision, digest: gate.digest },
+    job,
+    // The harness has no evidence of the job's other programs, and says so (qualify.js).
+    evidence: null,
     ...stamp(diagnosticReasons({ side, definitions, runs })),
     runs,
     volatile: {

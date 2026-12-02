@@ -376,7 +376,7 @@ it.each(["http", "socket"] as const)(
       expect((await f.done).run.status).toBe("completed");
       expect(f.answers).toEqual(["allow"]);
       expect((await f.orc.events(f.runId)).find((e) => e.type === "human.answered")?.payload).toMatchObject({
-        actor: { principalId: "owner", credentialId: owner.credential.id },
+        actor: { principalId: "owner" },
       });
     } finally {
       for (const ws of clients) ws.terminate();

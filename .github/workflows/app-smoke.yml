@@ -759,6 +759,13 @@ jobs:
           rm -rf "$scripts"
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
           sudo apt-get install -y -q "$deb"
+          # The launcher icon in every hicolor size GNOME looks in (#1556), as desktop.yml's step checks.
+          grep -qx 'Icon=orca-desktop' /usr/share/applications/orca-desktop.desktop
+          for size in 16 24 32 48 64 128 256 512; do
+            icon=/usr/share/icons/hicolor/${size}x${size}/apps/orca-desktop.png
+            test "$(dpkg -S "$icon")" = "orca-desktop: $icon"
+            test "$(file -b "$icon" | grep -o '[0-9]* x [0-9]*')" = "$size x $size"
+          done
           test "$(stat -c '%a %u:%g' /opt/ORCA/chrome-sandbox)" = '755 0:0'
           test "$(stat -c '%a %u:%g' /opt/ORCA/orca-desktop)" = '755 0:0'
           sudo grep -q '^orca-desktop ' /sys/kernel/security/apparmor/profiles

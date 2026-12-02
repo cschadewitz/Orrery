@@ -393,13 +393,14 @@ describe("memory benchmark: the judge of a sandbox the harness stays outside of"
     };
     const printed = render(report);
     // A runner takes a command only from the start of a line, and no line starts with what was read.
-    for (const line of printed.split("\n")) expect(line).toMatch(/^(ok {3}|FAIL |The command ran |It failed: )/);
+    for (const line of printed.split("\n")) expect(line).toMatch(/^(ok {3}|FAIL |The command ran |It was stopped )/);
     for (const mark of ["\r", "\u001b", "#"]) expect(printed).not.toContain(mark);
     expect(printed.split("\n")).toEqual([
       "ok   one",
       expect.stringMatching(/^FAIL two: /),
       "The command ran outside the sandbox, in its network, and ended with 3. It wrote 12 bytes, 10 of them kept.",
-      expect.stringMatching(/^It failed: it said /),
+      // Of an error it says a stage and a code of its lists, and what is neither is not printed.
+      'It was stopped by an error at "unknown" (OTHER).',
     ]);
     expect(render({ status: "open", closed: [] })).toBe(
       "The sandbox was not as described, and the command was not started.",

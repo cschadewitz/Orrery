@@ -9,6 +9,7 @@ import { z } from "zod";
 import { AuthorityCapabilityScopeSchema } from "./capabilities.js";
 import { EnvSchema } from "./secrets.js";
 import { AgentDiagnosticsSchema } from "./tool-telemetry.js";
+import { AgentOwnMemoryModeSchema } from "./agent-own-memory.js";
 import {
   mcpToolTitle,
   neutralPart,
@@ -1291,6 +1292,17 @@ export const AgentSpecSchema = z
      * keeps nothing beyond the run log. See `AgentDiagnosticsSchema`.
      */
     diagnostics: AgentDiagnosticsSchema.optional(),
+    /**
+     * This agent's own memory while project memory is on (#1399, incubating flag
+     * `project-memory`): the memory the agent product keeps for itself between sessions, such
+     * as Claude Code's auto memory or Codex's memories. With project memory on, ORCA switches it
+     * `off` where the agent has a switch ORCA knows, which is the meaning of leaving it out;
+     * `on` switches it on instead, for running both side by side. Instruction files in the
+     * workspace (`CLAUDE.md`, `AGENTS.md`) are read either way. With the flag off this does
+     * nothing and sessions start as before. What ORCA did is recorded on each session's
+     * `agent.session.opened` event; the agents it knows are in `docs/agent-support.md`.
+     */
+    ownMemory: AgentOwnMemoryModeSchema.optional(),
   })
   .superRefine((agent, ctx) => {
     if (
@@ -1380,6 +1392,12 @@ export const AgentSpecSchema = z
         code: "custom",
         path: ["diagnostics", "toolCalls"],
         message: "an orca-daemon agent runs the remote daemon's own agents; keep their tool calls on the remote daemon",
+      });
+    if (agent.ownMemory !== undefined)
+      ctx.addIssue({
+        code: "custom",
+        path: ["ownMemory"],
+        message: "an orca-daemon agent runs the remote daemon's own agents; set ownMemory on those",
       });
   });
 export type AgentSpec = z.infer<typeof AgentSpecSchema>;

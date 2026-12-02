@@ -34,6 +34,7 @@ import { evaluateChecks, probed } from "../benchmarks/memory/checks.js";
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { PROBING, WORK_BYTES, outcomeOf, runWork } from "../benchmarks/memory/sandbox/run-work.js";
 import { STARTED, unavailable } from "../benchmarks/memory/sandbox/sandbox.js";
+import { statusOf } from "./memory-benchmark-processes.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -46,17 +47,17 @@ const node = process.execPath;
 const WORK = "65533:65533";
 const WORK_UID = 65533;
 
-/** The processes of `uid` that are still running, as the runner numbers them. */
+/**
+ * The processes of `uid` that are still running, as the runner numbers them. One that ended
+ * between the listing and the reading is not one of them; one that could not be read for
+ * another reason is not passed over (memory-benchmark-processes.js).
+ */
 const processesOf = (uid) =>
   readdirSync("/proc")
     .filter((name) => /^\d+$/.test(name))
     .filter((pid) => {
-      try {
-        const status = readFileSync(`/proc/${pid}/status`, "utf8");
-        return new RegExp(`^Uid:\\s+${uid}\\s`, "m").test(status) && !/^State:\s+Z/m.test(status);
-      } catch {
-        return false;
-      }
+      const status = statusOf(pid);
+      return status !== null && new RegExp(`^Uid:\\s+${uid}\\s`, "m").test(status) && !/^State:\s+Z/m.test(status);
     });
 
 // A probe of the tests' own. Its parts do what work could do once a probe has loaded it, and

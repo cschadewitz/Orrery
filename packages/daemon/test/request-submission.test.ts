@@ -61,7 +61,7 @@ it("the daemon and ProgramService adapters preserve the same links, actor and li
     });
     expect((await f.stores.events.read(runId!))[0]).toMatchObject({
       type: "run.created",
-      payload: { requestId, actor: f.authority.actor },
+      payload: { requestId, actor: { principalId: f.authority.actor.principalId } },
     });
   }
 });

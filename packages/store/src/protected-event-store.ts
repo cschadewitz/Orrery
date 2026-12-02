@@ -11,6 +11,7 @@ import {
   type OrcaEvent,
   EffectReviewDecisionSchema,
   type OrcaEventInput,
+  publicActors,
 } from "@orca/core";
 import type { WorkflowVersionStore } from "./workflow-store.js";
 import type {
@@ -200,7 +201,7 @@ export class ProtectedEventStore implements EventStore {
     await this.execution.putPayload(executionPayloadRef, input);
     const { entry: _entry, ...metadata } = input.payload;
     return this.publicEvents.appendDurableUnique(
-      { ...input, payload: metadata, executionPayloadRef } as OrcaEventInput,
+      { ...input, payload: publicActors(metadata), executionPayloadRef } as OrcaEventInput,
       {
         ...options,
         equivalent: async (existing) => {
@@ -232,7 +233,11 @@ export class ProtectedEventStore implements EventStore {
       // are disclosure authority. Keep their original values in the encrypted payload.
       const publicMetadata =
         input.type === "agent.permission" ? redactExecutionValue(metadata, inputs.secrets) : metadata;
-      return this.publicEvents.append({ ...input, payload: publicMetadata, executionPayloadRef } as OrcaEventInput);
+      return this.publicEvents.append({
+        ...input,
+        payload: publicActors(publicMetadata),
+        executionPayloadRef,
+      } as OrcaEventInput);
     }
     if (!inputs) {
       if (!this.publicOnlyRuns.has(input.runId)) {
@@ -247,7 +252,8 @@ export class ProtectedEventStore implements EventStore {
         if (this.publicOnlyRuns.size >= 256) this.publicOnlyRuns.clear();
         this.publicOnlyRuns.add(input.runId);
       }
-      return this.publicEvents.append(input);
+      // No sealed record here: nothing reads a credential back from a public-only run's log.
+      return this.publicEvents.append({ ...input, payload: publicActors(input.payload) } as OrcaEventInput);
     }
     this.publicOnlyRuns.delete(input.runId);
     const previous = (await this.publicEvents.readRange(input.runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 }))[0];
@@ -291,6 +297,7 @@ export class ProtectedEventStore implements EventStore {
       "choice",
     ])
       if (Object.hasOwn(original, key)) publicPayload[key] = original[key];
+    if (Object.hasOwn(original, "actor")) publicPayload.actor = publicActors(original).actor;
     for (const key of ["context", "raw", "item"])
       if (Object.hasOwn(original, key)) publicPayload[key] = redactExecutionValue(original[key], inputs.secrets, true);
     if (original.error && publicPayload.error) {

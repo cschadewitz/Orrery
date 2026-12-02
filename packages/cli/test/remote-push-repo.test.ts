@@ -36,6 +36,13 @@ const env = {
   GIT_COMMITTER_EMAIL: "t@example.invalid",
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: "/dev/null",
+  // No background maintenance: a fetch can start `git maintenance --auto` detached, and it can still be
+  // writing into a temporary repository while the test removes it (ENOTEMPTY).
+  GIT_CONFIG_COUNT: "2",
+  GIT_CONFIG_KEY_0: "maintenance.auto",
+  GIT_CONFIG_VALUE_0: "false",
+  GIT_CONFIG_KEY_1: "gc.auto",
+  GIT_CONFIG_VALUE_1: "0",
 };
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
 const ON = { features: { env: { ORCA_INCUBATING: "tailnet-hosts" } } };

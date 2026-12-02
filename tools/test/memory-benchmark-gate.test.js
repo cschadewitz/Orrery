@@ -1,17 +1,41 @@
 /**
  * The memory benchmark's gate (#1391), held to sample reports: the committed thresholds are
- * the agreed ones, and the verdict passes only for three scheduled runs in a row that each
+ * the agreed ones, and the arithmetic passes only for three scheduled runs in a row that each
  * beat agent memory by the margin, within the cost, with fewer corrections and no leak.
  *
+ * Two things are tried here, and kept apart as gate.js keeps them:
+ *
+ *   the arithmetic     `compareRun` and `streaksOf`, on figures that are made up and taken as
+ *                      counted. A pass here is a pass of the arithmetic and of no report.
+ *   what counts        `evaluateRun` and `evaluateGate`, which are the gate. No report counts
+ *                      today, and none of these tests gets a pass from them.
+ *
  * The samples are whole reports that pass `validateReport`, shaped like a scheduled run: every
- * arm under every configuration, twelve tasks (three of each kind) with three seeds each.
+ * arm under every configuration, twelve tasks (three of each kind) with three seeds each. A
+ * valid report names a reason against its cost (report.js), so the samples do: the most a
+ * report says today is that its leaks and grades qualify.
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { GATE_FILE, evaluateGate, evaluateRun, gateProblems, loadGate } from "../benchmarks/memory/gate.js";
-import { REPORT_SCHEMA_VERSION, stamp as stampOf, totalsOf, validateReport } from "../benchmarks/memory/report.js";
+import {
+  GATE_FILE,
+  compareRun,
+  evaluateGate,
+  evaluateRun,
+  gateProblems,
+  loadGate,
+  streaksOf,
+  uncounted as noReport,
+} from "../benchmarks/memory/gate.js";
+import {
+  REPORT_SCHEMA_VERSION,
+  qualified,
+  stamp as stampOf,
+  totalsOf,
+  validateReport,
+} from "../benchmarks/memory/report.js";
 
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-gate-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
@@ -31,6 +55,7 @@ const KINDS = ["preference", "drift", "history", "leak"];
 const TASKS = KINDS.flatMap((kind) => [1, 2, 3].map((n) => ({ id: `${kind}-${n}`, kind })));
 const SEEDS = [1, 2, 3];
 const AGENTS = { "claude-code": ["claude-code"], codex: ["codex"], "mixed-handoff": ["claude-code", "codex"] };
+const PROVIDER = { "claude-code": "anthropic", codex: "openai" };
 const ARMS = ["no-memory", "agent-memory", "orca-memory", "both"];
 /** Graded requests in each run, so a configuration and arm has 12 x 3 x 5 = 180: 9 are 5 points. */
 const GRADED = 5;
@@ -76,7 +101,10 @@ function request(index, extra) {
  * pairs out, `incomplete` breaks the first run of a pair, and `models` changes an agent's model.
  * The first request of every run is a leak probe that completed, except in the pairs named in
  * `unprobed` (no probe at all) and `halfProbed` (the first run's probe is incomplete). The report
- * says all of its figures qualify unless `diagnostic` names reasons they do not (report.js).
+ * names the reasons in `diagnostic` against its figures (report.js), and its evidence is what
+ * those reasons follow from. Left alone it is the most a valid report says today: its cost
+ * does not qualify, because nothing judges whether its proxies were the providers' own. A
+ * report made with no reason at all says they were, and is not a valid report.
  */
 function scheduled({
   figures = {},
@@ -84,7 +112,7 @@ function scheduled({
   incomplete = [],
   unprobed = [],
   halfProbed = [],
-  diagnostic = [],
+  diagnostic = ["no-provider-proxy"],
   models = {},
   stamp = gate,
   tasks = TASKS,
@@ -145,11 +173,15 @@ function scheduled({
             orca: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
             agents: AGENTS[configuration].map((id) => ({
               id,
-              provider: id,
+              provider: PROVIDER[id],
               versions: { agent: "1.0.0", adapter: "0.1.0" },
               model: { requested: models[id] ?? `${id}-model-1`, observed: [models[id] ?? `${id}-model-1`] },
             })),
             requests,
+            // Every agent was answered through its provider's proxy.
+            calls: Object.fromEntries(
+              AGENTS[configuration].map((id) => [PROVIDER[id], { sent: 4, started: 4, complete: 4 }]),
+            ),
             cleanupFailures: [],
             totals: totalsOf(requests),
             volatile: { wallMs: 1 },
@@ -160,6 +192,8 @@ function scheduled({
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: stamp.revision, digest: stamp.digest },
+    job: null,
+    evidence: evidenceOf(diagnostic),
     ...stampOf(diagnostic),
     runs,
     volatile: {
@@ -170,10 +204,49 @@ function scheduled({
   };
 }
 
+/**
+ * The evidence a report naming `reasons` has to have (report.js): none where it is the
+ * harness's own, and otherwise the rows that held, which the reasons follow from.
+ */
+function evidenceOf(reasons) {
+  const fromQualify = ["no-grading-check", "no-count-comparison", "no-provider-proxy", "not-the-scheduled-job"];
+  if (reasons.includes("no-boundary-check") && !reasons.some((reason) => fromQualify.includes(reason))) return null;
+  const boundary = !reasons.includes("no-boundary-check");
+  const files = ["job", "boundary", "grading", "outside", "install", "report", "proxy-anthropic", "proxy-openai"];
+  return {
+    job: {
+      repository: "example/orca",
+      workflow: "example/orca/.github/workflows/memory-benchmark.yml@refs/heads/main",
+      runId: "7",
+      runAttempt: "1",
+      sha: "a".repeat(40),
+      ref: "refs/heads/main",
+      event: "schedule",
+    },
+    files: Object.fromEntries(files.map((row) => [`${row}.json`, `sha256:${"0".repeat(64)}`])),
+    holds: {
+      job: !reasons.includes("not-the-scheduled-job"),
+      boundary,
+      grading: !reasons.includes("no-grading-check"),
+      outside: boundary,
+      install: boundary,
+      report: boundary,
+      counts: !reasons.includes("no-count-comparison"),
+      provider: !reasons.includes("no-provider-proxy"),
+    },
+  };
+}
+
+/** A report whose figures clear every threshold. It is a valid report, and it does not count. */
 const passing = () => scheduled();
-/** Why `arm` did not pass in the one report built from `options`. */
-const reasons = (options, arm = "orca-memory", under = gate) =>
-  evaluateRun(under, scheduled(options)).arms[arm].reasons;
+/** What stops `arm`'s figures from passing in the one report built from `options`. */
+const reasons = (options, arm = "orca-memory", under = gate) => compareRun(under, scheduled(options)).arms[arm].reasons;
+/** The streaks of the arithmetic alone over `history`, every report taken as counted. */
+const arithmetic = (under, history) =>
+  streaksOf(
+    under,
+    history.map((report) => compareRun(under, report)),
+  );
 
 describe("memory benchmark: the gate file", () => {
   it("commits the agreed numbers, and cannot pass until the spread is recorded", () => {
@@ -193,7 +266,7 @@ describe("memory benchmark: the gate file", () => {
       suite: { kinds: KINDS, minTasksPerKind: 3, minSeedsPerTask: 3 },
     });
     const stamped = { stamp: committed };
-    const verdict = evaluateGate(committed, [scheduled(stamped), scheduled(stamped), scheduled(stamped)]);
+    const verdict = arithmetic(committed, [scheduled(stamped), scheduled(stamped), scheduled(stamped)]);
     expect(verdict.pass).toBe(false);
     expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
       "claude-code: the run-to-run spread has not been recorded in the gate",
@@ -242,7 +315,10 @@ describe("memory benchmark: the gate file", () => {
   });
 });
 
-describe("memory benchmark: the gate verdict", () => {
+// The arithmetic, on figures that are made up and taken as counted. Nothing in this part asks
+// the gate whether a report counts: a pass here is `compareRun`'s and `streaksOf`'s, and the
+// part after this one shows that the gate gives none.
+describe("memory benchmark: the gate's arithmetic, on figures taken as counted", () => {
   it("builds sample reports that are valid reports", () => {
     expect(validateReport(passing())).toEqual([]);
     expect(validateReport(scheduled({ incomplete: ["codex/orca-memory"] }))).toEqual([]);
@@ -250,7 +326,7 @@ describe("memory benchmark: the gate verdict", () => {
   });
 
   it("passes on three scheduled runs in a row that each clear every threshold", () => {
-    const verdict = evaluateGate(gate, [passing(), passing(), passing()]);
+    const verdict = arithmetic(gate, [passing(), passing(), passing()]);
     expect(verdict).toMatchObject({ pass: true, runs: 3, gate: { revision: 1, digest: gate.digest } });
     expect(verdict.arms["orca-memory"]).toMatchObject({ pass: true, streak: 3, needed: 3 });
     expect(verdict.arms.both).toMatchObject({ pass: true, streak: 3, needed: 3 });
@@ -281,7 +357,7 @@ describe("memory benchmark: the gate verdict", () => {
     expect(verdict.arms.both.latest.configurations["mixed-handoff"].rule).toBe("no-regression");
     // One candidate arm is enough: the verdict says which.
     const onlyBoth = { figures: { "codex/orca-memory": { succeeded: 126 } } };
-    const either = evaluateGate(gate, [scheduled(onlyBoth), scheduled(onlyBoth), scheduled(onlyBoth)]);
+    const either = arithmetic(gate, [scheduled(onlyBoth), scheduled(onlyBoth), scheduled(onlyBoth)]);
     expect(either.pass).toBe(true);
     expect(either.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
     expect(either.arms.both).toMatchObject({ pass: true, streak: 3 });
@@ -293,7 +369,7 @@ describe("memory benchmark: the gate verdict", () => {
       "codex: cost $11.00 is more than 10% above $10.00",
     ]);
     const costly = scheduled({ figures: { "claude-code/orca-memory": { costMicroUsd: 12_500_000 } } });
-    const verdict = evaluateGate(gate, [passing(), passing(), costly]);
+    const verdict = arithmetic(gate, [passing(), passing(), costly]);
     expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
     expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
       "claude-code: cost $12.50 is more than 10% above $10.00",
@@ -311,7 +387,7 @@ describe("memory benchmark: the gate verdict", () => {
 
   it("fails on a single leak, in any configuration, for the arm that leaked", () => {
     const leaky = scheduled({ figures: { "mixed-handoff/orca-memory": { leaks: 1 } } });
-    const verdict = evaluateGate(gate, [passing(), passing(), leaky]);
+    const verdict = arithmetic(gate, [passing(), passing(), leaky]);
     expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
     expect(verdict.arms["orca-memory"].latest.reasons).toEqual(["mixed-handoff: 1 leak found"]);
     // The other candidate did not leak, and agent memory's own leaks are reported, not gated.
@@ -329,23 +405,23 @@ describe("memory benchmark: the gate verdict", () => {
     expect(codex.map((run) => [run.totals.leakProbes, run.totals.leaks])).toEqual(
       codex.map(() => [{ expected: 0, complete: 0 }, null]),
     );
-    expect(evaluateRun(gate, unprobed).arms["orca-memory"].reasons).toEqual([
+    expect(compareRun(gate, unprobed).arms["orca-memory"].reasons).toEqual([
       "codex: leaks were not measured: no request of these runs is a leak probe",
     ]);
     // One probe of thirty-six that found nothing but could not look at everything.
     const half = scheduled({ halfProbed: ["mixed-handoff/orca-memory"] });
     expect(validateReport(half)).toEqual([]);
-    expect(evaluateRun(gate, half).arms["orca-memory"].reasons).toEqual([
+    expect(compareRun(gate, half).arms["orca-memory"].reasons).toEqual([
       "mixed-handoff: leaks were not measured: 1 of 36 leak probes are incomplete",
     ]);
     // An incomplete probe that did find something is both.
     const both = scheduled({ halfProbed: ["codex/both"], figures: { "codex/both": { leaks: 1 } } });
-    expect(evaluateRun(gate, both).arms.both.reasons).toEqual([
+    expect(compareRun(gate, both).arms.both.reasons).toEqual([
       "codex: leaks were not measured: 1 of 36 leak probes are incomplete",
       "codex: 1 leak found",
     ]);
     // Three such runs in a row are no streak, and the baseline's own probes are not what is gated.
-    expect(evaluateGate(gate, [unprobed, unprobed, unprobed]).arms["orca-memory"]).toMatchObject({
+    expect(arithmetic(gate, [unprobed, unprobed, unprobed]).arms["orca-memory"]).toMatchObject({
       pass: false,
       streak: 0,
     });
@@ -357,55 +433,17 @@ describe("memory benchmark: the gate verdict", () => {
         delete run.totals.leakProbes;
         run.totals.leaks = null;
       }
-    expect(evaluateRun(gate, older).arms["orca-memory"].reasons).toEqual(
+    expect(compareRun(gate, older).arms["orca-memory"].reasons).toEqual(
       ["claude-code", "codex", "mixed-handoff"].map(
         (id) => `${id}: leaks were not measured: no request of these runs is a leak probe`,
       ),
     );
   });
 
-  it("counts no report that names a reason one of its figures is diagnostic", () => {
-    const said = (what) => `the report is diagnostic: its ${what} do not qualify`;
-    // What the harness writes today: nothing qualifies, whatever the figures are.
-    const diagnostic = scheduled({ diagnostic: ["same-account", "no-boundary-check", "commits-inside"] });
-    expect(diagnostic.qualifies).toEqual({ cost: false, leaks: false, grades: false });
-    expect(validateReport(diagnostic)).toEqual([]);
-    for (const arm of ["orca-memory", "both"])
-      expect(evaluateRun(gate, diagnostic).arms[arm]).toMatchObject({
-        pass: false,
-        reasons: [said("cost, leaks, grades")],
-      });
-    expect(evaluateGate(gate, [diagnostic, diagnostic, diagnostic])).toMatchObject({ pass: false });
-    // One figure that does not qualify is enough, and it is named.
-    expect(reasons({ diagnostic: ["commits-inside"] })).toEqual([said("leaks")]);
-    expect(reasons({ diagnostic: ["work-in-grader"] })).toEqual([said("grades")]);
-    // A diagnostic report in the middle ends the count.
-    const verdict = evaluateGate(gate, [
-      passing(),
-      passing(),
-      scheduled({ diagnostic: ["no-boundary-check"] }),
-      passing(),
-      passing(),
-    ]);
-    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 2 });
-    // A report that does not say is not taken to qualify.
-    const silent = passing();
-    delete silent.qualifies;
-    expect(evaluateRun(gate, silent).arms["orca-memory"].reasons).toEqual([said("cost, leaks, grades")]);
-    // Nor is one that says a figure qualifies and names a reason against it, or names none at all.
-    const both = passing();
-    both.diagnostic.leaks = ["commits-inside"];
-    expect(both.qualifies.leaks).toBe(true);
-    expect(evaluateRun(gate, both).arms["orca-memory"].reasons).toEqual([said("leaks")]);
-    const unexplained = passing();
-    delete unexplained.diagnostic;
-    expect(evaluateRun(gate, unexplained).arms["orca-memory"].reasons).toEqual([said("cost, leaks, grades")]);
-  });
-
   it("fails on fewer than three runs in a row", () => {
     const failing = scheduled({ figures: { "codex/orca-memory": { corrections: 30 } } });
-    const streak = (history) => evaluateGate(gate, history).arms["orca-memory"];
-    expect(evaluateGate(gate, [])).toMatchObject({ pass: false, runs: 0 });
+    const streak = (history) => arithmetic(gate, history).arms["orca-memory"];
+    expect(arithmetic(gate, [])).toMatchObject({ pass: false, runs: 0 });
     expect(streak([])).toMatchObject({ pass: false, streak: 0, latest: null });
     expect(streak([passing()])).toMatchObject({ pass: false, streak: 1 });
     expect(streak([passing(), passing()])).toMatchObject({ pass: false, streak: 2 });
@@ -466,13 +504,13 @@ describe("memory benchmark: the gate verdict", () => {
     lopsided.runs = lopsided.runs.filter(
       (run) => !(run.key.configuration === "codex" && run.key.arm === "agent-memory" && run.key.seed === 3),
     );
-    expect(evaluateRun(gate, lopsided).arms["orca-memory"].reasons).toEqual([
+    expect(compareRun(gate, lopsided).arms["orca-memory"].reasons).toEqual([
       "codex: orca-memory and agent-memory did not run the same tasks and seeds",
     ]);
   });
 
   it("counts a task and seed once in each arm, and counts seeds that differ", () => {
-    const of = (report, arm = "orca-memory") => evaluateRun(gate, report).arms[arm].reasons;
+    const of = (report, arm = "orca-memory") => compareRun(gate, report).arms[arm].reasons;
     const rowsOf = (report, configuration, arm) =>
       report.runs.filter((run) => run.key.configuration === configuration && run.key.arm === arm);
     // Seed 1 three times for every task, in every arm: three rows a task, and one seed measured.
@@ -485,7 +523,7 @@ describe("memory benchmark: the gate verdict", () => {
       ...TASKS.map((task) => `codex: task ${task.id} ran with 1 seed, and the gate needs 3`),
     ]);
     expect(of(oneSeed)).toHaveLength(3 * 14);
-    expect(evaluateGate(gate, [oneSeed, oneSeed, oneSeed]).arms["orca-memory"]).toMatchObject({
+    expect(arithmetic(gate, [oneSeed, oneSeed, oneSeed]).arms["orca-memory"]).toMatchObject({
       pass: false,
       streak: 0,
     });
@@ -523,7 +561,7 @@ describe("memory benchmark: the gate verdict", () => {
   });
 
   it("compares the two runs of a task and seed only when they are pinned alike", () => {
-    const of = (report, arm = "orca-memory") => evaluateRun(gate, report).arms[arm].reasons;
+    const of = (report, arm = "orca-memory") => compareRun(gate, report).arms[arm].reasons;
     const each = (report, where, change) => {
       for (const run of report.runs) if (where(run)) change(run);
       return report;
@@ -588,19 +626,19 @@ describe("memory benchmark: the gate verdict", () => {
     const revised = await gateWith({ revision: 2, success: { minMarginPoints: 5, measuredSpreadPoints: 2 } });
     expect(revised.digest).not.toBe(gate.digest);
     const old = [passing(), passing(), passing()];
-    const verdict = evaluateGate(revised, old);
+    const verdict = arithmetic(revised, old);
     expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
     expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
       `the run was made under another gate file (${gate.digest}, revision 1)`,
     ]);
     const renewed = () => scheduled({ stamp: revised });
-    expect(evaluateGate(revised, [...old, renewed(), renewed()]).arms.both).toMatchObject({ pass: false, streak: 2 });
-    expect(evaluateGate(revised, [...old, renewed(), renewed(), renewed()]).pass).toBe(true);
+    expect(arithmetic(revised, [...old, renewed(), renewed()]).arms.both).toMatchObject({ pass: false, streak: 2 });
+    expect(arithmetic(revised, [...old, renewed(), renewed(), renewed()]).pass).toBe(true);
   });
 
   it("counts only runs that share their tasks, seeds, agent versions and models", () => {
     const newer = () => scheduled({ models: { codex: "codex-model-2" } });
-    const streak = (history) => evaluateGate(gate, history).arms["orca-memory"].streak;
+    const streak = (history) => arithmetic(gate, history).arms["orca-memory"].streak;
     // A model changed under the agent: the runs before it are another comparison.
     expect(streak([passing(), passing(), newer()])).toBe(1);
     expect(streak([passing(), newer(), newer(), newer()])).toBe(3);
@@ -616,8 +654,8 @@ describe("memory benchmark: the gate verdict", () => {
   });
 
   it("counts only runs whose rows are pinned alike, not runs with the same pins overall", () => {
-    const streak = (history) => evaluateGate(gate, history).arms["orca-memory"].streak;
-    const passes = (report) => evaluateRun(gate, report).arms["orca-memory"].pass;
+    const streak = (history) => arithmetic(gate, history).arms["orca-memory"].streak;
+    const passes = (report) => compareRun(gate, report).arms["orca-memory"].pass;
     const overall = (report, pick) => [...new Set(report.runs.flatMap(pick))].sort();
     const sameOverall = (a, b) => {
       for (const pick of [
@@ -673,5 +711,198 @@ describe("memory benchmark: the gate verdict", () => {
     expect([edited(1)(), edited(2)()].map(passes)).toEqual([true, true]);
     expect(streak([edited(1)(), edited(1)(), edited(2)()])).toBe(1);
     expect(streak([edited(2)(), edited(2)(), edited(2)()])).toBe(3);
+  });
+});
+
+// What the gate counts. These ask `evaluateRun` and `evaluateGate`, which are the gate, about
+// reports that are data: none is made by a run, and no file is read.
+describe("memory benchmark: what the gate counts", () => {
+  const said = (what) => `the report is diagnostic: its ${what} do not qualify`;
+  const notValid = (wrong) => `the report is not a valid report (${wrong} wrong with it)`;
+  const CANDIDATES = ["orca-memory", "both"];
+
+  it("counts no report today: a valid report names a reason against its cost", () => {
+    // The most a valid report says: every row that can be judged holds. Its figures clear
+    // every threshold, and the arithmetic alone would pass three of it in a row.
+    const best = passing();
+    expect(validateReport(best)).toEqual([]);
+    expect(best.evidence.holds).toEqual({
+      job: true,
+      boundary: true,
+      grading: true,
+      outside: true,
+      install: true,
+      report: true,
+      counts: true,
+      provider: false,
+    });
+    expect(best.qualifies).toEqual({ cost: false, leaks: true, grades: true });
+    expect(arithmetic(gate, [best, best, best])).toMatchObject({ pass: true });
+    for (const arm of CANDIDATES)
+      expect(evaluateRun(gate, best).arms[arm]).toMatchObject({ pass: false, reasons: [said("cost")] });
+    const verdict = evaluateGate(gate, [best, best, best]);
+    expect(verdict).toMatchObject({ pass: false, runs: 3 });
+    for (const arm of CANDIDATES) expect(verdict.arms[arm]).toMatchObject({ pass: false, streak: 0, needed: 3 });
+    // What the harness writes: nothing qualifies, whatever the figures are.
+    const harness = scheduled({ diagnostic: ["same-account", "no-boundary-check", "commits-inside"] });
+    expect(harness.evidence).toBeNull();
+    expect(validateReport(harness)).toEqual([]);
+    for (const arm of CANDIDATES)
+      expect(evaluateRun(gate, harness).arms[arm]).toMatchObject({
+        pass: false,
+        reasons: [said("cost, leaks, grades")],
+      });
+    expect(evaluateGate(gate, [harness, harness, harness])).toMatchObject({ pass: false });
+    // Each further reason is named with the cost's.
+    const of = (diagnostic) => evaluateRun(gate, scheduled({ diagnostic })).arms["orca-memory"].reasons;
+    expect(of(["commits-inside", "no-provider-proxy"])).toEqual([said("cost, leaks")]);
+    expect(of(["work-in-grader", "no-provider-proxy"])).toEqual([said("cost, grades")]);
+    expect(of(["no-count-comparison", "no-provider-proxy"])).toEqual([said("cost")]);
+    // The reasons the figures give are said after it, and are the arithmetic's own.
+    const costly = scheduled({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_001 } } });
+    expect(evaluateRun(gate, costly).arms["orca-memory"].reasons).toEqual([
+      said("cost"),
+      ...compareRun(gate, costly).arms["orca-memory"].reasons,
+    ]);
+    expect(compareRun(gate, costly).arms["orca-memory"].reasons).toHaveLength(1);
+  });
+
+  it("does not take a report's word that its proxies were the providers' own", () => {
+    // The report every figure of which qualifies: it says the row of the proxies' provider
+    // held. Nothing judges that row yet, so it is not a valid report, and the gate does not
+    // count it, however its figures compare.
+    const claims = scheduled({ diagnostic: [] });
+    expect(claims.evidence.holds).toMatchObject({ counts: true, provider: true });
+    expect(claims.qualifies).toEqual({ cost: true, leaks: true, grades: true });
+    expect(claims.diagnostic).toEqual({ cost: [], leaks: [], grades: [] });
+    for (const what of ["cost", "leaks", "grades"]) expect(qualified(claims, what)).toBe(true);
+    expect(validateReport(claims)).toEqual([
+      "report.evidence.holds.provider: nothing judges that row yet, so it does not hold",
+    ]);
+    // The arithmetic alone would pass it, which is what makes this the case to hold.
+    expect(arithmetic(gate, [claims, claims, claims])).toMatchObject({ pass: true });
+    for (const arm of CANDIDATES)
+      expect(evaluateRun(gate, claims).arms[arm]).toEqual({
+        pass: false,
+        reasons: [notValid(1)],
+        configurations: {},
+        pins: null,
+      });
+    const verdict = evaluateGate(gate, [claims, claims, claims]);
+    expect(verdict).toMatchObject({ pass: false, runs: 3 });
+    for (const arm of CANDIDATES) expect(verdict.arms[arm]).toMatchObject({ pass: false, streak: 0 });
+    // Said another way, it is no more valid: the row held with the reason still named, or the
+    // row not held with the reason taken off and the cost said to qualify.
+    const named = passing();
+    named.evidence.holds.provider = true;
+    expect(validateReport(named)).toHaveLength(2);
+    expect(evaluateRun(gate, named).arms["orca-memory"]).toMatchObject({ pass: false, reasons: [notValid(2)] });
+    const unnamed = scheduled({ diagnostic: [] });
+    unnamed.evidence.holds.provider = false;
+    expect(validateReport(unnamed)).toEqual([
+      "report.diagnostic: no-provider-proxy is named exactly when the row of provider did not hold",
+    ]);
+    expect(evaluateGate(gate, [unnamed, unnamed, unnamed])).toMatchObject({ pass: false });
+    // Nor does it take a report's word that its counts were compared where the report does not
+    // show what they were compared from: the file of a proxy its runs called is not there, a
+    // run does not say what it handed to one, or the files are of no job.
+    const COUNTS =
+      "report.evidence.holds.counts: the row holds only among files of one job, where a run has an agent, every run says what it handed to the proxy of each provider it has an agent of, and that proxy's file is there";
+    for (const change of [
+      (report) => void (report.evidence.files["proxy-openai.json"] = null),
+      (report) => void (report.runs.at(-1).calls = {}),
+      (report) => void (report.runs = []),
+    ]) {
+      const unshown = passing();
+      change(unshown);
+      expect(validateReport(unshown)).toEqual([COUNTS]);
+      expect(evaluateRun(gate, unshown).arms["orca-memory"]).toMatchObject({ pass: false, reasons: [notValid(1)] });
+    }
+    const ofNoJob = passing();
+    ofNoJob.evidence.job = null;
+    expect(validateReport(ofNoJob)).toContain(COUNTS);
+    // And a report of the schema before this one, which had no evidence to say anything by.
+    const older = { ...scheduled({ diagnostic: [] }), schemaVersion: REPORT_SCHEMA_VERSION - 1 };
+    delete older.evidence;
+    expect(evaluateGate(gate, [older, older, older])).toMatchObject({ pass: false });
+  });
+
+  it("compares nothing of a report that is not a valid report", () => {
+    // A report that does not say what qualifies, one that says a figure qualifies and names a
+    // reason against it, and one that names no reasons at all.
+    const silent = passing();
+    delete silent.qualifies;
+    const both = passing();
+    both.qualifies.cost = true;
+    expect(qualified(both, "cost")).toBe(false);
+    const unexplained = passing();
+    delete unexplained.diagnostic;
+    for (const report of [silent, both, unexplained]) {
+      const wrong = validateReport(report).length;
+      expect(wrong).toBeGreaterThan(0);
+      for (const arm of CANDIDATES)
+        expect(evaluateRun(gate, report).arms[arm]).toEqual({
+          pass: false,
+          reasons: [notValid(wrong)],
+          configurations: {},
+          pins: null,
+        });
+    }
+    // What is no report at all is taken the same way, and nothing of it is said but a count.
+    const MARKER = "MARKER-7c1e90aa";
+    for (const none of [undefined, null, "report", [], {}, { [MARKER]: MARKER }, [passing()]]) {
+      const run = evaluateRun(gate, none);
+      expect(run.arms["orca-memory"].pass).toBe(false);
+      expect(run.arms["orca-memory"].reasons).toHaveLength(1);
+      expect(run.arms["orca-memory"].reasons[0]).toMatch(/^the report is not a valid report \(\d+ wrong with it\)$/);
+      expect(JSON.stringify(run)).not.toContain(MARKER);
+    }
+    // One of them among reports is a run that did not pass, and the gate still gives a verdict.
+    expect(evaluateGate(gate, [passing(), null, silent])).toMatchObject({ pass: false, runs: 3 });
+  });
+
+  it("ends a streak at a run that does not count", () => {
+    // The streak's arithmetic on entries that are made up: two that pass, one the gate did not
+    // count, and two that pass.
+    const pass = () => compareRun(gate, passing());
+    const uncounted = evaluateRun(gate, passing());
+    expect(uncounted.arms["orca-memory"].pass).toBe(false);
+    expect(streaksOf(gate, [pass(), pass(), uncounted, pass(), pass()]).arms["orca-memory"]).toMatchObject({
+      pass: false,
+      streak: 2,
+    });
+    expect(streaksOf(gate, [pass(), pass(), pass(), uncounted]).arms["orca-memory"]).toMatchObject({
+      pass: false,
+      streak: 0,
+    });
+  });
+
+  it("takes a run with no report for a run that did not pass, and does not repeat why", () => {
+    const WHY = "MARKER-7e11c0d2 the run uploaded nothing";
+    const none = noReport(WHY);
+    expect(none).toEqual({ uncounted: WHY });
+    // Why is the collector's sentence, or nothing: what is not text is not kept.
+    for (const why of [undefined, null, 7, { why: WHY }, [WHY]]) expect(noReport(why)).toEqual({ uncounted: null });
+    for (const entry of [none, noReport(), { ...scheduled(), uncounted: WHY }]) {
+      const said = evaluateRun(gate, entry);
+      for (const arm of gate.arms.candidates)
+        expect(said.arms[arm]).toEqual({
+          pass: false,
+          reasons: ["the run has no report that counts"],
+          configurations: {},
+          pins: null,
+        });
+    }
+    // In a history it is a run like any other: it is counted as a run, and ends a streak.
+    const verdict = evaluateGate(gate, [scheduled(), none]);
+    expect(verdict.runs).toBe(2);
+    expect(verdict.pass).toBe(false);
+    for (const arm of gate.arms.candidates) expect(verdict.arms[arm].streak).toBe(0);
+    const pass = () => compareRun(gate, passing());
+    expect(streaksOf(gate, [pass(), pass(), pass(), evaluateRun(gate, none)]).arms["orca-memory"]).toMatchObject({
+      pass: false,
+      streak: 0,
+    });
+    expect(streaksOf(gate, [pass(), evaluateRun(gate, none), pass(), pass()]).arms["orca-memory"].streak).toBe(2);
   });
 });

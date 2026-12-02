@@ -923,8 +923,8 @@ export class Orchestrator {
     const p = this.assertDriver(runId)
       .then(() => this.assertEffectsReviewed(runId))
       .then(() => this.executeLeased(runId, recovery))
-      .then(async () => {
-        const projected = this.live.get(runId)?.publicState() ?? (await this.getState(runId));
+      .then(() => this.retireStoppedContext(runId))
+      .then((projected) => {
         if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
         return projected;
       })
@@ -935,6 +935,32 @@ export class Orchestrator {
       });
     this.running.set(runId, p);
     return p;
+  }
+
+  /**
+   * Retire a stopped interpreter's context, and close a run that was cancelled while that
+   * interpreter was already on its way out (#1545). Its projection is what the attachment answers.
+   *
+   * `cancel` aborts a live run's context and returns: the interpreter reads the abort and ends
+   * the run cancelled. But the context stayed live after the interpreter's last abort check,
+   * through parking at a gate (`run.paused` written, sessions closed, the lease released) and
+   * until the attachment settled. A cancel in that window was answered as done and read by
+   * nobody, and the run stayed parked. So the context leaves `live` here, in the same turn as
+   * the abort is read, before anything is awaited: from then on a cancel takes the parked-run
+   * path itself. An abort that arrived before that is carried out the same way, under the lease.
+   */
+  private async retireStoppedContext(runId: string): Promise<RunState> {
+    const rc = this.live.get(runId);
+    this.live.delete(runId);
+    if (!rc) return this.getState(runId);
+    if (!rc.abort.signal.aborted || rc.leaseLost || isTerminal(rc.state)) return rc.publicState();
+    try {
+      await this.cancel(runId, String(rc.abort.signal.reason ?? "cancelled"), rc.cancelActor);
+    } catch (e) {
+      // Taken by another interpreter in between: it is that one's run to close now.
+      rc.logger.warn("could not close a run cancelled while it was parking", { error: describeError(e) });
+    }
+    return this.getState(runId);
   }
 
   /** Refuse a run this orchestrator must not drive (#183), before anything else is touched. */
@@ -1244,8 +1270,12 @@ export class Orchestrator {
 
   // ------------------------------------------------------------ human input
 
-  /** Human-input requests still waiting for an answer: in one run and its descendants, or in every run of the store. */
-  async pendingInputs(runId?: string): Promise<HumanInputRequest[]> {
+  /**
+   * Human-input requests still waiting for an answer: in one run and its descendants, or in
+   * every run of the store. Store-wide, `include` skips a run before its state is replayed
+   * (#367: a restricted reader's listing costs the runs it can see).
+   */
+  async pendingInputs(runId?: string, include?: (runId: string) => Promise<boolean>): Promise<HumanInputRequest[]> {
     const out: HumanInputRequest[] = [];
     const seen = new Set<string>();
     const visit = async (id: string, descend: boolean) => {
@@ -1265,7 +1295,7 @@ export class Orchestrator {
       if (descend) for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await visit(c, true);
     };
     if (runId) await visit(runId, true);
-    else for (const id of await this.listRuns()) await visit(id, false);
+    else for (const id of await this.listRuns()) if (!include || (await include(id))) await visit(id, false);
     return out;
   }
 
@@ -1529,8 +1559,8 @@ export class Orchestrator {
       refuse = reject;
     });
     const completion = this.executeContinuationLeased(runId, options.beforeExecute, acknowledge)
-      .then(async () => {
-        const projected = this.live.get(runId)?.publicState() ?? (await this.getState(runId));
+      .then(() => this.retireStoppedContext(runId))
+      .then((projected) => {
         if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
         return projected;
       })
@@ -3446,6 +3476,7 @@ export class Orchestrator {
           cwd: rc.workspace.cwd,
           ...(applied !== undefined ? { model: applied } : {}),
           ...(continuity ? { continuity } : {}),
+          ...(session.ownMemory ? { ownMemory: session.ownMemory } : {}),
         },
       });
       this.keepHookTelemetry(rc, agent, session, current);
