@@ -207,7 +207,7 @@ export const WorkflowDraftViewSchema = z.object({
   /** Why publish is refused right now, in a sentence; absent when it is allowed. */
   publishBlocked: z.string().optional(),
   /**
-   * Protocol 2.14 (#1373): present on a draft of a workflow that has never been published,
+   * Protocol 2.30 (#1373): present on a draft of a workflow that has never been published,
    * made by `workflowDrafts.create`. Its base is empty, and publish creates the file.
    */
   created: z
@@ -219,7 +219,7 @@ export const WorkflowDraftViewSchema = z.object({
       /** The pattern to add to `workflows` when it is not covered. */
       pattern: z.string().optional(),
       /**
-       * Protocol 2.15 (#1377): a starter's templates. `kept` ones were already in the workspace
+       * Protocol 2.31 (#1377): a starter's templates. `kept` ones were already in the workspace
        * and are left as they are; the rest are written beside the workflow when it publishes.
        */
       templates: z
@@ -296,7 +296,7 @@ export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
 
 /**
  * Where a new workflow starts from: a blank graph, a copy of a registered workflow, or
- * (protocol 2.15, #1377) one of the app's standard starters, sent whole with the templates it
+ * (protocol 2.31, #1377) one of the app's standard starters, sent whole with the templates it
  * uses, so a daemon that does not ship them still creates it.
  */
 export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
@@ -358,11 +358,11 @@ export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
     result: z.object({ discarded: z.literal(true) }),
   },
   /**
-   * Protocol 2.14 (#1373): a draft of a workflow that does not exist yet. Refused when the id
+   * Protocol 2.30 (#1373): a draft of a workflow that does not exist yet. Refused when the id
    * is taken - by a registered workflow, another new draft or a file at the target path.
    */
   "workflowDrafts.create": { params: WorkflowDraftCreateParamsSchema, result: WorkflowDraftViewSchema },
-  /** Protocol 2.14 (#1373): where a new workflow goes, and the never-published drafts. */
+  /** Protocol 2.30 (#1373): where a new workflow goes, and the never-published drafts. */
   "workflowDrafts.listNew": { params: z.strictObject({}), result: WorkflowDraftListNewResultSchema },
   /** Protocol 2.8 (#183): simulate this revision of the caller's draft; see dry-run.ts. */
   "workflowDrafts.dryRun": { params: WorkflowDraftDryRunParamsSchema, result: WorkflowDraftDryRunResultSchema },

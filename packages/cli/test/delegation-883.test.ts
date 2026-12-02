@@ -1191,7 +1191,9 @@ describe("delegation through a proxy the test controls (#883)", () => {
           const text = chunk.toString("utf8");
           const code = /"ok":false[\s\S]*?"code":"([A-Z_]+)"/.exec(text)?.[1];
           const status = /"status":"([a-z_-]+)"/.exec(text)?.[1];
-          answered.push(`${last} ${code ?? (last === "runs.get" ? status : "ok")}`);
+          // A read says the run's status; a cancel says it too, as the run stood when answered.
+          const ok = last === "runs.get" ? status : last === "runs.cancel" ? `ok (${status})` : "ok";
+          answered.push(`${last} ${code ?? ok}`);
         }
         if (loseReply) {
           // The remote did the work; the answer never arrives.
@@ -1682,8 +1684,20 @@ describe("delegation through a proxy the test controls (#883)", () => {
     proxy.state.rules.answer = undefined;
     await session.close();
     await proxy.close();
-    // The remote run was never cancelled; end it here so it holds nothing.
-    await call(remote, "runs.cancel", { runId: remoteRunId });
+    // The remote run was never cancelled; end it here so it holds nothing. Its interpreter may
+    // hold the lease for a moment, which the remote refuses as RUN_LEASED_ELSEWHERE ("busy
+    // now", as `sendCancel` treats it): send the cancel again until it lands.
+    await until(
+      "the remote run's cancel",
+      async () => {
+        const answer = await remote.call("runs.cancel", { runId: remoteRunId });
+        if (answer.ok) return true;
+        if (answer.error.code === "RUN_LEASED_ELSEWHERE") return undefined;
+        throw new Error(`runs.cancel: ${answer.error.code}: ${answer.error.message}`);
+      },
+      20_000,
+    );
+    expect(await finished(remote, remoteRunId)).toMatchObject({ status: "cancelled" });
   }, 60_000);
 
   it("refuses an artifact copy that does not match the remote's record of it", async () => {

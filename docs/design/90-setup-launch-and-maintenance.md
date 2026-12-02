@@ -106,7 +106,7 @@ folder too; otherwise the daemon's refusal names it. Create writes nothing: `tem
 session's one draft, listed with the prompt templates as "draft", and the editor's reviewed
 Save creates the file without overwriting one. The daemon's refusal (the id or a file already
 there) is shown as it says it, and the sheet stays open. Offered only where the daemon serves
-`templates.create` (protocol 2.17), and only while no other source is unsaved.
+`templates.create` (protocol 2.33), and only while no other source is unsaved.
 
 The app calls them **prompt templates** everywhere (#1381): never "instruction template",
 "template source" or "templates and packs". The editor is for authoring prompt templates. It

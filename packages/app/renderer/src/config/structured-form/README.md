@@ -31,7 +31,7 @@ the older flat form it replaced was removed in #1367.
 The daemon sends each field's `presentation` (label, tier, group, help) on the form schema,
 from the shared table in `packages/protocol/src/config-presentation.ts`, so every client
 draws the same settings. The app takes the daemon's values where they are present, and falls
-back to the same table for a daemon from before protocol 2.19. Two drawing hints are not
+back to the same table for a daemon from before protocol 2.35. Two drawing hints are not
 sent: which custom control draws a key (`control`, the app's own) and where a key is drawn
 with the rest of its group (`drawnIn`, read from the shared table).
 

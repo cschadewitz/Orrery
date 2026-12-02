@@ -3,7 +3,7 @@
  * so what the inspector shows is exactly the prompt the dry run recorded for the step, with the
  * instruction paragraph and deliverables block the engine appends.
  *
- * A dry run returns its rendered prompts to the caller only (protocol 2.16), so the preview lasts
+ * A dry run returns its rendered prompts to the caller only (protocol 2.32), so the preview lasts
  * as long as the editor keeps that answer. Steps inside a nested graph run as child runs; their
  * prompts are in the dry run panel.
  */

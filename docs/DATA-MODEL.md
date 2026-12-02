@@ -70,6 +70,19 @@ agent | human | api | system` (+ `runId`, `artifactId`, `actor`). Types: `plan.c
 same way as a run's event log: an append holds `plans/<planId>.jsonl.lock` while it numbers
 and writes the record, so two processes over one store extend one journal.
 
+## Memory entry and journal (`model/memory.ts`, `model/memory-events.ts`)
+
+Incubating behind the `project-memory` flag (#1387); nothing reads it yet. The design is
+[ADR 0012](adr/0012-project-memory.md). A `MemoryEntry` (`mem_…`) has `kind`, `owner`
+(`{kind: shared}` \| `{kind: user, principal}`), `place` (`{kind: everywhere}` \|
+`{kind: project, workspace}` by workspace identity \| `{kind: repo, repo}` by `repoIdentity`: `github.com/owner/name` on github.com, the remote's transport and path as written elsewhere),
+`text`, `why`, `topic`, `sources` (at least one), `trust`, `level` (`L1`–`L3`), `status`
+(`proposed | active | stale | superseded`), `visibility`, `validFrom`, `lastConfirmed`,
+`supersedes` / `supersededBy` and `copyOf` / `copies`. The journal (`mev_…`, gap-free `seq` from
+0) holds `memory.added/activated/confirmed/marked-stale/superseded/level-moved/forgotten`;
+`reduceMemory` (`memory/reduce.ts`) folds it into the entries, and `memoryInScope` /
+`selectMemory` (`memory/scope.ts`) decide what a session may read.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
@@ -192,7 +205,7 @@ does (`composeAgentPrompt` in `core/src/template/deliverables.ts`: the rendered 
 paragraph that fences the turn to its inputs and output slot, and the deliverables block), with
 deliverable paths under the placeholder workspace. Its `step.completed` data keeps only
 `promptHash` of that text (before #1380, a hash of the task alone). The text itself is never
-persisted: the simulation holds it in memory, and since protocol 2.16 the `workflowDrafts.dryRun`
+persisted: the simulation holds it in memory, and since protocol 2.32 the `workflowDrafts.dryRun`
 answer, and only that answer, returns it as `simulatedPrompts` (`{ prompts: [{ runId, nodeId,
 text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most 64 KiB as
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past

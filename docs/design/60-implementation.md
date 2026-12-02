@@ -765,7 +765,7 @@ screen already holds is its own write coming back and is dropped.
 of a file has to show the file and a redacted `text` written back would destroy what it hid.
 
 **Where field labels come from.** The daemon sends each field's label, tier, group and help on
-the form schema (protocol 2.19, `packages/protocol/src/config-presentation.ts`), so every
+the form schema (protocol 2.35, `packages/protocol/src/config-presentation.ts`), so every
 client draws the same settings; the app falls back to the same table for an older daemon.
 `config.get` still sends the flat schema description to a client that does not pass
 `flatSchema: false`, which today's app does, until the next protocol major removes it.

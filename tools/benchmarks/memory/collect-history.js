@@ -3,7 +3,7 @@
  * verdict over it (#1392, step 5: "The job's evidence" in
  * docs/performance/memory-benchmark/CREDENTIALS.md).
  *
- *   node tools/benchmarks/memory/collect-history.js [--runs 20] [--out verdict.json]
+ *   node tools/benchmarks/memory/collect-history.js [--runs 20] [--job job.json] [--out verdict.json]
  *
  * It asks GitHub (github.js) for the latest completed runs of the scheduled workflow on the
  * main branch that the schedule started, and of each one for the artifacts listed under it,
@@ -22,6 +22,12 @@
  * verdict could not be made (no `jq`), the file could not be written, or it was not called as
  * above. A 2 is no finding about any run, and nothing is printed of the runs that were judged
  * before it: a history that is not whole is no history. It does not write over a file.
+ *
+ * Given the file of the job it is asked in (`--job job.json` of job.js, with `--out`), the
+ * verdict it writes names that job, as every file does that a program of a job writes of it.
+ * The file is read before anything else is: one that does not hold a job is one more way that
+ * nothing was found out, and then the token is not looked for and GitHub is asked nothing.
+ * The job named is the one that asked. It is none of the runs the history is of.
  *
  * It needs `GITHUB_REPOSITORY` and a token that may read the repository's runs and contents
  * (`GITHUB_TOKEN`). The token is sent to GitHub's API (`GITHUB_API_URL`, an `https` address)
@@ -43,11 +49,12 @@ import { parseArgs } from "node:util";
 import { evaluateGate, loadGate, uncounted } from "./gate.js";
 import { ASKED, NotAnswered, RUNS_AT_MOST, githubApi } from "./github.js";
 import { HISTORY_PROBLEMS, artifactToRead, entryOf, scheduledRun } from "./history.js";
+import { readJob } from "./job.js";
 import { AGAIN_PROBLEMS, ARTIFACT_BYTES } from "./qualify.js";
 import { stoppedAt, where } from "./sandbox/stopped.js";
 
 /** Where the program can be stopped: one of these is said, with a code. */
-export const STAGES = ["checkout", ...ASKED, "verdicts", "writing"];
+export const STAGES = ["job", "checkout", ...ASKED, "verdicts", "writing"];
 /** How many runs are asked for where no number is given. */
 export const RUNS = 20;
 
@@ -114,7 +121,7 @@ export function render(history, verdict) {
   ].join("\n");
 }
 
-export const USAGE = "usage: collect-history.js [--runs N] [--out FILE]\n";
+export const USAGE = "usage: collect-history.js [--runs N] [--job FILE] [--out FILE]\n";
 
 /**
  * The program. `argv` is its arguments and `env` its environment; `fetch` and `verdict` are
@@ -126,18 +133,23 @@ export async function main({ argv, env, fetch, verdict, out, err }) {
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { runs: { type: "string", default: String(RUNS) }, out: { type: "string" } },
+      options: { runs: { type: "string", default: String(RUNS) }, job: { type: "string" }, out: { type: "string" } },
     }));
   } catch {
     values = null;
   }
   const count = /^[1-9][0-9]{0,2}$/.test(values?.runs ?? "") ? Number(values.runs) : 0;
-  if (values === null || count < 1 || count > RUNS_AT_MOST) {
+  // The job is named in what is written, so its file is given only where something is.
+  const named = values?.job === undefined || values.out !== undefined;
+  if (values === null || !named || count < 1 || count > RUNS_AT_MOST) {
     err(USAGE);
     return 2;
   }
-  let stage = "checkout";
+  let stage = "job";
   try {
+    // The job's file first: where it holds no job, nothing else is read and nothing is asked.
+    const job = values.job === undefined ? undefined : readJob(values.job);
+    stage = "checkout";
     const gate = loadGate();
     const repository = env.GITHUB_REPOSITORY;
     const api = githubApi({ repository, token: env.GITHUB_TOKEN, url: env.GITHUB_API_URL || undefined, fetch });
@@ -154,7 +166,8 @@ export async function main({ argv, env, fetch, verdict, out, err }) {
         report: !Object.hasOwn(entry, "uncounted"),
         why: Object.hasOwn(entry, "uncounted") ? ownWords(entry.uncounted) : null,
       }));
-      writeFileSync(values.out, `${JSON.stringify({ verdict: said, runs }, null, 2)}\n`, { flag: "wx" });
+      const found = job === undefined ? { verdict: said, runs } : { job, verdict: said, runs };
+      writeFileSync(values.out, `${JSON.stringify(found, null, 2)}\n`, { flag: "wx" });
     }
     out(`${render(history, said)}\n`);
     return said.pass ? 0 : 1;

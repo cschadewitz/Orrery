@@ -32,7 +32,7 @@ export interface FieldMetadata {
     | { readonly state: "available"; readonly value: unknown }
     | { readonly state: "withheld" }
     | { readonly state: "metadata-unavailable" };
-  /** How the daemon says to present this key (#1367, protocol 2.18). Absent from an older daemon. */
+  /** How the daemon says to present this key (#1367, protocol 2.34). Absent from an older daemon. */
   readonly presentation?: ConfigFieldWirePresentation | undefined;
 }
 export type FieldShape = FieldMetadata &

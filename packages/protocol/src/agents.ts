@@ -119,15 +119,15 @@ export const AgentViewSchema = z.object({
   id: z.string(),
   /**
    * The display name `agents[].name` sets, when it sets one (#1369). Absent from a daemon
-   * before 2.18 and for an agent with no name: the card shows the id alone.
+   * before 2.34 and for an agent with no name: the card shows the id alone.
    */
   name: z.string().optional(),
-  /** What it is (`agentKindOf`), for a card's kind line (#1369). Absent from a daemon before 2.18. */
+  /** What it is (`agentKindOf`), for a card's kind line (#1369). Absent from a daemon before 2.34. */
   kind: z.string().optional(),
   /**
    * The executable `agents[].command` names, exactly as configured and without its arguments
    * or environment, which are never on this view (#1369). Absent for an `orca-daemon` agent,
-   * which has no process of its own, and from a daemon before 2.18.
+   * which has no process of its own, and from a daemon before 2.34.
    */
   command: z.string().optional(),
   /** `agents[].defaultModel`: the model a run gets when it chooses none (#1369). */
@@ -258,7 +258,7 @@ export const AgentsPingResultSchema = z.object({
 export type AgentsPingResult = z.infer<typeof AgentsPingResultSchema>;
 
 /**
- * `agents.detect` (2.20, #1370): whether an agent's command resolves on the daemon's own machine.
+ * `agents.detect` (2.36, #1370): whether an agent's command resolves on the daemon's own machine.
  *
  * The Connect an agent sheet asks the daemon rather than the app's own computer, so the answer
  * describes the machine the agent would run on, which for a remote daemon is not the app's. The
