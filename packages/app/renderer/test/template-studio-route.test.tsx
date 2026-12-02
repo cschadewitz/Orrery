@@ -38,21 +38,26 @@ function mount(
   stubMatchMedia(1440);
   const fake = fakeBridge();
   const target = { workspaceId: "workspace", instanceId: "daemon" };
+  let epoch = 1;
+  const targetListeners = new Set<() => void>();
   fake.bridge.daemonConnection = {
     read: () => ({
-      epoch: 1,
+      epoch,
       identity: target,
       url: "http://localhost:7001",
       source: "bundled",
       environmentOverride: false,
     }),
-    subscribe: () => () => {},
+    subscribe: (listener: () => void) => {
+      targetListeners.add(listener);
+      return () => void targetListeners.delete(listener);
+    },
     show: () => {},
     onShow: () => () => {},
     connect: async () => ({ ok: true }),
     cancel: () => {},
     activate: () => {},
-  };
+  } as unknown as NonNullable<typeof fake.bridge.daemonConnection>;
   const methods = [
     "config.get",
     "config.set",
@@ -64,6 +69,7 @@ function mount(
     "templates.publish",
     "templates.assign",
     "templates.history",
+    ...(workflowDrafts ? ["workflowDrafts.get"] : []),
   ];
   fake.connect({
     ...fake.connection,
@@ -292,7 +298,20 @@ function mount(
   const refuseApply = (errors: { path: string; message: string }[]) => {
     applyErrors = errors;
   };
-  return { calls, withdraw, external, opened, refuseApply, release: () => release?.() };
+  return {
+    calls,
+    withdraw,
+    external,
+    opened,
+    refuseApply,
+    release: () => release?.(),
+    fake,
+    retarget: () => {
+      epoch += 1;
+      for (const listener of targetListeners) listener();
+    },
+    regrant: () => fake.connect({ ...fake.connection, authority: (fake.connection.authority ?? 0) + 1 }),
+  };
 }
 const edit = async () => {
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
@@ -465,6 +484,57 @@ describe("Insert variable opened from a step (#1380)", () => {
     control.setSelectionRange(at, at);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /The design input of review/ }));
     await waitFor(() => expect(control.value).toBe(source + "{{ inputs.design.content }}"));
+  });
+
+  const fromStep = { workflowId: "review-work", nodeId: "review" };
+  /** What Insert variable offers from the step, after the menu is opened and closed again. */
+  const offered = async () => {
+    const { menu, labels } = await menuLabels();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    return labels.filter((label) => / input of review/.test(label));
+  };
+
+  it("never stands the published workflow in for a draft read that was refused", async () => {
+    const published: string[] = [];
+    const f = mount(false, false, [], false, "sdlc/review", source, fromStep, () => ({
+      ok: false,
+      error: { code: "AUTH_FORBIDDEN", message: "Refused" },
+    }));
+    f.fake.script({
+      "workflows.get": ({ id }: { id: string }) => {
+        published.push(id);
+        return { ok: false, error: { code: "WORKFLOW_NOT_FOUND", message: "none" } };
+      },
+    });
+    await screen.findByRole("textbox", { name: /^Prompt template text/ });
+    await act(async () => {});
+    expect(await offered()).toEqual([]);
+    expect(published).toEqual([]);
+  });
+
+  it("reads the published workflow when there is no draft", async () => {
+    const f = mount(false, false, [], false, "sdlc/review", source, fromStep, () => ({
+      ok: true,
+      result: { draft: null, editable: true },
+    }));
+    f.fake.script({
+      "workflows.get": () => ({
+        ok: true,
+        result: {
+          workflow: {
+            id: "review-work",
+            name: "Review",
+            version: "1",
+            start: "review",
+            nodes: [{ id: "review", type: "agent", fields: { inputs: [{ kind: "x", as: "published" }] } }],
+            edges: [],
+          },
+          asOf: "2026-12-02T10:00:00Z",
+        },
+      }),
+    });
+    await screen.findByRole("textbox", { name: /^Prompt template text/ });
+    await waitFor(async () => expect(await offered()).toEqual([expect.stringContaining("The published input")]));
   });
 });
 it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#1473 review)", async () => {
