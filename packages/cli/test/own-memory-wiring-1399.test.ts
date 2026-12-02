@@ -89,8 +89,9 @@ describe("with project memory on", () => {
     expect(session.ownMemory).toEqual({
       asked: "off",
       switch: "claude-code-settings",
-      state: "off",
-      observed: true,
+      sent: "off",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
       agentInfo: CLAUDE,
     });
   });
@@ -107,7 +108,12 @@ describe("with project memory on", () => {
         },
       },
     });
-    expect(session.ownMemory).toMatchObject({ asked: "on", state: "on", switch: "claude-code-settings" });
+    expect(session.ownMemory).toMatchObject({
+      asked: "on",
+      sent: "on",
+      effect: "unknown",
+      switch: "claude-code-settings",
+    });
   });
 
   it("switches Codex's memories through its CODEX_CONFIG, keeping the agent's own", async () => {
@@ -118,13 +124,14 @@ describe("with project memory on", () => {
     expect(session.ownMemory).toEqual({
       asked: "off",
       switch: "codex-config",
-      state: "off",
-      observed: true,
+      sent: "off",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
       agentInfo: CODEX,
     });
   });
 
-  it("records memory as on for an agent it has no switch for, and starts it all the same", async () => {
+  it("assumes memory on for an agent it has no switch for, and starts it all the same", async () => {
     vi.stubEnv("ORCA_INCUBATING", "project-memory");
     const gemini = { name: "gemini-cli", version: "0.40.0" };
     const { session, seen } = await open(gemini);
@@ -132,8 +139,8 @@ describe("with project memory on", () => {
     expect(session.ownMemory).toEqual({
       asked: "off",
       switch: "none",
-      state: "on",
-      observed: false,
+      effect: "assumed-on",
+      acceptanceCoveredAdapter: false,
       agentInfo: gemini,
     });
   });
@@ -143,6 +150,6 @@ describe("with project memory on", () => {
     const host = new SshHost(SshHostSchema.parse({ id: "box", type: "ssh", host: "box.example" }));
     const { session, seen } = await open(CODEX, {}, { host });
     expect(seen.options!.env).toBeUndefined();
-    expect(session.ownMemory).toMatchObject({ switch: "none", state: "on" });
+    expect(session.ownMemory).toMatchObject({ switch: "none", effect: "assumed-on" });
   });
 });

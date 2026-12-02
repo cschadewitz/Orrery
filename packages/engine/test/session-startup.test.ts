@@ -106,8 +106,9 @@ it("records what the session factory did about the agent's own memory, and nothi
   const ownMemory = {
     asked: "off" as const,
     switch: "claude-code-settings" as const,
-    state: "off" as const,
-    observed: true,
+    sent: "off" as const,
+    effect: "unknown" as const,
+    acceptanceCoveredAdapter: true,
     agentInfo: { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" },
   };
   let n = 0;

@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, OWN_MEMORY_OBSERVED, openAcpSession } from "@orca/agents";
+import { LocalHost, OWN_MEMORY_ACCEPTANCE_PAIRS, openAcpSession } from "@orca/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 import { modelStandIn, script, type ModelStandIn } from "./codex-model-stand-in.js";
 
@@ -111,12 +111,14 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
     };
   }
 
-  it("runs the adapter version the switch was observed on", async () => {
+  it("runs an adapter version in the acceptance pairs", async () => {
     const pkg = JSON.parse(await readFile(join(ADAPTER!, "..", "..", "package.json"), "utf8")) as {
       name: string;
       version: string;
     };
-    expect(OWN_MEMORY_OBSERVED).toContainEqual(expect.objectContaining({ adapter: pkg.name, version: pkg.version }));
+    expect(OWN_MEMORY_ACCEPTANCE_PAIRS).toContainEqual(
+      expect.objectContaining({ adapter: pkg.name, version: pkg.version }),
+    );
   });
 
   it("with project memory off, starts Codex as configured: its memories on reach the model", async () => {
@@ -128,12 +130,24 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
     await writeFile(join(codexHome, "config.toml"), "[features]\nmemories = true\n");
     const seen = await probe({ flag: true });
     expect(seen).toMatchObject({ remembered: false, instructions: true });
-    expect(seen.record).toMatchObject({ asked: "off", switch: "codex-config", state: "off", observed: true });
+    expect(seen.record).toMatchObject({
+      asked: "off",
+      switch: "codex-config",
+      sent: "off",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
+    });
   });
 
   it("with ownMemory: on, switches them on although they ship off", async () => {
     const seen = await probe({ flag: true, agent: { ownMemory: "on" } });
     expect(seen).toMatchObject({ remembered: true, instructions: true });
-    expect(seen.record).toMatchObject({ asked: "on", switch: "codex-config", state: "on", observed: true });
+    expect(seen.record).toMatchObject({
+      asked: "on",
+      switch: "codex-config",
+      sent: "on",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
+    });
   });
 });

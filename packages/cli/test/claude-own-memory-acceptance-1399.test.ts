@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, OWN_MEMORY_OBSERVED, openAcpSession } from "@orca/agents";
+import { LocalHost, OWN_MEMORY_ACCEPTANCE_PAIRS, openAcpSession } from "@orca/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 const ADAPTER = process.env["ORCA_CLAUDE_ADAPTER"];
@@ -162,12 +162,14 @@ describe.skipIf(ADAPTER === undefined)("Claude Code's own memory under project m
     };
   }
 
-  it("runs the adapter version the switch was observed on", async () => {
+  it("runs an adapter version in the acceptance pairs", async () => {
     const pkg = JSON.parse(await readFile(join(ADAPTER!, "..", "..", "package.json"), "utf8")) as {
       name: string;
       version: string;
     };
-    expect(OWN_MEMORY_OBSERVED).toContainEqual(expect.objectContaining({ adapter: pkg.name, version: pkg.version }));
+    expect(OWN_MEMORY_ACCEPTANCE_PAIRS).toContainEqual(
+      expect.objectContaining({ adapter: pkg.name, version: pkg.version }),
+    );
   });
 
   it("with project memory off, starts Claude Code as it ships: what it remembered reaches the model", async () => {
@@ -178,7 +180,13 @@ describe.skipIf(ADAPTER === undefined)("Claude Code's own memory under project m
   it("with project memory on, switches Claude Code's memory off and still reads CLAUDE.md", async () => {
     const seen = await probe({ flag: true });
     expect(seen).toMatchObject({ remembered: false, toldOfMemoryDir: false, instructions: true });
-    expect(seen.record).toMatchObject({ asked: "off", switch: "claude-code-settings", state: "off", observed: true });
+    expect(seen.record).toMatchObject({
+      asked: "off",
+      switch: "claude-code-settings",
+      sent: "off",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
+    });
   });
 
   it("keeps it off when the user's, project and local settings and the agent's environment switch it on", async () => {
@@ -198,6 +206,12 @@ describe.skipIf(ADAPTER === undefined)("Claude Code's own memory under project m
     );
     const seen = await probe({ flag: true, agent: { ownMemory: "on" }, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } });
     expect(seen).toMatchObject({ remembered: true, toldOfMemoryDir: true, instructions: true });
-    expect(seen.record).toMatchObject({ asked: "on", switch: "claude-code-settings", state: "on", observed: true });
+    expect(seen.record).toMatchObject({
+      asked: "on",
+      switch: "claude-code-settings",
+      sent: "on",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
+    });
   });
 });

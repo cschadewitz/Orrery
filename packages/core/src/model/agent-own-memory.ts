@@ -25,22 +25,47 @@ export const AgentOwnMemorySwitchSchema = z.enum(["claude-code-settings", "codex
 export type AgentOwnMemorySwitch = z.infer<typeof AgentOwnMemorySwitchSchema>;
 
 /** What ORCA did about a session's own agent memory (`agent.session.opened`'s `ownMemory`). */
-export const AgentOwnMemoryRecordSchema = z.strictObject({
-  /** What project memory asked for: the agent's `ownMemory`, `off` when it sets none. */
-  asked: AgentOwnMemoryModeSchema,
-  switch: AgentOwnMemorySwitchSchema,
-  /**
-   * `off` only when ORCA set the agent's switch to off. Anything else is `on`: with no switch
-   * set, whatever memory the agent keeps for itself is taken to be on.
-   */
-  state: AgentOwnMemoryModeSchema,
-  /**
-   * Whether the agent's adapter, at the version it reported at `initialize`, is one ORCA's
-   * acceptance run observed the switch on. A switch set on another version is still set, but
-   * not observed to hold.
-   */
-  observed: z.boolean(),
-  /** The adapter's name and version from `initialize`; absent when it reported none. */
-  agentInfo: z.strictObject({ name: z.string().max(200), version: z.string().max(100) }).optional(),
-});
+export const AgentOwnMemoryRecordSchema = z
+  .strictObject({
+    /** What project memory asked for: the agent's `ownMemory`, `off` when it sets none. */
+    asked: AgentOwnMemoryModeSchema,
+    /** The agent's switch ORCA set, or `none`. */
+    switch: AgentOwnMemorySwitchSchema,
+    /**
+     * The value ORCA sent in that switch: what it requested, not what took effect. Absent with
+     * `switch: none`.
+     */
+    sent: AgentOwnMemoryModeSchema.optional(),
+    /**
+     * What ORCA can say about the agent's own memory in this session, which it never observes:
+     * `assumed-on` when it set no switch (whatever memory the agent keeps for itself is taken to
+     * be on), `unknown` when it sent one, since something ORCA does not read can still overrule
+     * it (Claude Code's managed policy settings, say). Neither value is evidence of what reached
+     * the model; nothing in this record is.
+     */
+    effect: z.enum(["assumed-on", "unknown"]),
+    /**
+     * Historical evidence, not an observation of this session: whether the adapter name and
+     * version reported at `initialize` are a pair ORCA's acceptance probes ran the switch on
+     * (`OWN_MEMORY_ACCEPTANCE_PAIRS` in `@orca/agents`). Taken from what the adapter says of
+     * itself; the agent runtime behind the adapter, and its version, are not checked.
+     */
+    acceptanceCoveredAdapter: z.boolean(),
+    /** The adapter's name and version from `initialize`; absent when it reported none. */
+    agentInfo: z.strictObject({ name: z.string().max(200), version: z.string().max(100) }).optional(),
+  })
+  // A record says one thing: a switch sent has a value and an unknown effect; no switch has
+  // neither and is assumed on.
+  .refine((r) => (r.switch === "none") === (r.sent === undefined), {
+    message: "sent is the value of the switch ORCA set, and only that",
+    path: ["sent"],
+  })
+  .refine((r) => (r.switch === "none") === (r.effect === "assumed-on"), {
+    message: "effect is assumed-on exactly when ORCA set no switch, and unknown when it sent one",
+    path: ["effect"],
+  })
+  .refine((r) => r.switch !== "none" || !r.acceptanceCoveredAdapter, {
+    message: "acceptance coverage is of a switch; with none there is nothing it covers",
+    path: ["acceptanceCoveredAdapter"],
+  });
 export type AgentOwnMemoryRecord = z.infer<typeof AgentOwnMemoryRecordSchema>;

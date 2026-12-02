@@ -395,7 +395,12 @@ describe("installing the hook", () => {
       expect(settings["hooks"]).toBeDefined();
       expect(settings["autoMemoryEnabled"]).toBe(false);
       expect(settings["env"]).toEqual({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
-      expect(session.ownMemory).toMatchObject({ asked: "off", switch: "claude-code-settings", state: "off" });
+      expect(session.ownMemory).toMatchObject({
+        asked: "off",
+        switch: "claude-code-settings",
+        sent: "off",
+        effect: "unknown",
+      });
       await session.close();
     } finally {
       vi.unstubAllEnvs();
@@ -746,8 +751,9 @@ describe("installing the hook in Codex (#705)", () => {
         expect(session.ownMemory).toEqual({
           asked: "off",
           switch: "codex-config",
-          state: "off",
-          observed: true,
+          sent: "off",
+          effect: "unknown",
+          acceptanceCoveredAdapter: true,
           agentInfo: CODEX,
         });
         await session.close();

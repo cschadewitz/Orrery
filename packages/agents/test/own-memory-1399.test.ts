@@ -10,7 +10,7 @@ import {
   codexOwnMemoryConfig,
   ownMemoryLaunch,
   ownMemoryRecord,
-  OWN_MEMORY_OBSERVED,
+  OWN_MEMORY_ACCEPTANCE_PAIRS,
 } from "../src/agent-profiles/own-memory.js";
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
@@ -131,44 +131,47 @@ describe("Codex's switch", () => {
 });
 
 describe("the record", () => {
-  it("says the switch ORCA set, and whether it was observed on that version", async () => {
+  it("says what ORCA sent, never that it took effect, and names the acceptance coverage apart", async () => {
     const launch = ownMemoryLaunch({ agent: agent(), mode: "off", local: true, daemonEnv: {} });
     await launch.sessionMeta(undefined)(CLAUDE, ext, 1);
     expect(launch.record()).toEqual({
       asked: "off",
       switch: "claude-code-settings",
-      state: "off",
-      observed: true,
+      sent: "off",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
       agentInfo: CLAUDE,
     });
     expect(ownMemoryRecord("on", CODEX, true)).toEqual({
       asked: "on",
       switch: "codex-config",
-      state: "on",
-      observed: true,
+      sent: "on",
+      effect: "unknown",
+      acceptanceCoveredAdapter: true,
       agentInfo: CODEX,
     });
     expect(ownMemoryRecord("off", { ...CODEX, version: "2.10.0" }, true)).toMatchObject({
       switch: "codex-config",
-      state: "off",
-      observed: false,
+      sent: "off",
+      effect: "unknown",
+      acceptanceCoveredAdapter: false,
     });
   });
 
-  it("says memory was on where ORCA set no switch", () => {
+  it("assumes memory on where ORCA set no switch", () => {
     expect(ownMemoryRecord("off", GEMINI, true)).toEqual({
       asked: "off",
       switch: "none",
-      state: "on",
-      observed: false,
+      effect: "assumed-on",
+      acceptanceCoveredAdapter: false,
       agentInfo: GEMINI,
     });
-    expect(ownMemoryRecord("off", CODEX, false)).toMatchObject({ switch: "none", state: "on" });
+    expect(ownMemoryRecord("off", CODEX, false)).toMatchObject({ switch: "none", effect: "assumed-on" });
     expect(ownMemoryRecord("off", undefined, true)).toEqual({
       asked: "off",
       switch: "none",
-      state: "on",
-      observed: false,
+      effect: "assumed-on",
+      acceptanceCoveredAdapter: false,
     });
     // Before the agent has said who it is.
     expect(ownMemoryLaunch({ agent: agent(), mode: "off", local: true }).record()).toMatchObject({ switch: "none" });
@@ -180,7 +183,7 @@ describe("the record", () => {
   });
 
   it("lists the pairs the acceptance runs pin", () => {
-    expect(OWN_MEMORY_OBSERVED.map((o) => `${o.adapter}@${o.version}`)).toEqual([
+    expect(OWN_MEMORY_ACCEPTANCE_PAIRS.map((o) => `${o.adapter}@${o.version}`)).toEqual([
       "@agentclientprotocol/claude-agent-acp@0.109.1",
       "@agentclientprotocol/codex-acp@2.9.0",
     ]);

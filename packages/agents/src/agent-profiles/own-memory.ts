@@ -30,8 +30,12 @@
  * Instruction files (`CLAUDE.md`, `AGENTS.md`) are not touched: both agents read them either
  * way, as far as their own settings let them (`claudeCode.settingSources` without `project`
  * leaves CLAUDE.md out, as before). Agents ORCA has no switch for start as they always do, and
- * the record says their own memory was on. Versions other than the observed ones get the same
- * switch, recorded as not observed.
+ * the record says their own memory is assumed on. Other versions of the two get the same
+ * switch, recorded as outside the acceptance pairs.
+ *
+ * The record says what ORCA sent, never that it took effect: ORCA does not watch the agent's
+ * own memory during a session, and something it does not read (Claude Code's managed policy
+ * settings) can overrule the switch. So a switch sent is recorded with effect `unknown`.
  */
 import { isSecretRef, type AgentOwnMemoryMode, type AgentOwnMemoryRecord, type AgentSpec } from "@orca/core";
 import type { OpenSessionOptions } from "../acp-session.js";
@@ -41,8 +45,11 @@ import { CLAUDE_ADAPTER_NAMES, CODEX_ADAPTER_NAMES } from "../native-tool-hook-s
 type SessionMeta = NonNullable<OpenSessionOptions["sessionMeta"]>;
 type AgentInfo = { name: string; version: string };
 
-/** The adapter versions the switches were observed on, by the adapter's `initialize` name. */
-export const OWN_MEMORY_OBSERVED: readonly { adapter: string; version: string; runtime: string }[] = [
+/**
+ * The adapter versions the acceptance probes ran the switches on, by the adapter's
+ * `initialize` name: historical evidence for those versions, not a check of any one session.
+ */
+export const OWN_MEMORY_ACCEPTANCE_PAIRS: readonly { adapter: string; version: string; runtime: string }[] = [
   { adapter: "@agentclientprotocol/claude-agent-acp", version: "0.109.1", runtime: "Claude Code 2.1.330" },
   { adapter: "@agentclientprotocol/codex-acp", version: "2.9.0", runtime: "Codex 0.171.0" },
 ];
@@ -140,12 +147,15 @@ export function ownMemoryRecord(
   const set = (sw: "claude-code-settings" | "codex-config"): AgentOwnMemoryRecord => ({
     asked: mode,
     switch: sw,
-    state: mode,
-    observed: OWN_MEMORY_OBSERVED.some((o) => o.adapter === agentInfo?.name && o.version === agentInfo.version),
+    sent: mode,
+    effect: "unknown",
+    acceptanceCoveredAdapter: OWN_MEMORY_ACCEPTANCE_PAIRS.some(
+      (o) => o.adapter === agentInfo?.name && o.version === agentInfo.version,
+    ),
     ...info,
   });
   if (agentInfo !== undefined && CLAUDE_ADAPTER_NAMES.includes(agentInfo.name)) return set("claude-code-settings");
   if (agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name) && codexConfigSet)
     return set("codex-config");
-  return { asked: mode, switch: "none", state: "on", observed: false, ...info };
+  return { asked: mode, switch: "none", effect: "assumed-on", acceptanceCoveredAdapter: false, ...info };
 }
