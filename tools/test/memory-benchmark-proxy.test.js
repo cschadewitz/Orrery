@@ -7,7 +7,7 @@
  * takes a canary and no key, and the tests look for the canary everywhere it must not be.
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
@@ -1052,6 +1052,132 @@ describe("memory benchmark: the provider proxy", () => {
       await expect(proxyFor(upstream, { job })).rejects.toThrow("not a job: ");
   });
 
+  it("says it is closed only when every call it took is accounted for, and takes no more work while it closes", async () => {
+    // A stand-in provider that answers when the test lets it: the call is in flight until then.
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const upstream = await provider(async () => {
+      await held;
+      return { body: { usage: USAGE } };
+    });
+    const stateFile = join(scratch, "state-closing.json");
+    // Room under the ceiling for one call's worst case, so that a second one waits.
+    const proxy = await proxyFor(upstream, { stateFile, job: JOB, ceilingMicroUsd: WORST });
+    const written = async () => JSON.parse(await readFile(stateFile, "utf8"));
+
+    const inFlight = call(proxy);
+    await until(() => upstream.seen.length === 1);
+    const waiting = call(proxy);
+    await until(() => proxy.state().waiting === 1);
+    // A third call, to the path that is not billed and so waits for no room. The proxy has taken
+    // its headers and its body has not come: the proxy says "continue" once it handles the
+    // call, and the body is sent after closing has begun.
+    const body = JSON.stringify({ model: "model-a" });
+    const late = request({
+      socketPath: proxy.socketPath,
+      path: "/v1/messages/count_tokens",
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(body),
+        expect: "100-continue",
+      },
+    });
+    const lateAnswer = new Promise((resolve, reject) => {
+      late.on("error", reject);
+      late.on("response", (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => (text += chunk));
+        res.on("end", () => resolve([res.statusCode, JSON.parse(text).error.type]));
+      });
+    });
+    late.flushHeaders();
+    await once(late, "continue");
+
+    const shut = { now: "pending" };
+    const closing = proxy.close().then((last) => (shut.now = last));
+    open.splice(open.indexOf(proxy), 1);
+    // The call that waited for room is told at once.
+    expect(refusedAs(await waiting)).toEqual([403, "closing"]);
+    // A call that comes now is not forwarded: it finds no proxy to connect to, or, where it goes
+    // over a connection that was still open, it is refused and counted like the others.
+    const newcomer = await call(proxy).then(refusedAs, () => "no connection");
+    expect([[403, "closing"], "no connection"]).toContainEqual(newcomer);
+    const refused = { closing: newcomer === "no connection" ? 2 : 3 };
+    // The call whose body comes now is taken no further either.
+    late.end(body);
+    expect(await lateAnswer).toEqual([403, "closing"]);
+    // One call is still with the provider: nothing says the proxy is closed, and close() waits.
+    await delay(50);
+    expect(shut.now).toBe("pending");
+    expect(await written()).toMatchObject({
+      closed: false,
+      forwarded: 1,
+      answered: 0,
+      reservedMicroUsd: WORST,
+      spentMicroUsd: 0,
+      refused,
+    });
+    expect(upstream.seen).toHaveLength(1);
+
+    // The provider answers: the call is accounted for, and only then is the last state written.
+    release();
+    expect((await inFlight).status).toBe(200);
+    expect(await closing).toBe(true);
+    const last = await readFile(stateFile, "utf8");
+    expect(JSON.parse(last)).toEqual({ ...proxy.state(), closed: true });
+    expect(JSON.parse(last)).toMatchObject({
+      job: JOB,
+      closed: true,
+      forwarded: 1,
+      answered: 1,
+      waiting: 0,
+      reservedMicroUsd: 0,
+      spentMicroUsd: USAGE_COST,
+      refused,
+      stopped: null,
+    });
+    // Nothing is written after it, nothing connects to it, and asked again it says the same.
+    await expect(call(proxy)).rejects.toThrow();
+    await delay(50);
+    expect(await readFile(stateFile, "utf8")).toBe(last);
+    expect(await proxy.close()).toBe(true);
+    expect(await readFile(stateFile, "utf8")).toBe(last);
+    for (const settleMs of [-1, 1.5, "50", null]) expect(() => proxy.close({ settleMs })).toThrow("a whole number");
+  });
+
+  it("leaves a state that does not say it is closed where a call is not accounted for in time", async () => {
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const upstream = await provider(async () => {
+      await held;
+      return { body: { usage: USAGE } };
+    });
+    const stateFile = join(scratch, "state-not-settled.json");
+    const proxy = await proxyFor(upstream, { stateFile, job: JOB });
+    const written = async () => JSON.parse(await readFile(stateFile, "utf8"));
+    const inFlight = call(proxy).catch(() => "its connection was ended");
+    await until(() => upstream.seen.length === 1);
+
+    // The provider does not answer within the time closing waits: the proxy is shut, and its
+    // state is not its last. What the call cost is not known, and nothing says it is.
+    open.splice(open.indexOf(proxy), 1);
+    expect(await proxy.close({ settleMs: 50 })).toBe(false);
+    expect(await inFlight).toBe("its connection was ended");
+    const left = { closed: false, forwarded: 1, answered: 0, reservedMicroUsd: WORST, spentMicroUsd: 0 };
+    expect(await written()).toMatchObject(left);
+    await expect(call(proxy)).rejects.toThrow();
+    // Asked again, it says the same, and waits no longer.
+    expect(await proxy.close()).toBe(false);
+
+    // The answer comes after all. It is accounted for, in a state that still does not say closed.
+    release();
+    await until(() => proxy.state().answered === 1);
+    await until(() => proxy.state().reservedMicroUsd === 0);
+    expect(await written()).toMatchObject({ closed: false, forwarded: 1, answered: 1, spentMicroUsd: USAGE_COST });
+  });
+
   it("says it is no stand-in where it is the provider's own, which a stand-in cannot say", async () => {
     // The one proxy of these tests that is not a stand-in. What it is given as a key is a made-up
     // string and no provider's, and it is asked nothing: it is started, its state is read, and
@@ -1226,6 +1352,7 @@ describe("memory benchmark: the provider proxy", () => {
     expect(upstream.seen).toHaveLength(0);
 
     const child = run({ [STAND_IN_CANARY_ENV]: CANARY }, [...standIn, "--job", files.job]);
+    let ended;
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -1257,11 +1384,67 @@ describe("memory benchmark: the provider proxy", () => {
       expect(written).toMatchObject({ job: JOB, closed: false, standIn: true });
     } finally {
       child.kill("SIGTERM");
-      await once(child, "exit");
+      ended = await once(child, "exit");
     }
-    // Told to end, it closes, and the state it leaves says so.
+    // Told to end with every call accounted for, it closes, the state it leaves says so, and it ends with 0.
+    expect(ended[0]).toBe(0);
     expect(JSON.parse(await readFile(files.state, "utf8"))).toMatchObject({ job: JOB, closed: true, forwarded: 1 });
     expect(output).not.toContain(CANARY);
     for (const file of Object.values(files)) expect(await readFile(file, "utf8")).not.toContain(CANARY);
+    // How long it waits when told to end is a count of milliseconds, or it does not start.
+    for (const ms of ["-1", "1.5", "soon", ""])
+      expect((await refusal({ [STAND_IN_CANARY_ENV]: CANARY }, [...standIn, "--settle-ms", ms]))[1]).toContain(
+        "usage: node provider-proxy.js",
+      );
+  });
+
+  it("ends with 1 from the command line, and leaves a state that does not say closed, where a call is not accounted for in time", async () => {
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const upstream = await provider(async () => {
+      await held;
+      return { body: { usage: USAGE } };
+    });
+    const dir = await mkdtemp(join(scratch, "cli-held-"));
+    const files = { prices: join(dir, "prices.json"), state: join(dir, "state.json"), job: join(dir, "job.json") };
+    const socketPath = join(dir, "cli.sock");
+    await writeFile(files.prices, JSON.stringify({ anthropic: PRICES, openai: {} }));
+    await writeFile(files.job, JSON.stringify(JOB));
+    const child = spawn(
+      process.execPath,
+      [
+        PROXY_FILE,
+        ...["--provider", "anthropic", "--prices", files.prices, "--ceiling-micro-usd", "10000000"],
+        ...["--socket", socketPath, "--state-file", files.state, "--job", files.job],
+        ...["--stand-in-host", upstream.host, "--settle-ms", "50"],
+      ],
+      { env: { PATH: process.env.PATH, [STAND_IN_CANARY_ENV]: CANARY }, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let said = "";
+    child.stdout.on("data", (chunk) => (said += chunk));
+    child.stderr.on("data", (chunk) => (said += chunk));
+    const exited = once(child, "exit");
+    try {
+      await until(() => existsSync(socketPath));
+      const inFlight = call({ socketPath }).catch(() => "its connection was ended");
+      await until(() => upstream.seen.length === 1);
+      // Told to end while the provider has not answered: it waits its 50 ms and no longer.
+      child.kill("SIGTERM");
+      expect((await exited)[0]).toBe(1);
+      expect(await inFlight).toBe("its connection was ended");
+    } finally {
+      child.kill("SIGKILL");
+      release();
+    }
+    expect(said.trim()).toBe("the proxy was shut with calls that were not accounted for: its state is not its last");
+    expect(JSON.parse(await readFile(files.state, "utf8"))).toMatchObject({
+      job: JOB,
+      closed: false,
+      forwarded: 1,
+      answered: 0,
+      reservedMicroUsd: WORST,
+      spentMicroUsd: 0,
+    });
+    expect(said).not.toContain(CANARY);
   });
 });
