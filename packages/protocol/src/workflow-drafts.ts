@@ -362,6 +362,53 @@ export const WorkflowDraftListNewResultSchema = z.object({
 });
 export type WorkflowDraftListNewResult = z.infer<typeof WorkflowDraftListNewResultSchema>;
 
+/**
+ * Protocol 2.39 (#1378): delete a published workflow's file. `validateOnly` is the review:
+ * what refers to the workflow and the source revision a delete must name. A delete is refused
+ * while anything refers to it, while a configured workflow cannot be parsed to check, or while
+ * any unpublished draft of it exists; past runs keep reading the definition their store recorded.
+ */
+export const WorkflowDeleteParamsSchema = z
+  .strictObject({
+    workflowId,
+    /** sha256 of the file as reviewed; required unless `validateOnly`. */
+    expectedSourceRevision: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    validateOnly: z.boolean().optional(),
+  })
+  .refine((p) => p.validateOnly === true || p.expectedSourceRevision !== undefined, {
+    message: "expectedSourceRevision is required to delete",
+    path: ["expectedSourceRevision"],
+  });
+export type WorkflowDeleteParams = z.infer<typeof WorkflowDeleteParamsSchema>;
+
+export const WorkflowDeleteResultSchema = z.object({
+  deleted: z.boolean(),
+  /** Relative to the configuration directory, `/`-separated. */
+  path: z.string(),
+  /** sha256 of the file this review read. */
+  sourceRevision: z.string(),
+  /**
+   * What refers to the workflow: `setting:program.workflow`, `setting:program.itemWorkflow`,
+   * and `workflow:<id>:<node>` for a step in another workflow that runs it. A delete is
+   * refused while any remain.
+   */
+  usedBy: z.array(z.string()),
+  /**
+   * What could not be checked for uses: configured workflow files that do not parse, and
+   * `workflow:<id>:<node>` for a step that chooses its workflow at run time
+   * (`forEach.workflow`), so may run this one. A delete is refused while any remain.
+   */
+  unchecked: z.array(z.string()),
+  /** Unpublished drafts of this workflow, anyone's; a delete is refused while any exist. */
+  drafts: z.number().int().nonnegative(),
+  /** The generation activated without the workflow; present once deleted. */
+  apply: ConfigApplyResultSchema.optional(),
+});
+export type WorkflowDeleteResult = z.infer<typeof WorkflowDeleteResultSchema>;
+
 export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
   "workflowDrafts.get": { params: target, result: WorkflowDraftGetResultSchema },
   "workflowDrafts.open": { params: target, result: WorkflowDraftViewSchema },
@@ -389,6 +436,8 @@ export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
   "workflowDrafts.listNew": { params: z.strictObject({}), result: WorkflowDraftListNewResultSchema },
   /** Protocol 2.8 (#183): simulate this revision of the caller's draft; see dry-run.ts. */
   "workflowDrafts.dryRun": { params: WorkflowDraftDryRunParamsSchema, result: WorkflowDraftDryRunResultSchema },
+  /** Protocol 2.39 (#1378): delete a workflow nothing refers to; see `WorkflowDeleteParamsSchema`. */
+  "workflowDrafts.deleteWorkflow": { params: WorkflowDeleteParamsSchema, result: WorkflowDeleteResultSchema },
 } as const;
 export type WorkflowDraftMethod = keyof typeof WORKFLOW_DRAFT_METHOD_CONTRACTS;
 /** The draft reads; every other method in the table writes. */
