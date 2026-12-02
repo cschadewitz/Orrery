@@ -67,8 +67,11 @@ export type Route =
   | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
   /** `orca://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
   | { kind: "workflows"; surface: "workflows"; create?: boolean }
-  /** `orca://prompts[/<template id>]` (#1380): the Prompts tab of Workflows, a template selected. */
-  | { kind: "prompts"; surface: "workflows"; templateId?: string; create?: boolean }
+  /**
+   * `orca://prompts[/<template id>][?workflow=<id>&step=<node>]` (#1380): the Prompts tab of
+   * Workflows, a template selected, opened from a step when `fromStep` is set.
+   */
+  | { kind: "prompts"; surface: "workflows"; templateId?: string; create?: boolean; fromStep?: PromptStep }
   /** `orca://agent/<id>/permissions` (#1365) opens that agent's permissions, where they are edited. */
   | { kind: "agent"; surface: "agents"; agentId: string; permissions?: boolean }
   /** `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. */
@@ -179,12 +182,20 @@ export function resolveRoute(url: string): Route | undefined {
     case "prompts": {
       // A template id may hold a slash (`sdlc/review`, a pack variant `team/review`).
       const templateId = segments.map(decodeURIComponent).join("/");
+      const workflowId = parsed.searchParams.get("workflow");
+      const nodeId = parsed.searchParams.get("step");
+      const fromStep =
+        workflowId && nodeId && /^[a-z0-9][a-z0-9-]*$/.test(workflowId) && /^[A-Za-z0-9_-]+$/.test(nodeId)
+          ? { workflowId, nodeId }
+          : undefined;
       return {
         kind: "prompts",
         surface: "workflows",
         ...(templateId !== "" ? { templateId } : {}),
         // `orca://prompts?new` opens the New template sheet (#1379).
         ...(templateId === "" && parsed.searchParams.has("new") ? { create: true } : {}),
+        // Opened from a step (#1380): Insert variable also offers that step's own context.
+        ...(templateId !== "" && fromStep ? { fromStep } : {}),
       };
     }
     case "launch": {
@@ -231,11 +242,24 @@ export const workflowsUrl = (create = false): string => (create ? "orca://workfl
 /** The Prompts tab of Workflows with its New template sheet open (#1379). */
 export const newPromptUrl = (): string => "orca://prompts?new";
 
-/** The Prompts tab of Workflows (#1380), on one prompt template when `templateId` is given. */
-export const promptsUrl = (templateId?: string): string =>
+/** A step a prompt template is opened from (#1380): a top-level node of a workflow. */
+export interface PromptStep {
+  workflowId: string;
+  nodeId: string;
+}
+
+/**
+ * The Prompts tab of Workflows (#1380), on one prompt template when `templateId` is given, and
+ * opened from `fromStep` when given.
+ */
+export const promptsUrl = (templateId?: string, fromStep?: PromptStep): string =>
   templateId === undefined
     ? "orca://prompts"
-    : `orca://prompts/${templateId.split("/").map(encodeURIComponent).join("/")}`;
+    : `orca://prompts/${templateId.split("/").map(encodeURIComponent).join("/")}${
+        fromStep
+          ? `?workflow=${encodeURIComponent(fromStep.workflowId)}&step=${encodeURIComponent(fromStep.nodeId)}`
+          : ""
+      }`;
 
 /** "Connect an agent" on the Agents surface (#1371). */
 export const connectAgentUrl = (): string => "orca://connect";

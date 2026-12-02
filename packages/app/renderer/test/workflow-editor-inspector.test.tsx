@@ -68,6 +68,7 @@ function mount(
     agentChoices?: { roles: string[]; agents: string[] };
     templateIds?: string[];
     onOpenConfig?: () => void;
+    onOpenTemplate?: (templateId: string, nodeId: string) => void;
     workflowScope?: boolean;
   } = {},
 ) {
@@ -102,6 +103,7 @@ function mount(
         {...(options.agentChoices ? { agentChoices: options.agentChoices } : {})}
         {...(options.templateIds ? { templateIds: options.templateIds } : {})}
         {...(options.onOpenConfig ? { onOpenConfig: options.onOpenConfig } : {})}
+        {...(options.onOpenTemplate ? { onOpenTemplate: options.onOpenTemplate } : {})}
         onApply={onApply}
         onSelect={onSelect}
         onOpenNested={onOpenNested}
@@ -634,5 +636,28 @@ describe("an edge", () => {
   it("falls back to the workflow when the selection names nothing in this graph", () => {
     const { inspector } = mount({ selection: { kind: "edge", index: 99 } });
     expect(within(inspector).getByText("workflow")).toBeTruthy();
+  });
+});
+
+describe("Edit prompt template (#1380)", () => {
+  const withTemplate = editorGraph(
+    { ...draft, nodes: { ...draft.nodes, plan: { type: "agent", agent: { role: "planner" }, template: "sdlc/plan" } } },
+    published,
+    [],
+  )!;
+
+  it("opens the step's prompt template from that step", () => {
+    const onOpenTemplate = vi.fn();
+    const { inspector } = node("plan", { graph: withTemplate, onOpenTemplate });
+    fireEvent.click(within(inspector).getByRole("button", { name: "Edit prompt template" }));
+    expect(onOpenTemplate).toHaveBeenCalledWith("sdlc/plan", "plan");
+  });
+
+  it("is not offered for an inline prompt, or without a way to open it", () => {
+    const { inspector } = node("plan", { onOpenTemplate: vi.fn() });
+    expect(within(inspector).queryByRole("button", { name: "Edit prompt template" })).toBeNull();
+    cleanup();
+    const second = node("plan", { graph: withTemplate });
+    expect(within(second.inspector).queryByRole("button", { name: "Edit prompt template" })).toBeNull();
   });
 });

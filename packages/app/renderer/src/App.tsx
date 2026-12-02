@@ -396,6 +396,7 @@ export function App(): JSX.Element {
               <WorkflowsHome tab="prompts" onOpen={navigate}>
                 <PromptsSurface
                   templateId={route.templateId}
+                  fromStep={route.fromStep}
                   createRequest={route.create ? route : undefined}
                   onOpen={navigate}
                 />

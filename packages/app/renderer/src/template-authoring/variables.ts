@@ -3,8 +3,10 @@
  * can read, so nobody has to look it up in `docs/DATA-MODEL.md` ("Expression / template
  * context"). Each entry is the exact text inserted, in the renderer's own syntax.
  *
- * In order: the artifacts this template declares it requires (`requires:`), then the documented
- * context records, then the partials of the catalog, which a template includes by exact id.
+ * In order: the artifacts this template declares it requires (`requires:`), then, when the editor
+ * is opened from a step, that step's own inputs, variables and outputs (`step-variables.ts`), then
+ * the documented context records, then the partials of the catalog, which a template includes by
+ * exact id.
  */
 import type { TemplateAsset } from "./model.js";
 import { promptGroups } from "./prompt-groups.js";
@@ -14,7 +16,18 @@ export interface TemplateVariable {
   snippet: string;
   label: string;
   /** One word for the menu's trailing meta. */
-  group: "Required" | "Work item" | "Request" | "Workspace" | "Run" | "Step" | "Partial";
+  group:
+    | "Required"
+    | "Step input"
+    | "Step variable"
+    | "Step output"
+    | "Artifact"
+    | "Work item"
+    | "Request"
+    | "Workspace"
+    | "Run"
+    | "Step"
+    | "Partial";
 }
 
 /** The documented context every agent step's prompt is rendered with. */
@@ -41,6 +54,7 @@ const DOCUMENTED: readonly TemplateVariable[] = [
 export function templateVariables(
   asset: Pick<TemplateAsset, "id" | "requires"> | undefined,
   assets: readonly TemplateAsset[],
+  step: readonly TemplateVariable[] = [],
 ): TemplateVariable[] {
   const required = (asset?.requires ?? []).map((name): TemplateVariable => ({
     snippet: `{{ artifacts.${name}.content }}`,
@@ -50,7 +64,12 @@ export function templateVariables(
   const partials = promptGroups(assets)
     .partials.filter((row) => row.id !== asset?.id)
     .map((row): TemplateVariable => ({ snippet: `{{> ${row.id} }}`, label: `Include ${row.id}`, group: "Partial" }));
-  return [...required, ...DOCUMENTED, ...partials];
+  // A step's own context (#1380) follows what the template requires; an entry already listed once
+  // is not listed again.
+  const seen = new Set<string>();
+  return [...required, ...step, ...DOCUMENTED, ...partials].filter((entry) =>
+    seen.has(entry.snippet) ? false : (seen.add(entry.snippet), true),
+  );
 }
 
 /**
