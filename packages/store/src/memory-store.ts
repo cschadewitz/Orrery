@@ -107,21 +107,27 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
 
   async append(journalId: string, input: MemoryEventInput): Promise<MemoryEvent> {
     checkJournalId(journalId);
-    // The input type leaves it out, but a caller past the type system must not write a record
+    // The input type leaves them out, but a caller past the type system must not write a record
     // only a purge may write: a redacted add would put a content-free placeholder in the journal.
-    if (PURGE_ONLY.has((input as { type?: unknown }).type as string))
-      throw new OrcaError("MEMORY_INVALID", `a ${String(input.type)} event is written by a purge, never appended`, {
-        journalId,
-        type: input.type,
-      });
+    // Checked before any I/O, and again on a detached copy taken before the first await, so the
+    // caller changing its object later changes nothing; the event appended is built from that copy.
+    refusePurgeOnly(journalId, input);
+    let snapshot: MemoryEventInput;
+    try {
+      snapshot = structuredClone(input);
+    } catch (error) {
+      throw new OrcaError("MEMORY_INVALID", "a memory event is plain data", { journalId }, { cause: error });
+    }
+    refusePurgeOnly(journalId, snapshot);
     for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt++) {
       const current = await this.state(journalId);
       const event = MemoryEventSchema.parse({
-        ...input,
+        ...snapshot,
         id: newId("mev", this.clock.now()),
         seq: current.nextSeq,
         at: this.clock.isoNow(),
       });
+      refusePurgeOnly(journalId, event);
       applyMemoryEvent(current, event); // throws MEMORY_INVALID: nothing is written
       try {
         return await this.write(journalId, (seq) => {
@@ -165,6 +171,12 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
     });
     return count;
   }
+}
+
+function refusePurgeOnly(journalId: string, event: { type?: unknown }): void {
+  const type = event.type;
+  if (typeof type === "string" && PURGE_ONLY.has(type))
+    throw new OrcaError("MEMORY_INVALID", `a ${type} event is written by a purge, never appended`, { journalId, type });
 }
 
 function checkJournalId(journalId: string): string {

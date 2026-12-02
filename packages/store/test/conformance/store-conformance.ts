@@ -705,6 +705,22 @@ export function runStoreConformance(backend: ConformanceBackend): void {
           code: "MEMORY_INVALID",
         });
         expect(await journal.list()).toEqual(["ws"]);
+
+        // An input that says one thing when first checked and another afterwards: what is
+        // appended is what was checked, or nothing.
+        let reads = 0;
+        const shifty = {
+          get type() {
+            return reads++ === 0 ? "memory.activated" : "memory.redacted";
+          },
+          origin: { kind: "agent" },
+          payload: { entryId: "mem_1", was: "memory.added", entry: shape, purgedAt: "2026-12-02T00:00:00Z" },
+        };
+        await journal
+          .append("ws", shifty as unknown as Parameters<typeof journal.append>[1])
+          .catch((error: unknown) => expect(isOrcaError(error, "MEMORY_INVALID")).toBe(true));
+        expect((await b.stores().memory!.read("ws")).map((e) => e.type)).not.toContain("memory.redacted");
+        expect(Object.keys((await b.stores().memory!.state("ws")).placeholders)).toEqual([]);
       });
 
       it("refuses to purge an entry that is not forgotten, and leaves the journal as it was", async () => {
