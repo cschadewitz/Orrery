@@ -2,7 +2,7 @@
  * The user-memory home (#1394, incubating flag `project-memory`): one per OS account, outside
  * every workspace store, holding only its owner's entries placed everywhere.
  */
-import { chmod, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -101,6 +101,64 @@ describe("the user-memory home", () => {
     expect(Object.keys((await openUserMemoryHome(home, "casey").then((h) => h.state())).entries)).toEqual(["mem_1"]);
   });
 
+  it("never rebinds an initialized home: lost or damaged metadata is refused, not treated as new", async () => {
+    const root = await tmp();
+    const damage: [string, (home: string) => Promise<void>][] = [
+      ["a lost owner record", (home) => rm(join(home, "identity", "owner"))],
+      ["an empty owner record", (home) => writeFile(join(home, "identity", "owner"), "", { mode: 0o600 })],
+      ["a lost identity", (home) => rm(join(home, "identity", "id"))],
+      ["a damaged identity", (home) => writeFile(join(home, "identity", "id"), "not-a-uuid\n", { mode: 0o600 })],
+      ["a lost identity directory", (home) => rm(join(home, "identity"), { recursive: true })],
+      ["a lost marker", (home) => rm(join(home, ".initialized"))],
+    ];
+    for (const [name, harm] of damage) {
+      const home = join(root, name.replaceAll(" ", "-"));
+      const opened = await openUserMemoryHome(home, "casey");
+      await opened.append(added("mem_1"));
+      await harm(home);
+      for (const principal of ["casey", "robin"])
+        await expect(openUserMemoryHome(home, principal), name).rejects.toMatchObject({
+          code: "MEMORY_INVALID",
+          details: { reason: "damaged" },
+        });
+      // The journal is still there, untouched, for an explicit repair.
+      expect(await readdir(join(home, "memory")), name).toEqual([`${opened.id}.jsonl`]);
+    }
+  });
+
+  it("fails closed after an interrupted first initialization", async () => {
+    const root = await tmp();
+    const steps: [string, (home: string) => Promise<void>][] = [
+      ["marker only", async (home) => writeFile(join(home, ".initialized"), "1\n", { mode: 0o600 })],
+      [
+        "marker and identity directory",
+        async (home) => {
+          await writeFile(join(home, ".initialized"), "1\n", { mode: 0o600 });
+          await mkdir(join(home, "identity"), { mode: 0o700 });
+        },
+      ],
+      [
+        "owner recorded, no identity yet",
+        async (home) => {
+          await writeFile(join(home, ".initialized"), "1\n", { mode: 0o600 });
+          await mkdir(join(home, "identity"), { mode: 0o700 });
+          await writeFile(join(home, "identity", "owner"), "casey\n", { mode: 0o600 });
+        },
+      ],
+      ["a journal without a marker", (home) => mkdir(join(home, "memory"), { mode: 0o700 })],
+      ["an identity without a marker", (home) => mkdir(join(home, "identity"), { mode: 0o700 })],
+    ];
+    for (const [name, leave] of steps) {
+      const home = join(root, name.replaceAll(" ", "-").replaceAll(",", ""));
+      await mkdir(home, { mode: 0o700 });
+      await leave(home);
+      await expect(openUserMemoryHome(home, "casey"), name).rejects.toMatchObject({
+        code: "MEMORY_INVALID",
+        details: { reason: "damaged" },
+      });
+    }
+  });
+
   it("keeps only its owner's entries placed everywhere", async () => {
     const home = await openUserMemoryHome(join(await tmp(), USER_MEMORY_HOME), "casey");
     for (const overrides of [
@@ -146,7 +204,7 @@ describe("the user-memory home", () => {
       await opened.append(added("mem_1"));
       expect((await stat(home)).mode & 0o077).toBe(0);
       expect((await stat(join(home, "identity"))).mode & 0o077).toBe(0);
-      for (const file of ["identity/id", "identity/owner", ".identified"])
+      for (const file of ["identity/id", "identity/owner", ".initialized"])
         expect((await stat(join(home, file))).mode & 0o077).toBe(0);
       await chmod(home, 0o755);
       await expect(openUserMemoryHome(home, "casey")).rejects.toMatchObject({ code: "MEMORY_INVALID" });

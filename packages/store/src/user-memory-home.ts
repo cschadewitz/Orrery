@@ -3,21 +3,31 @@
  * entries that apply everywhere live, outside any one workspace store, so every workspace the
  * daemon owner opens reads the same ones.
  *
- * One home per OS account, in that account's state directory (`userMemoryHomeDir`). It is laid
- * out like a store's workspace identity, with the same owner-only checks: a marker published
- * first, `identity/id` holding the home's own v4 UUID, and the journal at
- * `memory/<id>.jsonl`. The home is bound to the principal it was first opened for
- * (`identity/owner`) and refuses any other, and its journal takes only that principal's
- * entries placed everywhere: a shared entry, another user's entry, or one placed in a project
- * or repo belongs in a workspace store.
+ * One home per OS account, in that account's state directory (`userMemoryHomeDir`), laid out
+ * like a store's workspace identity with the same owner-only checks: a marker published first,
+ * `identity/owner` naming the principal whose home it is, `identity/id` holding the home's own
+ * v4 UUID, and the journal at `memory/<id>.jsonl`. All of it is created in one locked
+ * initialization, and every open checks all of it under the same lock: a brand-new home (nothing
+ * there) is initialized, an initialized one opens only whole and only for its owner, and
+ * anything in between (an interrupted initialization, a lost or damaged owner or identity, a
+ * journal without a marker) is refused as damaged and never rebound. Repair is explicit and
+ * offline. The journal takes only the owner's entries placed everywhere: a shared entry,
+ * another user's entry, or one placed in a project or repo belongs in a workspace store.
+ *
+ * On POSIX every part must be this user's own and closed to everyone else. On Windows the home
+ * keeps the ACLs it inherits from the profile (`%LOCALAPPDATA%`); nothing here validates them.
+ *
+ * Ordinary store backups do not include the home, and purging its journal does not reach any
+ * copy made before the purge.
  *
  * Several daemons (one per workspace) may hold a home open at once: the journal is sequenced
  * on disk under its file lock, as every JSONL journal is. Nothing opens a home unless the flag
  * is on.
  */
+import { randomUUID } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import {
   OrcaError,
   type Clock,
@@ -28,18 +38,17 @@ import {
 } from "@orca/core";
 import { withFileLock } from "./file-lock.js";
 import { replaceFile } from "./durable-file.js";
-import { JsonlMemoryJournal } from "./memory-store.js";
-import { isOwnerOnly, ownedIdentity, type IdentityLayout } from "./workspace-identity.js";
+import { JsonlMemoryJournal, MEMORY_JOURNAL_DIR } from "./memory-store.js";
 
 /** The directory name under the state directory. */
 export const USER_MEMORY_HOME = "orca-user-memory";
 
-const HOME_IDENTITY: IdentityLayout = {
-  label: "User-memory home identity",
-  lock: ".identity.lock",
-  marker: ".identified",
-  dir: "identity",
-};
+/** Taken around initialization and every open. */
+const LOCK = ".home.lock";
+/** Published first: a home that has it was initialized, or began to be. */
+const MARKER = ".initialized";
+const IDENTITY = "identity";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export interface UserMemoryHomeEnvironment {
   readonly platform?: NodeJS.Platform;
@@ -92,16 +101,16 @@ export async function openUserMemoryHome(
   options: { clock?: Clock; logger?: Logger } = {},
 ): Promise<UserMemoryHome> {
   if (!isAbsolute(dir)) throw new OrcaError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
-  if (!owner) throw new OrcaError("MEMORY_INVALID", "a user-memory home belongs to a principal");
+  if (!owner || owner.includes("\n"))
+    throw new OrcaError("MEMORY_INVALID", "a user-memory home belongs to one principal", { dir });
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  if (!(await isOwnerOnly(dir, true)))
+  if (!(await ownerOnly(dir, true)))
     throw new OrcaError(
       "MEMORY_INVALID",
       `the user-memory home ${dir} must be a directory this user owns that no one else can open`,
       { dir },
     );
-  const id = (await ownedIdentity(dir, HOME_IDENTITY)).toLowerCase();
-  await bindOwner(dir, owner);
+  const id = await withFileLock(join(dir, LOCK), () => initialize(dir, owner));
   const journal = new JsonlMemoryJournal(dir, options.clock, options.logger);
   const refuse = (message: string): never => {
     throw new OrcaError("MEMORY_INVALID", `user-memory home: ${message}`, { dir });
@@ -132,27 +141,75 @@ export async function openUserMemoryHome(
   };
 }
 
-/** Record the home's owner on first use; afterwards refuse any other. */
-async function bindOwner(dir: string, owner: string): Promise<void> {
-  const file = join(dir, HOME_IDENTITY.dir, "owner");
-  await withFileLock(join(dir, HOME_IDENTITY.lock), async () => {
-    let bound: string | undefined;
-    try {
-      if (!(await isOwnerOnly(file, false))) throw damaged(dir);
-      bound = (await readFile(file, "utf8")).replace(/\n$/, "");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    if (bound === undefined) {
-      const tmp = `${file}.tmp`;
-      await writeFile(tmp, `${owner}\n`, { mode: 0o600 });
-      await replaceFile(tmp, file);
-    } else if (bound !== owner)
-      throw new OrcaError("MEMORY_INVALID", `the user-memory home ${dir} belongs to another principal`, { dir });
-  });
+/** Under the home's lock: initialize a brand-new home, or check an initialized one whole. Returns its id. */
+async function initialize(dir: string, owner: string): Promise<string> {
+  const marker = join(dir, MARKER);
+  const identity = join(dir, IDENTITY);
+  const ownerFile = join(identity, "owner");
+  const idFile = join(identity, "id");
+  if (!(await present(marker))) {
+    // Brand new means nothing at all: a journal or identity without the marker is damage.
+    for (const leftover of [identity, join(dir, MEMORY_JOURNAL_DIR)]) if (await present(leftover)) throw damaged(dir);
+    await writeFile(marker, "1\n", { flag: "wx", mode: 0o600 });
+    await mkdir(identity, { mode: 0o700 });
+    await publish(ownerFile, `${owner}\n`);
+    const id = randomUUID();
+    await publish(idFile, `${id}\n`);
+    return id;
+  }
+  if (
+    !(await ownerOnly(marker, false)) ||
+    !(await ownerOnly(identity, true)) ||
+    !(await ownerOnly(ownerFile, false)) ||
+    !(await ownerOnly(idFile, false))
+  )
+    throw damaged(dir);
+  const [bound, id] = await Promise.all([readFile(ownerFile, "utf8"), readFile(idFile, "utf8")]);
+  if (!bound.endsWith("\n") || bound.length < 2 || !UUID.test(id.trim())) throw damaged(dir);
+  if (bound.slice(0, -1) !== owner)
+    throw new OrcaError("MEMORY_INVALID", `the user-memory home ${dir} belongs to another principal`, { dir });
+  return id.trim();
+}
+
+/** Whether `path` exists at all, whatever it is. */
+async function present(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/**
+ * Whether `path` is a file (or directory) this user owns that no one else can open; `false`
+ * when it is missing. POSIX only: on Windows the entry keeps its inherited profile ACLs.
+ */
+async function ownerOnly(path: string, directory: boolean): Promise<boolean> {
+  let info;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+  return (
+    (directory ? info.isDirectory() : info.isFile()) &&
+    (process.platform === "win32" || ((info.mode & 0o077) === 0 && info.uid === process.getuid?.()))
+  );
+}
+
+/** Write `path` whole and owner-only: a reader sees the old file or the new one. */
+async function publish(path: string, text: string): Promise<void> {
+  const tmp = `${path}.tmp`;
+  await writeFile(tmp, text, { mode: 0o600 });
+  await replaceFile(tmp, path);
 }
 
 const damaged = (dir: string) =>
-  new OrcaError("MEMORY_INVALID", `the user-memory home ${dir} has an owner record that is not this user's own`, {
-    dir,
-  });
+  new OrcaError(
+    "MEMORY_INVALID",
+    `the user-memory home ${dir} is damaged or was not fully initialized; restore a complete backup of it, or repair it explicitly with every ORCA stopped`,
+    { dir, reason: "damaged" },
+  );

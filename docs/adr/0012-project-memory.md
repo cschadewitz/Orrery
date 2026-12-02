@@ -42,7 +42,14 @@ runs, and what was learned in one repository must not leak into another.
     `~/.local/state`, `~/Library/Application Support`, `%LOCALAPPDATA%`). The home has its own
     identity and owner‑only permissions, laid out like a store's workspace identity, is bound to
     the principal it was first opened for, and keeps only that principal's entries placed
-    everywhere; every other entry lives in its workspace's store.
+    everywhere; every other entry lives in its workspace's store. Owner, identity and journal are
+    created in one locked initialization; a home with any of them lost or damaged is refused,
+    never rebound, and repaired only explicitly and offline. On Windows the home keeps the ACLs it
+    inherits from the profile, which nothing validates yet; native protection is to be verified
+    before the service (#1395) opens a home there. Ordinary store backups do not include the
+    home, and a purge of its journal does not reach copies made before it; an account‑scoped
+    backup and restore of the home (owner, identity and journal together, owner‑only) is part of
+    #1394.
   - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
     `repo` (the remote the workspace's checkout fetches from).
     Two remotes are one repo only where a rule establishes it. A host with a documented
