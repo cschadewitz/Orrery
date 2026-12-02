@@ -149,3 +149,19 @@ export function misnamed(results, named) {
     ["another order", [...results].reverse()],
   ];
 }
+
+/**
+ * A list of results as what is no list and reads like one: an object that holds the same
+ * entries, in the same order, under keys. jq goes through the values of an object (`.[]`,
+ * `all`) as it goes through the entries of a list, in the order they are written, so a
+ * verdict that does not ask for a list takes each of these for the list. Each is
+ * `[what, object]`. The keys are the entries' places, their names, and words that are neither.
+ */
+export function unlisted(results) {
+  const keyed = (key) => Object.fromEntries(results.map((result, at) => [key(result, at), result]));
+  return [
+    ["an object keyed by place", keyed((_, at) => String(at))],
+    ["an object keyed by name", keyed((result) => result.id)],
+    ["an object keyed by other words", keyed((_, at) => `result-${String(at).padStart(2, "0")}`)],
+  ];
+}

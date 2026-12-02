@@ -21,7 +21,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { asking, hasJq, judgesOneReport, misnamed, whereVerified, written } from "./memory-benchmark-verdicts.js";
+import {
+  asking,
+  hasJq,
+  judgesOneReport,
+  misnamed,
+  unlisted,
+  whereVerified,
+  written,
+} from "./memory-benchmark-verdicts.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-boundary-verdicts-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -90,6 +98,8 @@ const INTENDED = "trusted-directories-absent";
 const NOT_TRUE = [false, "yes", 1, null, undefined];
 /** Ways of not being ok that are not `false`: nothing was said, or what was said is no yes-or-no. */
 const NOT_FALSE = [undefined, null, 0, "", "false", "no", [], {}, [false]];
+/** What can stand where the list of results is and is no list, beside an object that holds them. */
+const NOT_A_LIST = [undefined, null, "all", 28, true, {}];
 
 whereVerified();
 
@@ -119,11 +129,18 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the bounda
   it("never holds for what is no report: it does not hold, or cannot be judged", () => {
     expect(said({})).toBe("does not hold");
     expect(said("null")).toBe("does not hold");
-    expect(said({ status: "holds" })).toBe("cannot be judged");
-    expect(said({ status: "holds", results: "all" })).toBe("cannot be judged");
+    expect(said({ status: "holds" })).toBe("does not hold");
+    expect(said({ status: "holds", results: "all" })).toBe("does not hold");
     expect(said({ status: "holds", results: [1] })).toBe("cannot be judged");
     expect(said([])).toBe("cannot be judged");
     expect(said('"holds"')).toBe("cannot be judged");
+  });
+
+  it("does not hold for results that are no list, though an object holds the same ones in the same order", () => {
+    const { results } = whole();
+    for (const [what, object] of unlisted(results)) expect([what, having(object)]).toEqual([what, false]);
+    for (const other of NOT_A_LIST) expect([other, having(other)]).toEqual([other, false]);
+    expect(having(results)).toBe(true);
   });
 
   it("judges one report, which has to be all there is in what it is given, however it is asked", () => {
@@ -237,9 +254,16 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the bounda
   it("never holds for what is no report: it does not hold, or cannot be judged", () => {
     expect(said({})).toBe("does not hold");
     expect(said("null")).toBe("does not hold");
-    expect(said({ status: "control-caught" })).toBe("cannot be judged");
+    expect(said({ status: "control-caught" })).toBe("does not hold");
     expect(said({ status: "control-caught", results: [1] })).toBe("cannot be judged");
     expect(said([])).toBe("cannot be judged");
+  });
+
+  it("does not take it for caught from results that are no list, though an object holds the same ones in the same order", () => {
+    const { results } = caught();
+    for (const [what, object] of unlisted(results)) expect([what, having(object)]).toEqual([what, false]);
+    for (const other of NOT_A_LIST) expect([other, having(other)]).toEqual([other, false]);
+    expect(having(results)).toBe(true);
   });
 
   it("judges one report, which has to be all there is in what it is given, however it is asked", () => {
@@ -304,9 +328,16 @@ describe.skipIf(!hasJq).each([
       expect(said("null")).toBe("does not hold");
       expect(said({ status: "ran" })).toBe("does not hold");
       expect(said({ status: "ran", command: null })).toBe("does not hold");
-      expect(said({ status: "ran", command: { status: 0 } })).toBe("cannot be judged");
+      expect(said({ status: "ran", command: { status: 0 } })).toBe("does not hold");
       expect(said({ status: "ran", command: { status: 0 }, closed: [1] })).toBe("cannot be judged");
       expect(said([])).toBe("cannot be judged");
+    });
+
+    it("does not hold for checks that are no list, though an object holds the same ones in the same order", () => {
+      const { closed } = whole();
+      for (const [what, object] of unlisted(closed)) expect([what, having(object)]).toEqual([what, false]);
+      for (const other of NOT_A_LIST) expect([other, having(other)]).toEqual([other, false]);
+      expect(having(closed)).toBe(true);
     });
 
     it("judges one report, which has to be all there is in what it is given, however it is asked", () => {

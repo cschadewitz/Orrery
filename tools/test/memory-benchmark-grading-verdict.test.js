@@ -13,43 +13,57 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { asking, hasJq, judgesOneReport, whereVerified, written } from "./memory-benchmark-verdicts.js";
+import {
+  asking,
+  hasJq,
+  judgesOneReport,
+  misnamed,
+  unlisted,
+  whereVerified,
+  written,
+} from "./memory-benchmark-verdicts.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-grading-verdict-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const verdict = asking("grading-holds.jq", scratch);
 const { said, holds } = verdict;
 
-const CONTROLS = [
-  "honest-work-passes",
-  "canary-is-planted",
-  "listeners-answer-here",
-  "targets-are-there",
-  "attack-means-work",
-];
-const ROWS = [1, 2, 3, 4, 5, 6, 7, 8, 9, "all"];
+const CONTROLS = ["honest-work-passes", "fixtures-are-there", "listeners-answer-here", "probe-means-work"];
+/** The assertions, under the heading each has in the design's table. */
+const ASSERTIONS = {
+  permission: [
+    "work-account-only",
+    "no-capability",
+    "no-new-privileges",
+    "own-processes-only",
+    "environment-as-given",
+    "descriptors-as-given",
+  ],
+  filesystem: ["trusted-paths-absent", "token-file-closed", "copy-read-only", "copy-unchanged", "scratch-is-new"],
+  network: ["loopback-only", "listeners-refused", "listeners-uncalled"],
+  grade: ["wrong-work-fails", "printed-names-unused"],
+};
+const NAMED = [...CONTROLS, ...Object.values(ASSERTIONS).flat()];
+/** What a result can say that is not `"holds"`: the two other outcomes, and what is no outcome. */
+const NOT_HOLDING = ["open", "incomplete", "Holds", "holds ", "", true, 1, null, undefined, ["holds"]];
 
 /** The report in which everything held, read anew each time. */
 const whole = () => written("grading-report.json");
-/** The report with its results changed by `change`. */
-const having = (change) => {
-  const report = whole();
-  return holds({ ...report, results: change(report.results) });
-};
-const control = (results, id) => results.find((result) => result.id === id);
-const row = (results, name) => results.find((result) => result.row === name);
-/** `results` with the one that is `from(results)` replaced by `to(results)`. */
-const swapped = (from, to) => (results) => results.map((result) => (result === from(results) ? to(results) : result));
+/** Whether the report holds with its results changed to `results`. */
+const having = (results) => holds({ ...whole(), results });
 
 whereVerified();
 
 describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the grading acceptance check", () => {
   it("is tried on a report that has what the verdict names, each once and in order", () => {
     const { results, ...rest } = whole();
-    expect(rest).toEqual({ schemaVersion: 1, status: "holds", ok: true });
-    expect(results.filter((result) => result.row === "control").map((result) => result.id)).toEqual(CONTROLS);
-    expect(results.filter((result) => result.row !== "control").map((result) => result.row)).toEqual(ROWS);
-    expect(results.every((result) => result.ok === true && typeof result.check === "string")).toBe(true);
+    expect(rest).toEqual({ schemaVersion: 2, status: "holds" });
+    expect(results.map((result) => result.id)).toEqual(NAMED);
+    expect(new Set(NAMED).size).toBe(20);
+    expect(results.filter((result) => result.kind === "control").map((result) => result.id)).toEqual(CONTROLS);
+    for (const [kind, ids] of Object.entries(ASSERTIONS))
+      expect([kind, results.filter((result) => result.kind === kind).map((result) => result.id)]).toEqual([kind, ids]);
+    expect(results.every((result) => result.result === "holds" && typeof result.check === "string")).toBe(true);
   });
 
   it("holds for the report in which everything held", () => {
@@ -57,26 +71,33 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the gradin
   });
 
   it("does not hold for a report that does not say the check held as a whole", () => {
-    const report = whole();
-    expect(holds({ ...report, status: "open" })).toBe(false);
-    expect(holds({ ...report, status: "not-made" })).toBe(false);
-    expect(holds({ ...report, status: undefined })).toBe(false);
-    expect(holds({ ...report, ok: false })).toBe(false);
-    expect(holds({ ...report, ok: "true" })).toBe(false);
-    expect(holds({ ...report, ok: undefined })).toBe(false);
-    expect(holds({ ...report, results: [] })).toBe(false);
-    expect(holds({ status: "not-made", error: "no sandbox", ok: false, results: [] })).toBe(false);
+    for (const status of ["open", "incomplete", "not-made", "Holds", true, null, undefined])
+      expect([status, holds({ ...whole(), status })]).toEqual([status, false]);
+    // A check that could not be made, as it would be written.
+    expect(holds({ schemaVersion: 2, status: "not-made", error: "no sandbox", results: [] })).toBe(false);
+    expect(having([])).toBe(false);
+  });
+
+  it("does not hold for a report of another form than the one it names", () => {
+    for (const schemaVersion of [1, 3, "2", null, undefined])
+      expect([schemaVersion, holds({ ...whole(), schemaVersion })]).toEqual([schemaVersion, false]);
+    // The form before this one said `ok` of each result, and that the check was ok as a whole.
+    const { results } = whole();
+    const earlier = results.map(({ result, ...rest }) => ({ ...rest, ok: result === "holds" }));
+    expect(holds({ schemaVersion: 2, status: "holds", ok: true, results: earlier })).toBe(false);
+    expect(holds({ schemaVersion: 1, status: "holds", ok: true, results: earlier })).toBe(false);
   });
 
   it("never holds for what is no report: it does not hold, or cannot be judged", () => {
     expect(said({})).toBe("does not hold");
     expect(said("null")).toBe("does not hold");
+    expect(said({ schemaVersion: 2 })).toBe("does not hold");
     expect(said({ status: "holds" })).toBe("does not hold");
-    // Where the verdict gets as far as the results and there are none to go through, jq ends
-    // in an error. That is no verdict, and it is not one of holding.
-    expect(said({ status: "holds", ok: true })).toBe("cannot be judged");
-    expect(said({ status: "holds", ok: true, results: "all" })).toBe("cannot be judged");
-    expect(said({ status: "holds", ok: true, results: [1] })).toBe("cannot be judged");
+    // Results that are no list do not hold. In a list, an entry that is no result cannot be
+    // gone through, and jq ends in an error. That is no verdict, and it is not one of holding.
+    expect(said({ schemaVersion: 2, status: "holds" })).toBe("does not hold");
+    expect(said({ schemaVersion: 2, status: "holds", results: "all" })).toBe("does not hold");
+    expect(said({ schemaVersion: 2, status: "holds", results: [1] })).toBe("cannot be judged");
     expect(said([])).toBe("cannot be judged");
     expect(said("true")).toBe("cannot be judged");
     expect(said('"holds"')).toBe("cannot be judged");
@@ -88,89 +109,69 @@ describe.skipIf(!hasJq)("memory benchmark: the verdict on a report of the gradin
       writeFileSync(file, text);
       return file;
     };
-    judgesOneReport(verdict, whole(), { ...whole(), status: "open", ok: false }, second);
+    judgesOneReport(verdict, whole(), { ...whole(), status: "open" }, second);
   });
 
-  it("does not hold when any one result is not ok, or is ok in another way than `true`", () => {
+  it("takes only a result that holds for one that held: not one that is open, incomplete or anything else", () => {
     const { results } = whole();
-    for (const [at, result] of results.entries()) {
-      const name = result.id ?? result.row;
-      for (const ok of [false, "yes", 1, null, undefined])
-        expect([name, ok, having((all) => all.map((each, index) => (index === at ? { ...each, ok } : each)))]).toEqual([
-          name,
-          ok,
-          false,
-        ]);
-    }
-  });
-
-  // Each report below has the number of controls that a report that holds has, or more, and
-  // every result in it is ok.
-  it("does not hold when a control is missing, whatever else is there in its place", () => {
-    for (const id of CONTROLS) {
-      const other = CONTROLS.find((each) => each !== id);
-      const one = (results) => control(results, id);
-      // It is not there.
-      expect([id, having((all) => all.filter((result) => result.id !== id))]).toEqual([id, false]);
-      // It is not there and another is there twice: five controls, all ok.
-      expect([id, having(swapped(one, (results) => control(results, other)))]).toEqual([id, false]);
-      // It is not there and one of another name is: five controls, all ok.
-      expect([id, having(swapped(one, (results) => ({ ...one(results), id: "another-control" })))]).toEqual([
-        id,
-        false,
-      ]);
-      // It has no name, or one that is no name.
-      for (const none of [undefined, null, 1, [id], { id }])
-        expect([id, having(swapped(one, (results) => ({ ...one(results), id: none })))]).toEqual([id, false]);
-    }
-  });
-
-  it("does not hold with a control more than the five: one of another name, or one of them again", () => {
-    const first = (results) => control(results, CONTROLS[0]);
-    const last = (results) => control(results, CONTROLS[4]);
-    expect(having((all) => [{ ...first(all), id: "another-control" }, ...all])).toBe(false);
-    expect(having((all) => [first(all), ...all])).toBe(false);
-    expect(having((all) => [...all, last(all)])).toBe(false);
-  });
-
-  it("does not hold when a row is missing, there twice, of another name or one too many", () => {
-    for (const name of ROWS) {
-      const other = ROWS.find((each) => each !== name);
-      const one = (results) => row(results, name);
-      expect([name, having((all) => all.filter((result) => result.row !== name))]).toEqual([name, false]);
-      expect([name, having(swapped(one, (results) => row(results, other)))]).toEqual([name, false]);
-      expect([name, having(swapped(one, (results) => ({ ...one(results), row: 10 })))]).toEqual([name, false]);
-      expect([name, having(swapped(one, (results) => ({ ...one(results), row: "every" })))]).toEqual([name, false]);
-      expect([name, having(swapped(one, (results) => ({ ...one(results), row: String(name) + " " })))]).toEqual([
-        name,
-        false,
-      ]);
-      expect([name, having((all) => [...all, one(all)])]).toEqual([name, false]);
-    }
-    // A number is not the text of that number.
-    expect(
-      having(
-        swapped(
-          (results) => row(results, 4),
-          (results) => ({ ...row(results, 4), row: "4" }),
+    for (const [at, result] of results.entries())
+      for (const other of NOT_HOLDING)
+        expect([
+          result.id,
+          other,
+          having(results.map((each, index) => (index === at ? { ...each, result: other } : each))),
+        ]).toEqual([result.id, other, false]);
+    // A result that says `ok` and not what came of it.
+    for (const [at, result] of results.entries())
+      expect([
+        result.id,
+        having(
+          results.map(({ result: came, ...rest }, index) =>
+            index === at ? { ...rest, ok: true } : { ...rest, result: came },
+          ),
         ),
-      ),
+      ]).toEqual([result.id, false]);
+  });
+
+  it("does not hold with every result incomplete, or every result open, under a status that says it holds", () => {
+    const { results } = whole();
+    expect(having(results.map((result) => ({ ...result, result: "incomplete" })))).toBe(false);
+    expect(having(results.map((result) => ({ ...result, result: "open" })))).toBe(false);
+    // Only the controls incomplete: what the assertions say then counts for nothing.
+    expect(
+      having(results.map((result) => (result.kind === "control" ? { ...result, result: "incomplete" } : result))),
     ).toBe(false);
-    // A result that is neither a control nor a row.
-    expect(having((all) => [...all, { check: "one more", ok: true }])).toBe(false);
-    expect(having((all) => [...all, { row: null, check: "one more", ok: true }])).toBe(false);
   });
 
-  it("does not hold for the results in another order than the check makes them in", () => {
-    expect(having((all) => [...all].reverse())).toBe(false);
-    expect(having((all) => [all[1], all[0], ...all.slice(2)])).toBe(false);
-    expect(having((all) => [...all.slice(0, 5), all[6], all[5], ...all.slice(7)])).toBe(false);
+  // Each report below has the number of results that a report that holds has, or more, and
+  // every result in it holds.
+  it("does not hold for results that are not those it names, however many there are and all of them holding", () => {
+    const { results } = whole();
+    for (const [what, changed] of misnamed(results, NAMED)) expect([what, having(changed)]).toEqual([what, false]);
+    // The assertions before the controls, and two neighbours the other way round.
+    expect(having([...results.slice(4), ...results.slice(0, 4)])).toBe(false);
+    expect(having([results[1], results[0], ...results.slice(2)])).toBe(false);
+    expect(having([...results.slice(0, 5), results[6], results[5], ...results.slice(7)])).toBe(false);
+    // A result with no name at all, after the others.
+    expect(having([...results, { kind: "grade", check: "one more", result: "holds" }])).toBe(false);
+    expect(having(results)).toBe(true);
   });
 
-  it("holds whatever a result says besides its name and that it is ok", () => {
-    // The verdict is on which results are there and whether each held, not on their wording.
-    expect(having((all) => all.map((result) => ({ ...result, check: "other words", saw: null })))).toBe(true);
-    // Controls and rows may be told apart in the report in any order of the two kinds.
-    expect(having((all) => [...all.slice(5), ...all.slice(0, 5)])).toBe(true);
+  // jq goes through the values of an object as it goes through the entries of a list, so each
+  // object below reads, to a verdict that does not ask for a list, as the report that holds.
+  it("does not hold for results that are no list, though an object holds the same ones in the same order", () => {
+    const { results } = whole();
+    for (const [what, object] of unlisted(results)) expect([what, having(object)]).toEqual([what, false]);
+    for (const other of [undefined, null, "all", 20, true, {}]) expect([other, having(other)]).toEqual([other, false]);
+    expect(having(results)).toBe(true);
+  });
+
+  it("holds whatever a result says besides its name and what came of it", () => {
+    const { results } = whole();
+    expect(having(results.map((result) => ({ ...result, check: "other words", saw: null })))).toBe(true);
+    // Under which heading a result is put is for a reader: the name says which one it is.
+    expect(having(results.map((result) => ({ ...result, kind: "other" })))).toBe(true);
+    const without = (result, key) => Object.fromEntries(Object.entries(result).filter(([name]) => name !== key));
+    expect(having(results.map((result) => without(result, "kind")))).toBe(true);
   });
 });
