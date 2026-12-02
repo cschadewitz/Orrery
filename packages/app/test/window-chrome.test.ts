@@ -5,7 +5,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { rawTokens, THEMES, TITLEBAR_GEOMETRY } from "@orca/design";
-import { hasTitleBarOverlay, MAC_WINDOW_BUTTONS, titleBarOverlay, windowChrome } from "../src/main/window-chrome.js";
+import {
+  hasTitleBarOverlay,
+  MAC_WINDOW_BUTTONS,
+  MIN_WINDOW_SIZE,
+  titleBarOverlay,
+  windowChrome,
+} from "../src/main/window-chrome.js";
 
 describe("windowChrome", () => {
   it("hides the macOS title bar and centres the traffic lights in their inset and the bar", () => {
@@ -48,5 +54,16 @@ describe("titleBarOverlay", () => {
 
   it("stops one hairline short of the bar, so the rule under it runs the window's width", () => {
     expect(titleBarOverlay("light").height).toBe(TITLEBAR_GEOMETRY["bar-title"] - TITLEBAR_GEOMETRY["stroke-hairline"]);
+  });
+});
+
+describe("MIN_WINDOW_SIZE", () => {
+  it("is a real floor that still fits a 1280×800 display at 175% (#1559)", () => {
+    // The work area there is about 731×430 DIPs once the taskbar has its share.
+    expect(MIN_WINDOW_SIZE.width).toBeLessThanOrEqual(Math.floor(1280 / 1.75));
+    expect(MIN_WINDOW_SIZE.height).toBeLessThanOrEqual(Math.floor((800 - 48) / 1.75));
+    // And far above the 211px the window could be dragged to, where Config's header sat on a button.
+    expect(MIN_WINDOW_SIZE.width).toBeGreaterThanOrEqual(480);
+    expect(MIN_WINDOW_SIZE.height).toBeGreaterThanOrEqual(360);
   });
 });
