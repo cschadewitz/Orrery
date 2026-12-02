@@ -2601,7 +2601,13 @@ export class Orchestrator {
     step: StepRun,
     spec: ArtifactSpec,
     content: string,
-    extra: { path?: string; parents?: string[]; agentSessionId?: string; agentId?: string },
+    extra: {
+      path?: string;
+      parents?: string[];
+      agentSessionId?: string;
+      agentId?: string;
+      check?: (stored: string) => string | undefined;
+    },
   ): Promise<Artifact> {
     const { extractStructuredData } = await import("@orca/core");
     // A secret value a session of this run read (#336) is replaced before anything is derived
@@ -2609,6 +2615,10 @@ export class Orchestrator {
     // planning takes from it all describe the redacted text. The agent's own file in the
     // workspace is the agent's, and is left as it wrote it.
     content = rc.redactRuntimeSecrets(content);
+    // A caller's check sees exactly these bytes, which are what is stored and what data comes from.
+    const refused = extra.check?.(content);
+    if (refused !== undefined)
+      throw new OrcaError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
     const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
     const artifact: Artifact = {

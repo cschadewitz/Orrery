@@ -13,7 +13,7 @@
 import { z } from "zod";
 import { RevisionCapabilitySchema } from "./revision-input.js";
 import { AgentSelectorSchema, CapabilityScopeSchema, type CapabilityScope } from "./agent.js";
-import { ArtifactRefSchema, ArtifactSpecSchema } from "./artifact.js";
+import { ArtifactRefSchema, ArtifactSpecSchema, StepOutputSchema } from "./artifact.js";
 import { GateOptionSchema } from "./run.js";
 import { WorkflowInputSchemaSchema, type WorkflowInputSchema } from "./workflow-inputs.js";
 
@@ -88,6 +88,11 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
   prompt: z.string().optional(),
   inputs: z.array(ArtifactRefSchema).default([]),
   produces: z.array(ArtifactSpecSchema).default([]),
+  /**
+   * A typed result (#1172): the agent's final answer must be JSON matching this schema, and is
+   * recorded as an artifact. Only drivers that can ask for a shape take it (`codex-app-server`).
+   */
+  output: StepOutputSchema.optional(),
   completion: CompletionPolicySchema.default({ mode: "turn-end", maxFollowUps: 1, maxAttempts: 1 }),
   /** Extra values exposed to the template as `vars.*` (evaluated as expressions when prefixed with `=`). */
   vars: z.record(z.string(), z.unknown()).default({}),

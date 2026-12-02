@@ -55,6 +55,12 @@ a pinned build, is reported before anything is started. The review shows the dri
 experimental, with the caveats below. A match is not a check that Codex runs, or that you are
 signed in.
 
+## What it adds
+
+- **Typed step results** (#1172). A step with `output` asks Codex for a final answer that
+  matches a JSON Schema (`turn/start` `outputSchema`), and ORCA records it as a JSON artifact.
+  See [WORKFLOWS.md](../WORKFLOWS.md#typed-step-results-output).
+
 ## What it does not fix
 
 - **Calls Codex runs in its sandbox.** Codex decides which commands run inside its own sandbox

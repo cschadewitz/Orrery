@@ -99,7 +99,18 @@ export interface StepContext {
   recordArtifact(
     spec: ArtifactSpec,
     content: string,
-    extra?: { path?: string; parents?: string[]; agentSessionId?: string; agentId?: string },
+    extra?: {
+      path?: string;
+      parents?: string[];
+      agentSessionId?: string;
+      agentId?: string;
+      /**
+       * Checks the exact content that will be stored, after the run's redaction and before
+       * anything is published or planned from it: a reason refuses the artifact, and the call
+       * throws `ARTIFACT_INVALID` with it (#1172).
+       */
+      check?: (stored: string) => string | undefined;
+    },
   ): Promise<Artifact>;
   /**
    * Spawn a child run for a nested graph or registered workflow and wait for it. `branch` is

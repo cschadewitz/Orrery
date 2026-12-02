@@ -726,6 +726,13 @@ interface ActiveTurn {
   finishedEarly: Map<string, unknown>;
   /** Agent message items that streamed deltas, so their completion does not repeat the text. */
   streamed: Set<string>;
+  /** The text of the turn's last completed agent message that is not commentary (#1172). */
+  finalAnswer?: string;
+  /**
+   * Final answers that came before turn/start answered with the turn's id, by the turn each
+   * names: only the one for this turn's id counts, once it is known (#1172).
+   */
+  earlyAnswers: Map<string, string>;
   cancelReason?: string;
   /** Aborted when the turn is cancelled or ends: an ask still open then is no longer answered by anyone. */
   asks: AbortController;
@@ -1455,6 +1462,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         }
         if (method === "item/completed" && item.type === "agentMessage" && !active?.streamed.has(item.id) && item.text)
           emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: item.text } });
+        // The turn's final answer (#1172): its last message that Codex does not mark as commentary.
+        // Before the turn's id is known an answer is kept under the turn it names, to be matched then.
+        if (method === "item/completed" && item.type === "agentMessage" && item.phase !== "commentary" && active) {
+          if (active.turnId === undefined) {
+            if (typeof params.turnId === "string") active.earlyAnswers.set(params.turnId, item.text);
+          } else if (params.turnId === active.turnId) active.finalAnswer = item.text;
+        }
         const update = codexItemUpdate(item, method === "item/started" ? "started" : "completed");
         if (update) emit(update);
         return;
@@ -2281,6 +2295,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     closed,
     terminated,
     promptCapabilities: { embeddedContext: false },
+    structuredOutput: true,
 
     prompt: (input, options: PromptOptions = {}) =>
       redacted(async (): Promise<TurnResult> => {
@@ -2324,6 +2339,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               reject(error);
             },
             finishedEarly: new Map(),
+            earlyAnswers: new Map(),
             streamed: new Set(),
             asks: new AbortController(),
             turnIdKnown,
@@ -2394,6 +2410,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             input: blocks.map((b) => ({ type: "text", text: (b as { text: string }).text, text_elements: [] })),
             ...(model ? { model } : {}),
             ...(effort ? { effort } : {}),
+            ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
           });
           start.catch(() => undefined);
           let answer: unknown;
@@ -2417,6 +2434,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               : undefined;
           if (!turnId) throw unknownStart("an answer without a turn id");
           turn.turnId = turnId;
+          const early = turn.earlyAnswers.get(turnId);
+          if (early !== undefined) turn.finalAnswer = early;
+          turn.earlyAnswers.clear();
           turn.knowTurnId();
           if (turn.finishedEarly.has(turnId)) {
             turn.done(turn.finishedEarly.get(turnId));
@@ -2425,7 +2445,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           }
           const finished = await ended;
           const stopReason = codexStopReason(agent.id, finished, limitsSince(limitsAtStart));
-          if (stopReason !== "cancelled") return { stopReason, durationMs: clock.now() - started };
+          if (stopReason !== "cancelled")
+            return {
+              stopReason,
+              durationMs: clock.now() - started,
+              ...(options.outputSchema && turn.finalAnswer !== undefined ? { finalAnswer: turn.finalAnswer } : {}),
+            };
           // The turn ended: its cancel grace is over, and what remains is whether its commands did.
           if (turn.grace) clearTimeout(turn.grace);
           return { stopReason, durationMs: clock.now() - started, cancel: await cancelOutcome(turn) };

@@ -27,6 +27,8 @@ export interface ModelStandIn {
   usageLimit?: { usedPercent: number; windowMinutes: number; resetsAt: number };
   /** The body of every Responses request, as Codex sent it. */
   requests: string[];
+  /** The text of the model's last message once a script is played; "done" when unset (#1172). */
+  finalText?: string;
 }
 
 /** The script a user message is, when its text starts with `SCRIPT:`. */
@@ -113,7 +115,12 @@ export function modelStandIn(): Promise<ModelStandIn> {
               arguments: JSON.stringify(step.args ?? {}).replaceAll('"$SID"', sid),
             };
       } else
-        item = { type: "message", id: `msg_${n}`, role: "assistant", content: [{ type: "output_text", text: "done" }] };
+        item = {
+          type: "message",
+          id: `msg_${n}`,
+          role: "assistant",
+          content: [{ type: "output_text", text: standIn.finalText ?? "done" }],
+        };
       const usage = {
         input_tokens: 1,
         output_tokens: 1,
