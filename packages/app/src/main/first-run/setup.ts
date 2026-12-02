@@ -41,6 +41,11 @@ import {
   verifyRuntimeDirectories,
 } from "./directories.js";
 
+/** The schema's default patterns (`@orca/core` config), which first-run keeps (#1375). */
+export const FIRST_RUN_WORKFLOW_PATTERNS = ["workflows/**/*.yaml", "workflows/**/*.yml"] as const;
+export const FIRST_RUN_TEMPLATE_PATTERNS = ["templates/**/*.md"] as const;
+const FIRST_RUN_DEFAULT_FOLDERS = ["workflows", "templates"] as const;
+
 const changedSetupFiles = () =>
   selectionFailure("Setup files in the app workspace were changed, moved or removed since setup wrote them.");
 /** Shown on the first screen and in setup when only orca.config.yaml changed since it was last bound (#1192). */
@@ -264,8 +269,12 @@ export class FirstRunSetup {
         plugins: [],
         hosts: [{ id: "local", type: "local" }],
         workspace: { provider: "local", root: project, hostId: "local" },
-        workflows: ["first-run/workflow.yaml"],
-        templates: [],
+        // The sample, then the schema's own default folders (#1375): writing only the sample's
+        // path replaced those defaults, so a workflow or prompt saved in the usual folder was
+        // not loaded until someone edited the list. The folders are created empty beside
+        // `first-run/`; reopening verifies only the files listed here, never what a person adds.
+        workflows: ["first-run/workflow.yaml", ...FIRST_RUN_WORKFLOW_PATTERNS],
+        templates: [...FIRST_RUN_TEMPLATE_PATTERNS],
         humanInput: { mode: "pause" },
       }),
     };
@@ -335,6 +344,13 @@ export class FirstRunSetup {
       const files = this.files(project.path);
       if (process.platform === "win32") windowsPrivateChild(join(workspace.path, "first-run"));
       else await mkdir(join(workspace.path, "first-run"), { mode: 0o700 });
+      // The default workflow and prompt folders the configuration names (#1375), created in the
+      // same fresh workspace so New workflow and New prompt template have somewhere to save.
+      for (const folder of FIRST_RUN_DEFAULT_FOLDERS) {
+        assertCurrent();
+        if (process.platform === "win32") windowsPrivateChild(join(workspace.path, folder));
+        else await mkdir(join(workspace.path, folder), { mode: 0o700 });
+      }
       const assetDirectory = await ownedDirectory(join(workspace.path, "first-run"), this.deps.home);
       for (const [name, text] of Object.entries(files)) {
         const current = await ownedDirectory(workspace.path, this.deps.home);

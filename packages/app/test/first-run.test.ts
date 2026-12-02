@@ -4,11 +4,19 @@ import { chmod, mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parse as parseYaml } from "yaml";
+import { createHash } from "node:crypto";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { OrcaConfigSchema } from "../../core/src/config.js";
 import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
 import type { DaemonClient } from "../src/client/daemon-client.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../src/first-run-sample.js";
-import { FirstRunSetup, UNBOUND_CONFIGURATION, type FirstRunDeps } from "../src/main/first-run/setup.js";
+import {
+  FIRST_RUN_TEMPLATE_PATTERNS,
+  FIRST_RUN_WORKFLOW_PATTERNS,
+  FirstRunSetup,
+  UNBOUND_CONFIGURATION,
+  type FirstRunDeps,
+} from "../src/main/first-run/setup.js";
 import { ownedDirectory } from "../src/main/first-run/directories.js";
 import { syntheticFirstRunWriter } from "./fixtures/synthetic-first-run-writer.js";
 import { FirstRunOwnershipRefusal } from "../src/main/first-run/ownership.js";
@@ -244,11 +252,14 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       agents: [],
       roles: {},
       plugins: [],
-      templates: [],
+      templates: ["templates/**/*.md"],
       humanInput: { mode: "pause" },
       workspace: { provider: "local", root: f.project },
-      workflows: ["first-run/workflow.yaml"],
+      workflows: ["first-run/workflow.yaml", "workflows/**/*.yaml", "workflows/**/*.yml"],
     });
+    // The default folders exist, empty, so a new workflow or prompt has somewhere to go (#1375).
+    expect(await readdir(join(f.workspace, "workflows"))).toEqual([]);
+    expect(await readdir(join(f.workspace, "templates"))).toEqual([]);
     for (const [name, text] of Object.entries(FIRST_RUN_SAMPLE_FILES))
       expect(await readFile(join(f.workspace, name), "utf8")).toBe(text);
     expect(f.prepareConnection).not.toHaveBeenCalled();
@@ -265,6 +276,40 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       sentinel: await readFile(join(f.project, "sentinel.txt"), "utf8"),
     }).toEqual(before);
     await expect(f.setup.prepare(selected.review.id, f.assertCurrent)).rejects.toThrow();
+  });
+  it("keeps the schema's default workflow and template patterns beside the sample (#1375)", async () => {
+    const schema = OrcaConfigSchema.parse({});
+    expect([...FIRST_RUN_WORKFLOW_PATTERNS]).toEqual(schema.workflows);
+    expect([...FIRST_RUN_TEMPLATE_PATTERNS]).toEqual(schema.templates);
+  });
+  it("reopens after a person adds a workflow and a prompt to the default folders (#1375)", async () => {
+    const f = await rig();
+    await f.prepare();
+    await writeFile(join(f.workspace, "workflows", "mine.yaml"), "id: mine\n");
+    await mkdir(join(f.workspace, "templates", "team"));
+    await writeFile(join(f.workspace, "templates", "team", "review.md"), "Review {{task}}\n");
+    expect((await f.setup.status()).state).toBe("prepared");
+    await new FirstRunSetup(f.deps).connect(f.assertCurrent);
+    expect(f.prepareConnection).toHaveBeenCalledExactlyOnceWith(f.workspace);
+    expect(f.activate).toHaveBeenCalledOnce();
+  });
+  it("reopens a workspace an earlier version set up with only the sample's path (#1375)", async () => {
+    const f = await rig();
+    await f.prepare();
+    // What 0.8.x wrote: the sample's path alone and no templates, and no default folders.
+    const path = join(f.workspace, "orca.config.yaml");
+    const config = parseYaml(await readFile(path, "utf8")) as Record<string, unknown>;
+    const earlier = stringifyYaml({ ...config, workflows: ["first-run/workflow.yaml"], templates: [] });
+    await writeFile(path, earlier);
+    await rm(join(f.workspace, "workflows"), { recursive: true });
+    await rm(join(f.workspace, "templates"), { recursive: true });
+    const receipt = JSON.parse(await readFile(f.deps.receiptPath, "utf8")) as { files: Record<string, string> };
+    receipt.files["orca.config.yaml"] = createHash("sha256").update(earlier).digest("hex");
+    await writeFile(f.deps.receiptPath, JSON.stringify(receipt) + "\n");
+    expect((await f.setup.status()).state).toBe("prepared");
+    await new FirstRunSetup(f.deps).connect(f.assertCurrent);
+    expect(f.activate).toHaveBeenCalledOnce();
+    expect(await readFile(path, "utf8")).toBe(earlier);
   });
   it.each(["project", "workspace"] as const)(
     "cancelling the %s picker keeps the prior review and writes nothing",
