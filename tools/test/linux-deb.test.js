@@ -20,6 +20,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import afterPack from "../../packages/app/scripts/after-pack.js";
 import { stripSharedWrite } from "../../packages/app/scripts/linux-file-modes.js";
@@ -31,6 +32,7 @@ const { load } = packagerRequire("js-yaml");
 const { AppInfo } = packagerRequire("./appInfo.js");
 const { LinuxTargetHelper } = packagerRequire("./targets/LinuxTargetHelper.js");
 const { computeArchToTargetNamesMap } = packagerRequire("./targets/targetFactory.js");
+const { convertIcon } = packagerRequire("./util/iconConverter.js");
 const { Platform } = builderRequire("app-builder-lib");
 const { Arch } = builderRequire("builder-util");
 
@@ -88,6 +90,42 @@ it("installs a desktop entry, icon and command none of which the screen reader o
   const entry = await helper.computeDesktopEntry(config.linux);
   expect(entry).toContain("Exec=/opt/ORCA/orca-desktop %U");
   expect(entry).toContain("Icon=orca-desktop\n");
+});
+
+// #1556: with only build/icon.png the .deb installed one 1024x1024 icon, a size Ubuntu 24.04's
+// hicolor index has no directory for, and GNOME drew a generic gear. Resolve the Linux icon the
+// way electron-builder does (FpmTarget installs each as hicolor/<size>x<size>/apps/<exe>.png).
+it("installs the launcher icon in every standard hicolor size", async () => {
+  expect(config.linux.icon).toBe("build/icons");
+  const app = fileURLToPath(new URL("../../packages/app/", import.meta.url));
+  const outDir = mkdtempSync(join(tmpdir(), "orca-linux-icons-"));
+  try {
+    const result = await convertIcon({
+      sources: [config.linux.icon],
+      fallbackSources: [],
+      roots: [join(app, config.directories.buildResources), app],
+      format: "set",
+      outDir,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.isFallback).toBeFalsy();
+    const sizes = [16, 24, 32, 48, 64, 128, 256, 512];
+    expect(result.icons.map((icon) => icon.size)).toEqual(sizes);
+    for (const icon of result.icons) {
+      // A PNG's IHDR: width and height, big-endian, at bytes 16 and 20. The name is the size
+      // electron-builder installs it under; the pixels have to agree.
+      const png = readFileSync(icon.file);
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([icon.size, icon.size]);
+    }
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+  const run = workflow.jobs.package.steps.find(
+    (s) => s.name === "The .deb installs and launches sandboxed on stock Ubuntu",
+  ).run;
+  expect(run).toContain("grep -qx 'Icon=orca-desktop' /usr/share/applications/orca-desktop.desktop");
+  expect(run).toContain("for size in 16 24 32 48 64 128 256 512; do");
+  expect(run).toContain('test "$(dpkg -S "$icon")" = "orca-desktop: $icon"');
 });
 
 it("uses electron-builder's scoped userns profile and its removal script", () => {
