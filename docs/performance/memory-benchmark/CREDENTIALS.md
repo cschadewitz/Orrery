@@ -820,7 +820,9 @@ This holds each run to its own lock. It does not hold the runs of a streak to on
 The archive and the files of a job's evidence are read as ordinary files, without following a
 link, and up to a limit that is held while they are read (`ordinary-file.js`): at most one
 byte past the limit is taken from a file, whatever size the file is said to have and however
-it grows meanwhile.
+it grows meanwhile. `job.js` reads the same way, wherever a program is given a job's file
+(`--job`, 64 KiB at most) and wherever a report is asked whether it names the job (`--names`,
+64 MiB at most): a file that is a link, or that holds more, is a file that cannot be read.
 
 An artifact is a ZIP archive, and `filesOf` is given its bytes and the names it wants: it gives
 the bytes of each, or nothing for one that is not there as an ordinary file of at most a
