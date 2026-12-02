@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { evaluateGate, evaluateRun, uncounted } from "../benchmarks/memory/gate.js";
+import { compareRun, evaluateGate, evaluateRun, uncounted } from "../benchmarks/memory/gate.js";
 import {
   HISTORY_EVENT,
   HISTORY_PROBLEMS,
@@ -36,7 +36,15 @@ import {
   runOf,
   sha256,
 } from "./memory-benchmark-history-files.js";
-import { JOB, MARKER, content, filesOf, gate, lockSha256 } from "./memory-benchmark-qualify-files.js";
+import {
+  JOB,
+  MARKER,
+  content,
+  contentWithProxies,
+  filesOf,
+  gate,
+  lockSha256,
+} from "./memory-benchmark-qualify-files.js";
 
 /** Everything `reportOf` is given for a run whose files are `files`, with what is `changed`. */
 const given = (files = made(), changed = {}) => {
@@ -360,11 +368,50 @@ describe("memory benchmark: what the gate's history holds for a run", () => {
     expect(entryOf({ repository: "someone/Other", ...given(files) })).toBeNull();
   });
 
-  it("gives the gate nothing that is a pass today, and ends a count of runs at a run with no report", () => {
+  it("gives the gate a report that counts only where the run's own files give that report", () => {
+    /** The files of a run whose agents called both providers through proxies that say `standIn`. */
+    const through = (standIn) => {
+      const files = made();
+      const proxied = contentWithProxies();
+      files.report.runs = proxied.report.runs;
+      files.proxies = proxied.proxies;
+      for (const state of Object.values(files.proxies)) state.standIn = standIn;
+      return files;
+    };
+    const diagnostic = (what) => `the report is diagnostic: its ${what} do not qualify`;
+    // Each proxy says it was its provider's own: every figure of the report qualifies, and
+    // what the gate says of it is the arithmetic's own word, with nothing kept back.
+    const own = through(false);
+    const counted = entryOf({ repository, ...given(own) });
+    expect(counted).toEqual(qualified(own));
+    expect(counted.evidence.holds).toMatchObject({ counts: true, provider: true });
+    expect(counted.qualifies).toEqual({ cost: true, leaks: true, grades: true });
+    expect(evaluateRun(gate, counted)).toEqual(compareRun(gate, counted));
+    for (const arm of gate.arms.candidates)
+      expect(evaluateRun(gate, counted).arms[arm].reasons).not.toContain(diagnostic("cost"));
+    // Stand-ins, with all else the same: the run has a report, and it does not count.
+    const standIns = through(true);
+    const stood = entryOf({ repository, ...given(standIns) });
+    expect(stood.evidence.holds).toMatchObject({ counts: true, provider: false });
+    expect(stood.qualifies).toEqual({ cost: false, leaks: true, grades: true });
+    // The gate says so first, before anything the arithmetic says of it.
+    for (const arm of gate.arms.candidates)
+      expect(evaluateRun(gate, stood).arms[arm].reasons).toEqual([
+        diagnostic("cost"),
+        ...compareRun(gate, stood).arms[arm].reasons,
+      ]);
+    // The stand-ins' files with the report beside them that the providers' own would give: it
+    // is a valid report that says every figure qualifies, and it is not this run's report.
+    const archive = archiveOf(standIns, { report: bytesOf(qualified(own)) });
+    const claimed = given(standIns, { archive, artifacts: [listingOf(runOf(), archive)] });
+    expect(entryOf({ repository, ...claimed })).toEqual(uncounted(AGAIN_PROBLEMS.different));
+  });
+
+  it("gives the gate no pass from files that hold no proxy's state, and ends a count of runs at a run with no report", () => {
     const files = made();
     const report = entryOf({ repository, ...given(files) });
     const none = entryOf({ repository, ...given(files, { archive: null }) });
-    // The most a run's files give is a report whose cost does not qualify (gate.js).
+    // What such files give is a report whose cost does not qualify (gate.js).
     expect(report.qualifies.cost).toBe(false);
     const verdict = evaluateGate(gate, [report, none, report]);
     expect(verdict.pass).toBe(false);

@@ -37,7 +37,7 @@
  *   no-grading-check       is named where the row of grading.json does not hold
  *   not-the-scheduled-job  is named where the row of job.json does not hold
  *   no-count-comparison    is named where the row of the proxies' counts does not hold
- *   no-provider-proxy      is named in every report made today
+ *   no-provider-proxy      is named where the row of the proxies' provider does not hold
  *
  * **The proxies' rows.** A proxy is judged where its file is there, and so is the proxy of
  * every provider a run of the report has an agent of, whether its file is there or not. A
@@ -49,16 +49,21 @@
  *             in each run every call that was handed over got a whole answer, and the proxy
  *             counted, as forwarded or as refused, exactly as many calls as the runs handed to
  *             it in all.
- *   provider  is not built: nothing here reads whether a proxy was the provider's own or a
- *             stand-in, which holds no key and whose calls no provider billed. The row never
- *             holds, `no-provider-proxy` is named in every report made today, and no cost
- *             qualifies.
+ *   provider  each of them says, in a state it wrote in this job, that it was its
+ *             provider's own proxy (`standIn` is `false`): one that was started for the
+ *             provider's host with the provider's key (provider-proxy.js
+ *             `startProviderProxy`), and not a stand-in, which holds no key and whose calls
+ *             no provider billed. One proxy that is a stand-in, or does not say which it was,
+ *             and the row does not hold of any.
  *
  * Each word of a state is asked as that literal, and a count as a whole number: a state that
  * says it another way, or does not say it, is one of which the row does not hold. What is
  * compared is how many calls there were, and not what they cost: a request's cost in the
  * report is the proxy's own figure already. And what a proxy's file says is the word of the
- * account the proxy ran as, like every file here.
+ * account the proxy ran as, like every file here: the row of the proxies' provider is that
+ * word read, and is no finding of this program's about where a call went. What stands behind
+ * the word is the workflow that started the proxy, at the commit the job names, which is the
+ * history's to ask of GitHub (history.js) and not this program's.
  *
  * Qualifying is a function of the files and of this checkout (the gate file, the lock, the
  * files of `jq`): the same ones give the same report, byte for byte. Nothing in a file is run,
@@ -78,7 +83,9 @@
  * literal: a row that says nothing, or says it another way, is neither. With
  * `--counts-compared`, which a job whose calls took a proxy adds, the row of the proxies'
  * counts has to say `true` as well: a job that started a proxy and whose counts were not
- * compared, or do not agree, did not get the report it has to get.
+ * compared, or do not agree, did not get the report it has to get. And the row of the
+ * proxies' provider has to say `false`, with or without it: no job but the scheduled one
+ * starts a proxy that holds a key.
  *
  *   node tools/benchmarks/memory/qualify.js --again artifact.zip
  *
@@ -101,7 +108,7 @@
  * **Whose lock.** `--again` gives `madeAgain` the digest of the lock in its own checkout. That
  * is the run's own lock only where the archive is of the commit that is checked out, which is
  * so for a job that asks it of its own files and is all `--again` is for. A reader of other
- * runs' archives (the history, not built) has two checkouts in mind and is not to mix them:
+ * runs' archives (the history: history.js) has two checkouts in mind and is not to mix them:
  * the code and the files of `jq` are those of the checkout it trusts, its own, and
  * `lockSha256` is the digest of the exact bytes of the lock at the commit GitHub says the run
  * was of. Its own checkout's lock is not that. A lock it could not get is no lock, and the run
@@ -261,6 +268,21 @@ function countsHold(report, states, job) {
 }
 
 /**
+ * Whether each proxy that is judged for a valid `report` says that it was its provider's own
+ * (the header, "The proxies' rows"). `job` is the job the files are of. `standIn` is asked as
+ * the literal `false`: a state that does not say it, or says it another way, is not one of a
+ * provider's own proxy.
+ */
+function providerHolds(report, states, job) {
+  const providers = judged(report, states);
+  if (providers.length === 0) return false;
+  return providers.every((provider) => {
+    const state = states.get(provider);
+    return isRecord(state) && state.provider === provider && sameJob(state.job, job) && state.standIn === false;
+  });
+}
+
+/**
  * The qualified report of `files`: `{ <name>: bytes or null }` for each name of
  * `EVIDENCE_NAMES`, null for one that is not there. `gate` is the gate in force (gate.js
  * `loadGate`) and `lockSha256` the digest of the agents' lock (install-agents.js `readLock`),
@@ -311,8 +333,8 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
       QUALIFYING.every((what) => same(report.diagnostic[what], ["no-boundary-check"])),
     // The proxies are held against this report's runs, so against a report of this job.
     counts: ofJob("report") && countsHold(report, states, job),
-    // Not built: nothing here reads what a proxy says it was.
-    provider: false,
+    // What each proxy says it was, of the proxies this report's runs are held against.
+    provider: ofJob("report") && providerHolds(report, states, job),
   };
 
   const reasons = new Set(QUALIFYING.flatMap((what) => report.diagnostic[what]));
@@ -336,7 +358,10 @@ export const JUDGED_ROWS = ["boundary", "grading", "outside", "install", "report
  * What keeps `qualified` from being the qualified report a job that is not the scheduled one
  * has to get of its own files, as a list of this file's own sentences; empty where nothing
  * does. Each `true` and `false` is asked as that literal. `compared` is for a job whose calls
- * took a proxy: the row of the proxies' counts has to hold then as well.
+ * took a proxy: the row of the proxies' counts has to hold then as well. The row of the
+ * proxies' provider has to say `false` in every such report: only the scheduled job starts a
+ * proxy with a key, so a report of another job that says its proxies were the providers' own
+ * took a stand-in, or nothing, for one.
  */
 export function ofAnotherJob(qualified, { compared = false } = {}) {
   if (!isRecord(qualified) || validateReport(qualified).length > 0 || !isRecord(qualified.evidence))
@@ -349,6 +374,7 @@ export function ofAnotherJob(qualified, { compared = false } = {}) {
   if (!JUDGED_ROWS.every((row) => evidence.holds[row] === true))
     said.push("a row does not hold of a file the job's own steps judged");
   if (compared && evidence.holds.counts !== true) said.push("the counts of its proxies do not hold");
+  if (evidence.holds.provider !== false) said.push("it says that its proxies were the providers' own");
   return said;
 }
 
@@ -519,7 +545,7 @@ function main() {
     const said = ofAnotherJob(qualified, { compared });
     process.stdout.write(
       said.length === 0
-        ? `The report qualifies for nothing, and says that it is not the scheduled job's.${compared ? " The counts of its proxies hold." : ""}\n`
+        ? `The report qualifies for nothing, says that it is not the scheduled job's, and does not say that its proxies were the providers' own.${compared ? " The counts of its proxies hold." : ""}\n`
         : `The report is not what a job that is not the scheduled one has to get: ${said.join("; ")}.\n`,
     );
     process.exit(said.length === 0 ? 0 : 1);

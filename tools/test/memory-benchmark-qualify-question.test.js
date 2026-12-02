@@ -20,6 +20,7 @@ import {
   MARKER,
   content,
   contentWithProxies,
+  contentWithStandIns,
   filesOf,
   gate,
   lockSha256,
@@ -37,9 +38,15 @@ describe("memory benchmark: the qualified report of a job that is not the schedu
     change(files);
     return qualify({ files: filesOf(files), gate, lockSha256, verdict: () => true });
   };
-  /** The same of a job whose calls took two proxies, each of which counted what the runs handed to it. */
-  const throughProxies = (change = () => {}, job = PULL) => made(change, job, contentWithProxies);
+  /**
+   * The same of a job whose calls took two proxies, each of which counted what the runs handed
+   * to it. They are stand-ins, as the proxies of every job but the scheduled one are.
+   */
+  const throughProxies = (change = () => {}, job = PULL) => made(change, job, contentWithStandIns);
   const COUNTS = "the counts of its proxies do not hold";
+  const PROVIDERS_OWN = "it says that its proxies were the providers' own";
+  const ASKED =
+    "The report qualifies for nothing, says that it is not the scheduled job's, and does not say that its proxies were the providers' own.";
   const NOT_VALID = ["it is not a valid report with evidence"];
 
   it("is one that qualifies for nothing, says so by the job's row, and holds every other row", () => {
@@ -134,6 +141,39 @@ describe("memory benchmark: the qualified report of a job that is not the schedu
     }
   });
 
+  it("is not one that says its proxies were the providers' own", () => {
+    // No job but the scheduled one starts a proxy with a key. So a report of another job in
+    // which that row holds took something else for a provider's own proxy, and is not the
+    // report the job has to get, whether the counts are asked or not.
+    const own = made(() => {}, PULL, contentWithProxies);
+    expect(own.evidence.holds).toEqual({ ...ALL_HOLD, job: false, counts: true, provider: true });
+    expect(own.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+    expect(ofAnotherJob(own)).toEqual([PROVIDERS_OWN]);
+    expect(ofAnotherJob(own, { compared: true })).toEqual([PROVIDERS_OWN]);
+    // One stand-in among them, and the row does not hold: that is the report to get.
+    const one = made((files) => void (files.proxies.openai.standIn = true), PULL, contentWithProxies);
+    expect(one.evidence.holds.provider).toBe(false);
+    expect(ofAnotherJob(one, { compared: true })).toEqual([]);
+    // It is one more thing asked, and is said after the others.
+    expect(
+      ofAnotherJob(
+        made((files) => void (files.proxies.anthropic.forwarded += 1), PULL, contentWithProxies),
+        { compared: true },
+      ),
+    ).toEqual([COUNTS, PROVIDERS_OWN]);
+    expect(ofAnotherJob(made(() => {}, JOB, contentWithProxies))).toEqual([
+      "a figure of it qualifies",
+      "it does not say that it is not the scheduled job's",
+      PROVIDERS_OWN,
+    ]);
+    // The row is `false` as that literal: said another way, the report is not a valid one.
+    for (const said of ["false", 0, null, undefined]) {
+      const another = structuredClone(throughProxies());
+      another.evidence.holds.provider = said;
+      expect([said, ofAnotherJob(another)]).toEqual([said, NOT_VALID]);
+    }
+  });
+
   it("is asked by the job's step: a status and one line of the program's own", () => {
     const ask = (file, ...more) => {
       const ended = spawnSync(process.execPath, [program, "--of-another-job", file, ...more], { encoding: "utf8" });
@@ -144,11 +184,7 @@ describe("memory benchmark: the qualified report of a job that is not the schedu
       writeFileSync(path, text);
       return path;
     };
-    expect(ask(file("another.json", bytesOf(made())))).toEqual([
-      0,
-      "The report qualifies for nothing, and says that it is not the scheduled job's.\n",
-      "",
-    ]);
+    expect(ask(file("another.json", bytesOf(made())))).toEqual([0, `${ASKED}\n`, ""]);
     const not = "The report is not what a job that is not the scheduled one has to get: ";
     expect(ask(file("scheduled.json", bytesOf(made(() => {}, JOB))))).toEqual([
       1,
@@ -170,16 +206,12 @@ describe("memory benchmark: the qualified report of a job that is not the schedu
 
     // A job whose calls took a proxy asks for the counts as well.
     const through = file("through.json", bytesOf(throughProxies()));
-    expect(ask(through, "--counts-compared")).toEqual([
-      0,
-      "The report qualifies for nothing, and says that it is not the scheduled job's. The counts of its proxies hold.\n",
-      "",
-    ]);
-    expect(ask(through)).toEqual([
-      0,
-      "The report qualifies for nothing, and says that it is not the scheduled job's.\n",
-      "",
-    ]);
+    expect(ask(through, "--counts-compared")).toEqual([0, `${ASKED} The counts of its proxies hold.\n`, ""]);
+    expect(ask(through)).toEqual([0, `${ASKED}\n`, ""]);
+    // And one whose proxies are said to be the providers' own is refused, asked either way.
+    const own = file("own.json", bytesOf(made(() => {}, PULL, contentWithProxies)));
+    expect(ask(own, "--counts-compared")).toEqual([1, `${not}${PROVIDERS_OWN}.\n`, ""]);
+    expect(ask(own)).toEqual([1, `${not}${PROVIDERS_OWN}.\n`, ""]);
     expect(ask(join(scratch, "another.json"), "--counts-compared")).toEqual([1, `${not}${COUNTS}.\n`, ""]);
     expect(ask(join(scratch, "no-install.json"), "--counts-compared")).toEqual([
       1,

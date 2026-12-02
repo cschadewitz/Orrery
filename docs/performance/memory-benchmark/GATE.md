@@ -12,10 +12,11 @@ computes the verdict from them and from the scheduled runs' reports, and
 `tools/test/memory-benchmark-gate.test.js` holds it to sample reports. Nobody reads a verdict
 off a table.
 
-**The gate cannot pass yet**, by construction: the run-to-run spread is not recorded
-(`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), no report
-measures cost (#1392), and every report is diagnostic (see "What counts", below). Each of
-those is "not measured", and a figure nobody measured is never a pass.
+**The gate cannot pass yet**: the run-to-run spread is not recorded
+(`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), ORCA's own
+arms, which are the candidates, are not built (#1400), and the history holds no run the
+schedule started (see "What counts", below). Each of those is "not measured", and a figure
+nobody measured is never a pass.
 
 ## The rule
 
@@ -96,8 +97,11 @@ not a pass.
 
 **What counts.** A report says, for cost, leaks and grades, whether each was collected outside
 what the account that ran the agents can write, signal or trace (#1392 is the work that
-makes that so). A report that does not say so for all three is diagnostic and is not a pass. Today the harness, the gateway and the graders run
-as the agents' own account, so every report says no to all three.
+makes that so). A report that does not say so for all three is diagnostic and is not a pass. The harness's
+own report says no to all three. The report that is made of a scheduled job's files says yes
+to each where the rows of the job's evidence it rests on hold
+([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence"). A report of a pull request's job or
+of a developer's machine says no to all three.
 
 **The suite.** A scheduled run counts only if, in each configuration, the arm ran at least
 `suite.minTasksPerKind` (3) tasks of each kind in `suite.kinds` and at least

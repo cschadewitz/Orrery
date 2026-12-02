@@ -599,22 +599,22 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     number of calls that is compared, and not what they cost.
   - `no-provider-proxy` (cost) is named where the proxies are not shown to have been the
     providers' own, which hold a key, and not stand-ins, which hold none and whose calls no
-    provider billed. Nothing judges that yet, so every qualified report names it and no cost
-    qualifies.
+    provider billed. The row holds where each proxy that is judged (the same ones as for the
+    counts) says so in a state of this job: `standIn` is `false`, asked as that literal. It
+    is the proxy's own word, read; what stands behind it is in
+    [CREDENTIALS.md](CREDENTIALS.md), "The proxies' provider".
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
   give the same report, byte for byte. A report that says its counts were compared has to show
   what from: a job, a run with an agent, what every run handed to the proxy of each provider
-  it has an agent of, and that proxy's file among its evidence's. One that does not is not a
-  valid report. And the row of the proxies' provider holds in no valid report, since nothing
-  judges it: one that says it does, with or without the reason named, is not a valid report.
-  No report counts for the gate today, since no valid one has a cost that qualifies and the
-  gate counts only valid reports ([The gate](#the-gate)). Before one can, that row has to be
-  judged, a job has to start a provider's proxy, and the gate has to make the report again
-  from the run's artifact. None of the three is in a job ([CREDENTIALS.md](CREDENTIALS.md),
-  "The job's evidence").
+  it has an agent of, and that proxy's file among its evidence's. One that says its proxies
+  were the providers' own has to show the first two and that file. One that does not is not a
+  valid report. A report whose rows all hold is a valid report that says its three figures
+  qualify, and the gate counts valid reports ([The gate](#the-gate)). That it is valid is not
+  that it is true, so the gate is given only reports that were made again from their runs'
+  artifacts ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence").
 
-  What is built of the second is the making again. `qualify.js --again <artifact.zip>`
+  The making again: `qualify.js --again <artifact.zip>`
   (`madeAgain`) reads `evidence/` and `qualified.json` out of an archive as data
   (`artifact.js`), makes the report again with its own checkout's gate file, lock and files of
   `jq`, and exits with 0 only where what it made is, byte for byte, the report the archive
@@ -657,6 +657,10 @@ say against the thresholds (`compareRun`) and how many passes in a row that make
 are made up. What counts is `evaluateRun`'s to say: only a report that `validateReport` takes
 and whose cost, leaks and grades all qualify. A report that is not valid is not compared at
 all, and its one reason is `the report is not a valid report (<n> wrong with it)`.
-`evaluateGate` is both together. Since no valid report has a cost that qualifies
-([The report](#the-report), `evidence`), `evaluateGate` passes on no history today, whatever
-the figures are and whatever a report says of itself, and a test holds it to that.
+`evaluateGate` is both together. It takes a valid report at its word: whether the rows of a
+report's evidence did hold is known only to who made the report from the files. So the one
+program that gives it a history, `collect-history.js`, makes every report again from its
+run's artifact first and takes no report's word
+([The report](#the-report), `evidence`), and tests hold both to that: `evaluateGate` passes on
+three reports in a row that count, and a report that says more than the files beside it give
+is a run with no report.

@@ -122,12 +122,24 @@ export const proxyState = (provider, forwarded, job = JOB) => ({
 });
 
 /**
- * The content of a job in which every row holds, the proxies' among them: a report of two
- * runs whose agents called both providers, and each proxy's last state with the same counts.
+ * The content of a job in which every row holds, the proxies' two among them: a report of two
+ * runs whose agents called both providers, and the last state of each one's own proxy with
+ * the same counts.
  */
 export const contentWithProxies = (job = JOB) => {
   const made = content(job);
   made.report.runs = [runWith({ anthropic: 5, openai: 3 }, 0), runWith({ anthropic: 2 }, 1)];
   made.proxies = { anthropic: proxyState("anthropic", 7, job), openai: proxyState("openai", 3, job) };
+  return made;
+};
+
+/**
+ * The same with a stand-in where each provider's proxy is, as a job that holds no key has it:
+ * the counts hold of it as they do of a provider's own, and the row of the proxies' provider
+ * does not.
+ */
+export const contentWithStandIns = (job = JOB) => {
+  const made = contentWithProxies(job);
+  for (const state of Object.values(made.proxies)) state.standIn = true;
   return made;
 };
