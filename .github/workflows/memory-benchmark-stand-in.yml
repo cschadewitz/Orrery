@@ -251,7 +251,9 @@ jobs:
       # A task none of whose checks runs the work and one whose checks do, with one seed, in
       # the one configuration the plan runs today under both baseline arms: 4 runs. The
       # harness's log holds what the agents' side said, so it goes to a file, and the step
-      # prints its own words and checked numbers only.
+      # prints its own words and checked numbers only. The command is given the times the
+      # scheduled job gives it (`--stop-after-minutes`, `--request-timeout-ms`), which these 4
+      # runs come nowhere near: it shows that the command takes the options, and no more.
       - name: Run the benchmark with a real agent answered through the proxy
         shell: bash
         run: |
@@ -270,6 +272,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" \
+            --stop-after-minutes 165 --request-timeout-ms 1800000 \
             --agents "$ORCA_MEMORY_BENCH_AGENTS" \
             --proxy "anthropic=$d/anthropic.sock,$RUNNER_TEMP/proxy-anthropic.json" \
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
