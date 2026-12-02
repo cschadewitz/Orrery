@@ -1609,6 +1609,7 @@ describe("memory benchmark: the report", () => {
         { id: "a", provider: "p", versions: { agent: "1", adapter: "2" }, model: { requested: "m", observed: ["m"] } },
       ],
       requests: [request(0), request(1)],
+      calls: {},
       cleanupFailures: [],
       volatile: { wallMs: 2 },
     };
@@ -1679,6 +1680,34 @@ describe("memory benchmark: the report", () => {
     expect(problems((run) => void (run.requests[0].tokens.input = -1))).toEqual([
       "report.runs[0].requests[0].tokens.input is not a count",
     ]);
+    // What a run handed to each provider's proxy: the backend's three counts, and nothing else.
+    const counts = { sent: 3, started: 3, complete: 2 };
+    const none = { sent: 0, started: 0, complete: 0 };
+    for (const calls of [{}, { anthropic: counts }, { anthropic: counts, openai: none }])
+      expect([calls, problems((run) => void (run.calls = calls))]).toEqual([calls, []]);
+    // The three in another order are the same three.
+    expect(problems((run) => void (run.calls = { anthropic: { complete: 2, started: 3, sent: 3 } }))).toEqual([]);
+    expect(problems((run) => void delete run.calls)).toEqual(["report.runs[0].calls is missing"]);
+    for (const calls of [
+      null,
+      [],
+      "none",
+      3,
+      { anthropic: 3 },
+      { anthropic: null },
+      { anthropic: [3, 3, 2] },
+      { anthropic: { sent: 3, started: 3 } },
+      { anthropic: { ...counts, refused: 1 } },
+      { anthropic: { ...counts, sent: -1 } },
+      { anthropic: { ...counts, complete: 1.5 } },
+      { anthropic: { ...counts, started: "3" } },
+      { anthropic: { ...counts, sent: 2 ** 53 } },
+      { anthropic: counts, openai: {} },
+    ])
+      expect([calls, problems((run) => void (run.calls = calls))]).toEqual([
+        calls,
+        ["report.runs[0].calls is not a record of calls"],
+      ]);
     // What a shape cannot say: a complete run names every version and ran every request.
     expect(problems((run) => void (run.orca.commit = null))).toEqual([
       "report.runs[0] is complete without the ORCA commit",
