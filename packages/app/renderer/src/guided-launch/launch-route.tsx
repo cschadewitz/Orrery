@@ -17,6 +17,8 @@ export function GuidedLaunchRoute({
   const launchState = session.controller?.read();
   const focus = useRef<HTMLDivElement>(null);
   const closed = useRef(false);
+  // What had focus when it opened: a Launch work button, or a row of the palette that is gone by close.
+  const opener = useRef(document.activeElement);
   const close = () => {
     closed.current = true;
     onClose();
@@ -25,8 +27,7 @@ export function GuidedLaunchRoute({
   useEffect(() => {
     focus.current?.focus();
     return () => {
-      if (closed.current)
-        window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-launch-entry]")?.focus());
+      if (closed.current) window.requestAnimationFrame(() => returnFocus(opener.current));
     };
   }, []);
   return (
@@ -143,4 +144,18 @@ export function GuidedLaunchRoute({
       )}
     </div>
   );
+}
+
+/**
+ * Where focus goes when Launch work closes (#1366): the Runs entry when the surface it returns
+ * to has one, else what opened it if that is still on screen, else the rail's button for the
+ * surface it returned to. Never the document body, which would leave the keyboard nowhere.
+ */
+function returnFocus(opener: Element | null): void {
+  const entry = document.querySelector<HTMLElement>("[data-launch-entry]");
+  const back =
+    entry ??
+    (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : null) ??
+    document.querySelector<HTMLElement>('nav[aria-label="Surfaces"] [aria-current="page"]');
+  back?.focus();
 }

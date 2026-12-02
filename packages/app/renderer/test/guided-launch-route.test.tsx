@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Real shell routing, persistent drafts, permission review and exact protected recovery wiring. */
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { OrcaBridge } from "../../src/bridge.js";
 import type { GuidedLaunchSnapshot } from "../../src/guided-launch-bridge.js";
@@ -282,6 +282,15 @@ function setup({
     },
   };
 }
+const railButton = (name: string): HTMLElement =>
+  within(screen.getByRole("navigation", { name: "Surfaces" })).getByRole("button", { name });
+const paletteLaunch = (f: { h: { keyboard: { list(): readonly { label: string; action(): void }[] } } }) =>
+  act(() =>
+    f.h.keyboard
+      .list()
+      .find((command) => command.label === "Launch or recover work")!
+      .action(),
+  );
 /** Launch work's entry is on Runs (#1366): the rail to Runs, then the filter bar's button. */
 async function openLaunch() {
   fireEvent.click(await screen.findByRole("button", { name: "Runs" }));
@@ -604,6 +613,33 @@ describe("mounted guided launch route", () => {
     await screen.findByRole("region", { name: "Local diagnostics" });
     expect(screen.queryByRole("heading", { name: "Launch work" })).toBeNull();
     expect(screen.queryByRole("searchbox", { name: "Filter runs" })).toBeNull();
+    // Settings has no Launch work button, so focus lands on its rail button, not on the document.
+    await waitFor(() => expect(document.activeElement).toBe(railButton("Settings")));
+  });
+  it("dismissed with Escape after a palette open, focus returns to a control on the surface it came from (#1366)", async () => {
+    const f = setup({ prepared: true });
+    await screen.findByRole("region", { name: "Local diagnostics" });
+    paletteLaunch(f);
+    await screen.findByRole("heading", { name: "Launch work" });
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Launch work" })).toBeNull());
+    await screen.findByRole("region", { name: "Local diagnostics" });
+    await waitFor(() => expect(document.activeElement).toBe(railButton("Settings")));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+  it("forgets a Launch work left by the rail: Runs, Launch, another surface, palette Launch, Close (#1366)", async () => {
+    const f = setup({ prepared: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    fireEvent.click(railButton("Agents"));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Launch work" })).toBeNull());
+    paletteLaunch(f);
+    await screen.findByRole("heading", { name: "Launch work" });
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    // Agents, where this Launch work was opened, not Runs, where the first one was.
+    await waitFor(() => expect(railButton("Agents").getAttribute("aria-current")).toBe("page"));
+    expect(screen.queryByRole("searchbox", { name: "Filter runs" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(railButton("Agents")));
   });
   it("offers setup and palette navigation before handshake without enabling capture or launch", async () => {
     const f = setup({ disconnected: true });

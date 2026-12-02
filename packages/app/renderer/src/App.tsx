@@ -194,8 +194,8 @@ export function App(): JSX.Element {
   const selectSurface = useCallback((id: SurfaceId) => {
     setActive(id);
     if (id === "workflows") setRoute((current) => (current?.kind === "workflow" ? undefined : current));
-    // The rail's Runs means the list, so it leaves an open Launch work; its draft is the provider's (#1366).
-    if (id === "runs") setRoute((current) => (current?.kind === "launch" ? undefined : current));
+    // Any rail choice leaves Launch work, so no launch route outlives it: its draft is the provider's (#1366).
+    setRoute((current) => (current?.kind === "launch" ? undefined : current));
   }, []);
 
   /**
@@ -214,8 +214,10 @@ export function App(): JSX.Element {
       setNotice({ kind: "unresolved", url });
       return;
     }
-    // Launch work returns to where it was opened from (#1366); a second launch link keeps the first origin.
-    if (next.kind === "launch" && routeRef.current?.kind !== "launch") launchFrom.current = activeRef.current;
+    // Launch work returns to where it was opened from (#1366). Only a link while it is on screen keeps
+    // the first origin: a launch route left behind by a surface switch is not Launch work being open.
+    const launchOpen = routeRef.current?.kind === "launch" && activeRef.current === "runs";
+    if (next.kind === "launch" && !launchOpen) launchFrom.current = activeRef.current;
     setRoute(next);
     setActive(next.surface);
     setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
