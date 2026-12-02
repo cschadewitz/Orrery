@@ -1403,35 +1403,48 @@ export class RemoteProfiles {
     // synchronous `read`: once before the lease is handed out, and again each time the
     // record changes. A read in between finds no token for the current record and is refused
     // as an unreachable daemon, never answered with the credential a renewal replaced.
+    // One load at a time. It is stored before it runs and cleared only after it settled, and
+    // only if it is still the stored one, so a load that finds no slot or fails before its first
+    // await can never be left behind as the answer to every later change (#1460 review).
     let loading: Promise<void> | undefined;
-    const load = (): Promise<void> =>
-      (loading ??= (async () => {
-        try {
-          for (;;) {
-            const generation = this.generation(id);
-            let token: string | undefined;
-            let keys: string | undefined;
-            try {
-              const found = source();
-              keys = found.keys;
-              token = found.slot ? await this.vault.read(found.slot) : undefined;
-            } catch (error) {
-              if (this.generation(id) !== generation) continue;
-              cachedError = { generation, error };
-              cachedGeneration = -1;
-              return;
-            }
+    let loads = 0;
+    const loadOnce = async (run: number): Promise<void> => {
+      // Start on a later tick: nothing below runs before `loading` holds this load.
+      await Promise.resolve();
+      try {
+        for (;;) {
+          const generation = this.generation(id);
+          let token: string | undefined;
+          let keys: string | undefined;
+          try {
+            const found = source();
+            keys = found.keys;
+            token = found.slot ? await this.vault.read(found.slot) : undefined;
+          } catch (error) {
             if (this.generation(id) !== generation) continue;
-            cached = token;
-            cachedKeys = keys;
-            cachedGeneration = generation;
-            cachedError = undefined;
+            cachedError = { generation, error };
+            cachedGeneration = -1;
             return;
           }
-        } finally {
-          loading = undefined;
+          if (this.generation(id) !== generation) continue;
+          cached = token;
+          cachedKeys = keys;
+          cachedGeneration = generation;
+          cachedError = undefined;
+          return;
         }
-      })());
+      } finally {
+        // Cleared in the same step as the last check of the record, so any later change starts
+        // a new load.
+        if (loads === run) loading = undefined;
+      }
+    };
+    const load = (): Promise<void> => {
+      if (loading) return loading;
+      loads += 1;
+      loading = loadOnce(loads);
+      return loading;
+    };
     const asynchronous = this.vault.asynchronous;
     if (asynchronous) {
       await load();

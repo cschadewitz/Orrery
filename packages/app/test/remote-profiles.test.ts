@@ -2245,6 +2245,47 @@ describe("the Linux keyring is asked without blocking (#1460)", () => {
     expect(k.state.syncCalls).toBe(0);
   });
 
+  it("a lease warms again after a load that found no slot or failed before it awaited (#1460 review)", async () => {
+    let now = Date.now();
+    const k = keyring();
+    const { dir, profiles, server } = linux(k, {
+      credentialPolicy: { ttlMs: 10_000, renewBeforeMs: 4_000, checkEveryMs: 20 },
+      now: () => now,
+    });
+    profiles.save({ name: "Lab", destination: "lab" });
+    const lease = await profiles.open("lab");
+    const first = lease.auth.read();
+    expect(first).toMatch(/^orca1\./);
+    const internals = profiles as unknown as { changed(id: string): void; record(id: string): unknown };
+
+    // A load that throws while reading the record, before it awaits anything: the error is
+    // what the lease answers for that record, never the earlier token.
+    const unreadable = vi.spyOn(internals, "record").mockImplementationOnce(() => {
+      throw new Error("record unreadable");
+    });
+    internals.changed("lab");
+    await vi.waitFor(() => expect(() => lease.auth.read()).toThrow("record unreadable"));
+    unreadable.mockRestore();
+    // The same lease loads again on the next change.
+    internals.changed("lab");
+    await vi.waitFor(() => expect(lease.auth.read()).toBe(first));
+
+    // A load that finds no slot (its file gone) finishes without awaiting the keyring.
+    for (const name of vaultFiles(dir)) rmSync(join(dir, "credentials", "vault", name));
+    internals.changed("lab");
+    await vi.waitFor(() => expect(lease.auth.read()).toBeUndefined());
+
+    // Renewal signs in again into a new slot: the same lease moves to it, and only to it.
+    now += 7_000;
+    await vi.waitFor(() => expect(server.commands.filter((c) => c[2] === "issue")).toHaveLength(2));
+    await vi.waitFor(() => expect(lease.auth.read()).toMatch(/^orca1\./));
+    const current = lease.auth.read();
+    expect(current).not.toBe(first);
+    expect(server.credentials.get(server.live().at(-1)!)!.token).toBe(current);
+    await lease.release();
+    expect(k.state.syncCalls).toBe(0);
+  });
+
   it("reads a credential 0.8.x sealed synchronously, after Unlock, moved without asking the keyring", async () => {
     const k = keyring();
     const { dir, profiles } = linux(k);
