@@ -38,7 +38,7 @@ import {
 } from "@orca/core";
 import { withFileLock } from "./file-lock.js";
 import { replaceFile } from "./durable-file.js";
-import { JsonlMemoryJournal, MEMORY_JOURNAL_DIR } from "./memory-store.js";
+import { JsonlMemoryJournal, MEMORY_JOURNAL_DIR, type MemoryAppendOptions } from "./memory-store.js";
 
 /** The directory name under the state directory. */
 export const USER_MEMORY_HOME = "orca-user-memory";
@@ -83,7 +83,7 @@ export interface UserMemoryHome {
   /** The principal whose home this is. */
   readonly owner: string;
   /** Check `input` against the home's entries and append it; only `owner`'s entries placed everywhere. */
-  append(input: MemoryEventInput): Promise<MemoryEvent>;
+  append(input: MemoryEventInput, options?: MemoryAppendOptions): Promise<MemoryEvent>;
   read(): Promise<MemoryEvent[]>;
   state(): Promise<MemoryState>;
   /** Remove a forgotten entry's content from the home's journal (see `MemoryJournal.purge`). */
@@ -119,7 +119,7 @@ export async function openUserMemoryHome(
     dir,
     id,
     owner,
-    async append(input) {
+    async append(input, appendOptions) {
       // Checked and appended from one detached copy, so the caller cannot change it in between.
       let event: MemoryEventInput;
       try {
@@ -133,7 +133,7 @@ export async function openUserMemoryHome(
           refuse(`only ${owner}'s own entries are kept here`);
         if (entry.place.kind !== "everywhere") refuse("only entries placed everywhere are kept here");
       }
-      return journal.append(id, event);
+      return journal.append(id, event, appendOptions);
     },
     read: () => journal.read(id),
     state: () => journal.state(id),
