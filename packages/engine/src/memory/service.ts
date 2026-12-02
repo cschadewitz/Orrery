@@ -200,6 +200,7 @@ export class MemoryService {
   private readonly clock: Clock;
   private home: Promise<UserMemoryHome> | undefined;
   private closed = false;
+  private readonly listeners = new Set<(change: { at: string }) => void>();
 
   constructor(private readonly options: MemoryServiceOptions) {
     if (claimed.has(options.journal))
@@ -277,6 +278,33 @@ export class MemoryService {
     const entries = memoryEntries(await this.journal.state(this.options.workspace));
     const home = person !== undefined ? await this.homeFor(person, false) : undefined;
     return home ? [...entries, ...memoryEntries(await home.state())] : entries;
+  }
+
+  /**
+   * Every entry `actor` may see, whatever its status or place: shared entries, and its person's
+   * own. Another person's entries are never listed, and nobody sees shared entries only (#1397).
+   */
+  async list(actor: MutationActor): Promise<MemoryEntry[]> {
+    this.open();
+    const person = this.personOf(actor);
+    return (await this.entriesFor(person))
+      .filter((entry) => entry.owner.kind === "shared" || entry.owner.principal === person)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
+  }
+
+  /** One entry `actor` may see, or `not-found`: another person's entry is not found either. */
+  async get(actor: MutationActor, entryId: string): Promise<MemoryEntry> {
+    const found = (await this.list(actor)).find((entry) => entry.id === entryId);
+    return found ?? refuse("not-found", `no memory entry ${entryId}`, { entryId });
+  }
+
+  /**
+   * Called after each change this service makes (an add, a level move, a forget, a purge), with
+   * when it was made. Nothing about the entry: a listener re-reads what its reader may see.
+   */
+  onChange(listener: (change: { at: string }) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   /**
@@ -504,13 +532,30 @@ export class MemoryService {
   }
 
   private async append(journalId: string, input: MemoryEventInput, options: MemoryAppendOptions = {}) {
-    if (journalId.startsWith("home:")) return (await this.openHome()).append(input, options);
-    return this.journal.append(journalId, input, options);
+    const event = journalId.startsWith("home:")
+      ? await (await this.openHome()).append(input, options)
+      : await this.journal.append(journalId, input, options);
+    this.changed();
+    return event;
   }
 
   private async purge(journalId: string, entryId: string): Promise<number> {
-    if (journalId.startsWith("home:")) return (await this.openHome()).purge(entryId);
-    return this.journal.purge(journalId, entryId);
+    const purged = journalId.startsWith("home:")
+      ? await (await this.openHome()).purge(entryId)
+      : await this.journal.purge(journalId, entryId);
+    if (purged) this.changed();
+    return purged;
+  }
+
+  private changed(): void {
+    const change = { at: this.clock.isoNow() };
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(change);
+      } catch {
+        // A listener's failure is its own: the change is made and stays made.
+      }
+    }
   }
 
   /** The home of `person`, when one is configured and it is theirs. */

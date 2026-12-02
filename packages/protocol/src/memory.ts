@@ -1,0 +1,135 @@
+/**
+ * Project memory over the daemon (#1397, protocol 2.15; incubating flag `project-memory`, ADR 0012).
+ *
+ * A person tells ORCA to remember something, sees what it holds and removes it. Every method is
+ * answered by the daemon's one memory writer (the engine's `MemoryService`), which decides who
+ * the caller is from the exact credential that authenticated the call, never from the params:
+ *
+ * - `memory.list`, `memory.get` (`memory.read`): the entries the caller may see. Shared entries,
+ *   and the caller's person's own; another person's entry is not found. A caller that is nobody
+ *   (a bounded client, an operator) sees shared entries only.
+ * - `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`
+ *   (`memory.write`): a person's entries are active at once with trust `stated`; anyone else may
+ *   only propose a shared entry, and may not change one.
+ *
+ * A place is named by kind only: the daemon fills in its workspace identity, and the repository
+ * only as the workspace's configuration names it (`memory.repo`), never a string a caller sends.
+ *
+ * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
+ * unknown method does, so a 2.14 client and a newer daemon with the flag off see nothing new, and
+ * a 2.15 client offers memory only to a daemon that lists the methods. A `--read-only` daemon
+ * lists the two reads only. `memory.changed` (subscriptions.ts) tells a store-wide subscriber
+ * holding `memory.read` to re-read; it names no entry.
+ */
+import { z } from "zod";
+// The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
+import {
+  MemoryEntrySchema,
+  MemoryKindSchema,
+  MemoryStatusSchema,
+  MemoryTopicSchema,
+  MemoryVisibilitySchema,
+} from "@orca/core/schemas";
+
+export const MEMORY_LIST_METHOD = "memory.list";
+export const MEMORY_GET_METHOD = "memory.get";
+export const MEMORY_ADD_METHOD = "memory.add";
+export const MEMORY_SUPERSEDE_METHOD = "memory.supersede";
+export const MEMORY_PIN_METHOD = "memory.pin";
+export const MEMORY_UNPIN_METHOD = "memory.unpin";
+export const MEMORY_FORGET_METHOD = "memory.forget";
+
+export const MEMORY_READ_METHODS = [MEMORY_LIST_METHOD, MEMORY_GET_METHOD] as const;
+export const MEMORY_WRITE_METHODS = [
+  MEMORY_ADD_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_PIN_METHOD,
+  MEMORY_UNPIN_METHOD,
+  MEMORY_FORGET_METHOD,
+] as const;
+export const MEMORY_METHODS = [...MEMORY_READ_METHODS, ...MEMORY_WRITE_METHODS] as const;
+
+/** An entry as the daemon holds it: sources, scope (owner and place), trust, level and status. */
+export const MemoryEntryViewSchema = MemoryEntrySchema;
+export type MemoryEntryView = z.infer<typeof MemoryEntryViewSchema>;
+
+const EntryId = z.string().trim().min(1).max(200);
+
+export const MemoryListParamsSchema = z
+  .object({
+    /** Only entries with one of these statuses. Absent: every status. */
+    status: z.array(MemoryStatusSchema).min(1).optional(),
+  })
+  .strict();
+export type MemoryListParams = z.infer<typeof MemoryListParamsSchema>;
+
+export const MemoryListResultSchema = z.object({
+  entries: z.array(MemoryEntryViewSchema),
+  asOf: z.string(),
+});
+export type MemoryListResult = z.infer<typeof MemoryListResultSchema>;
+
+export const MemoryGetParamsSchema = z.object({ id: EntryId }).strict();
+export type MemoryGetParams = z.infer<typeof MemoryGetParamsSchema>;
+
+export const MemoryEntryResultSchema = z.object({ entry: MemoryEntryViewSchema, asOf: z.string() });
+export type MemoryEntryResult = z.infer<typeof MemoryEntryResultSchema>;
+export type MemoryGetResult = MemoryEntryResult;
+
+/** Where a new entry applies, by kind: the daemon fills in the workspace and the configured repository. */
+export const MemoryPlaceKindParamSchema = z.enum(["everywhere", "project", "repo"]);
+export type MemoryPlaceKindParam = z.infer<typeof MemoryPlaceKindParamSchema>;
+
+const WriteShape = {
+  kind: MemoryKindSchema,
+  text: z.string().trim().min(1).max(4000),
+  why: z.string().trim().min(1).max(2000).optional(),
+  topic: MemoryTopicSchema.optional(),
+  /** `user`: the caller's own entry, which needs the caller to be a person. Default `shared`. */
+  owner: z.enum(["shared", "user"]).optional(),
+  /** Default `project`. */
+  place: MemoryPlaceKindParamSchema.optional(),
+  /** Default `private`: never written outside ORCA. */
+  visibility: MemoryVisibilitySchema.optional(),
+};
+
+export const MemoryAddParamsSchema = z.object(WriteShape).strict();
+export type MemoryAddParams = z.infer<typeof MemoryAddParamsSchema>;
+export type MemoryAddResult = MemoryEntryResult;
+
+export const MemorySupersedeParamsSchema = z
+  .object({
+    /** The entry the new one replaces; it keeps its owner and place kind. */
+    id: EntryId,
+    ...WriteShape,
+  })
+  .strict();
+export type MemorySupersedeParams = z.infer<typeof MemorySupersedeParamsSchema>;
+export type MemorySupersedeResult = MemoryEntryResult;
+
+export const MemoryLevelParamsSchema = z
+  .object({
+    id: EntryId,
+    /** Why, for the journal. Redacted like an entry's text. */
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+export type MemoryLevelParams = z.infer<typeof MemoryLevelParamsSchema>;
+export type MemoryPinParams = MemoryLevelParams;
+export type MemoryUnpinParams = MemoryLevelParams;
+export type MemoryPinResult = MemoryEntryResult;
+export type MemoryUnpinResult = MemoryEntryResult;
+
+export const MemoryForgetParamsSchema = z.object({ id: EntryId }).strict();
+export type MemoryForgetParams = z.infer<typeof MemoryForgetParamsSchema>;
+
+export const MemoryForgetResultSchema = z.object({
+  /** Whether this call forgot the entry; `false` when it was already forgotten. */
+  forgotten: z.boolean(),
+  /** Journal events whose copy of the entry's content was purged by this call. */
+  purged: z.number().int().nonnegative(),
+  /** Where copies of the entry may remain, which ORCA cannot purge: plain sentences. */
+  remains: z.array(z.string()),
+  asOf: z.string(),
+});
+export type MemoryForgetResult = z.infer<typeof MemoryForgetResultSchema>;
