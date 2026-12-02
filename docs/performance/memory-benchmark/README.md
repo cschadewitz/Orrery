@@ -221,13 +221,21 @@ model a call asked for and writes a step's deliverables and nothing of any task.
 every request that reached it, by what it carried where a key goes (the canary, something
 else, nothing) and by what became of it (a call, a broken one, one not found), and its state
 names the job it was started in and says whether it is the last. It has Anthropic's face only.
-No job starts it yet. What a job will ask afterwards is built too (`stand-in/agree.js`): from
+What a job asks afterwards is built too (`stand-in/agree.js`): from
 the job's file and the last states of a stand-in proxy and of the provider, whether the two
 counts agree, which is that the provider answered as many calls as the proxy forwarded, counted
 as many requests with the canary where a key goes, and counted no other request. That is
 agreement of totals, and does not show by itself that the proxy is the only way to the
 provider. A state that is missing, not the last, not settled, of another job or not of the
 shape shows nothing, and no count of it is compared.
+
+The job "Memory benchmark stand-in" (`.github/workflows/memory-benchmark-stand-in.yml`) puts
+these together on the hosted runner, with no key: it starts the stand-in provider and a
+stand-in proxy with a canary, runs Claude Code in the sandbox through gateway, backend and
+proxy, stops both, and then requires that the provider's counts agree with the proxy's, that
+the proxy counted exactly what the runs handed to it, and that the qualified report qualifies
+for nothing. The provider is no model: the job shows the way a call takes, and its report's
+figures mean nothing.
 
 A run can be given a proxy that is already running, by its socket file and its state file
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
