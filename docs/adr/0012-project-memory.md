@@ -25,7 +25,10 @@ runs, and what was learned in one repository must not leak into another.
   move to L3), forgotten. `reduceMemory` folds a journal into the current entries, copy‑on‑write,
   so replaying any valid journal gives the same entries however it is batched. An entry's text
   never changes; a correction supersedes it. Forgetting leaves a tombstone with the id, time and
-  actor only (removing the text from the stored log is the store's purge, #1394).
+  actor only. The store's purge (#1394) then removes the text from the stored log: each event
+  carrying the forgotten entry's content becomes a `memory.redacted` event at the same `seq`,
+  holding only what replaying the journal checks (ids, owner, visibility, level, status), and
+  the purged journal replays to the same entries.
 - **Promotion ladder.** L0 the record and marks (searched, never loaded), L1 notes, L2 topic
   pages, L3 pinned core under a hard budget, L4 out of memory into a rule, workflow step or
   `AGENTS.md` through a reviewed pull request. Entries hold L1 to L3. Level is separate from
@@ -77,7 +80,8 @@ runs, and what was learned in one repository must not leak into another.
   from the first entry.
 − A third persistence shape beside run events and plan documents: memory's read model is
   derived from its journal.
-− Forgetting needs a purge primitive the append‑only JSONL log does not have (#1394).
+− Forgetting needs a purge the append‑only JSONL log did not have: the log is rewritten whole,
+  by rename, for each purge (#1394).
 − A repo identity errs towards two identities, never one: off a documented host, HTTPS and SSH
   remotes of one repository, `app` and `app.git`, or an SSH host alias and its host name are
   separate repos until a rule for that host is added, and a checkout without a usable remote

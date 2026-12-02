@@ -10,6 +10,8 @@
  * document lost-update protection #196/#197); they are here so a new backend inherits them,
  * not because this suite introduced them.
  */
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -622,6 +624,139 @@ export function runStoreConformance(backend: ConformanceBackend): void {
           .stores()
           .memory!.append("ws", { type: "memory.activated", origin: { kind: "agent" }, payload: { entryId: "mem_1" } });
         expect((await b.stores().memory!.read("ws")).map((e) => e.seq)).toEqual([0, 1]);
+      });
+
+      /** Every byte the backend keeps on disk, for a backend that has a disk. */
+      const everyByte = async (dir: string): Promise<string> => {
+        const parts: string[] = [];
+        for (const entry of await readdir(dir, { withFileTypes: true, recursive: true }))
+          if (entry.isFile()) parts.push((await readFile(join(entry.parentPath, entry.name))).toString("latin1"));
+        return parts.join("\n");
+      };
+
+      it("purges a forgotten entry's content to redacted events at the same seq, and changes no entry", async () => {
+        const b = await create();
+        const journal = b.stores().memory!;
+        const secret = { ...entry("mem_1"), text: "the zebra password", why: "zebra", topic: "zebra-topic" };
+        await journal.append("ws", { type: "memory.added", origin: { kind: "agent" }, payload: { entry: secret } });
+        await journal.append("ws", added("mem_2"));
+        const person = { kind: "person", actor: "casey" } as const;
+        for (const input of [
+          { type: "memory.activated", origin: person, payload: { entryId: "mem_1" } },
+          { type: "memory.marked-stale", origin: person, payload: { entryId: "mem_1", reason: "zebra moved" } },
+          {
+            type: "memory.level-moved",
+            origin: person,
+            payload: { entryId: "mem_1", from: "L1", to: "L2", reason: "zebra" },
+          },
+          { type: "memory.forgotten", origin: person, payload: { entryId: "mem_1" } },
+        ] as const)
+          await journal.append("ws", input);
+        const before = await journal.read("ws");
+        const state = await journal.state("ws");
+        // A writer on another handle (another process) holds whatever it cached before the purge.
+        const other = b.stores().memory!;
+        expect((await other.state("ws")).nextSeq).toBe(6);
+
+        expect(await b.stores().memory!.purge("ws", "mem_1")).toBe(3);
+        const after = await journal.read("ws");
+        expect(after.map((e) => [e.id, e.seq, e.at, e.origin])).toEqual(
+          before.map((e) => [e.id, e.seq, e.at, e.origin]),
+        );
+        expect(after.map((e) => e.type)).toEqual([
+          "memory.redacted",
+          "memory.added",
+          "memory.activated",
+          "memory.redacted",
+          "memory.redacted",
+          "memory.forgotten",
+        ]);
+        expect(JSON.stringify(after)).not.toContain("zebra");
+        if (b.dir) expect(await everyByte(b.dir)).not.toContain("zebra");
+        expect(await journal.state("ws")).toEqual(state);
+        expect((await journal.state("ws")).forgotten.mem_1).toEqual({ id: "mem_1", at: before[5]!.at, origin: person });
+
+        // Nothing left to remove: the journal is not touched again.
+        expect(await journal.purge("ws", "mem_1")).toBe(0);
+        expect(await journal.read("ws")).toEqual(after);
+        await other.append("ws", { type: "memory.activated", origin: person, payload: { entryId: "mem_2" } });
+        expect((await journal.read("ws")).map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      });
+
+      it("never appends a record only a purge writes", async () => {
+        const b = await create();
+        const journal = b.stores().memory!;
+        await journal.append("ws", added("mem_1"));
+        const before = await journal.read("ws");
+        const { text: _text, sources: _sources, kind: _kind, place: _place, ...shape } = entry("mem_2");
+        for (const payload of [
+          { was: "memory.added", entry: shape, purgedAt: "2026-12-02T00:00:00Z" },
+          { was: "memory.marked-stale", entryId: "mem_1", purgedAt: "2026-12-02T00:00:00Z" },
+        ])
+          await expect(
+            b.stores().memory!.append("ws", {
+              type: "memory.redacted",
+              origin: { kind: "agent" },
+              payload,
+            } as unknown as Parameters<typeof journal.append>[1]),
+          ).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+        expect(await journal.read("ws")).toEqual(before);
+        await expect(journal.append("ws-new", { type: "memory.redacted" } as never)).rejects.toMatchObject({
+          code: "MEMORY_INVALID",
+        });
+        expect(await journal.list()).toEqual(["ws"]);
+
+        // An input that says one thing when first checked and another afterwards: what is
+        // appended is what was checked, or nothing.
+        let reads = 0;
+        const shifty = {
+          get type() {
+            return reads++ === 0 ? "memory.activated" : "memory.redacted";
+          },
+          origin: { kind: "agent" },
+          payload: { entryId: "mem_1", was: "memory.added", entry: shape, purgedAt: "2026-12-02T00:00:00Z" },
+        };
+        await journal
+          .append("ws", shifty as unknown as Parameters<typeof journal.append>[1])
+          .catch((error: unknown) => expect(isOrcaError(error, "MEMORY_INVALID")).toBe(true));
+        expect((await b.stores().memory!.read("ws")).map((e) => e.type)).not.toContain("memory.redacted");
+        expect(Object.keys((await b.stores().memory!.state("ws")).placeholders)).toEqual([]);
+      });
+
+      it("refuses to purge an entry that is not forgotten, and leaves the journal as it was", async () => {
+        const b = await create();
+        const journal = b.stores().memory!;
+        await journal.append("ws", added("mem_1"));
+        const before = await journal.read("ws");
+        for (const entryId of ["mem_1", "mem_9"])
+          await expect(journal.purge("ws", entryId)).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+        await expect(journal.purge("Ws", "mem_1")).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+        expect(await journal.read("ws")).toEqual(before);
+        expect(await journal.read("ws-none")).toEqual([]);
+      });
+
+      it("purges atomically against appends from other handles", async () => {
+        const b = await create();
+        const journal = b.stores().memory!;
+        await journal.append("ws", {
+          type: "memory.added",
+          origin: { kind: "agent" },
+          payload: { entry: { ...entry("mem_x"), text: "zebra" } },
+        });
+        await journal.append("ws", {
+          type: "memory.forgotten",
+          origin: { kind: "agent" },
+          payload: { entryId: "mem_x" },
+        });
+        await Promise.all([
+          ...Array.from({ length: 6 }, (_, i) => b.stores().memory!.append("ws", added(`mem_${i}`))),
+          b.stores().memory!.purge("ws", "mem_x"),
+        ]);
+        const events = await b.stores().memory!.read("ws");
+        expect(events.map((e) => e.seq)).toEqual(Array.from({ length: 8 }, (_, i) => i));
+        expect(events[0]!.type).toBe("memory.redacted");
+        expect(Object.keys((await b.stores().memory!.state("ws")).entries)).toHaveLength(6);
+        if (b.dir) expect(await everyByte(b.dir)).not.toContain("zebra");
       });
     });
 
