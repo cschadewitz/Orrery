@@ -1224,7 +1224,7 @@ describe("a turn", () => {
     await session.close();
   });
 
-  it("reports hook runs and applied file diffs as diagnostics, a failed pre-tool hook as failed open (#1182)", async () => {
+  it("reports hook runs and applied file diffs as diagnostics, a failed pre-tool hook as a possible fail-open (#1182)", async () => {
     const hookRun = (run: Record<string, unknown>) => ({
       id: "h1",
       eventName: "preToolUse",
@@ -1280,7 +1280,7 @@ describe("a turn", () => {
         statusMessage: "hook exited 1",
         handler: "/h/.codex/hooks/check.sh",
         durationMs: 5,
-        failedOpen: true,
+        possibleFailOpen: true,
       },
       {
         kind: "hook-run",
@@ -1289,7 +1289,7 @@ describe("a turn", () => {
         status: "completed",
         handler: "/h/.codex/hooks/check.sh",
         durationMs: 5,
-        failedOpen: false,
+        possibleFailOpen: false,
       },
       { kind: "file-diff", turnId: "turn_1", itemId: "p1", path: "/w/a.txt", change: "add", diff: "+a\n" },
       {

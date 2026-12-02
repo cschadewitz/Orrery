@@ -57,8 +57,10 @@ same place (#1182). Each one is a record with `source: agent-reported` and a `re
 - `hook-run`: every hook run Codex finished (`hook/completed`), whichever hook it was: its
   `event` (`preToolUse`, `permissionRequest`, `postToolUse`, ...), `status` (`completed`,
   `failed`, `blocked`, `stopped`), `statusMessage`, `handler` (the hook's file as Codex names
-  it) and `durationMs`. `failedOpen: true` marks a `preToolUse` or `permissionRequest` hook that
-  failed or was stopped: Codex goes on with the call then, so the hook did not decide it.
+  it) and `durationMs`. `possibleFailOpen: true` marks a `preToolUse` or `permissionRequest` hook that
+  failed or was stopped, as Codex reports it: the hook supplied no decision, a possible fail-open.
+  The record says only what Codex reported about the hook; whether the call it was about then ran
+  is not shown by it, and is that call's own outcome.
 - `file-diff`: one per file of a change Codex applied (a completed `fileChange` item): its
   `itemId`, `path`, `change` (`add`, `delete`, `update`) and `diff`, cut to 8,000 characters.
 

@@ -110,8 +110,11 @@ export type AgentReportInput =
       statusMessage?: string;
       handler?: string;
       durationMs?: number;
-      /** The hook failed or was stopped before a call it was meant to decide, which then went on. */
-      failedOpen: boolean;
+      /**
+       * A deciding hook Codex reports failed or stopped: it supplied no decision. Whether the
+       * call then ran is not shown here.
+       */
+      possibleFailOpen: boolean;
     }
   | {
       kind: "file-diff";

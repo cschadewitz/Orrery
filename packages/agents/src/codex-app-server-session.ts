@@ -760,7 +760,7 @@ interface ActiveTurn {
   fail: (error: Error) => void;
 }
 
-/** The hook events whose hook decides a call: a failure there lets the call go on (#1182). */
+/** The hook events whose hook decides a call: a failure there leaves the call without its decision (#1182). */
 const DECIDING_HOOK_EVENTS: ReadonlySet<string> = new Set(["preToolUse", "permissionRequest"]);
 const HOOK_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "blocked", "stopped"]);
 
@@ -774,7 +774,7 @@ export function codexHookRunReport(params: Record<string, unknown>): AgentReport
     kind: "hook-run",
     event: run.eventName,
     status,
-    failedOpen: DECIDING_HOOK_EVENTS.has(run.eventName) && (status === "failed" || status === "stopped"),
+    possibleFailOpen: DECIDING_HOOK_EVENTS.has(run.eventName) && (status === "failed" || status === "stopped"),
   };
   if (typeof params.turnId === "string") out.turnId = params.turnId;
   if (typeof run.statusMessage === "string") out.statusMessage = run.statusMessage;
