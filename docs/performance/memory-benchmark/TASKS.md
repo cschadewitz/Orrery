@@ -103,3 +103,13 @@ still missing (#1392); the probes' runner changes with it, and the tasks do not.
 A task's `revision` goes up with any change to its requests, checks, fixtures or graders, and
 the report records the digest of the whole task directory. Two runs are compared only when
 both match, so a changed task starts a new series.
+
+A check that runs the work asks only what the request settles. Where a request can be read
+two ways, work that is right under either reading passes, and the probe leaves out the inputs
+on which the two differ: a check that takes one side measures how the request was read, not
+what was remembered. `slug` of `preference-changelog` says that what is not a letter or a
+digit is dropped, which does not say whether `b_c` becomes `bc` or `b-c`. Up to revision 2 its
+probe asked for exactly that, and the first run in which a real agent reached the task failed
+the check in all six of its runs, three in each arm. Revision 3 asks nothing that depends on it. That the agent took the other
+reading is inferred from the request's text: the run's artifact does not keep the agent's
+files.
