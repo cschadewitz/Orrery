@@ -151,15 +151,17 @@ function unavailable(shape: FieldShape): boolean {
 
 function UnavailableField({ form }: { form: StructuredFormProps }): JSX.Element {
   const { shape, path, label } = form;
+  // A section like every other field, so the name and the note sit on lines of their own:
+  // two bare inline <Text>s in a plain <div> read "versionValue withheld" (#1560).
   if (shape.visibility !== "non-secret")
     return (
-      <div>
+      <div className="orca-config__section" role="group" aria-label={label}>
         <Text style="label-strong">{label}</Text>
         <Text style="caption">Value withheld. Authorized raw editing is separate.</Text>
       </div>
     );
   return (
-    <div>
+    <div className="orca-config__section" role="group" aria-label={label}>
       <Text style="label-strong">{label}</Text>
       <Text style="caption">Structured editing unavailable for this metadata.</Text>
       {form.onShowRaw && <Button onClick={() => form.onShowRaw?.(path)}>Open authorized raw view</Button>}
