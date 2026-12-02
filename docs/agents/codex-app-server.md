@@ -60,6 +60,8 @@ signed in.
 - **Typed step results** (#1172). A step with `output` asks Codex for a final answer that
   matches a JSON Schema (`turn/start` `outputSchema`), and ORCA records it as a JSON artifact.
   See [WORKFLOWS.md](../WORKFLOWS.md#typed-step-results-output).
+- **A person's reason for a decline reaches the model** (#1174). The note written beside a
+  declined ask is sent into the running turn with `turn/steer`, or with the next prompt.
 
 ## What it does not fix
 

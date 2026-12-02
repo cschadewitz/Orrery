@@ -20,6 +20,7 @@ import {
   wrapAgentProcess,
   type AgentHost,
   type AgentProcessHandle,
+  type PermissionInvocation,
   type SessionUpdateEvent,
 } from "../src/index.js";
 import {
@@ -1730,6 +1731,78 @@ describe("asks through ORCA's policy (#1159)", () => {
     await next.prompt("go");
     expect(askPermission).toHaveBeenCalledTimes(3);
     await next.close();
+  });
+
+  it("hands the running turn a person's reason for declining, with turn/steer bound to that turn (#1174)", async () => {
+    const askPermission = vi.fn(async (_req: acp.RequestPermissionRequest, invocation?: PermissionInvocation) => {
+      invocation?.onNote?.("  not on the shared box  ");
+      return "decline";
+    });
+    const s = scriptedHost({
+      ...BASE,
+      "turn/steer": () => ({ turnId: "turn_1" }),
+      "turn/start": (_msg, peer) => {
+        void (async () => {
+          peer.say({ id: "ask_1", method: "item/commandExecution/requestApproval", params: COMMAND() });
+          // The turn runs on until Codex has the person's reason.
+          await vi.waitFor(() => expect(peer.received.some((m) => m.method === "turn/steer")).toBe(true));
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        })();
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host, { askPermission, agent: withPolicy({ default: "ask" }) });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    const answered = s.peer.received.findIndex((m) => m.id === "ask_1" && !m.method);
+    const steered = s.peer.received.findIndex((m) => m.method === "turn/steer");
+    expect(s.peer.received[answered]).toMatchObject({ result: { decision: "decline" } });
+    // The decline is answered first; the reason follows it into the same turn.
+    expect(steered).toBeGreaterThan(answered);
+    expect(s.peer.received[steered]!.params).toEqual({
+      threadId: "thr_1",
+      expectedTurnId: "turn_1",
+      input: [
+        {
+          type: "text",
+          text: `A person declined "/bin/bash -lc 'cat src/a.ts'" and wrote this note: not on the shared box`,
+          text_elements: [],
+        },
+      ],
+    });
+    await session.close();
+  });
+
+  it("sends the reason with the next prompt when Codex will not steer the turn, and none for an allow (#1174)", async () => {
+    let allow = false;
+    const askPermission = vi.fn(async (_req: acp.RequestPermissionRequest, invocation?: PermissionInvocation) => {
+      invocation?.onNote?.(allow ? "fine this once" : "use the fixture instead");
+      return allow ? "accept" : "decline";
+    });
+    const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: COMMAND() }]);
+    // No turn/steer answer: the scripted Codex refuses it, as it does a review or compaction turn.
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askPermission, agent: withPolicy({ default: "ask" }) });
+    await session.prompt("first");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(true));
+    // Let the refusal come back before the next prompt.
+    await new Promise((r) => setTimeout(r, 20));
+    allow = true;
+    await session.prompt("second");
+    const starts = s.peer.received.filter((m) => m.method === "turn/start");
+    expect((starts[1]!.params as { input: { text: string }[] }).input.map((i) => i.text)).toEqual([
+      `A person declined "/bin/bash -lc 'cat src/a.ts'" and wrote this note: use the fixture instead`,
+      "second",
+    ]);
+    // An allowed ask's note is not sent to the model, and nothing is held for the next prompt.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.peer.received.filter((m) => m.method === "turn/steer")).toHaveLength(1);
+    await session.prompt("third");
+    const third = s.peer.received.filter((m) => m.method === "turn/start")[2]!;
+    expect((third.params as { input: { text: string }[] }).input.map((i) => i.text)).toEqual(["third"]);
+    await session.close();
   });
 
   it("answers only one-time decisions, whatever the policy or the person says, for every ask kind", async () => {

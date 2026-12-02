@@ -21,6 +21,11 @@ import {
 import type { LiveInputBinding } from "./live-input.js";
 
 export interface HumanInputQuery {
+  /**
+   * Runtime-only, never emitted: called with the note a person wrote beside a live answer,
+   * before the answer is delivered, so a session can hand the agent the reason (#1174).
+   */
+  onNote?: (note: string) => void;
   runId: string;
   stepRunId: string;
   requestId: string;
@@ -199,6 +204,8 @@ export async function askHumanInput(opts: {
   live?: LiveInputBinding;
   onRequested?: (query: HumanInputQuery) => void | Promise<void>;
   onSettled?: (query: HumanInputQuery) => Promise<void> | void;
+  /** See `HumanInputQuery.onNote`. */
+  onNote?: (note: string) => void;
 }): Promise<string | undefined> {
   const { emit, stepRunId } = opts;
   const query: HumanInputQuery = {
@@ -213,6 +220,7 @@ export async function askHumanInput(opts: {
     ...(opts.elicitation ? { elicitation: opts.elicitation } : {}),
     context: opts.context ?? {},
     ...(opts.live ? { live: opts.live } : {}),
+    ...(opts.onNote ? { onNote: opts.onNote } : {}),
   };
   // Register before publishing input.opened, but fence acceptance until both opening
   // events are durable. A subscriber can immediately read/answer without seeing an

@@ -759,6 +759,11 @@ interface ActiveTurn {
   fail: (error: Error) => void;
 }
 
+/** What the model is told when a person declined an ask and wrote why (#1174). */
+export function declineNote(title: string, note: string): string {
+  return `A person declined ${title ? `"${title}"` : "your request"} and wrote this note: ${note}`;
+}
+
 /** The command statuses that report a command ended (#1299); `completed` means it ran to its end. */
 const TERMINAL_COMMAND_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "declined"]);
 
@@ -966,6 +971,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * further prompt, whether or not the command has since ended.
    */
   let cancelNotCarriedOut = false;
+  /**
+   * A person's reasons for declining that could not reach the turn they were about (#1174): it
+   * ended first, or Codex refused to steer it. They go to the model ahead of the next prompt.
+   */
+  let undelivered: string[] = [];
   /** Set once the session cannot take another prompt: Codex may still be running a turn. */
   let broken: OrcaError | undefined;
   /** The account the session started on, which every later answer is compared to. */
@@ -1281,11 +1291,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const callLive = () => !mcpKey || turn.mcpCalls.get(mcpKey) === mcpCall;
     const { effects, review } = mapping;
     const title = review.toolCall.title ?? "";
+    /** What the person wrote beside their answer, when they wrote anything (#1174). */
+    let note: string | undefined;
     const invocation: PermissionInvocation = {
       sessionId: id,
       turnId: turn.turnId,
       invocationId: randomUUID(),
       signal: turn.asks.signal,
+      onNote: (text) => {
+        if (text.trim()) note = text.trim();
+      },
     };
     const askFailed = (error: unknown): never => {
       const failure =
@@ -1376,7 +1391,37 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (turn.cancelReason) return respond("cancel", "turn-cancelled", title);
     if (!live()) return respond("decline", "turn-ended", title);
     if (!callLive()) return respond("decline", "call-ended", title);
+    // Codex's decline carries no message: a person's reason reaches the model by steering the
+    // turn once the decline is answered (#1174).
+    if (!accepted && note !== undefined) {
+      const reason = declineNote(title, note);
+      const turnId = turn.turnId;
+      setImmediate(() => steerWithNote(c, turn, turnId, reason));
+    }
     return codexAskResponse(method, accepted ? "accept" : "decline");
+  };
+
+  /**
+   * Hands the turn a person's reason for a decline with `turn/steer`, bound to that turn's id.
+   * A turn that ended, or that Codex will not steer (a review or a compaction), gets it with the
+   * next prompt instead.
+   */
+  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) => {
+    const later = (why: string) => {
+      logger.info("a person's decline note goes with the next prompt", { agentId: agent.id, why });
+      undelivered.push(text);
+    };
+    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken()) return later("the turn ended");
+    c.client
+      .request("turn/steer", {
+        threadId,
+        expectedTurnId: turnId,
+        input: [{ type: "text", text, text_elements: [] }],
+      })
+      .then(
+        () => logger.debug("steered the turn with a person's decline note", { agentId: agent.id }),
+        (error: unknown) => later(error instanceof Error ? error.message : "steer failed"),
+      );
   };
 
   const onNotification = (method: string, params: unknown) => {
@@ -2317,13 +2362,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             { agentId: agent.id, reason: "codex-cancel-unconfirmed", commands: unsettled.size },
           );
         if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
-        const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : input;
+        const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : [...input];
         const other = blocks.find((b) => b.type !== "text");
         if (other)
           throw new OrcaError(
             "NOT_SUPPORTED",
             `agent ${agent.id}: the Codex app-server driver takes text prompts only, not ${other.type}`,
           );
+        // A person's decline reasons that missed their turn go first (#1174).
+        const held = undelivered;
+        undelivered = [];
+        if (held.length) blocks.unshift(...held.map((text) => ({ type: "text" as const, text })));
         const started = clock.now();
         // Only limits Codex reports during this turn can name the window a failure ran into.
         const limitsAtStart = limitSeq;

@@ -652,6 +652,13 @@ name Codex's `local` environment is declined without asking anybody, and when Co
 any thread to another environment (or reports a connection ORCA cannot read), the session
 stops, or its open or restart is refused before the thread takes a prompt.
 
+Codex's `decline` carries no message, so when a person declines an ask and writes a note beside
+the answer, ORCA hands the note to the model itself (#1174): once the decline is answered it
+steers the running turn (`turn/steer`, bound to that turn's id) with "A person declined …
+and wrote this note: …". A turn that already ended, or that Codex will not steer (a review or
+a compaction), gets the note ahead of the next prompt instead. A note beside an allow is not
+sent. Only a live answer carries a note to the session.
+
 When the app-server exits under a session, the running turn fails, an ask it raised is never
 answered, and the next prompt starts a new app-server on the same thread (`thread/resume`, held
 to the same checks of the thread and of Codex's config as the open; a config that no longer
