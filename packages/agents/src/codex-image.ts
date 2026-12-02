@@ -180,9 +180,10 @@ export async function boundedCheck(
   timeoutMs: number,
   work: (signal: AbortSignal) => Promise<string | undefined>,
 ): Promise<string | undefined> {
-  // A deadline already passed is passed now, not on a later timer tick: nothing can finish first.
-  const deadline = timeoutMs <= 0 ? AbortSignal.abort() : AbortSignal.timeout(timeoutMs);
   const late = `ORCA's check of the Codex package did not finish within ${timeoutMs} ms`;
+  // A deadline already passed is passed now: the check is not started at all.
+  if (timeoutMs <= 0) return late;
+  const deadline = AbortSignal.timeout(timeoutMs);
   let onAbort = () => undefined as void;
   const expired = new Promise<string>((resolve) => {
     onAbort = () => resolve(late);
