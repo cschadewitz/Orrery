@@ -101,10 +101,16 @@ describe("memory benchmark: the scheduled job, by its text", () => {
       "workflow_dispatch",
       "linux",
     ]);
-    expect(text.match(/^ {2}linux:\n((?: {4}\S.*\n)+)/m)?.[1]).toBe(
+    // The job that is eligible, on `main` and in this repository, is the one that waits its
+    // turn and the one that is in the environment. Its queue keeps every run that waits.
+    expect(text.match(/^ {2}linux:\n((?: {4}.*\n)+? {4}steps:\n)/m)?.[1]).toBe(
       [
         "    name: memory benchmark (linux)",
         `    if: github.repository == 'cschadewitz/Project_Orca' && github.ref == '${SCHEDULED_REF}'`,
+        "    concurrency:",
+        "      group: memory-benchmark",
+        "      cancel-in-progress: false",
+        "      queue: max",
         "    environment: memory-benchmark",
         "    runs-on: ubuntu-24.04",
         "    timeout-minutes: 345",
@@ -118,8 +124,10 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     ]);
     expect(text).not.toMatch(/^ {4}permissions:/m);
     expect(text).not.toMatch(/github\.token|GITHUB_TOKEN/);
-    // A run that has begun is not cancelled for another.
-    expect(text).toMatch(/^concurrency:\n {2}group: memory-benchmark\n {2}cancel-in-progress: false$/m);
+    // That group is the only one: the workflow has none of its own, which a run whose job is
+    // not eligible would be in as well.
+    expect(text.match(/^\s*concurrency:/gm)).toEqual(["    concurrency:"]);
+    expect(text.match(/^\s*(?:group|cancel-in-progress|queue):.*$/gm)).toHaveLength(3);
     // Every action is pinned to a commit, and the checkout keeps no credential.
     const used = [...text.matchAll(/^\s+- uses: (\S+)/gm)].map((match) => match[1]);
     expect(used).toHaveLength(4);

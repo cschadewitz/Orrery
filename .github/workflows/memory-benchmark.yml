@@ -57,11 +57,6 @@ on:
 permissions:
   contents: read
 
-# One run at a time, and none is cancelled for another: a run that has spent is let finish.
-concurrency:
-  group: memory-benchmark
-  cancel-in-progress: false
-
 jobs:
   linux:
     name: memory benchmark (linux)
@@ -69,6 +64,15 @@ jobs:
     # same of the branch, so a run started by hand on another would be given no secret without
     # this line either. A fork has no key and would be NOT RUN: there it is not started at all.
     if: github.repository == 'cschadewitz/Project_Orca' && github.ref == 'refs/heads/main'
+    # One run of this job at a time: a run that has spent is let finish, and none is
+    # cancelled for another. None that waits is given up for a later one either
+    # (`queue: max`): without it a group keeps one waiting run, and a run started by hand
+    # could take the place of one the schedule started, which the gate's history would then
+    # be without. The group is this job's and the workflow has none.
+    concurrency:
+      group: memory-benchmark
+      cancel-in-progress: false
+      queue: max
     environment: memory-benchmark
     runs-on: ubuntu-24.04
     timeout-minutes: 345

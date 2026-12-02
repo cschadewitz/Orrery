@@ -728,6 +728,9 @@ own account.
 held to what it says of itself by `tools/test/memory-benchmark-scheduled-job.test.js`. It is
 started by its schedule or by hand, runs on `main` only, in this repository only and in the
 environment `memory-benchmark`, and its first step ends it on any runner but GitHub's own.
+One run of the job is made at a time, in a queue of the job's own that keeps every run that
+waits (`queue: max`): a run that has spent is let finish, and a run started by hand does not
+take the place of one the schedule started and that the gate's history counts.
 
 - **What it shares.** Its steps from the checkout to the grading acceptance check, the control
   of the plan and the step that makes the qualified report again are the stand-in job's, line
