@@ -27,6 +27,7 @@ import {
   gateProblems,
   loadGate,
   streaksOf,
+  uncounted as noReport,
 } from "../benchmarks/memory/gate.js";
 import {
   REPORT_SCHEMA_VERSION,
@@ -848,5 +849,34 @@ describe("memory benchmark: what the gate counts", () => {
       pass: false,
       streak: 0,
     });
+  });
+
+  it("takes a run with no report for a run that did not pass, and does not repeat why", () => {
+    const WHY = "MARKER-7e11c0d2 the run uploaded nothing";
+    const none = noReport(WHY);
+    expect(none).toEqual({ uncounted: WHY });
+    // Why is the collector's sentence, or nothing: what is not text is not kept.
+    for (const why of [undefined, null, 7, { why: WHY }, [WHY]]) expect(noReport(why)).toEqual({ uncounted: null });
+    for (const entry of [none, noReport(), { ...scheduled(), uncounted: WHY }]) {
+      const said = evaluateRun(gate, entry);
+      for (const arm of gate.arms.candidates)
+        expect(said.arms[arm]).toEqual({
+          pass: false,
+          reasons: ["the run has no report that counts"],
+          configurations: {},
+          pins: null,
+        });
+    }
+    // In a history it is a run like any other: it is counted as a run, and ends a streak.
+    const verdict = evaluateGate(gate, [scheduled(), none]);
+    expect(verdict.runs).toBe(2);
+    expect(verdict.pass).toBe(false);
+    for (const arm of gate.arms.candidates) expect(verdict.arms[arm].streak).toBe(0);
+    const pass = () => compareRun(gate, passing());
+    expect(streaksOf(gate, [pass(), pass(), pass(), evaluateRun(gate, none)]).arms["orca-memory"]).toMatchObject({
+      pass: false,
+      streak: 0,
+    });
+    expect(streaksOf(gate, [pass(), evaluateRun(gate, none), pass(), pass()]).arms["orca-memory"].streak).toBe(2);
   });
 });

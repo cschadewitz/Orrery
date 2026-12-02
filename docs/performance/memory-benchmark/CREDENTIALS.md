@@ -703,10 +703,10 @@ archives that are made up. The hosted job runs `--again` as well, on an archive 
 the runner of the job's own files, laid out as its artifact is, and requires the same report;
 beside it, as a control, an archive with the harness's report in place of the qualified one
 has to be refused. That archive is not the artifact GitHub serves, and no job reads one of
-those. Not built: the row of the proxies'
-counts, the gate asking for a report made again before it counts a run, `history.js`, which
-is what asks GitHub which run an artifact is of, and the scheduled workflow itself. No report
-counts for the gate.**
+those. Built too, on listings that are made up: the judging of what GitHub lists of a run and
+its artifacts (`history.js`). Not built: the row of the proxies' counts, the program that asks
+GitHub for the runs and their artifacts and gives the gate its history, and the scheduled
+workflow itself. No report counts for the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -806,15 +806,15 @@ and it does not make the report count: the gate asks neither of these yet.
 Whose lock that is matters once the archive is another run's. `--again` uses the lock of its
 own checkout, which is the run's own lock only where the archive is of the commit that is
 checked out: a job asking it of its own files, which is all `--again` is for. `history.js`
-will read the archives of other runs, and has to keep two checkouts apart. The code and the
+judges the archives of other runs, and keeps two checkouts apart. The code and the
 files of `jq` are those of the checkout it trusts, its own. The lock's digest it gives
 `madeAgain` is the digest of the exact bytes of the lock at the commit GitHub says the run was
 of, and not the digest of its own checkout's lock. A lock it could not get is no lock: the run
 is not counted, and `madeAgain` throws where it is given no digest. Under another lock's
 digest the row of `install.json` holds in no report that is made, so an archive whose report
-says that row holds gives no report. When `history.js` is built its tests have to show all
-three on archives that are made up: a run that is given where only the trusted checkout's lock
-differs from the run's, and no run counted where the run's lock is not there or is another's.
+says that row holds gives no report. The tests of `history.js` show all three on archives
+that are made up: a run whose report is given where only the trusted checkout's lock differs
+from the run's, and no report where the run's lock was not got or is another's.
 This holds each run to its own lock. It does not hold the runs of a streak to one lock.
 
 The archive and the files of a job's evidence are read as ordinary files, without following a
@@ -848,13 +848,37 @@ archive whose directory cannot be read to its end, that has an entry starting in
 of a split archive, or that holds a name it was asked for twice, is refused whole.
 
 **Which run an artifact is of is GitHub's word, not the artifact's.** The gate's history is
-collected by a program (`history.js`) that asks the API for the completed runs of the
-scheduled workflow on `main`, newest first, and downloads the artifact each one uploaded. It
-requires `job.json` in the artifact to name the run the API listed the artifact under: the
-same workflow, run id, attempt, commit, branch and event, none of which a later push or a
-re-run changes for that attempt. A run that has no artifact, whose artifact is of another run
-or attempt, or whose report does not come out the same is a run that did not pass: it is in
-the history, and it ends a count of runs in a row.
+made from what the API lists: the completed runs of the scheduled workflow on `main`, and the
+artifact each one uploaded. The judging of that is built (`history.js`), and is tried on
+listings and archives that are made up. It is given what GitHub listed of a run and of its
+artifacts, the bytes of the archive and the bytes of the lock at the run's commit, and asks
+GitHub nothing itself. The program that asks GitHub and fetches those within limits is not
+built, and no job reads an artifact GitHub serves.
+
+A run is in the history only where GitHub lists it as a completed run of the scheduled
+workflow's file, in this repository and from it, on `main`, whose event is `schedule`. A run a
+person started (`workflow_dispatch`) is not in the history: it adds nothing to a count of runs
+in a row and ends none, though `qualify.js` lets its report qualify. A run of the schedule has
+a report there only where all of this holds, and is otherwise a run with no report, which did
+not pass and ends a count of runs in a row:
+
+- GitHub lists the run as ended in success: its status is `completed` and its conclusion is
+  `success`, each as that literal (a run that failed, was cancelled or timed out, or whose
+  conclusion is not said, has no report, whatever it uploaded);
+- it is the run's first attempt (a run that was started again has no report: a run is not
+  made to pass by running it until it does);
+- GitHub lists exactly one artifact of the name under the run, with the run's id and commit,
+  made after the run began, not expired, of at most the size that is read, and with a SHA-256
+  digest of its archive;
+- the archive that was fetched has that digest;
+- the archive gives its qualified report again (`madeAgain`), with the code and the files of
+  `jq` of the checkout that judges and the digest of the lock at the run's commit, as above;
+- `job.json` in the artifact names the run the API listed: the same repository, workflow, run
+  id, attempt, commit, branch and event.
+
+Why a run has no report is one of `history.js`'s own sentences or one of `qualify.js`'s.
+Nothing a listing or an archive said is repeated in it, and the gate says only that the run
+has no report.
 
 **What this rests on, and its limit.** The boundary it serves is the one this page draws: the
 agents' account and the work's account are not trusted, and neither can read or write the

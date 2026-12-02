@@ -9,7 +9,8 @@
  * `evaluateGate(gate, history)` takes the reports of the scheduled runs, oldest first, and
  * says for each candidate arm how many of the latest runs in a row it passed. A run counts for
  * an arm only when everything holds; anything else (a missing configuration, an incomplete
- * run, a figure that was not measured, another gate file) is not a pass and ends the streak.
+ * run, a figure that was not measured, another gate file, a run with no report) is not a pass
+ * and ends the streak.
  *
  * The verdict is made of two things that are kept apart. One is the arithmetic: what the
  * figures of a report say against the thresholds (`compareRun`), and how many passes in a row
@@ -323,14 +324,28 @@ export function compareRun(gate, report) {
 }
 
 /**
+ * A run of the history that has no report: `why` is the collector's own sentence for it
+ * (history.js). It is in the history as a run that passed for no arm, so it ends a count of
+ * runs in a row. The gate says of it that it has no report, and does not repeat why.
+ */
+export const uncounted = (why) => ({ uncounted: typeof why === "string" ? why : null });
+const isUncounted = (entry) => isRecord(entry) && Object.hasOwn(entry, "uncounted");
+
+/**
  * One scheduled run against the gate: for each candidate arm, whether it passed and why not.
- * A report that is not a valid report does not pass and is not compared. A valid one passes
- * for an arm when its cost, leaks and grades all qualify and its figures clear the thresholds.
+ * `report` is the run's report, or `uncounted(why)` for a run that has none. A run with no
+ * report, and a report that is not a valid report, does not pass and is not compared. A valid
+ * report passes for an arm when its cost, leaks and grades all qualify and its figures clear
+ * the thresholds.
  */
 export function evaluateRun(gate, report) {
   const wrong = validateReport(report).length;
-  if (wrong) {
-    const reasons = [`the report is not a valid report (${wrong} wrong with it)`];
+  if (isUncounted(report) || wrong) {
+    const reasons = [
+      isUncounted(report)
+        ? "the run has no report that counts"
+        : `the report is not a valid report (${wrong} wrong with it)`,
+    ];
     return {
       arms: Object.fromEntries(
         gate.arms.candidates.map((arm) => [
@@ -387,8 +402,9 @@ export function streaksOf(gate, evaluated) {
 }
 
 /**
- * The verdict over `history`, the scheduled runs' reports oldest first: the streaks of what
- * `evaluateRun` says of each. Only a valid report whose figures all qualify can be a pass.
+ * The verdict over `history`, the scheduled runs oldest first, each as its report or as
+ * `uncounted(why)` where it has none: the streaks of what `evaluateRun` says of each. Only a
+ * valid report whose figures all qualify can be a pass.
  */
 export function evaluateGate(gate, history) {
   return streaksOf(
