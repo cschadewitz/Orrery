@@ -532,7 +532,7 @@ function ConfiguredRules({
       : !canSet
         ? "This daemon does not take configuration writes, so these rules are shown as written."
         : studio.mode !== "form"
-          ? "The configuration is open in Edit YAML. Edit these rules there, or switch Configuration back to Form."
+          ? "The configuration is open in Edit YAML. Edit these rules there, or switch Settings back to Form."
           : studio.editAccess([]).allowed
             ? undefined
             : (studio.reason("validate") ?? "The configuration cannot be edited right now.");
@@ -600,12 +600,12 @@ function ConfiguredRules({
         <>
           <Text style="caption" className="orca-policy__none">
             {blocked ??
-              "Changes here join the configuration draft and are reviewed and saved on Configuration, which confirms a permission change before writing it."}
+              "Changes here join the configuration draft and are reviewed and saved in Settings, which confirms a permission change before writing it."}
           </Text>
           {studio?.dirty && onOpen !== undefined && (
             <div>
               <Button size="sm" onClick={() => onOpen(settingsUrl())}>
-                Review and save on Configuration
+                Review and save in Settings
               </Button>
             </div>
           )}
@@ -646,7 +646,7 @@ function ConfiguredRules({
           )}
           {policy.rules.some((entry) => entry.kind === "other") && (
             <Text style="caption" className="orca-policy__none">
-              A plain-language rule written in the config is edited in Edit YAML on Configuration.
+              A plain-language rule written in the config is edited in Edit YAML in Settings.
             </Text>
           )}
           <Choice

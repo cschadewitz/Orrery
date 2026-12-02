@@ -78,8 +78,8 @@ describe("the routes", () => {
   it("opens the sheet from orca://workflows?new, and Launch work on a chosen workflow", () => {
     expect(resolveRoute(workflowsUrl(true))).toEqual({ kind: "workflows", surface: "workflows", create: true });
     expect(resolveRoute(workflowsUrl())).toEqual({ kind: "workflows", surface: "workflows" });
-    expect(resolveRoute(launchUrl("ai-sdlc"))).toEqual({ kind: "launch", surface: "config", workflowId: "ai-sdlc" });
-    expect(resolveRoute(launchUrl())).toEqual({ kind: "launch", surface: "config" });
+    expect(resolveRoute(launchUrl("ai-sdlc"))).toEqual({ kind: "launch", surface: "runs", workflowId: "ai-sdlc" });
+    expect(resolveRoute(launchUrl())).toEqual({ kind: "launch", surface: "runs" });
   });
 });
 

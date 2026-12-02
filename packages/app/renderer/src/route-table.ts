@@ -74,8 +74,11 @@ export type Route =
   | { kind: "prompts"; surface: "workflows"; templateId?: string; create?: boolean; fromStep?: PromptStep }
   /** `orca://agent/<id>/permissions` (#1365) opens that agent's permissions, where they are edited. */
   | { kind: "agent"; surface: "agents"; agentId: string; permissions?: boolean }
-  /** `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. */
-  | { kind: "launch"; surface: "config"; workflowId?: string }
+  /**
+   * `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. On Runs since
+   * #1366, where its entry is: starting work is not a setting.
+   */
+  | { kind: "launch"; surface: "runs"; workflowId?: string }
   /** `orca://connect` (#1371): the Agents surface with "Connect an agent" open. */
   | { kind: "connect"; surface: "agents" }
   /** `orca://config/settings` (#1365) is the settings form rather than the YAML. */
@@ -201,7 +204,7 @@ export function resolveRoute(url: string): Route | undefined {
     case "launch": {
       if (first !== undefined) return undefined;
       const workflowId = parsed.searchParams.get("workflow") ?? undefined;
-      return { kind: "launch", surface: "config", ...(workflowId ? { workflowId } : {}) };
+      return { kind: "launch", surface: "runs", ...(workflowId ? { workflowId } : {}) };
     }
     case "connect":
       return first === undefined ? { kind: "connect", surface: "agents" } : undefined;

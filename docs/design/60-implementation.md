@@ -704,8 +704,9 @@ and is resolved through the route table, like every other way of arriving at an 
 
 **The configuration studio is the surface.** Config is `ConfigurationStudioSurface`
 (`config/configuration-studio-surface.tsx`); the v0.5.0 form that was its fallback was removed
-in #1367 (next section). The studio's object header holds **Launch work** (guided launch, see
-`90-setup-launch-and-maintenance.md`), then a segmented control of **Form** and **Raw**. Prompt templates moved to the Prompts tab
+in #1367 (next section). Named **Settings** since 0.9.0 (#1366). The studio's object header holds
+the **Form** view (Edit YAML is under the form's Advanced, #1362); **Launch work** moved to the
+Runs filter bar in #1366 (guided launch, see `90-setup-launch-and-maintenance.md`). Prompt templates moved to the Prompts tab
 of Workflows (#1380). Under the header, before the document, sit the first-run project setup and the local
 diagnostics sections (also in that file); the permission sidecar and the application preferences
 follow the document, as they did before.

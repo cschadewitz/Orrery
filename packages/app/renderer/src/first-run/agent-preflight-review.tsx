@@ -14,9 +14,9 @@ export function agentCheckLine(check: FirstRunAgentCheck): string {
     case "handshake-required":
       return "Found. Executable file observed; Test connection on Agents checks that it starts.";
     case "missing":
-      return "Not found. Executable missing from the app PATH: in Configuration, set its command to an absolute path, save, then review again. Setup installs nothing.";
+      return "Not found. Executable missing from the app PATH: in Settings, set its command to an absolute path, save, then review again. Setup installs nothing.";
     case "architecture":
-      return "Found, but built for another processor. Choose a build for this computer in Configuration, save, then review again.";
+      return "Found, but built for another processor. Choose a build for this computer in Settings, save, then review again.";
     case "unavailable":
       return "Something is there that could not be read as a program. Check the command's path and file access, save, then review again.";
   }

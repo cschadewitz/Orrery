@@ -44,7 +44,7 @@ export async function stubDirectoryChoices(app: ElectronApplication, paths: stri
 }
 
 export async function openConfig(page: Page): Promise<void> {
-  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Config" }).click();
+  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Settings" }).click();
 }
 
 /** First-run: choose, review, create the sample files and connect the bundled daemon. */
@@ -70,7 +70,8 @@ export async function connected(page: Page): Promise<void> {
 }
 
 export async function openLaunchWork(page: Page): Promise<void> {
-  await openConfig(page);
+  // Launch work's entry is on Runs since #1366; the rail's Runs leaves an open Launch work first.
+  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Runs" }).click();
   await page.getByRole("button", { name: "Launch work", exact: true }).click();
   try {
     await expect(page.getByRole("region", { name: "Guided launch" })).toBeVisible();

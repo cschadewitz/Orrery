@@ -60,7 +60,7 @@ const changedSetupFiles = () =>
   selectionFailure("Setup files in the app workspace were changed, moved or removed since setup wrote them.");
 /** Shown on the first screen and in setup when only orca.config.yaml changed since it was last bound (#1192). */
 export const UNBOUND_CONFIGURATION =
-  "The workspace's configuration was saved without being bound for reopening, so the app did not start its local daemon. In Config, under Project setup, choose Review saved configuration for reopening, then Bind reviewed saved configuration, then Connect selected local workspace. If Connect asks for reconciliation, choose Review same-boot recovery and reconcile first.";
+  "The workspace's configuration was saved without being bound for reopening, so the app did not start its local daemon. In Settings, under Project setup, choose Review saved configuration for reopening, then Bind reviewed saved configuration, then Connect selected local workspace. If Connect asks for reconciliation, choose Review same-boot recovery and reconcile first.";
 const staleReview = () => selectionFailure("This directory review is out of date. Choose the directories again.");
 const changedSinceReview = () =>
   selectionFailure(
@@ -495,7 +495,7 @@ export class FirstRunSetup {
         config.agents.some((agent) => agent.hostId !== "local")
       )
         throw selectionFailure(
-          "The saved configuration is not the local first-run shape this review can bind: one local host, no plugins, the project as its workspace root and the first-run workflow. Save it in Config, then review again.",
+          "The saved configuration is not the local first-run shape this review can bind: one local host, no plugins, the project as its workspace root and the first-run workflow. Save it in Settings, then review again.",
         );
       const checks = [];
       if (config.agents.length > 32)

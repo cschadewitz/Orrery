@@ -1040,8 +1040,8 @@ function AgentControl({
       </span>
       {choices !== undefined && offered.length === 0 && (
         <>
-          <Text style="caption">No agents are configured yet. Add one in Config, then choose it here.</Text>
-          {onOpenConfig !== undefined && <Button onClick={onOpenConfig}>Open Config</Button>}
+          <Text style="caption">No agents are configured yet. Add one in Settings, then choose it here.</Text>
+          {onOpenConfig !== undefined && <Button onClick={onOpenConfig}>Open Settings</Button>}
         </>
       )}
     </>

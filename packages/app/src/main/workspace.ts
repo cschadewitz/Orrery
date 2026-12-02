@@ -1502,7 +1502,7 @@ export class Workspace {
     if (this.closed || this.updating || this.macUpdateHold || this.firstRunHold || this.connectionPreparations.size)
       return Promise.reject(new Error("Workspace is busy"));
     if (!this.deps.explicitUrl && !this.hasSavedTarget() && !this.target.path) {
-      this.deps.onDaemonGone("Choose a project and empty app workspace in Config.");
+      this.deps.onDaemonGone("Choose a project and empty app workspace in Settings.");
       this.deps.onSnapshot(this.snapshot);
       return Promise.resolve();
     }

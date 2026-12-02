@@ -191,13 +191,13 @@ export function AgentCard({
                 size="sm"
                 tone="ghost"
                 onClick={onOpenSettings}
-                aria-label={`Check the command of ${agent.id} in Config`}
+                aria-label={`Check the command of ${agent.id} in Settings`}
               >
-                Check its command in Config
+                Check its command in Settings
               </Button>
             ) : (
               <Text style="caption" className="orca-agents__unknown">
-                Check the agent&apos;s command in Config.
+                Check the agent&apos;s command in Settings.
               </Text>
             )}
           </span>

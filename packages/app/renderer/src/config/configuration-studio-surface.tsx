@@ -1,5 +1,5 @@
 /** Actual Config route over the shared feed and merged #333 controls; one Save and apply after one review (#1363). */
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type JSX } from "react";
 import type { ConfigDocument, ConfigGenerationStatus } from "@orca/protocol";
 import type { ConnectionState } from "@orca/design";
 import { useSurfaceDensity } from "../appearance-context.js";
@@ -48,9 +48,6 @@ export function ConfigurationStudioSurface({
   openRequest,
   openForm,
   onOpen,
-  launch,
-  onLaunch,
-  onCloseLaunch,
   onConnectAgent,
   showForm,
 }: {
@@ -62,10 +59,6 @@ export function ConfigurationStudioSurface({
   openRequest?: object;
   /** `orca://config/settings` (#1365): the link means the settings form, not the YAML. */
   openForm?: boolean;
-  launch?: ReactNode;
-  onLaunch?: () => void;
-  /** Leaves Launch work for the configuration; the header's views call it first (#1112). */
-  onCloseLaunch?: () => void;
   /** "Connect an agent" (#1371), offered beside the agents list's add action. */
   onConnectAgent?: () => void;
   /** A link into the form (`orca://config/agents/<id>`, #1369): a new value each navigation. */
@@ -108,7 +101,7 @@ export function ConfigurationStudioSurface({
   const detailsId = useId();
   // Every disabled state of Apply names its own reason, never a stale "save first" (#1210).
   const applyBlocked = studio ? (studio.busyReason ?? studio.reason("apply")) : undefined;
-  const canSave = !launch && studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
+  const canSave = studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
   useEffect(() => {
     if (!canSave) return;
     return keyboard.register({
@@ -130,8 +123,6 @@ export function ConfigurationStudioSurface({
   const state = studio?.state;
   const review = studio?.review;
   const generation = data?.generation;
-  // Form and Edit YAML are the configuration; Launch work shows only itself (#1356).
-  const settings = !launch;
   // Setup done and a configuration to read: the form comes first and setup folds below it.
   const [done, setDone] = useState(false);
   const configured = done && data !== undefined;
@@ -144,26 +135,15 @@ export function ConfigurationStudioSurface({
     >
       {window.orca.daemonConnection && <ConnectionSource bridge={window.orca.daemonConnection} />}
       <ObjectHeader
-        crumbs={[{ type: "config", id: data?.config.path ?? "config", label: "Configuration", current: true }]}
+        crumbs={[{ type: "config", id: data?.config.path ?? "config", label: "Settings", current: true }]}
         actions={
           <div className="orca-seg" role="group" aria-label="View">
-            {onLaunch && !launch && (
-              <Button onClick={onLaunch} data-launch-entry>
-                Launch work
-              </Button>
-            )}
-            {/* The views stay in the header while Launch work is open, so there is a way back
-                to the configuration from where a person looks for one (#1112). Choosing one
-                leaves Launch work first; none of them is pressed while it is open. */}
             {/* Edit YAML is under the form's Advanced (#1362); Form is the way back from it. */}
             <button
               type="button"
               className={`orca-seg__btn ${textClass("label")}`}
-              aria-pressed={!launch && (studio?.mode ?? "form") === "form"}
-              onClick={() => {
-                onCloseLaunch?.();
-                switchMode("form");
-              }}
+              aria-pressed={(studio?.mode ?? "form") === "form"}
+              onClick={() => switchMode("form")}
             >
               Form
             </button>
@@ -176,9 +156,7 @@ export function ConfigurationStudioSurface({
         {/* Not drawn while this build cannot collect diagnostics: a setting that does nothing is noise (#1356). */}
         <ConfigDiagnostics key="diagnostics" />
         <Fragment key="view">
-          {launch ? (
-            launch
-          ) : !sourceAuthorized ? (
+          {!sourceAuthorized ? (
             <StateView
               kind="disconnected"
               title="Configuration source withheld"
@@ -441,37 +419,34 @@ export function ConfigurationStudioSurface({
             </>
           )}
         </Fragment>
-        {configured && settings && <FirstRunSection key="first-run" collapsed onDone={setDone} />}
-        {/* Everything below belongs to the configuration views, never to Launch work (#1356). */}
-        {settings && (
-          <Fragment key="settings">
-            {permissions && (
-              <>
-                {/* Edited on Agents › Permissions (#1365); here, where they are and a link there. */}
-                <PermissionsLinks
-                  policies={agentPolicies(permissions.effective)}
-                  {...(onOpen ? { onOpen: (agentId: string) => onOpen(agentPermissionsUrl(agentId)) } : {})}
-                />
-                <PermissionsFile
-                  path={permissions.permissions.path}
-                  text={permissions.permissions.text}
-                  open={open === "permissions"}
-                  request={openRequest}
-                />
-              </>
-            )}
-            {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
-            <JudgeSetup />
-            {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
-            <RemotesSection />
-            {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
-            <HostAgentsSection />
-            {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
-            <HostRepositoriesSection />
-            <StorageSection />
-            <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
-          </Fragment>
-        )}
+        {configured && <FirstRunSection key="first-run" collapsed onDone={setDone} />}
+        <Fragment key="settings">
+          {permissions && (
+            <>
+              {/* Edited on Agents › Permissions (#1365); here, where they are and a link there. */}
+              <PermissionsLinks
+                policies={agentPolicies(permissions.effective)}
+                {...(onOpen ? { onOpen: (agentId: string) => onOpen(agentPermissionsUrl(agentId)) } : {})}
+              />
+              <PermissionsFile
+                path={permissions.permissions.path}
+                text={permissions.permissions.text}
+                open={open === "permissions"}
+                request={openRequest}
+              />
+            </>
+          )}
+          {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
+          <JudgeSetup />
+          {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
+          <RemotesSection />
+          {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
+          <HostAgentsSection />
+          {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
+          <HostRepositoriesSection />
+          <StorageSection />
+          <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
+        </Fragment>
       </div>
     </div>
   );

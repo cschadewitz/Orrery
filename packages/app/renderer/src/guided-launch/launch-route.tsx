@@ -1,4 +1,4 @@
-/** Mounted Config journey; closing/navigation keeps the provider's draft and encrypted intent. */
+/** Launch work, standing in Runs' place (#1366); closing/navigation keeps the provider's draft and encrypted intent. */
 import { useEffect, useRef, type JSX } from "react";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Menu, StateView, Text, Well } from "../ui/index.js";
@@ -17,6 +17,8 @@ export function GuidedLaunchRoute({
   const launchState = session.controller?.read();
   const focus = useRef<HTMLDivElement>(null);
   const closed = useRef(false);
+  // What had focus when it opened: a Launch work button, or a row of the palette that is gone by close.
+  const opener = useRef(document.activeElement);
   const close = () => {
     closed.current = true;
     onClose();
@@ -25,8 +27,7 @@ export function GuidedLaunchRoute({
   useEffect(() => {
     focus.current?.focus();
     return () => {
-      if (closed.current)
-        window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-launch-entry]")?.focus());
+      if (closed.current) window.requestAnimationFrame(() => returnFocus(opener.current));
     };
   }, []);
   return (
@@ -51,8 +52,8 @@ export function GuidedLaunchRoute({
         </div>
       )}
       <Text style="caption" as="p">
-        The project checkout comes from applied Config. A beta sample is available only when its reviewed workflow is
-        registered. Publication is unavailable.
+        The project checkout comes from the applied configuration in Settings. A beta sample is available only when its
+        reviewed workflow is registered. Publication is unavailable.
       </Text>
       <Text style="caption" as="p">
         Harmless local sample: agent-free launch smoke check. Completion proves no coding fix or real-agent first job.
@@ -136,11 +137,25 @@ export function GuidedLaunchRoute({
         </>
       ) : (
         <>
-          <Button onClick={onConfiguration}>Edit configuration</Button>
+          <Button onClick={onConfiguration}>Open Settings</Button>
           <Button onClick={() => window.orca.daemonConnection?.show()}>Connection settings</Button>
           <Button onClick={close}>Close</Button>
         </>
       )}
     </div>
   );
+}
+
+/**
+ * Where focus goes when Launch work closes (#1366): the Runs entry when the surface it returns
+ * to has one, else what opened it if that is still on screen, else the rail's button for the
+ * surface it returned to. Never the document body, which would leave the keyboard nowhere.
+ */
+function returnFocus(opener: Element | null): void {
+  const entry = document.querySelector<HTMLElement>("[data-launch-entry]");
+  const back =
+    entry ??
+    (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : null) ??
+    document.querySelector<HTMLElement>('nav[aria-label="Surfaces"] [aria-current="page"]');
+  back?.focus();
 }

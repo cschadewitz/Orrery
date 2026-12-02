@@ -269,7 +269,7 @@ export function FirstRunSection({
                 onClick={() =>
                   void perform(
                     () => bridge.connect(),
-                    "Selected workspace connected. Open Launch work and choose the harmless sample; review permissions before launching.",
+                    "Selected workspace connected. Open Launch work from Runs and choose the harmless sample; review permissions before launching.",
                   )
                 }
               >
@@ -360,7 +360,7 @@ export function FirstRunSection({
                   void perform(
                     () => bridge.bindConfiguration!(state.review.id),
                     "Saved configuration bound for reopening. ACP and real-agent acceptance remain separate.",
-                    "Configuration binding could not be confirmed. Read setup again, then review the saved Config before retrying so any recorded binding can be reconciled. Keep the existing workspace and ownership evidence. No provider check was run.",
+                    "Configuration binding could not be confirmed. Read setup again, then review the saved configuration in Settings before retrying so any recorded binding can be reconciled. Keep the existing workspace and ownership evidence. No provider check was run.",
                   )
                 }
               >
@@ -392,7 +392,7 @@ export function FirstRunSection({
                   void perform(
                     () => bridge.reviewConfiguration!(),
                     "Review saved configuration and local executable checks before binding it.",
-                    "Configuration review could not complete. Check that Config is saved for the selected local workspace, then retry this review. Reconnect the selected daemon if disconnected, or use offline saved-config review. No provider check was run.",
+                    "Configuration review could not complete. Check that the configuration is saved in Settings for the selected local workspace, then retry this review. Reconnect the selected daemon if disconnected, or use offline saved-config review. No provider check was run.",
                   )
                 }
               >
@@ -443,7 +443,7 @@ export function FirstRunSection({
           <Text style="caption" as="p">
             The harmless sample has no agent or provider credentials. Its completion verifies local launch only. The
             beta-first-job-v1 coding task and a real local-agent run require separate tool, sign-in, cost, transmission,
-            permission and stop-limit review in Config. No real agent starts from setup.
+            permission and stop-limit review in Settings. No real agent starts from setup.
           </Text>
         </footer>
       </div>

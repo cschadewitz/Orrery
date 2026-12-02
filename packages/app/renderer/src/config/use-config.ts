@@ -308,7 +308,7 @@ export function useConfigFeed(): ConfigFeed {
           ...current,
           [document]: { busy: false, errors: [], ...(conflict ? { conflict: refusal } : {}), message: refusal },
         }));
-        announce(validateOnly ? `Config not valid: ${refusal}` : `Config not saved: ${refusal}`);
+        announce(validateOnly ? `Configuration not valid: ${refusal}` : `Configuration not saved: ${refusal}`);
       };
 
       const body = bodyOf(sent, view);
@@ -370,8 +370,8 @@ export function useConfigFeed(): ConfigFeed {
             }));
             announce(
               validateOnly
-                ? `Config not valid: ${errors[0]?.message ?? result.error.message}`
-                : `Config not saved: ${errors[0]?.message ?? result.error.message}`,
+                ? `Configuration not valid: ${errors[0]?.message ?? result.error.message}`
+                : `Configuration not saved: ${errors[0]?.message ?? result.error.message}`,
             );
             return;
           }
@@ -390,7 +390,7 @@ export function useConfigFeed(): ConfigFeed {
                error on the field somebody is editing is in front of them already. The
                announcer says the first one once, which is what a person who pressed
                Validate and cannot see the form is owed. */
-            if (errors.length > 0) announce(`Config not valid: ${errors[0]?.message ?? "see the form"}`);
+            if (errors.length > 0) announce(`Configuration not valid: ${errors[0]?.message ?? "see the form"}`);
             return;
           }
 
@@ -407,7 +407,7 @@ export function useConfigFeed(): ConfigFeed {
           );
           setDrafts((current) => ({ ...current, [document]: afterWrite(current[document], sent) }));
           setSaves((current) => ({ ...current, [document]: { busy: false, errors: [], message: "Saved." } }));
-          announce("Config saved");
+          announce("Configuration saved");
           /* And then one read, because a write changes more than the document it names: the
              effective permission policy and the schema's own defaults are computed by the
              daemon over both files, and `config.set` answers with neither. The

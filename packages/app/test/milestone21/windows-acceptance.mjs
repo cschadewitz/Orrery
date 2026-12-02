@@ -835,6 +835,9 @@ async function closeApp(requireGraceful = false) {
 // whose one direct body owns scrolling while its save bar stays outside that body.
 const CONFIG_SURFACE = '.orca-config[data-surface="config"]';
 const surface = () => page.locator(CONFIG_SURFACE);
+/** Runs, where Launch work's entry is and where it stands while open (#1366). */
+const RUNS_PANE = 'main[data-surface="runs"]';
+const runsPane = () => page.locator(RUNS_PANE);
 const studio = () => page.getByLabel("Edit prompt template", { exact: true });
 /** The Prompts tab of Workflows (#1380), where prompt templates moved from Config's header. */
 async function openPrompts() {
@@ -895,7 +898,7 @@ async function pressTwice(locator) {
   });
 }
 async function configForm() {
-  await navigate("Config");
+  await navigate("Settings");
   await field("roles.builder").waitFor();
   const before = await rpc("config.get");
   check(before.formSchema !== undefined, "mounted-rich-config-form");
@@ -969,7 +972,7 @@ async function configRestartAndRoleApply() {
   await mergeMethods();
   await closeApp(true);
   await launchApp(true);
-  await navigate("Config");
+  await navigate("Settings");
   await field("roles.observer").waitFor();
   check(
     (await field("roles.observer").inputValue()) === "m21-config-agent" &&
@@ -1007,7 +1010,7 @@ async function configRestartAndRoleApply() {
   receipt.hashes.configSource = digest(source);
   receipt.ids.configGeneration = applied.generation.activeGeneration;
   await navigate("Runs");
-  await navigate("Config");
+  await navigate("Settings");
   check((await field("roles.builder").inputValue()) === "worker-b", "config-navigation-keeps-saved-values");
 }
 
@@ -1158,9 +1161,10 @@ async function geometryAndAxe() {
       await openPrompts();
       await studio().getByRole("heading", { name: "Prompt template", exact: true }).waitFor();
       await audit(`templates-${theme}-${size}`, '[aria-label="Edit prompt template"]');
-      await navigate("Config");
+      await navigate("Settings");
       await surface().getByRole("button", { name: "Form", exact: true }).click();
-      await surface().getByRole("button", { name: "Launch work", exact: true }).click();
+      await navigate("Runs");
+      await runsPane().getByRole("button", { name: "Launch work", exact: true }).click();
       await guided().getByRole("button", { name: "Preview launch", exact: true }).waitFor();
       await audit(`launch-${theme}-${size}`, '[aria-label="Guided launch"]');
       await guided().getByRole("button", { name: "Close", exact: true }).click();
@@ -1173,10 +1177,10 @@ async function geometryAndAxe() {
   });
 }
 async function openLaunch(operation = "launch") {
-  currentOperation = `${operation}-entry-config-navigation`;
-  await navigate("Config");
+  currentOperation = `${operation}-entry-runs-navigation`;
+  await navigate("Runs");
   currentOperation = `${operation}-entry-open`;
-  await surface().getByRole("button", { name: "Launch work", exact: true }).click();
+  await runsPane().getByRole("button", { name: "Launch work", exact: true }).click();
   currentOperation = `${operation}-entry-preview-mounted`;
   await guided().getByRole("button", { name: "Preview launch", exact: true }).waitFor();
   currentOperation = currentPhase;
@@ -1244,9 +1248,9 @@ async function diagnoseLaunchPreview(mode) {
 async function diagnoseRequestControls() {
   try {
     const flags = await page.evaluate(() => {
-      const config = document.querySelector('.orca-config[data-surface="config"]');
+      const config = document.querySelector('main[data-surface="runs"]');
       const root = config?.querySelector('[aria-label="Guided launch"]');
-      const flags = { "config-mounted": config !== null, "guided-mounted": root !== undefined && root !== null };
+      const flags = { "runs-mounted": config !== null, "guided-mounted": root !== undefined && root !== null };
       const visible = (element) => Boolean(element?.getClientRects().length);
       const status = (name, element) => {
         flags[`${name}-mounted`] = element !== undefined && element !== null;
@@ -1426,7 +1430,7 @@ async function guidedDirect() {
     .fill("true");
   await guided().getByRole("button", { name: "Close", exact: true }).click();
   check(
-    await surface()
+    await runsPane()
       .getByRole("button", { name: "Launch work", exact: true })
       .evaluate((button) => button === document.activeElement),
     "launch-close-restores-entry-focus",
@@ -1521,10 +1525,9 @@ async function diagnoseRestartRecovery() {
   try {
     const flags = await page.evaluate(
       ({ expectedLabel, admissionId, requestId }) => {
-        const config = document.querySelector('.orca-config[data-surface="config"]');
-        const root = config?.querySelector('[aria-label="Guided launch"]');
-        const workspace = config?.querySelector('[aria-label="Launch work workspace"]');
         const runs = document.querySelector('main[data-surface="runs"]');
+        const root = runs?.querySelector('[aria-label="Guided launch"]');
+        const workspace = runs?.querySelector('[aria-label="Launch work workspace"]');
         const flags = {
           "guided-mounted": Boolean(root),
           "original-request-selected-in-runs": Boolean(runs?.textContent.includes(requestId)),
@@ -1602,7 +1605,7 @@ async function restartChecks() {
       "restart-keeps-original-runs",
     );
     currentOperation = "restart-config-form";
-    await navigate("Config");
+    await navigate("Settings");
     await field("roles.builder").waitFor();
     check(
       (await field("roles.builder").inputValue()) === "worker-b" &&
