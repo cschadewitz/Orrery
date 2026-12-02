@@ -5254,8 +5254,8 @@
     },
     "issue": {
       "severity": "error",
-      "message": "nodes.again: Invalid input",
-      "path": "nodes.again",
+      "message": "nodes.again.maxIterations: Too small: expected number to be >0",
+      "path": "nodes.again.maxIterations",
       "graph": [],
       "node": "again"
     }

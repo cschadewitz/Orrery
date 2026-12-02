@@ -68,6 +68,18 @@ another type, contradictory bounds, an invalid `pattern`, a nested `default`, or
 `default` its own declaration refuses all fail at load time as `WORKFLOW_INVALID`, so a
 workflow that would refuse every launch never loads.
 
+### In the workflow editor
+
+With nothing selected, the editor's inspector edits a workflow's launch inputs (#1376): each
+declaration's name, type, `required`, `default` and help (its `description`, kept in step with
+a matching `inputs` description), the `unknown` policy, and the workflow's `vars`. Each commit
+is one `setWorkflow` draft operation carrying the whole new `inputSchema`, `inputs` or `vars`,
+merged into the YAML so the comments beside inputs that did not change survive. Keys the form
+has no control for - `enum`, length and range bounds, `pattern`, `items`, `properties` - are
+kept as written. A declaration the rules above refuse is kept in the draft, named by the
+draft's validation on its own path (`inputSchema.fields.count.default`), shown on that field,
+and blocks publish. A schema the form cannot show faithfully is left to the YAML.
+
 ## Resolution and validation
 
 The vars a run starts with are resolved as, later sources winning:

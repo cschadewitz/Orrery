@@ -313,9 +313,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * calls it, and the app offers Delete only to a daemon that lists it.
  */
 /**
+ * 2.38 (#1376) widens the draft operation `setWorkflow` with `vars`, `inputs` and
+ * `inputSchema`, so the workflow editor can build what Launch work asks for, and adds an
+ * optional `customNodeTypes` to `WorkflowDraftView`: the `custom:*` types the active
+ * configuration has an executor for. It follows 2.37 (#1378, `templates.delete`) in the
+ * config branch's 2.30+ series. Additions by this file's rule: an older daemon refuses the
+ * new keys (the operation is strict), so the app sends them only to a 2.38 daemon, and an
+ * older client strips the new view field.
+ */
+/**
  * 2.39 (#1378) adds `workflowDrafts.deleteWorkflow` (a `config.write` command): delete a
  * published workflow that no setting or other workflow refers to and nobody has a draft of,
- * then activate a generation without it. It follows 2.38 (#1371 launch inputs). A new method
+ * then activate a generation without it. It follows 2.38 (#1376, launch inputs). A new method
  * name in `hello.methods`: an older client never calls it.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 39 };

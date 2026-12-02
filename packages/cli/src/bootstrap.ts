@@ -909,6 +909,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
       startRun: (options, generation) => orchestrator.startRun(options, generation),
     },
     validateCustomNode: (node) => executors.validateNode(node),
+    nodeTypes: () => executors.types(),
     restorePluginExecutors: (snapshot) => {
       if (unsupportedRestoration) throw pluginRestorationRefusal("unsupported_registration");
       return restorePluginExecutors(snapshot.pluginRestoration, loadedPlugins, verifyPluginIdentity);
