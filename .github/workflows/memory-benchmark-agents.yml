@@ -35,7 +35,8 @@
 # A last step makes the qualified report of the third step's run from the job's files (step 5
 # of that build order, "The job's evidence" in CREDENTIALS.md; tools/benchmarks/memory/qualify.js).
 # This is not the scheduled job, and the step passes only if that report qualifies for nothing
-# and says so.
+# and says so. Then the report is made again from an archive of the same files, as a reader of
+# this run's artifact makes it, and has to come out the same (qualify.js --again).
 #
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
@@ -314,6 +315,38 @@ jobs:
           node tools/benchmarks/memory/qualify.js --evidence "$e" --out "$RUNNER_TEMP/qualified.json" \
             | tee "$RUNNER_TEMP/qualified.txt"
           node tools/benchmarks/memory/qualify.js --of-another-job "$RUNNER_TEMP/qualified.json"
+
+      # The qualified report is not taken at its word by whoever reads this run's artifact: it
+      # is made again from the files beside it, and has to come out the same byte for byte
+      # (qualify.js --again). Here that is tried on this job's own files, in an archive laid out
+      # as the artifact below is: `qualified.json`, and the six files in `evidence/`. The
+      # archive is made by `zip` on this runner. It is not the artifact GitHub serves, and this
+      # says nothing of which run an archive is of.
+      #
+      # A control beside it: the same files with the harness's own report, which is not a
+      # qualified one, under the qualified report's name. Of that archive `--again` has to say
+      # that the report is not the one its files give, and end with 1. So a step that passes
+      # shows a reading that can say no on this runner, and not only one that said yes.
+      #
+      # Neither archive is kept: what the artifact holds of them it holds already.
+      - name: Make the qualified report again from an archive of the job's files
+        shell: bash
+        run: |
+          set -euo pipefail
+          again="$RUNNER_TEMP/again"
+          mkdir "$again" "$again/control"
+          (cd "$RUNNER_TEMP" && zip -q -X "$again/artifact.zip" qualified.json evidence/*.json)
+          node tools/benchmarks/memory/qualify.js --again "$again/artifact.zip" > /dev/null
+          echo "made again from an archive of the job's files, the qualified report is the same"
+          cp -r "$RUNNER_TEMP/evidence" "$again/control/evidence"
+          cp "$RUNNER_TEMP/work-report.json" "$again/control/qualified.json"
+          (cd "$again/control" && zip -q -X "$again/control.zip" qualified.json evidence/*.json)
+          said=0
+          node tools/benchmarks/memory/qualify.js --again "$again/control.zip" > "$again/control.txt" || said=$?
+          [[ "$said" -eq 1 ]] || { echo "the control ended with $said: an archive whose report is not a qualified one was not refused"; exit 1; }
+          [[ "$(< "$again/control.txt")" == "The artifact holds no report that counts: the artifact's qualified report is not the one its files give." ]] \
+            || { echo "the control was refused for another reason than its report"; exit 1; }
+          echo "control: an archive with the harness's report in place of the qualified one is refused"
 
       # Each of the ten reports names this job, and no other: the whole of what the runner
       # said of it, field for field (job.js). A report that names no job, a file that is not
