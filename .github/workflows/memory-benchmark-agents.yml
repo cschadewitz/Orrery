@@ -286,14 +286,15 @@ jobs:
           exit "$ran"
 
       # Each of the seven reports names this job, and no other: the whole of what the runner
-      # said of it, field for field.
+      # said of it, field for field (job.js). A report that names no job, a file that is not
+      # there and a job's file that holds none are each a report that does not name this job.
       - name: Every report of this job names it
         shell: bash
         run: |
           set -euo pipefail
           for report in boundary outside outside-report work work-report grading-outside grading; do
-            jq --exit-status --slurpfile job "$RUNNER_TEMP/job.json" '.job == $job[0]' \
-              "$RUNNER_TEMP/$report.json" > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
+            node tools/benchmarks/memory/job.js --job "$RUNNER_TEMP/job.json" --names "$RUNNER_TEMP/$report.json" \
+              > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
           done
           echo "seven reports name this job"
 

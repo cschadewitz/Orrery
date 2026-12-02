@@ -464,7 +464,10 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   (`run.js --job`, a file `job.js --out` wrote from the runner's own variables: repository,
   workflow, run id and attempt, commit, ref, event), and `null` anywhere else. The boundary
   check, the grading acceptance check and `run-outside.js` take the same file and name the
-  same job in what they write, so the files of one job can be told from another's. It is the
+  same job in what they write, so the files of one job can be told from another's. The job
+  asks of each of its reports whether it names it (`job.js --job --names`): only a whole job
+  that is the same field for field does, so a report that names none, a file that is not
+  there and a job's file that holds none are each a report that does not. It is the
   job's own account that says so: naming a job is no reason for a figure to qualify, and the
   report's reasons are what they were.
 - `qualifies` and `diagnostic`: for `cost`, `leaks` and `grades`, whether the figure was

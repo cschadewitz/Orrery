@@ -15,10 +15,22 @@
  * run's. The file is what the job's own account says: it binds the files of one job to each
  * other, and proves nothing of where they came from. Which run an artifact is of is asked of
  * GitHub.
+ *
+ *   node tools/benchmarks/memory/job.js --job job.json --names report.json
+ *
+ * ends with 0 when the report names that job, and with 1 when it does not: `job.json` has to
+ * hold a job, the report's `job` has to be one, and every field has to be the same. A report
+ * that names none, or a file that cannot be read, does not name it.
+ *
+ * Nothing of a file is printed, and nothing of an error: what is wrong with a job is said by
+ * the names of a job's own fields, a field that is none of them is not named, and a file that
+ * could not be read or written gets a code of a fixed list (sandbox/stopped.js).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+
+import { code } from "./sandbox/stopped.js";
 
 const NAME = "[A-Za-z0-9_.-]+";
 /** Each field of a job, the runner's variable it is read from, and the form it has. */
@@ -41,9 +53,10 @@ export const JOB_SHAPE = Object.fromEntries(JOB_FIELDS.map((field) => [field, "s
 /** What is wrong with a job, as a list of sentences; empty when it names one. */
 export function jobProblems(job) {
   if (job === null || typeof job !== "object" || Array.isArray(job)) return ["the job is not an object"];
-  const problems = Object.keys(job)
-    .filter((field) => !JOB_FIELDS.includes(field))
-    .map((field) => `${field} is not a field of a job`);
+  // A field that is none of a job's is not named: its name is text of whoever wrote the job.
+  const problems = Object.keys(job).every((field) => JOB_FIELDS.includes(field))
+    ? []
+    : ["the job has a field that is none of a job's"];
   for (const [field, [, form]] of Object.entries(FIELDS))
     if (typeof job[field] !== "string" || !form.test(job[field])) problems.push(`the job's ${field} is not one`);
   return problems;
@@ -57,16 +70,28 @@ export function jobOfRunner(env = process.env) {
   return job;
 }
 
-/** The job in `file`. Throws where the file does not hold one. */
+/**
+ * The job in `file`. Throws where the file does not hold one, in this file's own words: the
+ * error names neither the file nor anything in it, and keeps no error it was made from.
+ */
 export function readJob(file) {
+  let text;
+  let stopped;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    // Only its code is kept, and only where it is one of a fixed list.
+    stopped = code(error?.code);
+  }
+  if (stopped !== undefined) throw new Error(`the file could not be read as a job (${stopped})`);
   let job;
   try {
-    job = JSON.parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    throw new Error(`${file} could not be read as a job: ${error.message}`, { cause: error });
+    job = JSON.parse(text);
+  } catch {
+    throw new Error("the file could not be read as a job (it is not JSON)");
   }
   const problems = jobProblems(job);
-  if (problems.length > 0) throw new Error(`${file} does not name a job: ${problems.join("; ")}`);
+  if (problems.length > 0) throw new Error(`the file does not name a job: ${problems.join("; ")}`);
   return Object.fromEntries(JOB_FIELDS.map((field) => [field, job[field]]));
 }
 
@@ -74,21 +99,62 @@ export function readJob(file) {
 export const sameJob = (a, b) =>
   jobProblems(a).length === 0 && jobProblems(b).length === 0 && JOB_FIELDS.every((field) => a[field] === b[field]);
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  let out;
+/**
+ * Whether the report in `reportFile` names the job in `jobFile`. A file that cannot be read,
+ * is not JSON or holds no job names none, and so does a report whose `job` is not a whole one.
+ */
+export function namesJob(jobFile, reportFile) {
   try {
-    out = parseArgs({ options: { out: { type: "string" } } }).values.out;
+    const report = JSON.parse(readFileSync(reportFile, "utf8"));
+    if (report === null || typeof report !== "object" || Array.isArray(report)) return false;
+    return sameJob(readJob(jobFile), report.job);
   } catch {
-    out = undefined;
+    return false;
   }
-  if (!out) {
-    process.stderr.write("usage: job.js --out <file>\n");
-    process.exit(2);
+}
+
+/** The program: see the top of this file. Returns the status it ends with. */
+function main() {
+  let values = {};
+  try {
+    values = parseArgs({
+      options: { out: { type: "string" }, job: { type: "string" }, names: { type: "string" } },
+    }).values;
+  } catch {
+    // An option that is none: the usage below.
+  }
+  if (values.job && values.names && !values.out) {
+    const names = namesJob(values.job, values.names);
+    process.stdout.write(names ? "the report names the job\n" : "the report does not name the job\n");
+    return names ? 0 : 1;
+  }
+  if (!values.out || values.job || values.names) {
+    process.stderr.write("usage: job.js --out <file> | job.js --job <file> --names <report>\n");
+    return 2;
+  }
+  let job;
+  try {
+    job = jobOfRunner();
+  } catch (error) {
+    // This file's own words, and the names of a job's fields.
+    process.stderr.write(`${error.message}\n`);
+    return 1;
   }
   try {
-    writeFileSync(out, `${JSON.stringify(jobOfRunner(), null, 2)}\n`, { flag: "wx" });
+    writeFileSync(values.out, `${JSON.stringify(job, null, 2)}\n`, { flag: "wx" });
   } catch (error) {
-    process.stderr.write(`${error.message}\n`);
-    process.exit(1);
+    process.stderr.write(`the job's file could not be written (${code(error?.code)})\n`);
+    return 1;
   }
+  return 0;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  let status = 1;
+  try {
+    status = main();
+  } catch {
+    process.stderr.write("job.js ended on an error, which it does not print.\n");
+  }
+  process.exit(status);
 }
