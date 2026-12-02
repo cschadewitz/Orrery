@@ -648,8 +648,31 @@ time it waits, the state says `closed: false` and the command line ends with 1. 
 the three of `keys` add up to the other three, so a request that was never accounted for cannot
 hide in it. It is given the canary the way a stand-in proxy is, from
 `ORCA_MEMORY_BENCH_STAND_IN_CANARY`, and what its command line says of an error is a sentence
-of its own or the error's code, where that is one of a fixed list. Nothing compares its counts
-with a proxy's yet.
+of its own or the error's code, where that is one of a fixed list.
+
+The program that reads the two states against each other after a job is built
+(`tools/benchmarks/memory/stand-in/agree.js`, held by
+`tools/test/memory-benchmark-agree.test.js`), and no job asks it yet. Given the job's file, a
+stand-in proxy's last state and the stand-in provider's, it ends with 0 only where all of this
+holds, each asked as the literal the program that wrote it writes. The provider's state has
+exactly a stand-in provider's fields and counts, names this job and is its last. The proxy's
+state is of a stand-in proxy of the provider this stands in for, names this job and is its
+last, and its accounting is over: the proxy never stopped forwarding, left no call waiting and
+left nothing reserved. And the counts agree: the proxy forwarded a call; the provider answered
+as many calls as the proxy forwarded and counted as many requests with the canary; and it
+counted no request with anything else where a key goes, with nothing there, broken, or for
+anything that is no call. The counts are compared only of two states that are final in that
+way. Of a state that is not, no count is read and what is said is what is wrong with the
+state; a state that cannot be read, is not JSON or is not of that shape shows nothing either,
+and the program ends with 1. It prints sentences of its own, and of a file it could not read a
+code of a fixed list.
+
+What it shows is agreement of totals between two receipts, and no more. It does not show that
+each request the provider counted came from the proxy, or that the proxy is the only way to
+the provider: a request that went round the proxy with the canary and a forwarded call that
+never arrived would make up for each other in a total. That nothing but the proxy can reach
+the provider is a separate thing for a job to show (claim 3's checks of what the sandbox can
+reach). Both states are the word of the account that ran them, and it says nothing of a key.
 
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
