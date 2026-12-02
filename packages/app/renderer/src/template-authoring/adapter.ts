@@ -15,7 +15,13 @@ import {
 import type { OrcaBridge } from "../../../src/bridge.js";
 import type { TemplateBridge } from "../../../src/template-bridge.js";
 import { currentEditorTarget, sameEditorTarget } from "../config/configuration-adapter.js";
-import { CreateRefused, type AuthoringPorts, type AuthoringSnapshot, type AuthoringCandidate } from "./model.js";
+import {
+  CreateRefused,
+  PreviewRefusal,
+  type AuthoringPorts,
+  type AuthoringSnapshot,
+  type AuthoringCandidate,
+} from "./model.js";
 const emptyRevision = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 export class TemplateAdapter implements AuthoringPorts {
   onAuthorityRefusal?: () => void;
@@ -148,6 +154,9 @@ export class TemplateAdapter implements AuthoringPorts {
     this.assert("templates.preview");
     if (!response.ok) {
       this.authorityRefusal(response.error);
+      // An invalid template or input is the author's to fix, so its reason is shown; any other
+      // refusal (stale catalog, wrong target) stays generic.
+      if (response.error.code === "CONFIG_INVALID") throw new PreviewRefusal(response.error.message);
       throw new Error("Fixture preview refused.");
     }
     return TemplatePreviewSchema.parse(response.result);

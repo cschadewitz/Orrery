@@ -4,7 +4,8 @@ import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
 import { Button, ConfigField, Menu, Text, counted, textClass } from "../ui/index.js";
 import { TemplateAuthoringController } from "./controller.js";
-import { catalogErrors, resolveTemplate, type AuthoringSnapshot, type FixtureInputs } from "./model.js";
+import { catalogErrors, resolveTemplate, type AuthoringSnapshot } from "./model.js";
+import { key as previewKey, previewBodies, previewFields, previewFixtures } from "./preview-form.js";
 import { insertAt, templateVariables } from "./variables.js";
 import "./editor.css";
 
@@ -27,29 +28,6 @@ export interface TemplateAuthoringEditorProps {
    * on to Apply (the Prompts tab's Save and apply, #1380).
    */
   onSaved?: (receipt: AuthoringSnapshot) => void;
-}
-
-function parseFixtures(text: string): FixtureInputs | undefined {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-    const record = value as Record<string, unknown>;
-    const values = record.values;
-    const artifacts = record.artifacts;
-    if (
-      !values ||
-      typeof values !== "object" ||
-      Array.isArray(values) ||
-      !artifacts ||
-      typeof artifacts !== "object" ||
-      Array.isArray(artifacts)
-    )
-      return undefined;
-    if (Object.values(artifacts).some((body) => typeof body !== "string")) return undefined;
-    return { values: values as Record<string, unknown>, artifacts: artifacts as Record<string, string> };
-  } catch {
-    return undefined;
-  }
 }
 
 /** Independent surface; the integrator supplies discovery, target feeds and draft retention. */
@@ -75,7 +53,8 @@ export function TemplateAuthoringEditor({
     if (key !== selection) onSelect?.(key);
   };
   const [pack, setPack] = useState("");
-  const [fixtureText, setFixtureText] = useState('{"values":{},"artifacts":{}}');
+  // Answers by field, kept across templates: the same path means the same thing in each.
+  const [answers, setAnswers] = useState<Readonly<Record<string, string>>>({});
   const [importText, setImportText] = useState("");
   const created = state.edits.filter((edit) => !state.base.assets.some((entry) => entry.key === edit.key));
   const selected =
@@ -98,8 +77,18 @@ export function TemplateAuthoringEditor({
   const previewId = asset?.id ?? state.variants?.find((entry) => entry.key === selected)?.id;
   const source = controller.exportSource(selected);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
-  const fixtures = parseFixtures(fixtureText);
   const resolved = asset ? resolveTemplate(state.base.assets, asset.id, pack || undefined) : undefined;
+  // The form asks for what the previewed template and its partials read, drafts included.
+  const previewed = resolved ?? asset;
+  const previewedSource = previewed && previewed.key !== selected ? controller.exportSource(previewed.key) : source;
+  const fields = previewFields(
+    previewBodies(previewedSource ?? "", (id) => {
+      const partial = state.base.assets.find((entry) => entry.id === id);
+      return partial ? controller.exportSource(partial.key) : undefined;
+    }),
+    previewed?.requires ?? [],
+  );
+  const fixtures = previewFixtures(fields, answers);
   const errors = [
     ...(state.review?.errors ?? state.base.errors ?? catalogErrors(state.base.assets)),
     ...(state.errors ?? []),
@@ -297,30 +286,42 @@ export function TemplateAuthoringEditor({
           Export source
         </Button>
       )}
-      <ConfigField
-        label="Preview fixtures"
-        path="fixtures"
-        help="Explicit sample values and artifact bodies only. No agent calls or credential resolution."
-        {...(fixtures === undefined
-          ? { error: "Use JSON with values as an object and artifacts as an object of text bodies." }
-          : {})}
-      >
-        {(control) => (
-          <textarea
-            {...control}
-            value={fixtureText}
-            onChange={(event) => {
-              controller.invalidatePreview();
-              setFixtureText(event.target.value);
-            }}
-          />
-        )}
-      </ConfigField>
+      <fieldset className="orca-template-preview-form" aria-label="Preview inputs">
+        <legend className={textClass("label-strong")}>Preview inputs</legend>
+        <Text style="caption">
+          {fields.length
+            ? "Sample values for what this prompt template reads. Nothing real is read: no agent, file or secret."
+            : "This prompt template reads no context, so it previews as written."}
+        </Text>
+        {fields.map((field) => {
+          const id = previewKey(field);
+          const label =
+            field.kind === "artifact"
+              ? `${field.path} artifact`
+              : field.kind === "list"
+                ? `${field.path} (one per line)`
+                : field.path;
+          const set = (value: string) => {
+            controller.invalidatePreview();
+            setAnswers((held) => ({ ...held, [id]: value }));
+          };
+          return (
+            <ConfigField key={id} label={label} path={`preview.${field.kind}.${field.path}`}>
+              {(control) =>
+                field.kind === "value" ? (
+                  <input {...control} value={answers[id] ?? ""} onChange={(event) => set(event.target.value)} />
+                ) : (
+                  <textarea {...control} value={answers[id] ?? ""} onChange={(event) => set(event.target.value)} />
+                )
+              }
+            </ConfigField>
+          );
+        })}
+      </fieldset>
       <Button
-        disabled={!previewId || source === undefined || !fixtures || state.busy || state.blocked !== undefined}
+        disabled={!previewId || source === undefined || state.busy || state.blocked !== undefined}
         onClick={() => {
-          if (previewId && fixtures)
-            void controller.preview(previewId, asset ? pack || undefined : undefined, fixtures);
+          if (previewId) void controller.preview(previewId, asset ? pack || undefined : undefined, fixtures);
         }}
       >
         Preview prompt

@@ -2,6 +2,7 @@
 import {
   CreateRefused,
   exportSource,
+  PreviewRefusal,
   sameTarget,
   type AuthoringCandidate,
   type AuthoringError,
@@ -277,9 +278,15 @@ export class TemplateAuthoringController {
     try {
       const preview = await this.ports.preview(request.candidate, id, pack, fixtures);
       if (this.current(request.ticket, request.candidate)) this.update({ ...this.state, preview });
-    } catch {
+    } catch (error) {
       if (this.current(request.ticket, request.candidate))
-        this.update({ ...this.state, message: "Preview failed. Check the template and exact-ID partial references." });
+        this.update({
+          ...this.state,
+          message:
+            error instanceof PreviewRefusal
+              ? `Preview failed: ${error.message}`
+              : "Preview failed. Check the template and exact-ID partial references.",
+        });
     } finally {
       if (this.pendingPreview === request.ticket) this.pendingPreview = undefined;
       this.finish(request.ticket);
