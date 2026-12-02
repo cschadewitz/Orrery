@@ -7,6 +7,7 @@
 import { RunProvenanceSchema } from "../model/run-provenance.js";
 
 import { z } from "zod";
+import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
 import { ArtifactSchema } from "../model/artifact.js";
 import {
   BranchSkipReasonSchema,
@@ -274,6 +275,11 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
        * written before v0.6.0.
        */
       model: z.string().optional(),
+      /**
+       * What ORCA did about the agent's own memory (#1399): present only for a session opened
+       * with project memory on (incubating flag `project-memory`).
+       */
+      ownMemory: AgentOwnMemoryRecordSchema.optional(),
     }),
   ),
   base(

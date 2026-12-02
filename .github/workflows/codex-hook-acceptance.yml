@@ -31,6 +31,8 @@ on:
       - packages/agents/src/permissions.ts
       - packages/cli/src/bootstrap.ts
       - packages/cli/test/codex-hook-acceptance-705.test.ts
+      - packages/agents/src/agent-profiles/own-memory.ts
+      - packages/cli/test/codex-own-memory-acceptance-1399.test.ts
       - packages/cli/test/codex-model-stand-in.ts
       - .github/workflows/codex-hook-acceptance.yml
   schedule:
@@ -108,3 +110,17 @@ jobs:
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every acceptance test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/acceptance.json"
+
+      # The agent's own memory under project memory (#1399): a remembered note with a canary
+      # reaches the model as the agent ships, and does not once ORCA switches the memory off.
+      - name: Run the own-memory probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/codex-own-memory-acceptance-1399.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/own-memory.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every own-memory test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/own-memory.json"
