@@ -28,6 +28,7 @@ import { qualify } from "../benchmarks/memory/qualify.js";
 import { stable, validateReport } from "../benchmarks/memory/report.js";
 import { STAND_IN_MODEL, standInModel } from "../benchmarks/memory/stand-in/model.js";
 import { JOB, content, filesOf, gate, lockSha256 } from "./memory-benchmark-evidence.js";
+import { hasJq } from "./memory-benchmark-verdicts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CANARY = "orca-canary-0b6e2d91a4c85f37e1d09a6c4b7f2e58";
@@ -771,7 +772,9 @@ describe("a run that is given a proxy", () => {
     2 * RUN_TIMEOUT,
   );
 
-  it(
+  // The job's files are qualified by `jq`'s verdicts (qualify.js), so this one is skipped where
+  // there is no jq, as the tests of the qualified report are (memory-benchmark-verdicts.js).
+  it.skipIf(!hasJq)(
     "says what it handed to the proxy, which the proxy's last state bears out when the job's files are qualified",
     async () => {
       const { proxy, options } = await hostedRun("counted", { job: JOB });

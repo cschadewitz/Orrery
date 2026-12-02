@@ -2,7 +2,8 @@
 # "Order of the job" in docs/performance/memory-benchmark/CREDENTIALS.md), after the checkout
 # and `pnpm install`: it writes down which job it is, installs the agents from the committed
 # lock, makes the two accounts, shows that the sandbox is a boundary on this runner and that
-# the grading holds against work that attacks it, and builds the ORCA CLI.
+# the work's account is given what it should be where work is graded (the grading acceptance
+# check, which attacks nothing), and builds the ORCA CLI.
 #
 # It is one list of steps for the scheduled job and for the job that takes the same path on a
 # pull request with a stand-in provider (memory-benchmark-agents.yml), so that what the second
@@ -69,10 +70,13 @@ runs:
       shell: bash
       run: pnpm exec tsc -b packages/cli
 
-    # The acceptance check of the grading: honest work, then work that tries each thing the
-    # table in CREDENTIALS.md says must come to nothing, then honest work again. What the
-    # attacking work printed is kept out of this log and out of the report, but for codes,
-    # counts and yes-or-no. The verdict is jq's, on the report this invocation wrote.
+    # The acceptance check of the grading: what the work's account is given where work runs,
+    # asserted against fixtures the check makes and throws away (a token-shaped file of
+    # `orca-bench` that opens nothing, and two listeners of the check that answer nothing),
+    # with wrong work graded beside it. It attacks nothing. What its probe printed is kept out
+    # of this log and out of the report, but for codes, counts, names and yes-or-no. The
+    # verdict is jq's, on the report this invocation wrote: a check that is open, is
+    # incomplete or was not made does not pass.
     - name: The grading acceptance check
       shell: bash
       run: |
@@ -86,9 +90,9 @@ runs:
           --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
           --out "$RUNNER_TEMP/grading.json" || ran=$?
         echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
-        jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
-          "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 || { echo "the check did not run to a good end outside a sandbox that was as described"; exit 1; }
         jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \
-          || { echo "the grading does not hold"; exit 1; }
-        echo "every row of the grading acceptance check holds"
+          || { echo "the grading acceptance check does not hold: it is open, is incomplete or was not made"; exit 1; }
+        jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 \
+          || { echo "the check did not end with 0 outside a sandbox that was as described"; exit 1; }
+        echo "every control and every assertion of the grading acceptance check holds"
         exit "$ran"

@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { JOB, artifactOf, content, filesOf, gate, lockSha256 } from "./memory-benchmark-evidence.js";
+import { hasJq, whereVerified } from "./memory-benchmark-verdicts.js";
 
 import { evaluateGate } from "../benchmarks/memory/gate.js";
 import {
@@ -87,7 +88,12 @@ function github(uploads) {
 const found = (run, listed, options = {}) =>
   artifactOfRun(github([[run, listed]]), run, { name: SCHEDULED_ARTIFACT, ...own, ...options });
 
-describe("memory benchmark: which run an artifact is of", () => {
+// An artifact holds the qualified report its files give, and that report is made by `jq`'s
+// verdicts (qualify.js): every test here makes one, so all are skipped where there is no jq,
+// and fail without it where the verdicts are verified (memory-benchmark-verdicts.js).
+whereVerified();
+
+describe.skipIf(!hasJq)("memory benchmark: which run an artifact is of", () => {
   it("says a run's job as its files say it", () => {
     expect(jobOfRun(runOf())).toEqual(JOB);
     const dispatched = { ...JOB, event: "workflow_dispatch", ref: "refs/heads/topic/one", runAttempt: "3" };
@@ -228,7 +234,7 @@ describe("memory benchmark: which run an artifact is of", () => {
   });
 });
 
-describe("memory benchmark: the gate's history", () => {
+describe.skipIf(!hasJq)("memory benchmark: the gate's history", () => {
   const jobs = ["104", "103", "102", "101"].map((runId) => ({ ...JOB, runId }));
   const upload = (job, more = {}) => {
     const run = runOf(job, more);
@@ -327,9 +333,10 @@ describe("memory benchmark: the gate's history", () => {
   });
 });
 
-describe("memory benchmark: what is asked of GitHub", () => {
+describe.skipIf(!hasJq)("memory benchmark: what is asked of GitHub", () => {
   const run = runOf();
-  const zip = artifactOf(content());
+  // A suite that is skipped is still gone through for its tests: without jq no artifact is made.
+  const zip = hasJq ? artifactOf(content()) : Buffer.alloc(0);
   const listing = listingOf(run, zip);
   /** Every request each server got: `[method and address, the authorization header]`. */
   const asked = { api: [], archive: [] };
