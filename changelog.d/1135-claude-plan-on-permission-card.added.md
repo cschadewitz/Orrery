@@ -1,0 +1,1 @@
+- **app:** a permission card shows the text an agent sends with its ask, verbatim, such as the plan Claude asks to start on (`ExitPlanMode`); on the Claude Agent SDK driver the plan now travels with the ask, and a decline's note tells Claude what to change (#1135).

@@ -112,6 +112,35 @@ export function waitedLabel(ms: number): string {
   return hours < 24 ? `waiting ${hours}h ${minutes % 60}m` : `waiting ${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
+/** The most of an ask's shown text a card holds; past it the text is cut, and says so. */
+export const PERMISSION_DETAIL_LIMIT = 20_000;
+
+/**
+ * The text an agent shows with a permission ask, verbatim: the text content of the ask's tool
+ * call (`context.toolCall.content`), such as the plan Claude asks to start on (`ExitPlanMode`,
+ * #1135). Only text the agent put there; nothing is summarised or rendered. Undefined when the
+ * ask carries none.
+ */
+export function permissionDetail(context: Record<string, unknown>): string | undefined {
+  const toolCall = context["toolCall"];
+  if (typeof toolCall !== "object" || toolCall === null) return undefined;
+  const content = (toolCall as { content?: unknown }).content;
+  if (!Array.isArray(content)) return undefined;
+  const texts: string[] = [];
+  for (const item of content) {
+    if (typeof item !== "object" || item === null) continue;
+    const { type, content: inner } = item as { type?: unknown; content?: unknown };
+    if (type !== "content" || typeof inner !== "object" || inner === null) continue;
+    const { type: kind, text } = inner as { type?: unknown; text?: unknown };
+    if (kind === "text" && typeof text === "string" && text.trim() !== "") texts.push(text);
+  }
+  if (texts.length === 0) return undefined;
+  const joined = texts.join("\n\n");
+  return joined.length > PERMISSION_DETAIL_LIMIT
+    ? `${joined.slice(0, PERMISSION_DETAIL_LIMIT)}\n… (cut at ${PERMISSION_DETAIL_LIMIT} characters)`
+    : joined;
+}
+
 /**
  * The exact thing a permission ask is about, for the card's mono block.
  *

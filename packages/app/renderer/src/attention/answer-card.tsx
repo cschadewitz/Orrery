@@ -66,6 +66,8 @@ export interface AnswerCardProps {
   subtitle: ReactNode;
   /** The exact command or path, verbatim and in mono. Permission asks only. */
   command?: string | undefined;
+  /** Text the agent shows with the ask, verbatim, such as a plan (#1135). Permission asks only. */
+  detail?: string | undefined;
   /** A note under the command: what a plain-language rule's judge said (#701). Permission asks only. */
   judgeNote?: ReactNode;
   /**
@@ -116,6 +118,7 @@ export function AnswerCard({
   question,
   subtitle,
   command,
+  detail,
   judgeNote,
   noteReach,
   options: offeredOptions,
@@ -285,6 +288,7 @@ export function AnswerCard({
         <p className={`orca-card__q ${textClass("body-strong")}`}>{question}</p>
         <div className={`orca-card__sub ${textClass("caption")}`}>{subtitle}</div>
         {command !== undefined && <div className={`orca-card__cmd ${textClass("mono-log")}`}>{command}</div>}
+        {detail !== undefined && <div className={`orca-well ${textClass("mono-log")}`}>{detail}</div>}
         {judgeNote}
         {refs}
 

@@ -381,8 +381,13 @@ call. **Decline** tells Claude you did not answer.
 Only a person answers a question: the permission rules and the judge never do, and a run with
 nobody to ask (`humanInput.mode: auto`) or a question left unanswered when the turn ends is
 denied, so Claude carries on without the answer. A question ORCA cannot show whole is denied
-without asking anybody. An option's preview is not shown. Plan approval (`ExitPlanMode`) and
-MCP servers' own forms are not yet put to a person on this route.
+without asking anybody. An option's preview is not shown. MCP servers' own forms are not yet
+put to a person on this route.
+
+When Claude has planned and asks to start (`ExitPlanMode`), the permission card shows its plan as
+plain text, cut at 20,000 characters. **Allow** lets Claude start, in the session's usual
+permission mode: approving a plan never loosens what ORCA asks you about afterwards. **Decline**
+keeps Claude planning, and the note you write with it is sent to Claude, so say what to change.
 
 ### ORCA's tool hook
 

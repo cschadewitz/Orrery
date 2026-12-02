@@ -675,11 +675,23 @@ function askRequest(
       kind: call.kind as acp.ToolKind,
       locations: call.locations.map((path) => ({ path })),
       rawInput: toolInput,
+      // The plan Claude asks to start on (#1135), as text the card shows, as Claude's ACP adapter
+      // sends it: a person approves the plan they read, not a bare tool name.
+      ...(planOf(call.toolName, toolInput) ? { content: [planContent(planOf(call.toolName, toolInput)!)] } : {}),
       _meta: { claudeAgentSdk: sdk },
     },
     options: ctx.defaultToNo ? [reject, allow] : [allow, reject],
   };
 }
+
+/** The plan of an `ExitPlanMode` call, when it carries one as text. */
+function planOf(toolName: string | undefined, toolInput: unknown): string | undefined {
+  if (toolName !== "ExitPlanMode" || typeof toolInput !== "object" || toolInput === null) return undefined;
+  const plan = (toolInput as { plan?: unknown }).plan;
+  return typeof plan === "string" && plan.trim() !== "" ? plan : undefined;
+}
+
+const planContent = (plan: string): acp.ToolCallContent => ({ type: "content", content: { type: "text", text: plan } });
 
 type PreToolUseInput = Extract<Parameters<HookCallback>[0], { hook_event_name: "PreToolUse" }>;
 

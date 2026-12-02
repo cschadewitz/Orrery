@@ -12,6 +12,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ElicitationAnswer, ElicitationForm } from "@orca/core";
 import {
@@ -258,6 +259,47 @@ describe("Claude's questions on the SDK route (#1135)", () => {
     expect(events.filter((e) => e.summary.kind === "tool_call_update").map((e) => e.summary.status)).toEqual([
       "failed",
     ]);
+  });
+});
+
+describe("Claude's plan on the SDK route (#1135)", () => {
+  it("shows the person the plan with the ask, and tells the model their note when they keep planning", async () => {
+    const asked: acp.RequestPermissionRequest[] = [];
+    const plan = "## Plan\n1. Add the migration\n2. Backfill";
+    const session = await open({
+      askPermission: async (request) => {
+        asked.push(request);
+        return "reject";
+      },
+    });
+    const events: SessionUpdateEvent[] = [];
+    const off = session.onUpdate((e) => events.push(e));
+    await session.prompt(`call ${JSON.stringify({ name: "ExitPlanMode", input: { plan }, asks: true })}`);
+    off();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.toolCall.content).toEqual([{ type: "content", content: { type: "text", text: plan } }]);
+    const answer = JSON.parse(
+      events
+        .filter((e) => e.summary.kind === "agent_message_chunk")
+        .map((e) => e.summary.text ?? "")
+        .at(-1)!,
+    ) as { answer: Answer };
+    expect(answer.answer).toMatchObject({ behavior: "deny", message: CLAUDE_SDK_DENIALS.declined });
+  });
+
+  it("adds no shown text to any other ask", async () => {
+    const asked: acp.RequestPermissionRequest[] = [];
+    const session = await open({
+      askPermission: async (request) => {
+        asked.push(request);
+        return "reject";
+      },
+    });
+    await session.prompt(
+      `call ${JSON.stringify({ name: "WebFetch", input: { url: "https://example.com/", prompt: "p", plan: "not a plan" }, asks: true })}`,
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.toolCall.content).toBeUndefined();
   });
 });
 

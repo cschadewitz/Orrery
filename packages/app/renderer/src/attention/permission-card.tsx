@@ -28,7 +28,7 @@ import type { JSX, Ref } from "react";
 import type { OpenInputView } from "@orca/protocol";
 import { ObjectId, textClass } from "../ui/index.js";
 import { AnswerCard, type AnswerRequest } from "./answer-card.js";
-import { permissionSubject } from "./card-model.js";
+import { permissionDetail, permissionSubject } from "./card-model.js";
 import { WaitedAge } from "./waited-age.js";
 import { JudgeNote, judgeAskNote } from "./judge-note.js";
 import { ScopedRuleChoices } from "./scoped-rule-choices.js";
@@ -63,6 +63,7 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
       ? scopedRulePort(window.orca, input.live.target)
       : undefined;
   const subject = permissionSubject(input.context);
+  const detail = permissionDetail(input.context);
   const judge = judgeAskNote(input.context);
   const agent = input.agent;
   return (
@@ -102,6 +103,7 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
         )
       }
       command={scopedRuleReview ? undefined : subject}
+      detail={scopedRuleReview ? undefined : detail}
       judgeNote={!scopedRuleReview && judge ? <JudgeNote note={judge} /> : undefined}
       // The card cannot tell which way the agent is driven, so it says when the note goes further.
       noteReach={PERMISSION_NOTE_REACH}
