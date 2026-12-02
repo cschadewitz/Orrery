@@ -78,6 +78,8 @@ import {
   type WorkflowDraftListNewResult,
   type WorkflowDraftReview,
   type WorkflowDraftView,
+  type WorkflowDeleteParams,
+  type WorkflowDeleteResult,
 } from "@orca/protocol";
 import { withFileLock } from "@orca/store";
 import { atomicSource } from "./template-authoring.js";
@@ -470,6 +472,149 @@ export class WorkflowDraftService {
       await unlink(this.draftPath(source, params.workflowId, record.owner));
       return { discarded: true as const };
     });
+  }
+
+  /* ---------- delete (#1378) ---------- */
+
+  /**
+   * Delete a published workflow's file and its layout sidecar, then activate a generation
+   * without it (#1378). `validateOnly` is the review. Refused, with the uses named, while the
+   * program settings or a step in another workflow refer to it, while a configured workflow
+   * cannot be parsed to check, while any unpublished draft of it exists, or while another file
+   * registers the same id: a delete never leaves a reference dangling and never rewrites one.
+   * Past runs keep reading the definition their store recorded when they started (#330).
+   */
+  async deleteWorkflow(params: WorkflowDeleteParams, caller: DraftCaller): Promise<WorkflowDeleteResult> {
+    return this.options.exclusive(async () => {
+      await caller.write();
+      const source = await this.editable(params.workflowId);
+      if (source.created)
+        invalid(`The workflow '${params.workflowId}' was never published. Discard its draft instead.`);
+      return this.locked(source, params.workflowId, async () => {
+        const review = await this.deleteReview(source, params.workflowId);
+        if (params.validateOnly) {
+          await caller.read();
+          return review;
+        }
+        if (review.sourceRevision !== params.expectedSourceRevision)
+          refuse("The workflow changed since it was reviewed. Review the delete again.");
+        deletable(params.workflowId, review);
+        const config = await this.options.readConfig();
+        if (!config.generation)
+          throw new OrcaError("NOT_SUPPORTED", "Deleting a workflow needs configuration generations.");
+        const layoutPath = this.layoutPath(source.path, params.workflowId);
+        await this.contained(source.path, "The workflow");
+        await this.contained(layoutPath, "The workflow's layout file");
+        await this.writable(source.path);
+        const reviewed = await lstat(source.path, { bigint: true });
+        if (!reviewed.isFile() || reviewed.isSymbolicLink()) invalid("The workflow is no longer a regular file.");
+        const layoutText = await readBounded(layoutPath).catch(missingAsUndefined);
+        await caller.write();
+        // The final guard: the same bytes, the same file, and still nothing that refers to it.
+        const current = await this.deleteReview(source, params.workflowId);
+        if (current.sourceRevision !== params.expectedSourceRevision)
+          refuse("The workflow changed since it was reviewed. Review the delete again.");
+        deletable(params.workflowId, current);
+        const now = await lstat(source.path, { bigint: true });
+        if (!now.isFile() || now.isSymbolicLink() || now.dev !== reviewed.dev || now.ino !== reviewed.ino)
+          refuse("The workflow file was replaced since it was reviewed. Review the delete again.");
+        await unlink(source.path);
+        let removedLayout = false;
+        /* Put back what this delete removed, unless something has since been written there. */
+        const restore = async (cause: unknown): Promise<never> => {
+          const left: string[] = [];
+          for (const [path, text] of [
+            [source.path, source.text],
+            ...(removedLayout && layoutText !== undefined ? [[layoutPath, layoutText] as const] : []),
+          ] as const) {
+            try {
+              await atomicSource(path, text, true);
+            } catch (error) {
+              if ((error as { code?: string }).code !== "EEXIST")
+                left.push(`${this.shown(path)} (${error instanceof Error ? error.message : String(error)})`);
+            }
+          }
+          if (left.length)
+            throw new OrcaError(
+              "CONFIG_INVALID",
+              `Deleting failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
+            );
+          throw cause;
+        };
+        let apply: ConfigApplyResult;
+        try {
+          if (layoutText !== undefined) {
+            await unlink(layoutPath);
+            removedLayout = true;
+          }
+          apply = await this.options.applyLocked(
+            {
+              expectedRevision: config.config.revision,
+              expectedGeneration: config.generation.activeGeneration,
+              validateOnly: false,
+            },
+            async () => {
+              await caller.write();
+              if (await this.present(this.shown(source.path)))
+                refuse("A workflow file appeared at the deleted path during activation.");
+            },
+          );
+        } catch (error) {
+          return restore(error);
+        }
+        if (apply.outcome === "invalid") {
+          const first = apply.validation.errors[0];
+          return restore(
+            new OrcaError(
+              "CONFIG_INVALID",
+              first
+                ? `Activation refused the configuration without this workflow: ${first.path}: ${first.message}`
+                : "Activation refused the configuration without this workflow.",
+            ),
+          );
+        }
+        return { ...review, deleted: true, apply };
+      });
+    });
+  }
+
+  /** What refers to a published workflow, and the revision of the file read for it. */
+  private async deleteReview(source: WorkflowSource, workflowId: string): Promise<WorkflowDeleteResult> {
+    const text = await readBounded(source.path);
+    const view = await this.options.readConfig();
+    const config = parseOrcaConfig(view.config.parsed);
+    const usedBy: string[] = [];
+    if (config.program.workflow === workflowId) usedBy.push("setting:program.workflow");
+    if (config.program.itemWorkflow === workflowId) usedBy.push("setting:program.itemWorkflow");
+    const unchecked: string[] = [];
+    const paths = await expandPatterns(config.workflows, this.options.baseDir);
+    if (paths.length > 500) invalid("Too many workflow files to search.");
+    for (const path of paths) {
+      if (resolve(path) === resolve(source.path)) continue;
+      let other: WorkflowDefinition;
+      try {
+        other = parseWorkflow(await readBounded(path), path);
+      } catch {
+        unchecked.push(this.shown(path));
+        continue;
+      }
+      if (other.id === workflowId) usedBy.push(`file:${this.shown(path)}`);
+      else for (const node of workflowRefs(other, workflowId)) usedBy.push(`workflow:${other.id}:${node}`);
+    }
+    const dir = this.draftsDir(source);
+    const names = await readdir(dir).catch((error: unknown) => {
+      if ((error as { code?: string }).code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const drafts = names.filter((name) => name.startsWith(`${workflowId}@`) && name.endsWith(".json")).length;
+    return {
+      deleted: false,
+      path: this.shown(source.path),
+      sourceRevision: sha256(text),
+      usedBy,
+      unchecked,
+      drafts,
+    };
   }
 
   /* ---------- new workflows (#1373) ---------- */
@@ -1782,4 +1927,69 @@ export function copyWorkflow(text: string, workflowId: string, name: string): st
   document.set("name", name);
   document.set("version", NEW_BASE_VERSION);
   return document.toString();
+}
+
+/**
+ * The nodes of `workflow` that run `target` by name (#1378): a `subworkflow` step, or a loop or
+ * parallel body, branch or `forEach.workflow` that names it, in inline graphs too. A
+ * `forEach.workflow` written as an expression is decided per item at run time and not counted.
+ */
+export function workflowRefs(workflow: WorkflowDefinition, target: string): string[] {
+  const out: string[] = [];
+  const walk = (graph: WorkflowGraph, prefix: string) => {
+    for (const [id, node] of Object.entries<NodeDef>(graph.nodes)) {
+      const at = prefix ? `${prefix}::${id}` : id;
+      // An inline graph is addressed as the engine names it: `parent::node`, `parent::node::branch`.
+      const ref = (value: unknown, branch?: string) => {
+        if (!value || typeof value !== "object") return false;
+        if ("workflow" in value) return value.workflow === target;
+        if ("graph" in value) walk(value.graph as WorkflowGraph, branch ? `${at}::${branch}` : at);
+        return false;
+      };
+      let hit = false;
+      if (node.type === "subworkflow") hit = node.workflow === target;
+      else if (node.type === "loop") hit = ref(node.body);
+      else if (node.type === "parallel") {
+        for (const [key, branch] of Object.entries(node.branches ?? {})) hit = ref(branch, key) || hit;
+        if (node.forEach) {
+          hit = ref(node.forEach.body) || hit;
+          const named = node.forEach.workflow;
+          if (typeof named === "string" && named === target) hit = true;
+        }
+      }
+      if (hit) out.push(at);
+    }
+  };
+  walk(workflow, "");
+  return out;
+}
+
+function deletable(workflowId: string, review: WorkflowDeleteResult): void {
+  const uses = review.usedBy.filter((use) => !use.startsWith("file:"));
+  const files = review.usedBy.filter((use) => use.startsWith("file:")).map((use) => use.slice(5));
+  if (files.length)
+    invalid(
+      `Another file also registers the workflow '${workflowId}' (${files.join(", ")}). Remove the duplicate by hand first.`,
+    );
+  if (uses.length)
+    invalid(
+      `The workflow '${workflowId}' is used by ${uses.map(useLabel).join(", ")}. Point ${uses.length === 1 ? "it" : "them"} at another workflow first, then delete it.`,
+    );
+  if (review.unchecked.length)
+    invalid(
+      `Could not check ${review.unchecked.join(", ")} for uses of this workflow, because ${review.unchecked.length === 1 ? "it does" : "they do"} not parse. Repair ${review.unchecked.length === 1 ? "it" : "them"} first, then delete it.`,
+    );
+  if (review.drafts)
+    invalid(
+      `${review.drafts === 1 ? "An unpublished draft" : `${review.drafts} unpublished drafts`} of this workflow exist${review.drafts === 1 ? "s" : ""}. Publish or discard ${review.drafts === 1 ? "it" : "them"} first.`,
+    );
+}
+
+function useLabel(use: string): string {
+  if (use.startsWith("setting:")) return `the ${use.slice(8)} setting`;
+  if (use.startsWith("workflow:")) {
+    const [, id, node] = use.split(":");
+    return `step ${node} of ${id}`;
+  }
+  return use;
 }

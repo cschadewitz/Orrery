@@ -43,7 +43,7 @@ export type OperatorDiscovery = z.infer<typeof OperatorDiscoverySchema>;
  * can still parse discovery for a full grant (its schema caps the list at 100). Every new method
  * goes here; a test fails when the legacy list for a full grant would pass 100.
  */
-export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = ["templates.delete"];
+export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = ["templates.delete", "workflowDrafts.deleteWorkflow"];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
   return all.filter((method) => !DISCOVERY_ADDED_AFTER_2_36.includes(method));

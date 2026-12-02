@@ -312,7 +312,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.36 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
  * calls it, and the app offers Delete only to a daemon that lists it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 37 };
+/**
+ * 2.39 (#1378) adds `workflowDrafts.deleteWorkflow` (a `config.write` command): delete a
+ * published workflow that no setting or other workflow refers to and nobody has a draft of,
+ * then activate a generation without it. It follows 2.38 (#1371 launch inputs). A new method
+ * name in `hello.methods`: an older client never calls it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 39 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

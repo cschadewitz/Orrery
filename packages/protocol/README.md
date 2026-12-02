@@ -307,7 +307,7 @@ The conditions use these words:
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
 | `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
-| `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard` | `config.write` and `config.read` | writable, generations, identity |
+| `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow` | `config.write` and `config.read` | writable, generations, identity |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -1589,6 +1589,8 @@ workflowDrafts.discard  { workflowId; expectedRevision }            → { discar
 workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.30
 workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.30
                         // 2.31: from may be { kind: "starter"; starterId; text; templates }
+workflowDrafts.deleteWorkflow { workflowId; expectedSourceRevision?; validateOnly? }
+                        → { deleted; path; sourceRevision; usedBy; unchecked; drafts; apply? } // 2.39
 ```
 
 **Editing never touches the live file.** A draft is the workflow's YAML, comments and all,
@@ -1638,6 +1640,20 @@ it is written or kept, and the bytes concerned, so a template that appears or ch
 review makes publish ask for a new review. The draft, its templates and history included, is
 refused at create or edit when it would serialize past the bound the daemon reads drafts back
 within.
+
+**Deleting a workflow (protocol 2.39, #1378).** `deleteWorkflow` with `validateOnly` reviews
+a published workflow's delete: the file's `path` and `sourceRevision`, what refers to it
+(`usedBy`: `setting:program.workflow`, `setting:program.itemWorkflow`, and
+`workflow:<id>:<node>` for a `subworkflow` step, a loop or parallel body or branch, or a literal
+`forEach.workflow` in another workflow, inline graphs included), the configured workflow files
+that do not parse (`unchecked`) and how many unpublished drafts of it exist (`drafts`). The
+delete names the reviewed `expectedSourceRevision`, and is `CONFIG_INVALID` while anything
+refers to it, while any file is unchecked, while a draft exists, or while another file
+registers the same id: it never leaves a reference dangling and never rewrites one. Under the
+configuration writer lock it checks all of that again against the same file, removes the file
+and its `.layout` sidecar, and applies a configuration generation without the workflow,
+putting both back if activation is refused. A workflow that was never published is discarded,
+not deleted. Past runs keep reading the definition their store recorded when they started.
 
 ## Remaining capability and acceptance work
 
