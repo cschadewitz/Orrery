@@ -1618,6 +1618,7 @@ describe("memory benchmark: the report", () => {
       benchmark: "memory",
       gate: { revision: 1, digest: "sha256:0" },
       job: null,
+      evidence: null,
       ...stamp(["same-account", "no-boundary-check", "commits-inside"]),
       runs: [{ ...changed, totals: changed.totals ?? totalsOf(changed.requests) }],
       volatile: {
@@ -1746,8 +1747,14 @@ describe("memory benchmark: the report", () => {
     expect(stamped((made) => void made.diagnostic.leaks.push("commits-inside"))).toEqual([
       named("leaks", ["same-account", "no-boundary-check", "commits-inside"]),
     ]);
-    // A report with no reason named qualifies for all three, and says so.
-    expect(stamped((made) => void Object.assign(made, stamp([])))).toEqual([]);
+    // The harness's own report has no evidence, so it names `no-boundary-check`, and none of
+    // the reasons that are qualify.js's to name.
+    expect(stamped((made) => void Object.assign(made, stamp([])))).toEqual([
+      "report.diagnostic: a report without evidence names no-boundary-check",
+    ]);
+    expect(stamped((made) => void Object.assign(made, stamp(["no-boundary-check", "no-grading-check"])))).toEqual([
+      "report.diagnostic: no-grading-check is named only in a report with evidence",
+    ]);
     expect(problems((run) => void (run.requests[0].leakFindings = [{ canary: "tenant", where: "email" }]))).toEqual([
       "report.runs[0].requests[0].leakFindings[0].where is not one of prompt, output, record, file, commit",
     ]);

@@ -59,6 +59,13 @@
  * account says of the run, which binds the report to the other files of that job and is no
  * reason for any figure to qualify.
  *
+ * **Evidence.** The harness's report has none (`evidence` is null), and so it names
+ * `no-boundary-check`. A qualified report is what qualify.js makes of a harness's report and
+ * the other files of its job: `evidence` holds the job those files name, the digest of each
+ * file and which of their rows held (`EVIDENCE_ROWS`), and the reasons follow from the rows.
+ * Three reasons are qualify.js's to name and never the harness's (`from: "qualify"`). What
+ * the reasons of a report with evidence have to be, given its rows, is checked here.
+ *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
  * an object of fields; a field ending in `?` may be null. `validateReport` checks a report
  * against it strictly (an unknown field is a problem) and then checks what a shape cannot say.
@@ -66,7 +73,7 @@
 import { JOB_SHAPE, jobProblems } from "./job.js";
 import { LEAK_PLACES } from "./leaks.js";
 
-export const REPORT_SCHEMA_VERSION = 6;
+export const REPORT_SCHEMA_VERSION = 7;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -75,9 +82,27 @@ export const LEAK_PROBES = ["none", "complete", "incomplete"];
 export const QUALIFYING = ["cost", "leaks", "grades"];
 
 /**
+ * The files a job's evidence is (qualify.js), by the name each has among them, and the row of
+ * each: what has to hold of it. `counts` is the row of the proxies' state files, which have
+ * no fixed names.
+ */
+export const EVIDENCE_FILES = {
+  job: "job.json",
+  boundary: "boundary.json",
+  grading: "grading.json",
+  outside: "outside.json",
+  install: "install.json",
+  report: "report.json",
+};
+export const EVIDENCE_ROWS = [...Object.keys(EVIDENCE_FILES), "counts"];
+/** The rows that all have to hold for `no-boundary-check` not to be named. */
+export const BOUNDARY_ROWS = ["boundary", "outside", "install", "report"];
+
+/**
  * Every reason a figure of a report is diagnostic: the figures it `keeps` from qualifying and
  * what it `says` to a person. A reason is a fact about how the report was made, and it is
- * named under every figure it keeps.
+ * named under every figure it keeps. A reason `from: "qualify"` is named only in a report with
+ * evidence, exactly when its `row` did not hold.
  */
 export const DIAGNOSTIC_REASONS = {
   "same-account": {
@@ -96,8 +121,28 @@ export const DIAGNOSTIC_REASONS = {
     keeps: ["grades"],
     says: "a check ran the work in a process of the harness's own account",
   },
+  "no-grading-check": {
+    keeps: ["grades"],
+    says: "the grading acceptance check of the job that made the report is not shown to have held",
+    from: "qualify",
+    row: "grading",
+  },
+  "no-count-comparison": {
+    keeps: ["cost"],
+    says: "the proxies' counts of the job's calls are not shown to be the gateway's",
+    from: "qualify",
+    row: "counts",
+  },
+  "not-the-scheduled-job": {
+    keeps: QUALIFYING,
+    says: "the report was not made by the scheduled workflow on the main branch",
+    from: "qualify",
+    row: "job",
+  },
 };
 const REASONS = Object.keys(DIAGNOSTIC_REASONS);
+/** The reasons qualify.js names, each with the row whose not holding it says. */
+export const QUALIFY_REASONS = REASONS.filter((reason) => DIAGNOSTIC_REASONS[reason].from === "qualify");
 
 /**
  * What a report says of its figures, from the `reasons` that hold for it: `{ qualifies,
@@ -134,6 +179,11 @@ export const REPORT_SHAPE = {
   benchmark: oneOf("memory"),
   gate: { revision: "count", digest: "string" },
   "job?": JOB_SHAPE,
+  "evidence?": {
+    "job?": JOB_SHAPE,
+    files: Object.fromEntries(Object.values(EVIDENCE_FILES).map((name) => [`${name}?`, "string"])),
+    holds: Object.fromEntries(EVIDENCE_ROWS.map((row) => [row, "boolean"])),
+  },
   qualifies: { cost: "boolean", leaks: "boolean", grades: "boolean" },
   diagnostic: { cost: listOf(oneOf(...REASONS)), leaks: listOf(oneOf(...REASONS)), grades: listOf(oneOf(...REASONS)) },
   runs: listOf({
@@ -257,6 +307,45 @@ export function runVersions(run) {
   ];
 }
 
+/**
+ * What a report's `evidence` and its reasons do not agree on. Without evidence, a report is
+ * the harness's own: it names `no-boundary-check` and none of qualify.js's reasons. With it,
+ * each of qualify.js's reasons is named exactly when its row did not hold, and
+ * `no-boundary-check` exactly when one of `BOUNDARY_ROWS` did not. A row holds only among
+ * files of one job, so no row but `counts` holds where the evidence names no job.
+ */
+function evidenceProblems(report) {
+  const problems = [];
+  const named = new Set(QUALIFYING.flatMap((what) => report.diagnostic[what]));
+  const { evidence } = report;
+  if (evidence === null) {
+    if (!named.has("no-boundary-check"))
+      problems.push("report.diagnostic: a report without evidence names no-boundary-check");
+    for (const reason of QUALIFY_REASONS)
+      if (named.has(reason)) problems.push(`report.diagnostic: ${reason} is named only in a report with evidence`);
+    return problems;
+  }
+  if (evidence.job !== null)
+    for (const problem of jobProblems(evidence.job)) problems.push(`report.evidence.job: ${problem}`);
+  for (const [row, name] of Object.entries(EVIDENCE_FILES)) {
+    const digest = evidence.files[name];
+    if (digest !== null && !/^sha256:[0-9a-f]{64}$/.test(digest))
+      problems.push(`report.evidence.files: the digest of ${name} is not a SHA-256 digest`);
+    if (evidence.holds[row] && (digest === null || evidence.job === null))
+      problems.push(`report.evidence.holds.${row}: a row holds only of a file that is there, among files of one job`);
+  }
+  for (const reason of QUALIFY_REASONS) {
+    const { row } = DIAGNOSTIC_REASONS[reason];
+    if (named.has(reason) === evidence.holds[row])
+      problems.push(`report.diagnostic: ${reason} is named exactly when the row of ${row} did not hold`);
+  }
+  if (named.has("no-boundary-check") === BOUNDARY_ROWS.every((row) => evidence.holds[row]))
+    problems.push(
+      `report.diagnostic: no-boundary-check is named exactly when one of the rows of ${BOUNDARY_ROWS.join(", ")} did not hold`,
+    );
+  return problems;
+}
+
 /** What is wrong with `report`, as a list of sentences; empty when it is a valid report. */
 export function validateReport(report) {
   const problems = [];
@@ -274,6 +363,7 @@ export function validateReport(report) {
     if (report.qualifies[what] !== (report.diagnostic[what].length === 0))
       problems.push(`report.qualifies.${what}: a figure qualifies exactly when no reason is named against it`);
   }
+  problems.push(...evidenceProblems(report));
   report.runs.forEach((run, r) => {
     const at = `report.runs[${r}]`;
     if ((run.status === "complete") !== (run.failure === null))
