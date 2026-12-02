@@ -76,12 +76,14 @@ missing, stale or wrong one costs speed, never correctness.
 
 ## Temporary files
 
-The `check` job sets `TMPDIR` to `$RUNNER_TEMP/tmp` before anything else runs, so every
-`os.tmpdir()` and `mktemp` in install, build and tests writes to the job's own temp
-directory on the work volume, which the runner clears between jobs. A runner host whose
-root disk fills up then no longer fails the suite with `ENOSPC` while the work volume has
-room. The step prints `df -h` for `/tmp` and `$RUNNER_TEMP` first, so the log shows which
-one is short when a job does run out of space.
+The `check` job sets `TMPDIR` to `$RUNNER_TEMP/tmp` before anything else runs, so
+`os.tmpdir()`, `mktemp` and other tools that honor `TMPDIR` write to the job's own temp
+directory, which the runner clears between jobs. That keeps the test suite's temporary
+repositories off `/tmp` when `/tmp` is short and the job's temp directory has room. It is
+not a guarantee: anything that writes to a fixed path, or to the root filesystem for other
+reasons, still fails if that disk is full. The step prints `df -h` and `df -i` for `/tmp`
+and `$RUNNER_TEMP` first, so the log shows which filesystem is short of space or inodes
+when a job does run out.
 
 ## Known limit: the idle count is a snapshot
 
