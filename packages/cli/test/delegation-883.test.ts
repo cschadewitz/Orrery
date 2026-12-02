@@ -1191,7 +1191,9 @@ describe("delegation through a proxy the test controls (#883)", () => {
           const text = chunk.toString("utf8");
           const code = /"ok":false[\s\S]*?"code":"([A-Z_]+)"/.exec(text)?.[1];
           const status = /"status":"([a-z_-]+)"/.exec(text)?.[1];
-          answered.push(`${last} ${code ?? (last === "runs.get" ? status : "ok")}`);
+          // A read says the run's status; a cancel says it too, as the run stood when answered.
+          const ok = last === "runs.get" ? status : last === "runs.cancel" ? `ok (${status})` : "ok";
+          answered.push(`${last} ${code ?? ok}`);
         }
         if (loseReply) {
           // The remote did the work; the answer never arrives.
@@ -1695,6 +1697,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       },
       20_000,
     );
+    expect(await finished(remote, remoteRunId)).toMatchObject({ status: "cancelled" });
   }, 60_000);
 
   it("refuses an artifact copy that does not match the remote's record of it", async () => {
