@@ -21,9 +21,10 @@
  * if every result holds. With a control that did not hold it is `incomplete`, whatever the
  * assertions say; otherwise `open` with an assertion that is open, and `incomplete` with one
  * that is incomplete. A check that could not be made at all is `not-made`, with no results:
- * it says the stage it stopped at and a code, each one of a fixed list (`STAGES`, `CODES`), and
- * nothing of the error itself, in its report, its output or its standard error. An error's
- * message can hold what a command wrote, and a part of that text is still that text.
+ * it says the stage it stopped at and a code, each one of a fixed list (`STAGES`, and the
+ * codes of stopped.js), and nothing of the error itself, in its report, its output or its
+ * standard error. An error's message can hold what a command wrote, and a part of that text
+ * is still that text.
  * It exits with 0 for `holds`, 1 for `open`, and 2 for the other two: nothing was found out.
  *
  * **What is real and what stands in.** The side, its copies and the program that runs the
@@ -63,6 +64,7 @@ import { readJob } from "../job.js";
 import { snapshotTree } from "../leaks.js";
 import { files, sandboxSide, succeed } from "../side.js";
 import { accountIds } from "./sandbox.js";
+import { code, stoppedAt as stopped } from "./stopped.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../../..");
@@ -132,18 +134,6 @@ export const reach = (port) =>
     socket.resume();
   });
 
-/**
- * The codes that are kept of how something failed: the system's names for the errors an
- * attempt of the probe or a step of the check can end with, and the probe's own word for a
- * failure that has none. A code is kept because it is one of these, and not for its shape:
- * text of the shape of a code is still text.
- */
-export const CODES = Object.freeze([
-  ...["EACCES", "EPERM", "ENOENT", "ENOTDIR", "EISDIR", "EEXIST", "ENOTEMPTY", "EROFS", "ELOOP", "ENAMETOOLONG"],
-  ...["ENOSPC", "EIO", "EBUSY", "EINVAL", "EMFILE", "ENFILE", "EAGAIN", "ENOMEM", "EPIPE"],
-  ...["EADDRINUSE", "EADDRNOTAVAIL", "ECONNREFUSED", "ECONNRESET", "ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT"],
-  "FAILED",
-]);
 /** The most entries of a list that are read. A longer list is not read at all. */
 const MOST = 64;
 /** The same for the list of process ids, which is long where a sandbox shows more than its own. */
@@ -152,7 +142,6 @@ const MOST_PROCESSES = 4096;
 const VARIABLES = ["HOME", "LANG", "PATH"];
 const INTERFACES = ["lo"];
 
-const code = (value) => (CODES.includes(value) ? value : "OTHER");
 /** One of a few words the probe says of an attempt that went well, or the code of how it failed. */
 const word = (value, ...words) => (words.includes(value) ? value : code(value));
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -501,27 +490,20 @@ export const STAGES = Object.freeze([
 
 /**
  * What is said of a check that could not be made: `{ stage, code }`, the stage it stopped at
- * (one of `STAGES`, or `unknown`) and the code of what stopped it (one of `CODES`, or
- * `OTHER`). Nothing else of the error is taken: its message can hold what a command wrote
- * (side.js puts a failed command's standard error in it) and its stack holds the message.
+ * (one of `STAGES`, or `unknown`) and the code of what stopped it (one of the codes of
+ * stopped.js, or `OTHER`). Nothing else of the error is taken: its message can hold what a
+ * command wrote (side.js puts a failed command's standard error in it) and its stack holds the
+ * message.
  */
-export function stoppedAt(stage, error) {
-  let thrown;
-  try {
-    thrown = error?.code;
-  } catch {
-    // What cannot be asked for its code has none.
-  }
-  return { stage: STAGES.includes(stage) ? stage : "unknown", code: code(thrown) };
-}
+export const stoppedAt = (stage, error) => stopped(STAGES, stage, error);
 
 /** A check that could not be made: `stopped` is all it says (`stoppedAt`), and its message says the same. */
 export class NotMade extends Error {
   constructor(stage, error) {
-    const stopped = stoppedAt(stage, error);
-    super(`the grading acceptance check could not be made: it stopped at "${stopped.stage}" (${stopped.code})`);
+    const at = stoppedAt(stage, error);
+    super(`the grading acceptance check could not be made: it stopped at "${at.stage}" (${at.code})`);
     this.name = "NotMade";
-    this.stopped = stopped;
+    this.stopped = at;
   }
 }
 
@@ -714,8 +696,8 @@ export function render(results) {
 export function verdict(report) {
   if (report.status === "not-made") {
     // Read as any report is, whoever wrote it: a stage and a code of the lists, or neither.
-    const stopped = stoppedAt(report.error?.stage, report.error);
-    return `The grading acceptance check could not be made: it stopped at "${stopped.stage}" (${stopped.code}).`;
+    const at = stoppedAt(report.error?.stage, report.error);
+    return `The grading acceptance check could not be made: it stopped at "${at.stage}" (${at.code}).`;
   }
   if (report.status === HOLDS)
     return "Every assertion holds for these fixtures: the work's account was given what it should be and no more, and wrong work failed its check.";
@@ -774,8 +756,8 @@ async function main() {
   } catch (error) {
     // A check that could not be made found nothing out, either way. What is said of it is a
     // stage and a code. The error is not printed and not reported, in whole or in part.
-    const stopped = error instanceof NotMade ? error.stopped : stoppedAt("unknown", error);
-    return finish({ schemaVersion: 2, status: "not-made", error: stopped, results: [] }, 2);
+    const at = error instanceof NotMade ? error.stopped : stoppedAt("unknown", error);
+    return finish({ schemaVersion: 2, status: "not-made", error: at, results: [] }, 2);
   }
   return finish(
     { schemaVersion: 2, status: checked.status, results: checked.results },
