@@ -22,6 +22,8 @@
  *   for a read Claude would have run by itself;
  * - Claude's `AskUserQuestion` (#1135) reaches the person as the form the ACP route shows, and
  *   the answer given through ORCA's live answer path reaches the model as Claude Code's own;
+ * - Claude's plan (#1135): written in plan mode to the file Claude Code names, it reaches the
+ *   person with the ask to start (`ExitPlanMode`), and a decline's note reaches the model;
  * - a closed session resumed by its id (#1121) continues its transcript: the model sees the
  *   earlier turn; a required resume of an unknown id is refused as a failed load;
  * - a checkout's `.claude/settings.json` and `settings.local.json` do not load (#1126): its
@@ -383,6 +385,42 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
         await session.close();
       }
     });
+
+    it("shows the person Claude's plan with its ask to start, and sends a keep-planning note back (#1135)", async () => {
+      const asked: { title: string; content: unknown; name: string }[] = [];
+      const plan = "## orca-1135 plan\n1. Add the migration";
+      const session = await open({
+        askPermission: (request, invocation) => {
+          const name = (request.toolCall._meta as { claudeAgentSdk?: { toolName?: string } } | undefined)
+            ?.claudeAgentSdk?.toolName;
+          asked.push({ title: request.toolCall.title ?? "", content: request.toolCall.content, name: name ?? "" });
+          if (name === "ExitPlanMode") {
+            invocation?.onAnswerNote?.("orca-1135-note: split the backfill");
+            return Promise.resolve(request.options.find((o) => o.kind === "reject_once")!.optionId);
+          }
+          return Promise.resolve(request.options.find((o) => o.kind === "allow_once")!.optionId);
+        },
+      });
+      try {
+        const call = (name: string, input: unknown) => `CALL:${JSON.stringify({ name, input })}`;
+        // In plan mode Claude Code names the one file the plan goes in; the model writes it there,
+        // and Claude Code hands the file's text to the ask as the plan.
+        await session.prompt(call("EnterPlanMode", {}));
+        await session.prompt("what now");
+        const planFile = /create your plan at (\S+\.md)/.exec(JSON.stringify(model.requests.at(-1)))?.[1];
+        expect(planFile).toBeDefined();
+        await session.prompt(call("Write", { file_path: planFile, content: plan }));
+        const before = model.requests.length;
+        await session.prompt(call("ExitPlanMode", { plan }));
+        const exit = asked.find((a) => a.name === "ExitPlanMode");
+        expect(exit, JSON.stringify(asked)).toBeDefined();
+        expect(exit!.content).toEqual([{ type: "content", content: { type: "text", text: plan } }]);
+        const told = JSON.stringify(model.requests.slice(before).map((r) => r.messages.at(-1)));
+        expect(told).toContain("The person declined this tool call. Their note: orca-1135-note: split the backfill");
+      } finally {
+        await session.close();
+      }
+    }, 180_000);
 
     it("tells the model a person's decline note given through ORCA's live answer path (#1122)", async () => {
       const marker = join(root, "declined-1122.txt");

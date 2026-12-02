@@ -1053,6 +1053,18 @@
   color: var(--ink-secondary);
   margin-top: var(--space-2);
 }
+/* What an agent sent with a permission ask, such as Claude's plan (#1135): indentation and
+   line breaks kept and long lines wrapped (`.orca-well`), in a box that scrolls by itself, so
+   a plan of any length leaves the answer on screen. */
+.orca-card__detail {
+  max-height: var(--card-detail-max-height);
+  overflow-y: auto;
+  margin-bottom: var(--space-3);
+}
+.orca-card__detail-note {
+  margin: 0 0 var(--space-3);
+}
+
 /* Breaks inside a token as well as at spaces, as `.orca-well` does: a path or a flag with no
    space in it is wider than an inline card in a narrow pane, and ran out past the card. */
 /* type: mono-log */
