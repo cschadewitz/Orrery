@@ -176,6 +176,8 @@ describe("the user-memory home", () => {
       payload: { entryId: "mem_1" },
     });
     expect(await home.purge("mem_1")).toBe(1);
+    await home.append(added("mem_2", { text: "token sk-secret-value" }), { secrets: ["sk-secret-value"] });
+    expect((await home.state()).entries.mem_2!.text).toBe("token [REDACTED]");
     expect(JSON.stringify(await home.read())).not.toContain("text of mem_1");
   });
 

@@ -35,6 +35,7 @@ import {
   type MemoryPurgeEventType,
   type MemoryState,
 } from "@orca/core";
+import { redactExecutionValue } from "./execution-store.js";
 import { JsonlLogDir } from "./jsonl-log.js";
 
 /** The directory under a store root that holds memory journals. */
@@ -55,12 +56,24 @@ const PURGE_ONLY: ReadonlySet<string> = new Set<MemoryPurgeEventType>(["memory.r
 /** How many times an append re-checks after losing its sequence number to another writer. */
 const APPEND_ATTEMPTS = 8;
 
+export interface MemoryAppendOptions {
+  /**
+   * Secret values this write must not keep: the resolved secrets of the run or session it came
+   * from, the same values its run records are redacted of. Each occurrence in the event's text
+   * (an entry's text, why and source quotes, a stale mark's or level move's reason) becomes
+   * `[REDACTED]` before the event is checked or written. Ids, topics and refs are not text and
+   * are left alone.
+   */
+  readonly secrets?: readonly string[];
+}
+
 export interface MemoryJournal {
   /**
-   * Check `input` against the journal's current entries and append it. A change that does not
-   * apply is refused with `MEMORY_INVALID` and nothing is written.
+   * Check `input` against the journal's current entries and append it, with `options.secrets`
+   * redacted from its text. A change that does not apply is refused with `MEMORY_INVALID` and
+   * nothing is written.
    */
-  append(journalId: string, input: MemoryEventInput): Promise<MemoryEvent>;
+  append(journalId: string, input: MemoryEventInput, options?: MemoryAppendOptions): Promise<MemoryEvent>;
   /** Every event of `journalId`, in sequence order; `[]` for a journal never written. */
   read(journalId: string): Promise<MemoryEvent[]>;
   /** The journal folded into its current entries. */
@@ -105,7 +118,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
     return reduceMemory(await this.read(journalId));
   }
 
-  async append(journalId: string, input: MemoryEventInput): Promise<MemoryEvent> {
+  async append(journalId: string, input: MemoryEventInput, options: MemoryAppendOptions = {}): Promise<MemoryEvent> {
     checkJournalId(journalId);
     // The input type leaves them out, but a caller past the type system must not write a record
     // only a purge may write: a redacted add would put a content-free placeholder in the journal.
@@ -119,6 +132,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
       throw new OrcaError("MEMORY_INVALID", "a memory event is plain data", { journalId }, { cause: error });
     }
     refusePurgeOnly(journalId, snapshot);
+    if (options.secrets?.length) snapshot = redactMemoryText(snapshot, options.secrets);
     for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt++) {
       const current = await this.state(journalId);
       const event = MemoryEventSchema.parse({
@@ -170,6 +184,38 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
       return purged;
     });
     return count;
+  }
+}
+
+/** `input` with every occurrence of a secret in its text replaced by `[REDACTED]`. */
+export function redactMemoryText(input: MemoryEventInput, secrets: readonly string[]): MemoryEventInput {
+  const values = secrets.filter((secret) => typeof secret === "string" && secret.length > 0);
+  if (!values.length) return input;
+  const text = <T extends string | undefined>(value: T): T =>
+    (value === undefined ? value : redactExecutionValue(value, values));
+  switch (input.type) {
+    case "memory.added": {
+      const { entry } = input.payload;
+      return {
+        ...input,
+        payload: {
+          ...input.payload,
+          entry: {
+            ...entry,
+            text: text(entry.text),
+            ...(entry.why === undefined ? {} : { why: text(entry.why) }),
+            sources: entry.sources.map((source) =>
+              source.quote === undefined ? source : { ...source, quote: text(source.quote) },
+            ),
+          },
+        },
+      };
+    }
+    case "memory.marked-stale":
+    case "memory.level-moved":
+      return { ...input, payload: { ...input.payload, reason: text(input.payload.reason) } } as MemoryEventInput;
+    default:
+      return input;
   }
 }
 

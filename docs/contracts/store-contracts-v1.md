@@ -131,6 +131,24 @@ backend makes no durability promise (`durable: false`).
   file has a new inode, so another process's tail cache is not trusted. A complete line that
   does not parse fails the purge instead of being dropped. Purging an entry that is not forgotten
   is `MEMORY_INVALID`; purging one with nothing left to remove returns `0` and writes nothing.
+- **Where a purged entry can still exist.** A purge removes the text from the live journal only.
+  Each other copy, and what is done about it:
+
+  | Where | What is done |
+  |---|---|
+  | Store backups that copy the whole store: `format-backups/` (made by a format change) and the Windows backup slot archive | Not reached; they hold the `memory/` folder as it was. Delete a backup made before the purge to remove the text from it. `orca store sqlite backup` copies the SQLite metadata only, which never holds memory. |
+  | Backups of the user-memory home | Not reached, for the same reason. Store backups never include the home. |
+  | Run event logs and artifacts of runs that were given the entry in a brief (#1396) | Not reached: they record what a run saw. Delete those runs to remove it. |
+  | An agent's own transcripts or memory outside ORCA | Not reached. ORCA turns agent auto memory off where the driver allows (#1399). |
+  | The scratch file `<journalId>.jsonl.rewrite` | Holds the purged journal only, never the text; an interrupted purge leaves the old log in place, so purge again. |
+  | Disk blocks freed by the rename, file-system snapshots, OS or cloud file backups | Outside ORCA's control. |
+  | Replicas (#1410) and export bundles (#1409) | Do not exist yet; each must carry purges when it is added. |
+
+- **Redaction.** `append(journalId, input, { secrets })` replaces each occurrence of the given
+  secret values in the event's text (an entry's text, why and source quotes, a reason) with
+  `[REDACTED]` before the event is checked or written, as run records are redacted of the same
+  values. Ids, topics and refs are not text and are left alone. The caller (#1395) passes the
+  resolved secrets of the run or session the memory came from.
 - **Errors:** an unknown journal reads as empty.
 
 ## Capability matrix
