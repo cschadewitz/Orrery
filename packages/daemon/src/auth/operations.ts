@@ -26,6 +26,9 @@ import type { Permission } from "./principal.js";
  * - `search`: a scan across runs (#255). The guard hands the method the caller's read scope,
  *   so hidden runs are never opened and artifacts are read only with `artifacts.read`; it
  *   also filters the hits afterwards, and a named run the caller cannot see answers empty.
+ * - `plan`: `params.planId` (an id or a key) names a plan the caller's plan scope must include
+ *   (#366); run ids in the answer are withheld unless the caller can see the run.
+ * - `plan-list`: `plans.list`, filtered to the plans in the caller's plan scope.
  */
 export type ResourceKind =
   | "none"
@@ -40,7 +43,9 @@ export type ResourceKind =
   | "claim"
   | "claim-list"
   | "subscription"
-  | "search";
+  | "search"
+  | "plan"
+  | "plan-list";
 
 export interface OperationSpec {
   /** The grant the call needs. `null`: any authenticated principal (hello, unsubscribe). */
@@ -247,19 +252,20 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     audit: "mutation",
   },
 
-  "plans.list": { permission: "plan.read", resource: "none" },
-  "plan.get": { permission: "plan.read", resource: "none" },
-  "items.list": { permission: "plan.read", resource: "none" },
-  "schedule.get": { permission: "plan.read", resource: "none" },
-  "schedule.explain": { permission: "plan.read", resource: "none" },
-  "dependencies.list": { permission: "plan.read", resource: "none" },
-  "risks.list": { permission: "plan.read", resource: "none" },
-  "decisions.list": { permission: "plan.read", resource: "none" },
-  "journal.list": { permission: "plan.read", resource: "none" },
-  "dependencies.waive": { permission: "plan.write", resource: "none", audit: "decision" },
-  "decisions.decide": { permission: "plan.write", resource: "none", audit: "decision" },
-  "decisions.reopen": { permission: "plan.write", resource: "none", audit: "decision" },
-  "risks.update": { permission: "plan.write", resource: "none", audit: "decision" },
+  // A plan-scoped principal (#366) holds these for the plans its scope names, and only here.
+  "plans.list": { permission: "plan.read", resource: "plan-list" },
+  "plan.get": { permission: "plan.read", resource: "plan" },
+  "items.list": { permission: "plan.read", resource: "plan" },
+  "schedule.get": { permission: "plan.read", resource: "plan" },
+  "schedule.explain": { permission: "plan.read", resource: "plan" },
+  "dependencies.list": { permission: "plan.read", resource: "plan" },
+  "risks.list": { permission: "plan.read", resource: "plan" },
+  "decisions.list": { permission: "plan.read", resource: "plan" },
+  "journal.list": { permission: "plan.read", resource: "plan" },
+  "dependencies.waive": { permission: "plan.write", resource: "plan", audit: "decision" },
+  "decisions.decide": { permission: "plan.write", resource: "plan", audit: "decision" },
+  "decisions.reopen": { permission: "plan.write", resource: "plan", audit: "decision" },
+  "risks.update": { permission: "plan.write", resource: "plan", audit: "decision" },
 
   "agents.list": { permission: "agents.read", resource: "none" },
   "agents.ping": { permission: "agents.ping", resource: "none", audit: "mutation" },

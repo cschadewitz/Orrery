@@ -20,6 +20,8 @@ export interface ModelStandIn {
   tools: Set<string>;
   /** Every tool output Codex sent back, as it sent it. */
   outputs: string[];
+  /** The body of every Responses request, as Codex sent it. */
+  requests: string[];
 }
 
 /** The script a user message is, when its text starts with `SCRIPT:`. */
@@ -38,6 +40,7 @@ export function modelStandIn(): Promise<ModelStandIn> {
   const seen: string[] = [];
   /** Every tool Codex offered the model, by name (or type, for hosted tools). */
   const tools = new Set<string>();
+  const requests: string[] = [];
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (d: Buffer) => (body += d.toString()));
@@ -47,6 +50,7 @@ export function modelStandIn(): Promise<ModelStandIn> {
         res.end(JSON.stringify({ object: "list", data: [] }));
         return;
       }
+      requests.push(body);
       const request = JSON.parse(body) as {
         input?: { type?: string; role?: string; content?: unknown; output?: unknown }[];
         tools?: { type: string; name?: string }[];
@@ -109,6 +113,7 @@ export function modelStandIn(): Promise<ModelStandIn> {
         url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
         tools,
         outputs: seen,
+        requests,
       }),
     ),
   );

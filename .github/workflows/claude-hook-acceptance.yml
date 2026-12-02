@@ -44,6 +44,8 @@ on:
       - packages/agents/src/policy-call.ts
       - packages/cli/src/bootstrap.ts
       - packages/cli/test/claude-hook-acceptance-704.test.ts
+      - packages/agents/src/agent-profiles/own-memory.ts
+      - packages/cli/test/claude-own-memory-acceptance-1399.test.ts
       - tools/guard-qualification/**
       - tools/test/enforcement-connected-706.test.js
       - tools/test/claude-acp-question-1133.test.js
@@ -134,6 +136,20 @@ jobs:
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every acceptance test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/acceptance.json"
+
+      # The agent's own memory under project memory (#1399): a remembered note with a canary
+      # reaches the model as the agent ships, and does not once ORCA switches the memory off.
+      - name: Run the own-memory probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/claude-own-memory-acceptance-1399.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/own-memory.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every own-memory test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/own-memory.json"
 
       - name: Run the enforcement suite through the live agent (#706)
         shell: bash

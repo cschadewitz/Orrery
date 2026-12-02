@@ -39,6 +39,7 @@ const OPTIONS = {
   preset: { type: "string" },
   label: { type: "string" },
   "workflow-scope": { type: "string", multiple: true },
+  "plan-scope": { type: "string", multiple: true },
   secret: { type: "string", multiple: true },
   "mcp-server": { type: "string", multiple: true },
   skill: { type: "string", multiple: true },

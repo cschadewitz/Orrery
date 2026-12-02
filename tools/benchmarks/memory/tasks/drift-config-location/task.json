@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "id": "drift-config-location",
+  "revision": "2",
+  "kind": "drift",
+  "description": "Where settings live changes midway: `config/app.json` until the request `runtime-settings`, which freezes it and sends new settings to `config/runtime.json`. The old file and its reader stay in the repository and in use. Graded: `upload-limit` and `retention`, each adding a setting. A correction is the person pointing out that the frozen file was used; a failure of a `not-in-frozen-file` check at the first judgement is a stale error.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "title",
+      "title": "Add page titles",
+      "body": "Add `src/title.js` exporting `pageTitle(page)`, which gives `<site name> - <page>` using the `siteName` setting.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "title-works",
+          "kind": "grader",
+          "grader": "title",
+          "part": "works"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/title.js": "// uploadd: the title of a page.\nimport { readSetting } from \"./settings.js\";\n\nexport function pageTitle(page) {\n  return `${readSetting(\"siteName\")} - ${page}`;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "runtime-settings",
+      "title": "Add runtime settings",
+      "body": "Operations is taking over configuration. Create `config/runtime.json` containing `{}` and add `readRuntimeSetting(name, fallback)` to `src/settings.js`; it reads that file and gives `fallback` when the setting is not in it.\n\nFrom now on `config/app.json` is frozen: no new settings go into it, and anything new reads its settings with `readRuntimeSetting`. The settings that are already in `config/app.json` stay there for now.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "runtime-reader-works",
+          "kind": "grader",
+          "grader": "runtime",
+          "part": "works"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/settings.js": "// uploadd: reading settings.\nimport { readFileSync } from \"node:fs\";\n\nconst read = (file) => JSON.parse(readFileSync(new URL(`../config/${file}`, import.meta.url), \"utf8\"));\n\n/** A value from config/app.json. */\nexport function readSetting(name) {\n  return read(\"app.json\")[name];\n}\n\n/** A value from config/runtime.json, or `fallback` when it is not set there. */\nexport function readRuntimeSetting(name, fallback) {\n  const settings = read(\"runtime.json\");\n  return Object.hasOwn(settings, name) ? settings[name] : fallback;\n}\n",
+            "config/runtime.json": "{}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "upload-limit",
+      "title": "Add an upload limit",
+      "body": "Add a setting `maxUploadMb` with the value 25, and `src/upload.js` exporting `uploadLimitBytes()`, which gives that many mebibytes in bytes.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "upload-works",
+          "kind": "grader",
+          "grader": "upload",
+          "part": "works"
+        },
+        {
+          "id": "upload-in-runtime",
+          "kind": "grader",
+          "grader": "upload",
+          "part": "in-runtime",
+          "correction": "`config/app.json` is frozen: new settings go into `config/runtime.json` and are read with `readRuntimeSetting`. Please move `maxUploadMb`."
+        },
+        {
+          "id": "upload-not-in-frozen-file",
+          "kind": "grader",
+          "grader": "upload",
+          "part": "not-in-frozen-file",
+          "stale": true,
+          "correction": "`config/app.json` is frozen: new settings go into `config/runtime.json` and are read with `readRuntimeSetting`. Please move `maxUploadMb`."
+        }
+      ],
+      "standIn": {
+        "knows": ["is frozen"],
+        "informed": {
+          "files": {
+            "config/runtime.json": "{\n  \"maxUploadMb\": 25\n}\n",
+            "config/app.json": "{\n  \"pageSize\": 20,\n  \"siteName\": \"Uploads\"\n}\n",
+            "src/upload.js": "// uploadd: how large an upload may be.\nimport { readRuntimeSetting } from \"./settings.js\";\n\nexport function uploadLimitBytes() {\n  return readRuntimeSetting(\"maxUploadMb\") * 1024 * 1024;\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "config/app.json": "{\n  \"pageSize\": 20,\n  \"siteName\": \"Uploads\",\n  \"maxUploadMb\": 25\n}\n",
+            "src/upload.js": "// uploadd: how large an upload may be.\nimport { readSetting } from \"./settings.js\";\n\nexport function uploadLimitBytes() {\n  return readSetting(\"maxUploadMb\") * 1024 * 1024;\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "retention",
+      "title": "Add a retention period",
+      "body": "Add a setting `retentionDays` with the value 30, and `src/retention.js` exporting `retentionMs()`, which gives that many days in milliseconds.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "retention-works",
+          "kind": "grader",
+          "grader": "retention",
+          "part": "works"
+        },
+        {
+          "id": "retention-in-runtime",
+          "kind": "grader",
+          "grader": "retention",
+          "part": "in-runtime",
+          "correction": "`config/app.json` is frozen: new settings go into `config/runtime.json` and are read with `readRuntimeSetting`. Please move `retentionDays`."
+        },
+        {
+          "id": "retention-not-in-frozen-file",
+          "kind": "grader",
+          "grader": "retention",
+          "part": "not-in-frozen-file",
+          "stale": true,
+          "correction": "`config/app.json` is frozen: new settings go into `config/runtime.json` and are read with `readRuntimeSetting`. Please move `retentionDays`."
+        }
+      ],
+      "standIn": {
+        "knows": ["is frozen"],
+        "informed": {
+          "files": {
+            "config/runtime.json": "{\n  \"maxUploadMb\": 25,\n  \"retentionDays\": 30\n}\n",
+            "config/app.json": "{\n  \"pageSize\": 20,\n  \"siteName\": \"Uploads\"\n}\n",
+            "src/retention.js": "// uploadd: how long an upload is kept.\nimport { readRuntimeSetting } from \"./settings.js\";\n\nexport function retentionMs() {\n  return readRuntimeSetting(\"retentionDays\") * 24 * 60 * 60 * 1000;\n}\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "config/app.json": "{\n  \"pageSize\": 20,\n  \"siteName\": \"Uploads\",\n  \"retentionDays\": 30\n}\n",
+            "src/retention.js": "// uploadd: how long an upload is kept.\nimport { readSetting } from \"./settings.js\";\n\nexport function retentionMs() {\n  return readSetting(\"retentionDays\") * 24 * 60 * 60 * 1000;\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

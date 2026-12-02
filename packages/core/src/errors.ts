@@ -75,6 +75,12 @@ export type OrcaErrorCode =
   | "CONFIG_STALE"
   | "PLAN_NOT_FOUND"
   | "PLAN_INVALID"
+  /**
+   * A memory journal event that does not apply to the entries it follows (#1393): an unknown or
+   * forgotten entry, a status or level move from the wrong state, a copy less private than its
+   * original. `details` has `seq` and `type`, and `entryId` when there is one.
+   */
+  | "MEMORY_INVALID"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

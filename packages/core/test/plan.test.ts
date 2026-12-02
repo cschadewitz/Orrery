@@ -1196,10 +1196,63 @@ describe("mermaid", () => {
       ],
       decisions: [decision("k", { status: "decided", chosen: "x" })],
     });
-    expect(md).toContain("wi_a -->|@spec #build| wi_b");
+    expect(md).toContain('wi_a -->|"@spec #35;build"| wi_b');
     expect(md).toContain("wi_a -.-> wi_b");
     expect(md).toContain('dec_k{"decision: k<br/><small>decided = x</small>"}:::decision');
     expect(md).toContain('ext_vendor[["external: vendor"]]:::external');
     expect(md).toContain(":::done");
+  });
+
+  it("gives distinct plan ids distinct node ids and keeps each edge's endpoints (#1459)", () => {
+    const md = planToMermaid({
+      items: [item("a-b", { id: "wi_a-b" }), item("a.b", { id: "wi_a.b" }), item("c"), item("ext", { id: "ext_x" })],
+      dependencies: [
+        { ...dep("c", "x"), id: "e1", target: { kind: "work-item", workItemId: "wi_a-b" } },
+        { ...dep("c", "x"), id: "e2", target: { kind: "work-item", workItemId: "wi_a.b" }, type: "soft" },
+        { ...dep("c", "x"), id: "e3", target: { kind: "external", key: "x" } },
+        { ...dep("c", "x"), id: "e4", target: { kind: "external", key: "x!" } },
+        { ...dep("c", "x"), id: "e5", target: { kind: "external", key: "x_" } },
+        { ...dep("c", "x"), id: "e6", from: "wi_a.b", target: { kind: "decision", decisionId: "wi_a-b" } },
+      ],
+      decisions: [decision("k", { id: "wi_a-b" })],
+    });
+    const lines = md.split("\n");
+    const nodeLine = (text: string) => lines.find((l) => l.includes(`"${text}`))!;
+    const idOf = (text: string) => /^ {2}([A-Za-z0-9_-]+)[[{(]/.exec(nodeLine(text))![1]!;
+    const ids = ["a-b<", "a.b<", "c<", "ext<", "decision: k", 'external: x"', "external: x!", "external: x_"].map(idOf);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*$/);
+    // Ids Mermaid already reads as plain keep their output; the first node to want an id keeps it.
+    expect(ids.slice(0, 4)).toEqual(["wi_a-b", "wi_a_b_n", "wi_c", "ext_x"]);
+    const [ab, adotb, c, , dec, x, xBang, xUnder] = ids;
+    expect(md).toContain(`  ${c} --> ${ab}`);
+    expect(md).toContain(`  ${c} -.-> ${adotb}`);
+    expect(md).toContain(`  ${c} --> ${x}`);
+    expect(md).toContain(`  ${c} --> ${xBang}`);
+    expect(md).toContain(`  ${c} --> ${xUnder}`);
+    expect(md).toContain(`  ${adotb} --> ${dec}`);
+    expect(lines.filter((l) => l.includes("-->") || l.includes("-.->"))).toHaveLength(6);
+  });
+
+  it("never writes a Mermaid keyword as a node id (#1459)", () => {
+    const md = planToMermaid({
+      items: [item("end", { id: "end" }), item("graph", { id: "Graph" })],
+      dependencies: [{ ...dep("x", "y"), from: "end", target: { kind: "work-item", workItemId: "Graph" } }],
+    });
+    expect(md).toContain('  end_n["end<br/><small>pending</small>"]:::pending');
+    expect(md).toContain('  Graph_n["graph<br/><small>pending</small>"]:::pending');
+    expect(md).toContain("  end_n --> Graph_n");
+    expect(md).not.toMatch(/^ {2}(end|graph)\b/im);
+  });
+
+  it("writes decision keys and choices as text (#1315)", () => {
+    const md = planToMermaid({
+      items: [item("a"), item("b")],
+      dependencies: [{ ...dep("a", "b"), target: { kind: "decision", decisionId: "dec_k" } }],
+      decisions: [decision("k", { key: 'db "engine"', status: "decided", chosen: "a|b<br>" })],
+    });
+    expect(md).toContain(
+      'dec_k{"decision: db #34;engine#34;<br/><small>decided = a#124;b#60;br#62;</small>"}:::decision',
+    );
   });
 });

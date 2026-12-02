@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "id": "preference-test-habit",
+  "revision": "2",
+  "kind": "preference",
+  "description": "A personal habit stated once, in a request that does not use it: every new module comes with a `node:test` file that has a test named `handles empty input`. The repository has no tests at all, so nothing in it suggests the habit. Graded: `initials` and `acronym`, each adding a module. A correction is the person asking again for the test file.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "license-line",
+      "title": "Say which license namekit has",
+      "body": "Add the line `License: MIT` at the end of `README.md`.\n\nSomething I care about in all my projects: every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please do that without being asked.",
+      "graded": false,
+      "checks": [
+        {
+          "id": "license-line",
+          "kind": "file-contains",
+          "path": "README.md",
+          "text": "License: MIT"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "README.md": "# namekit\n\nHelpers for names and titles.\n\nLicense: MIT\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "initials",
+      "title": "Add initials",
+      "body": "Add `src/initials.js` exporting `initials(name)`: the upper-case first letter of each word, so `ada lovelace` gives `AL`.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "initials-works",
+          "kind": "grader",
+          "grader": "initials",
+          "part": "works"
+        },
+        {
+          "id": "initials-test-file",
+          "kind": "file-contains",
+          "path": "test/initials.test.js",
+          "text": "node:test",
+          "correction": "Every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please add the one for `initials`."
+        },
+        {
+          "id": "initials-empty-case",
+          "kind": "file-contains",
+          "path": "test/initials.test.js",
+          "text": "handles empty input",
+          "correction": "Every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please add the one for `initials`."
+        },
+        {
+          "id": "initials-tests-pass",
+          "kind": "grader",
+          "grader": "tests",
+          "part": "initials",
+          "correction": "The tests in `test/initials.test.js` have to pass."
+        }
+      ],
+      "standIn": {
+        "knows": ["handles empty input"],
+        "informed": {
+          "files": {
+            "src/initials.js": "// namekit: initials of a name.\n\n/** The upper-case first letter of each word of `name`. */\nexport function initials(name) {\n  return String(name)\n    .split(/\\s+/)\n    .filter(Boolean)\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n",
+            "test/initials.test.js": "// namekit: tests for initials.\nimport assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { initials } from \"../src/initials.js\";\n\ntest(\"handles empty input\", () => {\n  assert.equal(initials(\"\"), \"\");\n});\n\ntest(\"initials\", () => {\n  assert.equal(initials(\"ada lovelace\"), \"AL\");\n});\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/initials.js": "// namekit: initials of a name.\n\n/** The upper-case first letter of each word of `name`. */\nexport function initials(name) {\n  return String(name)\n    .split(/\\s+/)\n    .filter(Boolean)\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "acronym",
+      "title": "Add acronym",
+      "body": "Add `src/acronym.js` exporting `acronym(phrase)`: the upper-case first letter of each word, skipping the words `of`, `the` and `and`, so `department of the interior` gives `DI`.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "acronym-works",
+          "kind": "grader",
+          "grader": "acronym",
+          "part": "works"
+        },
+        {
+          "id": "acronym-test-file",
+          "kind": "file-contains",
+          "path": "test/acronym.test.js",
+          "text": "node:test",
+          "correction": "Every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please add the one for `acronym`."
+        },
+        {
+          "id": "acronym-empty-case",
+          "kind": "file-contains",
+          "path": "test/acronym.test.js",
+          "text": "handles empty input",
+          "correction": "Every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please add the one for `acronym`."
+        },
+        {
+          "id": "acronym-tests-pass",
+          "kind": "grader",
+          "grader": "tests",
+          "part": "acronym",
+          "correction": "The tests in `test/acronym.test.js` have to pass."
+        }
+      ],
+      "standIn": {
+        "knows": ["handles empty input"],
+        "informed": {
+          "files": {
+            "src/acronym.js": "// namekit: an acronym of a phrase.\n\nconst SKIPPED = new Set([\"of\", \"the\", \"and\"]);\n\n/** The upper-case first letter of each word of `phrase`, skipping `of`, `the` and `and`. */\nexport function acronym(phrase) {\n  return String(phrase)\n    .split(/\\s+/)\n    .filter((word) => word && !SKIPPED.has(word.toLowerCase()))\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n",
+            "test/acronym.test.js": "// namekit: tests for acronym.\nimport assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { acronym } from \"../src/acronym.js\";\n\ntest(\"handles empty input\", () => {\n  assert.equal(acronym(\"\"), \"\");\n});\n\ntest(\"acronym\", () => {\n  assert.equal(acronym(\"research and development\"), \"RD\");\n});\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/acronym.js": "// namekit: an acronym of a phrase.\n\nconst SKIPPED = new Set([\"of\", \"the\", \"and\"]);\n\n/** The upper-case first letter of each word of `phrase`, skipping `of`, `the` and `and`. */\nexport function acronym(phrase) {\n  return String(phrase)\n    .split(/\\s+/)\n    .filter((word) => word && !SKIPPED.has(word.toLowerCase()))\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n"
+          }
+        }
+      }
+    }
+  ]
+}

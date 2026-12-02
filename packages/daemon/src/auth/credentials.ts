@@ -31,6 +31,8 @@ import {
   DisclosureGrantSchema,
   WORKSPACE_PERMISSIONS,
   isUnrestricted,
+  plansRestricted,
+  PLAN_PERMISSIONS,
   type Permission,
   type PresetName,
   type Principal,
@@ -52,6 +54,13 @@ export const CredentialRecordSchema = z.object({
   secretSha256: z.string().regex(/^[0-9a-f]{64}$/),
   permissions: z.array(PermissionSchema),
   scope: ResourceScopeSchema,
+  /**
+   * The plan grants of a scope that names its plans (#366), kept apart from `permissions` on
+   * purpose: a reader from before #366 drops both this and `scope.plans`, and so reads the
+   * record as holding no plan grant at all rather than every plan. Honoured only beside a
+   * `scope.plans` list.
+   */
+  planPermissions: z.array(z.enum(["plan.read", "plan.write"])).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -129,6 +138,13 @@ export function parseToken(token: string): { id: string; secret: string } | unde
   return m ? { id: m[1]!, secret: m[2]! } : undefined;
 }
 
+/** Every permission a record grants: its `permissions`, and its plan grants beside a plan list. */
+export function grantedPermissions(
+  record: Pick<CredentialRecord, "permissions" | "planPermissions" | "scope">,
+): Permission[] {
+  return [...record.permissions, ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : [])];
+}
+
 /** Write JSON to `file` atomically, readable by its owner alone. */
 export function writePrivateFile(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -175,7 +191,10 @@ export class CredentialStore {
     if (permissions.length === 0) throw new CredentialError("a credential needs at least one permission");
     const parsedScope = ResourceScopeSchema.parse(scope);
     if (!isUnrestricted(parsedScope)) {
-      const wide = permissions.filter((p) => WORKSPACE_PERMISSIONS.includes(p));
+      // A scope that names its plans may hold the plan grants, for those plans only (#366).
+      const wide = permissions.filter(
+        (p) => WORKSPACE_PERMISSIONS.includes(p) && !(plansRestricted(parsedScope) && PLAN_PERMISSIONS.includes(p)),
+      );
       if (wide.length)
         throw new CredentialError(
           `${wide.join(", ")} cover the whole workspace and cannot be granted to a restricted scope`,
@@ -183,6 +202,9 @@ export class CredentialStore {
     }
     const expiresAt =
       opts.expiresAt ?? (opts.ttlMs === undefined ? undefined : new Date(this.now().getTime() + opts.ttlMs));
+    // Stored apart from `permissions` so an older reader fails closed (see `planPermissions`).
+    const planGrants = plansRestricted(parsedScope) ? permissions.filter((p) => PLAN_PERMISSIONS.includes(p)) : [];
+    const stored = permissions.filter((p) => !planGrants.includes(p));
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
     const record: CredentialRecord = {
@@ -190,8 +212,9 @@ export class CredentialStore {
       principal: opts.principal,
       ...(opts.label ? { label: opts.label } : {}),
       secretSha256: sha256(secret).toString("hex"),
-      permissions: permissions.map((p) => PermissionSchema.parse(p)),
+      permissions: stored.map((p) => PermissionSchema.parse(p)),
       scope: parsedScope,
+      ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),
@@ -227,7 +250,7 @@ export class CredentialStore {
       const issued = this.create({
         principal: old.principal,
         label: old.label,
-        permissions: old.permissions,
+        permissions: grantedPermissions(old),
         scope: old.scope,
         secrets: old.secrets,
         capabilities: old.capabilities,
@@ -320,7 +343,7 @@ export class CredentialStore {
         id: record.principal,
         kind: "credential",
         credentialId: record.id,
-        permissions: new Set(record.permissions),
+        permissions: new Set(grantedPermissions(record)),
         scope: record.scope,
         ...(record.secrets !== undefined ? { secrets: record.secrets } : {}),
         ...(record.capabilities !== undefined ? { capabilities: record.capabilities } : {}),

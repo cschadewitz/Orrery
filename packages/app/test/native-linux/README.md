@@ -12,7 +12,9 @@ that the other Playwright projects cannot see:
 | `sqlite-switch.spec.ts` | #339 | Started with `ORCA_SQLITE_SWITCH=1` (the switch is off otherwise): first-run setup and one sample run on files, then **Switch to SQLite** in Config's Workspace storage. The app exits, the installed one starts by itself, and its daemon switches the store (marker on SQLite, `metadata.sqlite` there, no switch journal left). Reopened, Config says SQLite, the run is still listed and a second sample runs. Then **Switch back to files** the same way: marker on files, database gone, both runs listed, and a third sample runs on files. |
 | `config-reopen.spec.ts` | #1192 | After first-run setup, an agent added in Config > Raw (Validate and review, Save reviewed changes, Apply saved configuration) is bound for reopening by the save itself. Quit and reopen connects to the bundled daemon with no setup step, and the agent is on Agents (screenshot attached). |
 | `remote-enroll.spec.ts` | #1206 | After first-run setup, a remote and an agent that delegates to it are added in Config > Raw (saved, applied and bound for reopening), and the app is quit and reopened so its daemon starts on them. Config's Remote daemons section then enrolls it with the fingerprint typed in: the record lands in the app's own workspace, with the key pinned and the credential issued by the worker over a loopback sshd. A delegated run then runs exactly once on a real worker daemon and succeeds in the app (screenshots attached). Needs `/usr/sbin/sshd`. |
-| `keyring-prompt.spec.ts` | #857 | With a locked GNOME login keyring and the real gcr unlock prompt: Cancel on a fresh install gives the before-send refusal and no run, with no in-app Retry. Quit, reopen and Unlock admits the sample once and it succeeds. Another reopen still lists exactly one run. Locking again with a journal on disk and cancelling gives the recovery-only refusal, Launch disabled, and no new run. |
+| `relaunch-sample.spec.ts` | #1019 | After first-run setup, the harmless sample runs and succeeds, then Launch work launches it again in the same window after Start explicit new work, with no abandon prompt (a second run that succeeds, with no "unavailable" refusal), and after quit and reopen once more (a third run). The earlier runs stay listed and nothing is admitted twice. |
+| `keyring-prompt.spec.ts` | #857 | With a locked GNOME login keyring and the real gcr unlock prompt: Cancel on a fresh install gives the before-send refusal and no run, with no in-app Retry. Quit, reopen and Unlock admits the sample once and it succeeds. Another reopen still lists exactly one run. Locking again with a journal on disk and cancelling gives the recovery-only refusal, Launch disabled, and no new run. Locking once more and holding the prompt open for 8 s (#1293): the main process answers within 1 s throughout and the window takes clicks, then Unlock reads the journal with no refusal and still one run. |
+| `remote-profile-keyring.spec.ts` | #1460 | With a locked GNOME login keyring: a remote profile is saved and a credential imported through the app's bridge (file picker stubbed to a token file) while the unlock prompt is held open for 8 s. The main process answers within 1 s throughout and the profile list is served while the same prompt waits; Unlock then stores the credential sealed with the keyring's key (`v11`). Locked again, reopened and cancelled: the import is refused with the keychain refusal and no credential bytes are written. |
 
 ## Run it
 
@@ -79,15 +81,17 @@ publishing.
 
 ## While a keyring prompt is up
 
-Electron's `safeStorage` asks the keyring synchronously, so from the first prompt until the
-last one is answered the app's main process is inside that call. Playwright reaches the
-window through the main process: every locator, `expect` and screenshot waits until then,
-and its timeout keeps running. A failure in that time says "element(s) not found" and
-attaches a page from before the prompt, whatever the page shows by then. That is how #1177
-looked: the page was right, and the prompts had gone unanswered for 20 s. So when a spec
-times out near a keyring ask, look at the prompts before the page. `keyring-prompt.spec.ts`
-attaches the watcher's log on failure (`keyring-prompts`: each prompt's window, how often it
-was answered and how long it stayed up).
+Before #1293 the run-intent journal asked the keyring through Electron's synchronous
+`safeStorage` calls, so from the first prompt until the last one was answered the app's main
+process was inside that call. Playwright reaches the window through the main process: every
+locator, `expect` and screenshot waited until then, with its timeout running, and a failure
+in that time said "element(s) not found" next to a page from before the prompt. That is how
+#1177 looked. The journal (#1293) and remote profile credentials (#1460) now use the asynchronous
+calls on Linux and the window stays live, which the last keyring test and `remote-profile-keyring.spec.ts` check by holding the prompt open (`answerPrompts(action, { holdMs })`).
+Any other synchronous keyring call would bring the stall back, so when a spec times out near
+a keyring ask, still look at the prompts before the page: `keyring-prompt.spec.ts` attaches the
+watcher's log on failure (`keyring-prompts`: each prompt's window, how often it was answered
+and how long it stayed up).
 
 ## Checked against the bugs
 

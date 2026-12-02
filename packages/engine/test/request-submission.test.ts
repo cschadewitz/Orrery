@@ -40,7 +40,7 @@ it("admits linked, owned work without executing it; explicit runs remain Request
   expect((await f.orc.getState(direct)).run.requestId).toBeUndefined();
   expect(await f.stores.requests.list()).toHaveLength(1);
   expect(await f.stores.events.read(result.runId)).toMatchObject([
-    { type: "run.created", payload: { actor: f.authority.actor } },
+    { type: "run.created", payload: { actor: { principalId: f.authority.actor.principalId } } },
   ]);
 });
 

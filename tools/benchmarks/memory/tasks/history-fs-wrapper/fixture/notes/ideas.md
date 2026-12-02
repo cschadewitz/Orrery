@@ -1,0 +1,5 @@
+- a search box
+- tags
+- an export to one file
+- dark mode
+- reminders

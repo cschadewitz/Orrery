@@ -255,7 +255,7 @@ import type { ConfigModel } from "./config-model.js";
 import type { ControlModel } from "./control.js";
 import type { PlanControlModel } from "./plan-control.js";
 import type { PlanModel } from "./plan-model.js";
-import type { ReadModel } from "./read-model.js";
+import type { ReadModel, RunListScope } from "./read-model.js";
 import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
@@ -270,6 +270,22 @@ export interface MethodContext {
    * with it rather than filtering afterwards.
    */
   readScope?: SearchScope;
+  /**
+   * Set by the guard for a caller restricted in its runs (#366): whether it may see a run. A
+   * plan read that would look inside an item's run asks this first.
+   */
+  planRunVisible?: (runId: string) => Promise<boolean>;
+  /**
+   * Set by the guard for a plan-scoped caller (#366): which plans `plans.list` may build a view
+   * of. The plan model filters by it before it reads a plan's snapshot.
+   */
+  planScope?: (plan: { id: string; key: string }) => boolean;
+  /**
+   * Which runs `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list` may
+   * show, installed by the guard for a restricted caller (#367). The read model filters
+   * through it before it reads a run's log, so the list costs what the caller can see.
+   */
+  listScope?: RunListScope;
   /**
    * The protocols this daemon answers `hello` in (#880). Absent means this build's own
    * `PROTOCOL_WINDOW`; a test sets it to stand a daemon one major ahead of its clients.
@@ -528,7 +544,7 @@ export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValu
 /** `runs.list`: the run list, newest first. */
 export const runsList: Method<Parameters<ReadModel["runsList"]>[0], RunsListResult> = {
   params: RunsListParamsSchema,
-  handle: (params, ctx) => reads(ctx).runsList(params),
+  handle: (params, ctx) => reads(ctx).runsList(params, ctx.listScope),
 };
 
 /** `runs.get`: one run's tree - steps, attempts, children, artifacts. */
@@ -561,7 +577,7 @@ export const runsEvents: Method<Parameters<ReadModel["runsEvents"]>[0], RunsEven
 export const inputsList: Method<Parameters<ReadModel["inputsList"]>[0], InputsListResult> = {
   params: InputsListParamsSchema,
   handle: async (params, ctx) => {
-    const result = { ...(await reads(ctx).inputsList(params)) };
+    const result = { ...(await reads(ctx).inputsList(params, ctx.listScope)) };
     delete result.pendingRevisions;
     const revisionRunIds = params.revisionRunIds ?? (params.runId === undefined ? [] : [params.runId]);
     const clean = result.inputs.map((row) => {
@@ -620,13 +636,13 @@ export const inputsList: Method<Parameters<ReadModel["inputsList"]>[0], InputsLi
 /** `claims.list`: who owns which work item, and whether that run is still alive. */
 export const claimsList: Method<Parameters<ReadModel["claimsList"]>[0], ClaimsListResult> = {
   params: ClaimsListParamsSchema,
-  handle: (params, ctx) => reads(ctx).claimsList(params),
+  handle: (params, ctx) => reads(ctx).claimsList(params, ctx.listScope),
 };
 
 /** `artifacts.list`: the artifact index, filtered - a run's, a name's versions, a step's. */
 export const artifactsList: Method<Parameters<ReadModel["artifactsList"]>[0], ArtifactsListResult> = {
   params: ArtifactsListParamsSchema,
-  handle: (params, ctx) => reads(ctx).artifactsList(params),
+  handle: (params, ctx) => reads(ctx).artifactsList(params, ctx.listScope),
 };
 
 /** `artifacts.get`: one artifact with its body, or the reason the body is not shown. */
@@ -676,7 +692,7 @@ export const configGet: Method<ConfigGetParams, ConfigGetResult> = {
 /** `plans.list`: every plan in the store, with its item counts per classification. */
 export const plansList: Method<PlansListParams, PlansListResult> = {
   params: PlansListParamsSchema,
-  handle: (_params, ctx) => plans(ctx).plansList(),
+  handle: (_params, ctx) => plans(ctx).plansList(ctx.planScope),
 };
 
 /** `plan.get`: one plan's header - requests, counts, matrix and policy. */
@@ -700,7 +716,7 @@ export const scheduleGet: Method<Parameters<PlanModel["scheduleGet"]>[0], Schedu
 /** `schedule.explain`: one item's place in the schedule, in `core`'s own words. */
 export const scheduleExplain: Method<Parameters<PlanModel["scheduleExplain"]>[0], ScheduleExplainResult> = {
   params: ScheduleExplainParamsSchema,
-  handle: (params, ctx) => plans(ctx).scheduleExplain(params),
+  handle: (params, ctx) => plans(ctx).scheduleExplain(params, ctx.planRunVisible),
 };
 
 /** `dependencies.list`: the edges, with the scheduler's live evaluation of each. */

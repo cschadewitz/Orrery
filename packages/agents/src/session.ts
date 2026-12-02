@@ -5,7 +5,13 @@
  * implement the same contract.
  */
 import type * as acp from "@agentclientprotocol/sdk";
-import { toolCallBody, type AgentUpdateSummary, type SessionConfigOption, type ToolCallBody } from "@orca/core";
+import {
+  toolCallBody,
+  type AgentOwnMemoryRecord,
+  type AgentUpdateSummary,
+  type SessionConfigOption,
+  type ToolCallBody,
+} from "@orca/core";
 import type { HookTelemetrySource } from "./hook-telemetry.js";
 import { describeConfigOptions } from "./config-options.js";
 
@@ -101,6 +107,11 @@ export interface AgentSession {
    * `finish()` when it ends; the engine attaches a consumer and drains it.
    */
   readonly hookTelemetry?: HookTelemetrySource;
+  /**
+   * What the session factory did about the agent's own memory (#1399), set only when project
+   * memory is on; the engine records it on `agent.session.opened`.
+   */
+  readonly ownMemory?: AgentOwnMemoryRecord;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
