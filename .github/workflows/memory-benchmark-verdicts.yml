@@ -26,7 +26,9 @@ on:
       - tools/test/memory-benchmark-qualify.test.js
       - tools/test/memory-benchmark-verdicts.js
       - tools/test/memory-benchmark-qualify-files.js
+      - tools/test/memory-benchmark-zip.js
       - tools/benchmarks/memory/qualify.js
+      - tools/benchmarks/memory/artifact.js
       - tools/benchmarks/memory/report.js
       - tools/benchmarks/memory/job.js
       - tools/benchmarks/memory/gate.js
@@ -42,7 +44,9 @@ on:
       - tools/test/memory-benchmark-qualify.test.js
       - tools/test/memory-benchmark-verdicts.js
       - tools/test/memory-benchmark-qualify-files.js
+      - tools/test/memory-benchmark-zip.js
       - tools/benchmarks/memory/qualify.js
+      - tools/benchmarks/memory/artifact.js
       - tools/benchmarks/memory/report.js
       - tools/benchmarks/memory/job.js
       - tools/benchmarks/memory/gate.js

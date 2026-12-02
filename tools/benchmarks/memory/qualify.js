@@ -54,11 +54,29 @@
  * `job.json` says `false`, and the row of each other file says `true`. Each is asked as that
  * literal: a row that says nothing, or says it another way, is neither.
  *
+ *   node tools/benchmarks/memory/qualify.js --again artifact.zip
+ *
+ * **Making it again.** A qualified report is not taken at its word either. A run uploads the
+ * files of its evidence and its qualified report as one artifact (`ARTIFACT`: the files in
+ * `evidence/`, the report beside it), and `madeAgain` is given that archive's bytes. It reads
+ * the files out of it as data (artifact.js), qualifies them here, with this checkout's gate
+ * file, lock and files of `jq`, and gives the report only where what it made is, byte for
+ * byte, the qualified report the archive holds. A qualified report without its files, with
+ * other files than it was made from, or made under another gate or lock than this checkout's,
+ * is no report (`AGAIN_PROBLEMS`). `--again` says which it is and exits with 0 where the
+ * report is the one its files give, with 1 where the archive holds no such report, and with 2
+ * where nothing was found out: the archive is not there as an ordinary file, a verdict could
+ * not be made, or it was not called as above. A 2 is no finding about the archive.
+ *
+ * It says of an archive that its report is what its files give under this checkout, and
+ * nothing more: not which run the archive is of, which is GitHub's word and asked elsewhere,
+ * and not that the report counts for anything, which is the gate's to say (gate.js).
+ *
  * **What it prints is its own words.** Where there is no report to qualify it says which of
  * three things is so (`NoReport`), and of a report that is not valid how many things are wrong
- * with it, not what they are: a problem can name a field of the file. Where anything else
- * stopped it, it says the stage and a code, each of a fixed list (`STAGES`, and
- * sandbox/stopped.js), and nothing of the error.
+ * with it, not what they are: a problem can name a field of the file. Of an archive it says
+ * one of `AGAIN_PROBLEMS`. Where anything else stopped it, it says the stage and a code, each
+ * of a fixed list (`STAGES`, and sandbox/stopped.js), and nothing of the error.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -67,6 +85,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { filesOf } from "./artifact.js";
 import { loadGate } from "./gate.js";
 import { readLock } from "./install-agents.js";
 import { JOB_FIELDS, jobProblems, sameJob } from "./job.js";
@@ -100,7 +119,7 @@ export const VERDICTS = {
 export const EVIDENCE_BYTES = 64 * 1024 * 1024;
 
 /** Where the program can be stopped by an error: one of these is said, with a code. */
-export const STAGES = ["checkout", "evidence", "verdicts", "writing"];
+export const STAGES = ["checkout", "evidence", "artifact", "verdicts", "writing"];
 
 /**
  * There is no report to qualify. The message is one of this file's own sentences, with a
@@ -254,6 +273,78 @@ export function readEvidence(dir) {
   return files;
 }
 
+/** Where a run's artifact holds the files of its evidence, and its qualified report. */
+export const ARTIFACT = { evidence: "evidence/", qualified: "qualified.json" };
+
+/** The most of an artifact that is read: the report and each file of its evidence, at their most. */
+export const ARTIFACT_BYTES = (Object.keys(EVIDENCE_FILES).length + 2) * EVIDENCE_BYTES;
+
+/**
+ * Why an artifact holds no qualified report that its files give. Each is a sentence of this
+ * file's own; `files` is followed by which of `NoReport`'s three things is so.
+ */
+export const AGAIN_PROBLEMS = {
+  archive: "the artifact cannot be read as an archive",
+  absent: `the artifact holds no ${ARTIFACT.qualified}`,
+  files: "the artifact's files give no qualified report",
+  different: "the artifact's qualified report is not the one its files give",
+};
+
+/**
+ * The qualified report of the artifact `zip` (an archive's bytes), made again from the
+ * evidence files in it: `{ report }` where that is, byte for byte, the qualified report the
+ * artifact holds, and `{ problem }`, one of `AGAIN_PROBLEMS`, where it is not or none could be
+ * made. `gate`, `lockSha256` and `verdict` are `qualify`'s, and this side's own. Throws where
+ * a verdict could not be made: that is a fault of this side, and no finding about the
+ * artifact.
+ */
+export function madeAgain({ zip, gate, lockSha256, verdict = jqVerdict }) {
+  const names = Object.values(EVIDENCE_FILES);
+  let read;
+  try {
+    read = filesOf(zip, [ARTIFACT.qualified, ...names.map((name) => `${ARTIFACT.evidence}${name}`)], {
+      limit: EVIDENCE_BYTES,
+    });
+  } catch {
+    // Which way it cannot be read is artifact.js's to know. Here it is one thing.
+    return { problem: AGAIN_PROBLEMS.archive };
+  }
+  const given = read[ARTIFACT.qualified];
+  if (given === null) return { problem: AGAIN_PROBLEMS.absent };
+  let made;
+  try {
+    made = qualify({
+      files: Object.fromEntries(names.map((name) => [name, read[`${ARTIFACT.evidence}${name}`]])),
+      gate,
+      lockSha256,
+      verdict,
+    });
+  } catch (error) {
+    if (!(error instanceof NoReport)) throw error;
+    return { problem: `${AGAIN_PROBLEMS.files}: ${error.message}` };
+  }
+  return Buffer.from(bytesOf(made), "utf8").equals(given) ? { report: made } : { problem: AGAIN_PROBLEMS.different };
+}
+
+/**
+ * The bytes of the file at `path`, where it is an ordinary file itself (no link is followed)
+ * of at most `ARTIFACT_BYTES`. Throws with a code where it is not.
+ */
+export function readArtifact(path) {
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const found = fstatSync(fd);
+    if (!found.isFile()) throw Object.assign(new Error("not an ordinary file"), { code: "EINVAL" });
+    if (found.size > ARTIFACT_BYTES) throw Object.assign(new Error("too large"), { code: "FAILED" });
+    const bytes = readFileSync(fd);
+    if (bytes.length > ARTIFACT_BYTES) throw Object.assign(new Error("too large"), { code: "FAILED" });
+    return bytes;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /** A qualified report's evidence and reasons as lines. Everything printed is this file's own words. */
 export function render(qualified) {
   const { evidence, diagnostic, qualifies } = qualified;
@@ -272,12 +363,43 @@ function main() {
   let values;
   try {
     ({ values } = parseArgs({
-      options: { evidence: { type: "string" }, out: { type: "string" }, "of-another-job": { type: "string" } },
+      options: {
+        evidence: { type: "string" },
+        out: { type: "string" },
+        "of-another-job": { type: "string" },
+        again: { type: "string" },
+      },
     }));
   } catch {
     values = {};
   }
-  if (values["of-another-job"] && !values.evidence && !values.out) {
+  const USAGE =
+    "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> | qualify.js --again <artifact.zip>\n";
+  if (values.again && !values.evidence && !values.out && !values["of-another-job"]) {
+    let stage = "checkout";
+    let again;
+    try {
+      const gate = loadGate();
+      const lockSha256 = readLock().sha256;
+      stage = "artifact";
+      const zip = readArtifact(values.again);
+      stage = "verdicts";
+      again = madeAgain({ zip, gate, lockSha256 });
+    } catch (error) {
+      // No finding about the archive: a stage and a code, and nothing of the error.
+      process.stderr.write(
+        `Nothing was found out of the artifact: it stopped at ${where(stoppedAt(STAGES, stage, error))}.\n`,
+      );
+      process.exit(2);
+    }
+    process.stdout.write(
+      again.report
+        ? `The artifact's qualified report is the one its files give.\n${render(again.report)}\n`
+        : `The artifact holds no report that counts: ${again.problem}.\n`,
+    );
+    process.exit(again.report ? 0 : 1);
+  }
+  if (values["of-another-job"] && !values.evidence && !values.out && !values.again) {
     let qualified;
     try {
       qualified = JSON.parse(readFileSync(values["of-another-job"], "utf8"));
@@ -292,8 +414,8 @@ function main() {
     );
     process.exit(said.length === 0 ? 0 : 1);
   }
-  if (!values.evidence || !values.out || values["of-another-job"]) {
-    process.stderr.write("usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file>\n");
+  if (!values.evidence || !values.out || values["of-another-job"] || values.again) {
+    process.stderr.write(USAGE);
     process.exit(2);
   }
   let stage = "checkout";
