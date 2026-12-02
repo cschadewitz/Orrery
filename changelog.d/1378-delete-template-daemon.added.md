@@ -1,1 +1,2 @@
 - **protocol, daemon:** `templates.delete` (protocol 2.21): delete a prompt template file. The daemon refuses while any workflow step or template still uses it, naming those uses, and also refuses while a configured workflow or template cannot be parsed to check; `validateOnly` returns that review (`usedBy`, `unchecked`) without deleting.
+- **protocol:** `operator.discover` allows up to 256 `operations` (was 100): with `templates.delete` the method table passes 100, and a full grant's discovery would no longer parse.

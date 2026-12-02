@@ -22,7 +22,11 @@ export const OperatorDiscoverySchema = z.object({
   principalId: OperatorIdSchema,
   authentication: z.literal("credential"),
   scope: OperatorScopeSchema,
-  operations: z.array(z.string().max(80)).max(100),
+  /**
+   * The methods this principal may call. Bounded well above the method table (about 100 since
+   * 2.21, #1378), so a new method does not make discovery itself fail to parse.
+   */
+  operations: z.array(z.string().max(80)).max(256),
   collections: z.array(z.string().max(80)).max(20),
   asOf: z.iso.datetime(),
 });
