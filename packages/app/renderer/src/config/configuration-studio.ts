@@ -127,7 +127,13 @@ export class ConfigurationStudio {
    * editor still holds the state it left: one sentence for the whole act, never one per step.
    */
   private combined: { sequence: number; phase: EditorSnapshot["phase"]; message: string } | undefined;
-  /** An Apply of the saved revision that this window did not save, in flight (see `savedNotActive`). */
+  /**
+   * The revision this window last wrote through its own reviewed (and, for a policy change,
+   * confirmed) save. It outlives `saved`, which a reread clears, so an Apply the daemon never
+   * answered can be recovered for exactly these bytes and no others (#1363).
+   */
+  private reviewedRevision: string | undefined;
+  /** A recovery Apply of this window's own reviewed revision, in flight (see `savedNotActive`). */
   private applyingSaved = false;
   private reopenSequence = 0;
   private disposed = false;
@@ -228,6 +234,8 @@ export class ConfigurationStudio {
       if (this.dirty) return "Save the reviewed draft before applying it.";
       // Nothing saved waits to be applied: say why, rather than asking for a save that already happened (#1210).
       if (!this.saved && this.savedNotActive) return undefined;
+      if (!this.saved && this.pendingUnreviewed)
+        return "A saved configuration this window did not review is waiting to be applied. Apply it where it was saved, or review a change here and choose Save and apply.";
       if (!this.saved)
         return this.lastApply === "restart-required"
           ? restartStep(this.bridge)
@@ -325,6 +333,7 @@ export class ConfigurationStudio {
     this.saved = result.generation
       ? { revision: result.document.revision, generation: result.generation.activeGeneration }
       : undefined;
+    this.reviewedRevision = result.document.revision;
     this.lastApply = undefined;
     this.bindForReopening(result.document);
   }
@@ -606,10 +615,19 @@ export class ConfigurationStudio {
   }
   /**
    * Whether an Apply is waiting with nothing in this window to save (#1363): the saved file is
-   * not the active one, as after an Apply the daemon did not answer and a reread. Apply then
-   * applies the saved revision the daemon reports, against its own active generation.
+   * not the active one, as after an Apply the daemon did not answer and a reread, and the saved
+   * file is the very revision this window reviewed and wrote. Apply then applies that revision
+   * against the daemon's own active generation. A pending revision from anywhere else (another
+   * window, a hand edit, `orca config`) is never offered here: its bytes were not reviewed.
    */
   get savedNotActive(): boolean {
+    return this.pendingSaved && this.reviewedRevision === this.data.config.revision;
+  }
+  /** A saved revision is waiting to be applied, but it is not one this window reviewed (#1363). */
+  get pendingUnreviewed(): boolean {
+    return this.pendingSaved && this.reviewedRevision !== this.data.config.revision;
+  }
+  private get pendingSaved(): boolean {
     const generation = this.data.generation;
     return (
       !this.saved &&

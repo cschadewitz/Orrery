@@ -369,6 +369,14 @@ function setup({
       for (const listener of targets) listener(target);
     },
     applies: () => applyCount,
+    /** Another source (a second window, a hand edit) saves a revision the daemon has not applied. */
+    saveElsewhere: () => {
+      data = {
+        ...data,
+        config: { ...data.config, revision: "elsewhere-revision" },
+        generation: { ...data.generation!, savedRevision: "elsewhere-revision", state: "pending" },
+      };
+    },
     resolveIdentity: () => {
       target = { ...target, identity: { workspaceId: "workspace", instanceId: "daemon" } };
       for (const listener of targets) listener(target);
@@ -693,6 +701,40 @@ describe("one Save and apply (#1363)", () => {
     await screen.findByText("Applied. New launches use the saved configuration.");
     expect(f.applies()).toBe(2);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull());
+  });
+
+  it("recovers only this window's own reviewed revision: the apply names exactly it", async () => {
+    const f = setup({ applyOutcome: "lost" });
+    await saveAndApply();
+    await screen.findByText(/^Saved, but not active: the daemon did not confirm the apply\./);
+    fireEvent.click(screen.getByRole("button", { name: "Read current configuration" }));
+    const apply = await screen.findByRole("button", { name: "Apply saved configuration" });
+    await waitFor(() => expect(apply.getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(apply);
+    // The apply mock checks expectedRevision is "reviewed-revision", the bytes this window saved.
+    await screen.findByText("Applied. New launches use the saved configuration.");
+    expect(f.applies()).toBe(2);
+  });
+
+  it("offers no Apply for a pending revision another source saved, even after this window's own save", async () => {
+    const f = setup({ applyOutcome: "lost" });
+    await saveAndApply();
+    await screen.findByText(/^Saved, but not active: the daemon did not confirm the apply\./);
+    f.saveElsewhere();
+    fireEvent.click(screen.getByRole("button", { name: "Read current configuration" }));
+    await screen.findByText(/^A saved configuration this window did not review is waiting to be applied\./);
+    expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
+    expect(f.applies()).toBe(1);
+  });
+
+  it("offers no Apply for a pending revision found on opening, which this window never reviewed", async () => {
+    const f = setup();
+    await screen.findByRole("group", { name: "Configuration" });
+    f.saveElsewhere();
+    fireEvent.click(screen.getByRole("button", { name: "Read current configuration" }));
+    await screen.findByText(/^A saved configuration this window did not review is waiting to be applied\./);
+    expect(screen.queryByRole("button", { name: "Apply saved configuration" })).toBeNull();
+    expect(f.applies()).toBe(0);
   });
 
   it("starts a new draft on the next edit, with nothing left to apply", async () => {

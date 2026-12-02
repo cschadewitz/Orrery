@@ -380,6 +380,8 @@ export function ConfigurationStudioSurface({
                       Apply saved configuration
                     </Button>
                   )}
+                  {/* Saved elsewhere and not active: this window offers no Apply for bytes it did not review. */}
+                  {studio.pendingUnreviewed && <Text style="caption">{studio.reason("apply")}</Text>}
                   <Button
                     disabled={studio.busy}
                     onClick={() => {
