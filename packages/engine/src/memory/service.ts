@@ -403,32 +403,43 @@ export class MemoryService {
     entryId: string,
     options: { forgotten?: boolean } = {},
   ): Promise<{ entry?: MemoryEntry; owner: MemoryOwner; journalId: string; live: boolean }> {
-    const journals: { id: string; read: () => Promise<MemoryEvent[]>; state: () => Promise<MemoryState> }[] = [
-      {
-        id: this.options.workspace,
-        read: () => this.journal.read(this.options.workspace),
-        state: () => this.journal.state(this.options.workspace),
-      },
-    ];
+    // The workspace journal first, tombstones included; the home is opened only when the entry is
+    // not there, so a home that cannot be opened never blocks a workspace entry.
+    const look = async (
+      id: string,
+      read: () => Promise<MemoryEvent[]>,
+      stateOf: () => Promise<MemoryState>,
+    ): Promise<{ entry?: MemoryEntry; owner: MemoryOwner; journalId: string; live: boolean } | undefined> => {
+      const state = await stateOf();
+      const entry = state.entries[entryId];
+      if (entry) return { entry, owner: entry.owner, journalId: id, live: true };
+      if (!options.forgotten || !state.forgotten[entryId]) return undefined;
+      for (const event of await read()) {
+        const added =
+          event.type === "memory.added"
+            ? event.payload.entry
+            : event.type === "memory.redacted" && event.payload.was === "memory.added"
+              ? event.payload.entry
+              : undefined;
+        if (added?.id === entryId) return { owner: added.owner, journalId: id, live: false };
+      }
+      return undefined;
+    };
+    const workspace = this.options.workspace;
+    const here = await look(
+      workspace,
+      () => this.journal.read(workspace),
+      () => this.journal.state(workspace),
+    );
+    if (here) return here;
     if (this.options.home) {
       const home = await this.openHome();
-      journals.push({ id: `home:${home.id}`, read: () => home.read(), state: () => home.state() });
-    }
-    for (const journal of journals) {
-      const state = await journal.state();
-      const entry = state.entries[entryId];
-      if (entry) return { entry, owner: entry.owner, journalId: journal.id, live: true };
-      if (options.forgotten && state.forgotten[entryId]) {
-        for (const event of await journal.read()) {
-          const added =
-            event.type === "memory.added"
-              ? event.payload.entry
-              : event.type === "memory.redacted" && event.payload.was === "memory.added"
-                ? event.payload.entry
-                : undefined;
-          if (added?.id === entryId) return { owner: added.owner, journalId: journal.id, live: false };
-        }
-      }
+      const there = await look(
+        `home:${home.id}`,
+        () => home.read(),
+        () => home.state(),
+      );
+      if (there) return there;
     }
     return refuse("not-found", `no memory entry ${entryId}`, { entryId });
   }

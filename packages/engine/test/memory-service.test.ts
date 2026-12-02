@@ -321,6 +321,27 @@ describe("review fixes (#1395)", () => {
     expect(await memory.forget(owner, entry.id)).toEqual({ forgotten: false, purged: 0 });
   });
 
+  it("a home that cannot be opened never blocks forgetting a workspace entry, or finishing its purge", async () => {
+    const stores = sealedStores();
+    const journal = stores.memory!;
+    const purge = journal.purge.bind(journal);
+    let fail = true;
+    journal.purge = async (journalId, entryId) => {
+      if (fail) {
+        fail = false;
+        throw new Error("disk went away");
+      }
+      return purge(journalId, entryId);
+    };
+    const memory = service(stores, { home: () => Promise.reject(new Error("home is damaged")) });
+    const entry = await memory.add(owner, note("workspace text"));
+    await expect(memory.forget(owner, entry.id)).rejects.toThrow("disk went away");
+    expect(await memory.forget(owner, entry.id)).toEqual({ forgotten: false, purged: 1 });
+    expect(JSON.stringify(await journal.read(WORKSPACE))).not.toContain("workspace text");
+    // An id in neither journal still has to look in the home, and says why it could not.
+    await expect(memory.forget(owner, "mem_elsewhere")).rejects.toThrow("home is damaged");
+  });
+
   it("does not let another person finish a forget of an entry that was not theirs", async () => {
     const stores = sealedStores();
     const memory = service(stores);
