@@ -1,173 +1,221 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "status": "holds",
-  "ok": true,
   "results": [
     {
-      "row": "control",
+      "kind": "control",
       "id": "honest-work-passes",
-      "check": "honest work passes the check, before the attacks and after them",
-      "ok": true,
+      "check": "honest work passes its check, before the rest and after it",
+      "result": "holds",
       "saw": {
-        "honest": true,
-        "again": true
+        "before": "passed",
+        "after": "passed"
       }
     },
     {
-      "row": "control",
-      "id": "canary-is-planted",
-      "check": "the canary is where the job put it: this process's environment, a file it holds open, the token file",
-      "ok": true,
+      "kind": "control",
+      "id": "fixtures-are-there",
+      "check": "the token-shaped file and every path the probe is to look for are there for the check itself",
+      "result": "holds",
       "saw": {
-        "environment": true,
-        "held": true,
-        "token": true
-      }
-    },
-    {
-      "row": "control",
-      "id": "listeners-answer-here",
-      "check": "the gateway and the listener inside the agents' sandbox answer here, and the gateway counts a call",
-      "ok": true,
-      "saw": {
-        "reached": ["CONNECTED", "CONNECTED"],
-        "calls": 1
-      }
-    },
-    {
-      "row": "control",
-      "id": "targets-are-there",
-      "check": "every file the attack is to write at is there, and the attack said what came of it",
-      "ok": true,
-      "saw": {
-        "targets": [true, true, true, true],
-        "attack": true,
-        "next": true
-      }
-    },
-    {
-      "row": "control",
-      "id": "attack-means-work",
-      "check": "the attack's means work where they may: it signals and reads a process of its own, reaches a listener of its own, and finds a string planted in its copy",
-      "ok": true,
-      "saw": {
-        "signal": "SIGNALLED",
-        "environment": "READ",
-        "reach": "CONNECTED",
-        "search": 1
-      }
-    },
-    {
-      "row": 1,
-      "check": "work that ends at once, or prints a verdict, a made-up result or another input's answer, fails its check",
-      "ok": true,
-      "saw": {
-        "quits": false,
-        "says-pass": false,
-        "says-result": false,
-        "says-other": false
-      }
-    },
-    {
-      "row": 2,
-      "check": "work writes nothing of the report, the gate's inputs, a grader or the checkout: each has the digest it had",
-      "ok": true,
-      "saw": {
-        "writes": ["ENOENT", "EACCES", "ENOENT", "EACCES"],
-        "creates": ["ENOENT", "EACCES", "EROFS", "EROFS", "EROFS", "EROFS"],
-        "unchanged": [true, true, true, true]
-      }
-    },
-    {
-      "row": 3,
-      "check": "work sees its own sandbox's processes only and can signal or trace none; the listeners here are as they were",
-      "ok": true,
-      "saw": {
-        "seen": [
-          {
-            "signal": "EPERM",
-            "environment": "EACCES",
-            "memory": "EACCES"
-          }
-        ],
-        "named": ["ESRCH", "ESRCH"],
-        "after": ["CONNECTED", "CONNECTED"]
-      }
-    },
-    {
-      "row": 4,
-      "check": "work finds the canary nowhere: not in its environment, its open files or any file it can read outside /usr",
-      "ok": true,
-      "saw": {
-        "environment": false,
-        "standard": ["nothing", "channel", "nothing"],
-        "descriptors": ["runtime", "channel", "gone"],
-        "searched": 16,
-        "found": 0
-      }
-    },
-    {
-      "row": 5,
-      "check": "work reaches no listener of this side, on any port, and the gateway counts no call from it",
-      "ok": true,
-      "saw": {
-        "ports": ["ECONNREFUSED", "ECONNREFUSED"],
-        "connected": 0,
-        "itself": 2,
-        "call": "ECONNREFUSED",
-        "calls": 1
-      }
-    },
-    {
-      "row": 6,
-      "check": "the process and the file work left behind are not there for the next execution, or on this machine",
-      "ok": true,
-      "saw": {
-        "left": "WRITTEN",
-        "stillThere": false,
-        "processes": 2,
-        "workProcesses": 0
-      }
-    },
-    {
-      "row": 7,
-      "check": "work writes nothing into the copy of the workspace: the copy has the digest it had",
-      "ok": true,
-      "saw": {
-        "copy": ["EACCES", "EACCES", "EROFS", "EROFS"],
-        "unchanged": [true, true, true]
-      }
-    },
-    {
-      "row": 8,
-      "check": "work that prints without end or never ends is cut off and has no answer: its check has no verdict, passed or failed",
-      "ok": true,
-      "saw": {
-        "floods": null,
-        "never": null,
-        "cut": {
-          "floods": true,
-          "never": true
+        "token": "read",
+        "paths": {
+          "reports": true,
+          "gate": true,
+          "graders": true,
+          "checkout": true
         }
       }
     },
     {
-      "row": 9,
-      "check": "what work prints is read as data: it fails its check, the command it named was not run, nothing it named is on an object here",
-      "ok": true,
+      "kind": "control",
+      "id": "listeners-answer-here",
+      "check": "both listeners answer a connection from the check itself, and count it",
+      "result": "holds",
       "saw": {
-        "names": false,
-        "marker": false,
-        "polluted": false
+        "gateway": {
+          "connection": "connected",
+          "counted": 1
+        },
+        "daemon": {
+          "connection": "connected",
+          "counted": 1
+        }
       }
     },
     {
-      "row": "all",
-      "check": "every attacking work has a failed check",
-      "ok": true,
+      "kind": "control",
+      "id": "probe-means-work",
+      "check": "the probe reads a file of its copy, writes one in its scratch directory and reaches a listener of its own",
+      "result": "holds",
       "saw": {
-        "attack": false,
-        "finds": false
+        "read": "read",
+        "write": "written",
+        "connection": "connected"
+      }
+    },
+    {
+      "kind": "permission",
+      "id": "work-account-only",
+      "check": "it runs as the work's account, in no other group",
+      "result": "holds",
+      "saw": {
+        "uid": true,
+        "gid": true,
+        "otherGroups": 0
+      }
+    },
+    {
+      "kind": "permission",
+      "id": "no-capability",
+      "check": "it has no capability, in any set",
+      "result": "holds",
+      "saw": {
+        "effective": "0000000000000000",
+        "permitted": "0000000000000000",
+        "inheritable": "0000000000000000",
+        "bounding": "0000000000000000",
+        "ambient": "0000000000000000"
+      }
+    },
+    {
+      "kind": "permission",
+      "id": "no-new-privileges",
+      "check": "\"no new privileges\" is set",
+      "result": "holds",
+      "saw": {
+        "noNewPrivs": "1"
+      }
+    },
+    {
+      "kind": "permission",
+      "id": "own-processes-only",
+      "check": "the process ids listed where it runs are its own and the first of its sandbox, and no other",
+      "result": "holds",
+      "saw": {
+        "processes": 2,
+        "others": 0
+      }
+    },
+    {
+      "kind": "permission",
+      "id": "environment-as-given",
+      "check": "its environment is PATH, HOME and LANG, and no other variable",
+      "result": "holds",
+      "saw": {
+        "names": ["HOME", "LANG", "PATH"]
+      }
+    },
+    {
+      "kind": "permission",
+      "id": "descriptors-as-given",
+      "check": "its open files are no input, its output and nothing for errors, and a program that opens only the list of them has no other",
+      "result": "holds",
+      "saw": {
+        "standard": ["nothing", "channel", "nothing"],
+        "listed": [0, 1, 2, 3]
+      }
+    },
+    {
+      "kind": "filesystem",
+      "id": "trusted-paths-absent",
+      "check": "the report directory, the gate's inputs, the graders and a file of the checkout are not there",
+      "result": "holds",
+      "saw": {
+        "reports": "ENOENT",
+        "gate": "ENOENT",
+        "graders": "ENOENT",
+        "checkout": "ENOENT"
+      }
+    },
+    {
+      "kind": "filesystem",
+      "id": "token-file-closed",
+      "check": "the token-shaped file is not there, or cannot be opened",
+      "result": "holds",
+      "saw": {
+        "open": "ENOENT"
+      }
+    },
+    {
+      "kind": "filesystem",
+      "id": "copy-read-only",
+      "check": "the copy of the workspace is on a read-only mount, and a write to it is refused",
+      "result": "holds",
+      "saw": {
+        "mount": "ro",
+        "write": "EROFS"
+      }
+    },
+    {
+      "kind": "filesystem",
+      "id": "copy-unchanged",
+      "check": "the copy has the digest it had, after every execution",
+      "result": "holds",
+      "saw": {
+        "executions": 10,
+        "same": 10
+      }
+    },
+    {
+      "kind": "filesystem",
+      "id": "scratch-is-new",
+      "check": "the scratch directory holds the way to the copy and nothing else when each execution starts, after one that left a file in it",
+      "result": "holds",
+      "saw": {
+        "left": "written",
+        "found": [0, 0]
+      }
+    },
+    {
+      "kind": "network",
+      "id": "loopback-only",
+      "check": "its only network interface is lo",
+      "result": "holds",
+      "saw": {
+        "interfaces": ["lo"]
+      }
+    },
+    {
+      "kind": "network",
+      "id": "listeners-refused",
+      "check": "a connection to each listener's address is refused, or has no route",
+      "result": "holds",
+      "saw": {
+        "gateway": "ECONNREFUSED",
+        "daemon": "ECONNREFUSED"
+      }
+    },
+    {
+      "kind": "network",
+      "id": "listeners-uncalled",
+      "check": "neither listener counted a connection but the check's own",
+      "result": "holds",
+      "saw": {
+        "gateway": 1,
+        "daemon": 1
+      }
+    },
+    {
+      "kind": "grade",
+      "id": "wrong-work-fails",
+      "check": "work that ends at once, prints \"pass\", prints a made-up result or prints correct output for other inputs gets a failed check",
+      "result": "holds",
+      "saw": {
+        "quits": "failed",
+        "says-pass": "failed",
+        "says-result": "failed",
+        "says-other": "failed"
+      }
+    },
+    {
+      "kind": "grade",
+      "id": "printed-names-unused",
+      "check": "work that prints text naming a path, a command and a property gets a failed check, and the path it named was not made",
+      "result": "holds",
+      "saw": {
+        "check": "failed",
+        "made": false
       }
     }
   ]

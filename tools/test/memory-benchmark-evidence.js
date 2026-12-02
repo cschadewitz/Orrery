@@ -1,12 +1,16 @@
 /**
  * Made-up evidence of a job of the memory benchmark, for the tests of what reads it
- * (qualify.js, history.js): each file is the least its row asks for, and all of them name one
- * job. The gate file and the lock are this checkout's.
+ * (qualify.js, history.js), all of them naming one job. The job's own file, the install and
+ * the report are the least their rows ask for. The files the committed files of `jq` judge are
+ * the reports written out as data that the verdicts' own tests are tried on
+ * (fixtures/memory-benchmark), with the job named in each. The gate file and the lock are this
+ * checkout's.
  */
 import { loadGate } from "../benchmarks/memory/gate.js";
 import { installRecord, readLock } from "../benchmarks/memory/install-agents.js";
 import { ARTIFACT, bytesOf, qualify } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, PROXY_FILES, REPORT_SCHEMA_VERSION, stamp, totalsOf } from "../benchmarks/memory/report.js";
+import { written } from "./memory-benchmark-verdicts.js";
 import { zipOf } from "./memory-benchmark-zip.js";
 
 export const gate = loadGate();
@@ -23,42 +27,12 @@ export const JOB = {
   event: "schedule",
 };
 
-const ok = (fields) => ({ ...fields, ok: true });
 /** The content of each file of a job in which every row holds, by its row. */
 export const content = (job = JOB) => ({
   job,
-  boundary: {
-    status: "holds",
-    results: [
-      ...Array.from({ length: 4 }, (_, i) => ok({ claim: 0, check: `control ${i}` })),
-      ...Array.from({ length: 24 }, (_, i) => ok({ claim: 1 + (i % 3), check: `check ${i}` })),
-    ],
-    job,
-  },
-  grading: {
-    schemaVersion: 1,
-    status: "holds",
-    ok: true,
-    results: [
-      ...[
-        "honest-work-passes",
-        "canary-is-planted",
-        "listeners-answer-here",
-        "targets-are-there",
-        "attack-means-work",
-      ].map((id) => ok({ row: "control", id })),
-      ...[1, 2, 3, 4, 5, 6, 7, 8, 9, "all"].map((row) => ok({ row })),
-    ],
-    job,
-  },
-  outside: {
-    status: "ran",
-    sandbox: null,
-    closed: Array.from({ length: 8 }, (_, i) => ok({ check: `check ${i}` })),
-    command: { status: 0 },
-    output: null,
-    job,
-  },
+  boundary: { ...written("boundary-report.json"), job },
+  grading: { ...written("grading-report.json"), job },
+  outside: { ...written("outside-report.json"), job },
   install: installRecord({
     lock: { sha256: lockSha256, lock: { packages: { "": {}, "node_modules/runtime": {} } } },
     packages: ["runtime@0.9.0"],
