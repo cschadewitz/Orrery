@@ -162,4 +162,29 @@ describe.skipIf(!CODEX)("the driver against the real pinned Codex", () => {
       await session.close();
     }
   }, 120_000);
+
+  it("asks Codex for a typed result and returns its final answer (#1172)", async () => {
+    const schema = {
+      type: "object",
+      properties: { approve: { type: "boolean" } },
+      required: ["approve"],
+      additionalProperties: false,
+    };
+    model.finalText = '{"approve":true}';
+    model.requests.length = 0;
+    try {
+      const session = await driverSession();
+      try {
+        const result = await session.prompt(script(), { timeoutMs: 60_000, outputSchema: schema });
+        expect(result).toMatchObject({ stopReason: "end_turn", finalAnswer: '{"approve":true}' });
+      } finally {
+        await session.close();
+      }
+      // Codex handed the schema to the model as the response format.
+      const formats = model.requests.map((r) => (JSON.parse(r) as { text?: { format?: unknown } }).text?.format);
+      expect(formats).toContainEqual(expect.objectContaining({ type: "json_schema", schema }));
+    } finally {
+      delete model.finalText;
+    }
+  }, 120_000);
 });

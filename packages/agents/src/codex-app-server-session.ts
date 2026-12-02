@@ -726,6 +726,8 @@ interface ActiveTurn {
   finishedEarly: Map<string, unknown>;
   /** Agent message items that streamed deltas, so their completion does not repeat the text. */
   streamed: Set<string>;
+  /** The text of the turn's last completed agent message that is not commentary (#1172). */
+  finalAnswer?: string;
   cancelReason?: string;
   /** Aborted when the turn is cancelled or ends: an ask still open then is no longer answered by anyone. */
   asks: AbortController;
@@ -1455,6 +1457,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         }
         if (method === "item/completed" && item.type === "agentMessage" && !active?.streamed.has(item.id) && item.text)
           emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: item.text } });
+        // The turn's final answer (#1172): its last message that Codex does not mark as commentary.
+        if (
+          method === "item/completed" &&
+          item.type === "agentMessage" &&
+          item.phase !== "commentary" &&
+          active &&
+          (active.turnId === undefined || params.turnId === active.turnId)
+        )
+          active.finalAnswer = item.text;
         const update = codexItemUpdate(item, method === "item/started" ? "started" : "completed");
         if (update) emit(update);
         return;
@@ -2281,6 +2292,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     closed,
     terminated,
     promptCapabilities: { embeddedContext: false },
+    structuredOutput: true,
 
     prompt: (input, options: PromptOptions = {}) =>
       redacted(async (): Promise<TurnResult> => {
@@ -2394,6 +2406,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             input: blocks.map((b) => ({ type: "text", text: (b as { text: string }).text, text_elements: [] })),
             ...(model ? { model } : {}),
             ...(effort ? { effort } : {}),
+            ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
           });
           start.catch(() => undefined);
           let answer: unknown;
@@ -2425,7 +2438,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           }
           const finished = await ended;
           const stopReason = codexStopReason(agent.id, finished, limitsSince(limitsAtStart));
-          if (stopReason !== "cancelled") return { stopReason, durationMs: clock.now() - started };
+          if (stopReason !== "cancelled")
+            return {
+              stopReason,
+              durationMs: clock.now() - started,
+              ...(options.outputSchema && turn.finalAnswer !== undefined ? { finalAnswer: turn.finalAnswer } : {}),
+            };
           // The turn ended: its cancel grace is over, and what remains is whether its commands did.
           if (turn.grace) clearTimeout(turn.grace);
           return { stopReason, durationMs: clock.now() - started, cancel: await cancelOutcome(turn) };

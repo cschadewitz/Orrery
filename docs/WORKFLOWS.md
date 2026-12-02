@@ -752,6 +752,39 @@ agents:
   When it elapses ORCA sends `session/cancel`; an agent that does not end the turn within
   its `cancelGraceMs` (default 10s) is killed and the step fails with `AGENT_TRANSPORT`.
 
+## Typed step results (`output`)
+
+An agent step can ask for its result as JSON of a given shape instead of a file (#1172). Give
+`output.schema` a JSON Schema whose root is `type: object`; the agent's final answer must match
+it. ORCA asks the agent for that shape, checks the answer, and records it as an artifact with
+media type `application/json`, of `output.kind` (default `generic`) and named `output.name`
+(default: the node id). Its fields are the artifact's data, so the next step reads them as
+`inputs.<name>.data.<field>`.
+
+```yaml
+verdict:
+  type: agent
+  agent: { role: reviewer }
+  prompt: "Review the change."
+  output:
+    kind: decision
+    schema:
+      type: object
+      properties: { approve: { type: boolean }, reason: { type: string } }
+      required: [approve, reason]
+      additionalProperties: false
+```
+
+- An answer that is not JSON, or JSON of another shape, fails the step with `ARTIFACT_INVALID`.
+  It is not asked for again: `maxFollowUps` covers `produces` files only.
+- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) can ask for a
+  shape. On any other agent the step fails with `NOT_SUPPORTED` before a prompt is sent.
+- `output` needs `completion.mode: turn-end`: an `artifact-present` step is cancelled before its
+  final answer.
+- A step can declare both `output` and `produces`; the files are collected first.
+- Codex passes the schema to the model as a strict response format, so give every property in
+  `required` and set `additionalProperties: false`, as above.
+
 ## Agent session caps
 
 Nothing limits how many agent sessions a daemon opens unless you say so: `parallel`

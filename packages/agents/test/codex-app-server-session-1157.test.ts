@@ -1161,6 +1161,35 @@ describe("a turn", () => {
   const item = (peer: Peer, method: "item/started" | "item/completed", it: Record<string, unknown>) =>
     peer.notify(method, { threadId: "thr_1", turnId: "t", item: it });
 
+  it("asks for a typed result with outputSchema and returns the final answer, not commentary or another turn's (#1172)", async () => {
+    const schema = { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] };
+    const s = scriptedHost(
+      turnPlaying((peer, turnId) => {
+        const done = (id: string, text: string, phase: string | null, turn = turnId) =>
+          peer.notify("item/completed", {
+            threadId: "thr_1",
+            turnId: turn,
+            item: { type: "agentMessage", id, text, phase },
+          });
+        done("m1", "looking", "commentary");
+        done("m2", '{"ok":true}', "final_answer");
+        done("m3", "from a turn ORCA cancelled", null, "turn_old");
+      }),
+    );
+    const session = await open(s.host);
+    expect(session.structuredOutput).toBe(true);
+    await expect(session.prompt("go", { outputSchema: schema })).resolves.toMatchObject({
+      stopReason: "end_turn",
+      finalAnswer: '{"ok":true}',
+    });
+    expect(s.peer.received.find((m) => m.method === "turn/start")?.params).toMatchObject({ outputSchema: schema });
+    // A turn that asked for no shape sends none and returns no final answer.
+    const plain = await session.prompt("again");
+    expect(plain.finalAnswer).toBeUndefined();
+    expect(s.peer.received.filter((m) => m.method === "turn/start")[1]?.params).not.toHaveProperty("outputSchema");
+    await session.close();
+  });
+
   it("reports a message, a command and a patch as ACP updates, then end_turn", async () => {
     const cmd = {
       type: "commandExecution",
