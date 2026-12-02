@@ -456,34 +456,38 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             },
           };
         // What is stored is the run's redacted form (#336): a secret value the agent read is
-        // replaced before recording. That form must still match, or the step fails unrecorded.
-        const content = JSON.stringify(checked.value, null, 2);
-        const safe = ctx.run.redactRuntimeSecrets(content);
-        if (safe !== content) {
-          const stored = checkStepOutput(spec.output.schema, safe);
-          if ("problem" in stored)
-            return {
-              kind: "failed",
-              error: {
-                code: "ARTIFACT_INVALID",
-                message:
-                  `step ${ctx.nodeId}: the agent's final answer holds a secret value of this run, and once ` +
-                  `ORCA redacts it the answer no longer matches the output schema, so it is not recorded`,
-                details: { nodeId: ctx.nodeId, stopReason },
-              },
-            };
+        // replaced as the artifact is recorded. The check runs there, on exactly the bytes
+        // stored, so an answer that no longer matches once redacted fails the step unrecorded.
+        const output = spec.output;
+        let recorded: Artifact;
+        try {
+          recorded = await ctx.recordArtifact(
+            {
+              kind: output.kind,
+              name: output.name ?? ctx.nodeId,
+              path: "",
+              mediaType: "application/json",
+              required: true,
+            },
+            JSON.stringify(checked.value, null, 2),
+            {
+              parents: inputs.map((i) => i.id),
+              agentSessionId: session.id,
+              agentId: session.agentId,
+              check: (stored) =>
+                "problem" in checkStepOutput(output.schema, stored)
+                  ? `step ${ctx.nodeId}: the agent's final answer holds a secret value of this run, and once ` +
+                    `ORCA redacts it the answer no longer matches the output schema, so it is not recorded`
+                  : undefined,
+            },
+          );
+        } catch (error) {
+          if (!(error instanceof OrcaError) || error.code !== "ARTIFACT_INVALID") throw error;
+          return {
+            kind: "failed",
+            error: { code: "ARTIFACT_INVALID", message: error.message, details: { nodeId: ctx.nodeId, stopReason } },
+          };
         }
-        const recorded = await ctx.recordArtifact(
-          {
-            kind: spec.output.kind,
-            name: spec.output.name ?? ctx.nodeId,
-            path: "",
-            mediaType: "application/json",
-            required: true,
-          },
-          safe,
-          { parents: inputs.map((i) => i.id), agentSessionId: session.id, agentId: session.agentId },
-        );
         return { kind: "completed", artifacts: [...artifacts, recorded], stopReason };
       }
       if (followUp === spec.completion.maxFollowUps) {

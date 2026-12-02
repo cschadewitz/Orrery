@@ -3,7 +3,7 @@
  * answer of that shape, the engine checks the answer, records it as a JSON artifact the next
  * step reads, and fails the step on an answer of another shape or a session that cannot ask.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AgentRegistry, type AgentSession, type OpenSessionOptions, type PromptOptions } from "@orca/agents";
 import {
   FakeClock,
@@ -15,6 +15,7 @@ import {
 } from "@orca/core";
 import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
 import { memoryStores } from "@orca/store";
+import { RunContext } from "../src/run-context.js";
 
 const typed = `
 id: typed
@@ -150,6 +151,33 @@ describe("a typed step result (#1172)", () => {
     expect(JSON.stringify(run.error)).not.toContain(SECRET);
     expect(prompts).toHaveLength(1);
     expect((await stores.artifacts.list({ runId: run.id })).some((a) => a.name === "verdict")).toBe(false);
+  });
+
+  it("checks the bytes the store keeps: one redaction, at the write, between the check and the store", async () => {
+    // A redactor whose output would differ on a second pass over the typed result: if the
+    // result were checked after one redaction and stored after another, the stored bytes would
+    // no longer match the schema the check passed.
+    let passes = 0;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called below with the RunContext as `this`.
+    const real = RunContext.prototype.redactRuntimeSecrets;
+    const spy = vi.spyOn(RunContext.prototype, "redactRuntimeSecrets").mockImplementation(function <T>(
+      this: RunContext,
+      value: T,
+    ): T {
+      if (typeof value === "string" && value.includes('"approve"') && ++passes > 1)
+        return value.replace('"approve": true', '"approve": "changed"') as T;
+      return real.call(this, value) as T;
+    });
+    try {
+      const { orchestrator, stores } = setup('{"approve":true,"reason":"ok"}');
+      const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
+      expect(run.status, JSON.stringify(run.error)).toBe("completed");
+      expect(passes).toBe(1);
+      const [artifact] = (await stores.artifacts.list({ runId: run.id })).filter((a) => a.name === "verdict");
+      expect(JSON.parse(await stores.artifacts.content(artifact!.id))).toEqual({ approve: true, reason: "ok" });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("refuses the step before any turn when the session cannot ask for a shape", async () => {
