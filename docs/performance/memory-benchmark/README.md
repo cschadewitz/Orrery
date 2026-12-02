@@ -535,7 +535,9 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   (`artifact.js`), makes the report again with its own checkout's gate file, lock and files of
   `jq`, and exits with 0 only where what it made is, byte for byte, the report the archive
   holds; with 1 where the archive holds no such report; and with 2 where nothing was found out.
-  It says nothing of which run an archive is of.
+  It says nothing of which run an archive is of. The hosted job "Memory benchmark agents"
+  runs it on an archive of its own files that it makes on the runner, with a control that has
+  to be refused; it reads no artifact GitHub serves.
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes

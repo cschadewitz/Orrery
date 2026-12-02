@@ -20,6 +20,7 @@ import {
   readJob,
   sameJob,
 } from "../benchmarks/memory/job.js";
+import { AGAIN_PROBLEMS, ARTIFACT } from "../benchmarks/memory/qualify.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const memory = join(here, "../benchmarks/memory");
@@ -386,6 +387,43 @@ describe("memory benchmark: what the hosted job keeps, and what it asks to name 
         programs[0].includes(name === "qualified" ? ' --evidence "$e"' : ' --job "$RUNNER_TEMP/job.json"'),
       ]).toEqual([name, true]);
     }
+  });
+
+  it("makes the qualified report again from an archive laid out as its artifact is", () => {
+    const steps = workflow
+      .split(/^ {6}- name: /m)
+      .filter((step) => /^ {10}node \S+\/qualify\.js --again /m.test(step))
+      .map((step) => step.replace(/\\\n\s*/g, " "));
+    expect(steps).toHaveLength(1);
+    const [step] = steps;
+    // Two archives, of the same members: the qualified report, and the files in `evidence/`.
+    // Those are the names a reader of an artifact asks for (qualify.js `ARTIFACT`).
+    const archived = [...step.matchAll(/^ {10}\(cd "(\S+)" && zip -q -X "(\S+)" (.+)\)$/gm)].map(
+      ([, from, to, members]) => [from, to, members],
+    );
+    const members = `${ARTIFACT.qualified} ${ARTIFACT.evidence}*.json`;
+    expect(archived).toEqual([
+      ["$RUNNER_TEMP", "$again/artifact.zip", members],
+      ["$again/control", "$again/control.zip", members],
+    ]);
+    // The artifact is laid out the same: both are kept from the same directory as the archive's.
+    expect(kept).toContain(ARTIFACT.qualified);
+    expect(kept).toContain(ARTIFACT.evidence.replace(/\/$/, ""));
+    // The first has to give the report: the command's own status ends the step where it does not.
+    expect(step).toMatch(/^ {10}set -euo pipefail$/m);
+    expect(step).toMatch(
+      /^ {10}node tools\/benchmarks\/memory\/qualify\.js --again "\$again\/artifact\.zip" > \/dev\/null$/m,
+    );
+    // The control holds the harness's report under the qualified report's name, and has to be
+    // refused with 1 and with the sentence for a report that is not the one its files give.
+    expect(step).toMatch(/^ {10}cp "\$RUNNER_TEMP\/work-report\.json" "\$again\/control\/qualified\.json"$/m);
+    expect(step).toMatch(
+      /^ {10}node tools\/benchmarks\/memory\/qualify\.js --again "\$again\/control\.zip" > "\$again\/control\.txt" \|\| said=\$\?$/m,
+    );
+    expect(step).toMatch(/^ {10}\[\[ "\$said" -eq 1 \]\] \|\| \{ .*; exit 1; \}$/m);
+    expect(step).toContain(`== "The artifact holds no report that counts: ${AGAIN_PROBLEMS.different}." ]]`);
+    // Neither archive is kept.
+    expect(kept.filter((name) => name.startsWith("again"))).toEqual([]);
   });
 
   it("gives the control no job: its receipts are of no run", () => {
