@@ -288,7 +288,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.18 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
  * for that reason, and the flat describer stays in the daemon until the next major.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 19 };
+/**
+ * 2.20 (#1370) adds `agents.detect` (a read under `agents.read`): which agent commands resolve
+ * on the daemon's own machine, by looking, never by running one. A new method name in
+ * `hello.methods`: a 2.19 client never calls it, and the app asks it only of a daemon that
+ * lists it, falling back to its own computer's look-up otherwise.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 20 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

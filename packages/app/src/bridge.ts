@@ -44,6 +44,8 @@ import type {
   AgentsListResult,
   AgentsPingParams,
   AgentsPingResult,
+  AgentsDetectParams,
+  AgentsDetectResult,
   ArtifactsGetParams,
   ArtifactsGetResult,
   ArtifactsListParams,
@@ -565,6 +567,13 @@ export interface OrcaBridge {
      * `hello.methods` for `agents.ping` as well.
      */
     ping?: (params: AgentsPingParams) => Promise<BridgeResult<AgentsPingResult>>;
+    /**
+     * Whether a preset's or a configured agent's command resolves on the daemon's machine (#1370),
+     * by id and never by path, looked at and never run, so a
+     * remote daemon answers for its own host rather than this computer. Optional like `ping`;
+     * callers ask `hello.methods` for `agents.detect` as well.
+     */
+    detect?: (params?: AgentsDetectParams) => Promise<BridgeResult<AgentsDetectResult>>;
   };
   /**
    * The workspace's configuration, as two documents: `orca.config.yaml` and the ADR 0009
