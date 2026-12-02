@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { OPERATOR_METHODS } from "./operator-reads.js";
 import { ProtocolVersionSchema } from "./version.js";
-import { AGENTS_LIST_METHOD, AGENTS_PING_METHOD, SessionSlotsSummarySchema } from "./agents.js";
+import { AGENTS_DETECT_METHOD, AGENTS_LIST_METHOD, AGENTS_PING_METHOD, SessionSlotsSummarySchema } from "./agents.js";
 import { ARTIFACTS_GET_METHOD, ARTIFACTS_LIST_METHOD } from "./artifacts.js";
 import { CLAIMS_LIST_METHOD, CLAIMS_RELEASE_METHOD } from "./claims.js";
 import {
@@ -148,11 +148,12 @@ export const CONTROL_METHODS = [
 /**
  * The agent methods. They sit under `runs.read` rather than `runs.control`, and a read-only
  * daemon answers both: `agents.list` is a projection of in-memory health, and `agents.ping`
- * spawns an agent, shakes hands and closes without touching a run, a lease or a log. It is
+ * spawns an agent, shakes hands and closes without touching a run, a lease or a log;
+ * `agents.detect` (#1370) looks for agent commands on the daemon's machine without running one. It is
  * listed here rather than in `READ_METHODS` only because a daemon needs a configured
  * registry to answer them and may have a store without one.
  */
-export const AGENT_METHODS = [AGENTS_LIST_METHOD, AGENTS_PING_METHOD] as const;
+export const AGENT_METHODS = [AGENTS_LIST_METHOD, AGENTS_PING_METHOD, AGENTS_DETECT_METHOD] as const;
 
 /**
  * The methods behind the `runs.subscribe` capability. They are answered on the WebSocket

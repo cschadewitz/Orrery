@@ -279,6 +279,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
 
   "agents.list": { permission: "agents.read", resource: "none" },
   "agents.ping": { permission: "agents.ping", resource: "none", audit: "mutation" },
+  "agents.detect": { permission: "agents.read", resource: "none" },
 
   // Secret reference metadata (#336): never a value; filtered to the caller's grant.
   "secrets.list": { permission: "secrets.read", resource: "none" },

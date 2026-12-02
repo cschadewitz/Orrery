@@ -119,3 +119,14 @@
   border-left: var(--stroke-rail) solid var(--status-failed);
   border-radius: var(--radius-sm);
 }
+
+/* The reopening review's agent check (#1370): one line per configured agent. */
+.orca-first-run__checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}

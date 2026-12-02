@@ -146,7 +146,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `claims.release`     | Release a work-item claim.                                                 |
 | `plan.read`          | The plan reads; `plan.changed`.                                            |
 | `plan.write`         | Waive dependencies, decide and reopen decisions, update risks.             |
-| `agents.read`        | Agent health; `agent.changed`.                                             |
+| `agents.read`        | Agent health; `agent.changed`; `agents.detect`, which looks for a preset's or a configured agent's command on the daemon's machine without running one or returning its path (#1370). |
 | `agents.ping`        | Spawn an agent to perform a handshake.                                     |
 | `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`. |
 | `config.write`       | `config.set` (also requires `config.read`), `config.apply`, `remotes.enroll` (#1206).                               |
@@ -305,6 +305,7 @@ that the two match. A method that is missing from the table is refused with
 | `risks.update` | `plan.write` | workspace-wide | decision |
 | `agents.list` | `agents.read` | workspace-wide | — |
 | `agents.ping` | `agents.ping` | workspace-wide | mutation |
+| `agents.detect` | `agents.read` | workspace-wide; takes preset ids or configured agent ids only (an unknown id is refused before any file is looked at), resolves and stats the command the daemon already knows, reads at most an 8-byte header, runs nothing and returns no path (#1370) | — |
 | `secrets.list` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `secrets.check` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `judge.status` | `config.read` | workspace-wide; the caller's own grants; never a key or value | — |

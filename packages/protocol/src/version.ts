@@ -289,6 +289,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * for that reason, and the flat describer stays in the daemon until the next major.
  */
 /**
+ * 2.20 (#1370) adds `agents.detect` (a read under `agents.read`): which agent commands resolve
+ * on the daemon's own machine, by looking, never by running one. A new method name in
+ * `hello.methods`: a 2.19 client never calls it, and the app asks it only of a daemon that
+ * lists it, falling back to its own computer's look-up otherwise.
+ */
+/**
  * 2.21 (#1378) adds `templates.delete` (a `config.write` command): delete a saved prompt
  * template that no step or template uses, refused with the uses named otherwise. It follows
  * 2.20 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
