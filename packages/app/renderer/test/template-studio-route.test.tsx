@@ -73,6 +73,8 @@ function mount(
   ];
   fake.connect({
     ...fake.connection,
+    // A granted connection, so a step's context is read (#1525 review).
+    ...(workflowDrafts ? { authority: 1 } : {}),
     methods: readOnly
       ? methods.filter((method) =>
           ["config.get", "templates.get", "templates.preview", "templates.history"].includes(method),

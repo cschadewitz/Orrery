@@ -24,7 +24,7 @@ const draftOf = (input: string) => ({
   },
 });
 
-function setup() {
+function setup(options: { unavailable?: boolean } = {}) {
   const fake = fakeBridge();
   let epoch = 1;
   const listeners = new Set<() => void>();
@@ -44,7 +44,16 @@ function setup() {
   (fake.bridge as unknown as { workflowDrafts: unknown }).workflowDrafts = {
     call: () => new Promise((done) => pending.push(done)),
   };
-  fake.connect({ ...fake.connection, methods: [...(fake.connection.methods ?? []), "workflowDrafts.get"] });
+  fake.connect({
+    ...fake.connection,
+    authority: 1,
+    methods: [...(fake.connection.methods ?? []), "workflowDrafts.get"],
+  });
+  const granted = fake.connection;
+  if (options.unavailable) {
+    const { authority: _authority, ...refused } = granted;
+    fake.connect({ ...refused, state: "reconnecting" });
+  }
   teardown.push(fake.install());
   const hook = renderHook(() => useStepVariables({ workflowId: "review-work", nodeId: "review" }));
   const inputs = () => hook.result.current?.map((entry) => entry.snippet);
@@ -56,6 +65,12 @@ function setup() {
       for (const listener of listeners) listener();
     },
     regrant: () => fake.connect({ ...fake.connection, authority: (fake.connection.authority ?? 0) + 1 }),
+    goLive: () => fake.connect({ ...granted, authority: 2 }),
+    refuse: () => {
+      const { authority: _authority, ...refused } = fake.connection;
+      fake.connect(refused);
+    },
+    published: () => fake.calls.filter((call) => call.method === "workflows.get").length,
   };
 }
 
@@ -89,5 +104,28 @@ describe("a step's suggestions and the daemon scope (#1525 review)", () => {
     await act(async () => s.pending[0]!(draftOf("before")));
     act(() => s.regrant());
     expect(s.inputs()).toBeUndefined();
+  });
+
+  it("reads nothing and shows nothing while the connection is unavailable, then reads once it is live", async () => {
+    const s = setup({ unavailable: true });
+    await act(async () => {});
+    expect(s.pending).toHaveLength(0);
+    expect(s.published()).toBe(0);
+    expect(s.inputs()).toBeUndefined();
+    act(() => s.goLive());
+    await waitFor(() => expect(s.pending).toHaveLength(1));
+    await act(async () => s.pending[0]!(draftOf("live")));
+    expect(s.inputs()).toEqual(["{{ inputs.live.content }}"]);
+  });
+
+  it("hides what was shown while the grant is refused on a live connection", async () => {
+    const s = setup();
+    await waitFor(() => expect(s.pending).toHaveLength(1));
+    await act(async () => s.pending[0]!(draftOf("granted")));
+    act(() => s.refuse());
+    expect(s.inputs()).toBeUndefined();
+    await act(async () => {});
+    expect(s.pending).toHaveLength(1);
+    expect(s.published()).toBe(0);
   });
 });

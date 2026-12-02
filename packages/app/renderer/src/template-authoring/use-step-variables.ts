@@ -6,16 +6,35 @@
  * A result belongs to the daemon target (its epoch) and the grant on it (its authority) it was read
  * under (#1525 review). A change to either drops what was shown and any read still in flight, and
  * the scope is checked again before the published fallback and before a result is shown. The
- * published workflow stands in only when there is no draft to read (none exists, or this daemon
- * has no draft reads); a draft read that is refused shows nothing, never the published file.
+ * published workflow stands in only when there is no draft to read (none exists, or this live,
+ * granted daemon offers no draft reads); a draft read that is refused shows nothing, never the
+ * published file. While the connection is down, refused or in its handshake, nothing is read.
  */
 import { useEffect, useState } from "react";
-import { useAuthority } from "../chrome/use-connection.js";
 import type { PromptStep } from "../route-table.js";
 import { fromDocument, fromView, stepVariables } from "./step-variables.js";
 import type { TemplateVariable } from "./variables.js";
 
 const epochNow = (): number | undefined => window.orca.daemonConnection?.read().epoch;
+
+/**
+ * The grant reads may go out under: a live connection with a granted authority. Absent while the
+ * connection is down, refused or still in its handshake, so nothing is read or shown then.
+ */
+function liveGrant(): number | undefined {
+  const connection = window.orca.connection.read();
+  return connection.state === "live" ? connection.authority : undefined;
+}
+
+function useLiveGrant(): number | undefined {
+  const [grant, setGrant] = useState(liveGrant);
+  useEffect(() => {
+    const off = window.orca.connection.subscribe(() => setGrant(liveGrant()));
+    setGrant(liveGrant());
+    return off;
+  }, []);
+  return grant;
+}
 
 function useDaemonEpoch(): number | undefined {
   const [epoch, setEpoch] = useState(epochNow);
@@ -29,21 +48,26 @@ function useDaemonEpoch(): number | undefined {
 
 export function useStepVariables(step: PromptStep | undefined): TemplateVariable[] | undefined {
   const epoch = useDaemonEpoch();
-  const authority = useAuthority();
+  const authority = useLiveGrant();
   const [state, setState] = useState<{ scope: string; variables: TemplateVariable[] } | undefined>(undefined);
   const scope = step ? JSON.stringify([step.workflowId, step.nodeId, epoch ?? null, authority ?? null]) : undefined;
   useEffect(() => {
-    if (!step || scope === undefined) return;
+    // Nothing is read, and nothing shown, until the connection is live and granted.
+    if (!step || scope === undefined || authority === undefined) return;
     let live = true;
     // Still the same step, target and grant as when the read went out.
-    const current = () => live && epochNow() === epoch && window.orca.connection.read().authority === authority;
+    const current = () => live && epochNow() === epoch && liveGrant() === authority;
     const show = (variables: TemplateVariable[]) => {
       if (current()) setState({ scope, variables });
     };
     void (async () => {
+      // Checked once more before the first read goes out, on either path.
+      if (!current()) return;
       const drafts = window.orca.workflowDrafts;
-      const draftReads =
-        drafts !== undefined && (window.orca.connection.read().methods ?? []).includes("workflowDrafts.get");
+      // A live daemon says what it offers; with no list, support is unknown, so nothing is read.
+      const methods = window.orca.connection.read().methods;
+      if (methods === undefined) return;
+      const draftReads = drafts !== undefined && methods.includes("workflowDrafts.get");
       if (draftReads) {
         const draft = await drafts.call("workflowDrafts.get", { workflowId: step.workflowId });
         if (!current()) return;
@@ -60,5 +84,5 @@ export function useStepVariables(step: PromptStep | undefined): TemplateVariable
     };
     // `scope` names the step, target and grant; `step` is a new object on every route read.
   }, [scope]);
-  return state && state.scope === scope ? state.variables : undefined;
+  return authority !== undefined && state && state.scope === scope ? state.variables : undefined;
 }
