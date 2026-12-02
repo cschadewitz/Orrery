@@ -3,9 +3,10 @@
  * tools/benchmarks/memory/audit-agents.js): it ends with 0 only where the registry answered,
  * of this lock, that it knows of nothing. An answer that cannot be read as that is no answer.
  *
- * No test here asks a registry or runs npm. What npm wrote is made up, and where the program
- * runs a command, the command is a stand-in these tests write: a shell script that writes
- * what it is told to and ends as it is told to.
+ * No test here asks a registry. What npm wrote is made up, and where the program runs a
+ * command, the command is a stand-in these tests write: a shell script that writes what it is
+ * told to and ends as it is told to. One test runs npm itself, to ask it what settings it
+ * would run an audit with (`npm config list`), which asks nothing of a network.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,12 +19,12 @@ import {
   AUDIT_BYTES,
   AUDIT_MS,
   auditOf,
+  CLASSES,
+  invocation,
   main,
-  NPM_ARGS,
   packagesIn,
   SEVERITIES,
   USAGE,
-  WITHHELD,
 } from "../benchmarks/memory/audit-agents.js";
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { lockProblems, packagesOf, readLock } from "../benchmarks/memory/install-agents.js";
@@ -208,9 +209,13 @@ describe("memory benchmark: the audit's program", () => {
         'pwd > "$seen/cwd"',
         'for each in "$@"; do echo "$each"; done > "$seen/args"',
         'ls -A > "$seen/files"',
+        // Everything in the directory it was made in, and how many bytes each file holds.
+        '(cd .. && find . | sort) > "$seen/tree"',
+        'cat ../config/user ../config/global | wc -c > "$seen/settings"',
         'cat package.json > "$seen/package.json"',
         'cat package-lock.json > "$seen/package-lock.json"',
-        'env > "$seen/env"',
+        // The environment it was started with, as it was handed over.
+        "tr '\\0' '\\n' < /proc/$$/environ | sort > \"$seen/env\"",
         does,
         "",
       ].join("\n"),
@@ -235,16 +240,51 @@ describe("memory benchmark: the audit's program", () => {
       out: "The registry knows of nothing against the lock's 4 packages today.\n",
       err: "",
     });
-    // What npm was asked, and of what: the registry by name, the two files under npm's names
-    // for them, in a directory that held nothing else and is gone afterwards.
-    expect(npm.seen("args").trim().split("\n")).toEqual(NPM_ARGS);
-    expect(NPM_ARGS).toEqual(["audit", "--package-lock-only", "--json", "--registry=https://registry.npmjs.org/"]);
+    // Of what npm was asked: the two files under npm's names for them, in a directory that
+    // held nothing else, so no file of settings either. Beside it are two files of settings
+    // that are empty, a cache and a home that hold nothing. All of it is gone afterwards.
     expect(npm.seen("files").trim().split("\n").sort()).toEqual(["package-lock.json", "package.json"]);
     expect(npm.seen("package.json")).toBe(LOCK.text.manifest);
     expect(npm.seen("package-lock.json")).toBe(LOCK.text.lock);
+    expect(npm.seen("tree").trim().split("\n")).toEqual([
+      ".",
+      "./cache",
+      "./config",
+      "./config/global",
+      "./config/user",
+      "./home",
+      "./package",
+      "./package/package-lock.json",
+      "./package/package.json",
+    ]);
+    expect(Number(npm.seen("settings"))).toBe(0);
     const cwd = npm.seen("cwd").trim();
-    expect(cwd).toContain("orca-memory-benchmark-audit-");
-    expect(existsSync(cwd)).toBe(false);
+    const work = join(cwd, "..");
+    expect(work).toContain("orca-memory-benchmark-audit-");
+    expect(cwd).toBe(join(work, "package"));
+    expect(existsSync(work)).toBe(false);
+    // What npm was asked: every setting that says what is audited, on the command line.
+    expect(CLASSES).toEqual(["prod", "dev", "optional", "peer"]);
+    expect(npm.seen("args").trim().split("\n")).toEqual([
+      "audit",
+      "--package-lock-only",
+      "--json",
+      "--registry=https://registry.npmjs.org/",
+      "--include=prod",
+      "--include=dev",
+      "--include=optional",
+      "--include=peer",
+      "--audit-level=info",
+      "--workspaces=false",
+      "--global=false",
+      "--offline=false",
+      "--strict-ssl=true",
+      "--update-notifier=false",
+      `--userconfig=${join(work, "config/user")}`,
+      `--globalconfig=${join(work, "config/global")}`,
+      `--cache=${join(work, "cache")}`,
+    ]);
+    expect(npm.seen("args").trim().split("\n")).toEqual(invocation(work, {}).args);
   });
 
   it("ends with 1 where the registry knows of something, and says how much and against which packages", () => {
@@ -326,26 +366,118 @@ describe("memory benchmark: the audit's program", () => {
     expect(run('cat "$answer"; kill -TERM $$').ended).toEqual(no("npm was ended by a signal"));
   });
 
-  it("starts npm without any variable a key or the canary is read from", () => {
-    expect(WITHHELD).toEqual([
-      "ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY",
-      "ORCA_MEMORY_BENCH_OPENAI_API_KEY",
-      "ORCA_MEMORY_BENCH_STAND_IN_CANARY",
-    ]);
-    const MARKER = "a-value-of-a-withheld-variable";
-    const env = {
-      PATH: process.env.PATH,
-      ORCA_TEST_KEPT: "kept",
-      ...Object.fromEntries(WITHHELD.map((name) => [name, MARKER])),
+  it("hands npm two variables, PATH and a home of its own, and nothing else it was started with", () => {
+    const MARKER = "a-value-that-is-not-handed-on";
+    const HOSTILE = {
+      ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: MARKER,
+      ORCA_MEMORY_BENCH_OPENAI_API_KEY: MARKER,
+      ORCA_MEMORY_BENCH_STAND_IN_CANARY: MARKER,
+      // A name written another way is another name here, and is handed on no more than the first.
+      orca_memory_bench_anthropic_api_key: MARKER,
+      Orca_Memory_Bench_Openai_Api_Key: MARKER,
+      GITHUB_TOKEN: MARKER,
+      NPM_TOKEN: MARKER,
+      NODE_AUTH_TOKEN: MARKER,
+      NODE_ENV: "production",
+      NODE_OPTIONS: `--title=${MARKER}`,
+      npm_config_omit: "dev",
+      NPM_CONFIG_REGISTRY: `https://${MARKER}.example/`,
+      npm_config_userconfig: `/${MARKER}`,
+      HTTPS_PROXY: `http://${MARKER}.example:8080`,
+      HOME: `/${MARKER}`,
     };
+    const env = { PATH: process.env.PATH, ...HOSTILE };
     const { npm, ended } = audited(written(), 0, { env });
     expect(ended.status).toBe(0);
-    const started = npm.seen("env");
-    expect(started).toContain("ORCA_TEST_KEPT=kept");
-    expect(started).not.toContain(MARKER);
-    for (const name of WITHHELD) expect(started).not.toContain(name);
+    const work = join(npm.seen("cwd").trim(), "..");
+    expect(npm.seen("env").trim().split("\n")).toEqual([`HOME=${join(work, "home")}`, `PATH=${process.env.PATH}`]);
+    expect(npm.seen("env")).not.toContain(MARKER);
+    expect(npm.seen("args")).not.toContain(MARKER);
     // What it was given is as it was.
-    for (const name of WITHHELD) expect(env[name]).toBe(MARKER);
+    expect(env).toEqual({ PATH: process.env.PATH, ...HOSTILE });
+
+    // The same, as a function: whatever it is started with, and however PATH is written.
+    expect(invocation("/a/place", env)).toMatchObject({
+      cwd: "/a/place/package",
+      env: { PATH: process.env.PATH, HOME: "/a/place/home" },
+    });
+    expect(Object.keys(invocation("/a/place", env).env)).toEqual(["PATH", "HOME"]);
+    expect(invocation("/a/place", { ...HOSTILE, Path: "/a/path" }).env).toEqual({
+      PATH: "/a/path",
+      HOME: "/a/place/home",
+    });
+    expect(invocation("/a/place", HOSTILE).env).toEqual({ PATH: "", HOME: "/a/place/home" });
+    expect(invocation("/a/place", env).args).toEqual(invocation("/a/place", {}).args);
+  });
+
+  it("asks npm for an audit of every class of dependency, whatever the machine's settings say", () => {
+    // npm itself is asked what settings it would run with (`config list`, which asks nothing
+    // of a network), where the machine is set up to leave classes out, to ask another
+    // registry, to end with 0 for most findings, not to check certificates and to send a token.
+    const KEYS = ["omit", "include", "registry", "audit-level", "strict-ssl", "global", "offline", "workspaces"];
+    const settings = (args, options) => {
+      const ran = spawnSync("npm", ["config", "list", "--json", ...args], { encoding: "utf8", ...options });
+      expect(ran.status).toBe(0);
+      return JSON.parse(ran.stdout);
+    };
+    const home = fresh("home");
+    const place = fresh("place");
+    for (const dir of [home, join(place, "package"), join(place, "config")]) mkdirSync(dir, { recursive: true });
+    const TOKEN = "//registry.npmjs.org/:_authToken";
+    writeFileSync(
+      join(home, ".npmrc"),
+      `omit[]=optional\nregistry=https://elsewhere.example/\naudit-level=critical\nstrict-ssl=false\noffline=true\n${TOKEN}=a-token-in-a-test\n`,
+    );
+    writeFileSync(join(place, "package", "package.json"), LOCK.text.manifest);
+    for (const file of ["user", "global"]) writeFileSync(join(place, "config", file), "");
+    const ambient = { PATH: process.env.PATH, HOME: home, NODE_ENV: "production", npm_config_omit: "peer" };
+
+    // The control: asked as the machine is set up, npm would leave classes out and more.
+    const asSetUp = settings([], { cwd: join(place, "package"), env: ambient });
+    expect(Object.fromEntries(KEYS.map((key) => [key, asSetUp[key]]))).toEqual({
+      omit: ["peer"],
+      include: [],
+      registry: "https://elsewhere.example/",
+      "audit-level": "critical",
+      "strict-ssl": false,
+      global: false,
+      offline: true,
+      workspaces: null,
+    });
+    // The user's file of settings is then the one that holds the token.
+    expect(asSetUp.userconfig).toBe(join(home, ".npmrc"));
+    expect(readFileSync(asSetUp.userconfig, "utf8")).toContain(`${TOKEN}=a-token-in-a-test`);
+
+    // As this program asks, from the same machine: every class, and nothing of its settings.
+    const { args, cwd, env } = invocation(place, ambient);
+    expect(args[0]).toBe("audit");
+    const asked = settings(args.slice(1), { cwd, env });
+    expect(Object.fromEntries(KEYS.map((key) => [key, asked[key]]))).toEqual({
+      omit: [],
+      include: ["prod", "dev", "optional", "peer"],
+      registry: "https://registry.npmjs.org/",
+      "audit-level": "info",
+      "strict-ssl": true,
+      global: false,
+      offline: false,
+      workspaces: false,
+    });
+    expect(asked).toMatchObject({
+      "package-lock-only": true,
+      json: true,
+      "update-notifier": false,
+      userconfig: join(place, "config/user"),
+      globalconfig: join(place, "config/global"),
+      cache: join(place, "cache"),
+      proxy: null,
+      "https-proxy": null,
+      cafile: null,
+      ca: null,
+    });
+    // The two files of settings it names are the empty ones, so no token is read from a
+    // file, and none is handed on by a variable (above). Nothing else to sign in with is set.
+    for (const file of [asked.userconfig, asked.globalconfig]) expect(readFileSync(file, "utf8")).toBe("");
+    expect(asked).toMatchObject({ cert: null, key: null, otp: null });
   });
 
   it("asks nothing where the lock is not the definitions' lock, or where it is called with anything", () => {
@@ -406,7 +538,8 @@ describe("memory benchmark: the audit's program", () => {
       npm.answer(report);
       const env = {
         PATH: `${join(npm.file, "..")}:${process.env.PATH}`,
-        ...Object.fromEntries(WITHHELD.map((each) => [each, "a-value-of-a-withheld-variable"])),
+        ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-value-that-is-not-handed-on",
+        NODE_ENV: "production",
       };
       const ran = spawnSync(process.execPath, [program], { encoding: "utf8", env });
       return { npm, ended: [ran.status, ran.stdout, ran.stderr] };
@@ -420,7 +553,8 @@ describe("memory benchmark: the audit's program", () => {
     const lock = readLock();
     expect(nothing.npm.seen("package.json")).toBe(lock.text.manifest);
     expect(nothing.npm.seen("package-lock.json")).toBe(lock.text.lock);
-    expect(nothing.npm.seen("env")).not.toContain("a-value-of-a-withheld-variable");
+    expect(nothing.npm.seen("env").trim().split("\n")).toHaveLength(2);
+    expect(nothing.npm.seen("env")).not.toContain("a-value-that-is-not-handed-on");
     expect(run(written({ [name]: "high" }, { total: count }), 1).ended).toEqual([
       1,
       "",

@@ -324,8 +324,21 @@ and to count what it names. It ends with 1 where the registry knows of something
 how much and against which packages. It ends with 2 where nothing was found out: npm could
 not be run, did not end in the time it is given or wrote more than is read, or what it wrote
 is not such an answer. A 2 is no finding and no answer of "nothing known". Nothing npm wrote
-is printed, and npm is started without any variable a key is read from. **No job runs it
-yet.** A job that is to hold a provider's key asks it first
+is printed.
+
+What npm is asked does not depend on how the machine is set up. npm leaves out whole classes
+of dependencies where a setting tells it to, and it takes settings from its environment and
+from files of the user and the machine. So every setting that says what is audited is on the
+command line, which npm takes before anything else: the registry by name, the lock alone,
+every class of dependency by name (`--include` of `prod`, `dev`, `optional` and `peer`), and
+an end with 1 for a finding of any severity. The user's and the machine's files of settings
+are two empty files the program makes, the directory npm runs in holds the manifest and the
+lock and nothing else, and npm's environment is two variables: `PATH`, and a `HOME` the
+program makes. No setting, no token and no key of the machine's reaches npm, by a variable or
+by a file. The number of packages in npm's answer does not show that every class was audited;
+what npm was asked does. A test asks npm itself what it would run with (`npm config list`,
+which asks nothing of a network) on a machine set up to leave classes out, and no test asks a
+registry. **No job runs it yet.** A job that is to hold a provider's key asks it first
 ([CREDENTIALS.md](CREDENTIALS.md), "Build order", step 5). What it finds out is of the day it
 is asked.
 

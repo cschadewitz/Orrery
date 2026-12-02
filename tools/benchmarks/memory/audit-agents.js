@@ -10,6 +10,26 @@
  * provider's key asks this first. It runs `npm audit` on the committed manifest and lock, in a
  * directory of their own that it makes and takes away again, and installs nothing.
  *
+ * **What npm is asked does not depend on how the machine is set up** (`invocation`). npm
+ * takes its settings from the command line before anything else, then from its environment,
+ * then from files of the project, the user and the machine. So:
+ *
+ * - Every setting that says what is audited, where and how the audit ends is on the command
+ *   line: the registry by name, the lock alone and no installed tree, **every class of
+ *   dependency (`--include` of `prod`, `dev`, `optional` and `peer`, which npm puts before
+ *   anything that leaves a class out)**, an end with 1 for a finding of any severity, no
+ *   workspace, no global tree, not offline, and certificates checked.
+ * - The user's and the machine's files of settings are two empty files this program makes,
+ *   named on the command line, and the cache is a directory it makes. The directory npm runs
+ *   in holds the manifest and the lock and nothing else, so there is no file of the project.
+ * - **npm's environment is two variables:** `PATH`, with the value this program was started
+ *   with, and `HOME`, a directory this program makes. Nothing else is handed on, whatever its
+ *   name and however the name is written: no setting of npm's, no token, no key, no proxy.
+ *
+ * So no token for a registry and no key reaches npm, by a variable or by a file. Where the way
+ * to the registry needs a proxy that the environment names, npm does not get there, and the
+ * program ends with 2. It is written for the hosted Linux runner.
+ *
  * It ends with
  *
  * - 0 where the registry answered and knows of nothing against any package of the lock, of
@@ -28,7 +48,8 @@
  * - `metadata.vulnerabilities` has exactly the five severities and `total`, each a count, and
  *   `total` is the sum of the five;
  * - `metadata.dependencies.total` is the number of packages the lock holds, so the answer is
- *   of as many packages as were asked about;
+ *   of as many packages as were asked about. That number does not show that every class of
+ *   them was audited: what shows that is what npm was asked, above;
  * - `vulnerabilities` is an object, it names a package only where the lock holds a package of
  *   that name, and it names as many as `total` says;
  * - npm ended with 0 where `total` is 0 and with 1 where it is not, which is how it ends an
@@ -39,33 +60,59 @@
  *
  * **Nothing npm wrote is printed**, on its output or on its error output, and nothing of an
  * error, not its code either. The counts are printed as numbers that were checked to be counts, and a package's
- * name is printed because it is the name of a package of the committed lock. npm is given the
- * registry by name and is started without any variable a provider's key or the stand-in's
- * canary is read from (provider-proxy.js), whatever this program was started with.
+ * name is printed because it is the name of a package of the committed lock.
  *
  * It reads the definitions and the lock of this checkout. What it finds out is of today: the
  * registry may know tomorrow what it does not know now. It is a job's own step, as the
  * job's account, and its answer is no evidence that `qualify.js` reads.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { loadDefinitions } from "./definitions.js";
 import { lockProblems, packagesOf, readLock } from "./install-agents.js";
-import { PROVIDERS, STAND_IN_CANARY_ENV } from "./provider-proxy.js";
 
 /** How long npm is given to end, and the most of what it writes that is read. */
 export const AUDIT_MS = 2 * 60 * 1000;
 export const AUDIT_BYTES = 16 * 1024 * 1024;
 /** The severities npm counts by, in the order they are printed in. */
 export const SEVERITIES = ["critical", "high", "moderate", "low", "info"];
-/** What npm is asked. The registry is named, so that no setting of the runner's names another. */
-export const NPM_ARGS = ["audit", "--package-lock-only", "--json", "--registry=https://registry.npmjs.org/"];
-/** The variables npm is started without. */
-export const WITHHELD = [...Object.values(PROVIDERS).map((each) => each.keyEnv), STAND_IN_CANARY_ENV];
+/** The classes of dependency a lock can hold. Each is asked for by name, so none is left out. */
+export const CLASSES = ["prod", "dev", "optional", "peer"];
+/** The directories and files of the directory an audit is run in (`invocation`). */
+const PLACES = { cwd: "package", user: "config/user", global: "config/global", cache: "cache", home: "home" };
+
+/**
+ * What npm is run with, in the directory `work`, by a program started with `env`: `{ args,
+ * cwd, env }`. See the top of this file. The first of `args` is the command, and the rest are
+ * settings.
+ */
+export function invocation(work, env) {
+  const path = Object.entries(env).find(([name]) => name.toUpperCase() === "PATH")?.[1] ?? "";
+  return {
+    args: [
+      "audit",
+      "--package-lock-only",
+      "--json",
+      "--registry=https://registry.npmjs.org/",
+      ...CLASSES.map((each) => `--include=${each}`),
+      "--audit-level=info",
+      "--workspaces=false",
+      "--global=false",
+      "--offline=false",
+      "--strict-ssl=true",
+      "--update-notifier=false",
+      `--userconfig=${join(work, PLACES.user)}`,
+      `--globalconfig=${join(work, PLACES.global)}`,
+      `--cache=${join(work, PLACES.cache)}`,
+    ],
+    cwd: join(work, PLACES.cwd),
+    env: { PATH: path, HOME: join(work, PLACES.home) },
+  };
+}
 
 export const USAGE = "usage: audit-agents.js\n";
 
@@ -126,18 +173,20 @@ const ofCheckout = () => {
 function ask(lock, { npm, deadlineMs, env }) {
   const work = mkdtempSync(join(tmpdir(), "orca-memory-benchmark-audit-"));
   try {
-    writeFileSync(join(work, "package.json"), lock.text.manifest);
-    writeFileSync(join(work, "package-lock.json"), lock.text.lock);
-    const ran = spawnSync(npm, NPM_ARGS, {
-      cwd: work,
-      env: Object.fromEntries(Object.entries(env).filter(([name]) => !WITHHELD.includes(name))),
+    const { args, cwd, env: handed } = invocation(work, env);
+    for (const dir of [PLACES.cwd, "config", PLACES.cache, PLACES.home]) mkdirSync(join(work, dir));
+    for (const file of [PLACES.user, PLACES.global]) writeFileSync(join(work, file), "");
+    writeFileSync(join(cwd, "package.json"), lock.text.manifest);
+    writeFileSync(join(cwd, "package-lock.json"), lock.text.lock);
+    const ran = spawnSync(npm, args, {
+      cwd,
+      env: handed,
       // What it writes for a person, and what it is asked on its input, are not read.
       stdio: ["ignore", "pipe", "ignore"],
       encoding: "utf8",
       maxBuffer: AUDIT_BYTES,
       timeout: deadlineMs,
       killSignal: "SIGKILL",
-      shell: process.platform === "win32",
     });
     if (ran.error?.code === "ETIMEDOUT") return { why: "npm did not end in the time it is given" };
     if (ran.error?.code === "ENOBUFS") return { why: "npm wrote more than is read" };
@@ -182,7 +231,7 @@ function asked(argv, { checkout, npm, deadlineMs, env }) {
 /**
  * The program: see the top of this file. `argv` are its arguments. `checkout` reads the lock
  * and says what is wrong with it, `npm` is the command that is run, `deadlineMs` the time it
- * is given and `env` what it is started with, but for `WITHHELD`. Returns `{ status, out,
+ * is given and `env` what this program was started with (`invocation`). Returns `{ status, out,
  * err }`: the status it ends with and what it prints. An error it did not expect is not
  * printed, in whole or in part, and is no answer.
  */
