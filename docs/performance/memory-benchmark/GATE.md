@@ -107,11 +107,15 @@ this gate is about.
 ## Three runs in a row
 
 `consecutiveRuns` is 3. The runs are the scheduled runs on `main` (#1392), in the order they
-were made. For each ORCA arm the count goes back from the latest run and stops at the first
-run that did not pass. **Anything that is not a pass ends the count**: a threshold missed, a
-configuration that did not run (a missing provider key, say), an incomplete run, a figure
-that was not measured, a diagnostic report. A run cannot be left out of the count for being
-inconvenient.
+were made: the runs GitHub lists as started by the schedule. A run a person started is not one
+of them, and neither adds to the count nor ends it. A scheduled run that was started again
+counts as a run that did not pass, whatever its later attempt found
+([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence"). For each ORCA arm the count goes
+back from the latest run and stops at the first run that did not pass. **Anything that is not
+a pass ends the count**: a threshold missed, a configuration that did not run (a missing
+provider key, say), an incomplete run, a figure that was not measured, a diagnostic report, a
+run with no report. A scheduled run that GitHub does not list as ended in success has no
+report, whatever it uploaded. A run cannot be left out of the count for being inconvenient.
 
 The three runs must also be the same comparison. They have to share the gate file, by the
 digest every report is stamped with, and the same rows. A row is one configuration, one arm

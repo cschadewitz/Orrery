@@ -112,7 +112,10 @@ it("restores the protected root actor before binding instead of trusting a subst
   const f = await fixture();
   const id = await f.root();
   const [created] = await f.stores.events.readRange(id, { limit: 1 });
-  expect(created).toMatchObject({ type: "run.created", payload: { actor: f.actor, executionInputsStored: true } });
+  expect(created).toMatchObject({
+    type: "run.created",
+    payload: { actor: { principalId: f.actor.principalId }, executionInputsStored: true },
+  });
   expect(created?.executionPayloadRef).toBeTruthy();
   const restore = vi.spyOn(f.stores.execution, "getPayload");
   const read = f.stores.events.readRange.bind(f.stores.events);
@@ -317,10 +320,10 @@ it("prepares under the real lease, releases after parking, and recovers a durabl
   expect(await runner.listLeases()).toEqual([]);
   const events = await runner.events(id);
   expect(events.filter((event) => event.type === "human.answered")).toMatchObject([
-    { payload: { actor: resumedActor, answer: "yes" } },
+    { payload: { actor: { principalId: resumedActor.principalId }, answer: "yes" } },
   ]);
   expect(events.filter((event) => event.type === "run.cancelled")).toEqual([]);
-  expect(events[0]).toMatchObject({ payload: { actor: f.actor } });
+  expect(events[0]).toMatchObject({ payload: { actor: { principalId: f.actor.principalId } } });
 });
 it("refuses a missing protected origin rather than trusting its public actor", async () => {
   const f = await fixture();

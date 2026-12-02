@@ -78,7 +78,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
       identityFile: live!.identity,
       remotePort,
     });
-    profiles.importCredential(view.id, token);
+    await profiles.importCredential(view.id, token);
 
     const streams: DaemonSubscription[] = [];
     const subscriptionStates: string[] = [];

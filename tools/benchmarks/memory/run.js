@@ -4,15 +4,22 @@
  *
  *   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory
  *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
- *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE]
+ *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--stop-after-minutes N]
+ *     [--orca-cli FILE] [--output FILE]
  *     [--proxy provider=SOCKET,STATE]... [--sandbox STATE --sandbox-account ACCOUNT
- *     [--work-account ACCOUNT]] [--summary] [--verbose]
+ *     [--work-account ACCOUNT]] [--job FILE] [--summary] [--verbose]
  *
  * `--task`, `--configuration` and `--arm` take comma-separated lists; every combination runs,
  * for every seed, one after another. The JSON report goes to --output (refusing to overwrite) or
  * stdout, progress to stderr (with the daemon's own log under --verbose), and --summary adds the
  * Markdown summary to stderr. The exit code is
  * 0 when every run completed, 1 when one did not, 2 for a mistake in the arguments.
+ *
+ * `--stop-after-minutes` is the time the command is given to start runs in, in whole minutes.
+ * A run whose turn comes later is not started and is `incomplete` in the report, with the
+ * reason `timeout`; a run that was started is let finish, and the report is written. A job
+ * with a limit of its own gives a smaller number than its limit, so that it is left a report
+ * and is not cut off without one. With 0 no run is started, and without it every run is.
  *
  * `--agents` is the directory install-agents.js installed the real agents in; a configuration
  * of the stand-in agent needs none.
@@ -35,6 +42,10 @@
  * other account: what this command copies out of the agents' side to read can be read by that
  * group. Without it a task whose checks run the work is not run with `--sandbox`.
  *
+ * `--job` is the file a job of GitHub Actions wrote of itself (job.js). The report then names
+ * that job, as the other files of the job's evidence do. It says which run the report is of
+ * and nothing of how it was made: no figure qualifies for it.
+ *
  * Each run has its own directory under --scratch (the OS temp directory by default) for its
  * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
  * touches a real ORCA store. docs/performance/memory-benchmark/README.md describes the tasks,
@@ -50,6 +61,7 @@ import { parseArgs } from "node:util";
 import { ARMS } from "./arms.js";
 import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
 import { runBenchmark } from "./harness.js";
+import { readJob } from "./job.js";
 import { PROVIDERS } from "./provider-proxy.js";
 import { sandboxSide } from "./side.js";
 import { validateReport } from "./report.js";
@@ -60,8 +72,8 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 function usage(message) {
   process.stderr.write(
     `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
-      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--orca-cli FILE] [--output FILE] ` +
-      `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT [--work-account ACCOUNT]] [--summary] [--verbose]\n`,
+      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--stop-after-minutes N] [--orca-cli FILE] [--output FILE] ` +
+      `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT [--work-account ACCOUNT]] [--job FILE] [--summary] [--verbose]\n`,
   );
   process.exit(2);
 }
@@ -83,9 +95,11 @@ try {
       "work-account": { type: "string" },
       keep: { type: "boolean", default: false },
       "request-timeout-ms": { type: "string" },
+      "stop-after-minutes": { type: "string" },
       "orca-cli": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
       output: { type: "string" },
       proxy: { type: "string", multiple: true, default: [] },
+      job: { type: "string" },
       summary: { type: "boolean", default: false },
       verbose: { type: "boolean", default: false },
     },
@@ -147,9 +161,19 @@ if (args.sandbox !== undefined || args["sandbox-account"] !== undefined) {
     usage(error.message);
   }
 }
+let job = null;
+try {
+  if (args.job !== undefined) job = readJob(resolve(args.job));
+} catch {
+  // Why it names none is said without the file or its text (job.js), and is not needed here.
+  usage("--job does not name a job");
+}
 const requestTimeoutMs = args["request-timeout-ms"] === undefined ? undefined : Number(args["request-timeout-ms"]);
 if (requestTimeoutMs !== undefined && !(Number.isInteger(requestTimeoutMs) && requestTimeoutMs > 0))
   usage("--request-timeout-ms takes a positive whole number");
+const stopAfter = args["stop-after-minutes"];
+if (stopAfter !== undefined && !/^(?:0|[1-9][0-9]{0,3})$/.test(stopAfter))
+  usage("--stop-after-minutes takes a whole number of minutes, from 0 to 9999");
 const cli = resolve(args["orca-cli"]);
 if (!existsSync(cli)) usage(`${cli} is missing; run \`pnpm run build\` first`);
 
@@ -171,12 +195,14 @@ const report = await runBenchmark({
   seeds,
   models,
   proxies,
+  job,
   ...(args.agents === undefined ? {} : { agentsDir: resolve(args.agents) }),
   scratch: resolve(args.scratch ?? tmpdir()),
   ...(side ? { side } : {}),
   keep: args.keep,
   verbose: args.verbose,
   ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }),
+  ...(stopAfter === undefined ? {} : { stopAfterMinutes: Number(stopAfter) }),
   // A checkout that cannot say which commit it is leaves this empty, and every run then fails as
   // missing a version: a number from an unknown ORCA cannot be compared with anything.
   orca: { command: [process.execPath, cli], commit, dirty: status === undefined ? undefined : status !== "" },

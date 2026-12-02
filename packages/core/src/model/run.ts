@@ -335,6 +335,14 @@ export const RunCheckpointSchema = z.object({
 });
 export type RunCheckpoint = z.infer<typeof RunCheckpointSchema>;
 
+/**
+ * Who did something to a run, as its public log and views say it (#365): a verified principal
+ * id, never a credential id or secret. Absent where nobody authenticated did it - a run the
+ * CLI started in process, an answer given there - rather than a guessed name.
+ */
+export const RunActorSchema = z.object({ principalId: z.string() });
+export type RunActor = z.infer<typeof RunActorSchema>;
+
 export const RunSchema = z.object({
   id: z.string(),
   workflowId: z.string(),
@@ -356,6 +364,10 @@ export const RunSchema = z.object({
   origin: RunOriginSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */
   dryRun: DryRunSchema.optional(),
+  /** The verified principal that started the run, from `run.created.actor` (#365). */
+  startedBy: RunActorSchema.optional(),
+  /** The verified principal that cancelled the run, from `run.cancelled.actor` (#365). */
+  cancelledBy: RunActorSchema.optional(),
   error: ErrorInfoSchema.optional(),
   createdAt: z.string(),
   startedAt: z.string().optional(),
@@ -382,6 +394,8 @@ export const RunSummarySchema = RunSchema.pick({
   checkpoint: true,
   origin: true,
   dryRun: true,
+  startedBy: true,
+  cancelledBy: true,
   createdAt: true,
   startedAt: true,
   completedAt: true,
@@ -445,6 +459,8 @@ export const HumanInputRequestSchema = z.object({
   answer: z.string().optional(),
   requestedAt: z.string(),
   answeredAt: z.string().optional(),
+  /** The verified principal that answered, from `human.answered.actor` (#365). */
+  answeredBy: RunActorSchema.optional(),
 });
 export type HumanInputRequest = z.infer<typeof HumanInputRequestSchema>;
 

@@ -1536,12 +1536,20 @@ function defaultSpawn(command: string, args: readonly string[], stdin: SshStdin)
 // Credential slots
 // ---------------------------------------------------------------------------------------
 
-/** The OS keychain-backed cipher: Electron `safeStorage` in the app. */
+/**
+ * The OS keychain-backed cipher: Electron `safeStorage` in the app. On Linux the slots use the
+ * asynchronous calls when they are there (#1460, as the run-intent journal does since #1293):
+ * the synchronous ones ask the keyring inside the call, so the main process, and with it every
+ * window, stops until the unlock prompt is answered. macOS and Windows keep the synchronous ones.
+ */
 export interface SecretCipher {
   isEncryptionAvailable(): boolean;
   getSelectedStorageBackend?(): string;
   encryptString(value: string): Buffer;
   decryptString(value: Buffer): string;
+  isAsyncEncryptionAvailable?(): Promise<boolean>;
+  encryptStringAsync?(value: string): Promise<Buffer>;
+  decryptStringAsync?(value: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
 export class CredentialStorageUnavailable extends Error {
@@ -1557,24 +1565,68 @@ export class CredentialStorageUnavailable extends Error {
 const TOKEN = /^[A-Za-z0-9._~-]{16,4096}$/;
 
 /**
+ * Ciphertext prefixes of a Linux key the keyring handed over: `v11` for the key Chromium keeps
+ * in GNOME Keyring or KWallet, `v12` for one from the secret portal. `v10` is Chromium's fixed,
+ * publicly known fallback key: what `basic_text` uses, and what the asynchronous API encrypts
+ * with after the keyring prompt was cancelled while still reporting itself available (measured
+ * on Electron 45, #1293). A credential is never written or read with anything but a keyring key.
+ */
+const LINUX_KEYRING_PREFIXES = new Set(["v11", "v12"]);
+function keyringCiphertext(bytes: Buffer): boolean {
+  return LINUX_KEYRING_PREFIXES.has(bytes.subarray(0, 3).toString("latin1"));
+}
+
+/**
  * One encrypted credential per profile id, as `<dir>/<id>.credential`. Written atomically
  * with owner-only permissions; read and decrypted on demand, never cached in plaintext here.
+ *
+ * Reads and writes return promises so that on Linux the keyring is asked without blocking
+ * (#1460). A read takes the file's bytes before it awaits anything, and a write puts the file
+ * in place only after the cipher answered, so neither ever sees half of the other.
  */
 export class CredentialSlots {
+  /** Linux with the asynchronous calls: never touch the synchronous ones, which block. */
+  readonly asynchronous: boolean;
   constructor(
     private readonly dir: string,
     private readonly cipher: SecretCipher,
-  ) {}
+    platform: NodeJS.Platform = process.platform,
+  ) {
+    this.asynchronous =
+      platform === "linux" &&
+      typeof cipher.isAsyncEncryptionAvailable === "function" &&
+      typeof cipher.encryptStringAsync === "function" &&
+      typeof cipher.decryptStringAsync === "function";
+  }
 
   private file(id: string): string {
     if (!PROFILE_ID.test(id)) throw new Error("Invalid profile id");
     return join(this.dir, `${id}.credential`);
   }
 
+  /** Linux `basic_text` is a hard-coded key, not a keychain: never store a credential with it. */
+  private basicText(): boolean {
+    return this.cipher.getSelectedStorageBackend?.() === "basic_text";
+  }
+
   private assertAvailable(): void {
-    // Linux `basic_text` is a hard-coded key, not a keychain: never store a credential with it.
-    if (!this.cipher.isEncryptionAvailable() || this.cipher.getSelectedStorageBackend?.() === "basic_text")
-      throw new CredentialStorageUnavailable();
+    if (this.basicText() || !this.cipher.isEncryptionAvailable()) throw new CredentialStorageUnavailable();
+  }
+
+  /**
+   * The asynchronous ask shows the same keyring prompt, but the main process keeps running
+   * while it is up. It does not fail closed on its own: after Cancel it still reports itself
+   * available and encrypts with the fallback key, so what it writes is checked as well.
+   */
+  private async assertAvailableAsync(): Promise<void> {
+    if (this.basicText()) throw new CredentialStorageUnavailable();
+    let available: boolean;
+    try {
+      available = await this.cipher.isAsyncEncryptionAvailable!();
+    } catch {
+      available = false;
+    }
+    if (!available) throw new CredentialStorageUnavailable();
   }
 
   has(id: string): boolean {
@@ -1585,28 +1637,86 @@ export class CredentialSlots {
     }
   }
 
-  read(id: string): string | undefined {
-    let sealed: Buffer;
+  /** The sealed bytes as they are on disk, or `undefined` when there is no such slot. */
+  private sealed(id: string): Buffer | undefined {
     try {
-      sealed = readFileSync(this.file(id));
+      return readFileSync(this.file(id));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw new Error("Cannot read the profile credential", { cause: error });
     }
-    this.assertAvailable();
-    const token = this.cipher.decryptString(sealed).trim();
+  }
+
+  private token(plain: string): string {
+    const token = plain.trim();
     if (!TOKEN.test(token)) throw new Error("Invalid stored profile credential");
     return token;
   }
 
-  write(id: string, token: string): void {
+  async read(id: string): Promise<string | undefined> {
+    if (!this.asynchronous) return this.readSync(id);
+    const sealed = this.sealed(id);
+    if (sealed === undefined) return undefined;
+    // ORCA only ever writes a credential with a keyring key, so anything else is not its own.
+    if (!keyringCiphertext(sealed)) throw new Error("Invalid stored profile credential");
+    await this.assertAvailableAsync();
+    let plain: string;
+    try {
+      plain = (await this.cipher.decryptStringAsync!(sealed)).result;
+    } catch {
+      // The keyring did not hand over ORCA's key (a cancelled prompt, a locked keyring).
+      throw new CredentialStorageUnavailable();
+    }
+    return this.token(plain);
+  }
+
+  /**
+   * The synchronous read, for callers that cannot wait (the daemon client's token source on
+   * macOS and Windows). Refused where the slots are asynchronous: there it would block.
+   */
+  readSync(id: string): string | undefined {
+    if (this.asynchronous) throw new Error("Credential slots on Linux are read asynchronously");
+    const sealed = this.sealed(id);
+    if (sealed === undefined) return undefined;
+    this.assertAvailable();
+    return this.token(this.cipher.decryptString(sealed));
+  }
+
+  async write(id: string, token: string): Promise<void> {
     const value = token.trim();
     if (!TOKEN.test(value)) throw new Error("That is not an ORCA daemon credential.");
-    this.assertAvailable();
-    const sealed = this.cipher.encryptString(value);
+    let sealed: Buffer;
+    if (this.asynchronous) {
+      await this.assertAvailableAsync();
+      try {
+        sealed = await this.cipher.encryptStringAsync!(value);
+      } catch {
+        throw new CredentialStorageUnavailable();
+      }
+      // Not sealed with a keyring key (the prompt was cancelled): nothing is written.
+      if (!keyringCiphertext(sealed)) throw new CredentialStorageUnavailable();
+    } else {
+      this.assertAvailable();
+      sealed = this.cipher.encryptString(value);
+    }
+    this.place(this.file(id), sealed);
+  }
+
+  /**
+   * Copy a slot's sealed bytes, as they are, into slot `to` of `target`: the same keychain
+   * key seals both, so nothing is decrypted and the keyring is never asked. `false` when there
+   * is no slot `from`. Validated like any slot when it is read.
+   */
+  copyTo(from: string, target: CredentialSlots, to: string): boolean {
+    const sealed = this.sealed(from);
+    if (sealed === undefined || sealed.length === 0) return false;
+    target.place(target.file(to), sealed);
+    return true;
+  }
+
+  private place(target: string, sealed: Buffer): void {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const target = this.file(id);
-    const tmp = `${target}.${process.pid}.tmp`;
+    const tmp = `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
     const fd = openSync(tmp, "w", 0o600);
     try {
       writeSync(fd, sealed);

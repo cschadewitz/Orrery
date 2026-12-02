@@ -49,6 +49,7 @@ import {
   nativeToolHookSession,
   sweepHookTelemetrySpools,
   openAcpSession,
+  ownMemoryLaunch,
   withProviderGuards,
   permissionPolicyPath,
   permissionPolicyPaths,
@@ -60,6 +61,7 @@ import {
 } from "@orca/agents";
 import {
   consoleLogger,
+  featureEnabled,
   literalEnv,
   loadTemplates,
   loadWorkflows,
@@ -385,7 +387,28 @@ export function makeSessionFactory(
       () => undefined,
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
-    const bound = { ...options, permissionFiles, protectedPaths };
+    // The agent's own memory (#1399): set only with project memory on, and only in an agent
+    // ORCA starts itself. Its variables go on the session's overrides, so ORCA's hook below
+    // builds on them.
+    const memory =
+      options.agent.type === "acp" && featureEnabled("project-memory")
+        ? ownMemoryLaunch({
+            agent: options.agent,
+            mode: options.agent.ownMemory ?? "off",
+            local: options.host.spec.type === "local",
+            env: options.env,
+            daemonEnv: process.env,
+          })
+        : undefined;
+    const bound = {
+      ...options,
+      permissionFiles,
+      protectedPaths,
+      ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),
+    };
+    const memoryMeta = (inner: OpenSessionOptions["sessionMeta"]) => (memory ? memory.sessionMeta(inner) : inner);
+    const recorded = (session: AgentSession): AgentSession =>
+      memory ? Object.assign(session, { ownMemory: memory.record() }) : session;
     // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
     // for now, with the reasons. Nothing falls back to the hook or to no gate.
     if (codexExecGateRequested(options.agent)) {
@@ -421,9 +444,11 @@ export function makeSessionFactory(
     if (!nativeToolHookRequested(options.agent)) {
       // Claude Code's settings sources and sandbox (#1134), when the agent asks for them.
       const sessionMeta = modePin.sessionMeta(
-        claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, bound.sessionMeta),
+        memoryMeta(
+          claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, bound.sessionMeta),
+        ),
       );
-      return modePin.guard(await guarded({ ...bound, sessionMeta }));
+      return recorded(await modePin.guard(await guarded({ ...bound, sessionMeta })));
     }
     // `on` waits for a guard-qualified hook; only the explicit `experimental` installs this one.
     const unqualified = nativeToolHookNotQualified(options.agent);
@@ -437,7 +462,7 @@ export function makeSessionFactory(
           `ORCA refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
         { agentId: options.agent.id, host: options.host.spec.id },
       );
-    const agentEnv = { ...process.env, ...literalEnv(options.agent.env), ...(options.env ?? {}) };
+    const agentEnv = { ...process.env, ...literalEnv(options.agent.env), ...(bound.env ?? {}) };
     const installed = nativeToolHookSession({
       agentId: options.agent.id,
       permissions: options.agent.permissions,
@@ -484,9 +509,11 @@ export function makeSessionFactory(
     try {
       session = await guarded({
         ...bound,
-        env: { ...(options.env ?? {}), ...hookEnv },
+        env: { ...(bound.env ?? {}), ...hookEnv },
         sessionMeta: modePin.sessionMeta(
-          claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, installed.sessionMeta),
+          memoryMeta(
+            claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, installed.sessionMeta),
+          ),
         ),
         admission,
         // Claude Code would start its MCP servers itself, before ORCA has admitted the runtime
@@ -550,7 +577,7 @@ export function makeSessionFactory(
     // The engine drains it while the session runs (#1000); `cleanup` reads it a last time.
     const telemetry = installed.telemetry();
     if (telemetry !== undefined) Object.defineProperty(session, "hookTelemetry", { value: telemetry });
-    return modePin.guard(session);
+    return recorded(await modePin.guard(session));
   };
 }
 

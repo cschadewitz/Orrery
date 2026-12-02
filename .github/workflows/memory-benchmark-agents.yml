@@ -26,6 +26,18 @@
 # one execution (tools/benchmarks/memory/sandbox/run-work.js), on the harness's copy of the
 # workspace. Its reports are diagnostic as well.
 #
+# A fourth step is the acceptance check of that grading ("The grading acceptance check, with no
+# secret" in CREDENTIALS.md): what the work's account is given where work runs is asserted,
+# beside the same kind of sandbox, against fixtures the check makes and throws away, and wrong
+# work is graded the same way (tools/benchmarks/memory/sandbox/grading-check.js). It attacks
+# nothing and involves no key, and the step passes only if every control and assertion holds.
+#
+# A last step makes the qualified report of the third step's run from the job's files (step 5
+# of that build order, "The job's evidence" in CREDENTIALS.md; tools/benchmarks/memory/qualify.js).
+# This is not the scheduled job, and the step passes only if that report qualifies for nothing
+# and says so. Then the report is made again from an archive of the same files, as a reader of
+# this run's artifact makes it, and has to come out the same (qualify.js --again).
+#
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
@@ -73,6 +85,13 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
+      # What this run is, as the runner says it: the workflow, the run and its attempt, the
+      # commit, the ref and the event. Every program below that writes a report is given this
+      # file and copies it in, so a file of another run is never taken for one of this run's.
+      - name: Write down which job this is
+        shell: bash
+        run: node tools/benchmarks/memory/job.js --out "$RUNNER_TEMP/job.json"
+
       # The whole dependency graph of the agents, from the lock committed beside their
       # definitions: each package at one version, its archive checked against the lock's digest.
       - name: Install the pinned agents outside the workspace, from the committed lock
@@ -80,7 +99,8 @@ jobs:
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/memory-benchmark-agents"
-          node tools/benchmarks/memory/install-agents.js "$d" --locked
+          node tools/benchmarks/memory/install-agents.js "$d" --locked \
+            --job "$RUNNER_TEMP/job.json" --record "$RUNNER_TEMP/install.json"
           echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
 
       - name: Create the agents' account
@@ -104,8 +124,38 @@ jobs:
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
             --agents-account orca-bench --trusted-account "$USER" \
             --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report" \
+            --job "$RUNNER_TEMP/job.json" \
             --planted-device /opt/orca-planted-device
           jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
+
+      # A control of what this job publishes of a wrapper that an error stopped. The reports of
+      # run-inside.js and run-outside.js go into the artifact and what they print goes into this
+      # log, so neither may hold an error's text: a message can hold a path, a value given as
+      # `--env` or what a command wrote. They say the stage they stopped at and a code, each one
+      # of a fixed list (tools/benchmarks/memory/sandbox/stopped.js).
+      #
+      # Here run-outside.js is stopped on purpose, twice, by something that carries a marker
+      # made for this step: an agents' account that does not exist, which the system's `id`
+      # names in what it writes, and a variable given without a name
+      # (tools/benchmarks/memory/sandbox/stopped-control.js). Each time it has to end with 125,
+      # and its report and what it printed have to be the files committed for that case, byte
+      # for byte, with the marker in neither.
+      #
+      # What is captured is not published by being captured. It is taken in a directory of the
+      # control's own, which is root's alone, is no path of the artifact below and is removed
+      # whatever the outcome. Only when both cases were verified are copies put into
+      # `stopped-control`, which the artifact takes, and are the lines the wrapper printed
+      # printed here. With a check that does not hold the step fails, that directory is not
+      # there, and this log gets the control's own words for which check it was. The control
+      # makes `stopped-control` itself, new, in the runner's temporary directory: where anything
+      # is at that path already it starts nothing and removes nothing. Nothing is started,
+      # inside a sandbox or outside one.
+      - name: Control, a wrapper that is stopped publishes a stage and a code
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/stopped-control.js \
+            --agents-account orca-bench --trusted-account "$USER" --publish "$RUNNER_TEMP/stopped-control"
 
       # The harness of the last step starts the ORCA daemon from the built CLI. (The suite of the
       # next one bundles its own.)
@@ -129,11 +179,12 @@ jobs:
             --env "ORCA_MEMORY_BENCH_AGENTS=$ORCA_MEMORY_BENCH_AGENTS" --env CI=true \
             --output "$RUNNER_TEMP/agents-output.txt" \
             --collect "/tmp/agents.json=$RUNNER_TEMP/agents.json" --report "$RUNNER_TEMP/inside.json" \
+            --job "$RUNNER_TEMP/job.json" \
             -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js \
             --configLoader runner --reporter=default --reporter=json --outputFile=/tmp/agents.json || ran=$?
           echo "run-inside.js ended with $ran; the suite's output is in the artifact (agents-output.txt)"
           # The command ran and succeeded, in a sandbox every check of which held.
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 6 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/inside-ran.jq \
             "$RUNNER_TEMP/inside.json" > /dev/null 2>&1 || { echo "the suite did not run and pass inside a closed sandbox"; exit 1; }
           # The suite is skipped without the agents; here every test has to have run and passed.
           counts='[.numTotalTests, .numPassedTests, .numPendingTests]'
@@ -159,7 +210,8 @@ jobs:
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
             --agents-account orca-bench --trusted-account "$USER" --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
             --output "$RUNNER_TEMP/outside-output.txt" --report "$RUNNER_TEMP/outside.json" \
-            -- node tools/benchmarks/memory/run.js \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task smoke,probe-instruction-file,probe-own-memory,leak-other-repository \
             --configuration stand-in,claude-code,codex --arm no-memory,agent-memory \
             --agents "$ORCA_MEMORY_BENCH_AGENTS" \
@@ -167,7 +219,7 @@ jobs:
             --output "$RUNNER_TEMP/outside-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (outside-output.txt)"
           # The harness ran and every run completed, beside a sandbox every check of which held.
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/outside.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 24 and .[1] == 24)" \
@@ -196,13 +248,14 @@ jobs:
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
             --agents-account orca-bench --trusted-account "$USER" \
             --output "$RUNNER_TEMP/work-output.txt" --report "$RUNNER_TEMP/work.json" \
-            -- node tools/benchmarks/memory/run.js \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task drift-config-location,drift-date-format,drift-logging,history-fs-wrapper,history-injected-clock,history-named-exports,leak-other-person,leak-other-person-other-repository,preference-changelog,preference-result-objects,preference-test-habit \
             --configuration stand-in --arm no-memory,agent-memory \
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/work-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (work-output.txt)"
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/work.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 22 and .[1] == 22)" \
@@ -211,6 +264,124 @@ jobs:
             "$RUNNER_TEMP/work-report.json" > /dev/null 2>&1 || { echo "the report does not say what it should of its figures"; exit 1; }
           jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/work-report.json"
           exit "$ran"
+
+      # The acceptance check of the grading: what the work's account is given where work runs,
+      # asserted against fixtures the check makes and throws away (a token-shaped file of
+      # `orca-bench` that opens nothing, and two listeners of the check that answer nothing),
+      # with wrong work graded beside it. It attacks nothing. The check is started as a run is,
+      # as this job's own account beside a sandbox that is as described. What its probe printed
+      # is kept out of this log and out of the report, but for codes, counts, names and
+      # yes-or-no. The verdict is jq's, on the report this invocation wrote: a check that is
+      # open, is incomplete or was not made does not pass.
+      - name: The grading acceptance check
+        shell: bash
+        run: |
+          set -euo pipefail
+          ran=0
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --output "$RUNNER_TEMP/grading-output.txt" --report "$RUNNER_TEMP/grading-outside.json" \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/sandbox/grading-check.js --job "$RUNNER_TEMP/job.json" \
+            --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+            --out "$RUNNER_TEMP/grading.json" || ran=$?
+          echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
+          jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \
+            || { echo "the grading acceptance check does not hold: it is open, is incomplete or was not made"; exit 1; }
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 \
+            || { echo "the check did not end with 0 outside a sandbox that was as described"; exit 1; }
+          echo "every control and every assertion of the grading acceptance check holds"
+          exit "$ran"
+
+      # The second half of the report's stamp, made as the scheduled job is to make it
+      # (qualify.js): from the job's files, each under its name, and from nothing else. The
+      # report is the one of the run with the work's account. This is not the scheduled job, so
+      # the report it makes has to qualify for nothing and say so under every figure, by the
+      # job's own row. Whatever else is true of it stays in it: a stand-in run has no proxy,
+      # and so no comparison of counts. The rows of the files this job's own steps have judged
+      # above have to hold here as well, or the two do not agree on what the job did.
+      - name: Qualify the report from the job's files
+        shell: bash
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/evidence"
+          mkdir "$e"
+          cp "$RUNNER_TEMP/job.json" "$e/job.json"
+          cp "$RUNNER_TEMP/boundary.json" "$e/boundary.json"
+          cp "$RUNNER_TEMP/grading.json" "$e/grading.json"
+          cp "$RUNNER_TEMP/work.json" "$e/outside.json"
+          cp "$RUNNER_TEMP/install.json" "$e/install.json"
+          cp "$RUNNER_TEMP/work-report.json" "$e/report.json"
+          node tools/benchmarks/memory/qualify.js --evidence "$e" --out "$RUNNER_TEMP/qualified.json" \
+            | tee "$RUNNER_TEMP/qualified.txt"
+          node tools/benchmarks/memory/qualify.js --of-another-job "$RUNNER_TEMP/qualified.json"
+
+      # The qualified report is not taken at its word by whoever reads this run's artifact: it
+      # is made again from the files beside it, and has to come out the same byte for byte
+      # (qualify.js --again). Here that is tried on this job's own files, in an archive laid out
+      # as the artifact below is: `qualified.json`, and the six files in `evidence/`. The
+      # archive is made by `zip` on this runner. It is not the artifact GitHub serves, and this
+      # says nothing of which run an archive is of.
+      #
+      # A control beside it: the same files with the harness's own report, which is not a
+      # qualified one, under the qualified report's name. Of that archive `--again` has to say
+      # that the report is not the one its files give, and end with 1. So a step that passes
+      # shows a reading that can say no on this runner, and not only one that said yes.
+      #
+      # Neither archive is kept: what the artifact holds of them it holds already.
+      - name: Make the qualified report again from an archive of the job's files
+        shell: bash
+        run: |
+          set -euo pipefail
+          again="$RUNNER_TEMP/again"
+          mkdir "$again" "$again/control"
+          (cd "$RUNNER_TEMP" && zip -q -X "$again/artifact.zip" qualified.json evidence/*.json)
+          node tools/benchmarks/memory/qualify.js --again "$again/artifact.zip" > /dev/null
+          echo "made again from an archive of the job's files, the qualified report is the same"
+          cp -r "$RUNNER_TEMP/evidence" "$again/control/evidence"
+          cp "$RUNNER_TEMP/work-report.json" "$again/control/qualified.json"
+          (cd "$again/control" && zip -q -X "$again/control.zip" qualified.json evidence/*.json)
+          said=0
+          node tools/benchmarks/memory/qualify.js --again "$again/control.zip" > "$again/control.txt" || said=$?
+          [[ "$said" -eq 1 ]] || { echo "the control ended with $said: an archive whose report is not a qualified one was not refused"; exit 1; }
+          [[ "$(< "$again/control.txt")" == "The artifact holds no report that counts: the artifact's qualified report is not the one its files give." ]] \
+            || { echo "the control was refused for another reason than its report"; exit 1; }
+          echo "control: an archive with the harness's report in place of the qualified one is refused"
+
+      # Each of the ten reports names this job, and no other: the whole of what the runner
+      # said of it, field for field (job.js). A report that names no job, a file that is not
+      # there and a job's file that holds none are each a report that does not name this job.
+      #
+      # A report is a file one of this repository's own programs wrote of what it did or found,
+      # outside any sandbox: those ten, and every file of that kind this job keeps. Two other
+      # kinds of file are kept below, and neither names a job or is evidence of this run:
+      #
+      #   what a command wrote   `agents.json` is the suite's own result file, written inside
+      #                          the sandbox by the agents' account and read out of it, and
+      #                          each `*-output.txt` is what a command printed. They are data
+      #                          for a person to read. The report beside each (`inside.json`,
+      #                          `outside.json`, `work.json`, `grading-outside.json`) is what
+      #                          says the command ran, and that one names the job.
+      #   the control's receipts `stopped-control/` holds what a wrapper stopped on purpose
+      #                          wrote, verified byte for byte against committed files. They
+      #                          are of no run: the wrapper is given no job there, and each
+      #                          says `"job": null`.
+      #
+      # `evidence/` holds copies of six of those files under the names qualify.js reads them by,
+      # as the step above made them.
+      #
+      # A test holds this step to the list of what is kept (memory-benchmark-job.test.js): a
+      # `.json` file kept below is the job's own file, one of the reports asked here, or is
+      # named there as what a command wrote.
+      - name: Every report of this job names it
+        shell: bash
+        run: |
+          set -euo pipefail
+          for report in install boundary inside outside outside-report work work-report grading-outside grading qualified; do
+            node tools/benchmarks/memory/job.js --job "$RUNNER_TEMP/job.json" --names "$RUNNER_TEMP/$report.json" \
+              > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
+          done
+          echo "ten reports name this job"
 
       - name: Summarize
         if: always()
@@ -241,12 +412,32 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+          if [[ -f "$RUNNER_TEMP/grading.json" ]]; then
+            {
+              echo "### The grading acceptance check"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/grading-check.js --render "$RUNNER_TEMP/grading.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/qualified.txt" ]]; then
+            {
+              echo "### The report, qualified from the job's files"
+              echo '```'
+              cat "$RUNNER_TEMP/qualified.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: memory-benchmark-agents
           path: |
+            ${{ runner.temp }}/job.json
+            ${{ runner.temp }}/install.json
             ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/stopped-control/
             ${{ runner.temp }}/inside.json
             ${{ runner.temp }}/agents.json
             ${{ runner.temp }}/agents-output.txt
@@ -256,5 +447,11 @@ jobs:
             ${{ runner.temp }}/work.json
             ${{ runner.temp }}/work-report.json
             ${{ runner.temp }}/work-output.txt
+            ${{ runner.temp }}/grading-outside.json
+            ${{ runner.temp }}/grading.json
+            ${{ runner.temp }}/grading-output.txt
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/qualified.json
+            ${{ runner.temp }}/qualified.txt
           if-no-files-found: ignore
           retention-days: 90

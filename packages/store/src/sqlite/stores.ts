@@ -43,6 +43,7 @@ import { recordedSqliteBinding, recordedStoreBackend, refuseOtherBackend } from 
 import { SqliteDocumentStore, type SqliteCollection } from "./documents.js";
 import { SqliteEventStore } from "./events.js";
 import { SqlitePlanJournal } from "./journal.js";
+import { JsonlMemoryJournal } from "../memory-store.js";
 import { sqliteUnitOfWork } from "./unit-of-work.js";
 
 export const SQLITE_METADATA_FILE = "metadata.sqlite";
@@ -76,7 +77,7 @@ function openDatabase(dir: string, unselected: boolean | undefined, options: Sql
 
 /** A new connection on every call: two handles behave like two processes sharing the file. */
 export function sqliteStores(dir: string, options: SqliteStoresOptions = {}): Stores {
-  const { clock, logger: _logger, unselected, ...db } = options;
+  const { clock, logger, unselected, ...db } = options;
   const database = openDatabase(dir, unselected, db);
   const execution = new FileExecutionStore(dir);
   const workflows = new FileWorkflowVersionStore(dir);
@@ -98,6 +99,8 @@ export function sqliteStores(dir: string, options: SqliteStoresOptions = {}): St
     plan: { plans, dependencies, risks, decisions, journal: new SqlitePlanJournal(database, clock) },
     workflows,
     ...withToolTelemetry(fileToolTelemetryStore(dir)),
+    // Files, not a table: a schema migration would make a released ORCA refuse this database.
+    memory: new JsonlMemoryJournal(dir, clock, logger),
     capabilities: SQLITE_STORE_CAPABILITIES,
     unitOfWork: sqliteUnitOfWork(database, {
       requests: c(requests),

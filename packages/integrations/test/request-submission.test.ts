@@ -2,6 +2,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import { expect, it, vi } from "vitest";
 import { ProgramService } from "@orca/engine";
 import { OrcaAcpAgent } from "@orca/integrations";
+import { executionEvents } from "@orca/store";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 
 it("ACP Request prompts use shared admission, publish IDs and retain the streaming completion contract", async () => {
@@ -161,7 +162,12 @@ it("ACP refreshes a submission authority once per new prompt and retains it thro
     expect(refresh).toHaveBeenCalledTimes(2);
     const records = await f.admissions.records.list();
     expect(records).toHaveLength(2);
-    const created = await Promise.all(records.map(async (record) => (await f.stores.events.read(record.runId!))[0]));
+    // The credential each run was admitted under is in its sealed record, not the public log (#365).
+    const created = await Promise.all(
+      records.map(
+        async (record) => (await executionEvents(await f.stores.events.read(record.runId!), f.stores.execution))[0],
+      ),
+    );
     expect(created.map((event) => event!.type === "run.created" && event.payload.actor?.credentialId).sort()).toEqual([
       "credential-test",
       "new-credential",

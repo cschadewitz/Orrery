@@ -1,0 +1,44 @@
+{
+  "status": "ran",
+  "command": {
+    "status": 0
+  },
+  "closed": [
+    {
+      "id": "agents-account-only",
+      "check": "it runs as the agents' account, in no other group",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "id": "environment-as-given",
+      "check": "its environment is the variables it was given, and no other",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "id": "loopback-only",
+      "check": "its only network interface is lo",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "id": "no-route-outside",
+      "check": "no connection to an address outside finds a route",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "id": "roots-hidden",
+      "check": "every top-level directory but the system's holds only the way to what was bound in",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "id": "bound-read-only",
+      "check": "nothing bound in can be written",
+      "ok": true,
+      "saw": null
+    }
+  ]
+}

@@ -742,6 +742,10 @@ describe("a run that is given a proxy", () => {
       expect(state).toMatchObject({ stopped: null, refused: {}, reservedMicroUsd: 0 });
       expect(state.forwarded).toBe(run.totals.modelCalls);
       expect(upstream.seen).toHaveLength(state.forwarded);
+      // The run says what its backend handed to the proxy: that many calls, each answered whole.
+      const sent = state.forwarded;
+      expect(sent).toBeGreaterThan(0);
+      expect(run.calls).toEqual({ anthropic: { sent, started: sent, complete: sent } });
       const costs = run.requests.map((request) => request.costMicroUsd);
       expect(costs.every((cost) => Number.isInteger(cost) && cost > 0)).toBe(true);
       expect(costs.reduce((sum, cost) => sum + cost, 0)).toBe(state.spentMicroUsd);
@@ -759,6 +763,9 @@ describe("a run that is given a proxy", () => {
       const again = await runBenchmark({ ...options, scratch: join(scratch, "priced-again") });
       expect(again.runs.map((made) => [made.status, made.failure])).toEqual([["complete", null]]);
       expect(again.runs[0].totals.costMicroUsd).toBe(run.totals.costMicroUsd);
+      // What a run says it handed over is its own calls, and not the proxy's count since it was started.
+      expect(again.runs[0].calls).toEqual(run.calls);
+      expect(proxy.state().forwarded).toBe(2 * sent);
       expect(proxy.state().spentMicroUsd).toBe(2 * run.totals.costMicroUsd);
     },
     2 * RUN_TIMEOUT,
@@ -775,6 +782,8 @@ describe("a run that is given a proxy", () => {
       expect(run.requests.map((request) => request.costMicroUsd)).toEqual(run.requests.map(() => null));
       expect(run.totals.costMicroUsd).toBeNull();
       expect(proxy.state()).toMatchObject({ forwarded: 0, refused: {} });
+      // Nothing was handed to a proxy, and the run says of none that anything was.
+      expect(run.calls).toEqual({});
     },
     RUN_TIMEOUT,
   );
@@ -807,6 +816,11 @@ describe("a run that is given a proxy", () => {
       });
       expect(next.runs[0].requests.every((request) => request.status === "not-run")).toBe(true);
       expect(upstream.seen).toHaveLength(calls);
+      // A run that failed for accounting still says what it handed over, and one that started no
+      // agent handed over nothing.
+      expect(Object.keys(run.calls)).toEqual(["anthropic"]);
+      expect(run.calls.anthropic.sent).toBeGreaterThanOrEqual(calls);
+      expect(next.runs[0].calls).toEqual({});
     },
     2 * RUN_TIMEOUT,
   );
@@ -854,6 +868,8 @@ describe("a run that is given a proxy", () => {
         run.requests.map(() => ["ran", null]),
       );
       expect(run.totals.costMicroUsd).toBeNull();
+      // The run says what its own backend handed over, which is one call fewer than the proxy counted.
+      expect(run.calls).toEqual({ anthropic: { sent: forwarded, started: forwarded, complete: forwarded } });
     },
     RUN_TIMEOUT,
   );

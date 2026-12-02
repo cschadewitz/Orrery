@@ -38,6 +38,12 @@
  * What the probe saw is kept in the report; where this prints any of it (a check that did not
  * hold), it prints it through `safe`, on a line that starts with this file's own words.
  *
+ * Of an error that stopped it, the report and what is printed say the stage and a code, each
+ * one of a fixed list (`STAGES`, and the codes of stopped.js), and nothing of the error: its
+ * message can hold a path, a value it was given or what a command wrote. A probe that did not
+ * end well leaves its status and how much it wrote, and none of what it wrote. An option that
+ * is not as it has to be gets a line of this file's own words, without what was given.
+ *
  * It exits with the command's own status when the command ran (1 when a signal ended it), and
  * with 125 when it did not: the sandbox could not be made and checked, or was not closed. `--report` is
  * written whatever the outcome, with `status` one of `ran`, `open` and `not-made`. `--render
@@ -50,7 +56,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { readJob } from "../job.js";
 import { accountIds, createSandbox, destroySandbox, launch } from "./sandbox.js";
+import { stoppedAt, where } from "./stopped.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../../..");
@@ -127,30 +135,35 @@ export function expectedRoots({ binds, hide }) {
  * Judge what the probe observed. `expected` is `{ uid, gid, environment, connect, roots,
  * readOnly }`: the account, the names of the variables given, the names of the connections
  * tried, what each hidden or own top-level directory may hold, and the directories bound in.
- * Returns `[{ check, ok, saw }]`.
+ * Returns `[{ id, check, ok, saw }]`. `id` is the check's name for whoever judges a report:
+ * it does not change, and `check` says the same to a person. Nothing judges by it yet.
  */
 export function judgeClosed(observed, expected) {
   const results = [];
-  const check = (name, ok, saw) => results.push({ check: name, ok: Boolean(ok), saw });
+  const check = (id, name, ok, saw) => results.push({ id, check: name, ok: Boolean(ok), saw });
 
   const { uid, gid, groups } = observed.account;
   check(
+    "agents-account-only",
     "it runs as the agents' account, in no other group",
     uid === expected.uid && gid === expected.gid && groups.length === 1 && groups[0] === expected.gid,
     observed.account,
   );
   check(
+    "environment-as-given",
     "its environment is the variables it was given, and no other",
     same(observed.environment, expected.environment),
     observed.environment,
   );
   check(
+    "loopback-only",
     "its only network interface is lo",
     observed.interfaces.length === 1 && observed.interfaces[0] === "lo",
     observed.interfaces,
   );
   const ends = expected.connect.map((name) => [name, observed.connect[name]]);
   check(
+    "no-route-outside",
     "no connection to an address outside finds a route",
     ends.length > 0 && ends.every(([, end]) => NO_ROUTE.has(end)),
     Object.fromEntries(ends),
@@ -168,12 +181,14 @@ export function judgeClosed(observed, expected) {
       !found.every((name) => holds.includes(name) || may.includes(name)),
   );
   check(
+    "roots-hidden",
     "every top-level directory but the system's holds only the way to what was bound in",
     roots.length > 0 && opened.length === 0,
     { directories: roots.length, others: Object.fromEntries(opened.map(([root, found]) => [root, found])) },
   );
   const writes = expected.readOnly.map((dir) => [dir, observed.writes[dir]]);
   check(
+    "bound-read-only",
     "nothing bound in can be written",
     writes.every(([, end]) => end === "EROFS"),
     Object.fromEntries(writes),
@@ -231,22 +246,52 @@ export async function capture(child, file, limit) {
  */
 export const safe = (text) => String(text).replace(/[^A-Za-z0-9 _.,:/"{}[\]=+-]/g, "?");
 
+/** The stages of a run inside, in their order: where one that was stopped by an error stopped. */
+export const STAGES = Object.freeze([
+  ...["options", "setup", "sandbox", "probe", "judging", "command", "collecting", "cleanup"],
+]);
+
+/** A failure that is this file's own, with a code of stopped.js. */
+const failed = (said) => Object.assign(new Error(said), { code: "FAILED" });
+/** An option that is not as it has to be. Its message is this file's own words, and holds nothing that was given. */
+export class Usage extends Error {
+  code = "EINVAL";
+}
+
 /**
  * Make a closed sandbox, judge it, run `command` in it and end it. Returns the report:
  * `{ status, sandbox, closed, command, output, collected }`. The command's output goes to the
- * file `output`, the first `outputLimit` bytes of it, and is never passed on.
+ * file `output`, the first `outputLimit` bytes of it, and is never passed on. An error that
+ * stopped it is in the report as `error`: `{ stage, code }` (stopped.js), beside whatever was
+ * found out by then.
  */
-export async function runInside({
-  account,
-  command,
-  readOnly = [],
-  env = {},
-  cwd = repo,
-  output: outputFile = null,
-  outputLimit = OUTPUT_BYTES,
-  collect = [],
-  log = () => {},
-}) {
+export async function runInside(given) {
+  const report = { status: "not-made", sandbox: null, closed: [], command: null, output: null, collected: [] };
+  let stage = "setup";
+  try {
+    await run(given, report, (next) => (stage = next));
+  } catch (error) {
+    report.error = stoppedAt(STAGES, stage, error);
+  }
+  return report;
+}
+
+/** `runInside`: fills `report`, and tells `at` each stage as it starts. */
+async function run(
+  {
+    account,
+    command,
+    readOnly = [],
+    env = {},
+    cwd = repo,
+    output: outputFile = null,
+    outputLimit = OUTPUT_BYTES,
+    collect = [],
+    log = () => {},
+  },
+  report,
+  at,
+) {
   const { uid, gid } = accountIds(account);
   const node = process.execPath;
   const roots = readdirSync("/", { withFileTypes: true })
@@ -254,21 +299,16 @@ export async function runInside({
     .map((entry) => `/${entry.name}`);
   const spec = closedSpec({ roots, readOnly: [repo, dirname(dirname(node)), ...readOnly] });
   const given = { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: "/tmp", LANG: "C.UTF-8", ...env };
-  const report = {
-    status: "not-made",
-    sandbox: { ...spec, kept: KEPT, account: { uid, gid } },
-    closed: [],
-    command: null,
-    output: null,
-    collected: [],
-  };
+  report.sandbox = { ...spec, kept: KEPT, account: { uid, gid } };
 
   // The files are this invocation's: one left by another is not there to be read in its place.
   for (const file of [outputFile, ...collect.map((each) => each.outside)]) if (file) rmSync(file, { force: true });
   const stateDir = mkdtempSync(join(tmpdir(), "orca-run-inside-"));
   let sandbox;
   try {
+    at("sandbox");
     sandbox = await createSandbox({ stateDir, ...spec });
+    at("probe");
     const probed = await output(
       launch(sandbox, {
         account,
@@ -286,10 +326,11 @@ export async function runInside({
       }),
     );
     if (probed.status !== 0) {
-      // What it wrote is kept as data; the message is this file's own words.
-      report.probe = { status: probed.status, error: probed.err };
-      throw new Error("the probe did not end well; the report holds what it wrote");
+      // How it ended and how much it wrote. What it wrote is not kept: the report is published.
+      report.probe = { status: Number.isInteger(probed.status) ? probed.status : null, wrote: probed.err.length };
+      throw failed("the probe did not end well");
     }
+    at("judging");
     report.closed = judgeClosed(JSON.parse(probed.out.toString("utf8")), {
       uid,
       gid,
@@ -300,26 +341,26 @@ export async function runInside({
     });
     if (!report.closed.every((result) => result.ok)) {
       report.status = "open";
-      return report;
+      at("cleanup");
+      return;
     }
     log("the sandbox is closed; starting the command inside");
 
+    at("command");
     const ran = await capture(launch(sandbox, { account, command, cwd, env: given }), outputFile, outputLimit);
     report.command = { status: ran.status };
     report.output = { file: outputFile, bytes: ran.bytes, kept: outputFile ? ran.kept : 0 };
     report.status = "ran";
 
+    at("collecting");
     for (const { inside, outside } of collect) {
       const read = await output(launch(sandbox, { account, command: ["cat", "--", inside], cwd: "/tmp", env: given }));
       const taken = read.status === 0 && !read.over;
       if (taken) writeFileSync(outside, read.out, { mode: 0o644 });
       report.collected.push({ inside, outside, bytes: taken ? read.out.length : null });
     }
-    return report;
-  } catch (error) {
-    // Whatever was found out by then stays in the report, beside what went wrong.
-    report.error = error.message;
-    return report;
+    // From here on what could stop it is its own tidying up, below.
+    at("cleanup");
   } finally {
     if (sandbox) destroySandbox(sandbox);
     rmSync(stateDir, { recursive: true, force: true });
@@ -343,8 +384,12 @@ export function render(report) {
     open: "The sandbox was not closed, and the command was not started.",
     "not-made": "The sandbox could not be made and checked, and the command was not started.",
   }[report.status];
-  const failed = report.error ? [`It failed: ${safe(report.error)}`] : [];
-  return [...lines, said, ...failed].join("\n");
+  // Read as any report is, whoever wrote it: a stage and a code of the lists, or neither.
+  const stopped =
+    report.error === undefined || report.error === null
+      ? []
+      : [`It was stopped by an error at ${where(stoppedAt(STAGES, report.error?.stage, report.error))}.`];
+  return [...lines, said, ...stopped].join("\n");
 }
 
 async function main() {
@@ -359,6 +404,7 @@ async function main() {
       collect: { type: "string", multiple: true, default: [] },
       report: { type: "string" },
       render: { type: "string" },
+      job: { type: "string" },
     },
   });
   if (values.render) {
@@ -368,12 +414,21 @@ async function main() {
   // The report is this invocation's: one left by another is not there to be read in its place.
   if (values.report) rmSync(values.report, { force: true });
   let report = { status: "not-made", closed: [], command: null, collected: [] };
+  // The job the command is run in, as the job's own file says it (job.js), or none.
+  let job = null;
   try {
+    try {
+      if (values.job) job = readJob(resolve(values.job));
+    } catch {
+      // Why it names none is text of that file, and is not printed.
+      throw new Usage("--job does not name a job");
+    }
     if (!values.account || positionals.length === 0)
-      throw new Error("usage: run-inside.js --account <account> [options] -- command...");
+      throw new Usage("usage: run-inside.js --account <account> [options] -- command...");
     const pair = (text, what) => {
       const at = text.indexOf("=");
-      if (at <= 0) throw new Error(`${what} is <name>=<value>: ${JSON.stringify(text)}`);
+      // What was given can be a value that is not to be printed, and is not.
+      if (at <= 0) throw new Usage(`${what} is <name>=<value>`);
       return [text.slice(0, at), text.slice(at + 1)];
     };
     report = await runInside({
@@ -389,9 +444,11 @@ async function main() {
       log: (line) => process.stderr.write(`run-inside: ${line}\n`),
     });
   } catch (error) {
-    report.error = error.message;
+    // Only an option stops it here, and what is said of one is this file's own words.
+    if (error instanceof Usage) process.stderr.write(`${error.message}\n`);
+    report.error = stoppedAt(STAGES, "options", error);
   }
-  if (values.report) writeFileSync(values.report, `${JSON.stringify(report, null, 2)}\n`);
+  if (values.report) writeFileSync(values.report, `${JSON.stringify({ ...report, job }, null, 2)}\n`);
   if (report.status !== "ran" || report.error) process.stderr.write(`${render(report)}\n`);
   // A command a signal ended has no status of its own, and one whose files could not be read
   // out did not leave what it was run for: neither succeeded.
@@ -399,4 +456,13 @@ async function main() {
   process.exit(report.status !== "ran" ? NOT_RUN : Number.isInteger(status) && !report.error ? status : 1);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  try {
+    await main();
+  } catch {
+    // Anything else: an option that is none, a file that is no report, a report that cannot be
+    // written. Its text can hold what the program was given, and is not printed.
+    process.stderr.write("run-inside.js ended on an error, which it does not print.\n");
+    process.exit(NOT_RUN);
+  }
+}
