@@ -314,7 +314,7 @@ it.skipIf(typeof process.getuid !== "function")(
       assertCurrent: () => owner.assertEpoch(0),
     });
     expect(owner.currentFirstRun(selected)).toBe(true);
-    // #1378: the full grant's discovery still parses under the schema a client before 2.21
+    // #1378: the full grant's discovery still parses under the schema a client before 2.37
     // shipped (no `allOperations`, at most 100 `operations`), and a current client sees the
     // methods added since through `allOperations`.
     const raw = await owner.client.call("operator.discover", {}, z.unknown(), false);

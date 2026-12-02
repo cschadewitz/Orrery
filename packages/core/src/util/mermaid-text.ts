@@ -61,25 +61,38 @@ function plainId(id: string): boolean {
  * made of word characters that no other node uses. The same id always gets the same answer within one diagram.
  */
 export function mermaidIds(ids: Iterable<string>): (id: string) => string {
-  const known = [...ids];
-  const used = new Set(known.filter(plainId));
-  const given = new Map<string, string>();
-  const idFor = (id: string): string => {
-    const seen = given.get(id);
+  const idFor = mermaidKeyedIds([...ids].map((id) => [id, id] as const));
+  return (id) => idFor(id, id);
+}
+
+/**
+ * Node ids for a diagram whose nodes come from more than one kind of thing (#1459), so two different nodes can
+ * want the same id. Each entry is a node's own key and the id it would like. Every key gets a different node id:
+ * the id it would like when Mermaid reads that as a plain id and no node listed earlier wants it, and otherwise a
+ * stand-in made of word characters that no other node uses. The same key always gets the same answer.
+ */
+export function mermaidKeyedIds<K>(
+  entries: Iterable<readonly [key: K, wanted: string]>,
+): (key: K, wanted: string) => string {
+  const known = [...entries];
+  const used = new Set<string>();
+  const given = new Map<K, string>();
+  const idFor = (key: K, wanted: string): string => {
+    const seen = given.get(key);
     if (seen !== undefined) return seen;
-    let out = id;
-    if (!plainId(id)) {
-      const base = `${id.replace(/[^A-Za-z0-9_]/g, "_") || "node"}_n`;
+    let out = wanted;
+    if (!plainId(wanted) || used.has(wanted)) {
+      const base = `${wanted.replace(/[^A-Za-z0-9_]/g, "_") || "node"}_n`;
       out = base;
       for (let i = 2; used.has(out) || !plainId(out); i++) out = `${base}${i}`;
     }
     used.add(out);
-    given.set(id, out);
+    given.set(key, out);
     return out;
   };
-  // Plain ids first, so a stand-in never takes an id a node already has.
-  for (const id of known) if (plainId(id)) idFor(id);
-  for (const id of known) idFor(id);
+  // Plain ids first, so a stand-in never takes an id a node already has; the first key to want one gets it.
+  for (const [key, wanted] of known) if (plainId(wanted) && !used.has(wanted)) idFor(key, wanted);
+  for (const [key, wanted] of known) idFor(key, wanted);
   return idFor;
 }
 

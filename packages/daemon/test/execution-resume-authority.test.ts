@@ -372,7 +372,7 @@ it.each([false, true])(
     expect(f.sessions).toHaveLength(0);
     expect((await f.orchestrator.getState(f.runId)).run.status).toBe("paused");
     expect((await f.orchestrator.events(f.runId)).filter((event) => event.type === "human.answered")).toMatchObject([
-      { payload: { actor: f.currentActor, answer: "go" } },
+      { payload: { actor: { principalId: f.currentActor.principalId }, answer: "go" } },
     ]);
     const authority = resumeAuthority(f);
     const resumed = track(f.control.resumeRun({ runId: f.runId }, authority));
@@ -397,7 +397,7 @@ it.each([false, true])(
     expect(authority.authorize).toHaveBeenCalledTimes(3);
     expect(await f.orchestrator.listLeases()).toEqual([]);
     const events = await f.orchestrator.events(f.runId);
-    expect(events[0]).toMatchObject({ payload: { actor: f.actor } });
+    expect(events[0]).toMatchObject({ payload: { actor: { principalId: f.actor.principalId } } });
     expect(events.filter((event) => event.type === "run.cancelled")).toEqual([]);
     const log = JSON.stringify(events);
     expect(log).not.toContain(f.originalToken);

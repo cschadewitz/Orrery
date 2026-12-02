@@ -1,7 +1,7 @@
 /** Discovery must describe installed implementations and the authenticated caller's grants. */
 import { describe, expect, it, vi } from "vitest";
 import {
-  DISCOVERY_ADDED_AFTER_2_20,
+  DISCOVERY_ADDED_AFTER_2_36,
   HelloResultSchema,
   OPERATOR_METHODS,
   OperatorDiscoverySchema,
@@ -192,7 +192,7 @@ describe("operator runtime integration discovery", () => {
     const writer = await discover(["runs.read", "artifacts.read", "config.read", "config.write"]);
     expect(writer.allOperations).toContain("templates.delete");
     expect(writer.operations).not.toContain("templates.delete");
-    expect(writer.operations).toEqual(writer.allOperations!.filter((m) => !DISCOVERY_ADDED_AFTER_2_20.includes(m)));
+    expect(writer.operations).toEqual(writer.allOperations!.filter((m) => !DISCOVERY_ADDED_AFTER_2_36.includes(m)));
     // The new field follows the caller's grants exactly like the old one: no write, no delete.
     const reader = await discover(["runs.read", "artifacts.read", "config.read"]);
     expect(reader.allOperations).not.toContain("templates.delete");

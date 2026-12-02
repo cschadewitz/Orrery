@@ -247,60 +247,72 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemons section only to a daemon that lists them.
  */
 /**
- * 2.14 (#1373) adds `workflowDrafts.create` (a `config.write` mutation: a draft of a workflow
+ * 2.14 (#365) adds optional `startedBy` and `cancelledBy` on `RunSummaryView`: the verified
+ * principal that started or cancelled a run, from its log. Optional fields a 2.13 client strips.
+ * The log's `human.answered.actor` (seen through `runs.events`) likewise names who answered;
+ * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
+ */
+/**
+ * Numbering between main and the held config UI branch (Casey, 2026-12-02): main's additions
+ * take 2.15 to 2.29 in merge order, and the config branch's own additions take a block from 2.30
+ * until that branch lands on main for 0.9.0. A minor still says everything below it is present
+ * once the branch has merged; before then only the branch's own builds carry 2.30 and up.
+ */
+/**
+ * 2.30 (#1373) adds `workflowDrafts.create` (a `config.write` mutation: a draft of a workflow
  * that does not exist yet, which publish creates) and `workflowDrafts.listNew` (a read: where a
  * new workflow goes and the drafts never published), and an optional `created` on
- * `WorkflowDraftView`. New method names in `hello.methods`: a 2.13 client never calls them, and
- * the app offers New workflow only to a daemon that lists them; a 2.13 client strips `created`.
+ * `WorkflowDraftView`. New method names in `hello.methods`: a client before 2.30 never calls them, and
+ * the app offers New workflow only to a daemon that lists them; a client before 2.30 strips `created`.
  */
 /**
- * 2.15 (#1377) adds `{ kind: "starter", starterId, text, templates }` to `workflowDrafts.create`'s
+ * 2.31 (#1377) adds `{ kind: "starter", starterId, text, templates }` to `workflowDrafts.create`'s
  * `from`: one of the app's standard workflows, sent with the prompt templates it uses, which
  * publish writes beside it without overwriting any already there; and optional `templates` and
- * `templatePattern` on `WorkflowDraftView.created`. A 2.14 daemon refuses the new `from`, so
- * the app offers starters only to a 2.15 daemon; a 2.14 client strips the fields.
+ * `templatePattern` on `WorkflowDraftView.created`. A 2.30 daemon refuses the new `from`, so
+ * the app offers starters only to a 2.31 daemon; a 2.30 client strips the fields.
  */
 /**
- * 2.16 (#1380) adds an optional `simulatedPrompts` on the `workflowDrafts.dryRun` result: the
+ * 2.32 (#1380) adds an optional `simulatedPrompts` on the `workflowDrafts.dryRun` result: the
  * prompt each agent step visit would have sent, as the live turn composes it, bounded, and
  * returned to that caller only (never persisted, so `runs.dryRunReport` has no such field). An
- * optional field joining an existing result: a 2.15 client strips it.
+ * optional field joining an existing result: a 2.31 client strips it.
  */
 /**
- * 2.17 (#1379) adds `templates.create` (a `config.write` command: a new prompt template, held
+ * 2.33 (#1379) adds `templates.create` (a `config.write` command: a new prompt template, held
  * pending until `templates.save` creates its file exclusively) and optional `createTarget` and
- * `createRefused` on the template catalog. A new method name in `hello.methods`: a 2.16 client
- * never calls it, and the app offers New template only to a daemon that lists it; a 2.16 client
+ * `createRefused` on the template catalog. A new method name in `hello.methods`: a 2.32 client
+ * never calls it, and the app offers New template only to a daemon that lists it; a 2.32 client
  * strips the fields.
  */
 /**
- * 2.18 (#1369) adds optional `name`, `kind`, `command` and `defaultModel` to `AgentView`, so an
+ * 2.34 (#1369) adds optional `name`, `kind`, `command` and `defaultModel` to `AgentView`, so an
  * agent card can say what the agent is. `command` is the configured executable only; no
  * argument or environment value joins the view. Optional fields joining an existing view: a
- * 2.17 client strips them, and a 2.18 client shows the id alone when an older daemon sends none.
+ * 2.33 client strips them, and a 2.34 client shows the id alone when an older daemon sends none.
  */
 /**
- * 2.19 (#1367) adds an optional `presentation` on each node of `config.get`'s `formSchema`: a
+ * 2.35 (#1367) adds an optional `presentation` on each node of `config.get`'s `formSchema`: a
  * key's label, tier, group and help (`CONFIG_PRESENTATION`), so no client keeps its own table.
  * And `flatSchema` on `ConfigGetParams`: `false` leaves the flat `schema` out of the result,
- * which only a client older than the form schema reads. Additions by this file's rule: a 2.18
+ * which only a client older than the form schema reads. Additions by this file's rule: a 2.34
  * client strips `presentation` and never sends `flatSchema`, so it gets `schema` as before; a
- * 2.18 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
+ * 2.34 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
  * for that reason, and the flat describer stays in the daemon until the next major.
  */
 /**
- * 2.20 (#1370) adds `agents.detect` (a read under `agents.read`): which agent commands resolve
+ * 2.36 (#1370) adds `agents.detect` (a read under `agents.read`): which agent commands resolve
  * on the daemon's own machine, by looking, never by running one. A new method name in
- * `hello.methods`: a 2.19 client never calls it, and the app asks it only of a daemon that
+ * `hello.methods`: a 2.35 client never calls it, and the app asks it only of a daemon that
  * lists it, falling back to its own computer's look-up otherwise.
  */
 /**
- * 2.21 (#1378) adds `templates.delete` (a `config.write` command): delete a saved prompt
+ * 2.37 (#1378) adds `templates.delete` (a `config.write` command): delete a saved prompt
  * template that no step or template uses, refused with the uses named otherwise. It follows
- * 2.20 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
+ * 2.36 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
  * calls it, and the app offers Delete only to a daemon that lists it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 21 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 37 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

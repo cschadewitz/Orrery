@@ -32,6 +32,8 @@ model id to ask an agent for instead of its definition's), `--definitions DIR` (
 further directory of definition files), `--agents DIR` (where `install-agents.js` put the
 agents that are installed from npm; see [Agents from npm](#agents-from-npm)), `--scratch DIR` (default the OS temp directory),
 `--keep` (leave each run's directory behind), `--request-timeout-ms` (default 30 minutes),
+`--stop-after-minutes N` (the time the command is given to start runs in; a run whose turn
+comes later is not started, a run that was started is let finish, and the report is written),
 `--orca-cli FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
 overwrite; default stdout), `--proxy provider=SOCKET,STATE` (repeatable; a provider proxy that
 is already running, see [The model gateway](#the-model-gateway)), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
@@ -235,7 +237,10 @@ stand-in proxy with a canary, runs Claude Code in the sandbox through gateway, b
 proxy, stops both, and then requires that the provider's counts agree with the proxy's, that
 the proxy counted exactly what the runs handed to it, and that the qualified report qualifies
 for nothing. The provider is no model: the job shows the way a call takes, and its report's
-figures mean nothing.
+figures mean nothing. On the way it asks the two programs a job with a key is to ask: what the
+registry knows against the agents' locked packages, before any of them is installed
+(`audit-agents.js`, below), and which configurations it runs with the proxy it started
+(`plan.js`), whose answer is what the run is handed.
 
 A run can be given a proxy that is already running, by its socket file and its state file
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
@@ -244,8 +249,11 @@ when the run is over the proxy has to have counted exactly the calls the run han
 The run's report says what it handed over (`calls`: for each provider, how many calls its
 backend sent, how many the proxy began to answer and how many answers arrived whole), whether
 or not the proxy's count agreed, so that the comparison can be made again from files.
-`run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
-today uses the backends below and has no cost.
+`run.js` starts no proxy and is given no key. The scheduled job starts one for each provider
+whose key is set (`.github/workflows/memory-benchmark.yml`; [CREDENTIALS.md](CREDENTIALS.md),
+"The scheduled job"), and no key is set yet. The job "Memory benchmark stand-in" starts a
+stand-in proxy, which holds no key. A run that is given no proxy uses the backends below and
+has no cost.
 
 Today every backend is the **stand-in model**: a deterministic function of the task, the seed
 and the prompt (`stand-in/script.js`). It reads the deliverables from the prompt and, for a
@@ -322,6 +330,34 @@ to qualify for the gate.
 The two files are not named `package.json` and `package-lock.json` where they are committed:
 they are not a package of this repository, and what they list are the agents' dependencies,
 not ORCA's. Nothing that reads a repository's manifests for its dependencies reads them there.
+
+So nothing that scans this repository's dependencies scans the agents' either, and a program
+of the benchmark's own asks instead: `audit-agents.js` runs `npm audit` on the committed
+manifest and lock, in a directory of its own, and installs nothing. It ends with 0 only where
+the registry answered, of this lock, that it knows of nothing against any package of it: the
+answer has to be of as many packages as the lock holds, to name only packages the lock holds,
+and to count what it names. It ends with 1 where the registry knows of something, and says
+how much and against which packages. It ends with 2 where nothing was found out: npm could
+not be run, did not end in the time it is given or wrote more than is read, or what it wrote
+is not such an answer. A 2 is no finding and no answer of "nothing known". Nothing npm wrote
+is printed.
+
+What npm is asked does not depend on how the machine is set up. npm leaves out whole classes
+of dependencies where a setting tells it to, and it takes settings from its environment and
+from files of the user and the machine. So every setting that says what is audited is on the
+command line, which npm takes before anything else: the registry by name, the lock alone,
+every class of dependency by name (`--include` of `prod`, `dev`, `optional` and `peer`), and
+an end with 1 for a finding of any severity. The user's and the machine's files of settings
+are two empty files the program makes, the directory npm runs in holds the manifest and the
+lock and nothing else, and npm's environment is two variables: `PATH`, and a `HOME` the
+program makes. No setting, no token and no key of the machine's reaches npm, by a variable or
+by a file. The number of packages in npm's answer does not show that every class was audited;
+what npm was asked does. A test asks npm itself what it would run with (`npm config list`,
+which asks nothing of a network) on a machine set up to leave classes out, and no test asks a
+registry. **The job "Memory benchmark stand-in" asks it on the hosted runner, with no key,
+before it installs the agents, and ends where the answer is anything but "nothing known".** A
+job that is to hold a provider's key asks it first ([CREDENTIALS.md](CREDENTIALS.md), "Build
+order", step 5), and no such job is built. What it finds out is of the day it is asked.
 
 A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
 another field of a manifest than `version` (`"field"`). A run whose agent is any other version,
@@ -454,7 +490,9 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   would not stop, the run's directory could not be removed); any makes the run `incomplete`,
   and none replaces a failure that came first.
   A run that could not even make its own directory is `incomplete` with `setup` like any
-  other, so the runs made before it stay in the report. Only a name that does not exist (a
+  other, so the runs made before it stay in the report. A run that was not started because
+  the command's time was up (`--stop-after-minutes`) is `incomplete` with `timeout`, names no
+  request, and none of its requests ran: nothing was made for it and no model was asked. Only a name that does not exist (a
   task, configuration or arm) or a seed that is not a whole number stops the benchmark, and
   it does so before the first run starts.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's

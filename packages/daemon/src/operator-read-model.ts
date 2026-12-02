@@ -142,7 +142,7 @@ export class OperatorReadModel {
       principalId: p.id,
       authentication: "credential",
       scope: { ...p.scope, permissions: [...p.permissions].filter((x) => holds(p, x)) },
-      // A complete legacy set for clients before 2.21, and the full set beside it (#1378).
+      // A complete legacy set for clients before 2.37, and the full set beside it (#1378).
       operations: legacyOperations(all),
       allOperations: all,
       asOf: this.stamp(),

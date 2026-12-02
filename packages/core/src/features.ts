@@ -37,6 +37,12 @@ export interface FeatureFlag {
  */
 export const FEATURES: readonly FeatureFlag[] = [
   {
+    name: "project-memory",
+    stage: "incubating",
+    issue: 1387,
+    summary: "Remember what was learned across requests and give each agent session a short, scoped brief of it.",
+  },
+  {
     name: "tailnet-hosts",
     stage: "incubating",
     issue: 1225,

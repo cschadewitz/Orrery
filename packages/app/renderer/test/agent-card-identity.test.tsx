@@ -39,7 +39,7 @@ const MISSING: AgentView = {
   consecutiveFailures: 0,
   commandMissing: true,
 };
-/** What a daemon before protocol 2.18 sends: no name, kind, command or model. */
+/** What a daemon before protocol 2.34 sends: no name, kind, command or model. */
 const OLD: AgentView = {
   id: "older",
   hostId: "local",

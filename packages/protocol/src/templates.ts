@@ -43,7 +43,7 @@ export const TemplateCatalogSchema = z.object({
   workflows: z.array(z.object({ id: z.string(), version: z.string() })),
   errors: z.array(TemplateDiagnosticSchema),
   /**
-   * Protocol 2.17 (#1379): where `templates.create` saves a new template. `folder` is relative
+   * Protocol 2.33 (#1379): where `templates.create` saves a new template. `folder` is relative
    * to the configuration directory and `/`-separated; `covered` says a configured `templates`
    * pattern registers a new file directly in it, and `pattern` is the one to add when none does.
    * A nested id (`review/security`) is checked exactly by `templates.create`. Absent,
@@ -122,7 +122,7 @@ export const TemplateCreateParamsSchema = z.strictObject({
  */
 export const TemplateCreateResultSchema = z.object({ key: z.string(), path: z.string(), text });
 /**
- * Protocol 2.21 (#1378): delete a saved prompt template's file. `validateOnly` reviews it: the
+ * Protocol 2.37 (#1378): delete a saved prompt template's file. `validateOnly` reviews it: the
  * path, and every step and template that uses it. A delete that would leave a use dangling is
  * refused with those uses named; nothing updates them for the caller. Like a save, the deletion
  * takes effect for launches once the catalog is applied (`templates.publish`).
@@ -185,13 +185,13 @@ export const TEMPLATE_METHOD_CONTRACTS = {
   "templates.validate": { params: TemplateCandidateSchema, result: TemplateReviewSchema },
   "templates.preview": { params: TemplatePreviewParamsSchema, result: TemplatePreviewSchema },
   "templates.variant": { params: TemplateVariantParamsSchema, result: TemplateVariantResultSchema },
-  /** Protocol 2.17 (#1379): a new template, saved by `templates.save` like a pack variant. */
+  /** Protocol 2.33 (#1379): a new template, saved by `templates.save` like a pack variant. */
   "templates.create": { params: TemplateCreateParamsSchema, result: TemplateCreateResultSchema },
   "templates.save": { params: TemplateSaveParamsSchema, result: TemplateSaveResultSchema },
   "templates.assign": { params: TemplateAssignmentParamsSchema, result: TemplateAssignmentResultSchema },
   "templates.publish": { params: TemplatePublicationParamsSchema, result: ConfigApplyResultSchema },
   "templates.history": { params: TemplateHistoryParamsSchema, result: TemplateHistoryResultSchema },
-  /** Protocol 2.21 (#1378): delete a template nothing uses. */
+  /** Protocol 2.37 (#1378): delete a template nothing uses. */
   "templates.delete": { params: TemplateDeleteParamsSchema, result: TemplateDeleteResultSchema },
 } as const;
 export type TemplateCatalog = z.infer<typeof TemplateCatalogSchema>;
