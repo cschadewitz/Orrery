@@ -24,6 +24,7 @@ import { z } from "zod";
 import { withFileLock } from "@orca/store";
 import {
   PRESETS,
+  ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
   SecretGrantSchema,
@@ -181,7 +182,9 @@ export class CredentialStore {
     if (!PRINCIPAL_RE.test(opts.principal))
       throw new CredentialError("a principal is 1-64 letters, digits and . _ @ -, starting with a letter or digit");
     const preset = opts.preset ? PRESETS[opts.preset] : undefined;
-    const permissions = [...new Set(opts.permissions ?? preset?.permissions ?? [])];
+    const permissions = [
+      ...new Set(opts.permissions ?? (opts.preset === "owner" ? ownerPresetPermissions() : preset?.permissions) ?? []),
+    ];
     const scope = opts.scope ?? preset?.scope;
     const secrets = opts.secrets ?? (preset && "secrets" in preset ? preset.secrets : undefined);
     const capabilities = opts.capabilities ?? (preset && "capabilities" in preset ? preset.capabilities : undefined);

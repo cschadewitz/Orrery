@@ -2,7 +2,7 @@
  * Who a daemon actor is to project memory (#1395): decided from the exact credential that
  * authenticated it. Synthetic credential records only.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CredentialStore,
   DAEMON_OWNER_PERSON,
@@ -10,6 +10,7 @@ import {
   LOCAL_OWNER,
   LOCAL_PRINCIPAL,
   memoryPeople,
+  PRESET_NAMES,
   PRESETS,
 } from "../src/index.js";
 
@@ -60,12 +61,33 @@ describe("memoryPeople in the loopback compatibility mode", () => {
 });
 
 describe("memory grants", () => {
-  it("are in the owner preset only, and never held by a restricted principal", () => {
-    expect(PRESETS.owner.permissions).toEqual(expect.arrayContaining(["memory.read", "memory.write"]));
-    for (const preset of ["operator", "viewer", "client"] as const) {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("are never in a preset's record, so a credential issued with the flag off stays readable by an older release", async () => {
+    vi.stubEnv("ORCA_INCUBATING", "");
+    for (const preset of PRESET_NAMES) {
       expect(PRESETS[preset].permissions as readonly string[]).not.toContain("memory.read");
       expect(PRESETS[preset].permissions as readonly string[]).not.toContain("memory.write");
     }
+    const credentials = new CredentialStore();
+    const issued = await credentials.issue({ principal: "laptop", preset: "owner" });
+    expect(issued.credential.permissions).not.toContain("memory.read");
+    expect(issued.credential.permissions).not.toContain("memory.write");
+  });
+
+  it("are given with the owner preset only while project memory is on", async () => {
+    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    const credentials = new CredentialStore();
+    const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
+    expect(owner.credential.permissions).toEqual(expect.arrayContaining(["memory.read", "memory.write"]));
+    for (const preset of ["operator", "viewer", "client"] as const) {
+      const other = await credentials.issue({ principal: preset, preset });
+      expect(other.credential.permissions).not.toContain("memory.read");
+      expect(other.credential.permissions).not.toContain("memory.write");
+    }
+  });
+
+  it("are never held by a restricted principal", () => {
     const restricted = {
       id: "bot",
       kind: "credential" as const,
