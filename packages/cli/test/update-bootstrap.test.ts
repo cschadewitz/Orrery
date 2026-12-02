@@ -70,6 +70,24 @@ async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void
     return { ...layout, owner };
   }
 }
+/**
+ * A fixture whose update window is closed and captured, for tests that start from a captured
+ * window. Selection probes the slots free, but a fixture in another worker can bind one before
+ * this capture does (the window `claimFencePorts` leaves open), and capture then refuses with
+ * EADDRINUSE, leaving the window draining. Then this discards the fixture and takes a fresh one,
+ * as initial provisioning does: nothing has started yet. `prepare` runs on each fixture before
+ * closure, as the tests did before capturing.
+ */
+async function capturedFixture<T = void>(prepare?: (f: Awaited<ReturnType<typeof fixture>>) => Promise<T>) {
+  for (let attempt = 0; ; attempt++) {
+    const f = await fixture();
+    const prepared = (await prepare?.(f)) as T;
+    f.owner.closeAdmission("a".repeat(64));
+    if (await f.owner.capture()) return { ...f, prepared };
+    if (attempt >= 4) throw new Error("No CLI fixture could be captured after 5 fresh selections");
+  }
+}
+
 /** Only for real contention injection: the cross-process fence itself keeps its fixed ports. */
 const fixtureSlots = (root: string): number[] => fencePorts(fenceDirectory(root));
 async function occupy(port: number) {
@@ -143,6 +161,21 @@ it("does not resample a CLI fixture when a writer blocks capture after provision
   expect((await lstat(f.base)).isDirectory()).toBe(true);
 });
 
+it("takes a fresh captured fixture when another worker binds a slot between selection and capture", async () => {
+  const prepared: FixtureLayout[] = [];
+  let blocker: Server | undefined;
+  const f = await capturedFixture(async (layout) => {
+    prepared.push(layout);
+    // The first fixture's slot is taken after provisioning, as a fixture in another worker can.
+    if (!blocker) blocker = await occupy(fixtureSlots(layout.workspace)[7]!);
+  });
+  expect(prepared).toHaveLength(2);
+  expect(f.base).toBe(prepared[1]!.base);
+  expect(f.owner.snapshot.phase).toBe("closed");
+  expect(blocker!.listening).toBe(true);
+  await expect(enterUpdateWriter(f.workspace)).rejects.toThrow();
+});
+
 it("provisions 128 CLI fixtures with at most eight concurrent allocations", async () => {
   skipFsync = true;
   vi.mocked(fsyncSync).mockClear();
@@ -165,9 +198,7 @@ it("provisions 128 CLI fixtures with at most eight concurrent allocations", asyn
 
 const cli = resolve("packages/cli/src/main.ts");
 it("actual auth/init CLI routes refuse before protected writes while help remains usable", async () => {
-  const f = await fixture();
-  f.owner.closeAdmission("a".repeat(64));
-  expect(await f.owner.capture()).toBe(true);
+  const f = await capturedFixture();
   // Three independent CLI processes, each paying for tsx to load the CLI: start them together
   // rather than one after another. Help writes nothing, so the check below still sees only what
   // the two refused routes could have left behind.
@@ -192,9 +223,7 @@ it("actual auth/init CLI routes refuse before protected writes while help remain
   expect(help.stdout).toContain("usage:");
 });
 it("replacement capability refuses ordinary serve and auth commands rather than weakening authentication", async () => {
-  const f = await fixture();
-  f.owner.closeAdmission("a".repeat(64));
-  await f.owner.capture();
+  const f = await capturedFixture();
   const permit = await f.owner.beginMigration();
   const env = { ...process.env, ORCA_UPDATE_ATTEMPT: permit.attempt, ORCA_UPDATE_LAUNCH: permit.token };
   // Each refusal is its own process and writes nothing, so they run together.
@@ -250,14 +279,13 @@ async function retainFirstRun(workspace: string) {
   return { attempt, bytes: await readFile(join(attempt, "writer.json")) };
 }
 it("starts the real authenticated same-boot closed first-run child without adoption, credential rotation or run/config control", async () => {
-  const f = await fixture();
-  const retained = await retainFirstRun(f.workspace);
-  const auth = openAuthDirectory(join(f.workspace, "auth"));
-  await bootstrapLocalOwner(auth);
-  const tokenFile = join(f.workspace, "auth", "local-client.token"),
-    before = await readFile(tokenFile);
-  f.owner.closeAdmission("a".repeat(64));
-  await f.owner.capture();
+  const f = await capturedFixture(async (f) => {
+    const retained = await retainFirstRun(f.workspace);
+    await bootstrapLocalOwner(openAuthDirectory(join(f.workspace, "auth")));
+    const tokenFile = join(f.workspace, "auth", "local-client.token");
+    return { retained, tokenFile, before: await readFile(tokenFile) };
+  });
+  const { retained, tokenFile, before } = f.prepared;
   const permit = await f.owner.beginMigration();
   const child = spawn(
     process.execPath,
@@ -317,14 +345,13 @@ it("starts the real authenticated same-boot closed first-run child without adopt
   expect(f.owner.snapshot.phase).toBe("validating");
 });
 it("refuses uncertified plugin startup before module execution", async () => {
-  const f = await fixture();
-  await writeFile(join(f.workspace, "orca.config.yaml"), "storeDir: .orca\nplugins: ['./plugin.mjs']\n");
-  await writeFile(
-    join(f.workspace, "plugin.mjs"),
-    "import {writeFileSync} from 'node:fs';writeFileSync(new URL('./executed',import.meta.url),'external-effect');export function register(){};",
-  );
-  f.owner.closeAdmission("a".repeat(64));
-  await f.owner.capture();
+  const f = await capturedFixture(async (f) => {
+    await writeFile(join(f.workspace, "orca.config.yaml"), "storeDir: .orca\nplugins: ['./plugin.mjs']\n");
+    await writeFile(
+      join(f.workspace, "plugin.mjs"),
+      "import {writeFileSync} from 'node:fs';writeFileSync(new URL('./executed',import.meta.url),'external-effect');export function register(){};",
+    );
+  });
   const permit = await f.owner.beginMigration();
   await expect(
     promisify(execFile)(
@@ -339,12 +366,14 @@ it("refuses uncertified plugin startup before module execution", async () => {
   expect(await readdir(f.workspace)).not.toContain("executed");
 });
 it("refuses a surviving first-run writer on the same boot", async () => {
-  const f = await fixture();
-  await retainFirstRun(f.workspace);
-  const kernel = await acquireFirstRunFence(fenceDirectory(f.workspace), () => "retained");
+  const f = await capturedFixture(async (f) => {
+    await retainFirstRun(f.workspace);
+    const kernel = await acquireFirstRunFence(fenceDirectory(f.workspace), () => "retained");
+    listeners.push(kernel); // Closed after the test, also when this fixture is discarded.
+    return kernel;
+  });
+  const kernel = f.prepared;
   try {
-    f.owner.closeAdmission("a".repeat(64));
-    await f.owner.capture();
     const permit = await f.owner.beginMigration();
     await expect(
       promisify(execFile)(

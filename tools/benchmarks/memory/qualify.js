@@ -1,0 +1,551 @@
+/**
+ * Makes the qualified report of a job of the memory benchmark from the job's files (#1392,
+ * step 5: "The job's evidence" in docs/performance/memory-benchmark/CREDENTIALS.md).
+ *
+ *   node tools/benchmarks/memory/qualify.js --evidence <dir> --out qualified.json
+ *
+ * The harness names `no-boundary-check` in every report it writes: whether the sandbox it ran
+ * beside was a boundary is another program's finding, and the harness does not give its word
+ * for it. This program is given files and nothing else, and says what they show. `<dir>` holds
+ * them, each under its name (report.js `EVIDENCE_FILES`), and each has a row:
+ *
+ *   job.json       names a job, and the job is the scheduled workflow's on the main branch,
+ *                  started by its schedule or by hand
+ *   boundary.json  `sandbox/boundary-holds.jq` holds of it
+ *   grading.json   `sandbox/grading-holds.jq` holds of it
+ *   outside.json   `sandbox/outside-ran.jq` holds of it
+ *   install.json   the agents were installed from the lock, and the digest it names is the
+ *                  digest of the lock in this checkout
+ *   report.json    it was made under the gate file in this checkout, and names
+ *                  `no-boundary-check` and no other reason under each figure
+ *   proxy-<provider>.json
+ *                  the last state of that provider's proxy (provider-proxy.js; report.js
+ *                  `PROXY_FILES`). These files have two rows between them, each one row for
+ *                  all of them (below, "The proxies' rows")
+ *
+ * A row but the first holds only of a file that names the same job as `job.json`. A file that
+ * is not there, that cannot be read as JSON or that names another job is a row that does not
+ * hold. The verdicts on the three files of other programs are made here again, from the
+ * files' rows, by the committed files of `jq` the job's own steps use: there is one
+ * implementation of each, and a `status` or an `ok` in a file is not taken for it.
+ *
+ * The qualified report is `report.json` with `evidence` (the job, the SHA-256 digest of each
+ * file, and which rows held) and with the reasons that follow from the rows:
+ *
+ *   no-boundary-check      is taken off where the rows of boundary.json, outside.json,
+ *                          install.json and report.json all hold, and stays where one does not
+ *   no-grading-check       is named where the row of grading.json does not hold
+ *   not-the-scheduled-job  is named where the row of job.json does not hold
+ *   no-count-comparison    is named where the row of the proxies' counts does not hold
+ *   no-provider-proxy      is named in every report made today
+ *
+ * **The proxies' rows.** A proxy is judged where its file is there, and so is the proxy of
+ * every provider a run of the report has an agent of, whether its file is there or not. A
+ * report none of whose runs has an agent shows nothing of a proxy: the row does not hold of it.
+ *
+ *   counts    each of them wrote its last state in this job (`closed` is `true`), never
+ *             stopped forwarding, and left no call waiting and nothing reserved. Every run
+ *             says what it handed to the proxy of each provider it has an agent of (`calls`),
+ *             in each run every call that was handed over got a whole answer, and the proxy
+ *             counted, as forwarded or as refused, exactly as many calls as the runs handed to
+ *             it in all.
+ *   provider  is not built: nothing here reads whether a proxy was the provider's own or a
+ *             stand-in, which holds no key and whose calls no provider billed. The row never
+ *             holds, `no-provider-proxy` is named in every report made today, and no cost
+ *             qualifies.
+ *
+ * Each word of a state is asked as that literal, and a count as a whole number: a state that
+ * says it another way, or does not say it, is one of which the row does not hold. What is
+ * compared is how many calls there were, and not what they cost: a request's cost in the
+ * report is the proxy's own figure already. And what a proxy's file says is the word of the
+ * account the proxy ran as, like every file here.
+ *
+ * Qualifying is a function of the files and of this checkout (the gate file, the lock, the
+ * files of `jq`): the same ones give the same report, byte for byte. Nothing in a file is run,
+ * and nothing in one says how it is judged.
+ *
+ * It exits with 0 when it wrote a qualified report, whatever that report qualifies for; with
+ * 1 when there is no report to qualify (`report.json` is not there or is not a valid report
+ * of the harness's) or a verdict could not be made; and with 2 when it was not called as
+ * above. It does not write over a file.
+ *
+ *   node tools/benchmarks/memory/qualify.js --of-another-job qualified.json
+ *
+ * is what a job that is not the scheduled one asks of the qualified report it made of its own
+ * files (`ofAnotherJob`): it exits with 0 only where the file is a valid report with evidence
+ * that qualifies for nothing and names `not-the-scheduled-job` under every figure, the row of
+ * `job.json` says `false`, and the row of each other file says `true`. Each is asked as that
+ * literal: a row that says nothing, or says it another way, is neither. With
+ * `--counts-compared`, which a job whose calls took a proxy adds, the row of the proxies'
+ * counts has to say `true` as well: a job that started a proxy and whose counts were not
+ * compared, or do not agree, did not get the report it has to get.
+ *
+ *   node tools/benchmarks/memory/qualify.js --again artifact.zip
+ *
+ * **Making it again.** A qualified report is not taken at its word either. A run uploads the
+ * files of its evidence and its qualified report as one artifact (`ARTIFACT`: the files in
+ * `evidence/`, the report beside it), and `madeAgain` is given that archive's bytes. It reads
+ * the files out of it as data (artifact.js), qualifies them here, with this checkout's gate
+ * file, lock and files of `jq`, and gives the report only where what it made is, byte for
+ * byte, the qualified report the archive holds. A qualified report without its files, with
+ * other files than it was made from, or made under another gate or lock than this checkout's,
+ * is no report (`AGAIN_PROBLEMS`). `--again` says which it is and exits with 0 where the
+ * report is the one its files give, with 1 where the archive holds no such report, and with 2
+ * where nothing was found out: the archive is not there as an ordinary file, a verdict could
+ * not be made, or it was not called as above. A 2 is no finding about the archive.
+ *
+ * It says of an archive that its report is what its files give under this checkout, and
+ * nothing more: not which run the archive is of, which is GitHub's word and asked elsewhere,
+ * and not that the report counts for anything, which is the gate's to say (gate.js).
+ *
+ * **Whose lock.** `--again` gives `madeAgain` the digest of the lock in its own checkout. That
+ * is the run's own lock only where the archive is of the commit that is checked out, which is
+ * so for a job that asks it of its own files and is all `--again` is for. A reader of other
+ * runs' archives (the history, not built) has two checkouts in mind and is not to mix them:
+ * the code and the files of `jq` are those of the checkout it trusts, its own, and
+ * `lockSha256` is the digest of the exact bytes of the lock at the commit GitHub says the run
+ * was of. Its own checkout's lock is not that. A lock it could not get is no lock, and the run
+ * is then not asked: `madeAgain` throws where it is not given a digest. Under another lock's
+ * digest the row of `install.json` holds in no report that is made, so an archive whose report
+ * says that row holds gives no report. This holds a run to its own lock. It does not hold the
+ * runs of a streak to one lock.
+ *
+ * **What it prints is its own words.** Where there is no report to qualify it says which of
+ * three things is so (`NoReport`), and of a report that is not valid how many things are wrong
+ * with it, not what they are: a problem can name a field of the file. Of an archive it says
+ * one of `AGAIN_PROBLEMS`. Where anything else stopped it, it says the stage and a code, each
+ * of a fixed list (`STAGES`, and sandbox/stopped.js), and nothing of the error.
+ */
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+import { filesOf } from "./artifact.js";
+import { loadGate } from "./gate.js";
+import { readLock } from "./install-agents.js";
+import { JOB_FIELDS, jobProblems, sameJob } from "./job.js";
+import { ordinaryFile } from "./ordinary-file.js";
+import { stoppedAt, where } from "./sandbox/stopped.js";
+import {
+  BOUNDARY_ROWS,
+  DIAGNOSTIC_REASONS,
+  EVIDENCE_FILES,
+  EVIDENCE_NAMES,
+  EVIDENCE_ROWS,
+  PROXY_FILES,
+  QUALIFYING,
+  QUALIFY_REASONS,
+  stamp,
+  validateReport,
+} from "./report.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** The workflow whose reports can qualify, and the branch it runs on. */
+export const SCHEDULED_WORKFLOW = ".github/workflows/memory-benchmark.yml";
+export const SCHEDULED_REF = "refs/heads/main";
+export const SCHEDULED_EVENTS = ["schedule", "workflow_dispatch"];
+
+/** The file of `jq` that makes the verdict on each file another program of the job wrote. */
+export const VERDICTS = {
+  boundary: join(here, "sandbox/boundary-holds.jq"),
+  grading: join(here, "sandbox/grading-holds.jq"),
+  outside: join(here, "sandbox/outside-ran.jq"),
+};
+
+/**
+ * The most of an evidence file that is read. The limit is held while the file is read
+ * (ordinary-file.js): a larger one is a file that is not there.
+ */
+export const EVIDENCE_BYTES = 64 * 1024 * 1024;
+
+/** Where the program can be stopped by an error: one of these is said, with a code. */
+export const STAGES = ["checkout", "evidence", "artifact", "verdicts", "writing"];
+
+/**
+ * There is no report to qualify. The message is one of this file's own sentences, with a
+ * count at most, and holds nothing of a file.
+ */
+export class NoReport extends Error {}
+
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const digestOf = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+
+/**
+ * Whether the verdict of `row` holds of `value`: `jq` runs the committed file on it and says
+ * yes (status 0) or no. No is a last word of `false` or `null` (1), no word at all (4) or a
+ * value the verdict could not judge (5): evidence that is not as the verdict asks counts for
+ * nothing. Any other end throws: `jq` did not get as far as a verdict (it is not installed, the
+ * file is not a program of it, it was stopped, it ended some way its manual does not name).
+ * That is a fault of this side and no finding about the evidence, so it is neither a yes nor
+ * a no. `files` is for this file's tests.
+ *
+ * A `jq` that ended before it had taken the whole value (`EPIPE` on writing it) did run, so
+ * it is not one that could not be run. It made no verdict either, whatever it ended with: it
+ * cannot have judged what it did not take. A file that is no program of `jq` ends so, sooner
+ * or later than the value is written, and is no verdict both ways.
+ */
+export function jqVerdict(row, value, files = VERDICTS) {
+  const ran = spawnSync("jq", ["--exit-status", "--from-file", files[row]], {
+    input: JSON.stringify(value),
+    stdio: ["pipe", "ignore", "ignore"],
+    timeout: 60_000,
+  });
+  const early = ran.error?.code === "EPIPE";
+  // What stopped jq is kept as its code alone (ENOENT where there is no jq, ETIMEDOUT).
+  if (ran.error && !early)
+    throw Object.assign(new Error(`jq could not be run for the verdict of ${row}`), { code: ran.error.code });
+  if (!early) {
+    if (ran.status === 0) return true;
+    if ([1, 4, 5].includes(ran.status)) return false;
+  }
+  // 2 is a mistake in how jq was called and 3 a program that does not compile (jq's manual).
+  throw Object.assign(new Error(`jq made no verdict of ${row}`), { code: "FAILED" });
+}
+
+/** Whether `job` is one of the scheduled workflow on the main branch of its own repository. */
+export const scheduled = (job) =>
+  job.workflow === `${job.repository}/${SCHEDULED_WORKFLOW}@${SCHEDULED_REF}` &&
+  job.ref === SCHEDULED_REF &&
+  SCHEDULED_EVENTS.includes(job.event);
+
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * The providers whose proxies are judged, for a valid `report` and the proxies' `states` (a
+ * map from each provider whose file is there to what the file holds, undefined where that is
+ * not JSON): those, and every provider a run has an agent of. None where no run has an agent:
+ * a report of no agent shows nothing of a proxy.
+ */
+const judged = (report, states) => {
+  const called = report.runs.flatMap((run) => run.agents.map((agent) => agent.provider));
+  return called.length === 0 ? [] : [...new Set([...states.keys(), ...called])];
+};
+
+/**
+ * Whether the proxies counted what the runs of a valid `report` handed to them (the header,
+ * "The proxies' rows"). `job` is the job the files are of.
+ */
+function countsHold(report, states, job) {
+  const providers = judged(report, states);
+  if (providers.length === 0) return false;
+  return providers.every((provider) => {
+    const state = states.get(provider);
+    if (!isRecord(state) || state.provider !== provider || !sameJob(state.job, job)) return false;
+    // Its last state, of a proxy that forwarded to the end and has nothing in flight.
+    if (state.closed !== true || state.stopped !== null || state.waiting !== 0 || state.reservedMicroUsd !== 0)
+      return false;
+    if (!isCount(state.forwarded) || !isRecord(state.refused) || !Object.values(state.refused).every(isCount))
+      return false;
+    let handed = 0;
+    for (const run of report.runs) {
+      if (!run.agents.some((agent) => agent.provider === provider)) continue;
+      // A run with an agent of the provider that does not say what it handed to its proxy.
+      if (!Object.hasOwn(run.calls, provider)) return false;
+      // Every call this run handed over got a whole answer. It is asked of each run before its
+      // calls are added: in a sum, one run's call without an answer and another's answer
+      // without a call would make up for each other.
+      const { sent, started, complete } = run.calls[provider];
+      if (sent !== started || started !== complete) return false;
+      handed += sent;
+    }
+    const counted = Object.values(state.refused).reduce((sum, refused) => sum + refused, state.forwarded);
+    // Past the largest whole number that is exact, two sums that look the same may not be: what
+    // the proxy counted has to be exact, and a sum of the runs' that is not is no exact number.
+    return isCount(counted) && counted === handed;
+  });
+}
+
+/**
+ * The qualified report of `files`: `{ <name>: bytes or null }` for each name of
+ * `EVIDENCE_NAMES`, null for one that is not there. `gate` is the gate in force (gate.js
+ * `loadGate`) and `lockSha256` the digest of the agents' lock (install-agents.js `readLock`),
+ * both this checkout's. Throws where there is no report to qualify.
+ */
+export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
+  const read = (name) => {
+    try {
+      return files[name] ? JSON.parse(files[name].toString("utf8")) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const parsed = Object.fromEntries(Object.entries(EVIDENCE_FILES).map(([row, name]) => [row, read(name)]));
+  /** Each provider whose proxy's file is there, with what the file holds. */
+  const states = new Map(
+    Object.entries(PROXY_FILES)
+      .filter(([, name]) => files[name])
+      .map(([provider, name]) => [provider, read(name)]),
+  );
+  const { report } = parsed;
+  if (report === undefined) throw new NoReport(`${EVIDENCE_FILES.report} is not there, or is not JSON`);
+  // How many things are wrong with it, and not what: a problem can name a field of the file.
+  const problems = validateReport(report);
+  if (problems.length > 0)
+    throw new NoReport(`${EVIDENCE_FILES.report} is not a valid report (${problems.length} wrong with it)`);
+  if (report.evidence !== null) throw new NoReport(`${EVIDENCE_FILES.report} is a qualified report already`);
+
+  const job =
+    jobProblems(parsed.job).length === 0
+      ? Object.fromEntries(JOB_FIELDS.map((field) => [field, parsed.job[field]]))
+      : null;
+  const ofJob = (row) => job !== null && isRecord(parsed[row]) && sameJob(parsed[row].job, job);
+  const holds = {
+    job: job !== null && scheduled(job),
+    boundary: ofJob("boundary") && verdict("boundary", parsed.boundary),
+    grading: ofJob("grading") && verdict("grading", parsed.grading),
+    outside: ofJob("outside") && verdict("outside", parsed.outside),
+    install:
+      ofJob("install") &&
+      parsed.install.schemaVersion === 1 &&
+      parsed.install.locked === true &&
+      typeof lockSha256 === "string" &&
+      parsed.install.lock?.sha256 === lockSha256,
+    report:
+      ofJob("report") &&
+      same(report.gate, { revision: gate.revision, digest: gate.digest }) &&
+      QUALIFYING.every((what) => same(report.diagnostic[what], ["no-boundary-check"])),
+    // The proxies are held against this report's runs, so against a report of this job.
+    counts: ofJob("report") && countsHold(report, states, job),
+    // Not built: nothing here reads what a proxy says it was.
+    provider: false,
+  };
+
+  const reasons = new Set(QUALIFYING.flatMap((what) => report.diagnostic[what]));
+  if (BOUNDARY_ROWS.every((row) => holds[row])) reasons.delete("no-boundary-check");
+  for (const reason of QUALIFY_REASONS) if (!holds[DIAGNOSTIC_REASONS[reason].row]) reasons.add(reason);
+  return {
+    ...report,
+    evidence: {
+      job,
+      files: Object.fromEntries(EVIDENCE_NAMES.map((name) => [name, files[name] ? digestOf(files[name]) : null])),
+      holds: Object.fromEntries(EVIDENCE_ROWS.map((row) => [row, holds[row]])),
+    },
+    ...stamp([...reasons]),
+  };
+}
+
+/** The rows of the files a job's own steps have judged before it qualifies its report. */
+export const JUDGED_ROWS = ["boundary", "grading", "outside", "install", "report"];
+
+/**
+ * What keeps `qualified` from being the qualified report a job that is not the scheduled one
+ * has to get of its own files, as a list of this file's own sentences; empty where nothing
+ * does. Each `true` and `false` is asked as that literal. `compared` is for a job whose calls
+ * took a proxy: the row of the proxies' counts has to hold then as well.
+ */
+export function ofAnotherJob(qualified, { compared = false } = {}) {
+  if (!isRecord(qualified) || validateReport(qualified).length > 0 || !isRecord(qualified.evidence))
+    return ["it is not a valid report with evidence"];
+  const { qualifies, diagnostic, evidence } = qualified;
+  const said = [];
+  if (!QUALIFYING.every((what) => qualifies[what] === false)) said.push("a figure of it qualifies");
+  if (!QUALIFYING.every((what) => diagnostic[what].includes("not-the-scheduled-job")) || evidence.holds.job !== false)
+    said.push("it does not say that it is not the scheduled job's");
+  if (!JUDGED_ROWS.every((row) => evidence.holds[row] === true))
+    said.push("a row does not hold of a file the job's own steps judged");
+  if (compared && evidence.holds.counts !== true) said.push("the counts of its proxies do not hold");
+  return said;
+}
+
+/** The bytes of a qualified report: what `--out` is given, and what is compared byte for byte. */
+export const bytesOf = (qualified) => `${JSON.stringify(qualified, null, 2)}\n`;
+
+/**
+ * The evidence files in `dir`: `{ <name>: bytes or null }`. A file is read only where the name
+ * is an ordinary file itself (no link is followed) of at most `limit` bytes, which is
+ * `EVIDENCE_BYTES` where none is given; anything else is a file that is not there.
+ */
+export function readEvidence(dir, { limit = EVIDENCE_BYTES } = {}) {
+  const files = {};
+  for (const name of EVIDENCE_NAMES) {
+    try {
+      files[name] = ordinaryFile(join(dir, name), limit);
+    } catch {
+      // Not there, or not to be read: a row that does not hold.
+      files[name] = null;
+    }
+  }
+  return files;
+}
+
+/** Where a run's artifact holds the files of its evidence, and its qualified report. */
+export const ARTIFACT = { evidence: "evidence/", qualified: "qualified.json" };
+
+/**
+ * The most of an artifact that is read: the report and each file of its evidence, at their
+ * most. The limit is held while the archive is read (ordinary-file.js).
+ */
+export const ARTIFACT_BYTES = (EVIDENCE_NAMES.length + 2) * EVIDENCE_BYTES;
+
+/** A SHA-256 digest as `readLock` gives it. */
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * Why an artifact holds no qualified report that its files give. Each is a sentence of this
+ * file's own; `files` is followed by which of `NoReport`'s three things is so.
+ */
+export const AGAIN_PROBLEMS = {
+  archive: "the artifact cannot be read as an archive",
+  absent: `the artifact holds no ${ARTIFACT.qualified}`,
+  files: "the artifact's files give no qualified report",
+  different: "the artifact's qualified report is not the one its files give",
+};
+
+/**
+ * The qualified report of the artifact `zip` (an archive's bytes), made again from the
+ * evidence files in it: `{ report }` where that is, byte for byte, the qualified report the
+ * artifact holds, and `{ problem }`, one of `AGAIN_PROBLEMS`, where it is not or none could be
+ * made. `gate` and `verdict` are `qualify`'s, and this side's own. `lockSha256` is the digest
+ * of the lock at the commit the run was of ("Whose lock" above). Throws where it is not given
+ * as a digest, or a verdict could not be made: each is a fault of this side, and no finding
+ * about the artifact.
+ */
+export function madeAgain({ zip, gate, lockSha256, verdict = jqVerdict }) {
+  if (typeof lockSha256 !== "string" || !SHA256.test(lockSha256))
+    throw new TypeError("a lock is given as its SHA-256 digest");
+  const names = EVIDENCE_NAMES;
+  let read;
+  try {
+    read = filesOf(zip, [ARTIFACT.qualified, ...names.map((name) => `${ARTIFACT.evidence}${name}`)], {
+      limit: EVIDENCE_BYTES,
+    });
+  } catch {
+    // Which way it cannot be read is artifact.js's to know. Here it is one thing.
+    return { problem: AGAIN_PROBLEMS.archive };
+  }
+  const given = read[ARTIFACT.qualified];
+  if (given === null) return { problem: AGAIN_PROBLEMS.absent };
+  let made;
+  try {
+    made = qualify({
+      files: Object.fromEntries(names.map((name) => [name, read[`${ARTIFACT.evidence}${name}`]])),
+      gate,
+      lockSha256,
+      verdict,
+    });
+  } catch (error) {
+    if (!(error instanceof NoReport)) throw error;
+    return { problem: `${AGAIN_PROBLEMS.files}: ${error.message}` };
+  }
+  return Buffer.from(bytesOf(made), "utf8").equals(given) ? { report: made } : { problem: AGAIN_PROBLEMS.different };
+}
+
+/**
+ * The bytes of the archive at `path`, where it is an ordinary file itself (no link is
+ * followed) of at most `limit` bytes, which is `ARTIFACT_BYTES` where none is given. Throws
+ * with a code where it is not (`ordinaryFile`).
+ */
+export const readArtifact = (path, { limit = ARTIFACT_BYTES } = {}) => ordinaryFile(path, limit);
+
+/** What the proxies' two rows are called in a line. */
+const PROXY_ROWS = { counts: "the proxies' counts", provider: "the proxies are the providers' own" };
+
+/** A qualified report's evidence and reasons as lines. Everything printed is this file's own words. */
+export function render(qualified) {
+  const { evidence, diagnostic, qualifies } = qualified;
+  const there = Object.values(PROXY_FILES).filter((name) => evidence.files[name] !== null);
+  const proxies = there.length > 0 ? there.join(", ") : "no proxy's file is there";
+  const rows = EVIDENCE_ROWS.map((row) => {
+    const name = EVIDENCE_FILES[row];
+    const what = name
+      ? evidence.files[name] === null
+        ? `${name} (not there)`
+        : name
+      : `${PROXY_ROWS[row]} (${proxies})`;
+    return `  ${evidence.holds[row] ? "holds        " : "does not hold"}  ${what}`;
+  });
+  const figures = QUALIFYING.map(
+    (what) => `  ${what}: ${qualifies[what] ? "qualifies" : `diagnostic (${diagnostic[what].join(", ")})`}`,
+  );
+  return ["The rows of the job's evidence:", ...rows, "What the report's figures are:", ...figures].join("\n");
+}
+
+function main() {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      options: {
+        evidence: { type: "string" },
+        out: { type: "string" },
+        "of-another-job": { type: "string" },
+        "counts-compared": { type: "boolean" },
+        again: { type: "string" },
+      },
+    }));
+  } catch {
+    values = {};
+  }
+  const USAGE =
+    "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file> [--counts-compared] | qualify.js --again <artifact.zip>\n";
+  // Only the question of another job's report takes `--counts-compared`.
+  if (values["counts-compared"] && !values["of-another-job"]) values = {};
+  if (values.again && !values.evidence && !values.out && !values["of-another-job"]) {
+    let stage = "checkout";
+    let again;
+    try {
+      const gate = loadGate();
+      const lockSha256 = readLock().sha256;
+      stage = "artifact";
+      const zip = readArtifact(values.again);
+      stage = "verdicts";
+      again = madeAgain({ zip, gate, lockSha256 });
+    } catch (error) {
+      // No finding about the archive: a stage and a code, and nothing of the error.
+      process.stderr.write(
+        `Nothing was found out of the artifact: it stopped at ${where(stoppedAt(STAGES, stage, error))}.\n`,
+      );
+      process.exit(2);
+    }
+    process.stdout.write(
+      again.report
+        ? `The artifact's qualified report is the one its files give.\n${render(again.report)}\n`
+        : `The artifact holds no report that counts: ${again.problem}.\n`,
+    );
+    process.exit(again.report ? 0 : 1);
+  }
+  if (values["of-another-job"] && !values.evidence && !values.out && !values.again) {
+    let qualified;
+    try {
+      qualified = JSON.parse(ordinaryFile(values["of-another-job"], EVIDENCE_BYTES).toString("utf8"));
+    } catch {
+      // Not there, not an ordinary file of a report's size, or not JSON: not a report.
+    }
+    const compared = values["counts-compared"] === true;
+    const said = ofAnotherJob(qualified, { compared });
+    process.stdout.write(
+      said.length === 0
+        ? `The report qualifies for nothing, and says that it is not the scheduled job's.${compared ? " The counts of its proxies hold." : ""}\n`
+        : `The report is not what a job that is not the scheduled one has to get: ${said.join("; ")}.\n`,
+    );
+    process.exit(said.length === 0 ? 0 : 1);
+  }
+  if (!values.evidence || !values.out || values["of-another-job"] || values.again) {
+    process.stderr.write(USAGE);
+    process.exit(2);
+  }
+  let stage = "checkout";
+  try {
+    const gate = loadGate();
+    const lockSha256 = readLock().sha256;
+    stage = "evidence";
+    const files = readEvidence(resolve(values.evidence));
+    stage = "verdicts";
+    const qualified = qualify({ files, gate, lockSha256 });
+    stage = "writing";
+    writeFileSync(values.out, bytesOf(qualified), { flag: "wx" });
+    process.stdout.write(`${render(qualified)}\n`);
+  } catch (error) {
+    // Its own sentence where there is no report, and else a stage and a code: an error's text
+    // can hold a value of a file or a path, and a job's log is read for commands.
+    const said = error instanceof NoReport ? error.message : `it stopped at ${where(stoppedAt(STAGES, stage, error))}`;
+    process.stderr.write(`No qualified report was made: ${said}.\n`);
+    process.exit(1);
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
