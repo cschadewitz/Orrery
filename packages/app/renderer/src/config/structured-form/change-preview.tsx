@@ -11,7 +11,7 @@ export function ChangePreview({ changes }: { changes: readonly ChangeSummary[] }
         Review configuration changes
       </Text>
       <Text style="caption">
-        Values are withheld from this summary. Saved configuration requires a separate explicit apply.
+        Values are withheld from this summary. Save and apply makes the saved configuration active.
       </Text>
       <ol>
         {changes.map((change, index) => (

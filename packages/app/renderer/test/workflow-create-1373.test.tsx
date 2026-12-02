@@ -38,10 +38,10 @@ describe("the id a name gives", () => {
     expect(workflowIdProblem("fresh", taken)).toBeUndefined();
   });
 
-  it("offers starters only to a daemon on protocol 2.15 or later", () => {
+  it("offers starters only to a daemon on protocol 2.31 or later", () => {
     expect(startersSupported(undefined)).toBe(false);
-    expect(startersSupported("2.14")).toBe(false);
-    expect(startersSupported("2.15")).toBe(true);
+    expect(startersSupported("2.30")).toBe(false);
+    expect(startersSupported("2.31")).toBe(true);
     expect(startersSupported("3.0")).toBe(true);
     expect(startersSupported("garbage")).toBe(false);
   });
@@ -92,7 +92,7 @@ async function openList(
   const fake = installBridge({ deepLink });
   teardown.push(fake.install());
   if (options.daemon !== undefined)
-    fake.connect({ ...fake.bridge.connection.read(), versions: { app: "2.15", daemon: options.daemon } });
+    fake.connect({ ...fake.bridge.connection.read(), versions: { app: "2.31", daemon: options.daemon } });
   const drafts = draftBridge(fake);
   const inner = fake.bridge.workflowDrafts!.call.bind(fake.bridge.workflowDrafts);
   const call = vi.fn(async (method: string, params: Record<string, unknown>) => {
@@ -296,7 +296,7 @@ describe("the Workflows list", () => {
 
   it("starts from a standard workflow, sending its templates and naming its roles (#1377)", async () => {
     const { call } = await openList(COVERED, "orca://workflows?new", {
-      daemon: "2.15",
+      daemon: "2.31",
       starters: [STARTER],
       created: {
         created: {
@@ -331,7 +331,7 @@ describe("the Workflows list", () => {
   });
 
   it("offers no starters to an older daemon", async () => {
-    await openList(COVERED, "orca://workflows?new", { daemon: "2.14", starters: [STARTER] });
+    await openList(COVERED, "orca://workflows?new", { daemon: "2.30", starters: [STARTER] });
     const dialog = await screen.findByRole("dialog", { name: "New workflow" });
     expect(within(dialog).queryByRole("option", { name: /Starter:/ })).toBeNull();
   });

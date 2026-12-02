@@ -1,4 +1,4 @@
-- **protocol:** 2.22. The draft operation `setWorkflow` also takes the workflow's `vars`, `inputs`
+- **protocol:** 2.38. The draft operation `setWorkflow` also takes the workflow's `vars`, `inputs`
   and `inputSchema` (each the whole new value, merged so comments beside unchanged parts survive;
   `null` removes it), and a workflow draft lists `customNodeTypes`: the `custom:*` node types the
   active configuration has an executor for.

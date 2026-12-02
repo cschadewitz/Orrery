@@ -1,4 +1,4 @@
-- **protocol:** 2.20. `agents.detect` (under `agents.read`) reports whether a preset's
+- **protocol:** 2.36. `agents.detect` (under `agents.read`) reports whether a preset's
   default command or a configured agent's command resolves on the daemon's own machine, and an
   architecture mismatch, by looking only: it runs no agent, reads no credential and returns no
   path. The caller names preset or agent ids, never a path, and an unknown id refuses the call.

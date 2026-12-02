@@ -67,7 +67,7 @@ export interface EditorInspectorProps {
     | undefined;
   /** The draft's findings about the workflow itself, for its launch inputs and variables (#1376). */
   workflowIssues?: readonly DraftIssue[] | undefined;
-  /** Whether the daemon takes `vars`, `inputs` and `inputSchema` on `setWorkflow` (protocol 2.22, #1376). */
+  /** Whether the daemon takes `vars`, `inputs` and `inputSchema` on `setWorkflow` (protocol 2.38, #1376). */
   launchInputs?: boolean;
   /** The `custom:*` node types the configuration can run, for the type menu (#1376). */
   customNodeTypes?: readonly string[] | undefined;

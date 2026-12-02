@@ -3,7 +3,7 @@
  *
  * The labels, tiers, groups and help are one description shared by every client
  * (`CONFIG_PRESENTATION` in `@orca/protocol`). The daemon sends each key's on the form schema
- * (`shape.presentation`, protocol 2.19), and the form prefers that; this table is what it
+ * (`shape.presentation`, protocol 2.35), and the form prefers that; this table is what it
  * reads for a daemon one minor older. The one thing kept here is which of the app's own
  * controls edits a key whole (`control`), since that names this app's widgets.
  */
@@ -29,7 +29,7 @@ export interface FieldPresentation extends Omit<ConfigFieldPresentation, "group"
   readonly group?: PresentationGroup;
   readonly drawnIn?: PresentationGroup;
   /** A control that edits the whole key at once in place of its keys one by one (#1365). */
-  readonly control?: "capabilities" | "role-overrides" | "permissions-link";
+  readonly control?: "capabilities" | "role-overrides" | "permissions-link" | "agent-arguments";
 }
 
 export const PRESENTATION_GROUPS = CONFIG_PRESENTATION_GROUPS;
@@ -52,6 +52,8 @@ export function groupLabel(group: PresentationGroup): string {
 /** The app's own controls, by the key each edits whole (#1365). */
 const CONTROLS: Readonly<Record<string, NonNullable<FieldPresentation["control"]>>> = {
   "agents[].permissions": "permissions-link",
+  // Withheld, so drawn only by this write-only control (#1364).
+  "agents[].args": "agent-arguments",
   "agents[].capabilities": "capabilities",
   "capabilities.workspace": "capabilities",
   roles: "role-overrides",

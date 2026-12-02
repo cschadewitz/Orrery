@@ -1,0 +1,62 @@
+/**
+ * The memory journal: an append-only log of every change to project memory (ADR 0012).
+ *
+ * Like the plan journal (plan-events.ts) it is the audit trail, and unlike the plan it is also
+ * the source of truth: `reduceMemory` (memory/reduce.ts) folds it into the current entries, and
+ * replaying any valid journal gives the same entries however it is batched. An entry's text never
+ * changes; a correction is a new entry that supersedes the old one.
+ */
+import { z } from "zod";
+import { MemoryEntrySchema, MemoryLevelSchema, MemoryOriginSchema } from "./memory.js";
+
+const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
+  z.object({
+    /** `mev_…`. */
+    id: z.string(),
+    /** Per-journal sequence number, gap-free from 0, assigned by the journal. */
+    seq: z.number().int().nonnegative(),
+    at: z.string(),
+    type: z.literal(type),
+    origin: MemoryOriginSchema,
+    payload,
+  });
+
+export const MemoryEventSchema = z.discriminatedUnion("type", [
+  /**
+   * A new entry, `proposed` or `active`. With `entry.supersedes` it replaces those entries in the
+   * same step; with `entry.copyOf` it is a linked copy (a scope change). A copy of a user's entry
+   * made shared carries that user's OK in `ownerApprovedBy`.
+   */
+  base("memory.added", z.object({ entry: MemoryEntrySchema, ownerApprovedBy: z.string().optional() })),
+  /** A proposed entry was admitted. */
+  base("memory.activated", z.object({ entryId: z.string() })),
+  /** A person or a check confirmed an active or stale entry still holds. */
+  base("memory.confirmed", z.object({ entryId: z.string() })),
+  /** An active entry may no longer hold (its sources changed, it was contradicted). */
+  base("memory.marked-stale", z.object({ entryId: z.string(), reason: z.string().min(1) })),
+  /** An existing entry replaced another existing one. */
+  base("memory.superseded", z.object({ entryId: z.string(), by: z.string() })),
+  /**
+   * A move on the promotion ladder, with the reason. A pin is a move to L3, which only a person
+   * or a named policy may make.
+   */
+  base(
+    "memory.level-moved",
+    z.object({ entryId: z.string(), from: MemoryLevelSchema, to: MemoryLevelSchema, reason: z.string().min(1) }),
+  ),
+  /**
+   * Forget: the entry is gone from the read model. The event is a tombstone that holds the id
+   * only; the time and actor are the event's own. (Removing the text from the stored log is
+   * #1394's purge.)
+   */
+  base("memory.forgotten", z.object({ entryId: z.string() })),
+]);
+
+export type MemoryEvent = z.infer<typeof MemoryEventSchema>;
+export type MemoryEventType = MemoryEvent["type"];
+export type MemoryEventOf<T extends MemoryEventType> = Extract<MemoryEvent, { type: T }>;
+
+/** A journal entry before the store assigns id/seq/at. */
+export type MemoryEventInput = {
+  [T in MemoryEventType]: { type: T; origin: MemoryEventOf<T>["origin"]; payload: MemoryEventOf<T>["payload"] };
+}[MemoryEventType];

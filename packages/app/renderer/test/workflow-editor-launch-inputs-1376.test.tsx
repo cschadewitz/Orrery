@@ -340,10 +340,11 @@ describe("the launch inputs model (#1376)", () => {
     expect(varText(3)).toBe("3");
     expect(setVars({ a: 1 }, { from: "a" })).toEqual({ op: "setWorkflow", vars: null });
   });
-  it("needs protocol 2.22", () => {
+  it("needs protocol 2.38", () => {
     expect(launchInputsSupported(undefined)).toBe(true);
-    expect(launchInputsSupported("2.21")).toBe(false);
-    expect(launchInputsSupported("2.22")).toBe(true);
+    expect(launchInputsSupported("2.22")).toBe(false);
+    expect(launchInputsSupported("2.37")).toBe(false);
+    expect(launchInputsSupported("2.38")).toBe(true);
     expect(launchInputsSupported("3.0")).toBe(true);
   });
 });

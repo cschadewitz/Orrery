@@ -320,10 +320,10 @@ export function parseVarValue(text: string): { value: unknown } | { error: strin
   }
 }
 
-/** Whether `setWorkflow` takes `vars`, `inputs` and `inputSchema`: protocol 2.22 on. Unknown is taken as yes. */
+/** Whether `setWorkflow` takes `vars`, `inputs` and `inputSchema`: protocol 2.38 on. Unknown is taken as yes. */
 export function launchInputsSupported(daemon: string | undefined): boolean {
   if (daemon === undefined) return true;
   const [major, minor] = daemon.split(".").map(Number);
   if (major === undefined || minor === undefined || Number.isNaN(major) || Number.isNaN(minor)) return false;
-  return major > 2 || (major === 2 && minor >= 22);
+  return major > 2 || (major === 2 && minor >= 38);
 }

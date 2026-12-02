@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseOrcaConfig } from "@orca/core";
+import { parse as parseYaml } from "yaml";
 import { InMemoryWorkflowVersionStore } from "@orca/store";
 import type { ConfigSetParams, ConfigApplyParams } from "@orca/protocol";
 import { ConfigurationGenerations, type GenerationSnapshot } from "../../engine/src/configuration-generation.js";
@@ -137,6 +138,37 @@ describe("the wired structured editor and daemon boundary", () => {
     expect(f.studio.state.applyOutcome).toBe("restart-required");
     expect(f.studio.state.phase).toBe("saved");
     expect(f.studio.source.generation?.restartRequired).toContain("agents");
+  });
+  it("saves a Gemini CLI agent from the form's own edits, with values out of the review (#1364)", async () => {
+    const f = await fixture("agents: []\nworkspace:\n  provider: local\n  root: .\n");
+    // Exactly what the settings form sends for Add agent, its id and command, and Add argument.
+    f.studio.edit([{ kind: "insert", path: ["agents"], index: 0, value: {} }]);
+    f.studio.edit([{ kind: "set", path: ["agents", 0, "id"], value: "gemini" }]);
+    f.studio.edit([{ kind: "set", path: ["agents", 0, "command"], value: "gemini" }]);
+    f.studio.edit([{ kind: "set", path: ["agents", 0, "args"], value: ["--acp"] }]);
+    await f.studio.validate();
+    expect(f.studio.state.phase).toBe("reviewed");
+    expect(f.studio.review?.validation).toEqual([]);
+    expect(JSON.stringify(f.studio.review?.changes)).not.toContain("--acp");
+    await f.studio.save();
+    expect(f.studio.state.phase).toBe("saved");
+    const saved = parseOrcaConfig(parseYaml(await readFile(join(f.dir, "orca.config.yaml"), "utf8")));
+    expect(saved.agents[0]).toMatchObject({ id: "gemini", command: "gemini", args: ["--acp"] });
+  });
+  it("binds an agent's variable to a declared secret and refuses a reference to an undeclared one (#1364)", async () => {
+    const f = await fixture(
+      "secrets:\n  gem:\n    host: local\n    provider: env\n    name: GEMINI_KEY\nagents:\n  - id: gemini\n    command: gemini\n",
+    );
+    f.studio.edit([{ kind: "set", path: ["agents", 0, "env"], value: {} }]);
+    f.studio.edit([{ kind: "set", path: ["agents", 0, "env", "GEMINI_API_KEY"], value: { secret: "gem" } }]);
+    await f.studio.validate();
+    expect(f.studio.review?.validation).toEqual([]);
+    expect(parseYaml(f.studio.privateCandidate!)).toMatchObject({
+      agents: [{ env: { GEMINI_API_KEY: { secret: "gem" } } }],
+    });
+    f.studio.edit([{ kind: "set", path: ["agents", 0, "env", "OTHER"], value: { secret: "missing" } }]);
+    await f.studio.validate();
+    expect(f.studio.review?.validation.length ?? f.studio.state.errors.length).toBeGreaterThan(0);
   });
   it("does not expose an unsupported root removal as an executable form action", async () => {
     const f = await fixture();

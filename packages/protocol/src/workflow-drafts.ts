@@ -138,7 +138,7 @@ export const DraftOperationSchema = z.discriminatedUnion("op", [
    * The workflow's own name, description and (protocol 2.10, #335) capability scope. Its id is
    * fixed; its version is publish's. `null` removes `description` or `capabilities`.
    *
-   * Protocol 2.22 (#1376) adds what Launch work asks for: the workflow's `vars`, the `inputs`
+   * Protocol 2.38 (#1376) adds what Launch work asks for: the workflow's `vars`, the `inputs`
    * descriptions and the typed `inputSchema`. Each is the whole new value, merged into the
    * YAML so comments beside the parts that did not change survive; `null` removes it. The
    * declarations are not checked here: an invalid one is kept in the draft and named by
@@ -223,14 +223,14 @@ export const WorkflowDraftViewSchema = z.object({
   /** Why publish is refused right now, in a sentence; absent when it is allowed. */
   publishBlocked: z.string().optional(),
   /**
-   * Protocol 2.22 (#1376): the `custom:<name>` node types the active configuration has an
+   * Protocol 2.38 (#1376): the `custom:<name>` node types the active configuration has an
    * executor for - a plugin's, and the planning and program nodes ORCA ships - so the palette
    * and the type menu can offer them. Absent from an older daemon, or before a configuration
    * generation is active; a client then offers the built-in types alone.
    */
   customNodeTypes: z.array(z.string()).optional(),
   /**
-   * Protocol 2.14 (#1373): present on a draft of a workflow that has never been published,
+   * Protocol 2.30 (#1373): present on a draft of a workflow that has never been published,
    * made by `workflowDrafts.create`. Its base is empty, and publish creates the file.
    */
   created: z
@@ -242,7 +242,7 @@ export const WorkflowDraftViewSchema = z.object({
       /** The pattern to add to `workflows` when it is not covered. */
       pattern: z.string().optional(),
       /**
-       * Protocol 2.15 (#1377): a starter's templates. `kept` ones were already in the workspace
+       * Protocol 2.31 (#1377): a starter's templates. `kept` ones were already in the workspace
        * and are left as they are; the rest are written beside the workflow when it publishes.
        */
       templates: z
@@ -319,7 +319,7 @@ export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
 
 /**
  * Where a new workflow starts from: a blank graph, a copy of a registered workflow, or
- * (protocol 2.15, #1377) one of the app's standard starters, sent whole with the templates it
+ * (protocol 2.31, #1377) one of the app's standard starters, sent whole with the templates it
  * uses, so a daemon that does not ship them still creates it.
  */
 export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
@@ -381,11 +381,11 @@ export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
     result: z.object({ discarded: z.literal(true) }),
   },
   /**
-   * Protocol 2.14 (#1373): a draft of a workflow that does not exist yet. Refused when the id
+   * Protocol 2.30 (#1373): a draft of a workflow that does not exist yet. Refused when the id
    * is taken - by a registered workflow, another new draft or a file at the target path.
    */
   "workflowDrafts.create": { params: WorkflowDraftCreateParamsSchema, result: WorkflowDraftViewSchema },
-  /** Protocol 2.14 (#1373): where a new workflow goes, and the never-published drafts. */
+  /** Protocol 2.30 (#1373): where a new workflow goes, and the never-published drafts. */
   "workflowDrafts.listNew": { params: z.strictObject({}), result: WorkflowDraftListNewResultSchema },
   /** Protocol 2.8 (#183): simulate this revision of the caller's draft; see dry-run.ts. */
   "workflowDrafts.dryRun": { params: WorkflowDraftDryRunParamsSchema, result: WorkflowDraftDryRunResultSchema },

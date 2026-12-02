@@ -14,7 +14,7 @@
  * - a run that cannot name a version is incomplete, before any model call is made;
  * - a configuration added as a definition file runs under every arm with no harness change.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ import {
 import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { loadGate } from "../benchmarks/memory/gate.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
-import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { OUT_OF_TIME, runBenchmark } from "../benchmarks/memory/harness.js";
 import {
   AGENTS_PACKAGE,
   lockProblems,
@@ -389,6 +389,125 @@ describe("memory benchmark: runs", () => {
     await expect(ask({ job: { runId: "1" } })).rejects.toThrow("not a job: the job's repository is not one");
     // The first combination was a valid one, and it was not started either.
     expect(existsSync(runs)).toBe(false);
+  });
+
+  it(
+    "starts no run once its time is up, lets the one it started finish, and gives every run back",
+    async () => {
+      const runs = join(scratch, "out-of-time-runs");
+      const lines = [];
+      let daemons = 0;
+      // A clock that is read once as the runs begin and once before each run's turn: the first
+      // run's turn comes in the last millisecond of two minutes, and the time is up, to the
+      // millisecond, at the second's.
+      const clock = [100, 120_099, 120_100, 900_000];
+      const report = await runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory"],
+        seeds: [1, 2, 3],
+        scratch: runs,
+        orca: orca(),
+        stopAfterMinutes: 2,
+        now: () => clock.shift(),
+        start: { daemon: (...given) => (daemons++, startDaemon(...given)), gateway: startGateway },
+        log: (line) => lines.push(line),
+      });
+      expect(clock).toEqual([]);
+      expect(validateReport(report)).toEqual([]);
+      expect(report.runs.map((run) => [run.seed, run.status, run.failure])).toEqual([
+        [1, "complete", null],
+        [2, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+        [3, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+      ]);
+      // Nothing was started for a run whose turn came late, and nothing was asked of a model.
+      expect(daemons).toBe(1);
+      for (const run of report.runs.slice(1)) {
+        expect(run.requests.map((request) => request.status)).toEqual(run.requests.map(() => "not-run"));
+        expect([run.totals.ran, run.cleanupFailures, run.calls]).toEqual([0, [], {}]);
+        // It is still the run that was asked for, by name.
+        expect(run.key).toEqual({ task: "smoke", configuration: "stand-in", arm: "no-memory", seed: run.seed });
+      }
+      expect(lines.filter((line) => /: (?:starting|not started)$/.test(line))).toEqual([
+        "smoke / stand-in / no-memory / seed 1: starting",
+        "smoke / stand-in / no-memory / seed 2: not started",
+        "smoke / stand-in / no-memory / seed 3: not started",
+      ]);
+      expect(summarize([report])).toContain("smoke / stand-in / no-memory / seed 2: timeout");
+    },
+    RUN_TIMEOUT,
+  );
+
+  it("makes nothing at all where its time is up before the first run, and takes only a time for one", async () => {
+    const runs = join(scratch, "no-time-runs");
+    const ask = (over) =>
+      runBenchmark({
+        tasks: ["smoke"],
+        configurations: ["stand-in"],
+        arms: ["no-memory", "agent-memory"],
+        seeds: [1],
+        scratch: runs,
+        orca: orca(),
+        start: {
+          daemon: () => {
+            throw new Error("a daemon was started");
+          },
+          gateway: () => {
+            throw new Error("a gateway was started");
+          },
+        },
+        ...over,
+      });
+    const report = await ask({ stopAfterMinutes: 0 });
+    expect(validateReport(report)).toEqual([]);
+    expect(report.runs.map((run) => [run.arm.id, run.status, run.failure?.reason, run.failure?.message])).toEqual([
+      ["no-memory", "incomplete", "timeout", OUT_OF_TIME],
+      ["agent-memory", "incomplete", "timeout", OUT_OF_TIME],
+    ]);
+    expect(existsSync(runs)).toBe(false);
+    for (const stopAfterMinutes of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "5", null])
+      await expect(ask({ stopAfterMinutes })).rejects.toThrow(
+        "the time the benchmark is given is not a whole number of minutes",
+      );
+    expect(existsSync(runs)).toBe(false);
+  });
+
+  it("takes its time as a command in whole minutes, and with none writes a report of runs that were not started", async () => {
+    const command = (stopAfter, output) =>
+      spawnSync(
+        process.execPath,
+        [
+          join(BENCHMARK_DIR, "run.js"),
+          ...["--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--seeds", "1,2"],
+          ...["--orca-cli", cli, "--scratch", join(scratch, "command-with-no-time"), "--output", output],
+          ...["--stop-after-minutes", stopAfter],
+        ],
+        { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: scratch } },
+      );
+    const output = join(scratch, "no-time.json");
+    const ended = command("0", output);
+    expect([ended.status, ended.stdout]).toEqual([1, ""]);
+    expect(ended.stderr).toMatch(/ smoke \/ stand-in \/ no-memory \/ seed 1: not started\n/);
+    expect(ended.stderr.endsWith("A run did not complete; see `failure` in the report.\n")).toBe(true);
+    const report = JSON.parse(await readFile(output, "utf8"));
+    expect(validateReport(report)).toEqual([]);
+    expect(report.runs.map((run) => [run.seed, run.status, run.failure])).toEqual([
+      [1, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+      [2, "incomplete", { request: null, reason: "timeout", message: OUT_OF_TIME }],
+    ]);
+    expect(existsSync(join(scratch, "command-with-no-time"))).toBe(false);
+    // What is no whole number of minutes is a mistake in the arguments, and nothing is written.
+    for (const stopAfter of ["1.5", "ten", "10000", "01", " 5", ""]) {
+      const never = join(scratch, "never-with-no-time.json");
+      const refused = command(stopAfter, never);
+      expect([stopAfter, refused.status, refused.stdout, refused.stderr.split("\n")[0]]).toEqual([
+        stopAfter,
+        2,
+        "",
+        "--stop-after-minutes takes a whole number of minutes, from 0 to 9999",
+      ]);
+      expect(existsSync(never)).toBe(false);
+    }
   });
 
   it("does not start a run whose agent is another version than its definition is for, or is not installed", async () => {

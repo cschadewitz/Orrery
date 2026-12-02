@@ -112,7 +112,7 @@ const KEYBOARD_MAP: readonly { scope: ShortcutScope; key: string; action: string
   { scope: "workflow", key: "Shift+ArrowLeft", action: "Pan left" },
   { scope: "workflow", key: "Shift+ArrowDown", action: "Pan down" },
   { scope: "workflow", key: "Shift+ArrowUp", action: "Pan up" },
-  { scope: "config", key: "Mod+S", action: "Save reviewed configuration" },
+  { scope: "config", key: "Mod+S", action: "Save and apply configuration" },
   { scope: "workflow-edit", key: "ArrowDown", action: "Select the node below" },
   { scope: "workflow-edit", key: "ArrowUp", action: "Select the node above" },
   { scope: "workflow-edit", key: "ArrowRight", action: "Select the node to the right" },
@@ -356,7 +356,7 @@ describe("every registered shortcut is in the palette", () => {
     // of shortcut a person expects to exist without being told (#175).
     const shortcuts = await registered(chromeOnConfig);
     const entries = commandEntries(shortcuts, "darwin", ["config", "global"]);
-    const save = entries.find((entry) => entry.label === "Save reviewed configuration");
+    const save = entries.find((entry) => entry.label === "Save and apply configuration");
     expect(save).toBeDefined();
     expect(save!.shortcut).toBe(shortcutLabel("Mod+S", "darwin"));
   });

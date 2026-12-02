@@ -1349,7 +1349,7 @@ result: { agents: AgentView[]; claims: ClaimView[]; asOf }
 ```
 
 Every *configured* agent in config order, contacted or not. `AgentView`: `id`, `name?`,
-`kind?`, `command?`, `defaultModel?` (since 2.18, #1369), `hostId`,
+`kind?`, `command?`, `defaultModel?` (since 2.34, #1369), `hostId`,
 `hostType?` (`local` | `ssh`, since 1.5), `roles`, `state` (`unknown` | `ok` | `degraded` |
 `down`), `lastHandshakeAt?`, `lastSeenAt?`, `roundTripMs?`, `consecutiveFailures`,
 `lastError?`. `hostType` is absent only when the host has left the config under the agent —
@@ -1527,7 +1527,7 @@ templates.variant   { target; key; expectedSourceRevision; expectedCatalogRevisi
                       expectedConfigGeneration; pack }    → { key; text }
 templates.create    { target; expectedCatalogRevision; expectedConfigGeneration; id; name;
                       from?: { key; expectedSourceRevision } }
-                                                          → { key; path; text }   // 2.17
+                                                          → { key; path; text }   // 2.33
 templates.save      { candidate: TemplateCandidate; candidateRevision }
                                                           → { status: "saved"; candidateRevision; snapshot: TemplateCatalog }
 templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration; key;
@@ -1543,7 +1543,7 @@ TemplateCatalog: { target; catalogRevision; contextRevision; configRevision; gen
                    assets: { key; id; revision; version; requires; partials; usedBy; source }[];
                    assignments: { key; workflowId; nodeId; revision; templateId? }[];
                    workflows: { id; version }[]; errors: TemplateDiagnostic[];
-                   createTarget?: { folder; covered; pattern? }; createRefused? }  // 2.17
+                   createTarget?: { folder; covered; pattern? }; createRefused? }  // 2.33
 ```
 
 Saving and activating stay apart, as `config.set` and `config.apply` do. `templates.save`
@@ -1557,7 +1557,7 @@ the config, catalog, source and generation revisions it names, and a moved one i
 given. `templates.history` lists digests of acknowledged saves and activations, never old
 bodies. See [template integration](../../docs/implementation/m21-config-template-integration.md#production-contracts).
 
-**A new template (protocol 2.17, #1379).** `create` derives the source of a template that does
+**A new template (protocol 2.33, #1379).** `create` derives the source of a template that does
 not exist yet and writes nothing: front matter with the `id` and `name` and a body skeleton, or
 `from` a catalog source, a copy under the new id and name. Its file is `<folder>/<id>.md` under
 the catalog's `createTarget.folder`. The result's `key` is held pending, like a pack variant's,
@@ -1586,9 +1586,9 @@ workflowDrafts.review   { workflowId; expectedRevision }            → { revisi
 workflowDrafts.publish  { workflowId; expectedRevision; reviewToken } → { workflowId; version;
                                                                           apply: ConfigApplyResult }
 workflowDrafts.discard  { workflowId; expectedRevision }            → { discarded: true }
-workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.14
-workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.14
-                        // 2.15: from may be { kind: "starter"; starterId; text; templates }
+workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.30
+workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.30
+                        // 2.31: from may be { kind: "starter"; starterId; text; templates }
 ```
 
 **Editing never touches the live file.** A draft is the workflow's YAML, comments and all,
@@ -1609,7 +1609,7 @@ applies a configuration generation, restoring the previous file if activation is
 Runs already started keep the version they began on. See
 [workflow editing](../../docs/design/70-workflow-editing.md#drafts).
 
-**A new workflow (protocol 2.14, #1373).** `create` makes a draft of a workflow that does not
+**A new workflow (protocol 2.30, #1373).** `create` makes a draft of a workflow that does not
 exist yet, `from` a blank graph (start, one agent step, end; the agent is the first configured
 one) or `{ kind: "workflow", workflowId }`, a copy under the new id and name. Its base is
 empty, at version `0`, so the first publish is `v1`, and its view carries
@@ -1623,7 +1623,7 @@ not covered (`publishBlocked` names the pattern to add). `listNew` answers where
 workflow would go (`target: { folder; covered; pattern? }`, absent with a `reason` for a
 managed release) and every never-published draft, for the Workflows list.
 
-**Starters (protocol 2.15, #1377).** `from` may also be
+**Starters (protocol 2.31, #1377).** `from` may also be
 `{ kind: "starter", starterId, text, templates: [{ id, text }] }`: a standard workflow the
 client ships, sent whole with the prompt templates it uses (at most 64), so a daemon that does
 not ship the file can still take it. The workflow is renamed to the new id and name; each
