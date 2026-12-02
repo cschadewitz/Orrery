@@ -32,6 +32,8 @@ model id to ask an agent for instead of its definition's), `--definitions DIR` (
 further directory of definition files), `--agents DIR` (where `install-agents.js` put the
 agents that are installed from npm; see [Agents from npm](#agents-from-npm)), `--scratch DIR` (default the OS temp directory),
 `--keep` (leave each run's directory behind), `--request-timeout-ms` (default 30 minutes),
+`--stop-after-minutes N` (the time the command is given to start runs in; a run whose turn
+comes later is not started, a run that was started is let finish, and the report is written),
 `--orca-cli FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
 overwrite; default stdout), `--proxy provider=SOCKET,STATE` (repeatable; a provider proxy that
 is already running, see [The model gateway](#the-model-gateway)), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
@@ -488,7 +490,9 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   would not stop, the run's directory could not be removed); any makes the run `incomplete`,
   and none replaces a failure that came first.
   A run that could not even make its own directory is `incomplete` with `setup` like any
-  other, so the runs made before it stay in the report. Only a name that does not exist (a
+  other, so the runs made before it stay in the report. A run that was not started because
+  the command's time was up (`--stop-after-minutes`) is `incomplete` with `timeout`, names no
+  request, and none of its requests ran: nothing was made for it and no model was asked. Only a name that does not exist (a
   task, configuration or arm) or a seed that is not a whole number stops the benchmark, and
   it does so before the first run starts.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's

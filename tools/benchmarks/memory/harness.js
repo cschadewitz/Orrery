@@ -114,6 +114,9 @@ async function proxyState(provider, stateFile, { timeoutMs = STATE_SETTLE_MS } =
   }
 }
 
+/** Why a run that was not started has no result: said as its failure, with the reason `timeout`. */
+export const OUT_OF_TIME = "the benchmark's time was up before this run was started";
+
 class RunFailure extends Error {
   constructor(reason, message) {
     super(message);
@@ -391,6 +394,7 @@ export async function runOne({
   proxies = {},
   hooks = {},
   start = { daemon: startDaemon, gateway: startGateway },
+  outOfTime = false,
   verbose = false,
   log = () => {},
 }) {
@@ -482,6 +486,9 @@ export async function runOne({
   let gateway;
   let prepared = false;
   try {
+    // A run the benchmark has no time left for is not started: nothing is made for it and
+    // nothing is asked of a model, and it comes back as every run that failed does.
+    if (outOfTime) throw new RunFailure("timeout", OUT_OF_TIME);
     try {
       [, root] = await files(side, [
         { op: "mkdir", path: scratch },
@@ -907,6 +914,13 @@ function diagnosticReasons({ side, definitions, runs }) {
  * The report is stamped with `gate`, the gate file in force (gate.js), and with `job`, the job
  * it is made in where there is one (job.js). The job changes nothing of what the report says
  * of its figures.
+ *
+ * `stopAfterMinutes` is the time the benchmark is given to start runs in, in whole minutes. A
+ * run whose turn comes later is not started and is in the report as `incomplete`, with the
+ * reason `timeout` and `OUT_OF_TIME`; a run that was started is let finish. So where whoever
+ * runs the benchmark has a limit of its own, it is given a report before that limit and not
+ * cut off without one. With 0 no run is started, and without it every run is. `now` is the
+ * clock, in milliseconds.
  */
 export async function runBenchmark({
   definitionDirs,
@@ -917,11 +931,15 @@ export async function runBenchmark({
   gate = loadGate(),
   job = null,
   side = sameAccount(),
+  stopAfterMinutes,
+  now = () => performance.now(),
   log = () => {},
   ...options
 }) {
   const started = performance.now();
   if (job !== null && jobProblems(job).length > 0) throw new Error(`not a job: ${jobProblems(job).join("; ")}`);
+  if (stopAfterMinutes !== undefined && !(Number.isInteger(stopAfterMinutes) && stopAfterMinutes >= 0))
+    throw new Error("the time the benchmark is given is not a whole number of minutes");
   const definitions = loadDefinitions(definitionDirs);
   // What was asked for is checked before anything runs, so a name that does not exist cannot
   // stop the benchmark between two runs and take the finished ones with it.
@@ -934,14 +952,17 @@ export async function runBenchmark({
   if (unknown.length) throw new Error(`unknown ${unknown.join(", ")}`);
   if (!seeds.every((seed) => Number.isInteger(seed) && seed >= 0)) throw new Error("a seed must be a whole number");
   const runs = [];
+  const began = now();
   for (const task of tasks)
     for (const configuration of configurations)
       for (const arm of armIds)
         for (const seed of seeds) {
           const label = `${task} / ${configuration} / ${arm} / seed ${seed}`;
-          log(`${label}: starting`);
+          const outOfTime = stopAfterMinutes !== undefined && now() - began >= stopAfterMinutes * 60_000;
+          log(`${label}: ${outOfTime ? "not started" : "starting"}`);
           const run = await runOne({
             ...options,
+            outOfTime,
             side,
             definitions,
             task,
