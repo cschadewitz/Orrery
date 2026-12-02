@@ -10,11 +10,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { RUNS, STAGES, USAGE, collect, main, render } from "../benchmarks/memory/collect-history.js";
 import { evaluateGate, uncounted } from "../benchmarks/memory/gate.js";
-import { LOCK_PATH, NotAnswered } from "../benchmarks/memory/github.js";
+import { ARCHIVE_MS, ASK_MS, LOCK_PATH, NotAnswered } from "../benchmarks/memory/github.js";
 import { HISTORY_PROBLEMS } from "../benchmarks/memory/history.js";
 import { AGAIN_PROBLEMS, ARTIFACT_BYTES } from "../benchmarks/memory/qualify.js";
 import { LOCK, archiveOf, holds, listingOf, made, qualified, runOf } from "./memory-benchmark-history-files.js";
@@ -313,6 +313,41 @@ describe("memory benchmark: collect-history.js as a program", () => {
       { GITHUB_REPOSITORY: repository, GITHUB_TOKEN: TOKEN, GITHUB_API_URL: "http://api.github.com" },
     ])
       expect(await ran([], { fetch: never, env })).toEqual(nothing("checkout", "OTHER"));
+  });
+
+  it("ends with 2 where GitHub does not answer in time, and says nothing of any run", async () => {
+    vi.useFakeTimers();
+    try {
+      const runs = [scheduled(1), scheduled(2)];
+      const nothing = (stage) => [
+        2,
+        "",
+        `Nothing was found out of the history: it stopped at "${stage}" (ETIMEDOUT).\n`,
+      ];
+      /** An answer that begins and of whose body nothing ever comes. */
+      const stalled = () => new Response(new ReadableStream({ pull: () => new Promise(() => {}) }));
+      const first = runs[0];
+      // What stalls, and how long it is waited for: the listing of the runs, the second run's
+      // artifacts, the first run's archive where it is fetched from, and the lock at its commit.
+      for (const [stage, url, ms, answer] of [
+        ["runs", RUNS_URL(RUNS), ASK_MS, () => new Promise(() => {})],
+        ["artifacts", `${REPO}/actions/runs/${runs[1].run.id}/artifacts?per_page=100`, ASK_MS, stalled],
+        ["archive", `https://blobs.example.invalid/${first.artifacts[0].id}`, ARCHIVE_MS, stalled],
+        ["lock", `${REPO}/contents/${LOCK_PATH}?ref=${first.run.head_sha}`, ASK_MS, stalled],
+      ]) {
+        const watch = { now: "pending" };
+        ran([], { fetch: served(runs, RUNS, { [url]: answer }).fetch }).then((said) => void (watch.now = said));
+        await vi.advanceTimersByTimeAsync(ms - 1);
+        expect([stage, watch.now]).toEqual([stage, "pending"]);
+        await vi.advanceTimersByTimeAsync(1);
+        // The run before it had a report, and nothing is printed of it: a history that is not
+        // whole is no history.
+        expect([stage, watch.now]).toEqual([stage, nothing(stage)]);
+        expect(vi.getTimerCount()).toBe(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ends with 2 and its usage where it was not called as it is to be", async () => {

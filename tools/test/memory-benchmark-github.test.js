@@ -7,16 +7,19 @@
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ARCHIVE_MS,
   ASKED,
+  ASK_MS,
   LISTING_BYTES,
   LOCK_BYTES,
   LOCK_PATH,
   NotAnswered,
   RUNS_AT_MOST,
   bodyAtMost,
+  deadline,
   githubApi,
 } from "../benchmarks/memory/github.js";
 import { LOCK_DIR } from "../benchmarks/memory/install-agents.js";
@@ -63,8 +66,11 @@ const stopped = async (ask) => {
   }
   return "answered";
 };
-/** A body of `pieces` pieces of `size` bytes, which counts the pieces taken and whether it was ended. */
-function pieces(count, size) {
+/**
+ * An answer (of `status`) with a body of `count` pieces of `size` bytes, which counts the
+ * pieces taken and whether it was ended.
+ */
+function pieces(count, size, status = 200) {
   const seen = { taken: 0, ended: false };
   const body = new ReadableStream(
     {
@@ -79,7 +85,7 @@ function pieces(count, size) {
     },
     { highWaterMark: 0 },
   );
-  return { answer: new Response(body), seen };
+  return { answer: new Response(body, { status }), seen };
 }
 
 describe("memory benchmark: an answer read up to a limit", () => {
@@ -309,5 +315,237 @@ describe("memory benchmark: what GitHub is asked for the history", () => {
     for (const sha of ["main", SHA.slice(0, 39), `${SHA}0`, SHA.toUpperCase(), `${SHA.slice(0, 38)}/x`, "", undefined])
       await expect(api.lock(sha)).rejects.toThrow("a commit is asked for by its SHA");
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("memory benchmark: GitHub asked within a time", () => {
+  const RUNS = `${REPO}/actions/workflows/memory-benchmark.yml/runs?branch=main&event=schedule&status=completed&per_page=3`;
+  const ARTIFACTS = `${REPO}/actions/runs/46654791303/artifacts?per_page=100`;
+  const ZIP = `${REPO}/actions/artifacts/15573254474/zip`;
+  const SERVED = "https://blobs.example.invalid/archive?sig=abc";
+  const LOCK = `${REPO}/contents/${LOCK_PATH}?ref=${SHA}`;
+  const ASK = 1000;
+  const ARCHIVE = 5000;
+  /** The four asks of an API whose `fetch` is `fetch`, each with how long it may take here. */
+  const asks = (fetch) => {
+    const api = githubApi({ repository: REPOSITORY, token: TOKEN, fetch, askMs: ASK, archiveMs: ARCHIVE });
+    return {
+      runs: [() => api.runs(3), ASK],
+      artifacts: [() => api.artifacts(46654791303), ASK],
+      archive: [() => api.archive(15573254474, 1024), ARCHIVE],
+      lock: [() => api.lock(SHA), ASK],
+    };
+  };
+  /** An answer with headers and a body of which nothing ever comes. It says whether it was ended. */
+  function stalled(status = 200) {
+    const seen = { ended: false };
+    const body = new ReadableStream({
+      pull: () => new Promise(() => {}),
+      cancel() {
+        seen.ended = true;
+      },
+    });
+    return { answer: new Response(body, { status }), seen };
+  }
+  /** What became of `asking`, without waiting for it: `pending` until it is over. */
+  const watched = (asking) => {
+    const watch = { now: "pending" };
+    asking.then((said) => void (watch.now = said));
+    return watch;
+  };
+  const LATE = (stage) => ({ stage, code: "ETIMEDOUT" });
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("gives a deadline that is over at its time and not before, whatever is waited for", async () => {
+    const timed = deadline(1000);
+    const waited = watched(timed.within(new Promise(() => {})).catch((error) => [error.code, error.message]));
+    expect(await timed.within(Promise.resolve("in time"))).toBe("in time");
+    await vi.advanceTimersByTimeAsync(999);
+    expect([waited.now, timed.signal.aborted]).toEqual(["pending", false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(waited.now).toEqual(["ETIMEDOUT", "not answered in time"]);
+    expect([timed.signal.aborted, timed.signal.reason.code]).toEqual([true, "ETIMEDOUT"]);
+    // Once over, it is over for everything, and at once.
+    await expect(timed.within(Promise.resolve("late"))).resolves.toBe("late");
+    await expect(timed.within(new Promise(() => {}))).rejects.toMatchObject({ code: "ETIMEDOUT" });
+    // One that is put away is never over, and leaves no clock behind.
+    const ended = deadline(1000);
+    expect(vi.getTimerCount()).toBe(1);
+    ended.end();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ended.signal.aborted).toBe(false);
+    for (const ms of [0, -1, 1.5, Number.NaN, Infinity, "1000", undefined])
+      expect(() => deadline(ms)).toThrow("a deadline is a whole number of milliseconds");
+    const of = (more) => () => githubApi({ repository: REPOSITORY, token: TOKEN, fetch: async () => null, ...more });
+    for (const ms of [0, -1, 1.5, "1000", null]) {
+      expect(of({ askMs: ms })).toThrow("a deadline is a whole number of milliseconds");
+      expect(of({ archiveMs: ms })).toThrow("a deadline is a whole number of milliseconds");
+    }
+    // Where none is given: a minute for a listing or a lock, and five for an archive.
+    expect([ASK_MS, ARCHIVE_MS]).toEqual([60 * 1000, 5 * 60 * 1000]);
+  });
+
+  it("is not answered where no answer begins in time, whether or not fetch heeds the signal", async () => {
+    const fetches = {
+      "a fetch that never answers and heeds nothing": () => new Promise(() => {}),
+      "a fetch that ends where the signal says": (url, { signal }) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+      "a fetch that ends with an error of its own where the signal says": (url, { signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener("abort", () => reject(new DOMException(`aborted ${MARKER}`, "AbortError"))),
+        ),
+    };
+    for (const [what, answering] of Object.entries(fetches))
+      for (const stage of ASKED) {
+        const signals = [];
+        const fetch = (url, options) => (signals.push(options.signal), answering(url, options));
+        const [ask, ms] = asks(fetch)[stage];
+        const asked = watched(stopped(ask));
+        await vi.advanceTimersByTimeAsync(ms - 1);
+        expect([what, stage, asked.now, signals.map((signal) => signal.aborted)]).toEqual([
+          what,
+          stage,
+          "pending",
+          [false],
+        ]);
+        await vi.advanceTimersByTimeAsync(1);
+        // The time's own code, and nothing of what fetch threw; and no clock is left behind.
+        expect([what, asked.now, signals[0].aborted]).toEqual([what, LATE(stage), true]);
+        expect(vi.getTimerCount()).toBe(0);
+      }
+  });
+
+  it("is not answered where an answer begins and its body does not end in time", async () => {
+    const bodies = {
+      runs: { [RUNS]: 200 },
+      artifacts: { [ARTIFACTS]: 200 },
+      lock: { [LOCK]: 200 },
+      // An archive: where it is fetched from begins to answer, and no more comes.
+      archive: { [SERVED]: 200 },
+    };
+    for (const [stage, routes] of Object.entries(bodies)) {
+      const stalls = [];
+      const fetch = async (url) => {
+        if (url === ZIP) return new Response(null, { status: 302, headers: { location: SERVED } });
+        const stall = stalled(routes[url]);
+        stalls.push(stall.seen);
+        return stall.answer;
+      };
+      const [ask, ms] = asks(fetch)[stage];
+      const asked = watched(stopped(ask));
+      await vi.advanceTimersByTimeAsync(ms - 1);
+      expect([stage, asked.now, stalls]).toEqual([stage, "pending", [{ ended: false }]]);
+      await vi.advanceTimersByTimeAsync(1);
+      // It is not answered, which is no finding: an archive that is late is not one that is
+      // larger than is read. The body is ended, and no clock is left behind.
+      expect([stage, asked.now, stalls]).toEqual([stage, LATE(stage), [{ ended: true }]]);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  it("holds an archive's two addresses to the one deadline", async () => {
+    const zip = Buffer.from("PK an archive");
+    /** What an ask gave, or what it was stopped with. */
+    const outcome = (ask) => ask().catch((error) => error.stopped);
+    const after = (ms, answer) => () => new Promise((resolve) => setTimeout(() => resolve(answer()), ms));
+    const archive = (apiMs, servedMs) => {
+      const routes = {
+        [ZIP]: after(apiMs, () => new Response(null, { status: 302, headers: { location: SERVED } })),
+        [SERVED]: after(servedMs, () => new Response(zip)),
+      };
+      const asked = [];
+      const fetch = (url) => (asked.push(url), routes[url]());
+      return { asked, now: watched(outcome(asks(fetch).archive[0])) };
+    };
+    // Each address within the time on its own, and both within it together: the archive is got.
+    const inTime = archive(2000, 2000);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(inTime.now.now).toEqual(zip);
+    // Each within the time on its own, and the two together over it: it is not answered.
+    const late = archive(3000, 3000);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect([late.now.now, late.asked]).toEqual(["pending", [ZIP, SERVED]]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(late.now.now).toEqual(LATE("archive"));
+    // A listing has less time than an archive: it is over where an archive is not.
+    const fetch = () => new Promise(() => {});
+    const both = asks(fetch);
+    const listed = watched(outcome(both.runs[0]));
+    const fetched = watched(outcome(both.archive[0]));
+    await vi.advanceTimersByTimeAsync(ASK);
+    expect([listed.now, fetched.now]).toEqual([LATE("runs"), "pending"]);
+    await vi.advanceTimersByTimeAsync(ARCHIVE - ASK);
+    expect(fetched.now).toEqual(LATE("archive"));
+  });
+
+  it("lets go of an answer that comes after its time, unread", async () => {
+    // A fetch that heeds no signal and answers a second after the time is over.
+    for (const stage of ASKED) {
+      const [, ms] = asks(async () => null)[stage];
+      const body = pieces(3, 4);
+      const fetch = () => new Promise((resolve) => setTimeout(() => resolve(body.answer), ms + 1000));
+      const asked = watched(stopped(asks(fetch)[stage][0]));
+      await vi.advanceTimersByTimeAsync(ms);
+      expect([stage, asked.now, body.seen]).toEqual([stage, LATE(stage), { taken: 0, ended: false }]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect([stage, body.seen]).toEqual([stage, { taken: 0, ended: true }]);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  it("lets go of the body of every answer it does not read, and reads nothing of it", async () => {
+    const moved = () => new Response(null, { status: 302, headers: { location: SERVED } });
+    // What is asked, the address that answers, and the status it answers with: each is an
+    // answer whose body is not what was asked for.
+    for (const [stage, url, status, said] of [
+      ["runs", RUNS, 500, "FAILED"],
+      ["runs", RUNS, 403, "FAILED"],
+      ["runs", RUNS, 404, "FAILED"],
+      ["artifacts", ARTIFACTS, 502, "FAILED"],
+      ["lock", LOCK, 403, "FAILED"],
+      ["lock", LOCK, 500, "FAILED"],
+      // No lock at the commit is an answer, and its body is not read either.
+      ["lock", LOCK, 404, null],
+      ["archive", ZIP, 200, "FAILED"],
+      ["archive", ZIP, 410, "FAILED"],
+      ["archive", ZIP, 500, "FAILED"],
+      ["archive", SERVED, 403, "FAILED"],
+      ["archive", SERVED, 500, "FAILED"],
+      ["archive", SERVED, 206, "FAILED"],
+    ]) {
+      const body = pieces(3, 4, status);
+      const fetch = async (asked) => (asked === url ? body.answer : moved());
+      const [ask] = asks(fetch)[stage];
+      const result = await ask().catch((error) => error.stopped);
+      expect([stage, url, status, result]).toEqual([stage, url, status, said === null ? null : { stage, code: said }]);
+      expect([stage, url, status, body.seen]).toEqual([stage, url, status, { taken: 0, ended: true }]);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+    // The address the API gave for an archive is let go of with it, where the archive was not got.
+    const first = pieces(3, 4, 302);
+    first.answer.headers.set("location", SERVED);
+    const second = pieces(3, 4, 500);
+    const fetch = async (asked) => (asked === ZIP ? first.answer : second.answer);
+    expect(await stopped(asks(fetch).archive[0])).toEqual({ stage: "archive", code: "FAILED" });
+    expect([first.seen, second.seen]).toEqual([
+      { taken: 0, ended: true },
+      { taken: 0, ended: true },
+    ]);
+    // A body that is larger than is read is ended where it was left: a listing, which is then
+    // no answer, and a lock and an archive, which are then not got.
+    const listing = pieces(100, LISTING_BYTES / 4, 200);
+    expect(await stopped(asks(async () => listing.answer).runs[0])).toEqual({ stage: "runs", code: "FAILED" });
+    expect([listing.seen.taken <= 6, listing.seen.ended]).toEqual([true, true]);
+    const large = pieces(100, 1024, 200);
+    const served = async (asked) => (asked === ZIP ? moved() : large.answer);
+    expect(await asks(served).archive[0]()).toBeNull();
+    expect([large.seen.taken <= 3, large.seen.ended]).toEqual([true, true]);
+    // An answer that was read to its end leaves no clock behind either.
+    const whole = async () => new Response(JSON.stringify({ workflow_runs: [] }));
+    expect(await asks(whole).runs[0]()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

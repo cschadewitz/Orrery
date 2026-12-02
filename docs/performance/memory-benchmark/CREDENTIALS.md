@@ -874,6 +874,15 @@ artifact GitHub serves. What it holds to:
   A lock that is larger, or that the repository does not have at the commit (a 404), is no
   lock, and its run has no report. Any other answer for the lock is not an answer, and is not
   taken for "no lock".
+- **Everything is asked within a time, which covers the answer's headers and its body.** A
+  limit in bytes is no limit in time. A listing or a lock has a minute, and an archive five,
+  for both of its addresses together. Where the time is over, what was waited for is left,
+  whether or not it heeds being told to stop, and that is GitHub not answering (`ETIMEDOUT`):
+  the program ends with 2, and it is no finding about a run. An archive that is late is not
+  one that is larger than is read.
+- **No answer's body is left unread and open.** The body of an answer that was not what was
+  asked for, that was larger than is read, or that was late, is cancelled, and nothing of it
+  is read.
 - **Every run GitHub lists is judged, and a listing that is not what was asked for is not
   judged at all.** Where a run in the listing is not one the schedule started on `main`
   (`scheduledRun`), or two share an id or a number, nothing is said of any run. The runs are

@@ -18,9 +18,10 @@
  * what this program takes it for.
  *
  * It ends with 0 where the gate passes, with 1 where it does not, and with 2 where nothing
- * was found out: GitHub did not answer, a verdict could not be made (no `jq`), the file could
- * not be written, or it was not called as above. A 2 is no finding about any run. It does not
- * write over a file.
+ * was found out: GitHub did not answer, or not in time (github.js `ASK_MS`, `ARCHIVE_MS`), a
+ * verdict could not be made (no `jq`), the file could not be written, or it was not called as
+ * above. A 2 is no finding about any run, and nothing is printed of the runs that were judged
+ * before it: a history that is not whole is no history. It does not write over a file.
  *
  * It needs `GITHUB_REPOSITORY` and a token that may read the repository's runs and contents
  * (`GITHUB_TOKEN`). The token is sent to GitHub's API (`GITHUB_API_URL`, an `https` address)
