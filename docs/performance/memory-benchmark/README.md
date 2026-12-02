@@ -249,7 +249,7 @@ backend sent, how many the proxy began to answer and how many answers arrived wh
 or not the proxy's count agreed, so that the comparison can be made again from files.
 `run.js` starts no proxy and is given no key. The scheduled job starts one for each provider
 whose key is set (`.github/workflows/memory-benchmark.yml`; [CREDENTIALS.md](CREDENTIALS.md),
-"The scheduled job"), and no key is set yet. The job "Memory benchmark stand-in" starts a
+"The scheduled job"). The job "Memory benchmark stand-in" starts a
 stand-in proxy, which holds no key. A run that is given no proxy uses the backends below and
 has no cost.
 

@@ -3,9 +3,9 @@
 **Status: a design, built in the steps of [Build order](#build-order); "How each claim is
 checked" says which parts. The scheduled workflow is built
 (`.github/workflows/memory-benchmark.yml`) and names the two secrets in one step. It has not
-run with a key: no key is in the environment it reads them from, and with none set a run of it
-is NOT RUN. On pull requests its way is taken with a canary and a stand-in provider in place
-of a key and a provider. No report counts for the gate.**
+run. Whether a key is set is its environment's to say and is not written in this repository;
+with none set a run of it is NOT RUN. On pull requests its way is taken with a canary and a
+stand-in provider in place of a key and a provider. No report counts for the gate.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
 provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the
@@ -615,8 +615,8 @@ call is outstanding on it; a run has a cost only when every one of its agents we
 proxy. A run fails, with the reason `accounting`, when a proxy stopped forwarding, when a
 proxy's state cannot be read, or when a proxy counted other calls than the run's backend
 handed to it. The scheduled job starts a proxy that holds a key, for each provider whose key
-is set (below, "The scheduled job"), and no key is set; a stand-in proxy is started by the job
-"Memory benchmark stand-in", below. What is not built: the harness that reads the state
+is set (below, "The scheduled job"); a stand-in proxy is started by the job "Memory benchmark
+stand-in", below. What is not built: the harness that reads the state
 file is still a process of the account that runs the agents, so a report's cost does not
 qualify (`qualifies.cost` stays `false`).
 
@@ -759,9 +759,10 @@ take the place of one the schedule started and that the gate's history counts.
   reads it.
 - **What the job does not do.** It requires nothing of what its report qualifies for: the
   report says that itself, row by row, and whoever counts a run makes it again from the
-  artifact. No job reads the history yet. And no report's cost qualifies, because nothing
-  judges whether a proxy was a provider's own (`no-provider-proxy`), so no report counts for
-  the gate.
+  artifact. It does not read the history either: the job "Memory benchmark gate" does, when
+  a run of this one has completed. And no report's cost qualifies, because nothing judges
+  whether a proxy was a provider's own (`no-provider-proxy`), so no report counts for the
+  gate.
 
 The test runs the scripts of the job's own steps as they are written, with `bash`, with
 made-up keys and with shell scripts where a step asks for a program. The script that stands
@@ -863,9 +864,9 @@ beside it, as a control, an archive with the harness's report in place of the qu
 has to be refused. That archive is not the artifact GitHub serves, and no job reads one of
 those. Built too, on listings and answers that are made up: the judging of what GitHub lists
 of a run and its artifacts (`history.js`), and the program that asks GitHub for the runs and
-their artifacts and gives the gate its history (`github.js`, `collect-history.js`). No job
-runs that program, and it has asked GitHub nothing. The scheduled workflow is built and has
-not run with a key. Not built: the row of the proxies' provider. No report counts for the
+their artifacts and gives the gate its history (`github.js`, `collect-history.js`). The job
+"Memory benchmark gate" runs that program. The scheduled workflow is built and has not run. Not
+built: the row of the proxies' provider. No report counts for the
 gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
@@ -1042,8 +1043,8 @@ GitHub nothing itself.
 
 The asking is another program's (`github.js`, and `collect-history.js` which prints the gate's
 verdict over what was collected). It is built and tried on answers that are made up, with a
-function in place of `fetch`. No job runs it, it has asked GitHub nothing, and no job reads an
-artifact GitHub serves. What it holds to:
+function in place of `fetch`. The job "Memory benchmark gate" runs it (below, "The job that
+asks"). What it holds to:
 
 - **It asks four things and no others:** the latest completed runs of the scheduled
   workflow's file on `main` whose event is `schedule` (one page, 100 at most), the artifacts
@@ -1082,8 +1083,33 @@ artifact GitHub serves. What it holds to:
   (`--job job.json`, with `--out`), as every file does that a program of a job writes of it.
   The file is read before anything else is. One that does not hold a job is one more way that
   nothing was found out, said as the stage `job`: the token is then not looked for and GitHub
-  is asked nothing. The job named is the one that asked, and is
-  none of the runs the history is of.
+  is asked nothing. The job named is the one that asked, and is none of the runs the history
+  is of.
+
+**The job that asks.** `.github/workflows/memory-benchmark-gate.yml` runs the program on a
+GitHub-hosted runner and keeps the verdict it writes, held to what it says of itself by
+`tools/test/memory-benchmark-gate-job.test.js`. It is started when a run of the scheduled
+workflow has completed, by hand, and on a pull request that changes the benchmark, where it
+asks the same history with the pull request's code.
+
+- **It names no secret and has no environment.** It is given a read of the repository's
+  contents and of its runs and artifacts, and nothing else. The token is in one step's
+  environment, which hands it to the program. Nothing is installed: the program needs Node and
+  `jq`.
+- **A control first, with no token.** Asked with a file that holds no job, the program has to
+  end with 2, print no history, write no verdict and say that it stopped at the job. A job
+  that passes has seen the program find nothing out on that runner.
+- **It requires that something was found out, and nothing of the gate.** The step ends well
+  where the program ends with 0 (the gate passes) or with 1 (it does not), and says which. A
+  2, or any other end, ends the job. So the job going well says nothing of the gate: the
+  verdict is in its summary and in `verdict.json`.
+- **The verdict names the job,** and is asked whether it does (`job.js --names`). It is kept
+  with the lines the program printed and the job's file, as the artifact
+  `memory-benchmark-gate`, for a person. No job reads it.
+
+What a verdict of this job is worth is what the program's is: it is GitHub's word for which
+run made an artifact, and it is not independent of the scheduled workflow's own account. And
+the gate does not pass today whatever the history holds, because no report counts for it.
 
 A run is in the history only where GitHub lists it as a completed run of the scheduled
 workflow's file, in this repository and from it, on `main`, whose event is `schedule`. A run a
