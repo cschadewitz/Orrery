@@ -89,6 +89,8 @@ import {
   type WorkflowDraftView,
   type WorkflowDeleteParams,
   type WorkflowDeleteResult,
+  type WorkflowRenameParams,
+  type WorkflowRenameResult,
 } from "@orca/protocol";
 import { withFileLock } from "@orca/store";
 import { atomicSource } from "./template-authoring.js";
@@ -591,6 +593,261 @@ export class WorkflowDraftService {
         return { ...review, deleted: true, apply };
       });
     });
+  }
+
+  /**
+   * Rename a published workflow's id (#1378), rewriting every reference to it in the same
+   * reviewed change: the program settings in the configuration file, and each step in another
+   * workflow that runs it by name, which is published at its next version. The file moves to
+   * `<newId>.yaml` beside it when it was named for its id, with its layout. `validateOnly` is the
+   * review; the rename names its `reviewToken`, which binds every file read or written. Refused
+   * while a reference cannot be checked or rewritten, while any draft of it exists, or while the
+   * new id or path is taken. Every file is put back if activation refuses the result.
+   */
+  async renameWorkflow(params: WorkflowRenameParams, caller: DraftCaller): Promise<WorkflowRenameResult> {
+    return this.options.exclusive(async () => {
+      await caller.write();
+      const { workflowId, newId } = params;
+      if (newId === workflowId) invalid("The new id is the same as the old one.");
+      const source = await this.editable(workflowId);
+      if (source.created) invalid(`The workflow '${workflowId}' was never published. Rename its draft instead.`);
+      return this.locked(source, workflowId, async () => {
+        const plan = await this.renamePlan(source, workflowId, newId);
+        if (params.validateOnly) {
+          await caller.read();
+          return plan.review;
+        }
+        if (plan.review.reviewToken !== params.reviewToken)
+          refuse("The workflow, a file it updates or the configuration changed since review. Review the rename again.");
+        renamable(workflowId, plan.review);
+        const config = await this.options.readConfig();
+        if (!config.generation)
+          throw new OrcaError("NOT_SUPPORTED", "Renaming a workflow needs configuration generations.");
+        const newPath = resolve(this.options.baseDir, ...plan.review.newPath.split("/"));
+        const oldLayout = this.layoutPath(source.path, workflowId);
+        const newLayout = this.layoutPath(newPath, newId);
+        for (const [path, what] of [
+          [source.path, "The workflow"],
+          [newPath, "The renamed workflow"],
+          [oldLayout, "The workflow's layout file"],
+          [newLayout, "The renamed workflow's layout file"],
+          ...plan.files.map((file) => [file.path, "A workflow that refers to it"] as const),
+          ...(plan.config ? [[plan.config.path, "The configuration file"] as const] : []),
+        ] as const)
+          await this.contained(path, what);
+        for (const file of plan.files) await this.writable(file.path);
+        await this.writable(source.path);
+        await caller.write();
+        // The final guard: the same token over the same bytes, still nothing unchecked or drafted.
+        const current = await this.renamePlan(source, workflowId, newId);
+        if (current.review.reviewToken !== params.reviewToken)
+          refuse("The workflow, a file it updates or the configuration changed since review. Review the rename again.");
+        renamable(workflowId, current.review);
+
+        // The layout as the token bound it: generated from and restored to this one snapshot.
+        const layoutText = current.layout;
+        const moved = newPath !== source.path;
+        /* Every write, with what was there before (undefined: nothing), undone newest first and
+           only while the bytes on disk are still the ones this rename wrote. */
+        const written: { path: string; text: string; previous: string | undefined }[] = [];
+        const removed: { path: string; text: string }[] = [];
+        const write = async (path: string, text: string, previous: string | undefined) => {
+          await atomicSource(path, text, previous === undefined);
+          written.push({ path, text, previous });
+        };
+        const restore = async (cause: unknown): Promise<never> => {
+          const left: string[] = [];
+          for (const item of removed.reverse()) {
+            try {
+              await atomicSource(item.path, item.text, true);
+            } catch (error) {
+              if ((error as { code?: string }).code !== "EEXIST")
+                left.push(`${this.shown(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+            }
+          }
+          for (const item of written.reverse()) {
+            try {
+              if ((await readBounded(item.path).catch(missingAsUndefined)) !== item.text) continue;
+              if (item.previous === undefined) await unlink(item.path);
+              else await atomicSource(item.path, item.previous, false);
+            } catch (error) {
+              left.push(`${this.shown(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+            }
+          }
+          if (left.length)
+            throw new OrcaError(
+              "CONFIG_INVALID",
+              `Renaming failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
+            );
+          throw cause;
+        };
+        let apply: ConfigApplyResult;
+        try {
+          for (const file of current.files) await write(file.path, file.next, file.text);
+          if (current.config) await write(current.config.path, current.config.next, current.config.text);
+          if (moved) {
+            await write(newPath, current.next, undefined).catch((error: unknown) => {
+              if ((error as { code?: string }).code === "EEXIST") invalid(fileExists(plan.review.newPath));
+              throw error;
+            });
+            await unlink(source.path);
+            removed.push({ path: source.path, text: current.text });
+          } else await write(source.path, current.next, current.text);
+          if (layoutText !== undefined) {
+            const parsed = LayoutFileSchema.safeParse(safeJson(layoutText));
+            const relaid = layoutFileText(newId, parsed.success ? { graphs: parsed.data.graphs } : emptyLayout());
+            await mkdir(dirname(newLayout), { recursive: true });
+            await write(newLayout, relaid, undefined);
+            await unlink(oldLayout);
+            removed.push({ path: oldLayout, text: layoutText });
+          }
+          const saved = await this.options.readConfig();
+          apply = await this.options.applyLocked(
+            {
+              expectedRevision: saved.config.revision,
+              expectedGeneration: config.generation.activeGeneration,
+              validateOnly: false,
+            },
+            async () => {
+              await caller.write();
+              for (const item of written)
+                if ((await readBounded(item.path).catch(missingAsUndefined)) !== item.text)
+                  refuse(`${this.shown(item.path)} changed during activation.`);
+            },
+          );
+        } catch (error) {
+          return restore(error);
+        }
+        if (apply.outcome === "invalid") {
+          const first = apply.validation.errors[0];
+          return restore(
+            new OrcaError(
+              "CONFIG_INVALID",
+              first
+                ? `Activation refused the renamed workflow: ${first.path}: ${first.message}`
+                : "Activation refused the renamed workflow.",
+            ),
+          );
+        }
+        return { ...current.review, renamed: true, apply };
+      });
+    });
+  }
+
+  /** The rename's review and every file it would write, with the bytes each was read as. */
+  private async renamePlan(
+    source: WorkflowSource,
+    workflowId: string,
+    newId: string,
+  ): Promise<{
+    review: WorkflowRenameResult;
+    text: string;
+    next: string;
+    files: { path: string; text: string; next: string }[];
+    config?: { path: string; text: string; next: string };
+    layout: string | undefined;
+  }> {
+    const view = await this.options.readConfig();
+    const config = parseOrcaConfig(view.config.parsed);
+    const text = await readBounded(source.path);
+    const unchecked: string[] = [];
+    const updates: string[] = [];
+    const files: { path: string; text: string; next: string }[] = [];
+    const paths = await expandPatterns(config.workflows, this.options.baseDir);
+    if (paths.length > 500) invalid("Too many workflow files to search.");
+    const name = basename(source.path);
+    const ext = name.endsWith(".yml") ? ".yml" : ".yaml";
+    // Moved to `<newId>.yaml` only when it was named for its id and a configured pattern still
+    // registers the new path; an exact entry or a narrow glob keeps the file where it is.
+    const moveTo = join(dirname(source.path), `${newId}${ext}`);
+    const newPath =
+      name === `${workflowId}${ext}` && coveredBy(config.workflows, this.shown(moveTo), this.options.baseDir)
+        ? moveTo
+        : source.path;
+    const reads: [string, string][] = [];
+    for (const path of paths) {
+      if (resolve(path) === resolve(source.path)) continue;
+      let otherText: string, other: WorkflowDefinition;
+      try {
+        otherText = await readBounded(path);
+        other = parseWorkflow(otherText, path);
+      } catch {
+        unchecked.push(this.shown(path));
+        continue;
+      }
+      if (other.id === workflowId)
+        invalid(
+          `Another file also registers the workflow '${workflowId}' (${this.shown(path)}). Remove the duplicate by hand first.`,
+        );
+      if (other.id === newId) invalid(`A workflow with the id '${newId}' already exists. Choose another id.`);
+      const refs = workflowRefs(other, workflowId);
+      for (const node of refs.dynamic) unchecked.push(`workflow:${other.id}:${node}`);
+      if (!refs.uses.length) continue;
+      for (const node of refs.uses) updates.push(`workflow:${other.id}:${node}`);
+      reads.push([path, otherText]);
+    }
+    if (newPath !== source.path && (await this.present(this.shown(newPath)))) invalid(fileExists(this.shown(newPath)));
+    let configPlan: { path: string; text: string; next: string } | undefined;
+    const settings = (["workflow", "itemWorkflow"] as const).filter((key) => config.program[key] === workflowId);
+    if (settings.length) {
+      const path = view.config.path;
+      const configText = await readBounded(path);
+      const document = parseDocument(configText);
+      if (document.errors.length) invalid("The configuration file does not parse.");
+      for (const key of settings) {
+        // A default the file does not write is still a reference: write the new id explicitly.
+        document.setIn(["program", key], newId);
+        updates.unshift(`setting:program.${key}`);
+      }
+      configPlan = { path, text: configText, next: document.toString() };
+    }
+    const dir = this.draftsDir(source);
+    const names = await readdir(dir).catch((error: unknown) => {
+      if ((error as { code?: string }).code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const drafts = names.filter((entry) => entry.startsWith(`${workflowId}@`) && entry.endsWith(".json")).length;
+    // Rewrites are only worked out once nothing is unchecked; the refusal names what is.
+    if (!unchecked.length)
+      for (const [path, otherText] of reads)
+        files.push({ path, text: otherText, next: rewriteRefs(otherText, workflowId, newId, this.shown(path)) });
+    const document = parseDocument(text);
+    if (document.errors.length) invalid("The workflow does not parse.");
+    document.set("id", newId);
+    const next = document.toString();
+    const layout = await readBounded(this.layoutPath(source.path, workflowId)).catch(missingAsUndefined);
+    const newLayout = this.layoutPath(newPath, newId);
+    if (layout !== undefined && (await this.present(this.shown(newLayout))))
+      invalid(`A layout file is already at ${this.shown(newLayout)}. Remove it by hand first.`);
+    const reviewToken = sha256(
+      JSON.stringify([
+        workflowId,
+        newId,
+        this.shown(source.path),
+        sha256(text),
+        view.config.revision,
+        reads.map(([path, otherText]) => [this.shown(path), sha256(otherText)]),
+        unchecked,
+        drafts,
+        layout === undefined ? null : sha256(layout),
+      ]),
+    );
+    return {
+      review: {
+        renamed: false,
+        path: this.shown(source.path),
+        newPath: this.shown(newPath),
+        updates,
+        unchecked,
+        drafts,
+        reviewToken,
+      },
+      text,
+      next,
+      files,
+      ...(configPlan ? { config: configPlan } : {}),
+      layout,
+    };
   }
 
   /** What refers to a published workflow, and the revision of the file read for it. */
@@ -2064,41 +2321,119 @@ export function copyWorkflow(text: string, workflowId: string, name: string): st
  * item at run time (`forEach.workflow`, an expression), so they may name it and cannot be ruled
  * out, unless the expression is a quoted string literal.
  */
-export function workflowRefs(workflow: WorkflowDefinition, target: string): { uses: string[]; dynamic: string[] } {
+export function workflowRefs(
+  workflow: WorkflowDefinition,
+  target: string,
+  edits?: RefEdit[],
+): { uses: string[]; dynamic: string[] } {
   const uses: string[] = [];
   const dynamic: string[] = [];
-  const walk = (graph: WorkflowGraph, prefix: string) => {
+  const walk = (graph: WorkflowGraph, prefix: string, yamlPath: (string | number)[]) => {
     for (const [id, node] of Object.entries<NodeDef>(graph.nodes)) {
       const at = prefix ? `${prefix}::${id}` : id;
+      const here = [...yamlPath, "nodes", id];
       // An inline graph is addressed as the engine names it: `parent::node`, `parent::node::branch`.
-      const ref = (value: unknown, branch?: string) => {
+      const ref = (value: unknown, path: (string | number)[], branch?: string) => {
         if (!value || typeof value !== "object") return false;
-        if ("workflow" in value) return value.workflow === target;
-        if ("graph" in value) walk(value.graph as WorkflowGraph, branch ? `${at}::${branch}` : at);
+        if ("workflow" in value) {
+          if (value.workflow !== target) return false;
+          edits?.push({ node: at, path: [...path, "workflow"] });
+          return true;
+        }
+        if ("graph" in value) walk(value.graph as WorkflowGraph, branch ? `${at}::${branch}` : at, [...path, "graph"]);
         return false;
       };
       let hit = false;
-      if (node.type === "subworkflow") hit = node.workflow === target;
-      else if (node.type === "loop") hit = ref(node.body);
+      if (node.type === "subworkflow") {
+        hit = node.workflow === target;
+        if (hit) edits?.push({ node: at, path: [...here, "workflow"] });
+      } else if (node.type === "loop") hit = ref(node.body, [...here, "body"]);
       else if (node.type === "parallel") {
-        for (const [key, branch] of Object.entries(node.branches ?? {})) hit = ref(branch, key) || hit;
+        for (const [key, branch] of Object.entries(node.branches ?? {}))
+          hit = ref(branch, [...here, "branches", key], key) || hit;
         if (node.forEach) {
-          hit = ref(node.forEach.body) || hit;
+          hit = ref(node.forEach.body, [...here, "forEach", "body"]) || hit;
           const chosen = node.forEach.workflow;
           if (chosen !== undefined) {
             // No backslash: the expression lexer decodes escapes, so only a plain literal is decided here.
             const literal = /^\s*(['"])([^'"\\]*)\1\s*$/.exec(chosen);
-            if (!literal) {
-              if (!hit) dynamic.push(at);
-            } else if (literal[2] === target) hit = true;
+            // Recorded whether or not the node also names the target elsewhere: a rename that
+            // rewrote the known reference would otherwise leave this choice behind.
+            if (!literal) dynamic.push(at);
+            else if (literal[2] === target) {
+              hit = true;
+              edits?.push({ node: at, path: [...here, "forEach", "workflow"], quote: literal[1]! });
+            }
           }
         }
       }
       if (hit) uses.push(at);
     }
   };
-  walk(workflow, "");
+  walk(workflow, "", []);
   return { uses, dynamic };
+}
+
+/** Where one reference to a workflow sits in its file, for a rename to rewrite (#1378). */
+export interface RefEdit {
+  node: string;
+  path: (string | number)[];
+  /** Set on a quoted `forEach.workflow` literal: the quote it is written with. */
+  quote?: string;
+}
+
+/**
+ * `text` with each reference rewritten to `newId` and the version counted up, comments kept.
+ * Refused unless the result parses and names `newId` exactly where `text` named the old id.
+ */
+export function rewriteRefs(text: string, oldId: string, newId: string, path: string): string {
+  const before = parseWorkflow(text, path);
+  const already: RefEdit[] = [];
+  workflowRefs(before, newId, already);
+  const edits: RefEdit[] = [];
+  workflowRefs(before, oldId, edits);
+  const document = parseDocument(text);
+  if (document.errors.length) invalid(`${path} does not parse.`);
+  for (const edit of edits) {
+    // An alias would rewrite every place sharing that node; refuse rather than guess.
+    if (isAlias(document.getIn(edit.path, true)))
+      invalid(`${path} refers to '${oldId}' through a YAML alias at step ${edit.node}. Change it by hand first.`);
+    document.setIn(edit.path, edit.quote ? `${edit.quote}${newId}${edit.quote}` : newId);
+  }
+  document.set("version", nextWorkflowVersion(before.version));
+  const next = document.toString();
+  const after = parseWorkflow(next, path);
+  // Field by field: every rewritten path names the new id now, no field names the old one, and
+  // the fields naming the new id are exactly the ones that did before plus the rewritten ones.
+  const reparsed = parseDocument(next);
+  const left: RefEdit[] = [];
+  const named: RefEdit[] = [];
+  workflowRefs(after, oldId, left);
+  workflowRefs(after, newId, named);
+  if (
+    left.length ||
+    named.length !== already.length + edits.length ||
+    edits.some((edit) => reparsed.getIn(edit.path) !== (edit.quote ? `${edit.quote}${newId}${edit.quote}` : newId))
+  )
+    invalid(`Could not rewrite the references to '${oldId}' in ${path}. Change them by hand first.`);
+  return next;
+}
+
+function renamable(workflowId: string, review: WorkflowRenameResult): void {
+  const chosen = review.unchecked.filter((entry) => entry.startsWith("workflow:"));
+  const unparsed = review.unchecked.filter((entry) => !entry.startsWith("workflow:"));
+  if (chosen.length)
+    invalid(
+      `Could not rule out a use of '${workflowId}' by ${chosen.map(useLabel).join(", ")}, which ${chosen.length === 1 ? "chooses its workflow" : "choose their workflows"} at run time, so it cannot be updated. Change ${chosen.length === 1 ? "it" : "them"} first, then rename.`,
+    );
+  if (unparsed.length)
+    invalid(
+      `Could not check ${unparsed.join(", ")} for uses of this workflow, because ${unparsed.length === 1 ? "it does" : "they do"} not parse. Repair ${unparsed.length === 1 ? "it" : "them"} first, then rename.`,
+    );
+  if (review.drafts)
+    invalid(
+      `${review.drafts === 1 ? "An unpublished draft" : `${review.drafts} unpublished drafts`} of this workflow exist${review.drafts === 1 ? "s" : ""}. Publish or discard ${review.drafts === 1 ? "it" : "them"} first.`,
+    );
 }
 
 function deletable(workflowId: string, review: WorkflowDeleteResult): void {

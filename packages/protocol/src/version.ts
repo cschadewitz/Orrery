@@ -327,7 +327,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * then activate a generation without it. It follows 2.38 (#1376, launch inputs). A new method
  * name in `hello.methods`: an older client never calls it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 39 };
+/**
+ * 2.40 (#1378) adds `workflowDrafts.renameWorkflow` (a `config.write` command): rename a
+ * published workflow's id and rewrite every reference to it, the program settings and other
+ * workflows' steps, in one reviewed change and one generation. A new method name in
+ * `hello.methods`: an older client never calls it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 40 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

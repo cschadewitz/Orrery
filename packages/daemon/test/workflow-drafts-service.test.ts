@@ -602,6 +602,7 @@ describe("the method table", () => {
         "workflowDrafts.open",
         "workflowDrafts.publish",
         "workflowDrafts.redo",
+        "workflowDrafts.renameWorkflow",
         "workflowDrafts.review",
         "workflowDrafts.undo",
       ].sort(),
