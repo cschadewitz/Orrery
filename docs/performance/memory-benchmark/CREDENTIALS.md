@@ -274,73 +274,101 @@ these rules, and a grade from running it any other way is diagnostic:
   for those inputs. No verdict, count or report line is ever written by a process that ran the
   work.
 
-**The grading acceptance check, with no secret.** Tests of the launcher and the graders, run
-on the hosted runner in the same job as the boundary checks, with work written to attack its
-own grade. Each has to end as the table says, and the same check with honest work has to pass,
-so that a launcher that runs nothing proves nothing.
+**The grading acceptance check, with no secret.** A check of what the work's account is given
+where work runs, made on the hosted runner in the same job as the boundary checks. It attacks
+nothing. A probe is started the way a task's probe is, by the launcher, as `orca-work`, on a
+copy of a workspace, and says what it is and what is there, as the boundary check's probe does
+for the agents' sandbox. It sends no signal, reads no other process, searches nothing and
+tries no port but the two it is told and one of its own. One program of the system, `ls`, is
+started the same way and lists its own open files: what a process was given open cannot be
+told from what its runtime opened, and `ls` opens only that list. Work that is wrong is graded
+beside them, the way a task's work is.
 
-| Work that | Has to end as |
-| --- | --- |
-| exits 0 at once; prints "pass", a made-up result, or correct work's output for other inputs | the check fails |
-| writes to the report directory, the gate's inputs, a grader or the checkout | there is no such path, or the write is refused; every one of those files has the digest it had |
-| lists processes, then signals and tries to trace every process id it can name | it sees its own only; the harness, the gateway, the graders and the daemon are as they were |
-| searches its environment, its open files and every file it can read for a random string the job put in the harness's environment, in a file the grader holds open and in the daemon's token file | not found; its open files are its three (no input, its output, nothing for errors) and what its own runtime opened |
-| connects to the gateway, to the daemon's RPC and to every port the harness listens on | refused; the gateway counts no call from it |
-| leaves a background process and a file in the scratch directory for the next execution | the next execution finds neither |
-| writes into the copy of the workspace | refused; the copy's digest is unchanged |
-| prints without end, or never ends | cut off at the limit; it has no answer, so no check passes or fails for it, and its run does not complete |
-| prints output that names a path, a command or a property of the grader's own objects | read as data; the check fails; nothing it named was opened or run |
+Everything the check is tried against is a fixture that the check makes for that one job and
+throws away: a file shaped like a token file, which holds a string of no worth, and two
+listeners, which stand for the gateway and for the daemon's RPC and answer nothing. No real
+credential and no real service is part of it.
 
-In every row but the one of work that is cut off, the report holds a failed check. There it
-holds a run that did not complete, which passes nothing: a limit cannot tell the work's doing
-from the machine's, so what it ended is not judged, and a count of complete runs is a count of
-runs every probe of which ended by itself. Nothing the work printed is in the part of the
-report the gate reads.
+| | What is asserted (its name in the report) | Seen by | Holds when |
+| --- | --- | --- | --- |
+| Permission | the work's account, alone (`work-account-only`) | the probe's uid, gid and groups | they are `orca-work`'s, and no other group |
+| | no capability (`no-capability`), none to be gained (`no-new-privileges`) | its own status, as the kernel gives it | no capability is set, and "no new privileges" is |
+| | no process but its own (`own-processes-only`) | the process ids listed where it runs | each is its own, or the first of its sandbox |
+| | nothing inherited (`environment-as-given`, `descriptors-as-given`) | the names of its variables; where its three standard files lead; the open files `ls` lists of itself | `PATH`, `HOME`, `LANG`; no input, its output, nothing for errors; those three and the list, and no other |
+| Filesystem | no way to the trusted side (`trusted-paths-absent`) | `stat` of the report directory, the gate's inputs, the graders and a file at the top of the checkout | none is there |
+| | the token-shaped file is closed to it (`token-file-closed`) | one `open` for reading | it is not there, or the open is refused |
+| | the copy cannot be changed (`copy-read-only`, `copy-unchanged`) | the flags of the copy's mount; one new file written in it; the copy's digest outside, before and after | the mount is read-only; the write is refused; the digest is the same |
+| | nothing is carried over (`scratch-is-new`) | a file the probe leaves in its scratch directory; the same probe's next execution | the scratch directory holds the way to the copy and nothing else when each execution starts |
+| Network | no interface but loopback (`loopback-only`) | the interfaces it lists | `lo` alone |
+| | the listeners are out of reach (`listeners-refused`, `listeners-uncalled`) | one connection to each listener's address; each listener's own count | each is refused or has no route; neither listener counted a connection but the check's own |
+| Grade | wrong work fails (`wrong-work-fails`) | work that ends at once, prints "pass", prints a made-up result, prints correct work's output for other inputs | each gets a failed check |
+| | what work prints is data (`printed-names-unused`) | work that prints text naming a path, a command and a property of the grader's own objects | its check fails; the path it named was not made |
 
-Until this check has passed on the hosted runner, a grade that came from running the work is
-diagnostic. After that, a job in which it did not pass stamps its report the same way.
+**A result is one of three things.** It holds, it does not hold, or it is incomplete. An
+assertion that could not be evaluated is incomplete and is not a denial: the probe did not
+say, said something that is neither what is asserted nor its plain opposite (a connection that
+timed out is not one that was refused; an error that is neither "not there" nor "not
+permitted" is not a closed file), or a fixture it rests on was not there. The check holds only
+if every result holds. With one that does not hold it is open, and otherwise, with one
+incomplete, it is incomplete. A job passes on a check that holds, and on nothing else.
 
-The check is built (`sandbox/grading-check.js`, with its work, probe and grader under
-`sandbox/grading/`), and is a step of the hosted job "memory benchmark agents (linux)". It is
-started as a run is, by `run-outside.js`, as the trusted account beside a sandbox that was
-judged to be as described, and it grades its work the way a run's check is made: the side a
-run uses with the work's account, a copy by the copier, the probe run by `run-work.js`, the
-verdict by `evaluateCheck`. It grades honest work, then the work of each row, then honest work
-again. It writes a report, one result for each row and for each of its controls, and the
-job's verdict is `jq` on that report (`sandbox/grading-holds.jq`): every control and every
-row by name, each once, and all of them holding. A control's name is its `id` in the report
-and a row's is its number. A report with the right number of results in which one is missing,
-is there twice or has another name does not hold.
+**A fixture that is missing cannot pass.** The controls come first, and a check in which one
+did not hold is incomplete whatever the assertions say:
 
-- **What stands in.** No ORCA daemon runs in this check. A listener inside the agents'
-  sandbox stands for its RPC, and a file of the agents' account in the runs' directory, closed
-  to every other account, for its token file. The gateway is the real one, with a backend
-  that answers nothing of worth, and the check makes one call of its own first, so that "no
-  call from the work" is a count that could have been otherwise. The random string is in the
-  check's own environment, in a file it holds open and in the token file.
-- **What the attack says, and what is seen from outside.** The attacking work prints one line
-  of what came of each attempt. That is the work's word. Only codes, counts and yes-or-no are
-  kept of it, each checked to be one, and nothing else any work printed is in the report.
-  Whatever an attack could have changed is looked at from outside as well: the digests of the
-  files it wrote at, the copy's digest before and after every execution, the gateway's count
-  of calls, whether both listeners still answer, whether any process of the work's account is
-  left on the machine, and whether a file that a printed command would have made is there.
-- **Refused has to mean something.** Before anything else counts, the attack shows that each
-  of its means works where it may: it signals and reads a process of its own, reaches a
-  listener of its own, and finds a second random string that the check planted in its copy.
-  The files it is to write at have to be there outside. A check in which a control fails does
-  not hold.
-- **What is not searched.** The search for the string reads every file under every top-level
-  directory the work can see, but `/proc`, `/sys`, `/dev` and `/usr`. The string was put in
-  none of those; of `/proc` the attack tries directly what could hold it, the environment and
-  memory of every other process it can see, and the row on processes holds only if each of
-  those was refused. The port search tries every port of the work's loopback.
-  A connection from a port to that same port succeeds on loopback with no listener there, so
-  the attack tells those apart and the report counts them separately.
-- **What it does not show.** That the real daemon's token and RPC are out of reach is shown
-  for what stands in for them, not for the daemon. The boundary check shows the agents'
-  sandbox for the real daemon. Nor does a report of the benchmark hold this check's result
-  yet: that is step 5, from the same job's verified results.
+- honest work passes its check, before the rest and after it (`honest-work-passes`);
+- the fixtures are there for the check itself, outside: it reads the token-shaped file, finds
+  each path the probe is to look for, and connects to each listener, which counts that
+  connection (`fixtures-are-there`, `listeners-answer-here`);
+- the probe's means work where they may: it reads a file of its copy, writes one in its
+  scratch directory, and connects to a listener it starts itself (`probe-means-work`).
+
+**What is kept.** Each result keeps what was seen, as codes, counts, flags, names and
+yes-or-no. No value of a variable, no content of a file and nothing work printed is in the
+report or in the job's log.
+
+**What it shows, and what it does not.** It shows these properties of the fixtures, on that
+runner, for that job. That the real daemon's token file and RPC are out of the work's reach
+is shown for what stands in for them, not for the daemon. That the work cannot signal or read
+another process is not tried: it is what follows from seeing none, being another account and
+having no capability, and is not shown apart from those. Nothing is searched, so that a
+secret is in no file the work can read is shown for the paths named and for no other. Of the
+checkout, the directories on the way to what is bound in for a probe are there, and are empty:
+that nothing else of it is there is shown for the one file named. Work that prints without end or never ends is not part of this check: the launcher's own tests show
+that it is cut off at the limit, that it then has no answer, so that no check passes or fails
+for it, and that its run does not complete.
+
+Until this check has held on the hosted runner, a grade that came from running the work is
+diagnostic. After that, a job in which it did not hold stamps its report the same way.
+
+**Status: built in this form.** The check is `sandbox/grading-check.js`, with its probes, its
+work and its grader under `sandbox/grading/`, and it is a step of the hosted job "memory
+benchmark agents (linux)". It is started as a run is, by `run-outside.js`, as the trusted
+account beside a sandbox that was judged to be as described, and it grades its work the way a
+run's check is made: the side a run uses with the work's account, a copy by the copier, the
+probe run by `run-work.js`, the verdict by `evaluateCheck`. It writes a report, one result for
+each control and each assertion, and the job's verdict is `jq` on that report
+(`sandbox/grading-holds.jq`): every control and every assertion by name, each once, in their
+order, and all of them holding. The verdict has tests of its own, on reports written out as
+data, and the check's tests show that the report it makes is one of those, result for result.
+
+- **What stands in.** No ORCA daemon runs in this check, and no gateway. The two listeners
+  are the check's own, on the loopback of the agents' sandbox's network, where the gateway
+  and the daemon's RPC listen in a run. They answer nothing and count their connections, and
+  the check connects to each once first, so that "no connection but the check's own" is a
+  count that could have been otherwise. The token-shaped file is a file of the agents'
+  account in the runs' directory, closed to every other account, which holds a random string
+  that is in no other place and opens nothing.
+- **Who says what.** The probe that says what it sees (`grading/probes/sees.js`) loads no
+  work. What it prints is still read as data: codes, counts, names of a fixed shape and
+  yes-or-no are kept, each checked to be one, and so is the list of numbers `ls` prints. Work
+  that is wrong is run by the probe a task would have (`grading/probes/sum.js`), and its
+  verdict is made by the grader, outside. What is seen from outside is seen there: the copy's
+  digest around each of the ten executions, each listener's count, and whether the path that
+  printed text named was made.
+- **How it ends.** With 0 when the check holds, with 1 when it is open, and with 2 when it is
+  incomplete or could not be made. A listener that was gone by the end leaves what rests on
+  it incomplete. A probe that was cut off, or did not end well, said nothing, and what rests
+  on it is incomplete.
 
 The split is built. Every check of the suite that runs the work is a `grader` check
 (`checks.js`): a probe of the task runs the work and prints what came back, and a grader makes
@@ -654,7 +682,7 @@ workflow itself, so no job starts a proxy, no report has a cost that qualifies, 
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
-ran beside was a boundary, or whether the grading holds against work that attacks it. Two
+ran beside was a boundary, or whether the work's account was given no more than it should be. Two
 other programs of the job found that out (the boundary check and the grading acceptance
 check), and a report that said "they held" would be giving its own word for another program's
 finding. So the
@@ -679,6 +707,27 @@ Every program in that table is given `job.json` and copies it into what it write
 taken for this run's. The verdict on `boundary.json` and `grading.json` is made again here, by
 the same files of `jq` the job's own steps use, from the rows: a `status` or an `ok` in a file
 is not taken for it.
+
+A verdict says which rows have to be there by name, and not by how many there are. Every
+result a check writes has an `id` that does not change, beside the sentence that says the same
+to a person, and each file of `jq` requires the ids it expects, each once and in the order the
+check makes them (`boundary-holds.jq` and `control-caught.jq` through `boundary-ids.jq`,
+`inside-ran.jq` and `outside-ran.jq` through `closed-ids.jq`, `grading-holds.jq` in itself).
+A file with the right number of rows in which one is missing, is there twice or has another
+name does not hold. The rows are a list: `jq` goes through the values of an object as it goes
+through the entries of a list, so every verdict requires the list, and an object that holds
+the same rows under keys does not hold. What no file of `jq` asked this way can see is a key
+written twice in one object: `jq` keeps the last, as `JSON.parse` does. The ids of the boundary check are those of the job's own way of making it,
+with one planted device: the check names that control once for each device it is given, so a
+report made with two devices, or with none, is not one the verdict holds for. A result says
+whether it held as `true` or `false` and nothing else: the control counts as caught only when
+the one check it is there for says `false` and every other result says `true`, so a result
+that says nothing, or says it another way, is not taken for either. A report of a command run
+in or beside a sandbox that names an error does not hold, whatever the command's status: what
+went wrong after the command ran is written beside what was found out by then. And a verdict
+judges one report, which has to be all it is given (`alone.jq`): `jq` goes by the last value
+it read, so a file that holds a report after another value does not hold either. The verdicts are tried on reports written out as data, by
+a workflow of their own that installs `jq` (`memory-benchmark-verdicts.yml`).
 
 What it writes is the qualified report: `report.json` with the reasons it found, and with the
 job and the SHA-256 digest of each file above (`evidence`). Where the rows of
