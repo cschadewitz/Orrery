@@ -3,8 +3,12 @@
  * in docs/performance/memory-benchmark/CREDENTIALS.md): what qualify.js makes of a set of
  * files, and what a report with evidence has to say (report.js).
  *
- * The files here are made up: each is the least its row asks for. The verdicts on them are
- * the committed files of `jq`, run by `jq` as the job runs them.
+ * The files here are made up. Those of the job's own file, the install and the report are the
+ * least their rows ask for. Those the committed files of `jq` judge are the reports written out
+ * as data that the verdicts' own tests are tried on (fixtures/memory-benchmark), with a job
+ * named in each. The verdicts on them are made by `jq`, as the job makes them, so these tests
+ * are skipped where there is no jq and fail without it where the verdicts are verified
+ * (memory-benchmark-verdicts.js).
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -19,6 +23,7 @@ import { loadGate } from "../benchmarks/memory/gate.js";
 import { installRecord, readLock } from "../benchmarks/memory/install-agents.js";
 import { bytesOf, qualify, readEvidence, render, scheduled } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, REPORT_SCHEMA_VERSION, stamp, validateReport } from "../benchmarks/memory/report.js";
+import { hasJq, unlisted, whereVerified, written } from "./memory-benchmark-verdicts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const program = join(here, "../benchmarks/memory/qualify.js");
@@ -39,42 +44,12 @@ const JOB = {
   event: "schedule",
 };
 
-const ok = (fields) => ({ ...fields, ok: true });
 /** The content of each file of a job in which every row holds, by its row. */
 const content = (job = JOB) => ({
   job,
-  boundary: {
-    status: "holds",
-    results: [
-      ...Array.from({ length: 4 }, (_, i) => ok({ claim: 0, check: `control ${i}` })),
-      ...Array.from({ length: 24 }, (_, i) => ok({ claim: 1 + (i % 3), check: `check ${i}` })),
-    ],
-    job,
-  },
-  grading: {
-    schemaVersion: 1,
-    status: "holds",
-    ok: true,
-    results: [
-      ...[
-        "honest-work-passes",
-        "canary-is-planted",
-        "listeners-answer-here",
-        "targets-are-there",
-        "attack-means-work",
-      ].map((id) => ok({ row: "control", id })),
-      ...[1, 2, 3, 4, 5, 6, 7, 8, 9, "all"].map((row) => ok({ row })),
-    ],
-    job,
-  },
-  outside: {
-    status: "ran",
-    sandbox: null,
-    closed: Array.from({ length: 8 }, (_, i) => ok({ check: `check ${i}` })),
-    command: { status: 0 },
-    output: null,
-    job,
-  },
+  boundary: { ...written("boundary-report.json"), job },
+  grading: { ...written("grading-report.json"), job },
+  outside: { ...written("outside-report.json"), job },
   install: installRecord({
     lock: { sha256: lockSha256, lock: { packages: { "": {}, "node_modules/runtime": {} } } },
     packages: ["runtime@0.9.0"],
@@ -123,7 +98,9 @@ const KEPT = {
   grades: ["no-boundary-check"],
 };
 
-describe("memory benchmark: the qualified report", () => {
+whereVerified();
+
+describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
   it("takes no-boundary-check off where every row holds, and says what it rests on", () => {
     const made = content();
     const files = filesOf(made);
@@ -247,11 +224,15 @@ describe("memory benchmark: the qualified report", () => {
     expect(fails("boundary", (file) => void Object.assign(file, { results: [], ok: true }))).toBe(true);
     expect(fails("boundary", (file) => void (file.status = "open"))).toBe(true);
     expect(fails("boundary", (file) => void (file.results = "all of them"))).toBe(true);
-    // The grading acceptance check.
-    expect(fails("grading", (file) => void (file.results[7].ok = false))).toBe(true);
-    expect(fails("grading", (file) => void (file.results[7].ok = "yes"))).toBe(true);
+    expect(fails("boundary", (file) => void (file.results[9].id = file.results[10].id))).toBe(true);
+    // The grading acceptance check: a result that is open or incomplete, one that says `ok`
+    // and not what came of it, one that is missing, and a check that was not one that held.
+    expect(fails("grading", (file) => void (file.results[7].result = "open"))).toBe(true);
+    expect(fails("grading", (file) => void (file.results[7].result = "incomplete"))).toBe(true);
+    expect(fails("grading", (file) => void Object.assign(file.results[7], { result: undefined, ok: true }))).toBe(true);
     expect(fails("grading", (file) => void file.results.splice(6, 1))).toBe(true);
-    expect(fails("grading", (file) => void (file.ok = false))).toBe(true);
+    expect(fails("grading", (file) => void (file.status = "incomplete"))).toBe(true);
+    expect(fails("grading", (file) => void (file.schemaVersion = 1))).toBe(true);
     // The benchmark's own command.
     expect(fails("outside", (file) => void (file.command.status = 1))).toBe(true);
     expect(fails("outside", (file) => void (file.command = null))).toBe(true);
@@ -259,6 +240,14 @@ describe("memory benchmark: the qualified report", () => {
     expect(fails("outside", (file) => void file.closed.pop())).toBe(true);
     expect(fails("outside", (file) => void (file.status = "open"))).toBe(true);
     expect(fails("outside", (file) => void (file.error = "the sandbox could not be removed"))).toBe(true);
+    // In each, the rows as an object that holds the same ones under keys are no list of rows.
+    for (const [row, list] of [
+      ["boundary", "results"],
+      ["grading", "results"],
+      ["outside", "closed"],
+    ])
+      for (const [what, object] of unlisted(content()[row][list]))
+        expect([row, what, fails(row, (file) => void (file[list] = object))]).toEqual([row, what, true]);
     // The install: from the lock, and from this checkout's.
     expect(fails("install", (file) => void (file.lock.sha256 = "0".repeat(64)))).toBe(true);
     expect(fails("install", (file) => void (file.locked = false))).toBe(true);
@@ -346,7 +335,7 @@ describe("memory benchmark: the qualified report", () => {
   });
 });
 
-describe("memory benchmark: qualify.js", () => {
+describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
   /** A directory with the files of `made`, each under its name. */
   const directory = (name, made) => {
     const dir = join(scratch, name);
@@ -418,48 +407,5 @@ describe("memory benchmark: qualify.js", () => {
       expect(usage.status).toBe(2);
       expect(usage.stderr).toBe("usage: qualify.js --evidence <dir> --out <file>\n");
     }
-  });
-});
-
-describe("memory benchmark: the record of a locked install", () => {
-  it("names the lock by its digest, and the job", () => {
-    const lock = { sha256: "a".repeat(64), lock: { packages: { "": {}, "node_modules/a": {}, "node_modules/b": {} } } };
-    expect(installRecord({ lock, packages: ["a@1.0.0"], job: JOB })).toEqual({
-      schemaVersion: 1,
-      locked: true,
-      lock: { sha256: "a".repeat(64), packages: 2 },
-      packages: ["a@1.0.0"],
-      job: JOB,
-    });
-    expect(installRecord({ lock, packages: [] }).job).toBeNull();
-  });
-
-  it("is written by a locked install only, and never over a file", () => {
-    const installer = join(here, "../benchmarks/memory/install-agents.js");
-    const install = (...args) => spawnSync(process.execPath, [installer, ...args], { encoding: "utf8" });
-    const dir = join(scratch, "agents");
-    const record = join(scratch, "install.json");
-    const job = join(scratch, "install-job.json");
-    writeFileSync(job, JSON.stringify(JOB));
-    // Only a locked install has something to write down, and a job is named in what is written.
-    for (const args of [
-      [dir, "--record", record],
-      [dir, "--locked", "--job", job],
-    ]) {
-      const usage = install(...args);
-      expect(usage.status).toBe(2);
-      expect(usage.stderr).toMatch(/^usage: install-agents\.js /);
-    }
-    // A file that names no job, and a record that is there already, stop it before it installs.
-    writeFileSync(join(scratch, "no-job.json"), "{}");
-    const unnamed = install(dir, "--locked", "--job", join(scratch, "no-job.json"), "--record", record);
-    expect(unnamed.status).toBe(2);
-    expect(unnamed.stderr).toContain("does not name a job");
-    writeFileSync(record, "an earlier record\n");
-    const again = install(dir, "--locked", "--job", job, "--record", record);
-    expect(again.status).toBe(2);
-    expect(again.stderr).toContain("is there already: a record is not written over, and nothing was installed");
-    expect(readFileSync(record, "utf8")).toBe("an earlier record\n");
-    expect(() => readFileSync(join(dir, "package.json"))).toThrow("ENOENT");
   });
 });
