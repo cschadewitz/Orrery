@@ -6,7 +6,7 @@
  * are made up (memory-benchmark-history-files.js). Nothing here opens a connection, and every
  * verdict is given as holding, so nothing here asks jq.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,6 +16,7 @@ import { RUNS, STAGES, USAGE, collect, main, render } from "../benchmarks/memory
 import { evaluateGate, uncounted } from "../benchmarks/memory/gate.js";
 import { ARCHIVE_MS, ASK_MS, LOCK_PATH, NotAnswered } from "../benchmarks/memory/github.js";
 import { HISTORY_PROBLEMS } from "../benchmarks/memory/history.js";
+import { namesJob } from "../benchmarks/memory/job.js";
 import { AGAIN_PROBLEMS, ARTIFACT_BYTES } from "../benchmarks/memory/qualify.js";
 import { LOCK, archiveOf, holds, listingOf, made, qualified, runOf } from "./memory-benchmark-history-files.js";
 import { JOB, gate } from "./memory-benchmark-qualify-files.js";
@@ -275,8 +276,62 @@ describe("memory benchmark: collect-history.js as a program", () => {
     );
   });
 
+  it("names the job it is asked in, in the verdict it writes, and no job where it is given none", async () => {
+    const runs = [scheduled(1), scheduled(2)];
+    // The job that asks is none of the runs the history is of.
+    const asking = { ...JOB, runId: "46700000001", event: "workflow_dispatch" };
+    const jobFile = join(scratch, "asking-job.json");
+    writeFileSync(jobFile, JSON.stringify(asking));
+    const out = join(scratch, "verdict-of-a-job.json");
+    const [status, printed, said] = await ran(["--job", jobFile, "--out", out], { fetch: served(runs).fetch });
+    expect([status, said]).toEqual([1, ""]);
+    const written = JSON.parse(readFileSync(out, "utf8"));
+    expect(Object.keys(written)).toEqual(["job", "verdict", "runs"]);
+    expect(written.job).toEqual(asking);
+    expect(written.runs.map((run) => run.id)).toEqual(runs.map((has) => has.run.id));
+    expect(namesJob(jobFile, out)).toBe(true);
+    // The job changes nothing of what is found out or printed.
+    const none = join(scratch, "verdict-of-no-job.json");
+    expect(await ran(["--out", none], { fetch: served(runs).fetch })).toEqual([1, printed, ""]);
+    const unnamed = JSON.parse(readFileSync(none, "utf8"));
+    expect(Object.keys(unnamed)).toEqual(["verdict", "runs"]);
+    expect([unnamed.verdict, unnamed.runs]).toEqual([written.verdict, written.runs]);
+    expect(namesJob(jobFile, none)).toBe(false);
+  });
+
+  it("finds nothing out, and asks GitHub nothing, where the file it is given holds no job", async () => {
+    const never = async () => {
+      throw new Error("GitHub was asked");
+    };
+    const file = (name, text) => {
+      const path = join(scratch, name);
+      writeFileSync(path, text);
+      return path;
+    };
+    const whole = file("a-whole-job.json", JSON.stringify(JOB));
+    const link = join(scratch, "a-link-to-a-job.json");
+    symlinkSync(whole, link);
+    const { sha: _, ...short } = JOB;
+    const files = [
+      join(scratch, "no-such-file.json"),
+      file("not-json.json", `{ ${MARKER}`),
+      file("a-field-short.json", JSON.stringify(short)),
+      file("a-field-more.json", JSON.stringify({ ...JOB, [MARKER]: "1" })),
+      file("not-a-run.json", JSON.stringify({ ...JOB, runId: MARKER })),
+      link,
+    ];
+    for (const [index, job] of files.entries()) {
+      const out = join(scratch, `verdict-of-no-job-${index}.json`);
+      expect([job, await ran(["--job", job, "--out", out], { fetch: never })]).toEqual([
+        job,
+        [2, "", 'Nothing was found out of the history: it stopped at "job" (OTHER).\n'],
+      ]);
+      expect(() => readFileSync(out)).toThrow();
+    }
+  });
+
   it("ends with 2, and says a stage and a code, where nothing was found out", async () => {
-    expect(STAGES).toEqual(["checkout", "runs", "artifacts", "archive", "lock", "verdicts", "writing"]);
+    expect(STAGES).toEqual(["checkout", "job", "runs", "artifacts", "archive", "lock", "verdicts", "writing"]);
     const runs = [scheduled(1), scheduled(2)];
     const nothing = (stage, code) => [
       2,
@@ -351,6 +406,7 @@ describe("memory benchmark: collect-history.js as a program", () => {
   });
 
   it("ends with 2 and its usage where it was not called as it is to be", async () => {
+    expect(USAGE).toBe("usage: collect-history.js [--runs N] [--job FILE] [--out FILE]\n");
     const never = async () => {
       throw new Error("GitHub was asked");
     };
@@ -363,6 +419,9 @@ describe("memory benchmark: collect-history.js as a program", () => {
       ["--run", "1"],
       ["extra"],
       ["--out"],
+      ["--job"],
+      // The job is named in what is written: its file alone is given for nothing.
+      ["--job", join(scratch, "asking-job.json")],
     ])
       expect([argv, await ran(argv, { fetch: never })]).toEqual([argv, [2, "", USAGE]]);
   });
