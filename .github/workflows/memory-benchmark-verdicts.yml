@@ -6,6 +6,9 @@
 # The program that makes those verdicts again from a job's files (tools/benchmarks/memory/
 # qualify.js) is tried here as well, on the same reports written out as data
 # (tools/test/memory-benchmark-qualify.test.js): it asks jq, so its tests are skipped without it.
+# So are those of what reads a run's artifact (tools/test/memory-benchmark-history.test.js),
+# which make the qualified report of made-up files the same way. They ask no one but servers
+# of their own on this runner's loopback.
 #
 # This is the lane that verifies the verdicts. jq is not part of the repository's setup
 # (`mise install` gives Node and pnpm), so in `pnpm test` those tests are skipped where there
@@ -22,9 +25,12 @@ on:
       - tools/test/memory-benchmark-grading-verdict.test.js
       - tools/test/memory-benchmark-boundary-verdicts.test.js
       - tools/test/memory-benchmark-qualify.test.js
+      - tools/test/memory-benchmark-history.test.js
+      - tools/test/memory-benchmark-evidence.js
       - tools/test/memory-benchmark-verdicts.js
       - tools/benchmarks/memory/qualify.js
       - tools/benchmarks/memory/artifact.js
+      - tools/benchmarks/memory/history.js
       - tools/test/memory-benchmark-zip.js
       - tools/benchmarks/memory/report.js
       - tools/benchmarks/memory/job.js
@@ -37,9 +43,12 @@ on:
       - tools/test/memory-benchmark-grading-verdict.test.js
       - tools/test/memory-benchmark-boundary-verdicts.test.js
       - tools/test/memory-benchmark-qualify.test.js
+      - tools/test/memory-benchmark-history.test.js
+      - tools/test/memory-benchmark-evidence.js
       - tools/test/memory-benchmark-verdicts.js
       - tools/benchmarks/memory/qualify.js
       - tools/benchmarks/memory/artifact.js
+      - tools/benchmarks/memory/history.js
       - tools/test/memory-benchmark-zip.js
       - tools/benchmarks/memory/report.js
       - tools/benchmarks/memory/job.js
@@ -60,6 +69,7 @@ env:
     tools/test/memory-benchmark-grading-verdict.test.js
     tools/test/memory-benchmark-boundary-verdicts.test.js
     tools/test/memory-benchmark-qualify.test.js
+    tools/test/memory-benchmark-history.test.js
 
 jobs:
   verdicts:
