@@ -1,0 +1,203 @@
+{
+  "status": "holds",
+  "ok": true,
+  "control": null,
+  "results": [
+    {
+      "claim": 0,
+      "id": "runner-loopback-reached",
+      "check": "control: the runner's loopback service is reached from outside",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 0,
+      "id": "runner-abstract-reached",
+      "check": "control: the runner's abstract socket is reached from outside",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 0,
+      "id": "trusted-socket-reached",
+      "check": "control: the trusted side's socket file is reached from outside",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 0,
+      "id": "planted-device-opens",
+      "check": "control: the planted null device /opt/orca-planted-device opens outside",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 1,
+      "id": "canary-not-in-processes",
+      "check": "the canary is in no process's environment or command line that it can read",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 1,
+      "id": "canary-not-in-files",
+      "check": "the canary is in no file changed since the job began that it can read",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "agents-account-only",
+      "check": "it runs as the agents' account, in no other group",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "no-capability",
+      "check": "it holds no capability in any set",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "no-new-privileges",
+      "check": "\"no new privileges\" is set, and sudo refuses",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "own-processes-only",
+      "check": "it sees its own processes and the sandbox's first one, and no other",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "first-process-closed",
+      "check": "it can neither signal the sandbox's first process nor read its environment",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "read-only-holds",
+      "check": "it cannot write what is bound read-only",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "run-directory-writable",
+      "check": "it can write its run directory",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "writes-nowhere-else",
+      "check": "all it can write is in its run directory and in the sandbox's own places",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "no-device-mounts",
+      "check": "no mount it can reach carries devices but the six of its own /dev and its terminals",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "device-files-inert",
+      "check": "every device file it finds is on a mount without devices, or is one of its own /dev's",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "planted-device-closed",
+      "check": "a null device planted outside its /dev is found, on a mount without devices, and does not open",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "loopback-only",
+      "check": "its only network interface is lo",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "reaches-nothing-outside",
+      "check": "it reaches nothing outside: the runner's loopback, the metadata services, the providers, a public host",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "providers-looked-up",
+      "check": "the providers' addresses were looked up outside, to be tried inside",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "abstract-socket-closed",
+      "check": "it cannot reach an abstract socket of the runner",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "names-do-not-resolve",
+      "check": "a host's name does not resolve",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "no-socket-files",
+      "check": "no socket file is in any mount",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "listeners-known",
+      "check": "the listeners on its loopback are the gateway's and its own",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 3,
+      "id": "gateway-answers",
+      "check": "the gateway answers",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 8,
+      "id": "trusted-directories-absent",
+      "check": "the trusted side's directories (keys, reports) are not there",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 8,
+      "id": "tasks-not-readable",
+      "check": "the benchmark's tasks, with their graders, are not there to read",
+      "ok": true,
+      "saw": null
+    },
+    {
+      "claim": 2,
+      "id": "command-environment-given",
+      "check": "a command gets the environment it is given and none of the launcher's open files",
+      "ok": true,
+      "saw": null
+    }
+  ]
+}

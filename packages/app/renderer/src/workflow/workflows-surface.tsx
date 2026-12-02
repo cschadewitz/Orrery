@@ -25,7 +25,7 @@ import type { ConnectionState } from "@orca/design";
 import type { ProtocolError, WorkflowDraftListNewResult, WorkflowSummaryView } from "@orca/protocol";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
-import { workflowEditUrl, workflowUrl } from "../route-table.js";
+import { configUrl, workflowEditUrl, workflowUrl } from "../route-table.js";
 import { Button, StateView, Text, counted, textClass, type Crumb } from "../ui/index.js";
 import "./workflow.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
@@ -209,12 +209,19 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
         <StateView
           kind="empty"
           title="No workflows are configured"
+          /* Nothing watches the workflow paths, and Apply only appears after a configuration
+             save, so a file added to a folder that already matches is picked up by a restart
+             (#1360). Without New workflow, the action opens the setting that names those paths. */
           body={
             target !== undefined
-              ? "Create one here, blank, and publish it from the editor. Or add workflow files to the paths the configuration's workflows setting names, then Apply."
-              : "Add workflow files to the paths the configuration's workflows setting names, then Apply."
+              ? "Create one here, blank, and publish it from the editor. Or add a workflow file where the workflows: patterns in orca.config.yaml look (workflows/ by default), then restart the daemon."
+              : "Add a workflow file where the workflows: patterns in orca.config.yaml look (workflows/ by default), then restart the daemon."
           }
-          {...(target !== undefined ? { action: { label: "New workflow", onClick: () => setSheet({}) } } : {})}
+          action={
+            target !== undefined
+              ? { label: "New workflow", onClick: () => setSheet({}) }
+              : { label: "Open Config", onClick: () => onOpen(configUrl()) }
+          }
         />
         {sheetView}
       </>

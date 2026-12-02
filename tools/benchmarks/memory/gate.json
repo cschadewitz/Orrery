@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "arms": {
+    "baseline": "agent-memory",
+    "candidates": ["orca-memory", "both"]
+  },
+  "configurations": {
+    "mustPass": ["claude-code", "codex"],
+    "noRegression": ["mixed-handoff"]
+  },
+  "consecutiveRuns": 3,
+  "success": {
+    "minMarginPoints": 5,
+    "measuredSpreadPoints": null
+  },
+  "cost": {
+    "maxIncreasePercent": 10
+  },
+  "corrections": "fewer",
+  "leaks": {
+    "max": 0
+  },
+  "suite": {
+    "kinds": ["preference", "drift", "history", "leak"],
+    "minTasksPerKind": 3,
+    "minSeedsPerTask": 3
+  }
+}
