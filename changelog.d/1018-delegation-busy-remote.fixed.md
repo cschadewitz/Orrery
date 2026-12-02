@@ -1,0 +1,1 @@
+- **daemon:** a delegated step no longer fails when the remote daemon's admission catalog is briefly busy with another parent's admission (`STORE_LOCK_TIMEOUT`); the step sends the same admission again, which can only admit the one run.
