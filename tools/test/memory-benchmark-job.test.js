@@ -274,4 +274,88 @@ describe("memory benchmark: the job a file of evidence names", () => {
       job: null,
     });
   });
+
+  it("is named by a wrapper's report whether or not the wrapper got as far as a sandbox", () => {
+    // Accounts that are none stop each wrapper before it makes anything, as any account: what
+    // is tried is that the report it still writes names the job it was given, and none where
+    // it was given none.
+    const job = file("wrappers-job.json", JOB);
+    const run = (script, args) => spawnSync(process.execPath, [join(memory, script), ...args], { encoding: "utf8" });
+    for (const [script, accounts] of [
+      ["sandbox/run-inside.js", ["--account", "orca-no-such-account"]],
+      ["sandbox/run-outside.js", ["--agents-account", "orca-no-such-account", "--trusted-account", "0:0"]],
+    ]) {
+      const named = join(scratch, `${script.slice(8, -3)}-named.json`);
+      expect(run(script, [...accounts, "--job", job, "--report", named, "--", "true"]).status).toBe(125);
+      expect(JSON.parse(readFileSync(named, "utf8"))).toMatchObject({ status: "not-made", job: JOB });
+      expect([script, namesJob(job, named)]).toEqual([script, true]);
+      const unnamed = join(scratch, `${script.slice(8, -3)}-unnamed.json`);
+      expect(run(script, [...accounts, "--report", unnamed, "--", "true"]).status).toBe(125);
+      expect(JSON.parse(readFileSync(unnamed, "utf8"))).toMatchObject({ status: "not-made", job: null });
+      expect([script, namesJob(job, unnamed)]).toEqual([script, false]);
+    }
+  });
+});
+
+// The hosted job keeps files of three kinds, and asks of every report whether it names the
+// job. This holds the step that asks to the list of what is kept, as the workflow's text says
+// both: a report that is added to what is kept and not to what is asked fails here.
+describe("memory benchmark: what the hosted job keeps, and what it asks to name the job", () => {
+  const workflow = readFileSync(join(here, "../../.github/workflows/memory-benchmark-agents.yml"), "utf8");
+  /** What a command wrote, read out of the sandbox: data, and no report. */
+  const WRITTEN_BY_A_COMMAND = ["agents.json"];
+  /** The receipts of the control that stops a wrapper on purpose: of no run. */
+  const CONTROL = "stopped-control/";
+
+  const kept = [...workflow.matchAll(/^ {12}\$\{\{ runner\.temp \}\}\/(\S+)$/gm)].map((match) => match[1]);
+  const asked = workflow.match(/^ {10}for report in ([a-z -]+); do$/m)?.[1].split(" ") ?? [];
+
+  it("asks every report it keeps, and keeps every report it asks", () => {
+    expect(kept.length).toBeGreaterThan(0);
+    expect(new Set(kept).size).toBe(kept.length);
+    expect(new Set(asked).size).toBe(asked.length);
+    const reports = kept.filter((name) => name.endsWith(".json") && name !== "job.json");
+    expect(reports.filter((name) => !WRITTEN_BY_A_COMMAND.includes(name)).sort()).toEqual(
+      asked.map((name) => `${name}.json`).sort(),
+    );
+    expect(kept).toContain("job.json");
+    for (const name of WRITTEN_BY_A_COMMAND) expect(kept).toContain(name);
+    // Everything else that is kept is what a command printed, or the control's receipts.
+    expect(kept.filter((name) => !name.endsWith(".json")).filter((name) => !name.endsWith("-output.txt"))).toEqual([
+      CONTROL,
+    ]);
+  });
+
+  it("gives the job's file to each program that writes a report", () => {
+    // A command of a step is one line here: the lines a backslash continues are joined, and a
+    // step's own `report=` is written out where it is used. Where one program starts another
+    // (`run-outside.js ... -- node run.js ...`), each is a part.
+    const steps = workflow.split(/^ {6}- name: /m).map((step) => {
+      const joined = step.replace(/\\\n\s*/g, " ");
+      const report = joined.match(/^ {10}report=("\$RUNNER_TEMP\/[a-z-]+\.json")$/m)?.[1];
+      return report === undefined ? joined : joined.replaceAll('"$report"', report);
+    });
+    for (const name of asked) {
+      const writes = new RegExp(` --(report|out|output) "\\$RUNNER_TEMP/${name}\\.json"`);
+      const programs = steps
+        .flatMap((step) => step.split("\n"))
+        .flatMap((command) => command.split(" -- "))
+        .filter((program) => writes.test(program));
+      // One program writes it, and that one is given the job's file.
+      expect([name, programs.length]).toEqual([name, 1]);
+      expect([name, programs[0].includes(' --job "$RUNNER_TEMP/job.json"')]).toEqual([name, true]);
+    }
+  });
+
+  it("gives the control no job: its receipts are of no run", () => {
+    const control = workflow
+      .split(/^ {6}- name: /m)
+      .filter((step) => /^ {10}sudo .* node \S+\/stopped-control\.js /m.test(step));
+    expect(control).toHaveLength(1);
+    expect(control[0]).not.toContain("--job");
+    for (const name of ["setup", "options"])
+      expect(
+        JSON.parse(readFileSync(join(here, `fixtures/memory-benchmark/stopped-${name}-report.json`), "utf8")).job,
+      ).toBeNull();
+  });
 });

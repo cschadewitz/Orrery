@@ -172,6 +172,7 @@ jobs:
             --env "ORCA_MEMORY_BENCH_AGENTS=$ORCA_MEMORY_BENCH_AGENTS" --env CI=true \
             --output "$RUNNER_TEMP/agents-output.txt" \
             --collect "/tmp/agents.json=$RUNNER_TEMP/agents.json" --report "$RUNNER_TEMP/inside.json" \
+            --job "$RUNNER_TEMP/job.json" \
             -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js \
             --configLoader runner --reporter=default --reporter=json --outputFile=/tmp/agents.json || ran=$?
           echo "run-inside.js ended with $ran; the suite's output is in the artifact (agents-output.txt)"
@@ -285,18 +286,37 @@ jobs:
           echo "every control and every assertion of the grading acceptance check holds"
           exit "$ran"
 
-      # Each of the seven reports names this job, and no other: the whole of what the runner
+      # Each of the eight reports names this job, and no other: the whole of what the runner
       # said of it, field for field (job.js). A report that names no job, a file that is not
       # there and a job's file that holds none are each a report that does not name this job.
+      #
+      # A report is a file one of this repository's own programs wrote of what it did or found,
+      # outside any sandbox: those eight, and every file of that kind this job keeps. Two other
+      # kinds of file are kept below, and neither names a job or is evidence of this run:
+      #
+      #   what a command wrote   `agents.json` is the suite's own result file, written inside
+      #                          the sandbox by the agents' account and read out of it, and
+      #                          each `*-output.txt` is what a command printed. They are data
+      #                          for a person to read. The report beside each (`inside.json`,
+      #                          `outside.json`, `work.json`, `grading-outside.json`) is what
+      #                          says the command ran, and that one names the job.
+      #   the control's receipts `stopped-control/` holds what a wrapper stopped on purpose
+      #                          wrote, verified byte for byte against committed files. They
+      #                          are of no run: the wrapper is given no job there, and each
+      #                          says `"job": null`.
+      #
+      # A test holds this step to the list of what is kept (memory-benchmark-job.test.js): a
+      # `.json` file kept below is the job's own file, one of the reports asked here, or is
+      # named there as what a command wrote.
       - name: Every report of this job names it
         shell: bash
         run: |
           set -euo pipefail
-          for report in boundary outside outside-report work work-report grading-outside grading; do
+          for report in boundary inside outside outside-report work work-report grading-outside grading; do
             node tools/benchmarks/memory/job.js --job "$RUNNER_TEMP/job.json" --names "$RUNNER_TEMP/$report.json" \
               > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
           done
-          echo "seven reports name this job"
+          echo "eight reports name this job"
 
       - name: Summarize
         if: always()

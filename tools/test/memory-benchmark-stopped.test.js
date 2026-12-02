@@ -220,12 +220,18 @@ describe("memory benchmark: the sandbox programs, stopped by a failure that is m
     expect(ran("boundary-check.js", ...given, "--work", join(scratch, "jobless"), "--out", out, "--job", none)).toEqual(
       [2, "", "--job does not name a job\n"],
     );
-    expect(ran("run-outside.js", ...given, "--report", out, "--job", none, "--", "true")).toEqual([
-      125,
-      "",
-      `--job does not name a job\n${NOT_MADE}It was stopped by an error at "options" (EINVAL).\n`,
-    ]);
-    expect(readFileSync(out, "utf8")).not.toContain("MARKER");
+    for (const wrapper of [
+      ["run-outside.js", ...given],
+      ["run-inside.js", "--account", "65534:65534"],
+    ]) {
+      expect(ran(...wrapper, "--report", out, "--job", none, "--", "true")).toEqual([
+        125,
+        "",
+        `--job does not name a job\n${NOT_MADE}It was stopped by an error at "options" (EINVAL).\n`,
+      ]);
+      expect(readFileSync(out, "utf8")).not.toContain("MARKER");
+      expect(reportOf(out)).toMatchObject({ status: "not-made", command: null, job: null });
+    }
   });
 
   it("each prints one line of its own for anything else: an option that is none, a file that is no report", () => {
