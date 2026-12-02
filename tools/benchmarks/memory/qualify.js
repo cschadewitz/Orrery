@@ -18,6 +18,10 @@
  *                  digest of the lock in this checkout
  *   report.json    it was made under the gate file in this checkout, and names
  *                  `no-boundary-check` and no other reason under each figure
+ *   proxy-<provider>.json
+ *                  the last state of that provider's proxy (provider-proxy.js; report.js
+ *                  `PROXY_FILES`). These files have two rows between them, each one row for
+ *                  all of them (below, "The proxies' rows")
  *
  * A row but the first holds only of a file that names the same job as `job.json`. A file that
  * is not there, that cannot be read as JSON or that names another job is a row that does not
@@ -32,11 +36,29 @@
  *                          install.json and report.json all hold, and stays where one does not
  *   no-grading-check       is named where the row of grading.json does not hold
  *   not-the-scheduled-job  is named where the row of job.json does not hold
- *   no-count-comparison    is named in every report made today
+ *   no-count-comparison    is named where the row of the proxies' counts does not hold
+ *   no-provider-proxy      is named in every report made today
  *
- * **The row of the proxies' counts is not built.** A report says what each of its runs handed
- * to each provider's proxy (`calls`), but nothing here reads a proxy's state file or compares
- * the two, so that row never holds, and no cost qualifies.
+ * **The proxies' rows.** A proxy is judged where its file is there, and so is the proxy of
+ * every provider a run of the report has an agent of, whether its file is there or not. A
+ * report none of whose runs has an agent shows nothing of a proxy: the row does not hold of it.
+ *
+ *   counts    each of them wrote its last state in this job (`closed` is `true`), never
+ *             stopped forwarding, and left no call waiting and nothing reserved. Every run
+ *             says what it handed to the proxy of each provider it has an agent of (`calls`),
+ *             in each run every call that was handed over got a whole answer, and the proxy
+ *             counted, as forwarded or as refused, exactly as many calls as the runs handed to
+ *             it in all.
+ *   provider  is not built: nothing here reads whether a proxy was the provider's own or a
+ *             stand-in, which holds no key and whose calls no provider billed. The row never
+ *             holds, `no-provider-proxy` is named in every report made today, and no cost
+ *             qualifies.
+ *
+ * Each word of a state is asked as that literal, and a count as a whole number: a state that
+ * says it another way, or does not say it, is one of which the row does not hold. What is
+ * compared is how many calls there were, and not what they cost: a request's cost in the
+ * report is the proxy's own figure already. And what a proxy's file says is the word of the
+ * account the proxy ran as, like every file here.
  *
  * Qualifying is a function of the files and of this checkout (the gate file, the lock, the
  * files of `jq`): the same ones give the same report, byte for byte. Nothing in a file is run,
@@ -108,7 +130,9 @@ import {
   BOUNDARY_ROWS,
   DIAGNOSTIC_REASONS,
   EVIDENCE_FILES,
+  EVIDENCE_NAMES,
   EVIDENCE_ROWS,
+  PROXY_FILES,
   QUALIFYING,
   QUALIFY_REASONS,
   stamp,
@@ -186,21 +210,74 @@ export const scheduled = (job) =>
   job.ref === SCHEDULED_REF &&
   SCHEDULED_EVENTS.includes(job.event);
 
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * The providers whose proxies are judged, for a valid `report` and the proxies' `states` (a
+ * map from each provider whose file is there to what the file holds, undefined where that is
+ * not JSON): those, and every provider a run has an agent of. None where no run has an agent:
+ * a report of no agent shows nothing of a proxy.
+ */
+const judged = (report, states) => {
+  const called = report.runs.flatMap((run) => run.agents.map((agent) => agent.provider));
+  return called.length === 0 ? [] : [...new Set([...states.keys(), ...called])];
+};
+
+/**
+ * Whether the proxies counted what the runs of a valid `report` handed to them (the header,
+ * "The proxies' rows"). `job` is the job the files are of.
+ */
+function countsHold(report, states, job) {
+  const providers = judged(report, states);
+  if (providers.length === 0) return false;
+  return providers.every((provider) => {
+    const state = states.get(provider);
+    if (!isRecord(state) || state.provider !== provider || !sameJob(state.job, job)) return false;
+    // Its last state, of a proxy that forwarded to the end and has nothing in flight.
+    if (state.closed !== true || state.stopped !== null || state.waiting !== 0 || state.reservedMicroUsd !== 0)
+      return false;
+    if (!isCount(state.forwarded) || !isRecord(state.refused) || !Object.values(state.refused).every(isCount))
+      return false;
+    let handed = 0;
+    for (const run of report.runs) {
+      if (!run.agents.some((agent) => agent.provider === provider)) continue;
+      // A run with an agent of the provider that does not say what it handed to its proxy.
+      if (!Object.hasOwn(run.calls, provider)) return false;
+      // Every call this run handed over got a whole answer. It is asked of each run before its
+      // calls are added: in a sum, one run's call without an answer and another's answer
+      // without a call would make up for each other.
+      const { sent, started, complete } = run.calls[provider];
+      if (sent !== started || started !== complete) return false;
+      handed += sent;
+    }
+    const counted = Object.values(state.refused).reduce((sum, refused) => sum + refused, state.forwarded);
+    // Past the largest whole number that is exact, two sums that look the same may not be: what
+    // the proxy counted has to be exact, and a sum of the runs' that is not is no exact number.
+    return isCount(counted) && counted === handed;
+  });
+}
+
 /**
  * The qualified report of `files`: `{ <name>: bytes or null }` for each name of
- * `EVIDENCE_FILES`, null for one that is not there. `gate` is the gate in force (gate.js
+ * `EVIDENCE_NAMES`, null for one that is not there. `gate` is the gate in force (gate.js
  * `loadGate`) and `lockSha256` the digest of the agents' lock (install-agents.js `readLock`),
  * both this checkout's. Throws where there is no report to qualify.
  */
 export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
-  const parsed = {};
-  for (const [row, name] of Object.entries(EVIDENCE_FILES)) {
+  const read = (name) => {
     try {
-      parsed[row] = files[name] ? JSON.parse(files[name].toString("utf8")) : undefined;
+      return files[name] ? JSON.parse(files[name].toString("utf8")) : undefined;
     } catch {
-      parsed[row] = undefined;
+      return undefined;
     }
-  }
+  };
+  const parsed = Object.fromEntries(Object.entries(EVIDENCE_FILES).map(([row, name]) => [row, read(name)]));
+  /** Each provider whose proxy's file is there, with what the file holds. */
+  const states = new Map(
+    Object.entries(PROXY_FILES)
+      .filter(([, name]) => files[name])
+      .map(([provider, name]) => [provider, read(name)]),
+  );
   const { report } = parsed;
   if (report === undefined) throw new NoReport(`${EVIDENCE_FILES.report} is not there, or is not JSON`);
   // How many things are wrong with it, and not what: a problem can name a field of the file.
@@ -229,8 +306,10 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
       ofJob("report") &&
       same(report.gate, { revision: gate.revision, digest: gate.digest }) &&
       QUALIFYING.every((what) => same(report.diagnostic[what], ["no-boundary-check"])),
-    // Not built: nothing here reads a proxy's state file or holds it against the runs' `calls`.
-    counts: false,
+    // The proxies are held against this report's runs, so against a report of this job.
+    counts: ofJob("report") && countsHold(report, states, job),
+    // Not built: nothing here reads what a proxy says it was.
+    provider: false,
   };
 
   const reasons = new Set(QUALIFYING.flatMap((what) => report.diagnostic[what]));
@@ -240,9 +319,7 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
     ...report,
     evidence: {
       job,
-      files: Object.fromEntries(
-        Object.values(EVIDENCE_FILES).map((name) => [name, files[name] ? digestOf(files[name]) : null]),
-      ),
+      files: Object.fromEntries(EVIDENCE_NAMES.map((name) => [name, files[name] ? digestOf(files[name]) : null])),
       holds: Object.fromEntries(EVIDENCE_ROWS.map((row) => [row, holds[row]])),
     },
     ...stamp([...reasons]),
@@ -280,7 +357,7 @@ export const bytesOf = (qualified) => `${JSON.stringify(qualified, null, 2)}\n`;
  */
 export function readEvidence(dir, { limit = EVIDENCE_BYTES } = {}) {
   const files = {};
-  for (const name of Object.values(EVIDENCE_FILES)) {
+  for (const name of EVIDENCE_NAMES) {
     try {
       files[name] = ordinaryFile(join(dir, name), limit);
     } catch {
@@ -298,7 +375,7 @@ export const ARTIFACT = { evidence: "evidence/", qualified: "qualified.json" };
  * The most of an artifact that is read: the report and each file of its evidence, at their
  * most. The limit is held while the archive is read (ordinary-file.js).
  */
-export const ARTIFACT_BYTES = (Object.keys(EVIDENCE_FILES).length + 2) * EVIDENCE_BYTES;
+export const ARTIFACT_BYTES = (EVIDENCE_NAMES.length + 2) * EVIDENCE_BYTES;
 
 /** A SHA-256 digest as `readLock` gives it. */
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -326,7 +403,7 @@ export const AGAIN_PROBLEMS = {
 export function madeAgain({ zip, gate, lockSha256, verdict = jqVerdict }) {
   if (typeof lockSha256 !== "string" || !SHA256.test(lockSha256))
     throw new TypeError("a lock is given as its SHA-256 digest");
-  const names = Object.values(EVIDENCE_FILES);
+  const names = EVIDENCE_NAMES;
   let read;
   try {
     read = filesOf(zip, [ARTIFACT.qualified, ...names.map((name) => `${ARTIFACT.evidence}${name}`)], {
@@ -360,12 +437,21 @@ export function madeAgain({ zip, gate, lockSha256, verdict = jqVerdict }) {
  */
 export const readArtifact = (path, { limit = ARTIFACT_BYTES } = {}) => ordinaryFile(path, limit);
 
+/** What the proxies' two rows are called in a line. */
+const PROXY_ROWS = { counts: "the proxies' counts", provider: "the proxies are the providers' own" };
+
 /** A qualified report's evidence and reasons as lines. Everything printed is this file's own words. */
 export function render(qualified) {
   const { evidence, diagnostic, qualifies } = qualified;
+  const there = Object.values(PROXY_FILES).filter((name) => evidence.files[name] !== null);
+  const proxies = there.length > 0 ? there.join(", ") : "no proxy's file is there";
   const rows = EVIDENCE_ROWS.map((row) => {
     const name = EVIDENCE_FILES[row];
-    const what = name ? (evidence.files[name] === null ? `${name} (not there)` : name) : "the proxies' counts";
+    const what = name
+      ? evidence.files[name] === null
+        ? `${name} (not there)`
+        : name
+      : `${PROXY_ROWS[row]} (${proxies})`;
     return `  ${evidence.holds[row] ? "holds        " : "does not hold"}  ${what}`;
   });
   const figures = QUALIFYING.map(
