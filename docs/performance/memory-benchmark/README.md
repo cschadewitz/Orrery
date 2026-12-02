@@ -506,9 +506,11 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
 - `evidence`: `null` in a report the harness wrote. `qualify.js --evidence <dir> --out <file>`
   makes the **qualified report** of a job from the job's files, each under its name in
   `<dir>`: `job.json`, `boundary.json`, `grading.json`, `outside.json` (what `run-outside.js`
-  reported of the run), `install.json` (what `install-agents.js --locked --record` wrote) and
-  `report.json`. Each has a row that holds or does not, and a file that is not there, is not
-  JSON or names another job than `job.json` is a row that does not. The verdicts on the
+  reported of the run), `install.json` (what `install-agents.js --locked --record` wrote),
+  `report.json`, and the last state of each provider's proxy where one was started
+  (`proxy-anthropic.json`, `proxy-openai.json`). Each has a row that holds or does not, and a
+  file that is not there, is not JSON or names another job than `job.json` is a row that does
+  not. The proxies' files have two rows between them (below). The verdicts on the
   boundary check, the grading acceptance check and the run outside the sandbox are made again
   from those files by the committed files of `jq` (`sandbox/boundary-holds.jq`,
   `grading-holds.jq`, `outside-ran.jq`), which are the ones the job's own steps use. The
@@ -521,18 +523,29 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   - `not-the-scheduled-job` (all three) is named where the job is not one of the scheduled
     workflow (`memory-benchmark.yml`) on `main`, started by its schedule or by hand.
   - `no-count-comparison` (cost) is named where the proxies' counts are not shown to be the
-    gateway's. Nothing compares them from files yet, so every qualified report names it and
-    no cost qualifies.
+    gateway's. They are where every proxy whose file is there, and the proxy of every provider
+    a run has an agent of, wrote its last state in this job (`closed: true`), never stopped
+    forwarding and left nothing waiting or reserved; every run says what it handed to the
+    proxy of each provider it has an agent of (`calls`); every call handed over got a whole
+    answer; and each proxy counted, as forwarded or refused, exactly as many calls as the runs
+    handed to it in all. A report none of whose runs has an agent has no such comparison. It
+    is the number of calls that is compared, and not what they cost.
+  - `no-provider-proxy` (cost) is named where the proxies are not shown to have been the
+    providers' own, which hold a key, and not stand-ins, which hold none and whose calls no
+    provider billed. Nothing judges that yet, so every qualified report names it and no cost
+    qualifies.
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
-  give the same report, byte for byte. A report holds one half of what the row of the counts
-  is judged from, what each run handed to each proxy (`calls`), and the proxies' own counts
-  are not among its evidence's files. So that row holds in no valid report: one that says it
-  does, with or without the reason named, is not a valid report. No report counts for the gate
-  today, since no valid one has a cost that qualifies and the gate counts only valid reports
-  ([The gate](#the-gate)). Before one can, the counts have to be compared under a schema that
-  holds what they are compared from, and the gate has to make the report again from the run's
-  artifact. Neither is built ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence").
+  give the same report, byte for byte. A report that says its counts were compared has to show
+  what from: a job, a run with an agent, what every run handed to the proxy of each provider
+  it has an agent of, and that proxy's file among its evidence's. One that does not is not a
+  valid report. And the row of the proxies' provider holds in no valid report, since nothing
+  judges it: one that says it does, with or without the reason named, is not a valid report.
+  No report counts for the gate today, since no valid one has a cost that qualifies and the
+  gate counts only valid reports ([The gate](#the-gate)). Before one can, that row has to be
+  judged, a job has to start a provider's proxy, and the gate has to make the report again
+  from the run's artifact. None of the three is in a job ([CREDENTIALS.md](CREDENTIALS.md),
+  "The job's evidence").
 
   What is built of the second is the making again. `qualify.js --again <artifact.zip>`
   (`madeAgain`) reads `evidence/` and `qualified.json` out of an archive as data

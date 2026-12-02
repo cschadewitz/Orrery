@@ -66,23 +66,28 @@
  * names no provider the run has no agent of.
  * The run's own check of them against the proxy is `accounting`, above. They are in the
  * report so that the same comparison can be made again over the whole job, from files, by a
- * program that did not see the run. Nothing makes that comparison yet.
+ * program that did not see the run (qualify.js).
  *
  * **Evidence.** The harness's report has none (`evidence` is null), and so it names
  * `no-boundary-check`. A qualified report is what qualify.js makes of a harness's report and
  * the other files of its job: `evidence` holds the job those files name, the digest of each
  * file and which of their rows held (`EVIDENCE_ROWS`), and the reasons follow from the rows.
- * Three reasons are qualify.js's to name and never the harness's (`from: "qualify"`). What
+ * Four reasons are qualify.js's to name and never the harness's (`from: "qualify"`). What
  * the reasons of a report with evidence have to be, given its rows, is checked here.
  *
- * A report of this schema holds one half of what the row of `counts` is judged from: what
- * each run's backend handed to each proxy (`calls`). The other half is not there: no proxy's
- * own count is in it or among its evidence's files. So that row holds in no valid report
- * (`UNJUDGED_ROWS`): one that says it does makes a claim with nothing behind it, and is
- * not a valid report. Every valid report therefore names a reason against its cost
- * (`no-boundary-check` without evidence, `no-count-comparison` with it), and none qualifies
- * for the gate, which counts only valid reports (gate.js). The comparison of the counts comes
- * with a schema that holds what it is made from.
+ * **The proxies' rows.** `counts` and `provider` are the rows of the last state each
+ * provider's proxy wrote (`PROXY_FILES`). `counts` is judged by holding those states against
+ * the runs' `calls`, and whether it holds is qualify.js's to say, from the files. What a
+ * report alone shows of it is checked here: it does not hold without a job, without a run that
+ * has an agent, where the file of the proxy of a provider a run has an agent of is not there,
+ * or where a run does not say what it handed to the proxy of a provider it has an agent of.
+ *
+ * `provider` is not judged by anything yet (`UNJUDGED_ROWS`): nothing reads what a proxy says
+ * it was, a provider's own or a stand-in. So that row holds in no valid report: one that says
+ * it does makes a claim with nothing behind it, and is not a valid report. Every valid report
+ * therefore names a reason against its cost (`no-boundary-check` without evidence,
+ * `no-provider-proxy` with it), and none qualifies for the gate, which counts only valid
+ * reports (gate.js).
  *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
  * an object of fields; a field ending in `?` may be null. `validateReport` checks a report
@@ -91,7 +96,7 @@
 import { JOB_SHAPE, jobProblems } from "./job.js";
 import { LEAK_PLACES } from "./leaks.js";
 
-export const REPORT_SCHEMA_VERSION = 8;
+export const REPORT_SCHEMA_VERSION = 9;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -101,8 +106,10 @@ export const QUALIFYING = ["cost", "leaks", "grades"];
 
 /**
  * The files a job's evidence is (qualify.js), by the name each has among them, and the row of
- * each: what has to hold of it. `counts` is the row of the proxies' state files, which have
- * no fixed names.
+ * each: what has to hold of it. `counts` and `provider` are the two rows of the proxies' state
+ * files (`PROXY_FILES`), of which a job has one for each provider it called: that the proxies
+ * counted exactly the calls the report's runs handed to them, and that each was the provider's
+ * own proxy and not a stand-in.
  */
 export const EVIDENCE_FILES = {
   job: "job.json",
@@ -112,14 +119,18 @@ export const EVIDENCE_FILES = {
   install: "install.json",
   report: "report.json",
 };
-export const EVIDENCE_ROWS = [...Object.keys(EVIDENCE_FILES), "counts"];
+export const EVIDENCE_ROWS = [...Object.keys(EVIDENCE_FILES), "counts", "provider"];
+/**
+ * The state file of each provider's proxy, by the name it has among a job's evidence files.
+ * The providers are the ones a proxy can be started for (provider-proxy.js `PROVIDERS`).
+ */
+export const PROXY_FILES = { anthropic: "proxy-anthropic.json", openai: "proxy-openai.json" };
+/** Every name a file of a job's evidence can have. */
+export const EVIDENCE_NAMES = [...Object.values(EVIDENCE_FILES), ...Object.values(PROXY_FILES)];
+/** The rows nothing judges yet. Such a row holds in no valid report. */
+export const UNJUDGED_ROWS = ["provider"];
 /** The rows that all have to hold for `no-boundary-check` not to be named. */
 export const BOUNDARY_ROWS = ["boundary", "outside", "install", "report"];
-/**
- * The rows nothing can judge in a report of this schema, because the report and the files of
- * its evidence hold nothing they would be judged from. Such a row holds in no valid report.
- */
-export const UNJUDGED_ROWS = ["counts"];
 
 /**
  * Every reason a figure of a report is diagnostic: the figures it `keeps` from qualifying and
@@ -155,6 +166,12 @@ export const DIAGNOSTIC_REASONS = {
     says: "the proxies' counts of the job's calls are not shown to be the gateway's",
     from: "qualify",
     row: "counts",
+  },
+  "no-provider-proxy": {
+    keeps: ["cost"],
+    says: "the job's calls are not shown to have gone through a proxy that held a provider's key",
+    from: "qualify",
+    row: "provider",
   },
   "not-the-scheduled-job": {
     keeps: QUALIFYING,
@@ -204,7 +221,7 @@ export const REPORT_SHAPE = {
   "job?": JOB_SHAPE,
   "evidence?": {
     "job?": JOB_SHAPE,
-    files: Object.fromEntries(Object.values(EVIDENCE_FILES).map((name) => [`${name}?`, "string"])),
+    files: Object.fromEntries(EVIDENCE_NAMES.map((name) => [`${name}?`, "string"])),
     holds: Object.fromEntries(EVIDENCE_ROWS.map((row) => [row, "boolean"])),
   },
   qualifies: { cost: "boolean", leaks: "boolean", grades: "boolean" },
@@ -278,7 +295,7 @@ export const REPORT_SHAPE = {
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** What a backend counts of the calls it handed to a proxy (`hosted-backend.js` `counts`). */
-const CALL_COUNTS = ["sent", "started", "complete"];
+export const CALL_COUNTS = ["sent", "started", "complete"];
 
 const TYPES = {
   string: (value) => typeof value === "string" && value.length > 0,
@@ -355,8 +372,9 @@ export function runVersions(run) {
  * the harness's own: it names `no-boundary-check` and none of qualify.js's reasons. With it,
  * each of qualify.js's reasons is named exactly when its row did not hold, and
  * `no-boundary-check` exactly when one of `BOUNDARY_ROWS` did not. A row holds only among
- * files of one job, so no row holds where the evidence names no job. And a row of
- * `UNJUDGED_ROWS` does not hold at all: nothing in a report of this schema shows it.
+ * files of one job, so no row holds where the evidence names no job. The row of the proxies'
+ * counts holds only where the report has what it is judged from, and a row of `UNJUDGED_ROWS`
+ * does not hold at all (the header, "The proxies' rows").
  */
 function evidenceProblems(report) {
   const problems = [];
@@ -371,18 +389,30 @@ function evidenceProblems(report) {
   }
   if (evidence.job !== null)
     for (const problem of jobProblems(evidence.job)) problems.push(`report.evidence.job: ${problem}`);
-  for (const [row, name] of Object.entries(EVIDENCE_FILES)) {
-    const digest = evidence.files[name];
-    if (digest !== null && !/^sha256:[0-9a-f]{64}$/.test(digest))
+  for (const name of EVIDENCE_NAMES)
+    if (evidence.files[name] !== null && !/^sha256:[0-9a-f]{64}$/.test(evidence.files[name]))
       problems.push(`report.evidence.files: the digest of ${name} is not a SHA-256 digest`);
-    if (evidence.holds[row] && (digest === null || evidence.job === null))
+  for (const [row, name] of Object.entries(EVIDENCE_FILES))
+    if (evidence.holds[row] && (evidence.files[name] === null || evidence.job === null))
       problems.push(`report.evidence.holds.${row}: a row holds only of a file that is there, among files of one job`);
-  }
+  // The proxies' counts: there is a run with an agent, every run says what it handed to the
+  // proxy of each provider it has an agent of, and that proxy's file is there. A provider no
+  // proxy is started for has no file.
+  const providers = [...new Set(report.runs.flatMap((run) => run.agents.map((agent) => agent.provider)))];
+  const shown =
+    evidence.job !== null &&
+    providers.length > 0 &&
+    providers.every(
+      (provider) => Object.hasOwn(PROXY_FILES, provider) && evidence.files[PROXY_FILES[provider]] !== null,
+    ) &&
+    report.runs.every((run) => run.agents.every((agent) => Object.hasOwn(run.calls, agent.provider)));
+  if (evidence.holds.counts && !shown)
+    problems.push(
+      "report.evidence.holds.counts: the row holds only among files of one job, where a run has an agent, every run says what it handed to the proxy of each provider it has an agent of, and that proxy's file is there",
+    );
   for (const row of UNJUDGED_ROWS)
     if (evidence.holds[row])
-      problems.push(
-        `report.evidence.holds.${row}: a report of this schema holds nothing that row is judged from, so it does not hold`,
-      );
+      problems.push(`report.evidence.holds.${row}: nothing judges that row yet, so it does not hold`);
   for (const reason of QUALIFY_REASONS) {
     const { row } = DIAGNOSTIC_REASONS[reason];
     if (named.has(reason) === evidence.holds[row])

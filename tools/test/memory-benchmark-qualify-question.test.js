@@ -32,7 +32,7 @@ describe("memory benchmark: the qualified report of a job that is not the schedu
 
   it("is one that qualifies for nothing, says so by the job's row, and holds every other row", () => {
     const report = made();
-    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, job: false, counts: false });
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, job: false, counts: false, provider: false });
     expect(ofAnotherJob(report)).toEqual([]);
     // A row of a file the job's own steps judged that does not hold, each in turn.
     for (const row of JUDGED_ROWS.filter((judged) => judged !== "report"))
