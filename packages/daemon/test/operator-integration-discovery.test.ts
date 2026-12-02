@@ -1,6 +1,13 @@
 /** Discovery must describe installed implementations and the authenticated caller's grants. */
 import { describe, expect, it, vi } from "vitest";
-import { HelloResultSchema, OPERATOR_METHODS, PROTOCOL_VERSION, REVISION_METHODS } from "@orca/protocol";
+import {
+  DISCOVERY_ADDED_AFTER_2_20,
+  HelloResultSchema,
+  OPERATOR_METHODS,
+  OperatorDiscoverySchema,
+  PROTOCOL_VERSION,
+  REVISION_METHODS,
+} from "@orca/protocol";
 import { hello, methodsFor, type MethodContext } from "../src/methods.js";
 import { OperatorReadModel } from "../src/operator-read-model.js";
 import { Authorizer, OwnershipStore, bindPrincipal, type Permission, type Principal } from "../src/auth/index.js";
@@ -158,5 +165,39 @@ describe("operator runtime integration discovery", () => {
     );
     expect(result.capabilities.includes("operator.artifact")).toBe(visible);
     expect(result.methods?.includes("operator.artifact")).toBe(visible);
+  });
+
+  it("keeps the legacy operations list for earlier clients and lists every permitted method beside it (#1378)", async () => {
+    const authorizer = new Authorizer({
+      ownership: new OwnershipStore(),
+      resolver: {
+        run: async () => undefined,
+        inputRun: async () => undefined,
+        artifactRun: async () => undefined,
+        claimRun: async () => undefined,
+        workflowExists: () => true,
+      },
+    });
+    const names = ["operator.discover", "operator.page", "config.get", "templates.delete"];
+    const discover = async (grants: Permission[]) =>
+      new OperatorReadModel({
+        target,
+        orcaVersion: "integration-test",
+        protocol: PROTOCOL_VERSION,
+        current: async () => principal(grants),
+        allowsRun: async () => true,
+        collections: {},
+        operations: (p) => authorizer.permittedMethods(p, names),
+      }).discover();
+    const writer = await discover(["runs.read", "artifacts.read", "config.read", "config.write"]);
+    expect(writer.allOperations).toContain("templates.delete");
+    expect(writer.operations).not.toContain("templates.delete");
+    expect(writer.operations).toEqual(writer.allOperations!.filter((m) => !DISCOVERY_ADDED_AFTER_2_20.includes(m)));
+    // The new field follows the caller's grants exactly like the old one: no write, no delete.
+    const reader = await discover(["runs.read", "artifacts.read", "config.read"]);
+    expect(reader.allOperations).not.toContain("templates.delete");
+    expect(reader.allOperations).toContain("config.get");
+    // An earlier client's schema strips the new field and parses the rest.
+    expect(OperatorDiscoverySchema.omit({ allOperations: true }).parse(writer)).not.toHaveProperty("allOperations");
   });
 });

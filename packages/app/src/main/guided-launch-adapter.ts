@@ -10,6 +10,7 @@ import {
   RunsAdmitResultSchema,
 } from "@orca/protocol";
 import type { AdmissionRetryResult, OperatorRow } from "@orca/protocol";
+import { discoveredOperations } from "@orca/protocol";
 import type { DaemonClient } from "../client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../daemon-connection.js";
 import { daemonEndpoint } from "../daemon-connection.js";
@@ -233,7 +234,7 @@ export class GuidedLaunchAdapter {
       target: { ...current.found.target, epoch: current.captured.target.epoch },
       endpointId: current.scope.target,
       principalId: current.found.principalId,
-      operations: current.found.operations,
+      operations: discoveredOperations(current.found),
       activeGeneration,
       checkout,
       workflows,
@@ -271,7 +272,7 @@ export class GuidedLaunchAdapter {
     const send = async (record: Awaited<ReturnType<AdmissionIntents["guided"]>>) => {
       const command = record.guided!.review.command;
       const method = command.mode === "direct" ? "operator.admitRun" : "operator.submitRequest";
-      if (!found.operations.includes(method)) refuse();
+      if (!discoveredOperations(found).includes(method)) refuse();
       captured.assertCurrent();
       const contract = OperatorMutationContracts[method];
       const receipt = await captured.client.call(
@@ -373,8 +374,8 @@ export class GuidedLaunchAdapter {
           record.principalId !== found.principalId ||
           record.workspaceId !== found.target.workspaceId ||
           record.target !== scope.target ||
-          (!found.operations.includes("operator.admission") &&
-            !found.operations.includes("operator.reconcileAdmission"))
+          (!discoveredOperations(found).includes("operator.admission") &&
+            !discoveredOperations(found).includes("operator.reconcileAdmission"))
         )
           refuse();
         captured.assertCurrent();
@@ -388,7 +389,7 @@ export class GuidedLaunchAdapter {
           record.principalId !== found.principalId ||
           record.workspaceId !== found.target.workspaceId ||
           record.target !== scope.target ||
-          !found.operations.includes("operator.admission") ||
+          !discoveredOperations(found).includes("operator.admission") ||
           !found.collections.includes("runs")
         )
           return false;
@@ -445,7 +446,7 @@ export class GuidedLaunchAdapter {
           return send(record);
         }
         const method = action === "inspect" ? "operator.admission" : "operator.reconcileAdmission";
-        if (!found.operations.includes(method)) return refuse();
+        if (!discoveredOperations(found).includes(method)) return refuse();
         const contract = OperatorMutationContracts[method];
         const receipt = await captured.client.call(
           method,
