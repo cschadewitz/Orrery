@@ -72,6 +72,18 @@
  * nothing more: not which run the archive is of, which is GitHub's word and asked elsewhere,
  * and not that the report counts for anything, which is the gate's to say (gate.js).
  *
+ * **Whose lock.** `--again` gives `madeAgain` the digest of the lock in its own checkout. That
+ * is the run's own lock only where the archive is of the commit that is checked out, which is
+ * so for a job that asks it of its own files and is all `--again` is for. A reader of other
+ * runs' archives (the history, not built) has two checkouts in mind and is not to mix them:
+ * the code and the files of `jq` are those of the checkout it trusts, its own, and
+ * `lockSha256` is the digest of the exact bytes of the lock at the commit GitHub says the run
+ * was of. Its own checkout's lock is not that. A lock it could not get is no lock, and the run
+ * is then not asked: `madeAgain` throws where it is not given a digest. Under another lock's
+ * digest the row of `install.json` holds in no report that is made, so an archive whose report
+ * says that row holds gives no report. This holds a run to its own lock. It does not hold the
+ * runs of a streak to one lock.
+ *
  * **What it prints is its own words.** Where there is no report to qualify it says which of
  * three things is so (`NoReport`), and of a report that is not valid how many things are wrong
  * with it, not what they are: a problem can name a field of the file. Of an archive it says
@@ -80,7 +92,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -89,6 +101,7 @@ import { filesOf } from "./artifact.js";
 import { loadGate } from "./gate.js";
 import { readLock } from "./install-agents.js";
 import { JOB_FIELDS, jobProblems, sameJob } from "./job.js";
+import { ordinaryFile } from "./ordinary-file.js";
 import { stoppedAt, where } from "./sandbox/stopped.js";
 import {
   BOUNDARY_ROWS,
@@ -115,7 +128,10 @@ export const VERDICTS = {
   outside: join(here, "sandbox/outside-ran.jq"),
 };
 
-/** The most of an evidence file that is read: a larger one is not read at all. */
+/**
+ * The most of an evidence file that is read. The limit is held while the file is read
+ * (ordinary-file.js): a larger one is a file that is not there.
+ */
 export const EVIDENCE_BYTES = 64 * 1024 * 1024;
 
 /** Where the program can be stopped by an error: one of these is said, with a code. */
@@ -250,24 +266,17 @@ export const bytesOf = (qualified) => `${JSON.stringify(qualified, null, 2)}\n`;
 
 /**
  * The evidence files in `dir`: `{ <name>: bytes or null }`. A file is read only where the name
- * is an ordinary file itself (no link is followed) of at most `EVIDENCE_BYTES`; anything else
- * is a file that is not there.
+ * is an ordinary file itself (no link is followed) of at most `limit` bytes, which is
+ * `EVIDENCE_BYTES` where none is given; anything else is a file that is not there.
  */
-export function readEvidence(dir) {
+export function readEvidence(dir, { limit = EVIDENCE_BYTES } = {}) {
   const files = {};
   for (const name of Object.values(EVIDENCE_FILES)) {
-    files[name] = null;
-    let fd;
     try {
-      fd = openSync(join(dir, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      const found = fstatSync(fd);
-      if (!found.isFile() || found.size > EVIDENCE_BYTES) continue;
-      const bytes = readFileSync(fd);
-      if (bytes.length <= EVIDENCE_BYTES) files[name] = bytes;
+      files[name] = ordinaryFile(join(dir, name), limit);
     } catch {
       // Not there, or not to be read: a row that does not hold.
-    } finally {
-      if (fd !== undefined) closeSync(fd);
+      files[name] = null;
     }
   }
   return files;
@@ -276,8 +285,14 @@ export function readEvidence(dir) {
 /** Where a run's artifact holds the files of its evidence, and its qualified report. */
 export const ARTIFACT = { evidence: "evidence/", qualified: "qualified.json" };
 
-/** The most of an artifact that is read: the report and each file of its evidence, at their most. */
+/**
+ * The most of an artifact that is read: the report and each file of its evidence, at their
+ * most. The limit is held while the archive is read (ordinary-file.js).
+ */
 export const ARTIFACT_BYTES = (Object.keys(EVIDENCE_FILES).length + 2) * EVIDENCE_BYTES;
+
+/** A SHA-256 digest as `readLock` gives it. */
+const SHA256 = /^[0-9a-f]{64}$/;
 
 /**
  * Why an artifact holds no qualified report that its files give. Each is a sentence of this
@@ -294,11 +309,14 @@ export const AGAIN_PROBLEMS = {
  * The qualified report of the artifact `zip` (an archive's bytes), made again from the
  * evidence files in it: `{ report }` where that is, byte for byte, the qualified report the
  * artifact holds, and `{ problem }`, one of `AGAIN_PROBLEMS`, where it is not or none could be
- * made. `gate`, `lockSha256` and `verdict` are `qualify`'s, and this side's own. Throws where
- * a verdict could not be made: that is a fault of this side, and no finding about the
- * artifact.
+ * made. `gate` and `verdict` are `qualify`'s, and this side's own. `lockSha256` is the digest
+ * of the lock at the commit the run was of ("Whose lock" above). Throws where it is not given
+ * as a digest, or a verdict could not be made: each is a fault of this side, and no finding
+ * about the artifact.
  */
 export function madeAgain({ zip, gate, lockSha256, verdict = jqVerdict }) {
+  if (typeof lockSha256 !== "string" || !SHA256.test(lockSha256))
+    throw new TypeError("a lock is given as its SHA-256 digest");
   const names = Object.values(EVIDENCE_FILES);
   let read;
   try {
@@ -327,23 +345,11 @@ export function madeAgain({ zip, gate, lockSha256, verdict = jqVerdict }) {
 }
 
 /**
- * The bytes of the file at `path`, where it is an ordinary file itself (no link is followed)
- * of at most `ARTIFACT_BYTES`. Throws with a code where it is not.
+ * The bytes of the archive at `path`, where it is an ordinary file itself (no link is
+ * followed) of at most `limit` bytes, which is `ARTIFACT_BYTES` where none is given. Throws
+ * with a code where it is not (`ordinaryFile`).
  */
-export function readArtifact(path) {
-  let fd;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const found = fstatSync(fd);
-    if (!found.isFile()) throw Object.assign(new Error("not an ordinary file"), { code: "EINVAL" });
-    if (found.size > ARTIFACT_BYTES) throw Object.assign(new Error("too large"), { code: "FAILED" });
-    const bytes = readFileSync(fd);
-    if (bytes.length > ARTIFACT_BYTES) throw Object.assign(new Error("too large"), { code: "FAILED" });
-    return bytes;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
+export const readArtifact = (path, { limit = ARTIFACT_BYTES } = {}) => ordinaryFile(path, limit);
 
 /** A qualified report's evidence and reasons as lines. Everything printed is this file's own words. */
 export function render(qualified) {
@@ -402,9 +408,9 @@ function main() {
   if (values["of-another-job"] && !values.evidence && !values.out && !values.again) {
     let qualified;
     try {
-      qualified = JSON.parse(readFileSync(values["of-another-job"], "utf8"));
+      qualified = JSON.parse(ordinaryFile(values["of-another-job"], EVIDENCE_BYTES).toString("utf8"));
     } catch {
-      // Not there, or not JSON: not a report.
+      // Not there, not an ordinary file of a report's size, or not JSON: not a report.
     }
     const said = ofAnotherJob(qualified);
     process.stdout.write(

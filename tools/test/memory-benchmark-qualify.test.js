@@ -535,6 +535,26 @@ describe.skipIf(!hasJq)("memory benchmark: a qualified report made again from it
     const under = { ...gate, digest: `sha256:${"0".repeat(64)}` };
     expect(again(artifact(made), under)).toEqual(DIFFERENT);
     expect(madeAgain({ zip: artifact(made), gate, lockSha256: "0".repeat(64) })).toEqual(DIFFERENT);
+    // Another lock's digest takes the row of install.json from every report that is made: a
+    // report that never had the row is what its files give under any lock, and qualifies no cost
+    // or leak by it.
+    const uninstalled = content();
+    uninstalled.install = undefined;
+    const without = madeAgain({ zip: artifact(uninstalled), gate, lockSha256: "0".repeat(64) }).report;
+    expect(without.evidence.holds.install).toBe(false);
+    expect(without.diagnostic.leaks).toContain("no-boundary-check");
+  });
+
+  it("is not asked without the digest of a lock", () => {
+    const made = content();
+    // A lock that could not be got is no lock. That is this side's fault, and no finding.
+    for (const none of [undefined, null, "", "0".repeat(63), lockSha256.toUpperCase(), { sha256: lockSha256 }])
+      expect(() => madeAgain({ zip: artifact(made), gate, lockSha256: none })).toThrow(
+        "a lock is given as its SHA-256 digest",
+      );
+    expect(madeAgain({ zip: artifact(made), gate, lockSha256 }).report).toEqual(
+      qualify({ files: filesOf(made), gate, lockSha256 }),
+    );
   });
 
   it("gives no report where the artifact has none, or cannot be read", () => {

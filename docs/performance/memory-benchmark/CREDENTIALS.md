@@ -799,6 +799,25 @@ for it, with 1 for a finding and with 0 for a report. What a report made again s
 it is what its files give under this checkout. It does not show which run the archive is of,
 and it does not make the report count: the gate asks neither of these yet.
 
+Whose lock that is matters once the archive is another run's. `--again` uses the lock of its
+own checkout, which is the run's own lock only where the archive is of the commit that is
+checked out: a job asking it of its own files, which is all `--again` is for. `history.js`
+will read the archives of other runs, and has to keep two checkouts apart. The code and the
+files of `jq` are those of the checkout it trusts, its own. The lock's digest it gives
+`madeAgain` is the digest of the exact bytes of the lock at the commit GitHub says the run was
+of, and not the digest of its own checkout's lock. A lock it could not get is no lock: the run
+is not counted, and `madeAgain` throws where it is given no digest. Under another lock's
+digest the row of `install.json` holds in no report that is made, so an archive whose report
+says that row holds gives no report. When `history.js` is built its tests have to show all
+three on archives that are made up: a run that is given where only the trusted checkout's lock
+differs from the run's, and no run counted where the run's lock is not there or is another's.
+This holds each run to its own lock. It does not hold the runs of a streak to one lock.
+
+The archive and the files of a job's evidence are read as ordinary files, without following a
+link, and up to a limit that is held while they are read (`ordinary-file.js`): at most one
+byte past the limit is taken from a file, whatever size the file is said to have and however
+it grows meanwhile.
+
 An artifact is a ZIP archive, and `filesOf` is given its bytes and the names it wants: it gives
 the bytes of each, or nothing for one that is not there as an ordinary file of at most a
 limit. No entry is written to a disk, no name in the archive is used as a path, and nothing
