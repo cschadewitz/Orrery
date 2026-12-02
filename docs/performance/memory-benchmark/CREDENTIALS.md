@@ -679,13 +679,23 @@ reach). Both states are the word of the account that ran them, and it says nothi
 (`.github/workflows/memory-benchmark-stand-in.yml`, held to what it says of itself by
 `tools/test/memory-benchmark-stand-in-job.test.js`) takes a scheduled run's way on the hosted
 runner with no key, on every pull request that touches the benchmark. Its steps are in the
-order a scheduled job is to have. First the job's file, the agents from the committed lock, the
-two accounts, the boundary check and the grading acceptance check. Then one step makes a canary
-and starts the stand-in provider and a stand-in proxy in front of it; the canary is in that
-step and in those two processes, and in no file, argument or later step. Then a run of a real
-agent (Claude Code) in the sandbox, answered through the proxy's socket file, of a task none of
-whose checks runs the work and one whose checks do, under both baseline arms. Then both are
-stopped, the proxy first, however the run ended.
+order a scheduled job is to have. First the job's file. Then the registry is asked what it
+knows against the packages of the agents' committed lock (`audit-agents.js`), and anything but
+"nothing known" ends the job before one of them is installed: a finding of any severity, and no
+answer. Then the agents from the lock, the two accounts, the boundary check and the grading
+acceptance check. Then the job asks which providers a proxy could be started for
+(`plan.js --every-provider`), and the one its proxy stands in for has to be among them. Then
+one step makes a canary and starts the stand-in provider and a stand-in proxy in front of it;
+the canary is in that step and in those two processes, and in no file, argument or later step.
+Then `plan.js` writes the plan of a job that started that one proxy, and the run step is
+handed its configurations and its arms by `plan.js --of ... --job ... --say`, each as a plain
+assignment, so that a list the program does not say ends the step; before that the same
+question is asked once as a control, of the plan as the plan of no job, and has to be refused
+for that reason alone. Then a run of a real agent (Claude Code) in the sandbox, answered
+through the proxy's socket file, of a task none of whose checks runs the work and one whose
+checks do, with one seed, in the configuration the plan runs under both baseline arms. The
+tasks and the seed are this job's own and not the plan's: a scheduled job runs the plan's.
+Then both are stopped, the proxy first, however the run ended.
 
 After that the job asks two things. `agree.js`, of the two states: the provider answered as
 many calls as the proxy forwarded, counted as many requests with the canary where a key goes,
@@ -694,8 +704,9 @@ among them: the row of the proxies' counts has to hold, which here is judged fro
 proxy wrote, and the report has to qualify for nothing and say that it is not the scheduled
 job's (`--of-another-job --counts-compared`). Before the two are stopped it asks `agree.js`
 once as a control, of the same files: neither state is its last then, so the answer has to be
-no, for that reason alone. Each of the nine reports and states it keeps is asked whether it
-names the job.
+no, for that reason alone. Each of the ten files it keeps that a program of this repository
+wrote of the job (seven reports, the plan and the two states) is asked whether it names the
+job.
 
 The two answers are agreements of totals: the provider's with the proxy's, and the proxy's
 with the runs'. Neither is what shows that the proxy is the only way to the provider. In this
@@ -1106,8 +1117,9 @@ request specifies an `inference_geo` not in this list, the API returns a 400 err
 With one set, that provider's configuration runs and the others are NOT RUN by name; with none,
 the whole run is NOT RUN, which is not a pass.
 
-**Which configurations a job runs is a program's to say (`plan.js`), and it is built. No job
-runs it.** It is told which providers a proxy was started for, and reads the definitions, the
+**Which configurations a job runs is a program's to say (`plan.js`), and it is built. The
+stand-in job asks it on the hosted runner, with no key; no job with a key is built.** It is
+told which providers a proxy was started for, and reads the definitions, the
 price file and the gate file of its checkout. It reads no key and no environment variable. A
 configuration the gate names runs where each of its agents has a proxy and the price file has
 the model the agent asks for. Every other one is NOT RUN, by name and with the reason, in the
