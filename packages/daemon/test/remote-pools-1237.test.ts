@@ -1,0 +1,114 @@
+/**
+ * Delegation pools in the config (#1237, incubating flag `tailnet-hosts`): `pools[]` names
+ * groups of `remotes[]`, and a `type: orca-daemon` agent targets one with `pool:` instead of
+ * `profile:`. This slice checks the configuration and refuses to dispatch to a pool until the
+ * daemon picks a member at session open.
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AgentSpecSchema, OrcaConfigSchema } from "@orca/core";
+import type { AgentHost } from "@orca/agents";
+import { delegatingSessionFactory } from "../src/index.js";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
+});
+const tempDir = async () => {
+  const dir = await mkdtemp(join(tmpdir(), "orca-1237-"));
+  dirs.push(dir);
+  return dir;
+};
+
+const remote = (id: string) => ({ id, destination: `orca@${id}` });
+const poolAgent = { id: "worker", type: "orca-daemon", pool: "builders", workflow: "build" };
+
+function issues(raw: unknown): string[] {
+  const parsed = OrcaConfigSchema.safeParse(raw);
+  return parsed.success ? [] : parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+}
+
+describe("pools in the config (#1237)", () => {
+  it("accepts a pool of enrolled remotes and an agent that targets it", () => {
+    const config = OrcaConfigSchema.parse({
+      remotes: [remote("box-a"), remote("box-b")],
+      pools: [{ id: "builders", name: "Build boxes", remotes: ["box-a", "box-b"] }],
+      agents: [poolAgent],
+    });
+    expect(config.pools).toEqual([{ id: "builders", name: "Build boxes", remotes: ["box-a", "box-b"] }]);
+    expect(config.agents[0]).toMatchObject({ pool: "builders" });
+    expect(config.agents[0]!.profile).toBeUndefined();
+  });
+
+  it("defaults to no pools", () => {
+    expect(OrcaConfigSchema.parse({}).pools).toEqual([]);
+  });
+
+  it("refuses a member that is not a remote, a member listed twice and a duplicate pool id", () => {
+    expect(
+      issues({
+        remotes: [remote("box-a")],
+        pools: [
+          { id: "builders", remotes: ["box-a", "box-z", "box-a"] },
+          { id: "builders", remotes: ["box-a"] },
+        ],
+      }),
+    ).toEqual([
+      "pools.0.remotes.1: no remotes[] entry has id box-z",
+      "pools.0.remotes.2: remote box-a is listed twice in pool builders",
+      "pools.1.id: duplicate pool id builders",
+    ]);
+  });
+
+  it("refuses an empty pool, unknown keys and an id that is not lowercase", () => {
+    expect(issues({ remotes: [remote("box-a")], pools: [{ id: "builders", remotes: [] }] })).toHaveLength(1);
+    expect(
+      issues({ remotes: [remote("box-a")], pools: [{ id: "builders", remotes: ["box-a"], drain: true }] }),
+    ).toHaveLength(1);
+    expect(issues({ remotes: [remote("box-a")], pools: [{ id: "Builders", remotes: ["box-a"] }] })).toHaveLength(1);
+  });
+
+  it("refuses an agent naming a pool that does not exist", () => {
+    expect(issues({ remotes: [remote("box-a")], agents: [poolAgent] })).toEqual([
+      "agents.0.pool: no pools[] entry has id builders",
+    ]);
+  });
+
+  it("takes profile or pool on an orca-daemon agent, never both and never neither", () => {
+    expect(AgentSpecSchema.safeParse({ ...poolAgent, profile: "box-a" }).error?.issues).toMatchObject([
+      { path: ["pool"], message: "an orca-daemon agent delegates to one remote profile or one pool, not both" },
+    ]);
+    expect(
+      AgentSpecSchema.safeParse({ id: "worker", type: "orca-daemon", workflow: "build" }).error?.issues,
+    ).toMatchObject([{ path: ["profile"] }]);
+  });
+
+  it("refuses pool on an ACP agent", () => {
+    expect(AgentSpecSchema.safeParse({ id: "a", command: "agent", pool: "builders" }).error?.issues).toMatchObject([
+      { path: ["pool"], message: "pool applies only to type: orca-daemon" },
+    ]);
+  });
+});
+
+describe("dispatching to a pool (#1237)", () => {
+  it("refuses before reading remotes or opening anything", async () => {
+    const base = vi.fn();
+    const remotes = vi.fn(() => []);
+    const factory = delegatingSessionFactory(base, {
+      remotes,
+      configDir: await tempDir(),
+      receiptsDir: await tempDir(),
+    });
+    await expect(
+      factory({ host: {} as AgentHost, agent: AgentSpecSchema.parse(poolAgent), cwd: tmpdir() }),
+    ).rejects.toMatchObject({
+      code: "DELEGATION_REFUSED",
+      details: { reason: "pool-not-dispatched", profile: "builders" },
+      message: expect.stringMatching(/does not dispatch to pools yet[\s\S]*Nothing was sent/),
+    });
+    expect(remotes).not.toHaveBeenCalled();
+    expect(base).not.toHaveBeenCalled();
+  });
+});

@@ -297,6 +297,13 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
     const refused =
       nativeToolHookRefused(open.agent, "remote-delegation") ?? codexExecGateRefused(open.agent, "remote-delegation");
     if (refused) throw refused;
+    if (open.agent.pool !== undefined)
+      // Pools are configured and checked (#1237); picking a member at session open lands next.
+      throw delegationRefusal(
+        open.agent.pool,
+        "pool-not-dispatched",
+        `Agent ${open.agent.id} delegates to pool ${open.agent.pool}, and this ORCA does not dispatch to pools yet (incubating, #1237). Nothing was sent. Point the agent at one remote with profile: until then.`,
+      );
     const id = open.agent.profile!;
     // The remotes of the generation the parent run is bound to, not of whichever is current.
     const remote = (open.origin?.remotes ?? options.remotes()).find((r) => r.id === id);
