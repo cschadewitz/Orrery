@@ -32,6 +32,14 @@
  * whatever is in it, one of this script's own among them: nothing in it is written over, and
  * what an earlier install left in it is not taken for the lock's.
  *
+ * With `--record <file>`, a locked install writes down what it did when it is done: that it
+ * installed from the lock, the digest of the lock, the packages, and the job it was made in
+ * where `--job <file>` names one (job.js). Nothing reads that file yet: it is for the qualified
+ * report of a job ("The job's evidence" in docs/performance/memory-benchmark/CREDENTIALS.md).
+ * It is not written over, and it is not written where the install did not succeed. What is
+ * said of a job's file that names no job, of a record that is there already or of one that
+ * could not be written is this script's own words and a code, without the file's name.
+ *
  *   node tools/benchmarks/memory/install-agents.js --update-lock
  *
  * writes that lock again from the definitions, after one of them has moved to another version.
@@ -49,6 +57,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
+import { readJob } from "./job.js";
+import { code } from "./sandbox/stopped.js";
 
 /** Every package the agents of `definitions` need, as sorted `name@version`. */
 export function packagesOf(definitions) {
@@ -218,8 +228,31 @@ function updateLock(packages) {
   }
 }
 
+/** What a locked install says of itself (`--record`): the lock it installed from, and the job. */
+export const installRecord = ({ lock, packages, job = null }) => ({
+  schemaVersion: 1,
+  locked: true,
+  lock: { sha256: lock.sha256, packages: Object.keys(lock.lock.packages).length - 1 },
+  packages,
+  job,
+});
+
+/**
+ * Write `record` to `file`, which is not written over. Returns nothing where it was written,
+ * and where it could not be, the code of what stopped it, from a fixed list
+ * (sandbox/stopped.js): the error's text names the path, and is not kept.
+ */
+export function writeRecord(file, record) {
+  try {
+    writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
+  } catch (error) {
+    return code(error?.code);
+  }
+  return undefined;
+}
+
 const USAGE =
-  "usage: install-agents.js <dir> [--definitions DIR]... | install-agents.js <dir> --locked | install-agents.js --update-lock\n";
+  "usage: install-agents.js <dir> [--definitions DIR]... | install-agents.js <dir> --locked [--record FILE [--job FILE]] | install-agents.js --update-lock\n";
 
 function main() {
   let args;
@@ -230,19 +263,32 @@ function main() {
         definitions: { type: "string", multiple: true, default: [] },
         locked: { type: "boolean", default: false },
         "update-lock": { type: "boolean", default: false },
+        record: { type: "string" },
+        job: { type: "string" },
       },
     });
   } catch (error) {
     process.stderr.write(`${error.message}\n${USAGE}`);
     process.exit(2);
   }
-  const { locked, "update-lock": update, definitions } = args.values;
+  const { locked, "update-lock": update, definitions, record } = args.values;
   // The lock is of the benchmark's own definitions: no other directory of them goes with it.
   const ours = (locked || update) && definitions.length === 0 && !(locked && update);
-  if (args.positionals.length !== (update ? 0 : 1) || ((locked || update) && !ours)) {
+  // Only a locked install has something to write down, and a job is named in what is written.
+  const recorded = (record === undefined || locked) && (args.values.job === undefined || record !== undefined);
+  if (args.positionals.length !== (update ? 0 : 1) || ((locked || update) && !ours) || !recorded) {
     process.stderr.write(USAGE);
     process.exit(2);
   }
+  let job = null;
+  if (args.values.job !== undefined)
+    try {
+      job = readJob(args.values.job);
+    } catch {
+      // Why it names none is said without the file or its text (job.js), and is not printed.
+      process.stderr.write("--job does not name a job\n");
+      process.exit(2);
+    }
   const packages = packagesOf(loadDefinitions([BENCHMARK_DIR, ...definitions.map((d) => resolve(d))]));
   if (update) {
     const count = updateLock(packages);
@@ -261,6 +307,10 @@ function main() {
       process.exit(1);
     }
   }
+  if (record !== undefined && lstatSync(record, { throwIfNoEntry: false })) {
+    process.stderr.write("the record is there already: a record is not written over, and nothing was installed\n");
+    process.exit(2);
+  }
   try {
     // A locked install's directory is new, and holds the committed manifest and lock.
     if (lock) prepareLockedDirectory(dir, lock);
@@ -276,6 +326,13 @@ function main() {
   if (lock) {
     // `npm ci` installs what the lock holds or nothing, after checking each archive's digest.
     npm(["ci", "--ignore-scripts", "--no-audit", "--no-fund"], dir);
+    if (record !== undefined) {
+      const stopped = writeRecord(record, installRecord({ lock, packages, job }));
+      if (stopped !== undefined) {
+        process.stderr.write(`the agents were installed, and the record could not be written (${stopped})\n`);
+        process.exit(1);
+      }
+    }
     process.stdout.write(
       `Installed in ${dir}, from the lock (sha256 ${lock.sha256}, ${Object.keys(lock.lock.packages).length - 1} packages):\n${packages.map((spec) => `  ${spec}`).join("\n")}\n`,
     );
