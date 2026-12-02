@@ -311,6 +311,17 @@ jobs:
       #
       # The step has a limit of its own, under the job's: a run that is cut off has failed and
       # left no report, and the steps after it still stop the proxies and keep the job's files.
+      #
+      # So the harness stops starting runs long before the step's limit
+      # (`--stop-after-minutes`). A run whose turn comes after that is not started: the report
+      # says so of each by name, as a run that did not complete. That time is not a time by
+      # which the report is written. A run that was started is let finish, and it can take the
+      # whole time of each of its requests (`--request-timeout-ms`, 30 minutes, said here so
+      # that the sum is this file's own) and then its cleanup, and the report is written after
+      # it. What is left between the two limits is that: 4 requests, which is the most a task
+      # has today, and 15 minutes more for what a run does outside its requests and for the
+      # report. It is room, and no promise: a run that takes longer still is cut off with no
+      # report, as before.
       - name: Run the benchmark with the real agents answered through the proxies
         if: steps.planned.outputs.runs == 'yes'
         timeout-minutes: 300
@@ -336,6 +347,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task "$tasks" --configuration "$configurations" --arm "$arms" --seeds "$seeds" \
+            --stop-after-minutes 165 --request-timeout-ms 1800000 \
             --agents "$ORCA_MEMORY_BENCH_AGENTS" "${proxies[@]}" \
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/run-report.json" || ran=$?
