@@ -54,6 +54,15 @@ import {
   systemClock,
   validateWorkflow,
   WorkflowDefinitionSchema,
+  AgentNodeSchema,
+  DecisionNodeSchema,
+  EndNodeSchema,
+  GateNodeSchema,
+  LoopNodeSchema,
+  ParallelNodeSchema,
+  SetNodeSchema,
+  StartNodeSchema,
+  SubworkflowNodeSchema,
   type Clock,
   type ValidationContext,
   type WorkflowGraph,
@@ -117,6 +126,11 @@ export interface WorkflowDraftOptions {
   ): Promise<ConfigApplyResult>;
   /** The active generation's references; absent before a generation exists. */
   validationContext(): ValidationContext | undefined;
+  /**
+   * The `custom:*` node types the active generation has an executor for (#1376), for the
+   * editor's palette. Absent, or undefined before a generation exists: the view leaves them out.
+   */
+  customNodeTypes?(): readonly string[] | undefined;
   clock?: Clock;
 }
 
@@ -711,6 +725,7 @@ export class WorkflowDraftService {
                 ? `${plural(errors, "validation error")} to fix before publishing.`
                 : undefined;
     const document = toDocument(record.text);
+    const customNodeTypes = this.customNodeTypes();
     return {
       workflowId: record.workflowId,
       owner: { principalId: record.owner, you },
@@ -732,8 +747,21 @@ export class WorkflowDraftService {
       canUndo: you && record.past.length > 0,
       canRedo: you && record.future.length > 0,
       ...(publishBlocked !== undefined ? { publishBlocked } : {}),
+      ...(customNodeTypes ? { customNodeTypes } : {}),
       ...(created ? { created } : {}),
     };
+  }
+
+  /** Sorted and de-duplicated; a provider that throws (no generation yet) offers none. */
+  private customNodeTypes(): string[] | undefined {
+    let types: readonly string[] | undefined;
+    try {
+      types = this.options.customNodeTypes?.();
+    } catch {
+      return undefined;
+    }
+    if (!types) return undefined;
+    return [...new Set(types.filter((type) => /^custom:[a-z0-9][a-z0-9-]*$/.test(type)))].sort();
   }
 
   /**
@@ -1060,6 +1088,18 @@ function applyOne(document: Document, graphs: DraftLayout["graphs"], op: DraftOp
       deletePreserving(document, [], "capabilities", "The workflow's capabilities");
     else if (op.capabilities !== undefined)
       setPreserving(document, [], "capabilities", op.capabilities, "The workflow's capabilities");
+    // What Launch work asks for (#1376). Merged, so a comment beside an input that did not
+    // change survives; an empty map is no map, as with capabilities.
+    for (const [key, where] of [
+      ["vars", "The workflow's variables"],
+      ["inputs", "The workflow's input descriptions"],
+      ["inputSchema", "The workflow's launch inputs"],
+    ] as const) {
+      const value = op[key];
+      if (value === undefined) continue;
+      if (value === null || Object.keys(value).length === 0) deletePreserving(document, [], key, where);
+      else setPreserving(document, [], key, value, where);
+    }
     return;
   }
   const prefix = graphPrefix(document, op.graph);
@@ -1446,7 +1486,7 @@ export function validateDraft(text: string, workflowId: string, context: Validat
     issues.push({ severity: "error", message: "A draft cannot change the workflow's id.", path: "id", graph: [] });
   const parsed = WorkflowDefinitionSchema.safeParse(raw);
   if (!parsed.success) {
-    for (const issue of parsed.error.issues.slice(0, 200))
+    for (const issue of fieldIssues(raw, parsed.error.issues).slice(0, 200))
       issues.push({
         severity: "error",
         message: schemaMessage(issue.path, issue.message),
@@ -1617,6 +1657,82 @@ function fromValidatorPath(path: string): { path: string; graph: DraftGraphPath;
     else tokens.push(part);
   }
   return { path: body, ...locate(tokens) };
+}
+
+/** The schema of each built-in node type, to say which of a node's own fields is wrong (#1376). */
+const BUILTIN_NODE_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
+  ["start", StartNodeSchema],
+  ["end", EndNodeSchema],
+  ["agent", AgentNodeSchema],
+  ["decision", DecisionNodeSchema],
+  ["gate", GateNodeSchema],
+  ["set", SetNodeSchema],
+  ["loop", LoopNodeSchema],
+  ["parallel", ParallelNodeSchema],
+  ["subworkflow", SubworkflowNodeSchema],
+]);
+
+/**
+ * A node is one of several types, so when a field of a built-in node is wrong the union reports
+ * it against the node's `type` - "must match pattern /^custom:…/", the last type it tried. That
+ * names neither the field nor the problem. A node whose `type` is a built-in one is parsed again
+ * with that type's own schema, and its issues replace the union's, on the field they belong to
+ * (`nodes.build.produces`), so the editor shows each beside the box it is about (#1376).
+ */
+function fieldIssues(
+  raw: unknown,
+  issues: readonly { path: PropertyKey[]; message: string }[],
+): { path: PropertyKey[]; message: string }[] {
+  const out: { path: PropertyKey[]; message: string; own?: true }[] = [];
+  const seen = new Set<string>();
+  const push = (issue: { path: PropertyKey[]; message: string; own?: true }) => {
+    const key = `${issue.path.map(String).join("\0")}\0${issue.message}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(issue);
+  };
+  const expanded = new Set<string>();
+  for (const issue of issues) {
+    // The union names the node itself (`nodes.loop`) or its `type` (`nodes.build.type`).
+    const n = issue.path.length;
+    const prefix =
+      issue.path[n - 1] === "type" && issue.path[n - 3] === "nodes"
+        ? issue.path.slice(0, n - 1)
+        : issue.path[n - 2] === "nodes"
+          ? issue.path
+          : undefined;
+    let node: unknown = raw;
+    for (const step of prefix ?? []) node = isPlainObject(node) ? node[step as string] : undefined;
+    const schema =
+      isPlainObject(node) && typeof node.type === "string" ? BUILTIN_NODE_SCHEMAS.get(node.type) : undefined;
+    const own = prefix && schema?.safeParse(node);
+    if (!prefix || !own || own.success) {
+      const type = isPlainObject(node) ? node.type : undefined;
+      // Neither built in nor `custom:<name>`: say that, rather than which pattern it missed.
+      if (prefix && typeof type === "string" && !schema && !/^custom:[a-z0-9][a-z0-9-]*$/.test(type))
+        push({
+          path: [...prefix, "type"],
+          message: `'${type}' is not a node type. Use a built-in type or a registered custom:<name>.`,
+        });
+      else push(issue);
+      continue;
+    }
+    const key = prefix.map(String).join("\0");
+    if (expanded.has(key)) continue;
+    expanded.add(key);
+    // A container's inner graph goes through the same union, so its nodes are placed the same way.
+    for (const inner of fieldIssues(node, own.error.issues))
+      push({ path: [...prefix, ...inner.path], message: inner.message, own: true });
+  }
+  // The union's own issues about a node it has now explained are echoes of the ones above.
+  return out
+    .filter(
+      (issue) =>
+        issue.own ||
+        (!(issue.path.at(-1) === "type" && expanded.has(issue.path.slice(0, -1).map(String).join("\0"))) &&
+          !expanded.has(issue.path.map(String).join("\0"))),
+    )
+    .map(({ path, message }) => ({ path, message }));
 }
 
 function schemaMessage(path: readonly PropertyKey[], message: string): string {

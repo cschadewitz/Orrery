@@ -204,6 +204,23 @@ export const PALETTE: readonly PaletteEntry[] = [
   { type: "end", label: "End", detail: "Finish the run with an outcome" },
 ];
 
+/**
+ * The palette with the `custom:*` node types the configuration can run (#1376) after the
+ * built-in ones: a plugin's, and the planning and program nodes ORCA ships. A custom node is
+ * added as its type alone; validation names the fields its executor wants.
+ */
+export function paletteWith(customNodeTypes: readonly string[] | undefined): readonly PaletteEntry[] {
+  if (!customNodeTypes?.length) return PALETTE;
+  return [
+    ...PALETTE,
+    ...customNodeTypes.map((type) => ({
+      type,
+      label: type.replace(/^custom:/, ""),
+      detail: `A registered node type, ${type}`,
+    })),
+  ];
+}
+
 /** The smallest inline graph a container is born with: a start that runs straight to an end. */
 const innerGraph = () => ({
   graph: {

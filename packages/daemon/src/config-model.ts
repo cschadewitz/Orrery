@@ -105,6 +105,8 @@ export interface ConfigGenerationProvider {
   ): () => void;
   /** The active generation's references, for validating a workflow draft (#180). */
   validationContext?(): ValidationContext;
+  /** The `custom:*` node types the active generation has an executor for (#1376). */
+  customNodeTypes?(): readonly string[];
 }
 
 export interface ConfigModelOptions {
@@ -177,6 +179,13 @@ export class ConfigModel {
       validationContext: () => {
         try {
           return this.generations?.validationContext?.();
+        } catch {
+          return undefined;
+        }
+      },
+      customNodeTypes: () => {
+        try {
+          return this.generations?.customNodeTypes?.();
         } catch {
           return undefined;
         }

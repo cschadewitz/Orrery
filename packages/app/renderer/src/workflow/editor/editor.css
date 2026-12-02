@@ -251,6 +251,11 @@
   width: var(--pane-panel, var(--panel-width));
   border-left: 0;
 }
+/* One launch input or variable (#1376): its fields, set apart from the next one's by a rule. */
+.orca-wfedit__launch-input {
+  padding: var(--space-2) 0;
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
 .orca-wfedit__row {
   display: flex;
   flex-wrap: wrap;
