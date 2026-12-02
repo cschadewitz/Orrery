@@ -55,6 +55,7 @@ const KINDS = ["preference", "drift", "history", "leak"];
 const TASKS = KINDS.flatMap((kind) => [1, 2, 3].map((n) => ({ id: `${kind}-${n}`, kind })));
 const SEEDS = [1, 2, 3];
 const AGENTS = { "claude-code": ["claude-code"], codex: ["codex"], "mixed-handoff": ["claude-code", "codex"] };
+const PROVIDER = { "claude-code": "anthropic", codex: "openai" };
 const ARMS = ["no-memory", "agent-memory", "orca-memory", "both"];
 /** Graded requests in each run, so a configuration and arm has 12 x 3 x 5 = 180: 9 are 5 points. */
 const GRADED = 5;
@@ -172,11 +173,15 @@ function scheduled({
             orca: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
             agents: AGENTS[configuration].map((id) => ({
               id,
-              provider: id,
+              provider: PROVIDER[id],
               versions: { agent: "1.0.0", adapter: "0.1.0" },
               model: { requested: models[id] ?? `${id}-model-1`, observed: [models[id] ?? `${id}-model-1`] },
             })),
             requests,
+            // Every agent was answered through its provider's proxy.
+            calls: Object.fromEntries(
+              AGENTS[configuration].map((id) => [PROVIDER[id], { sent: 4, started: 4, complete: 4 }]),
+            ),
             cleanupFailures: [],
             totals: totalsOf(requests),
             volatile: { wallMs: 1 },

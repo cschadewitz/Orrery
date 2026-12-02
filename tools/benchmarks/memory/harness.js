@@ -430,6 +430,8 @@ export async function runOne({
       model: { requested: models[id] ?? agents.get(id).model, observed: [] },
     })),
     requests: task.requests.map(emptyRequest),
+    // What this run's backends handed to each provider's proxy, said when the run is over.
+    calls: {},
     cleanupFailures: [],
     totals: null,
     volatile: { wallMs: 0 },
@@ -814,7 +816,9 @@ export async function runOne({
     await cleanup("closing the model gateway", () => gateway?.close());
     // With the agents gone, every call this run made is over. Each proxy has to have seen
     // exactly the calls this run's backend handed to it since the run began.
-    for (const [provider, each] of hosted)
+    for (const [provider, each] of hosted) {
+      // What the run handed over is said whether or not the proxy's count can be read or agrees.
+      run.calls[provider] = each.backend.counts();
       try {
         const now = await proxyState(provider, each.stateFile);
         const since = (count, was) => count - (was ?? 0);
@@ -822,10 +826,11 @@ export async function runOne({
           Object.entries(now.refused).map(([type, n]) => [type, since(n, each.first.refused[type])]),
         );
         const proxy = { provider, forwarded: since(now.forwarded, each.first.forwarded), refused };
-        accounting.push(...countProblems({ proxy, backend: each.backend.counts() }));
+        accounting.push(...countProblems({ proxy, backend: run.calls[provider] }));
       } catch (error) {
         accounting.push(error.message);
       }
+    }
     // What the arm found is read while the run's directory is still there.
     if (prepared && arm.found)
       await cleanup("reading what the arm left behind", async () => {

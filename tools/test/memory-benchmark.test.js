@@ -1609,6 +1609,7 @@ describe("memory benchmark: the report", () => {
         { id: "a", provider: "p", versions: { agent: "1", adapter: "2" }, model: { requested: "m", observed: ["m"] } },
       ],
       requests: [request(0), request(1)],
+      calls: {},
       cleanupFailures: [],
       volatile: { wallMs: 2 },
     };
@@ -1679,6 +1680,59 @@ describe("memory benchmark: the report", () => {
     expect(problems((run) => void (run.requests[0].tokens.input = -1))).toEqual([
       "report.runs[0].requests[0].tokens.input is not a count",
     ]);
+    // What a run handed to each provider's proxy: the backend's three counts, and nothing else.
+    const counts = { sent: 3, started: 3, complete: 2 };
+    const none = { sent: 0, started: 0, complete: 0 };
+    // The run has agents of two providers here: `p`, and `q` for this.
+    const second = (run) => void run.agents.push({ ...run.agents[0], id: "b", provider: "q" });
+    const said = (calls) => (run) => {
+      second(run);
+      run.calls = calls;
+    };
+    for (const calls of [{}, { p: counts }, { q: none }, { p: counts, q: none }])
+      expect([calls, problems(said(calls))]).toEqual([calls, []]);
+    // The three in another order are the same three.
+    expect(problems(said({ p: { complete: 2, started: 3, sent: 3 } }))).toEqual([]);
+    // Only for a provider the run has an agent of: not for another, and not once `q`'s agent is gone.
+    for (const calls of [{ anthropic: counts }, { p: counts, anthropic: none }])
+      expect([calls, problems(said(calls))]).toEqual([
+        calls,
+        ["report.runs[0].calls names a provider the run has no agent of"],
+      ]);
+    expect(problems((run) => void (run.calls = { p: counts, q: none }))).toEqual([
+      "report.runs[0].calls names a provider the run has no agent of",
+    ]);
+    expect(problems((run) => void delete run.calls)).toEqual(["report.runs[0].calls is missing"]);
+    for (const calls of [
+      null,
+      [],
+      "none",
+      3,
+      { anthropic: 3 },
+      { anthropic: null },
+      { anthropic: [3, 3, 2] },
+      { anthropic: { sent: 3, started: 3 } },
+      { anthropic: { ...counts, refused: 1 } },
+      { anthropic: { ...counts, sent: -1 } },
+      { anthropic: { ...counts, complete: 1.5 } },
+      { anthropic: { ...counts, started: "3" } },
+      { anthropic: { ...counts, sent: 2 ** 53 } },
+      { anthropic: counts, openai: {} },
+      // Names that are the three only once they are put together, for the run's own provider.
+      { p: { "complete,sent,started": 3 } },
+      { p: { "complete,sent": 3, started: 3 } },
+      { p: { complete: 2, "sent,started": 3 } },
+      { p: { "sent,started,complete": 3 } },
+      { p: { complete: 2, sent: 3, "started,": 3 } },
+      // Three of its own and one of the three from elsewhere, and the three with a fourth no list of names shows.
+      { p: Object.assign(Object.create({ complete: 2 }), { sent: 3, started: 3, refused: 0 }) },
+      { p: Object.defineProperty({ ...counts }, "refused", { value: 1 }) },
+      { p: { ...counts, [Symbol("refused")]: 1 } },
+    ])
+      expect([calls, problems((run) => void (run.calls = calls))]).toEqual([
+        calls,
+        ["report.runs[0].calls is not a record of calls"],
+      ]);
     // What a shape cannot say: a complete run names every version and ran every request.
     expect(problems((run) => void (run.orca.commit = null))).toEqual([
       "report.runs[0] is complete without the ORCA commit",

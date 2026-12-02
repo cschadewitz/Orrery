@@ -34,8 +34,9 @@
  *   not-the-scheduled-job  is named where the row of job.json does not hold
  *   no-count-comparison    is named in every report made today
  *
- * **The row of the proxies' counts is not built.** Nothing here reads a proxy's state file or
- * a gateway's counts, so that row never holds, and no cost qualifies.
+ * **The row of the proxies' counts is not built.** A report says what each of its runs handed
+ * to each provider's proxy (`calls`), but nothing here reads a proxy's state file or compares
+ * the two, so that row never holds, and no cost qualifies.
  *
  * Qualifying is a function of the files and of this checkout (the gate file, the lock, the
  * files of `jq`): the same ones give the same report, byte for byte. Nothing in a file is run,
@@ -228,7 +229,7 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
       ofJob("report") &&
       same(report.gate, { revision: gate.revision, digest: gate.digest }) &&
       QUALIFYING.every((what) => same(report.diagnostic[what], ["no-boundary-check"])),
-    // Not built: nothing here reads a proxy's state file or a gateway's counts.
+    // Not built: nothing here reads a proxy's state file or holds it against the runs' `calls`.
     counts: false,
   };
 

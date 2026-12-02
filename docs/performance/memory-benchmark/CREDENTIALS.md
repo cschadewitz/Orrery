@@ -458,8 +458,9 @@ is diagnostic (`diagnostic`, with the reasons in `report.js`), and says a measur
 qualifies exactly when no reason is named for it. The gate counts a report only when it is a
 valid report (`validateReport`) that says all three qualify and names no reason against any.
 A report that says the proxies' counts were compared is not a valid one: a report of this
-schema holds nothing that would show it, so the gate is closed to every report until that is
-built, and does not rest on what a report says of itself. The harness names the reasons from what it
+schema holds one side of that comparison (what each run handed to each proxy) and nothing of
+the other, so the gate is closed to every report until that is built, and does not rest on
+what a report says of itself. The harness names the reasons from what it
 knows of how it made the report: that it ran as the agents' account (`same-account`), that a
 check ran the work in a grader of its own account (`work-in-grader`), that the commits were
 `git`'s word on the agents' side (`commits-inside`), and one that it names in every report

@@ -218,6 +218,9 @@ A run can be given a proxy that is already running, by its socket file and its s
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
 through it, each request's `costMicroUsd` is what the proxy spent while the request ran, and
 when the run is over the proxy has to have counted exactly the calls the run handed to it.
+The run's report says what it handed over (`calls`: for each provider, how many calls its
+backend sent, how many the proxy began to answer and how many answers arrived whole), whether
+or not the proxy's count agreed, so that the comparison can be made again from files.
 `run.js` starts no proxy and is given no key. No workflow starts one either, so every run made
 today uses the backends below and has no cost.
 
@@ -522,9 +525,10 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     no cost qualifies.
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
-  give the same report, byte for byte. A report of this schema holds nothing the row of the
-  counts could be judged from, so that row holds in no valid report: one that says it does,
-  with or without the reason named, is not a valid report. No report counts for the gate
+  give the same report, byte for byte. A report holds one half of what the row of the counts
+  is judged from, what each run handed to each proxy (`calls`), and the proxies' own counts
+  are not among its evidence's files. So that row holds in no valid report: one that says it
+  does, with or without the reason named, is not a valid report. No report counts for the gate
   today, since no valid one has a cost that qualifies and the gate counts only valid reports
   ([The gate](#the-gate)). Before one can, the counts have to be compared under a schema that
   holds what they are compared from, and the gate has to make the report again from the run's

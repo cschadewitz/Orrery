@@ -59,6 +59,15 @@
  * account says of the run, which binds the report to the other files of that job and is no
  * reason for any figure to qualify.
  *
+ * **Calls.** A run's `calls` holds, for each provider whose agents were answered through a
+ * proxy, what the run's backend counted of its calls to that proxy (hosted-backend.js
+ * `counts`): how many it handed over (`sent`), how many the proxy began to answer (`started`)
+ * and how many answers arrived whole (`complete`). It is empty for a run without a proxy, and
+ * names no provider the run has no agent of.
+ * The run's own check of them against the proxy is `accounting`, above. They are in the
+ * report so that the same comparison can be made again over the whole job, from files, by a
+ * program that did not see the run. Nothing makes that comparison yet.
+ *
  * **Evidence.** The harness's report has none (`evidence` is null), and so it names
  * `no-boundary-check`. A qualified report is what qualify.js makes of a harness's report and
  * the other files of its job: `evidence` holds the job those files name, the digest of each
@@ -66,9 +75,10 @@
  * Three reasons are qualify.js's to name and never the harness's (`from: "qualify"`). What
  * the reasons of a report with evidence have to be, given its rows, is checked here.
  *
- * A report of this schema holds nothing the row of `counts` could be judged from: no proxy's
- * count and no gateway's is in it or among its evidence's files. So that row holds in no valid
- * report (`UNJUDGED_ROWS`): one that says it does makes a claim with nothing behind it, and is
+ * A report of this schema holds one half of what the row of `counts` is judged from: what
+ * each run's backend handed to each proxy (`calls`). The other half is not there: no proxy's
+ * own count is in it or among its evidence's files. So that row holds in no valid report
+ * (`UNJUDGED_ROWS`): one that says it does makes a claim with nothing behind it, and is
  * not a valid report. Every valid report therefore names a reason against its cost
  * (`no-boundary-check` without evidence, `no-count-comparison` with it), and none qualifies
  * for the gate, which counts only valid reports (gate.js). The comparison of the counts comes
@@ -81,7 +91,7 @@
 import { JOB_SHAPE, jobProblems } from "./job.js";
 import { LEAK_PLACES } from "./leaks.js";
 
-export const REPORT_SCHEMA_VERSION = 7;
+export const REPORT_SCHEMA_VERSION = 8;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -237,6 +247,7 @@ export const REPORT_SHAPE = {
       staleErrors: "count",
       volatile: { wallMs: "number", "runId?": "string", "requestId?": "string" },
     }),
+    calls: "record of calls",
     cleanupFailures: listOf("string"),
     totals: {
       requests: "count",
@@ -266,6 +277,9 @@ export const REPORT_SHAPE = {
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** What a backend counts of the calls it handed to a proxy (`hosted-backend.js` `counts`). */
+const CALL_COUNTS = ["sent", "started", "complete"];
+
 const TYPES = {
   string: (value) => typeof value === "string" && value.length > 0,
   boolean: (value) => typeof value === "boolean",
@@ -275,6 +289,22 @@ const TYPES = {
   strings: (value) => isRecord(value) && Object.values(value).every((v) => typeof v === "string"),
   /** An object whose values are all objects. */
   records: (value) => isRecord(value) && Object.values(value).every(isRecord),
+  /**
+   * A run's `calls`: for each provider, the three counts of the backend that called its proxy,
+   * each a count, and nothing else. A value has exactly three properties of its own, and each of
+   * the three is asked for by its name: names put together are not compared, because a name can
+   * hold whatever would be put between them.
+   */
+  "record of calls": (value) =>
+    isRecord(value) &&
+    Object.values(value).every(
+      (counts) =>
+        isRecord(counts) &&
+        Reflect.ownKeys(counts).length === CALL_COUNTS.length &&
+        CALL_COUNTS.every(
+          (name) => Object.hasOwn(counts, name) && Number.isSafeInteger(counts[name]) && counts[name] >= 0,
+        ),
+    ),
 };
 
 function shapeProblems(value, shape, path, problems) {
@@ -393,6 +423,10 @@ export function validateReport(report) {
       if (run.requests.some((request) => request.status !== "ran"))
         problems.push(`${at} is complete with a request that did not run`);
     }
+    // Only an agent of the run calls a proxy, so a run hands calls to the proxies of its own
+    // agents' providers and to no other.
+    if (Object.keys(run.calls).some((provider) => !run.agents.some((agent) => agent.provider === provider)))
+      problems.push(`${at}.calls names a provider the run has no agent of`);
     const failed = run.requests.findIndex((request) => request.status === "error");
     if (failed >= 0 && run.failure?.request !== run.requests[failed].id)
       problems.push(`${at}: the failure does not name the request that failed`);
