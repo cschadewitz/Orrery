@@ -1589,6 +1589,37 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await proxy.close();
   }, 120_000);
 
+  it("sends the cancel again when the remote refuses it while starting the run, and sees the run cancelled", async () => {
+    // As above, but the cancel lands while the remote's own interpreter holds the new run's lease
+    // to start it, and the remote refuses it with RUN_LEASED_ELSEWHERE. That says only "busy
+    // now": taken as final, the run went on to park at its gate and was never cancelled.
+    const proxy = await proxied();
+    const receipts = new DelegationReceipts(join(work, "receipts-cancel-busy"));
+    const session = await open(proxy.transport(), receipts, { agent: agentFor("remote-gated") });
+    proxy.state.rules.dropReply = "runs.admit";
+    proxy.state.rules.answer = {
+      method: "runs.cancel",
+      error: { code: "RUN_LEASED_ELSEWHERE", message: "run is being interpreted by pid 1 on remote" },
+    };
+    const abort = new AbortController();
+    const running = session.prompt("ignored", {
+      timeoutMs: 60_000,
+      signal: abort.signal,
+      turn: turn("run_cancel_busy", join(work, "cancel-busy", "report.md")),
+    });
+    await proxy.state.replyDropped;
+    abort.abort();
+    await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+    // The refused cancel was answered by the proxy; the next one reached the remote.
+    expect(proxy.state.rules.answer).toBeUndefined();
+    expect((proxy.state.paramsByMethod["runs.cancel"] ?? []).length).toBeGreaterThanOrEqual(2);
+    const receipt = receipts.read("run_cancel_busy", "run_cancel_busy_step1");
+    expect(receipt).toMatchObject({ state: "settled", outcome: "cancelled" });
+    expect(await finished(remote, receipt!.remoteRunId!)).toMatchObject({ status: "cancelled" });
+    await session.close();
+    await proxy.close();
+  }, 120_000);
+
   it("refuses an artifact copy that does not match the remote's record of it", async () => {
     const proxy = await proxied();
     const receipts = new DelegationReceipts(join(work, "receipts-tamper"));
