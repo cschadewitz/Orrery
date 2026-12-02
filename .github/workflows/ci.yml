@@ -132,6 +132,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Tests write temporary repositories and fixtures under os.tmpdir(). Point it at the
+      # job's own temp directory, which the runner clears between jobs and which sits on the
+      # work volume, so a full root disk on a runner host cannot fail the suite with ENOSPC.
+      # Free space is printed first so a full disk shows up in the log (docs/ci-runners.md).
+      - name: Keep temporary files in the job's temp directory
+        run: |
+          df -h /tmp "$RUNNER_TEMP" || true
+          dir="$RUNNER_TEMP/tmp"
+          mkdir -p "$dir"
+          echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+
       # Must precede setup-node: `cache: pnpm` needs the pnpm binary on PATH to
       # resolve the store path. Version comes from package.json packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

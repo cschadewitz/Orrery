@@ -74,6 +74,15 @@ is at that commit, and only from entries it rebuilds itself (passing files, nume
 durations, at most 5000, none older than 30 days). The file only orders test files: a
 missing, stale or wrong one costs speed, never correctness.
 
+## Temporary files
+
+The `check` job sets `TMPDIR` to `$RUNNER_TEMP/tmp` before anything else runs, so every
+`os.tmpdir()` and `mktemp` in install, build and tests writes to the job's own temp
+directory on the work volume, which the runner clears between jobs. A runner host whose
+root disk fills up then no longer fails the suite with `ENOSPC` while the work volume has
+room. The step prints `df -h` for `/tmp` and `$RUNNER_TEMP` first, so the log shows which
+one is short when a job does run out of space.
+
 ## Known limit: the idle count is a snapshot
 
 The choice is made once, when `pick runner` runs. If another job takes the last idle
