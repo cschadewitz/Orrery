@@ -18,6 +18,26 @@ function Assert([bool]$condition, [string]$message) { if (-not $condition) { thr
 $checks = 0
 function Check([string]$title) { $script:checks++; Microsoft.PowerShell.Utility\Write-Host "  - $title" }
 
+# The state read and the guard reading as they really run together, nothing replaced in between:
+# PowerShell names ignore case and look through the caller's scope, so the state read's own local
+# $service once became the guard reading's default for $Service. The guard was then checked for the
+# service object's text, and a guard set up correctly was always read as "wrong" (sshd never started).
+Check "the state read checks the guard for sshd and the script's own rule"
+& {
+  $expected = "$EdgeName|$Service"
+  $script:seen = @()
+  function Get-Service { [CmdletBinding()] param([string]$Name) [pscustomobject]@{ Name = $Name; StartType = "Automatic"; Status = "Running" } }
+  function Get-WindowsCapability { [CmdletBinding()] param([switch]$Online, [string]$Name) [pscustomobject]@{ State = "Installed" } }
+  function Get-NetAdapter { [CmdletBinding()] param([string]$Name) return $null }
+  function Get-OrcaFirewallState { return $null }
+  function Get-OrcaSshListen { return $null }
+  function Get-ScheduledTask { [CmdletBinding()] param([string]$TaskPath, [string]$TaskName) if ("$TaskPath$TaskName" -eq "$GuardPath$GuardName") { "task" } }
+  function Export-ScheduledTask { [CmdletBinding()] param([string]$TaskPath, [string]$TaskName) "<Task/>" }
+  function Measure-OrcaGuard($xml, [string]$rule, [string]$service) { $script:seen += "$rule|$service"; return "ok" }
+  $state = Get-OrcaSshState
+  Assert ($state.Guard -eq "ok" -and $script:seen.Count -eq 1 -and $script:seen[0] -eq $expected) "the guard was checked as $($script:seen -join ', '), not $expected"
+}
+
 function New-Rule([string]$name, [string]$protocol = "TCP", [string[]]$ports = @("22"), [string[]]$interfaces = @("Any"),
   [string]$program = "Any", [string]$store = "Local", [bool]$enabled = $true, [string]$service = "Any", [string]$package = "",
   [string]$action = "Allow", [string[]]$remote = @("Any"), [string]$profileName = "Any", [bool]$override = $false,

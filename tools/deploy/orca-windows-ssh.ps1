@@ -353,15 +353,17 @@ function Get-OrcaSshListen {
 }
 
 function Get-OrcaSshState {
-  $service = Get-Service -Name $Service -ErrorAction SilentlyContinue
+  # Not $service: PowerShell names ignore case, and a callee's default of $Service would read this
+  # local instead of the script's "sshd" (dynamic scope). No $script: either: the setup line runs this as a scriptblock.
+  $sshd = Get-Service -Name $Service -ErrorAction SilentlyContinue
   # Windows answers for its features only in an elevated session; the service answers in any.
   $feature = $null
   try { $feature = Get-WindowsCapability -Online -Name $Capability -ErrorAction Stop } catch { }
   return [pscustomobject]@{
-    Available = $null -ne $feature -or $null -ne $service
-    Installed = $null -ne $service -or ($null -ne $feature -and [string]$feature.State -eq "Installed")
-    Automatic = $null -ne $service -and [string]$service.StartType -eq "Automatic"
-    Running = $null -ne $service -and [string]$service.Status -eq "Running"
+    Available = $null -ne $feature -or $null -ne $sshd
+    Installed = $null -ne $sshd -or ($null -ne $feature -and [string]$feature.State -eq "Installed")
+    Automatic = $null -ne $sshd -and [string]$sshd.StartType -eq "Automatic"
+    Running = $null -ne $sshd -and [string]$sshd.Status -eq "Running"
     Tailscale = $null -ne (Get-NetAdapter -Name $Adapter -ErrorAction SilentlyContinue)
     Firewall = Get-OrcaFirewallState
     Listen = Get-OrcaSshListen
