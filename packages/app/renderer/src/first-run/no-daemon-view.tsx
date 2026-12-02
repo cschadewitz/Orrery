@@ -16,14 +16,14 @@ export function noDaemonReason(status: FirstRunStatus): string {
     case "selection-required":
       return status.changedConfiguration
         ? status.reason
-        : "Set up a project in Config. The app then starts its own local daemon for it.";
+        : "Set up a project in Settings. The app then starts its own local daemon for it.";
     case "prepared":
-      return "The app's local daemon for this workspace is not running. In Config, under Project setup, choose Connect selected local workspace.";
+      return "The app's local daemon for this workspace is not running. In Settings, under Project setup, choose Connect selected local workspace.";
     case "recovery":
-      return "The last session for this workspace needs recovery before it reopens. Open Config and review it under Project setup.";
+      return "The last session for this workspace needs recovery before it reopens. Open Settings and review it under Project setup.";
     case "review":
     case "configuration-review":
-      return "Finish project setup in Config.";
+      return "Finish project setup in Settings.";
   }
 }
 
@@ -60,8 +60,10 @@ export function NoDaemonView({
     <StateView
       kind="disconnected"
       title={status?.state === "selection-required" && status.changedConfiguration ? "Workspace did not reopen" : title}
-      body={status ? noDaemonReason(status) : "Open Config to set up or reopen a workspace."}
-      action={onOpenConfig ? { label: "Open Config", onClick: onOpenConfig } : { label: "Try again", onClick: onRetry }}
+      body={status ? noDaemonReason(status) : "Open Settings to set up or reopen a workspace."}
+      action={
+        onOpenConfig ? { label: "Open Settings", onClick: onOpenConfig } : { label: "Try again", onClick: onRetry }
+      }
     />
   );
 }

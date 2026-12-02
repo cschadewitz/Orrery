@@ -102,7 +102,7 @@ can check, so don't use one.
    - the ORCA window opens
    - the status bar at the bottom reads **◷ disconnected**, because no workspace has been
      chosen yet
-   - the **Config** surface contains a **Dedicated project setup** card
+   - the **Settings** surface contains a **Dedicated project setup** card
 
    This has **not yet been observed on a packaged Windows candidate**. If you see
    something else, such as **● connected** before you have chosen any folders, write it

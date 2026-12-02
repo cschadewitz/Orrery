@@ -115,7 +115,7 @@ describe("the first screen without a daemon", () => {
       expect(await screen.findByText("Workspace did not reopen")).toBeTruthy();
       expect(screen.getByText(UNBOUND)).toBeTruthy();
       expect(screen.queryByText(/orca serve/)).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Open Config" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
       expect(onOpenConfig).toHaveBeenCalledOnce();
     } finally {
       restore();
@@ -134,8 +134,8 @@ describe("the first screen without a daemon", () => {
     }
   });
 
-  it("names a next step in Config for every setup state", () => {
-    expect(noDaemonReason({ state: "selection-required", reason: "x" })).toMatch(/Config/);
+  it("names a next step in Settings for every setup state", () => {
+    expect(noDaemonReason({ state: "selection-required", reason: "x" })).toMatch(/Settings/);
     expect(noDaemonReason(changed)).toBe(UNBOUND);
     expect(noDaemonReason({ state: "prepared", project: "/p", workspace: "/w", sample: FIRST_RUN_SAMPLE })).toMatch(
       /Connect selected local workspace/,

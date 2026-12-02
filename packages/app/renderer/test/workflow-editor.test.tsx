@@ -86,7 +86,7 @@ describe("the workflow editor", () => {
     );
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await waitFor(() => expect(inspector.textContent).toContain("No agents are configured yet"));
-    fireEvent.click(within(inspector).getByRole("button", { name: "Open Config" }));
+    fireEvent.click(within(inspector).getByRole("button", { name: "Open Settings" }));
     await waitFor(() =>
       expect(
         screen.getByRole("navigation", { name: "Surfaces" }).querySelector('[aria-current="page"]')?.textContent,

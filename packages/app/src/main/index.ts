@@ -2389,7 +2389,7 @@ if (!primary) {
       )
       .catch(() =>
         console.error(
-          "The selected first-run workspace could not be verified or connected. Open Config to review setup.",
+          "The selected first-run workspace could not be verified or connected. Open Settings to review setup.",
         ),
       );
     createWindow();

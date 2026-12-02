@@ -96,6 +96,11 @@ export interface RunsSurfaceProps {
    * a hit opens its run in the tree.
    */
   onOpen?: ((url: string) => void) | undefined;
+  /**
+   * Open Launch work (#1366): starting work is Runs' entry, not a setting. Absent where the
+   * app has no guided launch, and then the bar does not offer it.
+   */
+  onLaunch?: (() => void) | undefined;
 }
 
 /** A stable empty page, so the memos do not recompute before the data lands. */
@@ -130,7 +135,7 @@ function countLabel(shown: number, total: number): string {
   return countedOf(shown, total, "run");
 }
 
-export function RunsSurface({ connection, onCrumbs, open, onOpen }: RunsSurfaceProps): JSX.Element {
+export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: RunsSurfaceProps): JSX.Element {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [workflowId, setWorkflowId] = useState<string | undefined>(undefined);
   /* The instant is fixed when the range is chosen, so the read does not change under it. */
@@ -375,6 +380,12 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen }: RunsSurfaceP
       )}
 
       <div className="orca-runs__filters">
+        {/* First in the bar: the one control here that starts something rather than filters (#1366). */}
+        {onLaunch && (
+          <Button size="sm" onClick={onLaunch} data-launch-entry>
+            Launch work
+          </Button>
+        )}
         <input
           className={`orca-input ${textClass("mono-body")} orca-runs__text`}
           type="search"

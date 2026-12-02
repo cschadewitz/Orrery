@@ -15,7 +15,7 @@
 │  Plan      │                                           │                     │
 │  Workflows │                                           │                     │
 │  Agents    │                                           │                     │
-│  Config    │                                           │                     │
+│  Settings  │                                           │                     │
 │            │                                           │                     │
 ├────────────┴───────────────────────────────────────────┴─────────────────────┤
 │ status bar   ● connected · Connect to a daemon…            orca-daemon 0.9.4 │
@@ -67,7 +67,7 @@ boundary and none of them has to draw its own.
 | **Plan** | ⬡ | What is coming, why it is not moving, what it depends on | 2 — shipped in v0.5.0 (#170); the graph, risk and decision modes shipped in v0.6.0 (#171–#173) |
 | **Workflows** | ⑂ | What the workflows are, and changing them | Added with the editor (#181): the list, the viewer (#177) and the editor (#180–#182) |
 | **Agents** | ◉ | Who is doing the work and are they healthy | 1 read, 2 write — both shipped |
-| **Config** | ❋ | How the system is wired | 2 — shipped in v0.5.0 (#175, #266); the configuration studio, guided launch, templates and first-run setup in 0.7.0 |
+| **Settings** | ❋ | How the system is wired | 2 — shipped in v0.5.0 as Config (#175, #266); the configuration studio, templates and first-run setup in 0.7.0; named Settings in 0.9.0 (#1366) |
 | **Machines** | ❐ | What every daemon I run is doing, side by side | Added in 0.8.0 (#882): watched machines, read-only, one focused for writes |
 
 **Workflows is the sixth surface, added with the editor.** The design had five, with the
@@ -75,7 +75,7 @@ workflow viewer living under Config, reached only by link, from the palette, or 
 "the workflow it executes". That left a workflow nothing had run yet with no way to it from the
 rail. With no workflow named, the surface lists every registered workflow, with its version,
 size and whether a draft is open; **Open** is the viewer and **Edit** the editor. It sits after
-Plan, with the surfaces about work, so Agents and Config moved to `⌘5` and `⌘6`.
+Plan, with the surfaces about work, so Agents and Config (now Settings) moved to `⌘5` and `⌘6`.
 
 **Machines is the seventh, added for several daemons (#882).** Every other surface shows one
 daemon, the **focused** one, and every write in the app goes to it. Machines lists the focused
@@ -97,7 +97,8 @@ Risks, Decisions, Dependencies, Journal — with the risk matrix (#172), the dec
 (#173) and the dependency graph (#171) behind them. **The docked panel is a Plan surface as
 well as a Runs surface**: Plan owns what is in it and names it — "Work item" for the schedule
 row's inspector, "Risk" for a selected risk's status, held items and journal entries, and
-"Relationships" for the graph's inspector (blocked by, blocks, waive). Config is `orca.config.yaml` as a reviewed form over the schema the daemon describes, beside
+"Relationships" for the graph's inspector (blocked by, blocks, waive). Settings (called Config
+until 0.9.0, #1366; its id, `⌘6` and `orca://config` links are unchanged) is `orca.config.yaml` as a reviewed form over the schema the daemon describes, beside
 the raw file, with the permission sidecar as its second document. As of 0.7.0 it is the
 configuration studio: Save is reviewed and Apply is separate. As of 0.9.0 the form is short
 (#1362): each key has a label in words, a group and a tier in `config/structured-form/presentation.ts`.
@@ -107,11 +108,16 @@ Advanced keys sit under **Advanced** in named groups that are collapsed disclosu
 keys stay in the file, named where the file sets them. **Edit YAML**, the raw file, is under
 Advanced; the header's **Form** comes back from it. Each concept has one editing place (#1365):
 an agent's permissions — its configured rules, its fallthrough and the grants "allow always"
-wrote — are edited on Agents › Permissions, and Config's form and its Permissions section link
-there; an edit to a configured rule joins the settings draft and is saved through Config's
-review. Its header also opens **Launch
-work**, and the first-run setup and local diagnostics sections sit at its
-top (`60-implementation.md`, `90-setup-launch-and-maintenance.md`). The workflow viewer
+wrote — are edited on Agents › Permissions, and the Settings form and its Permissions section link
+there; an edit to a configured rule joins the settings draft and is saved through Settings'
+review. The first-run setup and local diagnostics sections sit at its
+top (`60-implementation.md`, `90-setup-launch-and-maintenance.md`).
+
+**Launch work is not a setting (#1366).** It used to be a button in Config's header and closed
+back to Config. Its entry is now the first control of the Runs filter bar and the palette's
+"Launch or recover work", both on `orca://launch`; while open it stands in the Runs list's
+place (the rail marks Runs), and closing it returns to the surface it was opened from. The
+rail's Runs leaves it for the list; its draft is kept by the launch provider either way. The workflow viewer
 (#177), where `orca://workflow/…` lands, moved to the Workflows surface with the editor. The
 Workflows surface has two tabs, **Workflows** and **Prompts** (#1380): prompt templates live
 beside the workflows whose steps use them, no longer behind a Config header button.
@@ -122,7 +128,7 @@ becomes the whole of it below 960px, where the rail collapses (`50-accessibility
 so the six are chosen to be told apart in greyscale at `--icon-md`: a solid diamond, three
 bars, a hollow hexagon, a fork, a ring round a dot, a radial burst. Attention carries the same ◆ the
 waiting status does, deliberately — the surface for what is waiting on a person is the one
-place that shape means the same thing twice. Config is radial rather than a cog because no
+place that shape means the same thing twice. Settings is radial rather than a cog because no
 OFL face ORCA bundles draws one (U+2699 is in neither Noto subset), and an OS cog would be a
 different drawing on each platform.
 
@@ -194,11 +200,11 @@ orca://gate/91c4                       attention surface, that gate focused, ans
 orca://item/auth-sso-epic              plan, that work item, explanation panel open
 orca://plan?mode=deps&focus=auth-sso   plan in the dependency graph, that node selected (#171)
 orca://artifact/spec.md@v3?run=7f3a2c  the docked panel, that artifact, version 3
-orca://launch                          guided launch on Config, including setup/recovery
-orca://config                          Config, the configuration document focused
-orca://config/permissions              Config, the permission sidecar focused
-orca://config/settings                 Config, the settings form rather than the YAML (#1365)
-orca://config/agents/claude-local      Config form, that agent's entry, its command focused (#1369)
+orca://launch                          Launch work on Runs, including setup/recovery (#1366)
+orca://config                          Settings, the configuration document focused
+orca://config/permissions              Settings, the permission sidecar focused
+orca://config/settings                 Settings, the settings form rather than the YAML (#1365)
+orca://config/agents/claude-local      Settings form, that agent's entry, its command focused (#1369)
 orca://workflow/ai-sdlc                workflow viewer, no run overlaid
 orca://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
 orca://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
@@ -228,7 +234,7 @@ one is worth keeping in mind before a new form is added:
   **`orca://workflow/…` is built as of #177** and lands on the viewer, now on the Workflows
   surface (#181), with `?run=` overlaying that run's path over the graph and `?edit` opening
   the editor on the workflow's draft. With no workflow named, the surface is the list of
-  workflows; Config (`⌘6`) is the configuration form and the raw file (Edit YAML), and `orca://config` or
+  workflows; Settings (`⌘6`) is the configuration form and the raw file (Edit YAML), and `orca://config` or
   `orca://config/permissions` focuses one of its two documents.
 - **`orca://agent/…` was missing.** The Agents surface shipped in v0.4.0 and the palette lists
   agents, and every palette entry has to hand back a canonical URL. Since #1369 it lands on the
@@ -286,16 +292,16 @@ yet, so a search is a bounded scan rather than a lookup.
 - **No dashboard.** There is no screen of aggregate charts. Every number in the status bar is
   a count you can click into.
 - **No global search screen.** Search lives in the palette and in per-surface filter fields.
-- **No settings screen separate from Config.** Application preferences (theme, one density for
+- **No settings screen separate from Settings.** Application preferences (theme, one density for
   every surface, automatic updates, which notification tiers notify, and one Reset layout for
-  dragged panes, #1359) are a section of the Config surface, stored separately from the ORCA YAML and
-  labelled as such, so there is one place to look. They save immediately and have no draft:
+  dragged panes, #1359) are the **App** section of the Settings surface, stored separately from the ORCA
+  YAML and labelled as such in one line (#1366), so there is one place to look. They save immediately and have no draft:
   they are the person's own window, not the workspace's configuration, and a Save button
   would imply a choice had not taken effect while it plainly had.
 
-  **Config shows two documents, and the second is not YAML (#266).** The ADR 0009 permission
+  **Settings shows two documents, and the second is not YAML (#266).** The ADR 0009 permission
   sidecar — `orca.permissions.json`, where an answer of "allow always" is written — is the
-  other document `config.get` returns, and Config renders it beside the YAML: each agent's
+  other document `config.get` returns, and Settings renders it beside the YAML: each agent's
   effective policy in evaluation order, every rule chipped `config` or `sidecar`, and the
   sidecar's own JSON in a second raw view. So the surface holds three things stored in three
   places, and each one says where it lives.

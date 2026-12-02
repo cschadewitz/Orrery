@@ -75,11 +75,11 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
   return (
     <section className="orca-config__section" aria-label="App preferences">
       <Text style="heading" as="h2">
-        App preferences — stored by the app, not in orca.config.yaml
+        App
       </Text>
+      {/* One line (#1366): where these live, and that there is nothing to save. */}
       <Text style="caption">
-        These are yours, not the workspace&apos;s: they are kept in this app&apos;s own preferences file and take effect
-        as you choose them. There is nothing to save.
+        Kept by this app, not in orca.config.yaml. They take effect as you choose them; there is nothing to save.
       </Text>
 
       {/* No `onShowRaw`: a preference has a key and no document on this screen to show it

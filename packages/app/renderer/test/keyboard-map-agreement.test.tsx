@@ -71,7 +71,7 @@ const KEYBOARD_MAP: readonly { scope: ShortcutScope; key: string; action: string
   { scope: "global", key: "Mod+3", action: "Plan" },
   { scope: "global", key: "Mod+4", action: "Workflows" },
   { scope: "global", key: "Mod+5", action: "Agents" },
-  { scope: "global", key: "Mod+6", action: "Config" },
+  { scope: "global", key: "Mod+6", action: "Settings" },
   { scope: "global", key: "Mod+\\", action: "Toggle the docked panel" },
   { scope: "global", key: "Mod+Shift+D", action: "Toggle density on the focused surface" },
   { scope: "global", key: "Mod+Shift+L", action: "Cycle theme" },
@@ -278,7 +278,7 @@ async function chromeOnConfig(): Promise<Harness> {
   editableConfig(fake);
   const h = harness();
   renderChrome(h);
-  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   const command = await screen.findByLabelText(/^Command/);
   fireEvent.change(command, { target: { value: "claude-code-next" } });
   // ⌘S saves a reviewed draft, so it is registered once the review is on screen (#1367).

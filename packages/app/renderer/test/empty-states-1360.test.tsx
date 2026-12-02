@@ -27,7 +27,7 @@ function mount(element: (onOpen: (url: string) => void) => JSX.Element): ReturnT
 
 /** The action is a real button: focusable, and pressed with Enter as a click. */
 function openConfig(): HTMLElement {
-  const action = screen.getByRole("button", { name: "Open Config" });
+  const action = screen.getByRole("button", { name: "Open Settings" });
   action.focus();
   expect(document.activeElement).toBe(action);
   fireEvent.click(action);

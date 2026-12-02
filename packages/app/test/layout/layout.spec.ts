@@ -6,7 +6,7 @@
  * - #1193: Runs titles keep at least twenty characters and Tree/Board/Search stay in the
  *   window at 800×600 and at 150% zoom.
  * - #1112: the overlap and clipping sites (Plan header, Risks pins, Decisions columns, the
- *   collapsed sidebar, the status bar, the Config view switcher after Launch work, the
+ *   collapsed sidebar, the status bar, the Settings view switcher after Launch work, the
  *   Launch work workflow menu, override keys).
  * - #1194: permission cards name their run and their age counts up.
  * - #1200: Launch work facts sit on their own lines, and an agent whose command is missing
@@ -326,9 +326,10 @@ test("#1112 at 800 the collapsed sidebar has no clipped label or sideways scroll
   await frame(...LARGE);
 });
 
-test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane, and a switcher that comes back", async () => {
+test("#1112 #1200 #1366 Launch work: facts on their own lines, a menu inside its pane, and a way back", async () => {
   await frame(...LARGE);
-  await surface("Config");
+  // Launch work's entry is on Runs since #1366, not in Settings.
+  await surface("Runs");
   await press("Launch work");
   const trigger = page.locator("button", { hasText: "Choose a workflow" }).first();
   await expect(trigger).toBeVisible({ timeout: 30_000 });
@@ -381,8 +382,13 @@ test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane,
   );
   for (const path of paths) expect(path.lines, path.text).toBeLessThanOrEqual(1);
 
-  // The view switcher is still there after Launch work: Form takes you back, and Edit YAML is
-  // under the form's Advanced (#1362).
+  // Closing Launch work returns to Runs, where it was opened (#1366); Settings' view switcher is
+  // where it always is: Form, and Edit YAML under the form's Advanced (#1362).
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Launch work workspace")).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "Filter runs" })).toBeVisible();
+  await surface("Settings");
   const form = page.getByRole("button", { name: "Form", exact: true }).first();
   await expect(form).toBeVisible();
   await form.click();
@@ -398,7 +404,7 @@ test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane,
 
 test("#1362 the settings form is short on the seeded workspace", async () => {
   await frame(1280, 900);
-  await surface("Config");
+  await surface("Settings");
   await press("Form");
   const advanced = page.getByRole("region", { name: "Advanced" });
   await expect(advanced).toBeVisible({ timeout: 30_000 });
@@ -504,7 +510,7 @@ test("#1112 every surface at a large window and 800×600, at 100%, 125% and 150%
   for (const [width, height] of [LARGE, [800, 600] as const]) {
     for (const zoom of [1, 1.25, 1.5]) {
       await frame(width, height, zoom);
-      for (const name of ["Attention", "Runs", "Plan", "Workflows", "Agents", "Config", "Machines"]) {
+      for (const name of ["Attention", "Runs", "Plan", "Workflows", "Agents", "Settings", "Machines"]) {
         await surface(name);
         const found = await page.evaluate(() => {
           /* What of an element the window can show: its box cut by every ancestor that clips,

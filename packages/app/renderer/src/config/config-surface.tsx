@@ -1,10 +1,10 @@
 /**
- * The Config surface: `orca.config.yaml` as the settings form and Edit YAML, with reviewed
+ * The Settings surface (id `config`, #1366): `orca.config.yaml` as the settings form and Edit YAML, with reviewed
  * Save and separate guarded Apply (`configuration-studio-surface.tsx`), and the sections
  * beside it. Every bridge the app ships with has a daemon target, so this is the only path:
  * the older flat form and its surface were removed with #1367.
  */
-import type { JSX, ReactNode } from "react";
+import type { JSX } from "react";
 import type { ConnectionState } from "@orca/design";
 import type { ConfigDocument } from "@orca/protocol";
 import { ConfigurationStudioSurface } from "./configuration-studio-surface.js";
@@ -29,9 +29,6 @@ export interface ConfigSurfaceProps {
   openForm?: boolean;
   /** Open an `orca://` URL: an agent's permissions, which are edited on Agents (#1365). */
   onOpen?: (url: string) => void;
-  launch?: ReactNode;
-  onLaunch?: () => void;
-  onCloseLaunch?: () => void;
   /** "Connect an agent" (#1371), beside the agents list's add action in the form. */
   onConnectAgent?: () => void;
   /** `orca://config/agents/<id>` (#1369): the form, landed on that agent's entry. */
@@ -44,9 +41,6 @@ export function ConfigSurface({
   openRequest,
   openForm,
   onOpen,
-  launch,
-  onLaunch,
-  onCloseLaunch,
   onConnectAgent,
   agentEntry,
 }: ConfigSurfaceProps): JSX.Element {
@@ -54,9 +48,6 @@ export function ConfigSurface({
   return (
     <ConfigurationStudioSurface
       connection={connection}
-      {...(launch ? { launch } : {})}
-      {...(onLaunch ? { onLaunch } : {})}
-      {...(onCloseLaunch ? { onCloseLaunch } : {})}
       {...(onConnectAgent ? { onConnectAgent } : {})}
       {...(open ? { open } : {})}
       {...(openRequest ? { openRequest } : {})}

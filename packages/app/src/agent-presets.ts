@@ -388,7 +388,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       {
         key: "args",
         label: "Arguments",
-        help: "Separated by spaces. Edit them one by one in Config if one contains a space.",
+        help: "Separated by spaces. Edit them one by one in Settings if one contains a space.",
         kind: "text",
         required: false,
       },

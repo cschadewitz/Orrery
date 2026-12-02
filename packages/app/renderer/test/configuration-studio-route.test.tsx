@@ -321,12 +321,12 @@ function setup({
   cleanupFns.push(fake.install());
   const h = harness("darwin", bridge.preferences);
   cleanupFns.push(h.dispose);
-  /* The app's route, as App.tsx hands it to Config: a launch route or a config document. */
-  let route!: (next: { launch?: boolean; open?: ConfigDocument }) => void;
+  /* The app's route, as App.tsx hands it to Settings: a config document. Launch work is on Runs since #1366. */
+  let route!: (next: { open?: ConfigDocument }) => void;
   const opened: string[] = [];
   function Navigation() {
     const [config, setConfig] = useState(true);
-    const [current, setCurrent] = useState<{ launch?: boolean; open?: ConfigDocument }>(open ? { open } : {});
+    const [current, setCurrent] = useState<{ open?: ConfigDocument }>(open ? { open } : {});
     route = (next) => act(() => setCurrent(next));
     return (
       <>
@@ -337,9 +337,6 @@ function setup({
             onOpen={(url) => opened.push(url)}
             {...(current.open ? { open: current.open, openRequest: current } : {})}
             {...(agentEntry ? { agentEntry } : {})}
-            {...(current.launch
-              ? { launch: <section aria-label="Guided launch" />, onCloseLaunch: () => route({}) }
-              : {})}
           />
         ) : (
           <p>Runs surface</p>
@@ -359,7 +356,7 @@ function setup({
     fake,
     writes,
     opened,
-    route: (next: { launch?: boolean; open?: ConfigDocument }) => route(next),
+    route: (next: { open?: ConfigDocument }) => route(next),
     changeTarget: () => {
       target = {
         ...target,
@@ -839,23 +836,6 @@ describe("the settings form comes first on Config (#1356)", () => {
     f.route({ open: "permissions" });
     expect(await screen.findByLabelText("orca.permissions.json")).toBeTruthy();
   });
-
-  it("reaches the permissions file from Launch work, keeping the config draft", async () => {
-    const f = setup();
-    await screen.findByRole("group", { name: "Configuration" });
-    const header = screen.getByRole("group", { name: "View" });
-    fireEvent.change(command(), { target: { value: "retained-command" } });
-    f.route({ launch: true });
-    expect(screen.getByRole("region", { name: "Guided launch" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Permissions" })).toBeNull();
-    f.route({ open: "permissions" });
-    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
-    await waitFor(() => expect(document.activeElement).toBe(file));
-    expect(screen.queryByRole("region", { name: "Guided launch" })).toBeNull();
-    expect(command().value).toBe("retained-command");
-    // The same Config, not a fresh mount: its header is the element it was before Launch work.
-    expect(screen.getByRole("group", { name: "View" })).toBe(header);
-  });
 });
 
 describe("permissions edited in one place (#1365)", () => {
@@ -875,7 +855,7 @@ describe("permissions edited in one place (#1365)", () => {
     fireEvent.click(within(configured).getByRole("button", { name: "Remove configured rule 2" }));
     // Nothing is written from Agents: the settings draft holds it, saved through Configuration's review.
     expect(f.writes).toHaveLength(0);
-    fireEvent.click(within(configured).getByRole("button", { name: "Review and save on Configuration" }));
+    fireEvent.click(within(configured).getByRole("button", { name: "Review and save in Settings" }));
     expect(f.opened.at(-1)).toBe("orca://config/settings");
 
     // The route lands on Configuration with the edit still in its draft.

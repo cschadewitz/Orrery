@@ -53,7 +53,7 @@ describe("app preferences", () => {
   it("are labelled as the app's, and are written the moment they are chosen", async () => {
     renderConfig();
     const section = await screen.findByRole("region", { name: "App preferences" });
-    expect(within(section).getByText("App preferences — stored by the app, not in orca.config.yaml")).toBeTruthy();
+    expect(within(section).getByText("App")).toBeTruthy();
 
     fireEvent.click(within(section).getByRole("button", { name: "Theme" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "dark" }));

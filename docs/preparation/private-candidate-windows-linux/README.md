@@ -84,7 +84,7 @@ above, and what these pages do about each:
      Save/export only: the UI shows source, byte count, remaining lifetime and tail-loss
      disclosure, then **Choose destination** and a separate **Save report**.
    - Production capture is hard-disabled (`DIAGNOSTICS_PRODUCTION_ENABLED = false`). The
-     Config section says so.
+     Settings section says so.
    - Linux packages ship no `resources/native` (#779).
    - **Here:** reports are text only. Testers leave diagnostics off and send no exports.
      Coordinator gate G8 re-checks the flag at the candidate commit, and the test pins
