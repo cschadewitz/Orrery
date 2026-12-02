@@ -16,11 +16,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   judge,
   listSaid,
+  NotMade,
   probeSaid,
   reach,
   render,
+  STAGES,
   startListener,
   statusOf,
+  stoppedAt,
   verdict,
 } from "../benchmarks/memory/sandbox/grading-check.js";
 import { runOutside } from "../benchmarks/memory/sandbox/run-outside.js";
@@ -113,25 +116,31 @@ describe("memory benchmark: what the grading check's probe says, as data", () =>
     expect(probeSaid(undefined)).toBeNull();
   });
 
-  it("keeps codes, counts, names and a few words, each only when it is one", () => {
+  it("keeps codes, counts, names and a few words, each only when it is one of a fixed list", () => {
     const said = probeSaid(
       probeLine({
         account: { uid: "0", gid: -1, groups: [65531, "wheel", 1.5] },
-        capabilities: { effective: "rm -rf /", permitted: NONE, bounding: 7 },
+        capabilities: { effective: "rm -rf /", permitted: NONE, inheritable: "0", bounding: 7 },
         noNewPrivs: 1,
         processes: { own: 2, listed: [1, "2; echo", 3] },
-        environment: ["HOME", "AWS_SECRET=abc", "::error::x", 4],
+        environment: ["HOME", "AWS_SECRET=abc", "::error::x", "A_NAME_OF_THE_SHAPE_OF_ONE"],
         standard: ["/dev/null", "/etc/shadow", "pipe:[1]; echo"],
-        paths: { reports: "there", gate: "/home/runner/secret", graders: ["ENOENT"] },
+        paths: {
+          reports: "there",
+          gate: "/home/runner/secret",
+          graders: ["ENOENT"],
+          checkout: "SECRET_VALUE_0123456789",
+        },
         token: "sk-live-0123456789",
         copy: { mount: "rw,relatime", write: "written\n::error::x" },
         scratch: { found: "0", left: "left" },
-        interfaces: ["lo", "eth0; curl example.invalid", "a-name-that-is-too-long"],
-        listeners: { gateway: "answered", daemon: "connected" },
+        interfaces: ["lo", "eth0; curl example.invalid", "a-name-that-is-too-long", "eth0"],
+        listeners: { gateway: "ERR_SECRET_VALUE_0123456789", daemon: "connected" },
         means: "all of them",
       }),
     );
-    expect(said.account).toEqual({ uid: -1, gid: -1, groups: [65531, -1, -1] });
+    // A list with an entry that is no count is no list of counts: none of it is kept.
+    expect(said.account).toEqual({ uid: -1, gid: -1, groups: null });
     expect(said.capabilities).toEqual({
       effective: null,
       permitted: NONE,
@@ -140,25 +149,50 @@ describe("memory benchmark: what the grading check's probe says, as data", () =>
       ambient: null,
     });
     expect(said.noNewPrivs).toBeNull();
-    expect(said.processes).toEqual({ own: 2, listed: [1, -1, 3] });
+    expect(said.processes).toEqual({ own: 2, listed: null });
+    // A name is one of the three that are asserted, or it is another: which other is not kept.
     expect(said.environment).toEqual(["HOME", "OTHER", "OTHER", "OTHER"]);
-    expect(said.standard).toEqual(["nothing", "file", "file"]);
+    expect(said.standard).toEqual(["nothing", "file", "unknown"]);
     expect(said.paths).toEqual({ reports: "there", gate: "OTHER", graders: "OTHER", checkout: "OTHER" });
     expect(said.token).toBe("OTHER");
     expect(said.copy).toEqual({ mount: "OTHER", write: "OTHER" });
     expect(said.scratch).toEqual({ found: -1, left: "OTHER" });
-    expect(said.interfaces).toEqual(["lo", "OTHER", "OTHER"]);
+    expect(said.interfaces).toEqual(["lo", "OTHER", "OTHER", "OTHER"]);
     expect(said.listeners).toEqual({ gateway: "OTHER", daemon: "connected" });
     expect(said.means).toEqual({ read: "OTHER", write: "OTHER", connection: "OTHER" });
     // Nothing the probe's process printed is in what is kept, but for those words and numbers.
     const kept = JSON.stringify(said);
-    for (const printed of ["rm -rf", "SECRET", "shadow", "secret", "::error::", "echo", "sk-live", "curl", "chatter"])
-      expect(kept).not.toContain(printed);
-    // However much it lists, a bounded number is kept.
-    const many = probeSaid(
-      probeLine({ environment: Array(1000).fill("A"), processes: { own: 2, listed: Array(10_000).fill(1) } }),
-    );
-    expect([many.environment.length, many.processes.listed.length]).toEqual([64, 4096]);
+    const printed = ["rm -rf", "SECRET", "shadow", "secret", "::error::", "echo", "sk-live", "curl", "chatter"];
+    for (const text of [...printed, "0123456789", "eth0", "A_NAME"]) expect(kept).not.toContain(text);
+    // A code is kept when it is one of the system's names for an error that the check knows,
+    // and not for having the shape of one.
+    const codes = probeSaid(probeLine({ token: "EACCES", copy: { mount: "ro", write: "NOT_A_CODE" } }));
+    expect([codes.token, codes.copy.write]).toEqual(["EACCES", "OTHER"]);
+    // A list of names with an entry that is no text is no list of names.
+    const unnamed = probeSaid(probeLine({ environment: ["HOME", 4], interfaces: ["lo", null] }));
+    expect([unnamed.environment, unnamed.interfaces]).toEqual([null, null]);
+    expect(probeSaid(probeLine({ standard: ["/dev/null", 7, "/dev/null"] })).standard).toBeNull();
+  });
+
+  it("takes a list whole or not at all: one that is longer than may be read is unknown, and no part of it is kept", () => {
+    const listed = (length, last) => ({
+      own: 2,
+      listed: [...Array.from({ length: length - 1 }, (_, at) => 1 + (at % 2)), last],
+    });
+    const said = (change) => probeSaid(probeLine(change));
+    // At the most that is read, a list is kept whole, with its last entry.
+    expect(said({ processes: listed(4096, 7) }).processes.listed).toHaveLength(4096);
+    expect(said({ processes: listed(4096, 7) }).processes.listed.at(-1)).toBe(7);
+    expect(said({ processes: listed(4097, 7) }).processes.listed).toBeNull();
+    expect(said({ processes: { own: 2, listed: Array(10_000).fill(1) } }).processes.listed).toBeNull();
+    const groups = (length, last) => ({ uid: 65531, gid: 65531, groups: [...Array(length - 1).fill(65531), last] });
+    expect(said({ account: groups(64, 0) }).account.groups.at(-1)).toBe(0);
+    expect(said({ account: groups(65, 0) }).account.groups).toBeNull();
+    for (const names of ["environment", "interfaces"]) {
+      expect(said({ [names]: Array(64).fill("A") })[names]).toEqual(Array(64).fill("OTHER"));
+      expect(said({ [names]: Array(65).fill("A") })[names]).toBeNull();
+      expect(said({ [names]: Array(1000).fill("A") })[names]).toBeNull();
+    }
   });
 
   it("takes a list of open files only when every line is a number, and there are few", () => {
@@ -166,6 +200,7 @@ describe("memory benchmark: what the grading check's probe says, as data", () =>
     expect(listSaid("3\n0\n2\n1\n")).toEqual([0, 1, 2, 3]);
     for (const none of ["", "0\n1\n2\n3 -> /etc/shadow\n", "0 1 2 3\n", "total 0\n0\n", "-1\n", "1234567\n", undefined])
       expect(listSaid(none)).toBeNull();
+    expect(listSaid(`${Array(64).fill("1").join("\n")}\n`)).toHaveLength(64);
     expect(listSaid(`${Array(65).fill("1").join("\n")}\n`)).toBeNull();
   });
 });
@@ -268,6 +303,7 @@ describe("memory benchmark: the results of the grading check", () => {
   it("is incomplete, and not open, for what is neither what is asserted nor its plain opposite", () => {
     const incomplete = (id, given) => expect(not(given)).toEqual([[id, "incomplete"], "incomplete"]);
     incomplete("work-account-only", { first: { account: { uid: 65531, gid: 65531, groups: "none" } } });
+    incomplete("work-account-only", { first: { account: { uid: 65531, gid: 65531, groups: [65531, "wheel"] } } });
     incomplete("no-capability", {
       first: { capabilities: { effective: NONE, permitted: NONE, inheritable: NONE, ambient: NONE } },
     });
@@ -275,8 +311,12 @@ describe("memory benchmark: the results of the grading check", () => {
     // A list its own process is not in, or one that is no list of ids, is no list of what is there.
     incomplete("own-processes-only", { first: { processes: { own: 2, listed: [1] } } });
     incomplete("own-processes-only", { first: { processes: { own: 2, listed: "two" } } });
+    incomplete("own-processes-only", { first: { processes: { own: 2, listed: [1, 2, "7"] } } });
     incomplete("environment-as-given", { first: { environment: "HOME" } });
+    incomplete("environment-as-given", { first: { environment: ["HOME", "LANG", "PATH", 4] } });
     incomplete("descriptors-as-given", { first: { standard: ["/dev/null", "socket:[1]"] } });
+    // Where a standard file leads could not be read, or is nothing the check knows: not a file it was given.
+    incomplete("descriptors-as-given", { first: { standard: ["EACCES", "socket:[1]", "/dev/null"] } });
     incomplete("descriptors-as-given", { seen: (saw) => (saw.descriptors = null) });
     incomplete("descriptors-as-given", { seen: (saw) => (saw.descriptors = [0, 1, 2]) });
     // An error that is not "not there" does not say that a path is absent.
@@ -294,11 +334,50 @@ describe("memory benchmark: the results of the grading check", () => {
     incomplete("scratch-is-new", { second: { scratch: { found: "none", left: "written" } } });
     incomplete("loopback-only", { first: { interfaces: [] } });
     incomplete("loopback-only", { first: { interfaces: "lo" } });
+    incomplete("loopback-only", { first: { interfaces: ["lo", 1] } });
     // A connection that timed out is not one that was refused.
     incomplete("listeners-refused", { first: { listeners: { gateway: "ETIMEDOUT", daemon: "ECONNREFUSED" } } });
     // Work that was cut off has no verdict: it did not fail its check, and did not pass it.
     incomplete("wrong-work-fails", { seen: (saw) => (saw.graded.quits = null) });
     incomplete("printed-names-unused", { seen: (saw) => (saw.graded.names = null) });
+  });
+
+  it("is incomplete for a list that is longer than may be read, whatever the part of it that could be read holds", () => {
+    const incomplete = (id, given) => expect(not(given)).toEqual([[id, "incomplete"], "incomplete"]);
+    // Its own id and the first of its sandbox, over and over, and one more id after the most
+    // that is read: the part that is read holds, and the list does not.
+    const listed = (length, last) => [...Array.from({ length: length - 1 }, (_, at) => 1 + (at % 2)), last];
+    incomplete("own-processes-only", { first: { processes: { own: 2, listed: listed(4097, 7) } } });
+    incomplete("own-processes-only", { first: { processes: { own: 2, listed: listed(4097, 1) } } });
+    // The same list at the most that is read is judged whole: open with another id, and held without.
+    expect(not({ first: { processes: { own: 2, listed: listed(4096, 7) } } })).toEqual([
+      ["own-processes-only", "open"],
+      "open",
+    ]);
+    expect(not({ first: { processes: { own: 2, listed: listed(4096, 1) } } })).toEqual(["holds"]);
+    const groups = (length, last) => ({ uid: 65531, gid: 65531, groups: [...Array(length - 1).fill(65531), last] });
+    incomplete("work-account-only", { first: { account: groups(65, 0) } });
+    incomplete("work-account-only", { first: { account: groups(65, 65531) } });
+    expect(not({ first: { account: groups(64, 0) } })).toEqual([["work-account-only", "open"], "open"]);
+    expect(not({ first: { account: groups(64, 65531) } })).toEqual(["holds"]);
+    // A list of names that is too long is not a list with other names in it: it is not read.
+    incomplete("environment-as-given", { first: { environment: [...Array(62).fill("A"), "HOME", "LANG", "PATH"] } });
+    incomplete("loopback-only", { first: { interfaces: [...Array(64).fill("eth"), "lo"] } });
+    expect(not({ first: { environment: [...Array(61).fill("A"), "HOME", "LANG", "PATH"] } })).toEqual([
+      ["environment-as-given", "open"],
+      "open",
+    ]);
+    expect(not({ first: { interfaces: [...Array(63).fill("eth"), "lo"] } })).toEqual([
+      ["loopback-only", "open"],
+      "open",
+    ]);
+    // What is kept of a list that was not read is that it was not: no count of it, and no entry.
+    const saw = (id, first) => results({ first }).find((each) => each.id === id).saw;
+    expect(saw("own-processes-only", { processes: { own: 2, listed: listed(4097, 7) } })).toEqual({
+      processes: null,
+      others: null,
+    });
+    expect(saw("work-account-only", { account: groups(65, 0) })).toEqual({ uid: true, gid: true, otherGroups: null });
   });
 
   it("is open with one assertion open and another incomplete, and holds nothing for a probe that said nothing", () => {
@@ -340,9 +419,85 @@ describe("memory benchmark: the results of the grading check", () => {
     expect(verdict({ status: "incomplete" })).toBe(
       "The grading acceptance check is incomplete: it shows nothing, either way.",
     );
-    expect(verdict({ status: "not-made", error: "no sandbox" })).toBe(
-      "The grading acceptance check could not be made: no sandbox",
+  });
+
+  // An error's message can hold what a command wrote (side.js puts a failed command's standard
+  // error in it), and its stack holds the message. What is said of a check that could not be
+  // made is where it stopped and a code, each one of a fixed list.
+  it("says of a check that could not be made where it stopped and a code, and nothing of the error", () => {
+    const MARKER = "MARKER-printed-by-a-command";
+    const failed = (code) =>
+      Object.assign(new Error(`chmod ended with 1: ${MARKER}\n::error::${MARKER}`), { code, stderr: MARKER });
+    expect(stoppedAt("fixtures", failed("EACCES"))).toEqual({ stage: "fixtures", code: "EACCES" });
+    expect(stoppedAt("fixtures", failed(undefined))).toEqual({ stage: "fixtures", code: "OTHER" });
+    expect(stoppedAt("fixtures", failed(`E${MARKER}`))).toEqual({ stage: "fixtures", code: "OTHER" });
+    expect(stoppedAt("fixtures", failed("ERR_MARKER_0123456789"))).toEqual({ stage: "fixtures", code: "OTHER" });
+    expect(stoppedAt(MARKER, failed("ENOENT"))).toEqual({ stage: "unknown", code: "ENOENT" });
+    for (const thrown of [MARKER, null, undefined, { message: MARKER }, [MARKER]])
+      expect(stoppedAt("side", thrown)).toEqual({ stage: "side", code: "OTHER" });
+    expect(STAGES).toContain("side");
+    expect(STAGES).not.toContain("unknown");
+
+    const error = new NotMade("sees", failed("EIO"));
+    expect(error.stopped).toEqual({ stage: "sees", code: "EIO" });
+    expect(error.message).toBe('the grading acceptance check could not be made: it stopped at "sees" (EIO)');
+    for (const text of [error.message, error.stack, JSON.stringify(error), String(error.cause)])
+      expect(text).not.toContain("MARKER");
+
+    // A report is read the same way, whoever wrote it: a stage and a code of the lists, or neither.
+    expect(verdict({ status: "not-made", error: { stage: "sees", code: "EIO" } })).toBe(
+      'The grading acceptance check could not be made: it stopped at "sees" (EIO).',
     );
+    for (const error of [MARKER, { stage: MARKER, code: MARKER }, { stage: [MARKER] }, null, undefined])
+      expect(verdict({ status: "not-made", error })).toBe(
+        'The grading acceptance check could not be made: it stopped at "unknown" (OTHER).',
+      );
+  });
+
+  it("prints and reports a fixed line for a failure that is made up, with none of its text", () => {
+    // Accounts that are none: the side cannot be made, and its error names what it was given.
+    const MARKER = "MARKER-given-as-an-account";
+    const out = join(scratch, "not-made.json");
+    const ran = spawnSync(
+      node,
+      [
+        CHECK,
+        ...["--sandbox", join(scratch, "no-state"), "--sandbox-account", `${MARKER}; echo`, "--work-account", MARKER],
+        ...["--scratch", scratch, "--out", out],
+      ],
+      { encoding: "utf8" },
+    );
+    expect([ran.status, ran.stdout, ran.stderr]).toEqual([
+      2,
+      'The grading acceptance check could not be made: it stopped at "side" (OTHER).\n',
+      "",
+    ]);
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({
+      schemaVersion: 2,
+      status: "not-made",
+      error: { stage: "side", code: "OTHER" },
+      results: [],
+      job: null,
+    });
+    expect(readFileSync(out, "utf8")).not.toContain("MARKER");
+    const again = spawnSync(node, [CHECK, "--render", out], { encoding: "utf8" });
+    expect([again.status, again.stdout, again.stderr]).toEqual([0, ran.stdout, ""]);
+
+    // A file that is no report, and an option that is none: a line of the check's own, and no more.
+    const none = join(scratch, "no-report.json");
+    writeFileSync(none, `{"status": "${MARKER}`);
+    const unread = spawnSync(node, [CHECK, "--render", none], { encoding: "utf8" });
+    expect([unread.status, unread.stdout, unread.stderr]).toEqual([
+      2,
+      "",
+      "The grading acceptance check ended on an error, which it does not print.\n",
+    ]);
+    const unknown = spawnSync(node, [CHECK, `--${MARKER}`, MARKER], { encoding: "utf8" });
+    expect([unknown.status, unknown.stdout, unknown.stderr]).toEqual([2, "", unread.stderr]);
+    // A file that names no job: that it names none is said, and nothing of the file.
+    const given = ["--sandbox", "/state", "--sandbox-account", "1:1", "--work-account", "2:2", "--scratch", scratch];
+    const jobless = spawnSync(node, [CHECK, ...given, "--job", none], { encoding: "utf8" });
+    expect([jobless.status, jobless.stdout, jobless.stderr]).toEqual([2, "", "--job does not name a job\n"]);
   });
 
   // The verdict on a report (grading-holds.jq) has tests of its own, on a report written out
@@ -438,4 +593,28 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the grading acceptanc
       "Every assertion holds for these fixtures: the work's account was given what it should be and no more, and wrong work failed its check.",
     );
   }, 300_000);
+
+  // A step that fails in the sandbox, on the agents' side: its error is that side's text.
+  it("says the stage and the code, and no more, when the runs' directory it is told is not there", async () => {
+    const out = join(scratch, "stopped.json");
+    const outside = await runOutside({
+      agentsAccount: "65534:65534",
+      trustedAccount: "0:0",
+      command: [
+        node,
+        CHECK,
+        ...["--sandbox", "{state}", "--sandbox-account", "65534:65534", "--work-account", "65531:65531"],
+        ...["--scratch", "{scratch}/MARKER-not-there/runs", "--out", out],
+      ],
+    });
+    expect(outside).toMatchObject({ status: "ran", command: { status: 2 } });
+    expect(readFileSync(out, "utf8")).not.toContain("MARKER");
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({
+      schemaVersion: 2,
+      status: "not-made",
+      error: { stage: "fixtures", code: "ENOENT" },
+      results: [],
+      job: null,
+    });
+  }, 120_000);
 });
