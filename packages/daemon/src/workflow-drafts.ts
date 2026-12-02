@@ -1660,17 +1660,17 @@ function fromValidatorPath(path: string): { path: string; graph: DraftGraphPath;
 }
 
 /** The schema of each built-in node type, to say which of a node's own fields is wrong (#1376). */
-const BUILTIN_NODE_SCHEMAS: Record<string, z.ZodType> = {
-  start: StartNodeSchema,
-  end: EndNodeSchema,
-  agent: AgentNodeSchema,
-  decision: DecisionNodeSchema,
-  gate: GateNodeSchema,
-  set: SetNodeSchema,
-  loop: LoopNodeSchema,
-  parallel: ParallelNodeSchema,
-  subworkflow: SubworkflowNodeSchema,
-};
+const BUILTIN_NODE_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
+  ["start", StartNodeSchema],
+  ["end", EndNodeSchema],
+  ["agent", AgentNodeSchema],
+  ["decision", DecisionNodeSchema],
+  ["gate", GateNodeSchema],
+  ["set", SetNodeSchema],
+  ["loop", LoopNodeSchema],
+  ["parallel", ParallelNodeSchema],
+  ["subworkflow", SubworkflowNodeSchema],
+]);
 
 /**
  * A node is one of several types, so when a field of a built-in node is wrong the union reports
@@ -1703,7 +1703,8 @@ function fieldIssues(
           : undefined;
     let node: unknown = raw;
     for (const step of prefix ?? []) node = isPlainObject(node) ? node[step as string] : undefined;
-    const schema = isPlainObject(node) && typeof node.type === "string" ? BUILTIN_NODE_SCHEMAS[node.type] : undefined;
+    const schema =
+      isPlainObject(node) && typeof node.type === "string" ? BUILTIN_NODE_SCHEMAS.get(node.type) : undefined;
     const own = prefix && schema?.safeParse(node);
     if (!prefix || !own || own.success) {
       const type = isPlainObject(node) ? node.type : undefined;

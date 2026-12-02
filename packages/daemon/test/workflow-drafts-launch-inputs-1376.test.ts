@@ -243,6 +243,18 @@ edges:
     ).toEqual([{ path: "nodes.l.body.graph.nodes.a.vars", node: "a", graph: [{ node: "l" }] }]);
   });
 
+  it("says a type an object inherits is not a node type, rather than throwing", () => {
+    for (const type of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"])
+      expect(validateDraft(workflow(`  d: { type: "${type}" }`), "w", {})).toEqual([
+        expect.objectContaining({
+          severity: "error",
+          path: "nodes.d.type",
+          node: "d",
+          message: expect.stringMatching(/is not a node type/),
+        }),
+      ]);
+  });
+
   it("says a misspelt type is not a node type", () => {
     expect(validateDraft(workflow("  d: { type: agnet }"), "w", {})).toEqual([
       expect.objectContaining({
