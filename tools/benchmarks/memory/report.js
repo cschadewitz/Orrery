@@ -66,6 +66,14 @@
  * Three reasons are qualify.js's to name and never the harness's (`from: "qualify"`). What
  * the reasons of a report with evidence have to be, given its rows, is checked here.
  *
+ * A report of this schema holds nothing the row of `counts` could be judged from: no proxy's
+ * count and no gateway's is in it or among its evidence's files. So that row holds in no valid
+ * report (`UNJUDGED_ROWS`): one that says it does makes a claim with nothing behind it, and is
+ * not a valid report. Every valid report therefore names a reason against its cost
+ * (`no-boundary-check` without evidence, `no-count-comparison` with it), and none qualifies
+ * for the gate, which counts only valid reports (gate.js). The comparison of the counts comes
+ * with a schema that holds what it is made from.
+ *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
  * an object of fields; a field ending in `?` may be null. `validateReport` checks a report
  * against it strictly (an unknown field is a problem) and then checks what a shape cannot say.
@@ -97,6 +105,11 @@ export const EVIDENCE_FILES = {
 export const EVIDENCE_ROWS = [...Object.keys(EVIDENCE_FILES), "counts"];
 /** The rows that all have to hold for `no-boundary-check` not to be named. */
 export const BOUNDARY_ROWS = ["boundary", "outside", "install", "report"];
+/**
+ * The rows nothing can judge in a report of this schema, because the report and the files of
+ * its evidence hold nothing they would be judged from. Such a row holds in no valid report.
+ */
+export const UNJUDGED_ROWS = ["counts"];
 
 /**
  * Every reason a figure of a report is diagnostic: the figures it `keeps` from qualifying and
@@ -312,7 +325,8 @@ export function runVersions(run) {
  * the harness's own: it names `no-boundary-check` and none of qualify.js's reasons. With it,
  * each of qualify.js's reasons is named exactly when its row did not hold, and
  * `no-boundary-check` exactly when one of `BOUNDARY_ROWS` did not. A row holds only among
- * files of one job, so no row but `counts` holds where the evidence names no job.
+ * files of one job, so no row holds where the evidence names no job. And a row of
+ * `UNJUDGED_ROWS` does not hold at all: nothing in a report of this schema shows it.
  */
 function evidenceProblems(report) {
   const problems = [];
@@ -334,6 +348,11 @@ function evidenceProblems(report) {
     if (evidence.holds[row] && (digest === null || evidence.job === null))
       problems.push(`report.evidence.holds.${row}: a row holds only of a file that is there, among files of one job`);
   }
+  for (const row of UNJUDGED_ROWS)
+    if (evidence.holds[row])
+      problems.push(
+        `report.evidence.holds.${row}: a report of this schema holds nothing that row is judged from, so it does not hold`,
+      );
   for (const reason of QUALIFY_REASONS) {
     const { row } = DIAGNOSTIC_REASONS[reason];
     if (named.has(reason) === evidence.holds[row])

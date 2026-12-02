@@ -521,9 +521,13 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     no cost qualifies.
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
-  give the same report, byte for byte. No report counts for the gate today, since none has a
-  cost that qualifies. Before one can, the gate has to make it again from the run's artifact,
-  which is not built ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence").
+  give the same report, byte for byte. A report of this schema holds nothing the row of the
+  counts could be judged from, so that row holds in no valid report: one that says it does,
+  with or without the reason named, is not a valid report. No report counts for the gate
+  today, since no valid one has a cost that qualifies and the gate counts only valid reports
+  ([The gate](#the-gate)). Before one can, the counts have to be compared under a schema that
+  holds what they are compared from, and the gate has to make the report again from the run's
+  artifact. Neither is built ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence").
 
 Everything that differs between two identical runs (wall times, run and request ids, the
 machine, the time of recording) is under a key named `volatile`. `stable(report)` removes
@@ -552,3 +556,13 @@ arm has produced a number. `gate.js` computes the verdict from the scheduled run
 
 `reasons` says in words what stopped the latest run from counting, and `configurations` holds
 the figures that were compared. The scheduled workflow (#1392) is what will call it.
+
+The verdict is two things, kept apart in `gate.js`. The arithmetic is what a report's figures
+say against the thresholds (`compareRun`) and how many passes in a row that makes
+(`streaksOf`); it says nothing of whether a report counts, and its tests are on figures that
+are made up. What counts is `evaluateRun`'s to say: only a report that `validateReport` takes
+and whose cost, leaks and grades all qualify. A report that is not valid is not compared at
+all, and its one reason is `the report is not a valid report (<n> wrong with it)`.
+`evaluateGate` is both together. Since no valid report has a cost that qualifies
+([The report](#the-report), `evidence`), `evaluateGate` passes on no history today, whatever
+the figures are and whatever a report says of itself, and a test holds it to that.
