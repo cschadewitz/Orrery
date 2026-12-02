@@ -48,7 +48,11 @@ export function StatusBar({ connection }: StatusBarProps): JSX.Element {
         </Text>
       ) : null}
       {connection.orcaVersion ? (
-        <span>orca-daemon {connection.orcaVersion}</span>
+        /* The last thing in the bar gives way with an ellipsis, the whole of it in the tooltip,
+           rather than being cut mid-version at the window's edge (#1558). */
+        <span className="orca-truncate" title={`orca-daemon ${connection.orcaVersion}`}>
+          orca-daemon {connection.orcaVersion}
+        </span>
       ) : (
         <span className="orca-faint">no daemon</span>
       )}

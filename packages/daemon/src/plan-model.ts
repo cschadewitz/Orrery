@@ -345,9 +345,13 @@ export class PlanModel {
    * `plans.list`: every plan in the store with its counts. One schedule per plan, which is
    * what `counts` costs; a store holds a handful of plans, not a run's worth.
    */
-  async plansList(): Promise<PlansListResult> {
+  async plansList(
+    /** Which plans the caller may see (#366): applied before any plan's view is built. */
+    allowed?: (plan: { id: string; key: string }) => boolean,
+  ): Promise<PlansListResult> {
     const asOf = this.clock.isoNow();
-    const plans = await this.svc.listPlans();
+    // A plan the caller may not see costs it nothing: no snapshot, no schedule, no failure.
+    const plans = (await this.svc.listPlans()).filter((p) => !allowed || allowed(p));
     plans.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     const views: PlanView[] = [];
     for (const p of plans) views.push(await this.planView(p.id, new PlanPass(this.svc, this.orc, asOf)));

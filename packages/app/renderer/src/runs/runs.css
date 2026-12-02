@@ -19,6 +19,10 @@
   min-height: 0;
   /* The surface's width, for the narrow layout below the two columns (#1193). */
   container: runs / inline-size;
+  /* Where the window is shorter than the split's floor below, the surface scrolls as a whole,
+     filter bar and all, rather than letting a list collapse or run under the status bar
+     (#1557). Taller than that nothing here overflows and each list scrolls only itself. */
+  overflow-y: auto;
 }
 
 /* ---------- the filter bar ---------- */
@@ -71,7 +75,14 @@
       clamp(var(--pane-min-side), 40%, var(--panel-width))
     );
   flex: 1;
-  min-height: 0;
+  /* The floors of the two stacked lists (#1557). The tree keeps its head and two rows, the
+     stacked-pane floor every split uses; the timeline keeps its kind bar, its head and at least
+     two events on top of that. Without them the fractions below share whatever is left, and at
+     175% on a 1280×800 screen that was nothing: the timeline drew zero rows. */
+  --runs-tree-min: var(--pane-min-stack);
+  --runs-timeline-min: calc(var(--pane-min-stack) + 2 * var(--row-h));
+  --runs-left-min: calc(var(--runs-tree-min) + var(--splitter-thickness) + var(--runs-timeline-min));
+  min-height: var(--runs-left-min);
 }
 /* A grid of rows rather than a flex column, for the boundary's sake: the tree's share of this
    column was `flex: 2` against the timeline's `flex: 3`, and a ratio is not something a length
@@ -81,7 +92,9 @@
    keeps the floor of zero a `flex` item had and cannot be pushed out by a deep tree. */
 .orca-runs__left {
   display: grid;
-  grid-template-rows: var(--pane-runs-tree, minmax(0, 3fr)) auto minmax(0, 2fr);
+  grid-template-rows:
+    var(--pane-runs-tree, minmax(var(--runs-tree-min), 3fr)) auto
+    minmax(var(--runs-timeline-min), 2fr);
   /* One column, and it is the column's width - never its content's. Left implicit, the track
      is `auto`, whose floor is the widest row's min-content: tree rows do not wrap (rule 9), so
      a detail pane dragged wide pushed this column past its own track and the tree's rows,
@@ -115,8 +128,11 @@
   .orca-runs__split > .orca-runs__detail {
     display: none;
   }
+  /* The tree and timeline keep their floors here too, and the detail under them its own
+     stacked-pane floor; a window too short for all three scrolls the surface (#1557). */
   .orca-runs__split[data-run] {
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: minmax(var(--runs-left-min), 3fr) minmax(var(--pane-min-stack), 2fr);
+    min-height: calc(var(--runs-left-min) + var(--pane-min-stack));
   }
   .orca-runs__split[data-run] > .orca-runs__detail {
     display: block;
@@ -130,9 +146,12 @@
 .orca-runs__tree {
   min-height: 0;
 }
+/* A state that is taller than its pane scrolls inside it rather than running on under the
+   next pane or the status bar: "No run selected" at 150% in an 800px window did (#1558). */
 .orca-runs__tree-state,
 .orca-runs__timeline-state {
   min-height: 0;
+  overflow-y: auto;
 }
 .orca-runs__timeline-pane {
   display: flex;
@@ -181,7 +200,7 @@
   text-overflow: ellipsis;
 }
 /* The title is the last column to give way (#1193). Below the widths here the agent column
-   goes first, then the duration, so a row keeps at least twenty characters of its title —
+   goes first, so a row keeps at least twenty characters of its title —
    about 13em of mono — rather than dropping the title to keep the metadata. The tree is the
    container, so a dragged split counts the same as a narrow window or a zoomed one. */
 .orca-runs__tree {
@@ -195,9 +214,12 @@
     display: none;
   }
 }
+/* Narrower still, the duration stays and the title gives way to it (#1558): at 200% in an
+   800px window the duration column was dropped altogether, which left every row of the tree
+   reading the same. The title keeps whatever is left and truncates as it always does. */
 @container runs-tree (max-width: 30em) {
-  .orca-runs__dur {
-    display: none;
+  .orca-runs__name {
+    min-width: 0;
   }
 }
 /* A step that never ran has no status, and its placeholder holds the status column open by

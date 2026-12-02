@@ -109,6 +109,21 @@ describe("a principal scoped to one plan", () => {
     await expect(call(bot, "plan.get", { planId: f.planId })).resolves.toMatchObject({ plan: { key: "sso" } });
   });
 
+  it("builds no view of a hidden plan, so it cannot slow or fail the scoped list", async () => {
+    const { f, other, call, bot, owner } = await setup();
+    const read = f.plan.snapshot.bind(f.plan);
+    const snapshot = vi.spyOn(f.plan, "snapshot");
+    await call(bot, "plans.list");
+    expect(snapshot.mock.calls.map(([id]) => id)).toEqual([f.planId]);
+    // A hidden plan whose read fails does not take the scoped list down with it.
+    snapshot.mockImplementation(async (id) => {
+      if (id === other.id) throw new Error("hidden plan store unreadable");
+      return read(id);
+    });
+    await expect(call(bot, "plans.list")).resolves.toMatchObject({ plans: [{ key: "sso" }] });
+    await expect(call(owner, "plans.list")).rejects.toThrow("hidden plan store unreadable");
+  });
+
   it("gets for another plan exactly what a plan that does not exist gets", async () => {
     const { other, call, bot, owner, audit } = await setup();
     const same = (r: Refusal, id: string) => ({ ...r, message: r.message.replace(id, "ID") });

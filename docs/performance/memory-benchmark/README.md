@@ -251,7 +251,7 @@ backend sent, how many the proxy began to answer and how many answers arrived wh
 or not the proxy's count agreed, so that the comparison can be made again from files.
 `run.js` starts no proxy and is given no key. The scheduled job starts one for each provider
 whose key is set (`.github/workflows/memory-benchmark.yml`; [CREDENTIALS.md](CREDENTIALS.md),
-"The scheduled job"), and no key is set yet. The job "Memory benchmark stand-in" starts a
+"The scheduled job"). The job "Memory benchmark stand-in" starts a
 stand-in proxy, which holds no key. A run that is given no proxy uses the backends below and
 has no cost.
 
@@ -492,7 +492,12 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   A run that could not even make its own directory is `incomplete` with `setup` like any
   other, so the runs made before it stay in the report. A run that was not started because
   the command's time was up (`--stop-after-minutes`) is `incomplete` with `timeout`, names no
-  request, and none of its requests ran: nothing was made for it and no model was asked. Only a name that does not exist (a
+  request, and none of its requests ran: nothing was made for it and no model was asked. A
+  run in which a provider's proxy refused a call for its spend ceiling is `incomplete` with
+  `accounting` at the request it happened in, and every run after it that would call through
+  that proxy is `incomplete` with `accounting`, names no request, and none of its requests
+  ran: the harness starts none there by rule, and does not find out whether a cheaper call
+  would still have fitted. Only a name that does not exist (a
   task, configuration or arm) or a seed that is not a whole number stops the benchmark, and
   it does so before the first run starts.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's

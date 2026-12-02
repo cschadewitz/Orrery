@@ -21,9 +21,9 @@ import { childBundle } from "@orca/testing/child-bundle";
 
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
-import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { ceilingReached, refusedForCeiling, runBenchmark } from "../benchmarks/memory/harness.js";
 import { countProblems, eventsOf, hostedBackend } from "../benchmarks/memory/hosted-backend.js";
-import { startStandInProxy } from "../benchmarks/memory/provider-proxy.js";
+import { SPEND_CEILING, startStandInProxy, worstCaseMicroUsd } from "../benchmarks/memory/provider-proxy.js";
 import { stable, validateReport } from "../benchmarks/memory/report.js";
 import { STAND_IN_MODEL, standInModel } from "../benchmarks/memory/stand-in/model.js";
 
@@ -693,9 +693,10 @@ describe("a run that is given a proxy", () => {
   /**
    * A stand-in provider that answers as the run's own stand-in model would, a stand-in proxy
    * in front of it, and the options of a run that is given that proxy. `answer(n, usual)`
-   * may answer the provider's n-th call with something else.
+   * may answer the provider's n-th call with something else, and `ceilingMicroUsd` is the
+   * proxy's spend ceiling where the usual one, which no run here reaches, is not wanted.
    */
-  async function hostedRun(name, { seed = 3, answer = (n, usual) => usual() } = {}) {
+  async function hostedRun(name, { seed = 3, answer = (n, usual) => usual(), ceilingMicroUsd } = {}) {
     const task = loadDefinitions(definitionDirs).tasks.get("smoke");
     let model = null;
     let requestIndex = 0;
@@ -706,7 +707,7 @@ describe("a run that is given a proxy", () => {
       };
       return answer(upstream.seen.length, usual);
     });
-    const proxy = await proxyFor(upstream, { prices: { [STAND_IN_MODEL]: PLAIN } });
+    const proxy = await proxyFor(upstream, { prices: { [STAND_IN_MODEL]: PLAIN }, ceilingMicroUsd });
     const options = {
       definitionDirs,
       tasks: ["smoke"],
@@ -825,6 +826,137 @@ describe("a run that is given a proxy", () => {
     2 * RUN_TIMEOUT,
   );
 
+  /**
+   * What a run of the smoke task costs, request by request, and the worst case of one of its
+   * calls: read from a run under a ceiling it does not reach. The stand-in answers the same
+   * way every time, so a second run costs what this one did.
+   */
+  async function usualRun(name) {
+    const { upstream, options } = await hostedRun(name);
+    const report = await runBenchmark(options);
+    const [run] = report.runs;
+    expect([run.status, run.failure]).toEqual(["complete", null]);
+    const caps = [...new Set(upstream.seen.map((got) => JSON.parse(got.body).max_tokens))];
+    expect(caps).toHaveLength(1);
+    return {
+      costs: run.requests.map((request) => request.costMicroUsd),
+      calls: run.requests.map((request) => request.modelCalls),
+      cap: caps[0],
+      worst: worstCaseMicroUsd(PLAIN, caps[0]),
+    };
+  }
+
+  it(
+    "fails for accounting when the proxy refuses a call for its spend ceiling, keeps what was spent, and starts no agent after it",
+    async () => {
+      const { costs, calls, worst } = await usualRun("ceiling-usual");
+      expect(costs).toHaveLength(2);
+      // Room for every call of the first request and for none of the second: the first call
+      // of the second request comes when the first request's cost is spent, and with it the
+      // call's worst case is one millionth of a dollar over.
+      const { upstream, proxy, options } = await hostedRun("ceiling", { ceilingMicroUsd: costs[0] + worst - 1 });
+      const report = await runBenchmark({ ...options, seeds: [3, 4] });
+      expect(validateReport(report)).toEqual([]);
+      const [run, next] = report.runs;
+      const refused = proxy.state().refused[SPEND_CEILING];
+      expect(refused).toBeGreaterThan(0);
+      expect(proxy.state()).toMatchObject({ stopped: null, refused: { [SPEND_CEILING]: refused } });
+      expect(run.status).toBe("incomplete");
+      // Whatever the agent made of the refusal, the run says what it was.
+      expect(run.failure).toEqual({
+        request: "farewell",
+        reason: "accounting",
+        message: `the anthropic proxy refused ${refused} call${refused === 1 ? "" : "s"} of this request for its spend ceiling`,
+      });
+      expect(run.failure.message).toBe(refusedForCeiling("anthropic", refused));
+      // The first request ran as it does under any ceiling, and what both cost is known: the
+      // second was forwarded nothing.
+      expect(run.requests.map((each) => [each.id, each.status, each.costMicroUsd])).toEqual([
+        ["greeting", "ran", costs[0]],
+        ["farewell", "error", 0],
+      ]);
+      expect(upstream.seen).toHaveLength(calls[0]);
+      expect(proxy.state().spentMicroUsd).toBe(costs[0]);
+      // What the run handed over is the calls that were forwarded and the ones that were refused,
+      // each answered whole: a refusal is an answer too.
+      const sent = calls[0] + refused;
+      expect(run.calls.anthropic).toEqual({ sent, started: sent, complete: sent });
+
+      // The run after it, in the same benchmark, is not started on that proxy: no agent, no call.
+      expect([next.key.seed, next.status]).toEqual([4, "incomplete"]);
+      expect(next.failure).toEqual({ request: null, reason: "accounting", message: ceilingReached("anthropic") });
+      expect(next.failure.message).toBe(
+        "the anthropic proxy has refused a call for its spend ceiling, and no run is started on it after that",
+      );
+      expect(next.requests.every((request) => request.status === "not-run")).toBe(true);
+      expect(next.calls).toEqual({});
+      // Nor is one in a benchmark started later: the proxy's own count says it.
+      const later = await runBenchmark({ ...options, scratch: join(scratch, "ceiling-later") });
+      expect(later.runs.map((made) => made.failure)).toEqual([
+        { request: null, reason: "accounting", message: ceilingReached("anthropic") },
+      ]);
+      expect(upstream.seen).toHaveLength(calls[0]);
+      expect(proxy.state()).toMatchObject({ spentMicroUsd: costs[0], refused: { [SPEND_CEILING]: refused } });
+    },
+    4 * RUN_TIMEOUT,
+  );
+
+  it(
+    "fails a request for accounting that came to its own end while a call was refused for the spend ceiling",
+    async () => {
+      const { costs, calls, cap, worst } = await usualRun("ceiling-foreign-usual");
+      // Room for every call of the first request, as above. Two calls like the run's own, made
+      // on the socket itself when the first request has run, are the ones that find none.
+      const { upstream, proxy, options } = await hostedRun("ceiling-foreign", {
+        ceilingMicroUsd: costs[0] + worst - 1,
+      });
+      let made = false;
+      const report = await runBenchmark({
+        ...options,
+        hooks: {
+          ...options.hooks,
+          requestRan: async () => {
+            if (made) return;
+            made = true;
+            for (let n = 0; n < 2; n++) {
+              const direct = request({
+                socketPath: proxy.socketPath,
+                path: "/v1/messages",
+                method: "POST",
+                agent: false,
+              });
+              direct.end(JSON.stringify({ model: STAND_IN_MODEL, max_tokens: cap, messages: [] }));
+              const [answered] = await once(direct, "response");
+              answered.resume();
+              await once(answered, "end");
+              expect(answered.statusCode).toBe(403);
+            }
+          },
+        },
+      });
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect(proxy.state().refused).toEqual({ [SPEND_CEILING]: 2 });
+      // The first request had come to its end, with nothing of its own refused, and is the one
+      // that failed: calls were refused for the ceiling while it ran, and it says how many.
+      expect(run.status).toBe("incomplete");
+      expect(run.failure).toEqual({
+        request: "greeting",
+        reason: "accounting",
+        message: "the anthropic proxy refused 2 calls of this request for its spend ceiling",
+      });
+      expect(run.requests.map((each) => [each.id, each.status, each.success])).toEqual([
+        ["greeting", "error", null],
+        ["farewell", "not-run", null],
+      ]);
+      // Every call the request made was forwarded and answered: it was no call of the request's
+      // own that was refused, and the run had not failed before the proxy's count was read.
+      expect(upstream.seen).toHaveLength(calls[0]);
+      expect(run.calls.anthropic).toEqual({ sent: calls[0], started: calls[0], complete: calls[0] });
+    },
+    3 * RUN_TIMEOUT,
+  );
+
   it(
     "fails for accounting when the proxy counted a call the run did not make",
     async () => {
@@ -875,7 +1007,7 @@ describe("a run that is given a proxy", () => {
   );
 
   it(
-    "fails at setup when a proxy's state cannot be read, or is another proxy's",
+    "fails at setup when a proxy's state cannot be read, is another proxy's, or does not say what it refused",
     async () => {
       const { upstream, proxy, options } = await hostedRun("no-state");
       const failureWith = async (stateFile, name) => {
@@ -897,6 +1029,25 @@ describe("a run that is given a proxy", () => {
         request: null,
         reason: "setup",
         message: "the state file given for anthropic is another proxy's",
+      });
+      // A state that does not say what the proxy refused is not one that says it refused nothing.
+      const { refused: _counts, ...silent } = proxy.state();
+      const said = [undefined, null, [], "none", 0, { [SPEND_CEILING]: -1 }, { [SPEND_CEILING]: 0.5 }, { other: "1" }];
+      for (const [n, refused] of said.entries()) {
+        const state = join(scratch, `refused-state-${n}.json`);
+        await writeFile(state, JSON.stringify(refused === undefined ? silent : { ...silent, refused }));
+        expect([n, await failureWith(state, `no-state-c${n}`)]).toEqual([
+          n,
+          { request: null, reason: "setup", message: "the anthropic proxy's state has no counts of what it refused" },
+        ]);
+      }
+      // One that says it refused a call for its spend ceiling is believed, whoever wrote it.
+      const spent = join(scratch, "spent-state.json");
+      await writeFile(spent, JSON.stringify({ ...silent, refused: { [SPEND_CEILING]: 1 } }));
+      expect(await failureWith(spent, "no-state-d")).toEqual({
+        request: null,
+        reason: "accounting",
+        message: ceilingReached("anthropic"),
       });
       expect(upstream.seen).toEqual([]);
     },
