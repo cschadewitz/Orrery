@@ -1970,7 +1970,8 @@ export function workflowRefs(workflow: WorkflowDefinition, target: string): { us
           hit = ref(node.forEach.body) || hit;
           const chosen = node.forEach.workflow;
           if (chosen !== undefined) {
-            const literal = /^\s*(['"])([^'"]*)\1\s*$/.exec(chosen);
+            // No backslash: the expression lexer decodes escapes, so only a plain literal is decided here.
+            const literal = /^\s*(['"])([^'"\\]*)\1\s*$/.exec(chosen);
             if (!literal) {
               if (!hit) dynamic.push(at);
             } else if (literal[2] === target) hit = true;

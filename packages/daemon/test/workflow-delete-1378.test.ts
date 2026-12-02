@@ -276,10 +276,14 @@ describe("workflowRefs", () => {
   other:
     type: parallel
     forEach: { items: "=vars.list", workflow: "'keep'" }
+  escaped:
+    type: parallel
+    forEach: { items: "=vars.list", workflow: '"o\\x6cd"' }
 `,
       ),
       "lit.yaml",
     );
-    expect(workflowRefs(literal, "old")).toEqual({ uses: ["named"], dynamic: [] });
+    // One with an escape is left to the lexer, so it stays unchecked.
+    expect(workflowRefs(literal, "old")).toEqual({ uses: ["named"], dynamic: ["escaped"] });
   });
 });
