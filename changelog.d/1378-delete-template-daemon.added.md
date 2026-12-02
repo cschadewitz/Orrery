@@ -1,1 +1,1 @@
-The daemon can delete a prompt template file (`templates.delete`, protocol 2.21). It refuses while any workflow step still uses the template and names those steps, so nothing that runs today breaks.
+- **protocol, daemon:** `templates.delete` (protocol 2.21): delete a prompt template file. The daemon refuses while any workflow step still uses the template and names those uses; `validateOnly` returns that review without deleting.
