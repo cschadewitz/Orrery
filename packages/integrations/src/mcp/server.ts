@@ -4,6 +4,7 @@ import { z } from "zod";
 import { OrcaError } from "@orca/core";
 import {
   ProtocolFault,
+  discoveredOperations,
   OperatorPageParamsSchema,
   OPERATOR_MAX_RESULT_BYTES,
   HOST_RESOURCE_LIMITS,
@@ -129,7 +130,7 @@ export const OPERATOR_TOOLS: readonly ToolEntry[] = [
   },
 ];
 const allowed = (tool: ToolEntry, discovery: OperatorDiscovery) =>
-  discovery.operations.includes(MCP_OPERATIONS[tool.operation].method) &&
+  discoveredOperations(discovery).includes(MCP_OPERATIONS[tool.operation].method) &&
   (!tool.collection || discovery.collections.includes(tool.collection));
 const inputSchema = (tool: ToolEntry) =>
   tool.collection ? OperatorPageParamsSchema.omit({ collection: true }) : MCP_OPERATIONS[tool.operation].input;

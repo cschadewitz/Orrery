@@ -306,7 +306,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods`: a 2.35 client never calls it, and the app asks it only of a daemon that
  * lists it, falling back to its own computer's look-up otherwise.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 36 };
+/**
+ * 2.37 (#1378) adds `templates.delete` (a `config.write` command): delete a saved prompt
+ * template that no step or template uses, refused with the uses named otherwise. It follows
+ * 2.36 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
+ * calls it, and the app offers Delete only to a daemon that lists it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 37 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

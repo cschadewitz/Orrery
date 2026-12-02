@@ -34,7 +34,7 @@ import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeErro
 import { RecoveryIntentController, RecoveryIntents, recoveryTarget } from "./recovery-intents.js";
 import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
 import type { LaunchReview, PreflightParams } from "../configuration-launch-contract.js";
-import { RunsAdmitResultSchema, ServerPathSchema } from "@orca/protocol";
+import { RunsAdmitResultSchema, ServerPathSchema, discoveredOperations } from "@orca/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -459,7 +459,7 @@ const intents = new AdmissionIntentController(intentJournal, async () => {
   const found = await captured.call("operator.discover", {}, intentDiscovery);
   workspace.assertEpoch(target.epoch);
   if (
-    !found.operations.includes("runs.admit") ||
+    !discoveredOperations(found).includes("runs.admit") ||
     !target.identity ||
     found.target.workspaceId !== target.identity.workspaceId ||
     found.target.instanceId !== target.identity.instanceId
@@ -522,7 +522,7 @@ const recoveryIntents = new RecoveryIntentController(
     const found = await captured.call("operator.discover", {}, intentDiscovery);
     workspace.assertEpoch(target.epoch);
     if (
-      !found.operations.includes("runs.recover") ||
+      !discoveredOperations(found).includes("runs.recover") ||
       !target.identity ||
       found.target.workspaceId !== target.identity.workspaceId ||
       found.target.instanceId !== target.identity.instanceId

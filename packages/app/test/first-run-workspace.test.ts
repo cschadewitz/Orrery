@@ -6,7 +6,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAINTENANCE_RUNTIME_METHOD, PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import {
+  MAINTENANCE_RUNTIME_METHOD,
+  OperatorDiscoverySchema,
+  PROTOCOL_VERSION,
+  discoveredOperations,
+  type HelloResult,
+} from "@orca/protocol";
+import { z } from "zod";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
@@ -307,6 +314,17 @@ it.skipIf(typeof process.getuid !== "function")(
       assertCurrent: () => owner.assertEpoch(0),
     });
     expect(owner.currentFirstRun(selected)).toBe(true);
+    // #1378: the full grant's discovery still parses under the schema a client before 2.37
+    // shipped (no `allOperations`, at most 100 `operations`), and a current client sees the
+    // methods added since through `allOperations`.
+    const raw = await owner.client.call("operator.discover", {}, z.unknown(), false);
+    const previous = OperatorDiscoverySchema.omit({ allOperations: true }).parse(raw);
+    expect(previous.operations.length).toBeLessThanOrEqual(100);
+    expect(previous.operations).toContain("operator.admitRun");
+    expect(previous.operations).not.toContain("templates.delete");
+    const current = OperatorDiscoverySchema.parse(raw);
+    expect(discoveredOperations(current)).toContain("templates.delete");
+    expect(current.allOperations).toEqual(expect.arrayContaining(current.operations));
     expect(await owner.client.hello("first-run-evidence", false)).toMatchObject({
       processId: (await start.mock.results[0]!.value).pid,
       storeDir: join(selected, ".orca"),

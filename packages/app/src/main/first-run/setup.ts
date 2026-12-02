@@ -26,7 +26,12 @@ import { dirname, join, isAbsolute } from "node:path";
 import { z } from "zod";
 import type { FirstRunReview, FirstRunStatus } from "../../first-run-contract.js";
 import type { ConnectionCandidate } from "../connection-target.js";
-import { OperatorDiscoverySchema, ConfigGetResultSchema, FirstRunConfigSchema } from "@orca/protocol";
+import {
+  OperatorDiscoverySchema,
+  discoveredOperations,
+  ConfigGetResultSchema,
+  FirstRunConfigSchema,
+} from "@orca/protocol";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../../first-run-sample.js";
 import {
   type DirectoryIdentity,
@@ -601,7 +606,7 @@ export class FirstRunSetup {
           found.authentication !== "credential" ||
           found.target.workspaceId !== hello.identity.workspaceId ||
           found.target.instanceId !== hello.identity.instanceId ||
-          !found.operations.includes("operator.admitRun")
+          !discoveredOperations(found).includes("operator.admitRun")
         )
           throw unexpectedDaemon();
         await this.verify(receipt);
