@@ -126,6 +126,14 @@ export const RunSummaryViewSchema = z.object({
    * and draft revision it simulated, so a client can tell when later edits made it stale.
    */
   dryRun: z.object({ definitionRevision: z.string(), draftRevision: z.number().int().optional() }).optional(),
+  /**
+   * Protocol 2.14 (#365): the verified principal that started this run, from its
+   * `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
+   * a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
+   */
+  startedBy: z.object({ principalId: z.string() }).optional(),
+  /** Protocol 2.14 (#365): the verified principal that cancelled this run, likewise. */
+  cancelledBy: z.object({ principalId: z.string() }).optional(),
 });
 export type RunSummaryView = z.infer<typeof RunSummaryViewSchema>;
 

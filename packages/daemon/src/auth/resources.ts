@@ -8,10 +8,12 @@
  * inheritance rule, and it is the only one: nothing is reachable through a link that its own
  * root would not grant.
  *
- * What a run *is* - its workflow and its parent - never changes once `run.created` is
- * written, so it is cached; who *owns* a root is read from `OwnershipStore` every time. An
- * unrestricted principal is never resolved at all: it can see everything, so the guard
- * passes its calls straight through and the models answer exactly as they always have.
+ * What a run *is* - its workflow, its parent and who started it - never changes once
+ * `run.created` is written, so it is cached; who *owns* a root is read from `OwnershipStore`
+ * every time, and must agree with the principal on the root's `run.created.actor` when the
+ * log records one (#365). An unrestricted principal is never resolved at all: it can see
+ * everything, so the guard passes its calls straight through and the models answer exactly as
+ * they always have.
  */
 import type { OrcaEvent } from "@orca/core";
 import type { OwnershipStore } from "./ownership.js";
@@ -20,6 +22,8 @@ import { isUnrestricted, workflowAllowed, type Principal } from "./principal.js"
 export interface RunFacts {
   workflowId: string;
   parentRunId?: string | undefined;
+  /** The verified principal on the run's `run.created.actor` (#365); absent on older logs. */
+  startedBy?: string | undefined;
 }
 
 /**
@@ -56,7 +60,11 @@ export function orchestratorResolver(source: ResolverSource): ResourceResolver {
     async run(runId) {
       const [first] = await source.eventsRange(runId, { limit: 1 });
       if (!first || first.type !== "run.created") return undefined;
-      return { workflowId: first.payload.workflowId, parentRunId: first.payload.parentRunId };
+      return {
+        workflowId: first.payload.workflowId,
+        parentRunId: first.payload.parentRunId,
+        startedBy: first.payload.actor?.principalId,
+      };
     },
     async inputRun(requestId) {
       return (await source.pendingInputs()).find((r) => r.id === requestId)?.runId;
@@ -80,6 +88,8 @@ const MAX_CACHED = 50_000;
 export interface RunRoot {
   rootRunId: string;
   workflowId: string;
+  /** The root's `run.created.actor` principal, when its log records one (#365). */
+  startedBy?: string | undefined;
 }
 
 export class RunAccess {
@@ -117,7 +127,12 @@ export class RunAccess {
     for (let depth = 0; depth < MAX_DEPTH; depth++) {
       const facts = await this.factsOf(id);
       if (!facts) return undefined;
-      if (!facts.parentRunId) return { rootRunId: id, workflowId: facts.workflowId };
+      if (!facts.parentRunId)
+        return {
+          rootRunId: id,
+          workflowId: facts.workflowId,
+          ...(facts.startedBy !== undefined ? { startedBy: facts.startedBy } : {}),
+        };
       id = facts.parentRunId;
     }
     return undefined;
@@ -136,7 +151,22 @@ export class RunAccess {
 
   rootAllows(principal: Principal, root: RunRoot): boolean {
     if (!workflowAllowed(principal.scope, root.workflowId)) return false;
-    return principal.scope.runs === "all" || this.ownership.owner(root.rootRunId) === principal.id;
+    if (principal.scope.runs === "all") return true;
+    const owner = this.ownerOf(root);
+    return owner !== undefined && owner === principal.id;
+  }
+
+  /**
+   * Who owns a root for visibility. The durable `ownership.json` record decides, as it always
+   * has: it is written before execution starts, and `OwnershipStore.forget` can correct it,
+   * which an immutable log line cannot. The root's `run.created.actor` (#365) is a second
+   * witness: when it names a different principal, the root is owned by nobody rather than by
+   * either. A log from before actors were recorded names nobody and changes nothing.
+   */
+  ownerOf(root: RunRoot): string | undefined {
+    const recorded = this.ownership.owner(root.rootRunId);
+    if (recorded === undefined) return undefined;
+    return root.startedBy === undefined || root.startedBy === recorded ? recorded : undefined;
   }
 
   /** Whether `ancestor` is `runId` or one of its ancestors - "this run and its descendants". */

@@ -616,7 +616,11 @@ export class Authorizer {
       for (const row of last.runs) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
-        this.runs.learn(row.id, { workflowId: row.workflowId, parentRunId: row.parentRunId });
+        this.runs.learn(row.id, {
+          workflowId: row.workflowId,
+          parentRunId: row.parentRunId,
+          startedBy: row.startedBy?.principalId,
+        });
         rows.push(row);
       }
       offset += last.runs.length;

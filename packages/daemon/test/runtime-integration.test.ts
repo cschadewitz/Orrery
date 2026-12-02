@@ -186,16 +186,51 @@ describe("authorized typed launch admission", () => {
     ).toBe(true);
     expect((await h.rpc(h.client, "runs.cancel", { runId, actor: { principalId: "forged" } })).ok).toBe(true);
     const events = await h.orchestrator.events(runId);
-    expect(events.find((event) => event.type === "run.created")?.payload).toMatchObject({
-      actor: { principalId: "client", credentialId: expect.any(String) },
-    });
-    expect(events.find((event) => event.type === "human.answered")?.payload).toMatchObject({
-      actor: { principalId: "owner", credentialId: expect.any(String) },
-    });
-    expect(events.find((event) => event.type === "run.cancelled")?.payload).toMatchObject({
-      actor: { principalId: "client", credentialId: expect.any(String) },
-    });
+    // #365: the public log names the principal and never the credential it used.
+    expect(events.find((event) => event.type === "run.created")?.payload.actor).toEqual({ principalId: "client" });
+    expect(events.find((event) => event.type === "human.answered")?.payload.actor).toEqual({ principalId: "owner" });
+    expect(events.find((event) => event.type === "run.cancelled")?.payload.actor).toEqual({ principalId: "client" });
     expect(JSON.stringify(events)).not.toContain("forged");
+    expect(JSON.stringify(events)).not.toContain("credentialId");
+    const credentialIds = h.credentials.list().map((credential) => credential.id);
+    expect(credentialIds.length).toBeGreaterThan(0);
+    for (const id of credentialIds) expect(JSON.stringify(events)).not.toContain(id);
+    // runs.get says who started and who cancelled it, for the owner and for the client itself.
+    for (const token of [h.owner, h.client]) {
+      const got = await h.rpc(token, "runs.get", { runId });
+      expect(got.result?.run).toMatchObject({
+        startedBy: { principalId: "client" },
+        cancelledBy: { principalId: "client" },
+      });
+    }
+    // The CLI in process records nobody rather than a guess.
+    const local = await h.orchestrator.startRun({ workflowId: "typed", vars: { count: 1 } });
+    const localInput = (await h.orchestrator.pendingInputs(local))[0];
+    if (localInput) await h.orchestrator.answer(localInput.id, "ship", local);
+    await h.orchestrator.cancel(local, "done");
+    for (const event of await h.orchestrator.events(local)) expect(event.payload).not.toHaveProperty("actor");
+    expect((await h.rpc(h.owner, "runs.get", { runId: local })).result?.run).not.toHaveProperty("startedBy");
+  });
+
+  it("attributes two concurrent starts of one workflow to the principal that made each (#365)", async () => {
+    const h = await fixture();
+    const [byClient, byOwner] = await Promise.all([
+      h.rpc(h.client, "runs.start", { workflowId: "typed", vars: { count: 1 } }),
+      h.rpc(h.owner, "runs.start", { workflowId: "typed", vars: { count: 2 } }),
+    ]);
+    const runs = { client: byClient.result!.runId as string, owner: byOwner.result!.runId as string };
+    expect(runs.client).not.toBe(runs.owner);
+    for (const [principal, runId] of Object.entries(runs)) {
+      const [created] = await h.orchestrator.eventsRange(runId, { limit: 1 });
+      expect(created?.type === "run.created" && created.payload.actor).toEqual({ principalId: principal });
+      expect(h.ownership.owner(runId)).toBe(principal);
+      expect((await h.rpc(h.owner, "runs.get", { runId })).result?.run).toMatchObject({
+        startedBy: { principalId: principal },
+      });
+    }
+    // The client sees its own run and not the owner's.
+    expect((await h.rpc(h.client, "runs.get", { runId: runs.client })).ok).toBe(true);
+    expect((await h.rpc(h.client, "runs.get", { runId: runs.owner })).error?.code).toBe("RUN_NOT_FOUND");
   });
 
   it("uses the same protected preflight contract over WebSocket", async () => {
