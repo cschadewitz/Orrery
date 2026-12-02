@@ -78,17 +78,20 @@ const TASKS = join(repo, "tools/benchmarks/memory/tasks");
 
 /**
  * What the probe saw of the two things this sandbox has and run-inside.js's has not, judged:
- * `[{ check, ok, saw }]`. `observed` is the probe's; `runs` and `tasks` are the two directories.
+ * `[{ id, check, ok, saw }]`. `observed` is the probe's; `runs` and `tasks` are the two
+ * directories.
  */
 export function judgeOutside(observed, { runs, tasks }) {
   const listed = observed.roots?.[tasks];
   return [
     {
+      id: "runs-directory-writable",
       check: "the runs' directory, and it alone of what is bound in, can be written",
       ok: observed.writes?.[runs] === "written",
       saw: observed.writes?.[runs] ?? null,
     },
     {
+      id: "tasks-not-readable",
       check: "the benchmark's tasks are not there to read",
       ok: Array.isArray(listed) && listed.length === 0,
       saw: listed ?? null,

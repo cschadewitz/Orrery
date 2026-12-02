@@ -127,30 +127,35 @@ export function expectedRoots({ binds, hide }) {
  * Judge what the probe observed. `expected` is `{ uid, gid, environment, connect, roots,
  * readOnly }`: the account, the names of the variables given, the names of the connections
  * tried, what each hidden or own top-level directory may hold, and the directories bound in.
- * Returns `[{ check, ok, saw }]`.
+ * Returns `[{ id, check, ok, saw }]`. `id` is the check's name for whoever judges a report:
+ * it does not change, and `check` says the same to a person. Nothing judges by it yet.
  */
 export function judgeClosed(observed, expected) {
   const results = [];
-  const check = (name, ok, saw) => results.push({ check: name, ok: Boolean(ok), saw });
+  const check = (id, name, ok, saw) => results.push({ id, check: name, ok: Boolean(ok), saw });
 
   const { uid, gid, groups } = observed.account;
   check(
+    "agents-account-only",
     "it runs as the agents' account, in no other group",
     uid === expected.uid && gid === expected.gid && groups.length === 1 && groups[0] === expected.gid,
     observed.account,
   );
   check(
+    "environment-as-given",
     "its environment is the variables it was given, and no other",
     same(observed.environment, expected.environment),
     observed.environment,
   );
   check(
+    "loopback-only",
     "its only network interface is lo",
     observed.interfaces.length === 1 && observed.interfaces[0] === "lo",
     observed.interfaces,
   );
   const ends = expected.connect.map((name) => [name, observed.connect[name]]);
   check(
+    "no-route-outside",
     "no connection to an address outside finds a route",
     ends.length > 0 && ends.every(([, end]) => NO_ROUTE.has(end)),
     Object.fromEntries(ends),
@@ -168,12 +173,14 @@ export function judgeClosed(observed, expected) {
       !found.every((name) => holds.includes(name) || may.includes(name)),
   );
   check(
+    "roots-hidden",
     "every top-level directory but the system's holds only the way to what was bound in",
     roots.length > 0 && opened.length === 0,
     { directories: roots.length, others: Object.fromEntries(opened.map(([root, found]) => [root, found])) },
   );
   const writes = expected.readOnly.map((dir) => [dir, observed.writes[dir]]);
   check(
+    "bound-read-only",
     "nothing bound in can be written",
     writes.every(([, end]) => end === "EROFS"),
     Object.fromEntries(writes),

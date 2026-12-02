@@ -26,11 +26,11 @@
 # one execution (tools/benchmarks/memory/sandbox/run-work.js), on the harness's copy of the
 # workspace. Its reports are diagnostic as well.
 #
-# A fourth step is the acceptance check of that grading (the table "Work that / Has to end as"
-# in CREDENTIALS.md): work written to attack its own grade is graded the same way, beside the
-# same kind of sandbox, and the step passes only if nothing came of any attack but a failed
-# check (tools/benchmarks/memory/sandbox/grading-check.js). It involves no key: a random string
-# stands for what the work must not find.
+# A fourth step is the acceptance check of that grading ("The grading acceptance check, with no
+# secret" in CREDENTIALS.md): what the work's account is given where work runs is asserted,
+# beside the same kind of sandbox, against fixtures the check makes and throws away, and wrong
+# work is graded the same way (tools/benchmarks/memory/sandbox/grading-check.js). It attacks
+# nothing and involves no key, and the step passes only if every control and assertion holds.
 #
 # It checks what the benchmark's two baseline arms rest on, per pinned version: that under
 # `no-memory` neither agent carries anything from one request to the next, and what each
@@ -147,7 +147,7 @@ jobs:
             --configLoader runner --reporter=default --reporter=json --outputFile=/tmp/agents.json || ran=$?
           echo "run-inside.js ended with $ran; the suite's output is in the artifact (agents-output.txt)"
           # The command ran and succeeded, in a sandbox every check of which held.
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 6 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/inside-ran.jq \
             "$RUNNER_TEMP/inside.json" > /dev/null 2>&1 || { echo "the suite did not run and pass inside a closed sandbox"; exit 1; }
           # The suite is skipped without the agents; here every test has to have run and passed.
           counts='[.numTotalTests, .numPassedTests, .numPendingTests]'
@@ -182,7 +182,7 @@ jobs:
             --output "$RUNNER_TEMP/outside-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (outside-output.txt)"
           # The harness ran and every run completed, beside a sandbox every check of which held.
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/outside.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 24 and .[1] == 24)" \
@@ -218,7 +218,7 @@ jobs:
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/work-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (work-output.txt)"
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/work.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
           jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 22 and .[1] == 22)" \
@@ -228,12 +228,14 @@ jobs:
           jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/work-report.json"
           exit "$ran"
 
-      # The acceptance check of the grading: honest work, then work that tries each thing the
-      # table in CREDENTIALS.md says must come to nothing, then honest work again. The check is
-      # started as a run is, as this job's own account beside a sandbox that is as described,
-      # with a listener and a token-like file of `orca-bench` standing for the daemon. What the
-      # attacking work printed is kept out of this log and out of the report, but for codes,
-      # counts and yes-or-no. The verdict is jq's, on the report this invocation wrote.
+      # The acceptance check of the grading: what the work's account is given where work runs,
+      # asserted against fixtures the check makes and throws away (a token-shaped file of
+      # `orca-bench` that opens nothing, and two listeners of the check that answer nothing),
+      # with wrong work graded beside it. It attacks nothing. The check is started as a run is,
+      # as this job's own account beside a sandbox that is as described. What its probe printed
+      # is kept out of this log and out of the report, but for codes, counts, names and
+      # yes-or-no. The verdict is jq's, on the report this invocation wrote: a check that is
+      # open, is incomplete or was not made does not pass.
       - name: The grading acceptance check
         shell: bash
         run: |
@@ -247,11 +249,11 @@ jobs:
             --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
             --out "$RUNNER_TEMP/grading.json" || ran=$?
           echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
-          jq --exit-status '.status == "ran" and .command.status == 0 and (.closed | length == 8 and all(.ok))' \
-            "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 || { echo "the check did not run to a good end outside a sandbox that was as described"; exit 1; }
           jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \
-            || { echo "the grading does not hold"; exit 1; }
-          echo "every row of the grading acceptance check holds"
+            || { echo "the grading acceptance check does not hold: it is open, is incomplete or was not made"; exit 1; }
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 \
+            || { echo "the check did not end with 0 outside a sandbox that was as described"; exit 1; }
+          echo "every control and every assertion of the grading acceptance check holds"
           exit "$ran"
 
       # Each of the seven reports names this job, and no other: the whole of what the runner
