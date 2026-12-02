@@ -46,8 +46,9 @@
  *   counts    each of them wrote its last state in this job (`closed` is `true`), never
  *             stopped forwarding, and left no call waiting and nothing reserved. Every run
  *             says what it handed to the proxy of each provider it has an agent of (`calls`),
- *             every call that was handed over got a whole answer, and the proxy counted, as
- *             forwarded or as refused, exactly as many calls as the runs handed to it in all.
+ *             in each run every call that was handed over got a whole answer, and the proxy
+ *             counted, as forwarded or as refused, exactly as many calls as the runs handed to
+ *             it in all.
  *   provider  is not built: nothing here reads whether a proxy was the provider's own or a
  *             stand-in, which holds no key and whose calls no provider billed. The row never
  *             holds, `no-provider-proxy` is named in every report made today, and no cost
@@ -127,7 +128,6 @@ import { ordinaryFile } from "./ordinary-file.js";
 import { stoppedAt, where } from "./sandbox/stopped.js";
 import {
   BOUNDARY_ROWS,
-  CALL_COUNTS,
   DIAGNOSTIC_REASONS,
   EVIDENCE_FILES,
   EVIDENCE_NAMES,
@@ -238,21 +238,22 @@ function countsHold(report, states, job) {
       return false;
     if (!isCount(state.forwarded) || !isRecord(state.refused) || !Object.values(state.refused).every(isCount))
       return false;
-    const handed = Object.fromEntries(CALL_COUNTS.map((count) => [count, 0]));
+    let handed = 0;
     for (const run of report.runs) {
       if (!run.agents.some((agent) => agent.provider === provider)) continue;
       // A run with an agent of the provider that does not say what it handed to its proxy.
       if (!Object.hasOwn(run.calls, provider)) return false;
-      for (const count of CALL_COUNTS) handed[count] += run.calls[provider][count];
+      // Every call this run handed over got a whole answer. It is asked of each run before its
+      // calls are added: in a sum, one run's call without an answer and another's answer
+      // without a call would make up for each other.
+      const { sent, started, complete } = run.calls[provider];
+      if (sent !== started || started !== complete) return false;
+      handed += sent;
     }
     const counted = Object.values(state.refused).reduce((sum, refused) => sum + refused, state.forwarded);
-    // Past the largest whole number that is exact, two sums that look the same may not be.
-    return (
-      isCount(counted) &&
-      handed.sent === handed.started &&
-      handed.started === handed.complete &&
-      counted === handed.sent
-    );
+    // Past the largest whole number that is exact, two sums that look the same may not be: what
+    // the proxy counted has to be exact, and a sum of the runs' that is not is no exact number.
+    return isCount(counted) && counted === handed;
   });
 }
 

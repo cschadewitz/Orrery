@@ -569,6 +569,39 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified re
             made.proxies.openai.forwarded = forwarded;
           }),
         ]).toEqual([calls, forwarded, true]);
+    // Two runs do not make up for each other: one's call without an answer beside the other's
+    // answer without a call, where each of the three sums is the seven the proxy counted.
+    for (const [first, second] of [
+      [
+        { sent: 5, started: 4, complete: 4 },
+        { sent: 2, started: 3, complete: 3 },
+      ],
+      [
+        { sent: 5, started: 5, complete: 4 },
+        { sent: 2, started: 2, complete: 3 },
+      ],
+      [
+        { sent: 4, started: 5, complete: 5 },
+        { sent: 3, started: 2, complete: 2 },
+      ],
+      [
+        { sent: 5, started: 6, complete: 4 },
+        { sent: 2, started: 1, complete: 3 },
+      ],
+    ]) {
+      const sum = (count) => first[count] + second[count];
+      expect(["sent", "started", "complete"].map(sum)).toEqual([7, 7, 7]);
+      expect([
+        first,
+        second,
+        fails((made) => {
+          made.report.runs[0].calls.anthropic = first;
+          made.report.runs[1].calls.anthropic = second;
+        }),
+      ]).toEqual([first, second, true]);
+      // Nor does one run that is whole make another whole: each alone is enough.
+      expect([first, fails((made) => void (made.report.runs[0].calls.anthropic = first))]).toEqual([first, true]);
+    }
     // The largest whole number that is exact is still compared. Sums past it are not: two of
     // them that look the same may not be.
     const most = Number.MAX_SAFE_INTEGER;

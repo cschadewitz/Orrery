@@ -796,12 +796,14 @@ and so is the proxy of every provider a run has an agent of, whether its file is
 not. The row holds where each of them wrote its last state in this job (`closed` is `true`,
 and the job it names is `job.json`'s), never stopped forwarding, and left no call waiting and
 nothing reserved; every run says what it handed to the proxy of each provider it has an agent
-of; every call handed over got a whole answer; and the proxy counted, as forwarded or as
-refused, exactly as many calls as the runs handed to it in all. So a proxy that counted a
-call no run of the report made does not hold, and neither does one a run called that has no
-file, a run of the job that is left out of the report, or a file that is a state from before
-the proxy was closed. Each word of a state is asked as the literal the proxy writes. A report
-none of whose runs has an agent has no comparison.
+of; in each run, every call handed over got a whole answer; and the proxy counted, as forwarded
+or as refused, exactly as many calls as the runs handed to it in all. A run's counts are asked
+before they are added, so one run's call without an answer is not made up for by another's
+answer without a call. So a proxy that counted a call no run of the report made does not hold,
+and neither does one a run called that has no file, a run of the job that is left out of the
+report, or a file that is a state from before the proxy was closed. Each word of a state is
+asked as the literal the proxy writes. A report none of whose runs has an agent has no
+comparison.
 
 What that row is and is not: it compares how many calls there were, and not what they cost.
 A request's cost in the report is the proxy's own figure already. The proxy's file is the

@@ -526,10 +526,11 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     gateway's. They are where every proxy whose file is there, and the proxy of every provider
     a run has an agent of, wrote its last state in this job (`closed: true`), never stopped
     forwarding and left nothing waiting or reserved; every run says what it handed to the
-    proxy of each provider it has an agent of (`calls`); every call handed over got a whole
-    answer; and each proxy counted, as forwarded or refused, exactly as many calls as the runs
-    handed to it in all. A report none of whose runs has an agent has no such comparison. It
-    is the number of calls that is compared, and not what they cost.
+    proxy of each provider it has an agent of (`calls`); in each run, every call handed over
+    got a whole answer, which is asked of a run before its calls are added to another's; and
+    each proxy counted, as forwarded or refused, exactly as many calls as the runs handed to
+    it in all. A report none of whose runs has an agent has no such comparison. It is the
+    number of calls that is compared, and not what they cost.
   - `no-provider-proxy` (cost) is named where the proxies are not shown to have been the
     providers' own, which hold a key, and not stand-ins, which hold none and whose calls no
     provider billed. Nothing judges that yet, so every qualified report names it and no cost

@@ -295,7 +295,7 @@ export const REPORT_SHAPE = {
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** What a backend counts of the calls it handed to a proxy (`hosted-backend.js` `counts`). */
-export const CALL_COUNTS = ["sent", "started", "complete"];
+const CALL_COUNTS = ["sent", "started", "complete"];
 
 const TYPES = {
   string: (value) => typeof value === "string" && value.length > 0,
