@@ -744,6 +744,10 @@ own account.
 held to what it says of itself by `tools/test/memory-benchmark-scheduled-job.test.js`. It is
 started by its schedule or by hand, runs on `main` only, in this repository only and in the
 environment `memory-benchmark`, and its first step ends it on any runner but GitHub's own.
+The schedule is one day of every month: the agents are pinned, each run is paid for, and the
+gate asks about ORCA's own arms, which are not built (#1400). Three runs in a row are then
+three months, so the interval is to be shortened when those arms run. From the first of
+three to the third is 62 days at most, and the job asks for its artifact to be kept 90.
 One run of the job is made at a time, in a queue of the job's own that keeps every run that
 waits (`queue: max`): a run that has spent is let finish, and a run started by hand does not
 take the place of one the schedule started and that the gate's history counts.
