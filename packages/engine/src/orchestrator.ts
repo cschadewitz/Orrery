@@ -923,9 +923,8 @@ export class Orchestrator {
     const p = this.assertDriver(runId)
       .then(() => this.assertEffectsReviewed(runId))
       .then(() => this.executeLeased(runId, recovery))
-      .then(() => this.cancelIfParkedWhileCancelling(runId))
-      .then(async () => {
-        const projected = this.live.get(runId)?.publicState() ?? (await this.getState(runId));
+      .then(() => this.retireStoppedContext(runId))
+      .then((projected) => {
         if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
         return projected;
       })
@@ -939,26 +938,29 @@ export class Orchestrator {
   }
 
   /**
-   * Close a run that was cancelled while its interpreter was already on its way out (#1545).
+   * Retire a stopped interpreter's context, and close a run that was cancelled while that
+   * interpreter was already on its way out (#1545). Its projection is what the attachment answers.
    *
    * `cancel` aborts a live run's context and returns: the interpreter reads the abort and ends
-   * the run cancelled. But the context stays live from the interpreter's last abort check until
-   * it is dropped here, which covers parking at a gate (`run.paused` is written, then the
-   * sessions closed and the lease released). A cancel in that window was answered as done and
-   * read by nobody, and the run stayed parked. So, once the interpreter has stopped and let go
-   * of the lease: drop the context first, so a later cancel takes the parked-run path itself,
-   * then close a run whose context was aborted and which did not end.
+   * the run cancelled. But the context stayed live after the interpreter's last abort check,
+   * through parking at a gate (`run.paused` written, sessions closed, the lease released) and
+   * until the attachment settled. A cancel in that window was answered as done and read by
+   * nobody, and the run stayed parked. So the context leaves `live` here, in the same turn as
+   * the abort is read, before anything is awaited: from then on a cancel takes the parked-run
+   * path itself. An abort that arrived before that is carried out the same way, under the lease.
    */
-  private async cancelIfParkedWhileCancelling(runId: string): Promise<void> {
+  private async retireStoppedContext(runId: string): Promise<RunState> {
     const rc = this.live.get(runId);
-    if (!rc?.abort.signal.aborted || rc.leaseLost || isTerminal(rc.state)) return;
     this.live.delete(runId);
+    if (!rc) return this.getState(runId);
+    if (!rc.abort.signal.aborted || rc.leaseLost || isTerminal(rc.state)) return rc.publicState();
     try {
       await this.cancel(runId, String(rc.abort.signal.reason ?? "cancelled"), rc.cancelActor);
     } catch (e) {
       // Taken by another interpreter in between: it is that one's run to close now.
       rc.logger.warn("could not close a run cancelled while it was parking", { error: describeError(e) });
     }
+    return this.getState(runId);
   }
 
   /** Refuse a run this orchestrator must not drive (#183), before anything else is touched. */
@@ -1553,9 +1555,8 @@ export class Orchestrator {
       refuse = reject;
     });
     const completion = this.executeContinuationLeased(runId, options.beforeExecute, acknowledge)
-      .then(() => this.cancelIfParkedWhileCancelling(runId))
-      .then(async () => {
-        const projected = this.live.get(runId)?.publicState() ?? (await this.getState(runId));
+      .then(() => this.retireStoppedContext(runId))
+      .then((projected) => {
         if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
         return projected;
       })

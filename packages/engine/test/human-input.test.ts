@@ -289,6 +289,30 @@ edges: [{ from: s, to: child }, { from: child, to: e }]
     expect((await stores.events.read(done.run.id)).at(-1)?.payload).toMatchObject({ reason: "changed my mind" });
   });
 
+  it("cancels a run whose cancel arrived while its attachment was being torn down (#1545)", async () => {
+    // Later still: the run is parked and its interpreter is giving its lease back. Its context
+    // has not left `live` yet, so `cancel` aborts it and nothing will read that abort again.
+    const { orchestrator, stores } = make([GATED]);
+    const release = stores.leases.release.bind(stores.leases);
+    let cancelling: Promise<void> | undefined;
+    stores.leases.release = async (lease) => {
+      const runId = lease.resource.replace(/^run:/, "");
+      if (lease.resource.startsWith("run:") && (await stores.events.read(runId)).at(-1)?.type === "run.paused")
+        cancelling ??= orchestrator.cancel(runId, "changed my mind");
+      return release(lease);
+    };
+    const done = await orchestrator.startAndRun({ workflowId: "gated" });
+    await cancelling;
+    expect(cancelling).toBeDefined();
+    expect(done.run.status).toBe("cancelled");
+    expect(nodes(done)).toEqual(["s:completed", "gate:cancelled"]);
+    // Once the attachment has settled, a cancel takes the parked-run path, not a stale context.
+    const parked = await orchestrator.startAndRun({ workflowId: "gated" });
+    expect(parked.run.status).toBe("paused");
+    await orchestrator.cancel(parked.run.id, "changed my mind");
+    expect((await orchestrator.getState(parked.run.id)).run.status).toBe("cancelled");
+  });
+
   it("carries a workflow's consequence clauses and destructive flag through to the answer", async () => {
     // The authoring shape, widened by #247: what a gate *says*, not only what it offers.
     const { orchestrator } = make([
