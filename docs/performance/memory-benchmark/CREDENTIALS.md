@@ -1028,8 +1028,9 @@ artifact GitHub serves. What it holds to:
   was called wrongly). A 2 is no finding about any run. It does not write over a file.
 - **The verdict it writes names the job that asked,** where it is given that job's file
   (`--job job.json`, with `--out`), as every file does that a program of a job writes of it.
-  A file that does not hold a job is one more way that nothing was found out, said as the
-  stage `job`, and GitHub is then asked nothing. The job named is the one that asked, and is
+  The file is read before anything else is. One that does not hold a job is one more way that
+  nothing was found out, said as the stage `job`: the token is then not looked for and GitHub
+  is asked nothing. The job named is the one that asked, and is
   none of the runs the history is of.
 
 A run is in the history only where GitHub lists it as a completed run of the scheduled

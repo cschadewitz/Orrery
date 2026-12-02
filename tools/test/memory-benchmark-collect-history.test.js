@@ -328,10 +328,16 @@ describe("memory benchmark: collect-history.js as a program", () => {
       ]);
       expect(() => readFileSync(out)).toThrow();
     }
+    // The job's file is read first: with no token and no repository it is still the job that
+    // is said, and with a whole job it is what the program was not given.
+    const bare = (job) =>
+      ran(["--job", job, "--out", join(scratch, "verdict-with-no-token.json")], { fetch: never, env: {} });
+    expect((await bare(files[1]))[2]).toBe('Nothing was found out of the history: it stopped at "job" (OTHER).\n');
+    expect((await bare(whole))[2]).toBe('Nothing was found out of the history: it stopped at "checkout" (OTHER).\n');
   });
 
   it("ends with 2, and says a stage and a code, where nothing was found out", async () => {
-    expect(STAGES).toEqual(["checkout", "job", "runs", "artifacts", "archive", "lock", "verdicts", "writing"]);
+    expect(STAGES).toEqual(["job", "checkout", "runs", "artifacts", "archive", "lock", "verdicts", "writing"]);
     const runs = [scheduled(1), scheduled(2)];
     const nothing = (stage, code) => [
       2,

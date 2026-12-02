@@ -25,9 +25,9 @@
  *
  * Given the file of the job it is asked in (`--job job.json` of job.js, with `--out`), the
  * verdict it writes names that job, as every file does that a program of a job writes of it.
- * A file that does not hold a job is one more way that nothing was found out, and GitHub is
- * then asked nothing. The job named is the one that asked. It is none of the runs the history
- * is of.
+ * The file is read before anything else is: one that does not hold a job is one more way that
+ * nothing was found out, and then the token is not looked for and GitHub is asked nothing.
+ * The job named is the one that asked. It is none of the runs the history is of.
  *
  * It needs `GITHUB_REPOSITORY` and a token that may read the repository's runs and contents
  * (`GITHUB_TOKEN`). The token is sent to GitHub's API (`GITHUB_API_URL`, an `https` address)
@@ -54,7 +54,7 @@ import { AGAIN_PROBLEMS, ARTIFACT_BYTES } from "./qualify.js";
 import { stoppedAt, where } from "./sandbox/stopped.js";
 
 /** Where the program can be stopped: one of these is said, with a code. */
-export const STAGES = ["checkout", "job", ...ASKED, "verdicts", "writing"];
+export const STAGES = ["job", "checkout", ...ASKED, "verdicts", "writing"];
 /** How many runs are asked for where no number is given. */
 export const RUNS = 20;
 
@@ -145,13 +145,14 @@ export async function main({ argv, env, fetch, verdict, out, err }) {
     err(USAGE);
     return 2;
   }
-  let stage = "checkout";
+  let stage = "job";
   try {
+    // The job's file first: where it holds no job, nothing else is read and nothing is asked.
+    const job = values.job === undefined ? undefined : readJob(values.job);
+    stage = "checkout";
     const gate = loadGate();
     const repository = env.GITHUB_REPOSITORY;
     const api = githubApi({ repository, token: env.GITHUB_TOKEN, url: env.GITHUB_API_URL || undefined, fetch });
-    stage = "job";
-    const job = values.job === undefined ? undefined : readJob(values.job);
     stage = "verdicts";
     const history = await collect(api, { repository, count, gate, verdict });
     const said = evaluateGate(
