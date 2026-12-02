@@ -35,6 +35,7 @@ import { useOptionalConfig } from "../../config/config-context.js";
 import { agentChoices, defaultSelector, useTemplateIds } from "./step-choices.js";
 import { configUrl, promptsUrl } from "../../route-table.js";
 import { catalogChoices, workflowScopeSupported } from "./capability-scope.js";
+import { launchInputsSupported } from "./launch-inputs.js";
 import { Button, Menu, StateView, Text, counted, focusAfterLeaving, textClass, unit } from "../../ui/index.js";
 import { changeCount, editorGraph, freshId, issuesAt, nestedSteps, newNode, type EditorGraph } from "./draft-model.js";
 import { EditorCanvas, type CanvasHandle, type EditorSelection } from "./editor-canvas.js";
@@ -258,6 +259,12 @@ function Editor({
 
   const issues = useMemo(() => issuesAt(draft.issues, path), [draft.issues, path]);
   const changes = useMemo(() => changeCount(draft.document, draft.base.document), [draft]);
+  // Findings about the workflow itself - its launch inputs and variables (#1376) - not a graph's.
+  const workflowIssues = useMemo(
+    () =>
+      draft.issues.filter((issue) => issue.graph.length === 0 && issue.node === undefined && issue.edge === undefined),
+    [draft.issues],
+  );
   const scoped = useCallback(
     (ops: DraftOperation[]): DraftOperation[] =>
       path.length === 0 ? ops : ops.map((op) => (op.op === "setWorkflow" ? op : { ...op, graph: path })),
@@ -733,6 +740,7 @@ function Editor({
             onAdd={addAfterSelection}
             onSelect={setSelection}
             onMove={(id, before) => void apply([{ op: "moveNode", id, ...(before !== undefined ? { before } : {}) }])}
+            customNodeTypes={draft.customNodeTypes}
           />
           <div className="orca-wfedit__main">
             <EditorCanvas
@@ -794,6 +802,9 @@ function Editor({
             templateIds={templateIds}
             onOpenConfig={onOpen ? () => onOpen(configUrl()) : undefined}
             workflowScope={workflowScopeSupported(daemonProtocol)}
+            launchInputs={launchInputsSupported(daemonProtocol)}
+            workflowIssues={workflowIssues}
+            customNodeTypes={draft.customNodeTypes}
             stepPrompt={
               !readOnly && canDryRun && path.length === 0
                 ? {
@@ -901,15 +912,25 @@ function ReviewPanel({
   );
 }
 
-function workflowFields(
-  document: unknown,
-): { name?: string; description?: string; capabilities?: unknown } | undefined {
+function workflowFields(document: unknown):
+  | {
+      name?: string;
+      description?: string;
+      capabilities?: unknown;
+      vars?: unknown;
+      inputs?: unknown;
+      inputSchema?: unknown;
+    }
+  | undefined {
   if (!document || typeof document !== "object") return undefined;
   const record = document as Record<string, unknown>;
   return {
     ...(typeof record.name === "string" ? { name: record.name } : {}),
     ...(typeof record.description === "string" ? { description: record.description } : {}),
     ...(record.capabilities !== undefined ? { capabilities: record.capabilities } : {}),
+    ...(record.vars !== undefined ? { vars: record.vars } : {}),
+    ...(record.inputs !== undefined ? { inputs: record.inputs } : {}),
+    ...(record.inputSchema !== undefined ? { inputSchema: record.inputSchema } : {}),
   };
 }
 

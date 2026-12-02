@@ -13,8 +13,7 @@
  * inputs, completion policy, a decision's source - are edited as YAML in place, parsed here
  * before anything is sent, and the field says why when they do not parse.
  */
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type JSX } from "react";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type JSX } from "react";
 import { draftGraphKey, type DraftGraphPath, type DraftIssue, type DraftOperation } from "@orca/protocol";
 import {
   Button,
@@ -34,6 +33,9 @@ import { readScope, type CapabilityChoices } from "./capability-scope.js";
 import { readSelector, type AgentChoices } from "./step-choices.js";
 import { SaveAsTemplateDialog, useSaveAsTemplateReason } from "./save-as-template-dialog.js";
 import { StepPromptPreview, type StepPromptSource } from "./step-prompt-preview.js";
+import { CommitInput, YamlInput, display } from "./commit-input.js";
+import { SEVERITY_GLYPH, SEVERITY_WORD } from "./issue-words.js";
+import { LaunchInputsEditor } from "./launch-inputs-editor.js";
 
 export interface InspectorHandle {
   /** F2: put the cursor in the selected node's name. */
@@ -53,7 +55,22 @@ export interface EditorInspectorProps {
   issues: { byNode: ReadonlyMap<string, DraftIssue[]>; byEdge: ReadonlyMap<number, DraftIssue[]> };
   readOnly: boolean;
   /** The workflow's own document, for the nothing-selected view. */
-  workflow: { name?: string; description?: string; capabilities?: unknown } | undefined;
+  workflow:
+    | {
+        name?: string;
+        description?: string;
+        capabilities?: unknown;
+        vars?: unknown;
+        inputs?: unknown;
+        inputSchema?: unknown;
+      }
+    | undefined;
+  /** The draft's findings about the workflow itself, for its launch inputs and variables (#1376). */
+  workflowIssues?: readonly DraftIssue[] | undefined;
+  /** Whether the daemon takes `vars`, `inputs` and `inputSchema` on `setWorkflow` (protocol 2.22, #1376). */
+  launchInputs?: boolean;
+  /** The `custom:*` node types the configuration can run, for the type menu (#1376). */
+  customNodeTypes?: readonly string[] | undefined;
   /** Catalog ids from the configuration, for capability scopes (#335); absent when unreadable. */
   capabilityChoices?: CapabilityChoices | undefined;
   /** Configured roles and agent ids, for an agent step's Agent (#1374); absent when unreadable. */
@@ -275,6 +292,7 @@ function NodeInspector({
   onSelect,
   onDelete,
   onOpenNested,
+  customNodeTypes,
   nameRef,
   connectOpen,
   onConnectOpen,
@@ -400,7 +418,7 @@ function NodeInspector({
               ) : (
                 <Menu
                   label="Node type"
-                  items={NODE_TYPES.map((type) => ({ id: type, label: type }))}
+                  items={[...NODE_TYPES, ...(customNodeTypes ?? [])].map((type) => ({ id: type, label: type }))}
                   onChoose={(item) =>
                     item.id !== node.type && void onApply([{ op: "changeType", id: node.id, type: item.id }])
                   }
@@ -428,9 +446,7 @@ function NodeInspector({
             templateIds={templateIds}
             onOpenConfig={onOpenConfig}
             owner={node.id}
-            issue={nodeIssues.find(
-              (issue) => issue.path.endsWith(`.${spec.key}`) || issue.path.includes(`.${spec.key}.`),
-            )}
+            issue={fieldIssue(nodeIssues, at, spec.key)}
             onCommit={(value) => void (spec.key === "template" ? setTemplate(value) : set(spec.key, value))}
           />
         ))}
@@ -676,6 +692,8 @@ function WorkflowInspector({
   onApply,
   capabilityChoices,
   workflowScope = true,
+  workflowIssues = [],
+  launchInputs = true,
 }: EditorInspectorProps): JSX.Element {
   const scope = readScope(workflow?.capabilities);
   const starts = graph.nodes.filter((n) => n.type === "start" && n.state !== "removed");
@@ -735,6 +753,14 @@ function WorkflowInspector({
                 onCommit={(capabilities) => void onApply([{ op: "setWorkflow", capabilities: capabilities ?? null }])}
               />
             )}
+            {launchInputs ? (
+              <LaunchInputsEditor workflow={workflow} issues={workflowIssues} readOnly={readOnly} onApply={onApply} />
+            ) : (
+              <>
+                <div className="orca-inspector__group">Launch inputs</div>
+                <Text style="caption">Editing launch inputs and variables here needs a newer daemon.</Text>
+              </>
+            )}
           </>
         )}
         <div className="orca-inspector__group">This graph</div>
@@ -748,10 +774,24 @@ function WorkflowInspector({
   );
 }
 
+/**
+ * The finding a field shows: the first error on exactly its path or below it (`nodes.a.inputs`,
+ * `nodes.a.inputs[0]`, `nodes.a.inputs.0.from`), else - for a validator path in another form -
+ * one whose path ends in the field's key.
+ */
+function fieldIssue(issues: readonly DraftIssue[], at: string, key: string): DraftIssue | undefined {
+  const path = `${at}.${key}`;
+  const exact = issues.find(
+    (issue) =>
+      issue.severity === "error" &&
+      (issue.path === path || issue.path.startsWith(`${path}.`) || issue.path.startsWith(`${path}[`)),
+  );
+  return exact ?? issues.find((issue) => issue.path.endsWith(`.${key}`) || issue.path.includes(`.${key}.`));
+}
+
 /* ---------- controls ---------- */
 
-export const SEVERITY_GLYPH = { error: "✕", warning: "◆", note: "·" } as const;
-export const SEVERITY_WORD = { error: "Error", warning: "Warning", note: "Note" } as const;
+export { SEVERITY_GLYPH, SEVERITY_WORD } from "./issue-words.js";
 
 function FieldEditor({
   spec,
@@ -1051,120 +1091,4 @@ function TemplateControl({
       )}
     </>
   );
-}
-
-/** A value the form has no control for, as YAML. Parsed before it is sent; a parse error stays here. */
-function YamlInput({
-  control,
-  value,
-  readOnly,
-  onError,
-  onCommit,
-}: {
-  control: ConfigFieldControl;
-  value: unknown;
-  readOnly: boolean;
-  onError: (message: string | undefined) => void;
-  onCommit: (value: unknown) => void;
-}): JSX.Element {
-  const text = useMemo(() => (value === undefined ? "" : stringifyYaml(value).trimEnd()), [value]);
-  return (
-    <CommitInput
-      control={control}
-      value={text}
-      multiline
-      mono
-      readOnly={readOnly}
-      onCommit={(next) => {
-        if (next.trim() === "") return onCommit(undefined);
-        try {
-          onError(undefined);
-          onCommit(parseYaml(next) as unknown);
-        } catch (error) {
-          onError(`This is not valid YAML: ${(error as Error).message.split("\n")[0]}`);
-        }
-      }}
-    />
-  );
-}
-
-/**
- * A text control that keeps its own text while it is being typed in and commits once - on
- * Enter (for one line) or when it is left. Escape puts the committed value back.
- */
-function CommitInput({
-  control,
-  value,
-  onCommit,
-  multiline = false,
-  mono = false,
-  readOnly,
-  pattern,
-  inputMode,
-  inputRef,
-}: {
-  control: ConfigFieldControl;
-  value: string;
-  onCommit: (value: string) => void;
-  multiline?: boolean;
-  mono?: boolean;
-  readOnly: boolean;
-  pattern?: string;
-  inputMode?: "numeric";
-  inputRef?: React.RefObject<HTMLInputElement | null>;
-}): JSX.Element {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  const commit = () => {
-    if (text === value) return;
-    if (pattern !== undefined && !new RegExp(pattern).test(text)) {
-      setText(value);
-      return;
-    }
-    onCommit(text);
-  };
-  const className = `orca-input ${textClass(mono ? "mono-body" : "body")}${multiline ? " orca-wfedit__textarea" : ""}`;
-  if (multiline)
-    return (
-      <textarea
-        {...control}
-        className={className}
-        value={text}
-        readOnly={readOnly}
-        rows={Math.min(8, Math.max(2, text.split("\n").length))}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") setText(value);
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) commit();
-        }}
-      />
-    );
-  return (
-    <input
-      {...control}
-      ref={inputRef}
-      className={className}
-      value={text}
-      readOnly={readOnly}
-      {...(inputMode ? { inputMode } : {})}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit();
-        }
-        if (event.key === "Escape") setText(value);
-      }}
-    />
-  );
-}
-
-/** A value as one line of text: a string as itself, a number or boolean spelled, anything else as JSON. */
-function display(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return `${value}`;
-  return JSON.stringify(value) ?? "";
 }

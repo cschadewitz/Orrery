@@ -137,12 +137,28 @@ export const DraftOperationSchema = z.discriminatedUnion("op", [
   /**
    * The workflow's own name, description and (protocol 2.10, #335) capability scope. Its id is
    * fixed; its version is publish's. `null` removes `description` or `capabilities`.
+   *
+   * Protocol 2.22 (#1376) adds what Launch work asks for: the workflow's `vars`, the `inputs`
+   * descriptions and the typed `inputSchema`. Each is the whole new value, merged into the
+   * YAML so comments beside the parts that did not change survive; `null` removes it. The
+   * declarations are not checked here: an invalid one is kept in the draft and named by
+   * validation on its own path (`inputSchema.fields.<name>.default`), so the editor can show
+   * it on the field it belongs to, and it blocks publish like any other error.
    */
   z.strictObject({
     op: z.literal("setWorkflow"),
     name: z.string().min(1).max(256).optional(),
     description: z.string().max(4_096).nullable().optional(),
     capabilities: DraftCapabilityScopeSchema.nullable().optional(),
+    vars: z.record(z.string().min(1).max(128), z.unknown()).nullable().optional(),
+    inputs: z.record(z.string().min(1).max(128), z.string().max(4_096)).nullable().optional(),
+    inputSchema: z
+      .looseObject({
+        fields: z.record(z.string().min(1).max(128), z.record(z.string(), z.unknown())),
+        unknown: z.string().optional(),
+      })
+      .nullable()
+      .optional(),
   }),
   /** Pin a node where it was dropped. Layout only: the workflow text does not change. */
   z.strictObject({ op: z.literal("place"), graph, id: nodeId, x: coordinate, y: coordinate }),
@@ -206,6 +222,13 @@ export const WorkflowDraftViewSchema = z.object({
   canRedo: z.boolean(),
   /** Why publish is refused right now, in a sentence; absent when it is allowed. */
   publishBlocked: z.string().optional(),
+  /**
+   * Protocol 2.22 (#1376): the `custom:<name>` node types the active configuration has an
+   * executor for - a plugin's, and the planning and program nodes ORCA ships - so the palette
+   * and the type menu can offer them. Absent from an older daemon, or before a configuration
+   * generation is active; a client then offers the built-in types alone.
+   */
+  customNodeTypes: z.array(z.string()).optional(),
   /**
    * Protocol 2.14 (#1373): present on a draft of a workflow that has never been published,
    * made by `workflowDrafts.create`. Its base is empty, and publish creates the file.

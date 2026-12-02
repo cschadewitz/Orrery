@@ -294,7 +294,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods`: a 2.19 client never calls it, and the app asks it only of a daemon that
  * lists it, falling back to its own computer's look-up otherwise.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 20 };
+/**
+ * 2.22 (#1376) widens the draft operation `setWorkflow` with `vars`, `inputs` and
+ * `inputSchema`, so the workflow editor can build what Launch work asks for, and adds an
+ * optional `customNodeTypes` to `WorkflowDraftView`: the `custom:*` types the active
+ * configuration has an executor for. Additions by this file's rule: an older daemon refuses
+ * the new keys (the operation is strict), so the app sends them only to a 2.22 daemon, and an
+ * older client strips the new view field.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 22 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
