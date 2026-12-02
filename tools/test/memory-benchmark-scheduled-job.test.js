@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { SCHEDULED_ARTIFACT } from "../benchmarks/memory/history.js";
 import { PROVIDERS } from "../benchmarks/memory/provider-proxy.js";
 import { ARTIFACT, SCHEDULED_EVENTS, SCHEDULED_REF, SCHEDULED_WORKFLOW } from "../benchmarks/memory/qualify.js";
@@ -36,6 +37,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
 const workflow = readFileSync(join(repo, SCHEDULED_WORKFLOW), "utf8");
 const standIn = readFileSync(join(repo, ".github/workflows/memory-benchmark-stand-in.yml"), "utf8");
+const runCommand = readFileSync(join(repo, "tools/benchmarks/memory/run.js"), "utf8");
 const job = jobSteps(workflow);
 const other = jobSteps(standIn);
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-scheduled-job-"));
@@ -209,6 +211,26 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     expect(commands(workflow)).not.toMatch(/continue-on-error/);
     // The run has a limit of its own under the job's.
     expect(job.keys(RUN)).toContain("        timeout-minutes: 300");
+    // The harness stops starting runs long before that limit, and that time is no time by
+    // which the report is written: the run that was started last can take the whole time of
+    // each of its requests, then its cleanup, and the report comes after it. So what is left
+    // between the two is the most requests a task has, each at the time the step gives a
+    // request, and a quarter of an hour more. A task with a request more, or a request with
+    // more time, has to move the time runs are started in.
+    const given = (text) =>
+      [...text.matchAll(/^ +--stop-after-minutes ([0-9]+) --request-timeout-ms ([0-9]+) \\$/gm)].map((match) => [
+        Number(match[1]),
+        Number(match[2]),
+      ]);
+    const [[startedWithin, requestMs], ...more] = given(job.script(RUN));
+    expect(more).toEqual([]);
+    const mostRequests = Math.max(...[...loadDefinitions().tasks.values()].map((task) => task.requests.length));
+    expect([mostRequests, requestMs]).toEqual([4, 30 * 60_000]);
+    expect(startedWithin).toBe(300 - mostRequests * (requestMs / 60_000) - 15);
+    // The job that runs on pull requests gives the command the same, so that the command is
+    // asked with the options on the hosted runner before a run with a key asks it.
+    expect(given(standIn)).toEqual(given(workflow));
+    expect(commands(workflow).match(/--(?:stop-after-minutes|request-timeout-ms)/g)).toHaveLength(2);
     expect(job.names.filter((name) => job.keys(name).some((line) => line.includes("timeout-minutes")))).toEqual([RUN]);
   });
 
@@ -655,6 +677,12 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       LISTS.arms,
       "--seeds",
       LISTS.seeds,
+      // The time it is given to start runs in and the time a request is given, which the
+      // test of the limits holds to the step's own.
+      "--stop-after-minutes",
+      "165",
+      "--request-timeout-ms",
+      "1800000",
       "--agents",
       AGENTS,
       "--proxy",
@@ -672,6 +700,15 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       "--output",
       `${t}/run-report.json`,
     ]);
+    // The command takes every option it is handed: one it does not know would end every run
+    // with a mistake in the arguments, before anything ran.
+    const handed = started.slice(started.indexOf("tools/benchmarks/memory/run.js") + 1);
+    const options = handed.filter((each) => /^--[a-z]/.test(each)).map((each) => each.slice(2));
+    const taken = [...runCommand.matchAll(/^ {6}"?([a-z-]+)"?: \{ type: "(?:string|boolean)"/gm)].map(
+      (match) => match[1],
+    );
+    expect(options).toEqual(expect.arrayContaining(["stop-after-minutes", "request-timeout-ms"]));
+    expect(options.filter((option) => !taken.includes(option))).toEqual([]);
     // Each list was asked of the plan and of the job's file, once.
     expect(lines(whole.seen("asked"))).toEqual(
       ["run", "tasks", "arms", "seeds", "providers"].map(

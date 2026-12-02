@@ -143,6 +143,12 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     // configuration and which arms is the plan's to say (below).
     expect(run).toContain(' --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" ');
     expect(run).toContain(" --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work ");
+    // The time the scheduled job gives the command to start runs in, so that the command is
+    // asked with the option here as it is there.
+    expect(run.match(/ --stop-after-minutes \S+ --request-timeout-ms \S+ /g)).toEqual([
+      " --stop-after-minutes 165 --request-timeout-ms 1800000 ",
+    ]);
+    expect(run.match(/--(?:stop-after-minutes|request-timeout-ms)/g)).toHaveLength(2);
     expect(run).toContain(' --agents "$ORCA_MEMORY_BENCH_AGENTS" ');
   });
 
