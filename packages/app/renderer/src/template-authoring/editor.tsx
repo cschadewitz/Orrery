@@ -331,7 +331,8 @@ export function TemplateAuthoringEditor({
           <Text style="caption">
             Rendered {state.preview.resolvedId}
             {state.preview.fallback ? " (base fallback)" : ""}. Exact-ID partials:{" "}
-            {state.preview.partialIds.join(", ") || "None"}.
+            {state.preview.partialIds.join(", ") || "None"}. This is the prompt template alone: what a step sends, with
+            the instructions and deliverables the engine adds, is under that step in the workflow editor.
           </Text>
           <pre className={`orca-yaml ${textClass("mono-log")}`} aria-label="Rendered prompt">
             {state.preview.text}

@@ -41,6 +41,7 @@ import { EditorCanvas, type CanvasHandle, type EditorSelection } from "./editor-
 import { EditorInspector, type InspectorHandle } from "./editor-inspector.js";
 import { EditorSidebar, ValidationPanel, type PaletteHandle } from "./editor-panels.js";
 import { DryRunPanel, traceOf } from "./dry-run-panel.js";
+import { stepPrompts } from "./step-prompt-preview.js";
 import { useWorkflowDraft } from "./use-workflow-draft.js";
 import { registerWorkflowFolder } from "../new-workflow.js";
 import "./editor.css";
@@ -429,8 +430,10 @@ function Editor({
      (its epoch) and the grant on it (its authority, which moves on the same target when access
      is refused or re-granted) - and that binding is checked again just before the call goes
      out and when its answer comes back; an answer from outside it is never shown. */
+  const lastFixtures = useRef<DryRunFixtures>({});
   const dryRun = async (fixtures: DryRunFixtures) => {
     if (readOnly || !canDryRun) return;
+    lastFixtures.current = fixtures;
     const request = ++dryRequest.current;
     const scope = {
       workflowId: draft.workflowId,
@@ -767,6 +770,16 @@ function Editor({
             templateIds={templateIds}
             onOpenConfig={onOpen ? () => onOpen(configUrl()) : undefined}
             workflowScope={workflowScopeSupported(daemonProtocol)}
+            stepPrompt={
+              !readOnly && canDryRun && path.length === 0
+                ? {
+                    prompts: stepPrompts(shownDry, draft.revision),
+                    busy: controller.busy,
+                    onPreview: () => void dryRun(lastFixtures.current),
+                    disabledReason: errors > 0 ? "Fix the validation errors first" : undefined,
+                  }
+                : undefined
+            }
             onApply={apply}
             onSelect={setSelection}
             onDelete={remove}
