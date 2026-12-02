@@ -1,0 +1,113 @@
+# The memory benchmark's verdicts (#1392): the jq files that say whether a report of one of
+# the benchmark's checks is taken for a check that held. Here they are tried on reports that
+# are written out as data (tools/test/memory-benchmark-*verdict*.test.js). No check is made
+# for them, nothing is sandboxed, no work is run, and no secret is named or needed.
+#
+# This is the lane that verifies the verdicts. jq is not part of the repository's setup
+# (`mise install` gives Node and pnpm), so in `pnpm test` those tests are skipped where there
+# is no jq. Here a step installs jq, and ORCA_MEMORY_BENCH_VERDICTS=required makes a jq that
+# is not there a failed test and not a skipped one. Two controls show both of those on this
+# runner, with jq taken out of the path.
+name: Memory benchmark verdicts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/sandbox/*.jq
+      - tools/test/memory-benchmark-grading-verdict.test.js
+      - tools/test/memory-benchmark-boundary-verdicts.test.js
+      - tools/test/memory-benchmark-verdicts.js
+      - tools/test/fixtures/memory-benchmark/**
+      - .github/workflows/memory-benchmark-verdicts.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/sandbox/*.jq
+      - tools/test/memory-benchmark-grading-verdict.test.js
+      - tools/test/memory-benchmark-boundary-verdicts.test.js
+      - tools/test/memory-benchmark-verdicts.js
+      - tools/test/fixtures/memory-benchmark/**
+      - .github/workflows/memory-benchmark-verdicts.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-benchmark-verdicts-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The tests of the verdicts, one file to a word.
+  TESTS: >-
+    tools/test/memory-benchmark-grading-verdict.test.js
+    tools/test/memory-benchmark-boundary-verdicts.test.js
+
+jobs:
+  verdicts:
+    name: verdicts on reports as data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # jq is put here by this step, whatever the runner's image holds, and the version the
+      # verdicts were tried with is in the log.
+      - name: Install jq
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends jq
+          jq --version
+
+      - name: The verdicts, on reports written out as data
+        shell: bash
+        env:
+          ORCA_MEMORY_BENCH_VERDICTS: required
+        run: |
+          set -euo pipefail
+          read -ra tests <<< "$TESTS"
+          pnpm exec vitest run "${tests[@]}"
+
+      # The two controls run the same tests with a path that holds node and nothing else, so
+      # there is no jq to find. The step before this one says nothing if a missing jq would have
+      # passed it: here it has to fail. And without the variable the tests have to be skipped,
+      # every one, which is what a contributor without jq gets from `pnpm test`.
+      - name: Control, without jq the tests fail here and are skipped elsewhere
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -ra tests <<< "$TESTS"
+          bare="$RUNNER_TEMP/only-node"
+          mkdir "$bare"
+          ln -s "$(command -v node)" "$bare/node"
+          vitest="$PWD/node_modules/vitest/vitest.mjs"
+          if env PATH="$bare" jq --version > /dev/null 2>&1; then
+            echo "jq is still found on the bare path: the controls would say nothing"; exit 1
+          fi
+          if env PATH="$bare" ORCA_MEMORY_BENCH_VERDICTS=required node "$vitest" run "${tests[@]}" > "$RUNNER_TEMP/required.txt" 2>&1; then
+            cat "$RUNNER_TEMP/required.txt"
+            echo "the tests passed with no jq where it is required"; exit 1
+          fi
+          grep --quiet "jq is not there" "$RUNNER_TEMP/required.txt" \
+            || { cat "$RUNNER_TEMP/required.txt"; echo "the tests failed for another reason than a missing jq"; exit 1; }
+          echo "with no jq and ORCA_MEMORY_BENCH_VERDICTS=required, the tests fail and say jq is not there"
+          env -u ORCA_MEMORY_BENCH_VERDICTS PATH="$bare" node "$vitest" run "${tests[@]}" --reporter=json \
+            --outputFile="$RUNNER_TEMP/skipped.json" > /dev/null 2>&1 \
+            || { echo "the tests failed with no jq where it is not required"; exit 1; }
+          jq --exit-status '.numTotalTests > 0 and .numPassedTests == 0 and .numFailedTests == 0
+            and (.numPendingTests + .numTodoTests == .numTotalTests)' "$RUNNER_TEMP/skipped.json" > /dev/null \
+            || { jq '{numTotalTests, numPassedTests, numFailedTests, numPendingTests}' "$RUNNER_TEMP/skipped.json"; echo "not every test was skipped"; exit 1; }
+          jq --raw-output '"with no jq and no variable, \(.numPendingTests) of \(.numTotalTests) tests are skipped and none fails"' "$RUNNER_TEMP/skipped.json"

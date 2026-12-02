@@ -749,6 +749,26 @@ export interface AgentHealthCardProps {
    * card with nowhere to send you draws no button rather than one that does nothing.
    */
   onEditPermissions?(): void;
+  /**
+   * Test this agent's connection (#1361): the daemon's `agents.ping`, which starts the agent
+   * for a handshake and records its health without starting a run. Absent where the daemon
+   * does not list the method; disabled, with `testBlocked` as the reason, when the app is not
+   * connected live.
+   */
+  onTest?(): void;
+  /** A test is in flight: the button reads "Testing…" and takes no second press. */
+  testing?: boolean;
+  /** Why Test connection cannot be pressed right now. */
+  testBlocked?: string;
+  /**
+   * The last test's answer: `ok` with its round trip, `failed` with its error (shown beside
+   * `lastError` whenever the two differ, so a retry never reads as the earlier failure), or
+   * `not-started` when the agent uses secret references, which a ping does not deliver.
+   */
+  test?:
+    | { outcome: "ok"; roundTripMs?: number }
+    | { outcome: "failed"; error: { code: string; message: string } }
+    | { outcome: "not-started" };
 }
 
 /**

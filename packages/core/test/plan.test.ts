@@ -1196,10 +1196,21 @@ describe("mermaid", () => {
       ],
       decisions: [decision("k", { status: "decided", chosen: "x" })],
     });
-    expect(md).toContain("wi_a -->|@spec #build| wi_b");
+    expect(md).toContain('wi_a -->|"@spec #35;build"| wi_b');
     expect(md).toContain("wi_a -.-> wi_b");
     expect(md).toContain('dec_k{"decision: k<br/><small>decided = x</small>"}:::decision');
     expect(md).toContain('ext_vendor[["external: vendor"]]:::external');
     expect(md).toContain(":::done");
+  });
+
+  it("writes decision keys and choices as text (#1315)", () => {
+    const md = planToMermaid({
+      items: [item("a"), item("b")],
+      dependencies: [{ ...dep("a", "b"), target: { kind: "decision", decisionId: "dec_k" } }],
+      decisions: [decision("k", { key: 'db "engine"', status: "decided", chosen: "a|b<br>" })],
+    });
+    expect(md).toContain(
+      'dec_k{"decision: db #34;engine#34;<br/><small>decided = a#124;b#60;br#62;</small>"}:::decision',
+    );
   });
 });
