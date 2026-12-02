@@ -166,7 +166,7 @@ function main() {
     publish: resolve(values.publish),
   });
   if (!made.ok) {
-    process.stdout.write(`The control did not hold, and nothing of it is published. ${made.problem}.\n`);
+    process.stdout.write(`The control did not hold, and nothing of it is published: ${made.problem}.\n`);
     return 1;
   }
   // What the wrapper printed, now that it is known to be the lines committed for it.

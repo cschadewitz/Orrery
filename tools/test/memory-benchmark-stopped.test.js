@@ -423,7 +423,7 @@ process.exit(end);
     const given = ["--agents-account", "65534:65534", "--trusted-account", "0:0", "--publish", unrelated.publish];
     expect(ran("stopped-control.js", ...given)).toEqual([
       1,
-      `The control did not hold, and nothing of it is published. ${there}.\n`,
+      `The control did not hold, and nothing of it is published: ${there}.\n`,
       "",
     ]);
     expect(tree(unrelated.publish)).toEqual(before);
