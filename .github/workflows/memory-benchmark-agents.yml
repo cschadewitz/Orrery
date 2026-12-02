@@ -113,6 +113,35 @@ jobs:
             --planted-device /opt/orca-planted-device
           jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
 
+      # A control of what this job publishes of a wrapper that an error stopped. The reports of
+      # run-inside.js and run-outside.js go into the artifact and what they print goes into this
+      # log, so neither may hold an error's text: a message can hold a path, a value given as
+      # `--env` or what a command wrote. They say the stage they stopped at and a code, each one
+      # of a fixed list (tools/benchmarks/memory/sandbox/stopped.js).
+      #
+      # Here run-outside.js is stopped on purpose, twice, by something that carries a marker
+      # made for this step: an agents' account that does not exist, which the system's `id`
+      # names in what it writes, and a variable given without a name
+      # (tools/benchmarks/memory/sandbox/stopped-control.js). Each time it has to end with 125,
+      # and its report and what it printed have to be the files committed for that case, byte
+      # for byte, with the marker in neither.
+      #
+      # What is captured is not published by being captured. It is taken in a directory of the
+      # control's own, which is root's alone, is no path of the artifact below and is removed
+      # whatever the outcome. Only when both cases were verified are copies put into
+      # `stopped-control`, which the artifact takes, and are the lines the wrapper printed
+      # printed here. With a check that does not hold the step fails, that directory is not
+      # there, and this log gets the control's own words for which check it was. The control
+      # makes `stopped-control` itself, new, in the runner's temporary directory: where anything
+      # is at that path already it starts nothing and removes nothing. Nothing is started,
+      # inside a sandbox or outside one.
+      - name: Control, a wrapper that is stopped publishes a stage and a code
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/stopped-control.js \
+            --agents-account orca-bench --trusted-account "$USER" --publish "$RUNNER_TEMP/stopped-control"
+
       # The harness of the last step starts the ORCA daemon from the built CLI. (The suite of the
       # next one bundles its own.)
       - name: Build the ORCA CLI
@@ -289,6 +318,7 @@ jobs:
           name: memory-benchmark-agents
           path: |
             ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/stopped-control/
             ${{ runner.temp }}/inside.json
             ${{ runner.temp }}/agents.json
             ${{ runner.temp }}/agents-output.txt

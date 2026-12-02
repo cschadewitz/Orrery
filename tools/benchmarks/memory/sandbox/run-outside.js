@@ -36,6 +36,12 @@
  * and a job's log is read for commands by the runner that keeps it. It goes to the `--output`
  * file, the first 8 MiB of it, or nowhere.
  *
+ * Of an error that stopped it, the report and what is printed say the stage and a code, each
+ * one of a fixed list (`STAGES` of run-inside.js, and the codes of stopped.js), and nothing of
+ * the error, as run-inside.js does. A probe that did not end well leaves its status and how
+ * much it wrote, and an option that is not as it has to be gets a line of this file's own
+ * words, without what was given.
+ *
  * It exits with the command's own status when the command ran (1 when a signal ended it), and
  * with 125 when it did not. `--report` is written whatever the outcome, with `status` one of
  * `ran`, `open` and `not-made`. `--render report.json` prints such a report again.
@@ -62,6 +68,8 @@ import {
   OUTPUT_BYTES,
   OUTSIDE,
   OWN,
+  STAGES,
+  Usage,
   capture,
   closedSpec,
   expectedRoots,
@@ -70,6 +78,7 @@ import {
   safe,
 } from "./run-inside.js";
 import { accountIds, createSandbox, destroySandbox, joinNetwork, launch } from "./sandbox.js";
+import { stoppedAt, where } from "./stopped.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../../..");
@@ -101,33 +110,53 @@ export function judgeOutside(observed, { runs, tasks }) {
 /** The home directory of an account, from the system's own table. */
 function homeOf(account) {
   const { uid } = accountIds(account);
-  const entry = execFileSync("getent", ["passwd", String(uid)], { encoding: "utf8" }).trim();
+  const entry = execFileSync("getent", ["passwd", String(uid)], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
   return entry.split(":")[5] || "/";
 }
 
 /**
  * Make the sandbox, judge it, run `command` outside it in its network, and end it. Returns the
- * report: `{ status, sandbox, closed, command, output }`.
+ * report: `{ status, sandbox, closed, command, output }`. An error that stopped it is in the
+ * report as `error`: `{ stage, code }` (stopped.js), beside whatever was found out by then.
  */
-export async function runOutside({
-  agentsAccount,
-  trustedAccount,
-  command,
-  readOnly = [],
-  env = {},
-  cwd = repo,
-  output: outputFile = null,
-  outputLimit = OUTPUT_BYTES,
-  log = () => {},
-}) {
+export async function runOutside(given) {
+  const report = { status: "not-made", sandbox: null, closed: [], command: null, output: null };
+  let stage = "setup";
+  try {
+    await run(given, report, (next) => (stage = next));
+  } catch (error) {
+    report.error = stoppedAt(STAGES, stage, error);
+  }
+  return report;
+}
+
+/** `runOutside`: fills `report`, and tells `at` each stage as it starts. */
+async function run(
+  {
+    agentsAccount,
+    trustedAccount,
+    command,
+    readOnly = [],
+    env = {},
+    cwd = repo,
+    output: outputFile = null,
+    outputLimit = OUTPUT_BYTES,
+    log = () => {},
+  },
+  report,
+  at,
+) {
   const agents = accountIds(agentsAccount);
   const trusted = accountIds(trustedAccount);
-  if (agents.uid === trusted.uid) throw new Error("the agents' account and the trusted account are the same");
+  if (agents.uid === trusted.uid)
+    throw Object.assign(new Error("the agents' account and the trusted account are the same"), { code: "EINVAL" });
   const node = process.execPath;
   const roots = readdirSync("/", { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => `/${entry.name}`);
-  const report = { status: "not-made", sandbox: null, closed: [], command: null, output: null };
 
   if (outputFile) rmSync(outputFile, { force: true });
   // Root's own, closed to every other account: the handle, and above the runs' directory.
@@ -146,7 +175,9 @@ export async function runOutside({
     report.sandbox = { ...spec, kept: KEPT, runs, accounts: { agents, trusted } };
     const given = { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: "/tmp", LANG: "C.UTF-8" };
 
+    at("sandbox");
     sandbox = await createSandbox({ stateDir, ...spec });
+    at("probe");
     const probed = await output(
       launch(sandbox, {
         account: agentsAccount,
@@ -164,9 +195,11 @@ export async function runOutside({
       }),
     );
     if (probed.status !== 0) {
-      report.probe = { status: probed.status, error: probed.err };
-      throw new Error("the probe did not end well; the report holds what it wrote");
+      // How it ended and how much it wrote. What it wrote is not kept: the report is published.
+      report.probe = { status: Number.isInteger(probed.status) ? probed.status : null, wrote: probed.err.length };
+      throw Object.assign(new Error("the probe did not end well"), { code: "FAILED" });
     }
+    at("judging");
     const observed = JSON.parse(probed.out.toString("utf8"));
     report.closed = [
       ...judgeClosed(observed, {
@@ -181,10 +214,12 @@ export async function runOutside({
     ];
     if (!report.closed.every((result) => result.ok)) {
       report.status = "open";
-      return report;
+      at("cleanup");
+      return;
     }
     log("the sandbox is as described; starting the command outside it, in its network");
 
+    at("command");
     const filled = command.map((part) => part.replaceAll("{state}", stateDir).replaceAll("{scratch}", runs));
     const ran = await capture(
       joinNetwork(sandbox, {
@@ -198,10 +233,8 @@ export async function runOutside({
     report.command = { status: ran.status };
     report.output = { file: outputFile, bytes: ran.bytes, kept: outputFile ? ran.kept : 0 };
     report.status = "ran";
-    return report;
-  } catch (error) {
-    report.error = error.message;
-    return report;
+    // From here on what could stop it is its own tidying up, below.
+    at("cleanup");
   } finally {
     if (sandbox) destroySandbox(sandbox);
     rmSync(work, { recursive: true, force: true });
@@ -222,8 +255,12 @@ export function render(report) {
     open: "The sandbox was not as described, and the command was not started.",
     "not-made": "The sandbox could not be made and checked, and the command was not started.",
   }[report.status];
-  const failed = report.error ? [`It failed: ${safe(report.error)}`] : [];
-  return [...lines, said, ...failed].join("\n");
+  // Read as any report is, whoever wrote it: a stage and a code of the lists, or neither.
+  const stopped =
+    report.error === undefined || report.error === null
+      ? []
+      : [`It was stopped by an error at ${where(stoppedAt(STAGES, report.error?.stage, report.error))}.`];
+  return [...lines, said, ...stopped].join("\n");
 }
 
 async function main() {
@@ -248,7 +285,7 @@ async function main() {
   let report = { status: "not-made", closed: [], command: null };
   try {
     if (!values["agents-account"] || !values["trusted-account"] || positionals.length === 0)
-      throw new Error(
+      throw new Usage(
         "usage: run-outside.js --agents-account <account> --trusted-account <account> [options] -- command...",
       );
     report = await runOutside({
@@ -259,7 +296,8 @@ async function main() {
       env: Object.fromEntries(
         values.env.map((entry) => {
           const at = entry.indexOf("=");
-          if (at <= 0) throw new Error(`--env is <name>=<value>: ${JSON.stringify(entry)}`);
+          // What was given can be a value that is not to be printed, and is not.
+          if (at <= 0) throw new Usage("--env is <name>=<value>");
           return [entry.slice(0, at), entry.slice(at + 1)];
         }),
       ),
@@ -268,7 +306,9 @@ async function main() {
       log: (line) => process.stderr.write(`run-outside: ${line}\n`),
     });
   } catch (error) {
-    report.error = error.message;
+    // Only an option stops it here, and what is said of one is this file's own words.
+    if (error instanceof Usage) process.stderr.write(`${error.message}\n`);
+    report.error = stoppedAt(STAGES, "options", error);
   }
   if (values.report) writeFileSync(values.report, `${JSON.stringify(report, null, 2)}\n`);
   if (report.status !== "ran" || report.error) process.stderr.write(`${render(report)}\n`);
@@ -276,4 +316,13 @@ async function main() {
   process.exit(report.status !== "ran" ? NOT_RUN : Number.isInteger(status) && !report.error ? status : 1);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  try {
+    await main();
+  } catch {
+    // Anything else: an option that is none, a file that is no report, a report that cannot be
+    // written. Its text can hold what the program was given, and is not printed.
+    process.stderr.write("run-outside.js ended on an error, which it does not print.\n");
+    process.exit(NOT_RUN);
+  }
+}
