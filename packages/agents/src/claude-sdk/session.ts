@@ -88,6 +88,7 @@ import {
 import type { ClaudeSdkPreflight } from "./launch.js";
 import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
 import { inProcessHookTelemetry } from "./tool-telemetry.js";
+import { CLAUDE_REFUSAL_FALLBACK_DIALOG, refusalFallbackNotice } from "./refusal-fallback.js";
 import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
@@ -426,7 +427,7 @@ async function openClaudeSdkProcess(
   /** Aborted when the session ends: its MCP servers serve nothing after it (#1125). */
   const sessionLive = new AbortController();
   const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
-  const { preToolUse, canUseTool, authorizeMcp, elicitMcp } = claudeSdkPermissionBridge({
+  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog } = claudeSdkPermissionBridge({
     agent: options.agent,
     sessionId: id,
     cwd,
@@ -495,6 +496,11 @@ async function openClaudeSdkProcess(
       strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       canUseTool,
+      // Claude Code's offer to retry a refused turn on another model goes to a person (#1135).
+      // Declared only with somebody to ask: undeclared, Claude Code ends the turn with the refusal.
+      ...(options.askElicitation
+        ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
+        : {}),
       hooks: { PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
       spawnClaudeCodeProcess: spawnClaude,
     },
@@ -733,6 +739,17 @@ async function openClaudeSdkProcess(
       if (activeTurn && m.message.usage && typeof m.message.model === "string")
         activeTurn.lastCall = { usage: m.message.usage, model: m.message.model };
       if (m.error === "rate_limit" && activeTurn) activeTurn.rateLimitedCall = true;
+    }
+    // A turn retried on the fallback model (#1135): said, and the session's model follows it.
+    if (m.type === "system" && m.subtype === "model_refusal_fallback" && m.direction === "retry") {
+      emit(refusalFallbackNotice(m));
+      if (m.scope !== "local") {
+        if (models.some((c) => c.value === m.fallback_model)) {
+          model = m.fallback_model;
+          if (!effortFits(models, model, effort)) effort = CLAUDE_SDK_DEFAULT_EFFORT;
+          configOptions = claudeSdkConfigOptions(models, model, effort);
+        } else logger.warn("Claude Code moved the session to a model it did not offer", { agentId: options.agent.id });
+      }
     }
     if (m.type === "rate_limit_event") {
       rateLimit = m.rate_limit_info;

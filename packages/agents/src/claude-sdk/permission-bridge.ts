@@ -31,7 +31,13 @@
  */
 import { randomUUID } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
-import type { CanUseTool, HookCallback, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  CanUseTool,
+  HookCallback,
+  HookJSONOutput,
+  OnUserDialog,
+  UserDialogResult,
+} from "@anthropic-ai/claude-agent-sdk";
 import {
   HOOK_TELEMETRY_LINE_VERSION,
   elicitationForm,
@@ -64,6 +70,7 @@ import {
 import type { PolicyCall } from "../policy-call.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
+import { CLAUDE_REFUSAL_FALLBACK_DIALOG, refusalFallbackChoice, refusalFallbackForm } from "./refusal-fallback.js";
 
 /** How many tool uses' workspace records a session keeps; past it the oldest is forgotten. */
 const WORKSPACE_SCOPE_LIMIT = 1024;
@@ -210,6 +217,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     signal: AbortSignal,
     context?: McpRelayContext,
   ) => Promise<McpRelayElicitationResult>;
+  /** Claude Code's `onUserDialog`: only its offer to retry a refused turn on another model (#1135). */
+  userDialog: OnUserDialog;
 } {
   /** Claude's tool uses of ORCA-run MCP tools that ORCA allowed, by tool use id; each is used once. */
   const mcpGrants = new Map<string, McpGrant>();
@@ -667,7 +676,54 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     return answer.action === "accept" ? { action: "accept", content: answer.content } : { action: "decline" };
   };
 
-  return { preToolUse, canUseTool, authorizeMcp, elicitMcp };
+  /**
+   * Claude Code's offer to retry a refused turn on its fallback model (#1135,
+   * `refusal-fallback.ts`), put to a person in the live turn as Claude's questions are. Only a
+   * person's pick of "retry" retries; any other answer, none, a turn that ended, an offer ORCA
+   * cannot show or another dialog kind is `cancelled`, and the turn ends with the refusal.
+   */
+  const userDialog: OnUserDialog = async (request, { signal }): Promise<UserDialogResult> => {
+    const toolCallId = typeof request.toolUseID === "string" ? request.toolUseID : undefined;
+    const note = (decision: string) =>
+      o.onPermission?.({ ...(toolCallId ? { toolCallId } : {}), title: "Claude: retry on another model", decision });
+    const cancelled = (decision: string): UserDialogResult => {
+      note(decision);
+      return { behavior: "cancelled" };
+    };
+    if (request.dialogKind !== CLAUDE_REFUSAL_FALLBACK_DIALOG) {
+      o.logger.debug("Claude Code dialog not shown", { kind: String(request.dialogKind).slice(0, 100) });
+      return cancelled("fallback:unknown-dialog");
+    }
+    const turn = o.liveTurn();
+    if (!turn || signal.aborted) return cancelled("fallback:no-turn");
+    if (!o.askElicitation) return cancelled("fallback:no-answerer");
+    const shown = refusalFallbackForm(request.payload);
+    if ("refused" in shown) {
+      o.logger.debug("Claude Code's model fallback offer not shown", { reason: shown.refused });
+      return cancelled("fallback:refused");
+    }
+    const invocation: PermissionInvocation = {
+      sessionId: o.sessionId,
+      turnId: turn.id,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any([turn.signal, signal]),
+    };
+    const live = () => o.liveTurn()?.id === turn.id && !invocation.signal.aborted;
+    let answer: ElicitationAnswer | undefined;
+    try {
+      answer = await o.askElicitation(shown.form, invocation, toolCallId ? { toolCallId } : {});
+    } catch (error) {
+      if (live()) o.onAskFailed?.(turn.id, error);
+      return cancelled("fallback:failed");
+    }
+    if (!answer || !live()) return cancelled("fallback:unanswered");
+    const choice = refusalFallbackChoice(answer);
+    if (choice === "cancelled") return cancelled(`fallback:${answer.action === "accept" ? "stop" : answer.action}`);
+    note("fallback:retry");
+    return { behavior: "completed", result: choice };
+  };
+
+  return { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog };
 }
 
 /** Claude's split of `mcp__<server>__<tool>` for a server name without `__` (`mcp-servers.ts`). */

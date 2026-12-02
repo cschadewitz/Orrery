@@ -391,6 +391,15 @@ told to keep planning and ask again with a shorter plan. **Allow** lets Claude s
 permission mode: approving a plan never loosens what ORCA asks you about afterwards. **Decline**
 keeps Claude planning, and the note you write with it is sent to Claude, so say what to change.
 
+When Claude's model declines a turn and Claude Code has a fallback model, Claude Code offers to
+retry the turn on it. ORCA puts that offer to a person as a one-question card: **Retry on
+<model>** retries, and the session then stays on the fallback model (its model option shows it,
+and a notice says so). **Don't retry**, a decline, no answer, or a run with nobody to ask ends
+the turn with the refusal. A session with no way to ask a person does not take the offer at all,
+so Claude Code ends such a turn with the refusal as it always did. A retry of only part of the
+work, such as a subagent's, is noted and leaves the session's model as it was. Claude Code's
+other dialogs are not shown on this route.
+
 ### ORCA's tool hook
 
 On this route ORCA's native tool hook (#1123) is a `PreToolUse` callback inside the daemon,

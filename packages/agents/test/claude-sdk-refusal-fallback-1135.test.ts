@@ -1,0 +1,207 @@
+/**
+ * Claude Code's offer to retry a refused turn on its fallback model (`onUserDialog`, kind
+ * `refusal_fallback_prompt`, #1135) on a Claude Agent SDK session: ORCA declares the offer only
+ * with somebody to ask, puts it to a person as a one-question form, and retries only on their
+ * pick of "retry"; then the session follows Claude onto the fallback model and says so. Any
+ * other answer, none, an offer ORCA cannot show, or another dialog kind is `cancelled`.
+ *
+ * `claude` is the stand-in (fixtures/claude-sdk-stand-in.mjs): its `refuse` script refuses and
+ * makes the offer as Claude Code does. No account or model.
+ */
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ElicitationAnswer, ElicitationForm } from "@orca/core";
+import {
+  openClaudeSdkSession,
+  refusalFallbackForm,
+  type AgentSession,
+  type ClaudeSdkSessionOptions,
+  type PermissionInvocation,
+  type SessionUpdateEvent,
+} from "../src/index.js";
+
+const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
+
+let dir: string;
+let ws: string;
+let claude: string;
+const sessions: AgentSession[] = [];
+beforeEach(async () => {
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-fallback-")));
+  ws = join(dir, "ws");
+  await mkdir(ws, { recursive: true });
+  claude = join(dir, "claude");
+  await writeFile(claude, `#!/bin/sh\ncd "${ws}"\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
+  await chmod(claude, 0o755);
+});
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((s) => s.close()));
+  await rm(dir, { recursive: true, force: true });
+});
+
+type Asked = { form: ElicitationForm; invocation: PermissionInvocation; about: { toolCallId?: string } };
+
+async function open(
+  answer: ((form: ElicitationForm) => ElicitationAnswer | undefined) | undefined,
+  extra: Partial<ClaudeSdkSessionOptions> & { env?: Record<string, string> } = {},
+) {
+  const asked: Asked[] = [];
+  const decisions: string[] = [];
+  const { env, ...rest } = extra;
+  const session = await openClaudeSdkSession({
+    agent: { id: "claude-sdk", cancelGraceMs: 2_000 },
+    hostId: "local",
+    cwd: ws,
+    preflight: { executable: claude, env: { PATH: process.env.PATH ?? "", ...env } },
+    startupTimeoutMs: 10_000,
+    exitGraceMs: 2_000,
+    onPermission: (info) => decisions.push(info.decision),
+    ...(answer
+      ? {
+          askElicitation: async (
+            form: ElicitationForm,
+            invocation: PermissionInvocation,
+            about: { toolCallId?: string },
+          ) => {
+            asked.push({ form, invocation, about });
+            return answer(form);
+          },
+        }
+      : {}),
+    ...rest,
+  });
+  sessions.push(session);
+  return { session, asked, decisions };
+}
+
+async function turn(session: AgentSession, prompt: string) {
+  const events: SessionUpdateEvent[] = [];
+  const off = session.onUpdate((e) => events.push(e));
+  try {
+    await session.prompt(prompt);
+  } finally {
+    off();
+  }
+  const text = events
+    .filter((e) => e.summary.kind === "agent_message_chunk")
+    .map((e) => e.summary.text ?? "")
+    .at(-1)!;
+  return { reply: JSON.parse(text) as { declared?: string[]; answer: unknown }, events };
+}
+
+const currentModel = (session: AgentSession) =>
+  (session.configOptions ?? []).find((o) => o.id === "model")?.currentValue;
+
+const retry = (): ElicitationAnswer => ({ action: "accept", content: { choice: "retry_fallback" } });
+
+describe("Claude Code's offer to retry on its fallback model (#1135)", () => {
+  it("asks a person, retries on their pick, and follows Claude onto the fallback model", async () => {
+    const { session, asked, decisions } = await open(retry);
+    expect(currentModel(session)).toBe("default");
+    const { reply, events } = await turn(session, "refuse");
+    expect(reply).toEqual({
+      declared: ["refusal_fallback_prompt"],
+      answer: { behavior: "completed", result: "retry_fallback" },
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.form).toEqual({
+      message:
+        "Claude's model (default) declined this turn. Claude Code can retry the turn on sonnet, and the session then stays on sonnet.",
+      fields: [
+        {
+          key: "choice",
+          kind: "choice",
+          required: true,
+          options: [
+            { value: "retry_fallback", label: "Retry on sonnet" },
+            { value: "stop", label: "Don't retry", description: "The turn ends with the refusal." },
+          ],
+        },
+      ],
+    });
+    expect(asked[0]!.about).toEqual({});
+    expect(decisions).toContain("fallback:retry");
+    const notice = events.find((e) => e.raw.sessionUpdate === "notice");
+    expect(notice?.raw).toMatchObject({
+      title: "Claude retried on sonnet",
+      _meta: { orca: { modelFallback: { from: "default", to: "sonnet", scope: "session" } } },
+    });
+    expect(currentModel(session)).toBe("sonnet");
+  });
+
+  it("keeps the session's model when only part of the work fell back", async () => {
+    const { session } = await open(retry);
+    const { events } = await turn(session, "refuse local");
+    expect(events.find((e) => e.raw.sessionUpdate === "notice")?.raw).toMatchObject({
+      _meta: { orca: { modelFallback: { scope: "local" } } },
+    });
+    expect(currentModel(session)).toBe("default");
+  });
+
+  it("shows what Claude Code says about the refusal, and ties the offer to its tool call", async () => {
+    const { session, asked } = await open(retry, { env: { STAND_IN_DIALOG_TOOL: "toolu_9" } });
+    await turn(
+      session,
+      `refuse ${JSON.stringify({
+        originalModel: "default",
+        fallbackModel: "sonnet",
+        guidanceText: "Try rephrasing.",
+        servedNotice: { text: "This request was declined.\u0007" },
+      })}`,
+    );
+    expect(asked[0]!.form.message).toBe(
+      "Claude's model (default) declined this turn. Claude Code can retry the turn on sonnet, and the session then stays on sonnet.\n\nTry rephrasing.\n\nThis request was declined.",
+    );
+    expect(asked[0]!.about).toEqual({ toolCallId: "toolu_9" });
+  });
+
+  it("cancels on a pick of don't retry, a decline, or no answer, and the model stays", async () => {
+    for (const [answer, decision] of [
+      [{ action: "accept", content: { choice: "stop" } }, "fallback:stop"],
+      [{ action: "decline" }, "fallback:decline"],
+      [undefined, "fallback:unanswered"],
+    ] as const) {
+      const { session, decisions } = await open(() => answer);
+      const { reply, events } = await turn(session, "refuse");
+      expect(reply.answer).toEqual({ behavior: "cancelled" });
+      expect(decisions).toContain(decision);
+      expect(events.some((e) => e.raw.sessionUpdate === "notice")).toBe(false);
+      expect(currentModel(session)).toBe("default");
+    }
+  });
+
+  it("cancels, nobody asked, an offer that does not name both models", async () => {
+    const { session, asked, decisions } = await open(retry);
+    const { reply } = await turn(session, `refuse ${JSON.stringify({ originalModel: "default" })}`);
+    expect(reply.answer).toEqual({ behavior: "cancelled" });
+    expect(asked).toEqual([]);
+    expect(decisions).toContain("fallback:refused");
+  });
+
+  it("cancels, nobody asked, a dialog kind ORCA did not declare", async () => {
+    const { session, asked, decisions } = await open(retry);
+    const { reply } = await turn(session, "dialog auto_mode_outside_reads");
+    expect(reply.answer).toEqual({ behavior: "cancelled" });
+    expect(asked).toEqual([]);
+    expect(decisions).toContain("fallback:unknown-dialog");
+  });
+
+  it("declares no dialogs when the session has nobody to ask, so the turn ends with the refusal", async () => {
+    const { session } = await open(undefined);
+    const { reply } = await turn(session, "refuse");
+    expect(reply).toEqual({ declared: [], answer: null });
+  });
+});
+
+describe("refusalFallbackForm", () => {
+  it("refuses an offer without details", () => {
+    expect(refusalFallbackForm(undefined)).toEqual({ refused: "the offer has no details" });
+    expect(refusalFallbackForm({ originalModel: "a", fallbackModel: "  " })).toEqual({
+      refused: "the offer does not name both models",
+    });
+  });
+});

@@ -112,6 +112,8 @@ const MODELS = [
 let flagsOk = process.env.STAND_IN_FLAGS_OK === undefined ? Infinity : Number(process.env.STAND_IN_FLAGS_OK);
 
 let hookId;
+/** The dialog kinds the SDK declared at initialize. */
+let dialogKinds = [];
 let nextRequest = 0;
 const pending = new Map();
 let interrupted;
@@ -416,6 +418,48 @@ async function turn(text) {
       });
       return result({ is_error: true, api_error_status: 429, result: "SENTINEL-1127-cli-text limit reached" });
     }
+    case "refuse": {
+      // `refuse [local] [{payload}]`: the model refuses; with the offer declared, Claude Code asks
+      // whether to retry on the fallback model, and on "retry" retries there. Reports the answer.
+      const rest = text.slice("refuse".length).trim();
+      const local = rest.startsWith("local");
+      const json = local ? rest.slice("local".length).trim() : rest;
+      const payload = json ? JSON.parse(json) : { originalModel: "default", fallbackModel: "sonnet" };
+      if (!dialogKinds.includes("refusal_fallback_prompt")) {
+        assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, answer: null }) }]);
+        return result({ stop_reason: "refusal" });
+      }
+      const answer = await ask({
+        subtype: "request_user_dialog",
+        dialog_kind: "refusal_fallback_prompt",
+        payload,
+        ...(process.env.STAND_IN_DIALOG_TOOL ? { tool_use_id: process.env.STAND_IN_DIALOG_TOOL } : {}),
+      });
+      if (answer?.behavior === "completed" && answer.result === "retry_fallback") {
+        out({
+          type: "system",
+          subtype: "model_refusal_fallback",
+          trigger: "refusal",
+          direction: "retry",
+          ...(local ? { scope: "local" } : {}),
+          original_model: payload.originalModel,
+          fallback_model: payload.fallbackModel,
+          request_id: null,
+          content: "retried",
+          uuid: `f${nextRequest++}`,
+          session_id: SESSION,
+        });
+        if (!local) state.model = payload.fallbackModel;
+      }
+      assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, answer }) }]);
+      return result();
+    }
+    case "dialog": {
+      // `dialog <kind>`: a dialog kind ORCA did not declare, and the answer it got.
+      const answer = await ask({ subtype: "request_user_dialog", dialog_kind: text.split(/\s+/)[1], payload: {} });
+      assistant([{ type: "text", text: JSON.stringify({ answer }) }]);
+      return result();
+    }
     case "maxturns":
       return result({ subtype: "error_max_turns", is_error: true, errors: [] });
     case "die":
@@ -452,6 +496,7 @@ lines.on("line", (line) => {
       if (process.env.STAND_IN_MCP_EARLY) void mcpList(process.env.STAND_IN_MCP_EARLY);
       if (startup === "silent" || (resumed && process.env.STAND_IN_RESUME_SILENT)) return;
       hookId = req.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
+      dialogKinds = req.supportedDialogKinds ?? [];
       // Stops reading its input once it has answered, so whatever is sent next backs up.
       if (process.env.STAND_IN_DEAF)
         setImmediate(() => {
