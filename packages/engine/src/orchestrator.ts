@@ -2407,7 +2407,14 @@ export class Orchestrator {
       ...(this.memoryBrief
         ? {
             memoryBrief: () =>
-              this.memoryBrief!({ runId: rc.id, stepRunId: step.id, nodeId: step.nodeId }).catch((error: unknown) => {
+              this.memoryBrief!({
+                runId: rc.id,
+                stepRunId: step.id,
+                nodeId: step.nodeId,
+                ...(this.contextGenerations.has(rc)
+                  ? { run: { memory: this.contextGenerations.get(rc)!.snapshot.config.memory ?? {} } }
+                  : {}),
+              }).catch((error: unknown) => {
                 this.logger.warn("memory brief not composed", {
                   runId: rc.id,
                   stepRunId: step.id,

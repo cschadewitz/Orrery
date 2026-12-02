@@ -5,9 +5,25 @@
  */
 import { rm } from "node:fs/promises";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { memorySessionPlace, parseWorkflow, WorkflowRegistry, type MutationActor, type OrcaEvent } from "@orca/core";
+import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import {
+  AgentSpecSchema,
+  memorySessionPlace,
+  parseWorkflow,
+  silentLogger,
+  TemplateRegistry,
+  WorkflowRegistry,
+  type MutationActor,
+  type OrcaEvent,
+} from "@orca/core";
 import { memoryStores, type Stores } from "@orca/store";
-import { daemonOwnerPeople, MemoryService, type MemoryWrite } from "../src/index.js";
+import {
+  daemonOwnerPeople,
+  LocalWorkspaceProvider,
+  MemoryService,
+  Orchestrator,
+  type MemoryWrite,
+} from "../src/index.js";
 import { harness } from "./helpers.js";
 
 const WORKSPACE = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -97,7 +113,8 @@ describe("the brief in an agent step", () => {
     expect(started.payload.memory?.hash).toMatch(/^[0-9a-f]{64}$/);
     const log = JSON.stringify(await stores.events.read(state.run.id));
     expect(log).not.toContain("Run the linter before committing.");
-    expect(started.payload.promptPreview).toContain("[memory brief]");
+    // A prompt rendered with a brief is withheld from the public preview whole.
+    expect(started.payload.promptPreview).toBe("[REDACTED]");
   });
 
   it("is placed where a template asks for it, and not sent twice", async () => {
@@ -108,6 +125,54 @@ describe("the brief in an agent step", () => {
     expect(prompt.split("What ORCA remembers")).toHaveLength(2);
     expect(prompt.indexOf("What ORCA remembers")).toBeLessThan(prompt.indexOf("Now build the login form."));
     expect(JSON.stringify(await stores.events.read(state.run.id))).not.toContain("Run the linter");
+  });
+
+  it("never passes the brief through the template engine: a transform or a repeat cannot alter or duplicate it", async () => {
+    const { h, stores } = await setup(
+      "First {{ memory }} then {{ upper(memory) }} and {{ memory }} again.\nNow build the login form.",
+      true,
+    );
+    const state = await h.orchestrator.startAndRun({ workflowId: "brief" });
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    const prompt = (await h.prompts()).find((p) => p.text.includes("Now build the login form."))!.text;
+    // Once, verbatim, at the first placement; no transformed copy of its text anywhere.
+    expect(prompt.split("What ORCA remembers")).toHaveLength(2);
+    expect(prompt.toUpperCase().split("RUN THE LINTER BEFORE COMMITTING.")).toHaveLength(2);
+    expect(prompt.indexOf("What ORCA remembers")).toBeLessThan(prompt.indexOf(" then "));
+    const started = await turnStarted(stores, state.run.id);
+    expect(started.payload.promptPreview).toBe("[REDACTED]");
+    expect(started.payload.memory?.entries).toHaveLength(1);
+    expect(JSON.stringify(await stores.events.read(state.run.id)).toUpperCase()).not.toContain("RUN THE LINTER");
+  });
+
+  it("records a receipt only on a turn whose prompt held the brief, not on a follow-up", async () => {
+    const workflows = new WorkflowRegistry();
+    workflows.register(parseWorkflow(workflow("Build the login form."), "brief.yaml"));
+    const stores = memoryStores();
+    // The first turn delivers nothing, so ORCA asks again with a follow-up prompt.
+    const h = await harness(
+      { kinds: { note: [{ skip: true }, { data: { status: "done" }, body: "noted" }] } },
+      { workflows, stores },
+    );
+    dirs.push(h.dir);
+    const memory = new MemoryService({
+      journal: stores.memory!,
+      events: stores.events,
+      execution: stores.execution,
+      workspace: WORKSPACE,
+      people,
+    });
+    services.push(memory);
+    await memory.add(owner, note("Run the linter before committing."));
+    h.orchestrator.memoryBrief = (step) => memory.briefForRun(step.runId, memorySessionPlace(WORKSPACE));
+    const state = await h.orchestrator.startAndRun({ workflowId: "brief" });
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    const turns = (await stores.events.read(state.run.id)).filter(
+      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> => e.type === "agent.turn.started",
+    );
+    expect(turns.map((t) => t.payload.followUp)).toEqual([0, 1]);
+    expect(turns[0]!.payload.memory?.entries).toHaveLength(1);
+    for (const turn of turns.slice(1)) expect(turn.payload.memory).toBeUndefined();
   });
 
   it("without a brief source, the prompt is the one ORCA sends today", async () => {
@@ -213,5 +278,89 @@ describe("scope, end to end (#1396)", () => {
     expect(after.payload.memory).toEqual(given);
     expect(JSON.stringify(await stores.events.read(state.run.id))).not.toContain("Run the linter");
     expect(JSON.stringify(await stores.memory!.read(WORKSPACE))).not.toContain("Run the linter");
+  });
+});
+
+describe("delegated workers (#1396 leaves them to #1410)", () => {
+  it("compose no brief for a delegating agent, so neither its prompt nor its task holds one", async () => {
+    const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" }));
+    registry.addAgent(AgentSpecSchema.parse({ id: "local-a", command: "unused" }));
+    registry.addAgent(
+      AgentSpecSchema.parse({
+        id: "remote-a",
+        type: "orca-daemon",
+        profile: "box-a",
+        workflow: "remote-task",
+        command: "unused",
+      }),
+    );
+    const workflows = new WorkflowRegistry();
+    for (const id of ["local-a", "remote-a"])
+      workflows.register(
+        parseWorkflow(`
+id: to-${id}
+name: to-${id}
+start: work
+nodes:
+  work: { type: agent, agent: ${id}, prompt: "Go. {{ memory }}" }
+  done: { type: end }
+edges: [{ from: work, to: done }]
+`),
+      );
+    const sent: { agentId: string; prompt: string; task: string | undefined }[] = [];
+    const orchestrator = new Orchestrator({
+      stores: memoryStores(),
+      logger: silentLogger,
+      agents: registry,
+      workflows,
+      templates: new TemplateRegistry(),
+      workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+      sessionFactory: async (o: OpenSessionOptions) => {
+        const session: AgentSession = {
+          id: `sess_${sent.length}`,
+          agentId: o.agent.id,
+          hostId: o.host.id,
+          cwd: o.cwd,
+          acpSessionId: "acp",
+          closed: new Promise<void>(() => {}),
+          terminated: Promise.resolve(),
+          configOptions: [],
+          setConfigOption: async () => [],
+          prompt: async (prompt, options) => {
+            sent.push({
+              agentId: o.agent.id,
+              prompt: typeof prompt === "string" ? prompt : JSON.stringify(prompt),
+              task: options?.turn?.task,
+            });
+            return { stopReason: "end_turn" as const, durationMs: 1 };
+          },
+          onUpdate: () => () => {},
+          cancel: async () => {},
+          close: async () => {},
+        };
+        return session;
+      },
+    });
+    const text =
+      "## What ORCA remembers for this work\n\n- [convention · stated · today · from statement] Parent note.";
+    const composed = vi.fn(async () => ({
+      text,
+      tokens: 30,
+      entries: [{ id: "mem_parent", revision: "r" }],
+      hash: "0".repeat(64),
+      omitted: { over: 0, private: 0, core: 0 },
+    }));
+    orchestrator.memoryBrief = composed;
+    const remote = await orchestrator.startAndRun({ workflowId: "to-remote-a" });
+    expect(remote.run.status, JSON.stringify(remote.run.error)).toBe("completed");
+    expect(composed).not.toHaveBeenCalled();
+    const toRemote = sent.find((s) => s.agentId === "remote-a")!;
+    expect(toRemote.prompt).not.toContain("Parent note.");
+    expect(toRemote.task ?? "").not.toContain("Parent note.");
+    expect(toRemote.prompt).not.toContain("orca-memory-");
+    // The same workflow on a local agent is told.
+    await orchestrator.startAndRun({ workflowId: "to-local-a" });
+    expect(composed).toHaveBeenCalledTimes(1);
+    expect(sent.find((s) => s.agentId === "local-a")!.prompt).toContain("Parent note.");
   });
 });

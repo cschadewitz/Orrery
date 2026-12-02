@@ -96,4 +96,31 @@ describe("composeBrief", () => {
     ).toEqual(["public", "secret"]);
     expect(composeBrief([entries[1]!], { now: NOW })).toBeUndefined();
   });
+
+  it("fits the rendered text, footer included, inside the budget, and stays strict about the core", () => {
+    const pinned = (id: string) =>
+      entry({
+        id,
+        kind: "convention",
+        level: "L3",
+        text: "x".repeat(102),
+        validFrom: NOW,
+        updatedAt: NOW,
+      });
+    for (const budget of [90, 100, 110, 130, 160]) {
+      const brief = composeBrief([pinned("a"), pinned("b")], { now: NOW, budgetTokens: budget });
+      if (!brief) continue;
+      expect(estimateTokens(brief.text)).toBeLessThanOrEqual(budget);
+      expect(brief.tokens).toBe(estimateTokens(brief.text));
+      if (brief.omitted.core) expect(brief.text).toMatch(/pinned note(s)? left out: over budget/);
+    }
+    // The case from review: one note kept, one left out, and the footer still fits.
+    const one = composeBrief([pinned("a"), pinned("b")], { now: NOW, budgetTokens: 120 });
+    expect(one?.entries).toHaveLength(1);
+    expect(one?.omitted.core).toBe(1);
+    expect(estimateTokens(one!.text)).toBeLessThanOrEqual(120);
+    expect(() => composeBrief([pinned("a"), pinned("b")], { now: NOW, budgetTokens: 120, strict: true })).toThrow(
+      OrcaError,
+    );
+  });
 });

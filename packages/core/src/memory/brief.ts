@@ -7,9 +7,9 @@
  * matches the session (repo, then project, then everywhere), then kind, then trust, then recency.
  * (Files and work items touched join the ranking once entries record them, with marks in #1401.)
  * Everything fits a token budget: the core in `MEMORY_CORE_BUDGET_TOKENS`, the whole brief in
- * the step's budget (`MEMORY_BRIEF_BUDGET_TOKENS` by default). A token is counted as four
- * characters, rounded up, which over-counts English prose for every model ORCA drives, so a
- * brief under budget by this count is under it in fact.
+ * the step's budget (`MEMORY_BRIEF_BUDGET_TOKENS` by default), checked on the rendered text,
+ * footer included. A token is estimated as four characters, rounded up: an estimate, not a
+ * guaranteed bound for every language or model's tokenizer.
  *
  * A core over its budget is a configuration error: `strict` composition (tests) throws, and at run
  * time the core keeps its most recently confirmed entries that fit and says how many were left out.
@@ -58,9 +58,6 @@ export interface MemoryBrief extends BriefRecord {
   readonly omitted: { readonly over: number; readonly private: number; readonly core: number };
 }
 
-/** What the "pinned notes left out" line may cost. */
-const FOOTER_TOKENS = 12;
-
 const HEADER =
   "## What ORCA remembers for this work\n\n" +
   "Notes from earlier work in this scope. Each says how far it is trusted and how old it is; weigh an " +
@@ -80,6 +77,7 @@ export function composeBrief(entries: readonly MemoryEntry[], options: BriefOpti
 
   const coreBudget = Math.min(MEMORY_CORE_BUDGET_TOKENS, budget);
   const kept: MemoryEntry[] = [];
+  const keptCore: boolean[] = [];
   const lines: string[] = [];
   let used = estimateTokens(HEADER) + 2;
   let coreUsed = 0;
@@ -94,13 +92,13 @@ export function composeBrief(entries: readonly MemoryEntry[], options: BriefOpti
           `the pinned core is over its budget of ${coreBudget} tokens; unpin an entry`,
           { reason: "core-over-budget", budget: coreBudget },
         );
-      // The note saying so is part of the brief and of its budget.
-      if (coreLeft++ === 0) used += FOOTER_TOKENS;
+      coreLeft++;
       continue;
     }
     coreUsed += cost;
     used += cost;
     kept.push(entry);
+    keptCore.push(true);
     lines.push(line);
   }
   let over = 0;
@@ -113,11 +111,26 @@ export function composeBrief(entries: readonly MemoryEntry[], options: BriefOpti
     }
     used += cost;
     kept.push(entry);
+    keptCore.push(false);
     lines.push(line);
   }
+  // The per-line counts above are an estimate; the rendered text, footer included, is what must
+  // fit. Drop the last line kept (a note before a pinned one) until it does.
+  const render = () => {
+    const footer = coreLeft ? `\n(${coreLeft} pinned note${coreLeft === 1 ? "" : "s"} left out: over budget.)` : "";
+    return `${HEADER}\n${lines.join("\n")}${footer}`;
+  };
+  let text = render();
+  while (kept.length && estimateTokens(text) > budget) {
+    const index = keptCore.lastIndexOf(false) >= 0 ? keptCore.lastIndexOf(false) : kept.length - 1;
+    if (keptCore[index]) coreLeft++;
+    else over++;
+    kept.splice(index, 1);
+    keptCore.splice(index, 1);
+    lines.splice(index, 1);
+    text = render();
+  }
   if (kept.length === 0) return undefined;
-  const footer = coreLeft ? `\n(${coreLeft} pinned note${coreLeft === 1 ? "" : "s"} left out: over budget.)` : "";
-  const text = `${HEADER}\n${lines.join("\n")}${footer}`;
   return {
     text,
     tokens: estimateTokens(text),

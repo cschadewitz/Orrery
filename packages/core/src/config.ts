@@ -217,7 +217,7 @@ export const OrcaConfigSchema = z
          * no entry is placed in a repo here, and repo entries reach no session here.
          */
         repo: z.string().optional(),
-        /** A step's brief, pinned core included, in tokens (four characters each). */
+        /** A step's brief, pinned core included, in tokens (estimated at four characters each). */
         briefTokens: z.number().int().positive().max(8000).default(1500),
       })
       .optional(),
