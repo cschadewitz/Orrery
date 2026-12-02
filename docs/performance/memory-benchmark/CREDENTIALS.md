@@ -342,7 +342,9 @@ three. The same is so of the boundary check and of the two programs that start a
 sandbox or beside one (`run-inside.js`, `run-outside.js`), by one file that all four use
 (`sandbox/stopped.js`). Of a probe that did not end well they keep its status and how much it
 wrote, and none of what it wrote. An option that is not as it has to be gets a line of the
-program's own words, without what was given: a variable given as `--env` can be a value.
+program's own words, without what was given: a variable given as `--env` can be a value. The
+job that publishes these stops `run-outside.js` on purpose first, with a marker, and publishes
+of that only copies of what it verified against committed files (`sandbox/stopped-control.js`).
 
 **What it shows, and what it does not.** It shows these properties of the fixtures, on that
 runner, for that job. That the real daemon's token file and RPC are out of the work's reach

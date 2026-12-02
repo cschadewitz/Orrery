@@ -266,8 +266,9 @@ function main() {
   if (args.values.job !== undefined)
     try {
       job = readJob(args.values.job);
-    } catch (error) {
-      process.stderr.write(`${error.message}\n`);
+    } catch {
+      // Why it names none is said without the file or its text (job.js), and is not printed.
+      process.stderr.write("--job does not name a job\n");
       process.exit(2);
     }
   const packages = packagesOf(loadDefinitions([BENCHMARK_DIR, ...definitions.map((d) => resolve(d))]));
@@ -289,7 +290,7 @@ function main() {
     }
   }
   if (record !== undefined && lstatSync(record, { throwIfNoEntry: false })) {
-    process.stderr.write(`${record} is there already: a record is not written over, and nothing was installed\n`);
+    process.stderr.write("the record is there already: a record is not written over, and nothing was installed\n");
     process.exit(2);
   }
   try {

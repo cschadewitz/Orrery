@@ -156,8 +156,9 @@ if (args.sandbox !== undefined || args["sandbox-account"] !== undefined) {
 let job = null;
 try {
   if (args.job !== undefined) job = readJob(resolve(args.job));
-} catch (error) {
-  usage(error.message);
+} catch {
+  // Why it names none is said without the file or its text (job.js), and is not needed here.
+  usage("--job does not name a job");
 }
 const requestTimeoutMs = args["request-timeout-ms"] === undefined ? undefined : Number(args["request-timeout-ms"]);
 if (requestTimeoutMs !== undefined && !(Number.isInteger(requestTimeoutMs) && requestTimeoutMs > 0))

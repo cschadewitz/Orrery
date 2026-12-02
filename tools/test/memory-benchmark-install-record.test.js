@@ -58,14 +58,18 @@ describe("memory benchmark: the record of a locked install", () => {
       expect(usage.stderr).toMatch(/^usage: install-agents\.js /);
     }
     // A file that names no job, and a record that is there already, stop it before it installs.
-    writeFileSync(join(scratch, "no-job.json"), "{}");
-    const unnamed = install(dir, "--locked", "--job", join(scratch, "no-job.json"), "--record", record);
-    expect(unnamed.status).toBe(2);
-    expect(unnamed.stderr).toContain("does not name a job");
+    // Each says one line of the program's own, and nothing of the file or its name.
+    const MARKER = "MARKER-77c1a9e0";
+    writeFileSync(join(scratch, `${MARKER}-no-job.json`), `{"${MARKER}": "${MARKER}"}`);
+    const unnamed = install(dir, "--locked", "--job", join(scratch, `${MARKER}-no-job.json`), "--record", record);
+    expect([unnamed.status, unnamed.stdout, unnamed.stderr]).toEqual([2, "", "--job does not name a job\n"]);
     writeFileSync(record, "an earlier record\n");
     const again = install(dir, "--locked", "--job", job, "--record", record);
-    expect(again.status).toBe(2);
-    expect(again.stderr).toContain("is there already: a record is not written over, and nothing was installed");
+    expect([again.status, again.stdout, again.stderr]).toEqual([
+      2,
+      "",
+      "the record is there already: a record is not written over, and nothing was installed\n",
+    ]);
     expect(readFileSync(record, "utf8")).toBe("an earlier record\n");
     expect(() => readFileSync(join(dir, "package.json"))).toThrow("ENOENT");
   });

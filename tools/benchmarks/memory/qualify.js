@@ -45,6 +45,20 @@
  * 1 when there is no report to qualify (`report.json` is not there or is not a valid report
  * of the harness's) or a verdict could not be made; and with 2 when it was not called as
  * above. It does not write over a file.
+ *
+ *   node tools/benchmarks/memory/qualify.js --of-another-job qualified.json
+ *
+ * is what a job that is not the scheduled one asks of the qualified report it made of its own
+ * files (`ofAnotherJob`): it exits with 0 only where the file is a valid report with evidence
+ * that qualifies for nothing and names `not-the-scheduled-job` under every figure, the row of
+ * `job.json` says `false`, and the row of each other file says `true`. Each is asked as that
+ * literal: a row that says nothing, or says it another way, is neither.
+ *
+ * **What it prints is its own words.** Where there is no report to qualify it says which of
+ * three things is so (`NoReport`), and of a report that is not valid how many things are wrong
+ * with it, not what they are: a problem can name a field of the file. Where anything else
+ * stopped it, it says the stage and a code, each of a fixed list (`STAGES`, and
+ * sandbox/stopped.js), and nothing of the error.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -56,6 +70,7 @@ import { parseArgs } from "node:util";
 import { loadGate } from "./gate.js";
 import { readLock } from "./install-agents.js";
 import { JOB_FIELDS, jobProblems, sameJob } from "./job.js";
+import { stoppedAt, where } from "./sandbox/stopped.js";
 import {
   BOUNDARY_ROWS,
   DIAGNOSTIC_REASONS,
@@ -84,6 +99,15 @@ export const VERDICTS = {
 /** The most of an evidence file that is read: a larger one is not read at all. */
 export const EVIDENCE_BYTES = 64 * 1024 * 1024;
 
+/** Where the program can be stopped by an error: one of these is said, with a code. */
+export const STAGES = ["checkout", "evidence", "verdicts", "writing"];
+
+/**
+ * There is no report to qualify. The message is one of this file's own sentences, with a
+ * count at most, and holds nothing of a file.
+ */
+export class NoReport extends Error {}
+
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const digestOf = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -101,10 +125,12 @@ export function jqVerdict(row, value) {
     stdio: ["pipe", "ignore", "ignore"],
     timeout: 60_000,
   });
-  if (ran.error) throw new Error(`jq could not be run for the verdict of ${row}: ${ran.error.message}`);
+  // What stopped jq is kept as its code alone (ENOENT where there is no jq, ETIMEDOUT).
+  if (ran.error)
+    throw Object.assign(new Error(`jq could not be run for the verdict of ${row}`), { code: ran.error.code });
   // 2 is a mistake in how jq was called and 3 a program that does not compile (jq's manual).
   if (ran.status === null || ran.status === 2 || ran.status === 3)
-    throw new Error(`jq made no verdict of ${row} (${ran.status === null ? `signal ${ran.signal}` : ran.status})`);
+    throw Object.assign(new Error(`jq made no verdict of ${row}`), { code: "FAILED" });
   return ran.status === 0;
 }
 
@@ -130,11 +156,12 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
     }
   }
   const { report } = parsed;
-  if (report === undefined) throw new Error(`${EVIDENCE_FILES.report} is not there, or is not JSON`);
+  if (report === undefined) throw new NoReport(`${EVIDENCE_FILES.report} is not there, or is not JSON`);
+  // How many things are wrong with it, and not what: a problem can name a field of the file.
   const problems = validateReport(report);
   if (problems.length > 0)
-    throw new Error(`${EVIDENCE_FILES.report} is not a valid report: ${problems.slice(0, 5).join("; ")}`);
-  if (report.evidence !== null) throw new Error(`${EVIDENCE_FILES.report} is a qualified report already`);
+    throw new NoReport(`${EVIDENCE_FILES.report} is not a valid report (${problems.length} wrong with it)`);
+  if (report.evidence !== null) throw new NoReport(`${EVIDENCE_FILES.report} is a qualified report already`);
 
   const job =
     jobProblems(parsed.job).length === 0
@@ -174,6 +201,27 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
     },
     ...stamp([...reasons]),
   };
+}
+
+/** The rows of the files a job's own steps have judged before it qualifies its report. */
+export const JUDGED_ROWS = ["boundary", "grading", "outside", "install", "report"];
+
+/**
+ * What keeps `qualified` from being the qualified report a job that is not the scheduled one
+ * has to get of its own files, as a list of this file's own sentences; empty where nothing
+ * does. Each `true` and `false` is asked as that literal.
+ */
+export function ofAnotherJob(qualified) {
+  if (!isRecord(qualified) || validateReport(qualified).length > 0 || !isRecord(qualified.evidence))
+    return ["it is not a valid report with evidence"];
+  const { qualifies, diagnostic, evidence } = qualified;
+  const said = [];
+  if (!QUALIFYING.every((what) => qualifies[what] === false)) said.push("a figure of it qualifies");
+  if (!QUALIFYING.every((what) => diagnostic[what].includes("not-the-scheduled-job")) || evidence.holds.job !== false)
+    said.push("it does not say that it is not the scheduled job's");
+  if (!JUDGED_ROWS.every((row) => evidence.holds[row] === true))
+    said.push("a row does not hold of a file the job's own steps judged");
+  return said;
 }
 
 /** The bytes of a qualified report: what `--out` is given, and what is compared byte for byte. */
@@ -221,26 +269,47 @@ export function render(qualified) {
 function main() {
   let values;
   try {
-    ({ values } = parseArgs({ options: { evidence: { type: "string" }, out: { type: "string" } } }));
+    ({ values } = parseArgs({
+      options: { evidence: { type: "string" }, out: { type: "string" }, "of-another-job": { type: "string" } },
+    }));
   } catch {
     values = {};
   }
-  if (!values.evidence || !values.out) {
-    process.stderr.write("usage: qualify.js --evidence <dir> --out <file>\n");
+  if (values["of-another-job"] && !values.evidence && !values.out) {
+    let qualified;
+    try {
+      qualified = JSON.parse(readFileSync(values["of-another-job"], "utf8"));
+    } catch {
+      // Not there, or not JSON: not a report.
+    }
+    const said = ofAnotherJob(qualified);
+    process.stdout.write(
+      said.length === 0
+        ? "The report qualifies for nothing, and says that it is not the scheduled job's.\n"
+        : `The report is not what a job that is not the scheduled one has to get: ${said.join("; ")}.\n`,
+    );
+    process.exit(said.length === 0 ? 0 : 1);
+  }
+  if (!values.evidence || !values.out || values["of-another-job"]) {
+    process.stderr.write("usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file>\n");
     process.exit(2);
   }
+  let stage = "checkout";
   try {
-    const qualified = qualify({
-      files: readEvidence(resolve(values.evidence)),
-      gate: loadGate(),
-      lockSha256: readLock().sha256,
-    });
+    const gate = loadGate();
+    const lockSha256 = readLock().sha256;
+    stage = "evidence";
+    const files = readEvidence(resolve(values.evidence));
+    stage = "verdicts";
+    const qualified = qualify({ files, gate, lockSha256 });
+    stage = "writing";
     writeFileSync(values.out, bytesOf(qualified), { flag: "wx" });
     process.stdout.write(`${render(qualified)}\n`);
   } catch (error) {
-    // A message may hold a value of a file, and a job's log is read for commands.
-    const plain = String(error.message).replace(/[^A-Za-z0-9 _.,:;/"'()[\]=+-]/g, "?");
-    process.stderr.write(`No qualified report was made: ${plain}\n`);
+    // Its own sentence where there is no report, and else a stage and a code: an error's text
+    // can hold a value of a file or a path, and a job's log is read for commands.
+    const said = error instanceof NoReport ? error.message : `it stopped at ${where(stoppedAt(STAGES, stage, error))}`;
+    process.stderr.write(`No qualified report was made: ${said}.\n`);
     process.exit(1);
   }
 }

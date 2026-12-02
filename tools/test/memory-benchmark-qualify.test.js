@@ -21,7 +21,16 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { loadGate } from "../benchmarks/memory/gate.js";
 import { installRecord, readLock } from "../benchmarks/memory/install-agents.js";
-import { bytesOf, qualify, readEvidence, render, scheduled } from "../benchmarks/memory/qualify.js";
+import {
+  JUDGED_ROWS,
+  NoReport,
+  bytesOf,
+  ofAnotherJob,
+  qualify,
+  readEvidence,
+  render,
+  scheduled,
+} from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, REPORT_SCHEMA_VERSION, stamp, validateReport } from "../benchmarks/memory/report.js";
 import { hasJq, unlisted, whereVerified, written } from "./memory-benchmark-verdicts.js";
 
@@ -43,6 +52,8 @@ const JOB = {
   ref: "refs/heads/main",
   event: "schedule",
 };
+/** Text that is in nothing the program prints of a file it could not take. */
+const MARKER = "MARKER-5d02e8b4";
 
 /** The content of each file of a job in which every row holds, by its row. */
 const content = (job = JOB) => ({
@@ -99,6 +110,97 @@ const KEPT = {
 };
 
 whereVerified();
+
+// What a job that is not the scheduled one asks of the qualified report it made. The reports
+// here are made with every verdict given as holding, so nothing in this part asks jq: what is
+// tried is the question, and not the verdicts.
+describe("memory benchmark: the qualified report of a job that is not the scheduled one", () => {
+  const PULL = { ...JOB, event: "pull_request", ref: "refs/pull/1/merge" };
+  const made = (change = () => {}, job = PULL) => {
+    const files = content(job);
+    change(files);
+    return qualify({ files: filesOf(files), gate, lockSha256, verdict: () => true });
+  };
+  const NOT_VALID = ["it is not a valid report with evidence"];
+
+  it("is one that qualifies for nothing, says so by the job's row, and holds every other row", () => {
+    const report = made();
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, job: false, counts: false });
+    expect(ofAnotherJob(report)).toEqual([]);
+    // A row of a file the job's own steps judged that does not hold, each in turn.
+    for (const row of JUDGED_ROWS.filter((judged) => judged !== "report"))
+      expect([row, ofAnotherJob(made((files) => void (files[row] = undefined)))]).toEqual([
+        row,
+        ["a row does not hold of a file the job's own steps judged"],
+      ]);
+    expect(ofAnotherJob(made((files) => void (files.report.job = JOB)))).toEqual([
+      "a row does not hold of a file the job's own steps judged",
+    ]);
+    // The scheduled job's own report is not one of another job, and some of it qualifies.
+    expect(ofAnotherJob(made(() => {}, JOB))).toEqual([
+      "a figure of it qualifies",
+      "it does not say that it is not the scheduled job's",
+    ]);
+  });
+
+  it("takes nothing that is not a valid report with evidence, and no row said another way", () => {
+    for (const none of [undefined, null, "report", [], {}, [made()], content().report])
+      expect(ofAnotherJob(none)).toEqual(NOT_VALID);
+    // A row is `true` or `false` and nothing else: the report's schema says so, and a report
+    // in which one is said another way is not a valid one.
+    for (const [row, said] of [
+      ["boundary", "true"],
+      ["boundary", 1],
+      ["job", null],
+      ["job", 0],
+      ["grading", undefined],
+    ]) {
+      const report = structuredClone(made());
+      report.evidence.holds[row] = said;
+      expect([row, said, ofAnotherJob(report)]).toEqual([row, said, NOT_VALID]);
+    }
+    // And one whose rows and reasons do not agree is not valid either: the job's row made to
+    // hold with the reason still named.
+    const disagrees = structuredClone(made());
+    disagrees.evidence.holds.job = true;
+    expect(ofAnotherJob(disagrees)).toEqual(NOT_VALID);
+  });
+
+  it("is asked by the job's step: a status and one line of the program's own", () => {
+    const ask = (file) => {
+      const ended = spawnSync(process.execPath, [program, "--of-another-job", file], { encoding: "utf8" });
+      return [ended.status, ended.stdout, ended.stderr];
+    };
+    const file = (name, text) => {
+      const path = join(scratch, name);
+      writeFileSync(path, text);
+      return path;
+    };
+    expect(ask(file("another.json", bytesOf(made())))).toEqual([
+      0,
+      "The report qualifies for nothing, and says that it is not the scheduled job's.\n",
+      "",
+    ]);
+    const not = "The report is not what a job that is not the scheduled one has to get: ";
+    expect(ask(file("scheduled.json", bytesOf(made(() => {}, JOB))))).toEqual([
+      1,
+      `${not}a figure of it qualifies; it does not say that it is not the scheduled job's.\n`,
+      "",
+    ]);
+    expect(ask(file("no-install.json", bytesOf(made((files) => void (files.install = undefined)))))).toEqual([
+      1,
+      `${not}a row does not hold of a file the job's own steps judged.\n`,
+      "",
+    ]);
+    // A file that is not there, is not JSON or is no report: nothing of it is printed.
+    for (const path of [
+      join(scratch, `${MARKER}-absent.json`),
+      file(`${MARKER}-text.json`, `{"${MARKER}": `),
+      file(`${MARKER}-other.json`, JSON.stringify({ [MARKER]: MARKER })),
+    ])
+      expect(ask(path)).toEqual([1, `${not}it is not a valid report with evidence.\n`, ""]);
+  });
+});
 
 describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
   it("takes no-boundary-check off where every row holds, and says what it rests on", () => {
@@ -279,15 +381,35 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
       "report.json is not there, or is not JSON",
     );
     expect(() => qualified((made) => void (made.report = "{"))).toThrow("report.json is not there, or is not JSON");
+    // Of a report that is not valid it says how many things are wrong, and not what they are.
     expect(() => qualified((made) => void (made.report.schemaVersion = 6))).toThrow(
-      "report.json is not a valid report: report.schemaVersion is not one of 7",
+      "report.json is not a valid report (1 wrong with it)",
     );
     // The harness's report names `no-boundary-check`: one that does not is not the harness's.
-    expect(() => qualified((made) => void Object.assign(made.report, stamp([])))).toThrow(
-      "report.json is not a valid report: report.diagnostic: a report without evidence names no-boundary-check",
-    );
+    const unnamed = (made) => void Object.assign(made.report, stamp([]));
+    expect(validateReport({ ...content().report, ...stamp([]) })).toEqual([
+      "report.diagnostic: a report without evidence names no-boundary-check",
+    ]);
+    expect(() => qualified(unnamed)).toThrow("report.json is not a valid report (1 wrong with it)");
     const once = qualified();
     expect(() => qualified((made) => void (made.report = once))).toThrow("report.json is a qualified report already");
+    // Each is this program's own sentence, and holds nothing of the file: not a field's name.
+    const named = (change) => {
+      try {
+        qualified(change);
+      } catch (error) {
+        return [error instanceof NoReport, error.message];
+      }
+      return ["a report was made"];
+    };
+    expect(named((made) => void (made.report[MARKER] = MARKER))).toEqual([
+      true,
+      "report.json is not a valid report (1 wrong with it)",
+    ]);
+    expect(named((made) => void (made.report = `{"${MARKER}": `))).toEqual([
+      true,
+      "report.json is not there, or is not JSON",
+    ]);
   });
 
   it("holds a report with evidence to what its rows say", () => {
@@ -378,9 +500,33 @@ describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
     expect(ran.stdout).toContain("  cost: diagnostic (no-count-comparison)\n  leaks: qualifies\n  grades: qualifies\n");
     // It does not write over what is there.
     const again = run("--evidence", dir, "--out", out);
-    expect(again.status).toBe(1);
-    expect(again.stderr).toContain("No qualified report was made:");
+    expect([again.status, again.stdout, again.stderr]).toEqual([
+      1,
+      "",
+      'No qualified report was made: it stopped at "writing" (EEXIST).\n',
+    ]);
     expect(readFileSync(out, "utf8")).toBe(bytesOf(expected));
+    // Where jq is not to be found no verdict is made, and no report: that is a fault of this
+    // side, said as a stage and a code, and no finding about the files.
+    const empty = join(scratch, "no-programs");
+    mkdirSync(empty);
+    const without = spawnSync(process.execPath, [program, "--evidence", dir, "--out", join(scratch, "no-jq.json")], {
+      encoding: "utf8",
+      env: { PATH: empty },
+    });
+    expect([without.status, without.stdout, without.stderr]).toEqual([
+      1,
+      "",
+      'No qualified report was made: it stopped at "verdicts" (ENOENT).\n',
+    ]);
+    expect(() => readFileSync(join(scratch, "no-jq.json"))).toThrow("ENOENT");
+    // Nor into a directory that is not there: a stage and a code, and nothing of the path.
+    const nowhere = run("--evidence", dir, "--out", join(scratch, MARKER, "qualified.json"));
+    expect([nowhere.status, nowhere.stdout, nowhere.stderr]).toEqual([
+      1,
+      "",
+      'No qualified report was made: it stopped at "writing" (ENOENT).\n',
+    ]);
   });
 
   it("says which files were not there, and writes nothing where there is no report", () => {
@@ -394,18 +540,24 @@ describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
     expect(ran.stdout).toContain("  does not hold  job.json\n");
     expect(JSON.parse(readFileSync(out, "utf8")).qualifies).toEqual({ cost: false, leaks: false, grades: false });
 
-    made.report.runs = [{ key: "\u001b]0;not a run\u0007" }];
+    // A report that is not valid: how many things are wrong with it, and nothing of them.
+    made.report.runs = [{ key: "\u001b]0;not a run\u0007", [MARKER]: MARKER }];
     const broken = directory("broken", made);
     const none = join(scratch, "none.json");
     const refused = run("--evidence", broken, "--out", none);
     expect(refused.status).toBe(1);
-    expect(refused.stderr).toMatch(/^No qualified report was made: report\.json is not a valid report: [ -~]+\n$/);
+    expect(refused.stdout).toBe("");
+    expect(refused.stderr).toMatch(
+      /^No qualified report was made: report\.json is not a valid report \([1-9][0-9]* wrong with it\)\.\n$/,
+    );
     expect(() => readFileSync(none)).toThrow("ENOENT");
 
     for (const args of [[], ["--evidence", dir], ["--out", none], ["--evidence", dir, "--out", none, "--force"]]) {
       const usage = run(...args);
       expect(usage.status).toBe(2);
-      expect(usage.stderr).toBe("usage: qualify.js --evidence <dir> --out <file>\n");
+      expect(usage.stderr).toBe(
+        "usage: qualify.js --evidence <dir> --out <file> | qualify.js --of-another-job <file>\n",
+      );
     }
   });
 });
