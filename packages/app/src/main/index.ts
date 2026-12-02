@@ -142,6 +142,7 @@ const drainCompletionChannels = new Set([
   "orca:artifacts.get",
   "orca:search",
   "orca:agents.list",
+  "orca:agents.detect",
   "orca:workflows.list",
   "orca:workflows.get",
   "orca:config.get",
@@ -599,6 +600,8 @@ handle("orca:agents.list", (params: Parameters<DaemonClient["agentsList"]>[0]) =
 // Test connection on an agent card (#1361): spawns the agent for a handshake and closes it, so
 // it is not in the drain set above; it starts no run.
 handle("orca:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0]) => client().agentsPing(params));
+// Which agent commands the daemon's own machine has (#1370): a look, never a run, so a read.
+handle("orca:agents.detect", (params: Parameters<DaemonClient["agentsDetect"]>[0]) => client().agentsDetect(params));
 // The workflow viewer's two reads (#174, for #177). Reads like the ones above: a
 // `--read-only` daemon answers both, because a workflow is a file and not a run.
 handle("orca:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) => client().workflowsList(params));

@@ -29,6 +29,7 @@ import type {
   AgentView,
   SessionSlotsSummary,
 } from "@orca/protocol";
+import type { DetectableAgent } from "./agent-detect.js";
 import type { ReadModel } from "./read-model.js";
 
 export interface AgentModelOptions {
@@ -82,6 +83,23 @@ export class AgentModel {
     const agents = registry.listHealth().map((h) => agentView(h, registry));
     const claims = this.reads ? (await this.reads.claimsList({})).claims : [];
     return { agents, claims, sessionSlots: this.orc.sessionSlots.view(), asOf: this.clock.isoNow() };
+  }
+
+  /**
+   * A configured agent as `agents.detect` may look for it (#1370): the command `agents.list`
+   * already shows, whether its host is this machine, and its literal `env.PATH` when it sets one.
+   * Undefined for an id that is not configured, which refuses the detection.
+   */
+  detectable(id: string): DetectableAgent | undefined {
+    const registry = this.registry;
+    const spec = registry.listAgents().find((a) => a.id === id);
+    if (!spec) return undefined;
+    const local = registry.hasHost(spec.hostId) && registry.host(spec.hostId).spec.type === "local";
+    return {
+      command: spec.type === "orca-daemon" ? "" : spec.command,
+      local,
+      ...(typeof spec.env.PATH === "string" ? { path: spec.env.PATH } : {}),
+    };
   }
 
   /** The daemon-wide part of the session slots, for `hello` (#873). */
