@@ -229,6 +229,23 @@ describe("an agent's environment in the settings form (#1364)", () => {
     ]);
   });
 
+  it("never puts a variable name the form refuses in the page, and routes it to Edit YAML", () => {
+    const malformed = "TOKEN=sk-malformed-key-123";
+    const form = renderForm({
+      ...config,
+      agents: [{ ...config.agents[0], env: { [malformed]: "x", GOOD_NAME: { secret: "gem" } } }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "More agent settings" }));
+    const env = screen.getByRole("group", { name: "Environment" });
+    expect(within(env).getByText("GOOD_NAME")).toBeTruthy();
+    expect(within(env).getByText("Variable not shown")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("sk-malformed-key-123");
+    expect(onScreen()).not.toContain("sk-malformed-key-123");
+    expect(form.onShowRaw).not.toHaveBeenCalled();
+    fireEvent.click(within(env).getByRole("button", { name: "Edit YAML" }));
+    expect(form.onShowRaw).toHaveBeenCalledWith(["agents", 0, "env"]);
+  });
+
   it("offers the declared secrets for an agent's variable and nothing for other paths", () => {
     expect(configurationReferenceChoices(config, undefined, ["agents", 0, "env", "X", "secret"])).toEqual(["gem"]);
     expect(configurationReferenceChoices({ agents: [] }, undefined, ["agents", 0, "env", "X", "secret"])).toEqual([]);

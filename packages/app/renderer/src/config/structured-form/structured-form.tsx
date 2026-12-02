@@ -1036,61 +1036,69 @@ function EnvEntries({
   return (
     <div>
       {entries.length === 0 && <Text style="caption">No variables.</Text>}
-      {entries.map(([variable, entry]) => {
-        const keyIssue = recordKeyError(variable, {}, shape.keyFormat);
+      {entries.map(([variable, entry], index) => {
+        // A name the form refuses may itself hold sensitive text (raw files accept any key), so
+        // it is never put in the page: not as a title, an attribute, a label or a message (#1364).
+        if (recordKeyError(variable, {}, shape.keyFormat) !== undefined)
+          return (
+            <div key={`unshown-${index}`} data-record-entry-unshown="">
+              <Card eyebrow="Variable not shown">
+                <Text style="caption">
+                  This variable's name cannot be shown or edited here. Change it in Edit YAML.
+                </Text>
+                {form.onShowRaw && <Button onClick={() => form.onShowRaw?.(path)}>Edit YAML</Button>}
+              </Card>
+            </div>
+          );
         const choices = choicesFor(variable);
         const current = isSecretRef(entry) ? entry.secret : "";
         const access = form.access([{ kind: "set", path: [...path, variable], value: { secret: current } }]);
         return (
           <div key={variable} data-record-entry={variable}>
             <Card eyebrow={variable}>
-              {keyIssue !== undefined ? (
-                <Text style="caption">This variable requires authorized raw editing.</Text>
-              ) : (
-                <>
-                  <Text style="caption">
-                    {isSecretRef(entry)
-                      ? "Secret reference: the value is read on the secret's host when the server starts."
-                      : typeof entry === "string"
-                        ? "Literal value withheld. Replace it with a secret reference to keep it out of config, or change it in Edit YAML."
-                        : "This value requires authorized raw editing."}
-                  </Text>
-                  {(isSecretRef(entry) || typeof entry === "string") && (
-                    <ConfigField
-                      label={`${variable} secret`}
-                      path={pathLabel([...path, variable])}
-                      {...(!access.allowed ? { help: access.reason } : {})}
-                    >
-                      {(control) => (
-                        <select
-                          {...control}
-                          className={`orca-input ${textClass("mono-body")}`}
-                          value={current}
-                          disabled={!access.allowed}
-                          onChange={(event) => pick(variable, event.target.value)}
-                        >
-                          <option value="">Choose secret</option>
-                          {current !== "" && !choices.includes(current) && (
-                            <option value={current}>{current} (unavailable reference)</option>
-                          )}
-                          {choices.map((choice) => (
-                            <option key={choice} value={choice}>
-                              {choice}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </ConfigField>
-                  )}
-                  <Action
-                    edits={[{ kind: "remove", path: [...path, variable] }]}
-                    form={form}
-                    aria-label={`Delete variable: ${pathLabel([...path, variable])}`}
+              <>
+                <Text style="caption">
+                  {isSecretRef(entry)
+                    ? "Secret reference: the value is read on the secret's host when the server starts."
+                    : typeof entry === "string"
+                      ? "Literal value withheld. Replace it with a secret reference to keep it out of config, or change it in Edit YAML."
+                      : "This value requires authorized raw editing."}
+                </Text>
+                {(isSecretRef(entry) || typeof entry === "string") && (
+                  <ConfigField
+                    label={`${variable} secret`}
+                    path={pathLabel([...path, variable])}
+                    {...(!access.allowed ? { help: access.reason } : {})}
                   >
-                    Delete variable
-                  </Action>
-                </>
-              )}
+                    {(control) => (
+                      <select
+                        {...control}
+                        className={`orca-input ${textClass("mono-body")}`}
+                        value={current}
+                        disabled={!access.allowed}
+                        onChange={(event) => pick(variable, event.target.value)}
+                      >
+                        <option value="">Choose secret</option>
+                        {current !== "" && !choices.includes(current) && (
+                          <option value={current}>{current} (unavailable reference)</option>
+                        )}
+                        {choices.map((choice) => (
+                          <option key={choice} value={choice}>
+                            {choice}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </ConfigField>
+                )}
+                <Action
+                  edits={[{ kind: "remove", path: [...path, variable] }]}
+                  form={form}
+                  aria-label={`Delete variable: ${pathLabel([...path, variable])}`}
+                >
+                  Delete variable
+                </Action>
+              </>
             </Card>
           </div>
         );
