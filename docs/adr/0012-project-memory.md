@@ -77,6 +77,19 @@ runs, and what was learned in one repository must not leak into another.
   less private than its original, a user's entry is never copied to another user, and a copy
   that makes a user's entry shared carries that user's OK.
 - **Learn narrow, widen by policy.** New inferred entries take the narrowest scope on both axes.
+- **One writer, which decides whose run this is** (#1395). The engine's memory service is the
+  only writer, as the plan service is of the plan. A run works for the person its root run's
+  verified actor maps to, found by following `parentRunId`, never from vars, params or any
+  field a caller writes. The mapping from principals to people is configuration: under
+  daemon‑owner‑only user memory, the local bootstrap principal, the loopback compatibility
+  principal and any principal with a current owner‑preset credential are the daemon owner, and
+  every other principal is nobody. A run that works for nobody (a bounded client's, one the CLI
+  started in process, a run delegated from another daemon) reads shared entries only. ORCA has
+  no trigger that starts runs by itself yet; such a run would be a root with no actor, and read
+  shared entries only. A person's explicit entry is active at once with trust `stated`; any
+  other principal may only propose a shared entry. Forget purges. Reading and writing memory
+  over the daemon need `memory.read` and `memory.write`, workspace‑wide grants in the owner
+  preset only.
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the

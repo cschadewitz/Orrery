@@ -86,6 +86,7 @@ import {
   Orchestrator,
   PausingHumanInput,
   PlanService,
+  type MemoryService,
   ProgramService,
   type HumanInputPort,
   type OrcaPlugin,
@@ -190,6 +191,8 @@ export interface OrcaApp {
   checkpointAdmissions?: CheckpointAdmissionService | undefined;
   submissionAuthority?: SubmissionAuthority | undefined;
   plan: PlanService;
+  /** Project memory's one writer (#1395); set by `orca serve`, and only with `project-memory` on. */
+  memory?: MemoryService | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;

@@ -13,12 +13,18 @@ import {
   closedUpdateStartupReceipt,
 } from "../update-bootstrap.js";
 import { mcpCommand } from "./mcp.js";
-import { AdmissionRetryModel, ContinuationAdmissionModel, neverAttached } from "@orca/daemon";
+import {
+  AdmissionRetryModel,
+  ContinuationAdmissionModel,
+  DAEMON_OWNER_PERSON,
+  memoryPeople,
+  neverAttached,
+} from "@orca/daemon";
 import { admissionRetryOptions } from "./admission-retry.js";
 
 import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
-import { FileContinuationLocatorStore, workspaceIdentity } from "@orca/store";
+import { FileContinuationLocatorStore, openUserMemoryHome, userMemoryHomeDir, workspaceIdentity } from "@orca/store";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -90,6 +96,7 @@ import { stringify as stringifyYaml } from "yaml";
 import {
   PausingHumanInput,
   PlanService,
+  createMemoryService,
   autoHumanInput,
   builtinExecutors,
   createRevisionRuntime,
@@ -1112,6 +1119,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       })
     : loopbackCapabilityUse(LOCAL_PRINCIPAL);
   const workspaceId = await workspaceIdentity(storeDir);
+  // Project memory (#1395, incubating flag `project-memory`): its one writer, constructed only
+  // with the flag on. The daemon owner's user-memory home is opened on first use, and not on
+  // Windows until the home's native protection there is verified (ADR 0012).
+  const memoryHome = process.platform === "win32" ? undefined : userMemoryHomeDir();
+  app.memory = createMemoryService({
+    journal: app.orchestrator.stores.memory,
+    events: app.orchestrator.stores.events,
+    workspace: workspaceId,
+    people: memoryPeople(authDir?.credentials),
+    ...(memoryHome ? { home: () => openUserMemoryHome(memoryHome, DAEMON_OWNER_PERSON) } : {}),
+  });
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no

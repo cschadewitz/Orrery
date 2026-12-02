@@ -154,6 +154,8 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.use`        | The principal's runs may receive values for the references its `secrets` grant names (#336). |
 | `capabilities.use`   | The principal's runs may be given the catalog MCP servers and skills its `capabilities` grant names (#337). |
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
+| `memory.read`        | Project memory reads (#1395, incubating flag `project-memory`; no method yet). Workspace-wide; in the owner preset only. |
+| `memory.write`       | Project memory writes: add, supersede, pin, unpin, forget (#1395, incubating; no method yet). Workspace-wide; in the owner preset only. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
