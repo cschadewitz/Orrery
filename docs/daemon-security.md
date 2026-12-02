@@ -274,6 +274,7 @@ that the two match. A method that is missing from the table is refused with
 | `templates.save` | `config.write` | additionally config.read; one reviewed source under config lock | mutation |
 | `templates.assign` | `config.write` | additionally config.read; reviewed YAML node assignment and new workflow version | mutation |
 | `templates.publish` | `config.write` | additionally config.read; guarded catalog and generation Apply | mutation |
+| `templates.delete` | `config.write` | additionally config.read; removes one reviewed template file inside the configuration directory, refused while any step or template uses it, and never rewrites a reference (#1378) | mutation |
 | `workflowDrafts.get` | `config.read` | the caller's draft, or another principal's read-only; published layout | — |
 | `workflowDrafts.listNew` | `config.read` | where a new workflow's file would go, and every never-published draft's id, name, path and owner (#1373) | — |
 | `workflowDrafts.create` | `config.write` | additionally config.read; a draft of a workflow that does not exist yet, in `.drafts/new/` under the configuration directory, refused when the id is registered, drafted or a file is at the target; publish creates the file exclusively and never overwrites (#1373); a starter (#1377) also brings prompt templates, each written the same way and never over a template already in the workspace | mutation |

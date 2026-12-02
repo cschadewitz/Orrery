@@ -31,6 +31,8 @@ import {
   type TemplateVariantParams,
   type TemplateCreateParams,
   type TemplateCreateResult,
+  type TemplateDeleteParams,
+  type TemplateDeleteResult,
   type TemplatePublicationParams,
   type TemplateAssignmentParams,
 } from "@orca/protocol";
@@ -611,6 +613,44 @@ export class TemplateAuthoringService {
       return { status: "saved" as const, candidateRevision, snapshot };
     });
   }
+  /**
+   * Delete a saved template's file (#1378). Refused, with the uses named, while any step or
+   * template uses it: a delete never leaves a reference dangling and never rewrites one. The
+   * file must still be the reviewed bytes, a regular file inside the configuration directory
+   * reached without a symlink; it is removed under the writer lock and nothing else is touched.
+   */
+  async remove(params: TemplateDeleteParams, authorize: () => Promise<void>): Promise<TemplateDeleteResult> {
+    return this.options.exclusive(async () => {
+      await authorize();
+      const loaded = await this.loaded(params.target);
+      this.fence(loaded, params);
+      const source = loaded.sources.find((item) => item.key === params.key);
+      if (!source || source.revision !== params.expectedSourceRevision)
+        refuse("Prompt template changed since it was read. Read the catalog and review the delete again.");
+      const usedBy = loaded.snapshot.assets.find((asset) => asset.key === source.key)?.usedBy ?? [];
+      const path = this.display(source.path);
+      if (params.validateOnly) return { written: false, path, usedBy, snapshot: loaded.snapshot };
+      if (usedBy.length)
+        invalid(
+          `Prompt template ${source.template?.id ?? path} is used by ${usedBy.map(useLabel).join(", ")}. Choose another template there first, then delete it.`,
+        );
+      await this.writable(source.path);
+      const stat = await lstat(source.path);
+      if (!stat.isFile() || stat.isSymbolicLink()) invalid("Prompt template is no longer a regular file.");
+      await authorize();
+      const current = await this.loaded(params.target);
+      this.fence(current, params);
+      if (current.sources.find((item) => item.key === params.key)?.revision !== params.expectedSourceRevision)
+        refuse("Prompt template changed since it was read. Read the catalog and review the delete again.");
+      await unlink(source.path);
+      await this.options.changed();
+      const snapshot = (await this.loaded(params.target)).snapshot;
+      await authorize();
+      if (snapshot.assets.some((asset) => asset.key === params.key))
+        refuse("Prompt template came back before acknowledgement. Read and reconcile.");
+      return { written: true, path, usedBy: [], snapshot };
+    });
+  }
   async publish(params: TemplatePublicationParams, authorize: () => Promise<void>): Promise<ConfigApplyResult> {
     return this.options.exclusive(async () => {
       let reviewed: Source[] = [];
@@ -756,6 +796,13 @@ export async function atomicSource(path: string, text: string, create: boolean):
   } finally {
     await unlink(temp).catch(() => {});
   }
+}
+
+/** A use as people read it: `workflow:step` becomes "step S of workflow W", `template:id` "template id". */
+function useLabel(use: string): string {
+  if (use.startsWith("template:")) return `template ${use.slice("template:".length)}`;
+  const colon = use.indexOf(":");
+  return colon < 0 ? use : `step ${use.slice(colon + 1)} of workflow ${use.slice(0, colon)}`;
 }
 
 /** A new template's source: front matter with its id and name, and a body to replace. */

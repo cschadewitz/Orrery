@@ -87,6 +87,14 @@ export function templateMethods(writable: boolean): MethodTable {
           return s.model.assign(params, s.write);
         },
       },
+      "templates.delete": {
+        params: contracts["templates.delete"].params,
+        handle: (params, ctx) => {
+          const s = service(ctx);
+          checkTarget(params.target, s.target);
+          return s.model.remove(params, s.write);
+        },
+      },
       "templates.publish": {
         params: contracts["templates.publish"].params,
         handle: (params, ctx) => {

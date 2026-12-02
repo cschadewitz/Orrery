@@ -288,7 +288,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.18 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
  * for that reason, and the flat describer stays in the daemon until the next major.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 19 };
+/**
+ * 2.21 (#1378) adds `templates.delete` (a `config.write` command): delete a saved prompt
+ * template that no step or template uses, refused with the uses named otherwise. It follows
+ * 2.20 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
+ * calls it, and the app offers Delete only to a daemon that lists it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 21 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

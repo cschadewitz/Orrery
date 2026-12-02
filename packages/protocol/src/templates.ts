@@ -121,6 +121,28 @@ export const TemplateCreateParamsSchema = z.strictObject({
  * creates. `path` is where, relative to the configuration directory and `/`-separated.
  */
 export const TemplateCreateResultSchema = z.object({ key: z.string(), path: z.string(), text });
+/**
+ * Protocol 2.21 (#1378): delete a saved prompt template's file. `validateOnly` reviews it: the
+ * path, and every step and template that uses it. A delete that would leave a use dangling is
+ * refused with those uses named; nothing updates them for the caller. Like a save, the deletion
+ * takes effect for launches once the catalog is applied (`templates.publish`).
+ */
+export const TemplateDeleteParamsSchema = z.strictObject({
+  target: identity,
+  expectedCatalogRevision: revision,
+  expectedConfigGeneration: z.string().min(1),
+  key: z.string().min(1),
+  expectedSourceRevision: revision,
+  validateOnly: z.boolean().optional(),
+});
+export const TemplateDeleteResultSchema = z.object({
+  written: z.boolean(),
+  /** Relative to the configuration directory, `/`-separated. */
+  path: z.string(),
+  /** `workflow:step` and `template:id` uses; a delete is refused while any remain. */
+  usedBy: z.array(z.string()),
+  snapshot: TemplateCatalogSchema,
+});
 export const TemplatePublicationParamsSchema = z.strictObject({
   target: identity,
   expectedCatalogRevision: revision,
@@ -163,6 +185,8 @@ export const TEMPLATE_METHOD_CONTRACTS = {
   "templates.assign": { params: TemplateAssignmentParamsSchema, result: TemplateAssignmentResultSchema },
   "templates.publish": { params: TemplatePublicationParamsSchema, result: ConfigApplyResultSchema },
   "templates.history": { params: TemplateHistoryParamsSchema, result: TemplateHistoryResultSchema },
+  /** Protocol 2.21 (#1378): delete a template nothing uses. */
+  "templates.delete": { params: TemplateDeleteParamsSchema, result: TemplateDeleteResultSchema },
 } as const;
 export type TemplateCatalog = z.infer<typeof TemplateCatalogSchema>;
 export type TemplateSourceCandidate = z.infer<typeof TemplateCandidateSchema>;
@@ -171,5 +195,7 @@ export type TemplatePreviewParams = z.infer<typeof TemplatePreviewParamsSchema>;
 export type TemplateVariantParams = z.infer<typeof TemplateVariantParamsSchema>;
 export type TemplateCreateParams = z.infer<typeof TemplateCreateParamsSchema>;
 export type TemplateCreateResult = z.infer<typeof TemplateCreateResultSchema>;
+export type TemplateDeleteParams = z.infer<typeof TemplateDeleteParamsSchema>;
+export type TemplateDeleteResult = z.infer<typeof TemplateDeleteResultSchema>;
 export type TemplatePublicationParams = z.infer<typeof TemplatePublicationParamsSchema>;
 export type TemplateAssignmentParams = z.infer<typeof TemplateAssignmentParamsSchema>;
