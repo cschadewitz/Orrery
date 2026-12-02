@@ -1,0 +1,137 @@
+/**
+ * A Markdown summary of memory benchmark reports (#1388), for a CI job summary: one row per
+ * configuration and arm, over every task and seed in the reports given, then the versions the
+ * numbers belong to and anything that did not complete. The JSON report is the record; this is
+ * only what a person reads first.
+ *
+ *   node tools/benchmarks/memory/summarize.js report.json [more.json ...]
+ */
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+import { DIAGNOSTIC_REASONS, QUALIFYING, qualified } from "./report.js";
+
+const num = (x) => Math.round(x).toLocaleString("en-US");
+const pct = (part, whole) => (whole === 0 ? "n/a" : `${((100 * part) / whole).toFixed(1)}%`);
+const saying = (reason) => DIAGNOSTIC_REASONS[reason]?.says ?? reason;
+const per = (total, count) => (count === 0 ? "n/a" : (total / count).toFixed(2));
+
+/** Reports as Markdown. Rows are in first-seen order of configuration, then arm. */
+export function summarize(reports) {
+  const runs = reports.flatMap((report) => report.runs);
+  const lines = ["### Memory benchmark", ""];
+  if (runs.length === 0) return [...lines, "No runs.", ""].join("\n");
+
+  const groups = new Map();
+  for (const run of runs) {
+    const key = `${run.key.configuration}\0${run.key.arm}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(run);
+  }
+  lines.push(
+    "| Configuration | Arm | Runs | Graded requests | Succeeded | First try | Corrections per request | Tokens per request | Turns per request | Brief bytes per request |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+  );
+  for (const group of groups.values()) {
+    const done = group.filter((run) => run.status === "complete");
+    const sum = (pick) => done.reduce((n, run) => n + pick(run.totals), 0);
+    const graded = sum((t) => t.graded);
+    const ran = sum((t) => t.ran);
+    lines.push(
+      `| ${group[0].key.configuration} | ${group[0].key.arm} | ${done.length} of ${group.length} complete | ${num(graded)} | ` +
+        `${pct(
+          sum((t) => t.succeeded),
+          graded,
+        )} | ${pct(
+          sum((t) => t.firstTry),
+          graded,
+        )} | ` +
+        `${per(
+          sum((t) => t.corrections),
+          ran,
+        )} | ${ran === 0 ? "n/a" : num(sum((t) => t.tokens.input + t.tokens.output) / ran)} | ` +
+        `${per(
+          sum((t) => t.turns),
+          ran,
+        )} | ${ran === 0 ? "n/a" : num(sum((t) => t.briefBytes) / ran)} |`,
+    );
+  }
+  lines.push(
+    "",
+    "Succeeded and first try are over graded requests of complete runs; the per-request figures are over every request those runs ran.",
+    "",
+  );
+
+  // Leaks are said for every run, complete or not: a probe that did not finish is the news.
+  const probes = (pick) => runs.reduce((n, run) => n + pick(run.totals.leakProbes), 0);
+  const [expected, complete] = [probes((each) => each.expected), probes((each) => each.complete)];
+  const found = runs.reduce((n, run) => n + (run.totals.leaks ?? 0), 0);
+  lines.push(
+    expected === 0
+      ? "Leaks: not measured. No request of these runs is a leak probe."
+      : `Leaks: ${num(found)} found by ${num(expected)} leak probe${expected === 1 ? "" : "s"}` +
+          (complete === expected
+            ? ", all of which completed."
+            : `, of which ${num(expected - complete)} did not complete: what those found is not a clean count.`),
+    "",
+  );
+  // What does not count toward the gate, and why: each reason once, with the figures it keeps.
+  const kept = new Map();
+  for (const report of reports)
+    for (const what of QUALIFYING) {
+      if (qualified(report, what)) continue;
+      const reasons = report.diagnostic?.[what] ?? [];
+      for (const says of reasons.length ? reasons.map(saying) : ["the report does not say why"])
+        kept.set(says, (kept.get(says) ?? new Set()).add(what));
+    }
+  if (kept.size) {
+    lines.push("**Diagnostic.** These figures do not count toward the gate:", "");
+    for (const [says, figures] of kept)
+      lines.push(`- ${QUALIFYING.filter((what) => figures.has(what)).join(", ")}: ${says}`);
+    lines.push("");
+  }
+
+  const versions = new Set();
+  for (const run of runs) {
+    const orca = `ORCA ${run.orca.version ?? "unknown"} at \`${String(run.orca.commit ?? "unknown").slice(0, 12)}\`${run.orca.dirty ? " (dirty)" : ""}`;
+    const agents = run.agents
+      .map(
+        (agent) =>
+          `${agent.id} ${agent.versions.agent ?? "unknown"} (adapter ${agent.versions.adapter ?? "unknown"}, model ${
+            agent.model.observed.join(", ") || `${agent.model.requested}, not observed`
+          })`,
+      )
+      .join("; ");
+    versions.add(`- ${run.key.configuration}: ${orca}; ${agents}`);
+  }
+  lines.push("Versions:", "", ...versions, "");
+
+  const tasks = new Set(runs.map((run) => `${run.task.id} revision ${run.task.revision}`));
+  const seeds = new Set(runs.map((run) => run.seed));
+  lines.push(`Tasks: ${[...tasks].join(", ")}. Seeds: ${[...seeds].sort((a, b) => a - b).join(", ")}.`, "");
+
+  const incomplete = runs.filter((run) => run.status !== "complete");
+  if (incomplete.length) {
+    lines.push("**Incomplete runs** (left out of the table's figures):", "");
+    for (const run of incomplete)
+      lines.push(
+        `- ${run.key.task} / ${run.key.configuration} / ${run.key.arm} / seed ${run.key.seed}: ${run.failure.reason}` +
+          `${run.failure.request ? ` at request \`${run.failure.request}\`` : ""}: ${run.failure.message}` +
+          // A cleanup failure that came after another failure is not the reason, and is still said.
+          (run.failure.reason !== "cleanup" && run.cleanupFailures.length
+            ? ` (cleanup also failed: ${run.cleanupFailures.join("; ")})`
+            : ""),
+      );
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const files = process.argv.slice(2);
+  if (files.length === 0) {
+    console.error("usage: summarize.js report.json [more.json ...]");
+    process.exit(2);
+  }
+  process.stdout.write(summarize(files.map((file) => JSON.parse(readFileSync(file, "utf8")))) + "\n");
+}

@@ -1,0 +1,10 @@
+{
+  "status": "not-made",
+  "closed": [],
+  "command": null,
+  "error": {
+    "stage": "options",
+    "code": "EINVAL"
+  },
+  "job": null
+}

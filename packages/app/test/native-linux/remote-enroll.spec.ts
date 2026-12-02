@@ -62,10 +62,12 @@ async function saveRawConfig(page: Page, text: string): Promise<void> {
   await expect(save).not.toHaveAttribute("aria-disabled", "true");
   await save.click();
   await page.getByRole("button", { name: "Apply saved configuration" }).click();
-  await expect(page.getByText(/^Apply outcome:/).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(/^(Apply outcome:|Applied\. )/).first()).toBeVisible({ timeout: 60_000 });
   // Accepted, not refused: a new remote is taken by the next start of the daemon
   // (restart-required), never invalid, unchanged or only validated.
-  await expect(page.getByText(/^Apply outcome: (applied|restart-required)\./).first()).toBeVisible();
+  await expect(
+    page.getByText(/^(Apply outcome: applied\.|Applied\. (Quit and reopen the app|Restart orca serve))/).first(),
+  ).toBeVisible();
   // Bound for reopening: the next start of the bundled daemon serves this configuration.
   await expect(page.locator('[data-reopen-binding="bound"]')).toBeVisible();
 }

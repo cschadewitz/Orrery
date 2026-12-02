@@ -1,0 +1,6 @@
+{
+  "id": "mixed-handoff",
+  "description": "Claude Code does each request and Codex reviews and finishes it. What one of them remembers reaches the other only through the repository or through ORCA.",
+  "workflow": "memory-bench-handoff",
+  "roles": { "bench-worker": "claude-code", "bench-reviewer": "codex" }
+}

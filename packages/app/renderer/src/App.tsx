@@ -387,7 +387,7 @@ export function App(): JSX.Element {
                     onCloseLaunch: closeLaunch,
                   }
                 : {})}
-              {...(route?.kind === "config" ? { open: route.document } : {})}
+              {...(route?.kind === "config" ? { open: route.document, openRequest: route } : {})}
             />
           ) : activeSurface.id === "machines" ? (
             /* Every daemon at once (#882). Only the focused one's objects open, through the

@@ -16,11 +16,28 @@ import {
   sameEditorTarget,
 } from "./configuration-adapter.js";
 
+/**
+ * The one step that makes a restart-required change take effect, for the daemon the app is
+ * connected to (#1358): the app's own daemon restarts with the app, any other with `orca serve`.
+ */
+export function restartStep(bridge: Pick<OrcaBridge, "daemonConnection">): string {
+  return bridge.daemonConnection?.read().source === "bundled"
+    ? "Applied. Quit and reopen the app to restart its daemon, and the change takes effect."
+    : "Applied. Restart orca serve where this daemon runs, and the change takes effect.";
+}
+
+/** What an Apply says once it returns: the step to take when a restart is needed (#1358). */
+export function applyOutcomeMessage(
+  outcome: ConfigApplyResult["outcome"],
+  bridge: Pick<OrcaBridge, "daemonConnection">,
+): string {
+  return outcome === "restart-required" ? restartStep(bridge) : `Apply outcome: ${outcome}.`;
+}
+
 /** What a disabled Apply says once the saved revision was already handed to the daemon (#1210). */
-const APPLIED_REASON: Record<ConfigApplyResult["outcome"], string> = {
+const APPLIED_REASON: Record<Exclude<ConfigApplyResult["outcome"], "restart-required">, string> = {
   applied: "Already applied. Save a new revision to apply again.",
   unchanged: "Already applied: the daemon was already running this revision.",
-  "restart-required": "Already applied. The daemon must restart before this revision takes effect.",
   invalid: "The daemon refused this saved revision as invalid. Fix it and save a new revision before applying.",
   validated: "The daemon only validated this revision. Read current configuration before applying it.",
 };
@@ -122,6 +139,10 @@ export class ConfigurationStudio {
     );
     this.session = this.createSession();
   }
+  /** What the review section says after an Apply returns `outcome` (#1358). */
+  applyMessage(outcome: ConfigApplyResult["outcome"]): string {
+    return applyOutcomeMessage(outcome, this.bridge);
+  }
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
@@ -196,7 +217,11 @@ export class ConfigurationStudio {
       if (this.dirty) return "Save the reviewed draft before applying it.";
       // Nothing saved waits to be applied: say why, rather than asking for a save that already happened (#1210).
       if (!this.saved)
-        return this.lastApply ? APPLIED_REASON[this.lastApply] : "Nothing saved is waiting to be applied.";
+        return this.lastApply === "restart-required"
+          ? restartStep(this.bridge)
+          : this.lastApply
+            ? APPLIED_REASON[this.lastApply]
+            : "Nothing saved is waiting to be applied.";
       if (
         this.data.config.revision !== this.saved.revision ||
         this.data.generation?.activeGeneration !== this.saved.generation
@@ -226,6 +251,7 @@ export class ConfigurationStudio {
       policyChange: () => this.adapter.policyChange(),
       safeErrors: (errors) =>
         safeConfigurationErrors(this.shape, [this.data.config.parsed, this.adapter.candidateParsed], errors),
+      outcomeMessage: (outcome) => this.applyMessage(outcome),
       set: async (params) => {
         if (params.validateOnly) {
           try {
@@ -548,7 +574,7 @@ export class ConfigurationStudio {
           phase: active ? "active" : "saved",
           applyOutcome: result.outcome,
           errors: safeConfigurationErrors(this.shape, [this.data.config.parsed], result.validation.errors),
-          message: `Apply outcome: ${result.outcome}.`,
+          message: this.applyMessage(result.outcome),
         };
       this.changedSource();
     } catch (error) {
