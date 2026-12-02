@@ -103,8 +103,10 @@ function eventsOf(message) {
  * The stand-in backend for the model gateway. `task` is the loaded task, `seed` the run's seed
  * and `root` the run's directory.
  * `handle` gets the gateway's view of one call and returns the HTTP answer with its usage.
+ * An answer names the stand-in model, or with `asAsked` the model the call asked for, as a
+ * provider's answer does (provider.js).
  */
-export function standInModel({ task, seed, root }) {
+export function standInModel({ task, seed, root, asAsked = false }) {
   const script = scriptOf({ task, seed, root });
 
   return {
@@ -118,13 +120,14 @@ export function standInModel({ task, seed, root }) {
       const error = script.errorOf(requestIndex);
       if (error) return { status: 500, body: { type: "error", error: { type: "api_error", message: String(error) } } };
 
+      const model = asAsked && typeof body?.model === "string" ? body.model : STAND_IN_MODEL;
       const answer = (content, stopReason) => {
         const outputTokens = script.tokens(textOf(content));
         const message = {
           id: `msg_stand_in_${requestIndex}_${messages.length}`,
           type: "message",
           role: "assistant",
-          model: STAND_IN_MODEL,
+          model,
           content,
           stop_reason: stopReason,
           stop_sequence: null,
@@ -132,7 +135,7 @@ export function standInModel({ task, seed, root }) {
         };
         return {
           status: 200,
-          model: STAND_IN_MODEL,
+          model,
           usage: { input: inputTokens, output: outputTokens },
           ...(body?.stream === true ? { events: eventsOf(message) } : { body: message }),
         };

@@ -214,6 +214,14 @@ call that the proxy does not answer whole within the backend's limits, or that t
 cancels, fails for the agent and is not made again. Its tests run a whole benchmark run
 through gateway, backend, proxy and a stand-in provider.
 
+A stand-in provider that is a program of its own is built as well (`stand-in/provider.js`), for
+a job that takes the way a call takes with no key: a stand-in proxy's upstream on the machine's
+loopback. It answers the Messages calls with the stand-in model and no task, so it names the
+model a call asked for and writes a step's deliverables and nothing of any task. It counts
+every request that reached it, by what it carried where a key goes (the canary, something
+else, nothing) and by what became of it (a call, a broken one, one not found), and its state
+says whether it is the last. It has Anthropic's face only. No job starts it yet.
+
 A run can be given a proxy that is already running, by its socket file and its state file
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered
 through it, each request's `costMicroUsd` is what the proxy spent while the request ran, and

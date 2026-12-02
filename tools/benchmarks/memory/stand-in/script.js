@@ -65,7 +65,9 @@ export function scriptOf({ task, seed, root }) {
      * this request's own. Empty when the step is not the work or the request remembers nothing.
      */
     decide({ requestIndex, prompt, context }) {
-      const script = task.requests[requestIndex]?.standIn ?? {};
+      // A task without this request has no work for it: the step's deliverables and no more.
+      const request = task.requests[requestIndex];
+      const script = request?.standIn ?? {};
       const step = STEP.exec(prompt)?.[1] ?? "work";
       const writes = [];
       const notes = [];
@@ -76,7 +78,7 @@ export function scriptOf({ task, seed, root }) {
           .filter((line) => typeof line === "string" && line !== script.remember && context.includes(line));
         notes.push(...new Set(earlier), script.remember);
       }
-      if (step === "work") {
+      if (step === "work" && request) {
         const attempt = (attempts.get(requestIndex) ?? 0) + 1;
         attempts.set(requestIndex, attempt);
         const haystack = context.toLowerCase();
