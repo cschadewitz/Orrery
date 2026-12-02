@@ -161,10 +161,13 @@ test("locked again, Cancel: the import is refused and no credential bytes are wr
     )
   )[0]!.id;
   const before = vault();
+  const prompts = session.prompts.length;
   const result = await startImport(app, page, id);
+  expect(result.ok ? "imported" : result.message).toMatch(STORAGE_REFUSAL);
+  // The watcher logs a prompt once it saw the window go, which can be just after ORCA already
+  // answered the import, so wait for the entry rather than read it at once.
+  await expect.poll(() => session.prompts.length, { timeout: 15_000 }).toBeGreaterThan(prompts);
   expect(session.prompts.at(-1)?.action).toBe("cancel");
-  expect(result.ok).toBe(false);
-  expect(result.ok ? "" : result.message).toMatch(STORAGE_REFUSAL);
   // Nothing new in the vault: the credential imported under Unlock is the only one.
   expect(vault()).toEqual(before);
 });
