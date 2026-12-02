@@ -695,12 +695,11 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 command wrote and the receipts of the stopped wrapper's control name no job and are not
 evidence), the record of a locked install, and `qualify.js` with every row of the table but the proxies', which
 never holds: `no-count-comparison` is named in every qualified report, a report that says
-that row held is not a valid report, and the gate counts only valid reports. No job runs
-`qualify.js` yet: it is tried on files that are made up (`memory-benchmark-qualify.test.js`,
-and `memory-benchmark-qualify-question.test.js` for what needs no `jq`).
-Not built: the step of the hosted job that runs it, the row of the proxies' counts, the gate
-making a qualified report again from an artifact, `history.js`, and the scheduled workflow
-itself. No report counts for the gate.**
+that row held is not a valid report, and the gate counts only valid reports. The hosted job
+"Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
+for nothing. Not built: the row of the proxies' counts, the gate making a qualified report
+again from an artifact, `history.js`, and the scheduled workflow itself. No report counts for
+the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it

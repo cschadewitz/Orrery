@@ -320,9 +320,12 @@ describe("memory benchmark: what the hosted job keeps, and what it asks to name 
     );
     expect(kept).toContain("job.json");
     for (const name of WRITTEN_BY_A_COMMAND) expect(kept).toContain(name);
-    // Everything else that is kept is what a command printed, or the control's receipts.
+    // Everything else that is kept is what a command printed, the control's receipts, the
+    // copies qualify.js was given, or what it printed of the report it made.
     expect(kept.filter((name) => !name.endsWith(".json")).filter((name) => !name.endsWith("-output.txt"))).toEqual([
       CONTROL,
+      "evidence",
+      "qualified.txt",
     ]);
   });
 
@@ -341,9 +344,13 @@ describe("memory benchmark: what the hosted job keeps, and what it asks to name 
         .flatMap((step) => step.split("\n"))
         .flatMap((command) => command.split(" -- "))
         .filter((program) => writes.test(program));
-      // One program writes it, and that one is given the job's file.
+      // One program writes it, and that one is given the job's file. The qualified report is
+      // made of the job's files, the job's own among them, and names the job its report named.
       expect([name, programs.length]).toEqual([name, 1]);
-      expect([name, programs[0].includes(' --job "$RUNNER_TEMP/job.json"')]).toEqual([name, true]);
+      expect([
+        name,
+        programs[0].includes(name === "qualified" ? ' --evidence "$e"' : ' --job "$RUNNER_TEMP/job.json"'),
+      ]).toEqual([name, true]);
     }
   });
 

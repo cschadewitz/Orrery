@@ -468,7 +468,8 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   workflow, run id and attempt, commit, ref, event), and `null` anywhere else. The boundary
   check, the grading acceptance check, `run-inside.js`, `run-outside.js` and a locked install
   take the same file and name the same job in what they write, so the files of one job can be
-  told from another's. The job asks of each of its nine reports whether it names it
+  told from another's. The job asks of each of its ten reports, the qualified report among
+  them, whether it names it
   (`job.js --job --names`): only a whole job that is the same field for field does, so a
   report that names none, a file that is not there and a job's file that holds none are each a
   report that does not. Every report the job keeps is asked: a file one of these programs
