@@ -12,7 +12,7 @@
  * 2. Locked again, reopen, Cancel: the import is refused with the keychain refusal and no
  *    credential bytes are written.
  *
- * Profiles are saved and imported through the app's own bridge (`window.orca.profiles`), with
+ * Profiles are saved and imported through the app's own bridge (`window.orca.daemonConnection.profiles`), with
  * the file picker stubbed to the token file, as the Machines surface does on a click.
  */
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
@@ -56,7 +56,7 @@ const vault = () => {
 
 async function saveProfile(page: Page): Promise<string> {
   const saved = await page.evaluate(() =>
-    (window as unknown as { orca: { profiles: Profiles } }).orca.profiles.save({
+    (window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }).orca.daemonConnection.profiles.save({
       name: "Keyring lab",
       destination: "tester@127.0.0.1",
     }),
@@ -69,7 +69,10 @@ async function saveProfile(page: Page): Promise<string> {
 async function startImport(app: ElectronApplication, page: Page, id: string) {
   await stubDirectoryChoices(app, [tokenFile]);
   return page.evaluate(
-    (profileId) => (window as unknown as { orca: { profiles: Profiles } }).orca.profiles.importCredential(profileId),
+    (profileId) =>
+      (
+        window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }
+      ).orca.daemonConnection.profiles.importCredential(profileId),
     id,
   );
 }
@@ -127,7 +130,7 @@ test("the prompt held open while a credential is saved: ORCA keeps answering, th
   expect(Math.max(...answers)).toBeLessThan(1_000);
   // The window takes input and the main process serves it: the saved profile is listed.
   const listed = await page.evaluate(() =>
-    (window as unknown as { orca: { profiles: Profiles } }).orca.profiles.list(),
+    (window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }).orca.daemonConnection.profiles.list(),
   );
   expect(listed.map((p) => p.id)).toContain(id);
   await test.info().attach("window-while-prompt-open", { body: await page.screenshot(), contentType: "image/png" });
@@ -151,7 +154,11 @@ test("locked again, Cancel: the import is refused and no credential bytes are wr
   open = await launchInstalled(session, profile);
   const { app, page } = open;
   const id = (
-    await page.evaluate(() => (window as unknown as { orca: { profiles: Profiles } }).orca.profiles.list())
+    await page.evaluate(() =>
+      (
+        window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }
+      ).orca.daemonConnection.profiles.list(),
+    )
   )[0]!.id;
   const before = vault();
   const result = await startImport(app, page, id);
