@@ -1718,6 +1718,16 @@ describe("memory benchmark: the report", () => {
       { anthropic: { ...counts, started: "3" } },
       { anthropic: { ...counts, sent: 2 ** 53 } },
       { anthropic: counts, openai: {} },
+      // Names that are the three only once they are put together, for the run's own provider.
+      { p: { "complete,sent,started": 3 } },
+      { p: { "complete,sent": 3, started: 3 } },
+      { p: { complete: 2, "sent,started": 3 } },
+      { p: { "sent,started,complete": 3 } },
+      { p: { complete: 2, sent: 3, "started,": 3 } },
+      // Three of its own and one of the three from elsewhere, and the three with a fourth no list of names shows.
+      { p: Object.assign(Object.create({ complete: 2 }), { sent: 3, started: 3, refused: 0 }) },
+      { p: Object.defineProperty({ ...counts }, "refused", { value: 1 }) },
+      { p: { ...counts, [Symbol("refused")]: 1 } },
     ])
       expect([calls, problems((run) => void (run.calls = calls))]).toEqual([
         calls,

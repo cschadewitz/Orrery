@@ -277,6 +277,9 @@ export const REPORT_SHAPE = {
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** What a backend counts of the calls it handed to a proxy (`hosted-backend.js` `counts`). */
+const CALL_COUNTS = ["sent", "started", "complete"];
+
 const TYPES = {
   string: (value) => typeof value === "string" && value.length > 0,
   boolean: (value) => typeof value === "boolean",
@@ -288,15 +291,19 @@ const TYPES = {
   records: (value) => isRecord(value) && Object.values(value).every(isRecord),
   /**
    * A run's `calls`: for each provider, the three counts of the backend that called its proxy,
-   * each a count, and nothing else.
+   * each a count, and nothing else. A value has exactly three properties of its own, and each of
+   * the three is asked for by its name: names put together are not compared, because a name can
+   * hold whatever would be put between them.
    */
   "record of calls": (value) =>
     isRecord(value) &&
     Object.values(value).every(
       (counts) =>
         isRecord(counts) &&
-        Object.keys(counts).sort().join() === "complete,sent,started" &&
-        Object.values(counts).every((count) => Number.isSafeInteger(count) && count >= 0),
+        Reflect.ownKeys(counts).length === CALL_COUNTS.length &&
+        CALL_COUNTS.every(
+          (name) => Object.hasOwn(counts, name) && Number.isSafeInteger(counts[name]) && counts[name] >= 0,
+        ),
     ),
 };
 
