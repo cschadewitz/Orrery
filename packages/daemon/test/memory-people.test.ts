@@ -2,7 +2,11 @@
  * Who a daemon actor is to project memory (#1395): decided from the exact credential that
  * authenticated it. Synthetic credential records only.
  */
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   CredentialStore,
   DAEMON_OWNER_PERSON,
@@ -79,11 +83,60 @@ describe("memory grants", () => {
     vi.stubEnv("ORCA_INCUBATING", "project-memory");
     const credentials = new CredentialStore();
     const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
-    expect(owner.credential.permissions).toEqual(expect.arrayContaining(["memory.read", "memory.write"]));
+    expect(owner.credential.memoryPermissions).toEqual(["memory.read", "memory.write"]);
+    expect(owner.credential.permissions).not.toContain("memory.read");
     for (const preset of ["operator", "viewer", "client"] as const) {
       const other = await credentials.issue({ principal: preset, preset });
       expect(other.credential.permissions).not.toContain("memory.read");
-      expect(other.credential.permissions).not.toContain("memory.write");
+      expect(other.credential.memoryPermissions).toBeUndefined();
+    }
+  });
+
+  it("issued with the flag on, stay out of what a release from before them reads (#1395)", async () => {
+    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    const dir = await mkdtemp(join(tmpdir(), "orca-memory-grants-"));
+    try {
+      const file = join(dir, "credentials.json");
+      const credentials = new CredentialStore({ file });
+      const ownerCred = (await credentials.issue({ principal: "laptop", preset: "owner" })).credential.id;
+      const botCred = (await credentials.issue({ principal: "bot", preset: "client" })).credential.id;
+      // The new reader grants them.
+      const current = credentials.current(ownerCred);
+      expect(current.ok && holds(current.principal, "memory.read")).toBe(true);
+      expect(current.ok && holds(current.principal, "memory.write")).toBe(true);
+      // The 0.8.2 reader, frozen here: its permission list and its (non-strict) record schema.
+      const OLD_PERMISSIONS = [
+        "host.telemetry.read",
+        "runs.read",
+        "artifacts.read",
+        "workflows.read",
+        "runs.start",
+        "runs.control",
+        "inputs.answer",
+        "permissions.grant",
+        "claims.release",
+        "plan.read",
+        "plan.write",
+        "agents.read",
+        "agents.ping",
+        "config.read",
+        "config.write",
+        "daemon.maintenance",
+        "secrets.read",
+        "secrets.use",
+        "capabilities.use",
+      ] as const;
+      const OldFile = z.object({
+        version: z.literal(1),
+        credentials: z.array(
+          z.object({ id: z.string(), principal: z.string(), permissions: z.array(z.enum(OLD_PERMISSIONS)) }),
+        ),
+      });
+      const old = OldFile.parse(JSON.parse(await readFile(file, "utf8")));
+      expect(old.credentials.map((c) => c.id)).toEqual([ownerCred, botCred]);
+      for (const record of old.credentials) expect(JSON.stringify(record)).not.toContain("memory");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 

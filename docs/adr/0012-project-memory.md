@@ -98,9 +98,10 @@ runs, and what was learned in one repository must not leak into another.
   the write's secrets, and a pin's reason is redacted like text. Forget is a tombstone then a
   purge; a forget whose purge failed is finished by asking again, without a second tombstone.
   Reading and writing memory over the daemon need `memory.read` and `memory.write`,
-  workspace‑wide grants that a credential gets with the owner preset only while the flag is on: a
-  release from before them refuses a credentials file that names them, so promoting the flag
-  needs that downgrade answered first.
+  workspace‑wide grants that a credential gets with the owner preset only while the flag is on.
+  A credential record keeps them apart from its `permissions`, in `memoryPermissions`, as it keeps
+  plan grants: a release from before them drops that key, reads the rest of the file, and grants
+  no memory access.
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the
