@@ -801,12 +801,26 @@ and it does not make the report count: the gate asks neither of these yet.
 
 An artifact is a ZIP archive, and `filesOf` is given its bytes and the names it wants: it gives
 the bytes of each, or nothing for one that is not there as an ordinary file of at most a
-limit, whole and as the archive's directory describes it. No entry is written to a disk, no
-name in the archive is used as a path, and nothing is inflated past the size the directory
-gives. An archive whose directory cannot be read to its end, or that holds a name it was
-asked for twice, is refused whole. And a file whose own record in the archive is of another
-name or method than the directory says is not there: two readers of such an archive would
-not agree on whose bytes those are.
+limit. No entry is written to a disk, no name in the archive is used as a path, and nothing
+is inflated past the size the directory gives.
+
+A ZIP archive says everything about a file two or three times: in its directory, in the
+record in front of the file's data, and in a descriptor behind the data where the archive was
+written as a stream. Readers differ in which they go by, so an archive in which they differ
+is two archives. This reader takes an entry only where all of them say the same, in one of
+two forms: as a stream, which is what `upload-artifact` makes (the record in front leaves the
+checksum and the sizes at zero, and a descriptor with its signature gives them as the
+directory does), or in place (the record in front gives them as the directory does). In both,
+the name, the method, the flags and the version needed are the same in the two records, and
+the data is the whole of the span they give: a deflated stream ends exactly where the span
+does and inflates to exactly the size and the checksum given.
+
+An entry is not there where it says it is anything but an ordinary file (by its mode where it
+was made on Unix, and by its DOS attributes there and on the systems that keep them; made on
+any other system, it is not there), has a password or a flag the reader does not know, a
+method other than stored or deflated, a version needed above 2.0, or the 64-bit format. An
+archive whose directory cannot be read to its end, that has an entry starting in another file
+of a split archive, or that holds a name it was asked for twice, is refused whole.
 
 **Which run an artifact is of is GitHub's word, not the artifact's.** The gate's history is
 collected by a program (`history.js`) that asks the API for the completed runs of the
