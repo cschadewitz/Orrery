@@ -17,7 +17,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { STAND_IN_CANARY_ENV, startStandInProxy } from "../benchmarks/memory/provider-proxy.js";
-import { startStandInProvider } from "../benchmarks/memory/stand-in/provider.js";
+import { saidOf, startStandInProvider } from "../benchmarks/memory/stand-in/provider.js";
 
 const PROVIDER_FILE = fileURLToPath(new URL("../benchmarks/memory/stand-in/provider.js", import.meta.url));
 const CANARY = "orca-canary-3c1f7a90d2e64b58a7c0e9f15b2d4a61";
@@ -487,6 +487,15 @@ describe("memory benchmark: the stand-in provider", () => {
     const missing = filesOf();
     const [code, said] = await refusal(given, argsOf(missing));
     expect([code, said]).toEqual([2, "the stand-in provider did not start (ENOENT)"]);
+    // A code is said because it is one of a fixed list, and not for its shape. Nothing else of an error is.
+    const error = (code) => Object.assign(new Error(`no such thing as ${refused.state}`), { code });
+    expect(
+      ["ENOENT", "ERR_A_CODE_OF_ANOTHER_KIND", `EACCES ${refused.state}`, undefined, 7].map(error).map(saidOf),
+    ).toEqual([
+      "the stand-in provider did not start (ENOENT)",
+      ...Array(4).fill("the stand-in provider did not start (OTHER)"),
+    ]);
+    expect([saidOf(null), saidOf("a word")]).toEqual(Array(2).fill("the stand-in provider did not start (OTHER)"));
     // It writes over no file that is there: not a state, and not an address.
     const taken = filesOf();
     await mkdir(taken.dir);

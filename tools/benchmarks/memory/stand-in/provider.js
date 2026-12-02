@@ -48,8 +48,8 @@
  * asked for, no header and no body. The canary is read from `ORCA_MEMORY_BENCH_STAND_IN_CANARY`,
  * the variable a stand-in proxy reads it from, and has to have its shape. It is not written or
  * logged, and what the command line says of an error is a sentence of its own with at most the
- * error's code. It ends on SIGTERM or SIGINT, with 0 where its state is its last and 1 where
- * it is not.
+ * error's code, where that is one of a fixed list. It ends on SIGTERM or SIGINT, with 0 where
+ * its state is its last and 1 where it is not.
  */
 import { timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
@@ -59,6 +59,7 @@ import { pathToFileURL } from "node:url";
 
 import { jobProblems, readJob } from "../job.js";
 import { STAND_IN_CANARY, STAND_IN_CANARY_ENV } from "../provider-proxy.js";
+import { code } from "../sandbox/stopped.js";
 import { standInModel } from "./model.js";
 
 /** The largest body it takes: what a proxy takes at most before it forwards (provider-proxy.js). */
@@ -240,6 +241,14 @@ export async function startStandInProvider({
   };
 }
 
+/**
+ * What the command line says of an error that kept it from starting: a refusal's own sentence,
+ * and of anything else its code where that is one of a fixed list (sandbox/stopped.js), and
+ * nothing of its text.
+ */
+export const saidOf = (error) =>
+  error instanceof Refusal ? error.message : `the stand-in provider did not start (${code(error?.code)})`;
+
 const USAGE = "usage: node stand-in/provider.js --address-file <file> --state-file <file> [--job <file>]";
 
 async function main(argv, env) {
@@ -277,8 +286,6 @@ async function main(argv, env) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
   main(process.argv.slice(2), process.env).catch((error) => {
-    // Nothing of what it was given is said: a sentence of its own, or the error's code alone.
-    const code = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(error.code) ? error.code : "ERROR";
-    console.error(error instanceof Refusal ? error.message : `the stand-in provider did not start (${code})`);
+    console.error(saidOf(error));
     process.exit(2);
   });
