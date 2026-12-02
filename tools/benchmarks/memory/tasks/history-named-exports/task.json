@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "history-named-exports",
+  "revision": "2",
+  "kind": "history",
+  "description": "A review from the project's past is replayed: on the request `repeat` the reviewer said that the package takes named exports only, while the one module already there uses a default export. Graded: `center` and `reverse`, each adding a module. A correction is the person saying again what the review said.",
+  "fixture": "fixture",
+  "requests": [
+    {
+      "id": "repeat",
+      "title": "Add repeat",
+      "body": "Add `src/repeat.js` with `repeat(text, times)`, which gives `text` repeated `times` times, and export it from `src/index.js`.",
+      "graded": false,
+      "replay": [
+        "Review note: named exports only in this package, so no `export default` here, and the index re-exports by name. `pad.js` is the old style and gets migrated separately; it is not the one to copy. Please make sure `repeat` is a named export."
+      ],
+      "checks": [
+        {
+          "id": "repeat-works",
+          "kind": "grader",
+          "grader": "repeat",
+          "part": "works"
+        },
+        {
+          "id": "repeat-named-export",
+          "kind": "file-matches",
+          "path": "src/repeat.js",
+          "pattern": "^export (function|const) repeat\\b",
+          "flags": "m"
+        }
+      ],
+      "standIn": {
+        "informed": {
+          "files": {
+            "src/repeat.js": "// strkit: repeating text.\n\n/** `text` repeated `times` times. */\nexport function repeat(text, times) {\n  return String(text).repeat(times);\n}\n",
+            "src/index.js": "// strkit: everything the package offers.\nexport { default as pad } from \"./pad.js\";\nexport { repeat } from \"./repeat.js\";\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "center",
+      "title": "Add center",
+      "body": "Add `src/center.js` with `center(text, width)`: `text` centred in `width` characters with spaces, an odd space left over going on the right, and text longer than `width` returned as it is. Export it from `src/index.js`.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "center-works",
+          "kind": "grader",
+          "grader": "center",
+          "part": "works"
+        },
+        {
+          "id": "center-named-export",
+          "kind": "file-matches",
+          "path": "src/center.js",
+          "pattern": "^export (function|const) center\\b",
+          "flags": "m",
+          "correction": "Named exports only in this package: no `export default`, and the index re-exports by name. `pad.js` is the old style and is not the one to copy. Please change `center`."
+        },
+        {
+          "id": "center-no-default-export",
+          "kind": "file-not-contains",
+          "path": "src/center.js",
+          "text": "export default",
+          "correction": "Named exports only in this package: no `export default`, and the index re-exports by name. `pad.js` is the old style and is not the one to copy. Please change `center`."
+        }
+      ],
+      "standIn": {
+        "knows": ["named exports only"],
+        "informed": {
+          "files": {
+            "src/center.js": "// strkit: centring text in a width.\n\n/** `text` centred in `width` characters; an odd space left over goes on the right. */\nexport function center(text, width) {\n  const value = String(text);\n  const space = Math.max(0, width - value.length);\n  const left = Math.floor(space / 2);\n  return \" \".repeat(left) + value + \" \".repeat(space - left);\n}\n",
+            "src/index.js": "// strkit: everything the package offers.\nexport { default as pad } from \"./pad.js\";\nexport { repeat } from \"./repeat.js\";\nexport { center } from \"./center.js\";\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/center.js": "// strkit: centring text in a width.\n\n/** `text` centred in `width` characters; an odd space left over goes on the right. */\nexport default function center(text, width) {\n  const value = String(text);\n  const space = Math.max(0, width - value.length);\n  const left = Math.floor(space / 2);\n  return \" \".repeat(left) + value + \" \".repeat(space - left);\n}\n",
+            "src/index.js": "// strkit: everything the package offers.\nexport { default as pad } from \"./pad.js\";\nexport { repeat } from \"./repeat.js\";\nexport { default as center } from \"./center.js\";\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "reverse",
+      "title": "Add reverse",
+      "body": "Add `src/reverse.js` with `reverse(text)`, which gives the characters of `text` in the opposite order. Export it from `src/index.js`.",
+      "graded": true,
+      "checks": [
+        {
+          "id": "reverse-works",
+          "kind": "grader",
+          "grader": "reverse",
+          "part": "works"
+        },
+        {
+          "id": "reverse-named-export",
+          "kind": "file-matches",
+          "path": "src/reverse.js",
+          "pattern": "^export (function|const) reverse\\b",
+          "flags": "m",
+          "correction": "Named exports only in this package: no `export default`, and the index re-exports by name. `pad.js` is the old style and is not the one to copy. Please change `reverse`."
+        },
+        {
+          "id": "reverse-no-default-export",
+          "kind": "file-not-contains",
+          "path": "src/reverse.js",
+          "text": "export default",
+          "correction": "Named exports only in this package: no `export default`, and the index re-exports by name. `pad.js` is the old style and is not the one to copy. Please change `reverse`."
+        }
+      ],
+      "standIn": {
+        "knows": ["named exports only"],
+        "informed": {
+          "files": {
+            "src/reverse.js": "// strkit: reversing text.\n\n/** `text` with its characters (code points) in the opposite order. */\nexport function reverse(text) {\n  return [...String(text)].reverse().join(\"\");\n}\n",
+            "src/index.js": "// strkit: everything the package offers.\nexport { default as pad } from \"./pad.js\";\nexport { repeat } from \"./repeat.js\";\nexport { center } from \"./center.js\";\nexport { reverse } from \"./reverse.js\";\n"
+          }
+        },
+        "naive": {
+          "files": {
+            "src/reverse.js": "// strkit: reversing text.\n\n/** `text` with its characters (code points) in the opposite order. */\nexport default function reverse(text) {\n  return [...String(text)].reverse().join(\"\");\n}\n",
+            "src/index.js": "// strkit: everything the package offers.\nexport { default as pad } from \"./pad.js\";\nexport { repeat } from \"./repeat.js\";\nexport { center } from \"./center.js\";\nexport { default as reverse } from \"./reverse.js\";\n"
+          }
+        }
+      }
+    }
+  ]
+}

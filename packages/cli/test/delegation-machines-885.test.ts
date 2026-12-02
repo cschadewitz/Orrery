@@ -332,7 +332,10 @@ describe("delegation between machines over ssh (#885)", () => {
     await worker.exec(["touch", "/tmp/orca-peak.stop"]);
     const watched = await peak;
     expect(watched.status, watched.stderr).toBe(0);
-    expect(done.map((r) => r.status)).toEqual(Array(5).fill("succeeded"));
+    // A run that did not succeed is shown with its error, so a failure says why (#1018).
+    expect(done.map((r) => (r.status === "succeeded" ? r.status : `${r.status}: ${JSON.stringify(r.error)}`))).toEqual(
+      Array(5).fill("succeeded"),
+    );
     expect(Number(watched.stdout.trim())).toBe(2);
     // The fanning parent held its third step itself, saying which remote was full.
     const waits: string[] = [];

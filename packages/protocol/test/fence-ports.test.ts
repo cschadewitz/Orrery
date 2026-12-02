@@ -6,9 +6,11 @@ import { afterEach, expect, it } from "vitest";
 import { fenceDirectory, fencePort } from "@orca/protocol/first-run-fence";
 import {
   autobindRange,
+  claimFencePorts,
   clearOfAutobind,
   copyToFenceDirectory,
   fencePorts,
+  heldPorts,
   selectFenceDirectory,
 } from "./fixtures/fence-ports.js";
 
@@ -94,4 +96,84 @@ it("copies a directory to a new inode clear of the autobind range, keeping its b
   expect(fenceDirectory(path).ino).not.toBe(fenceDirectory(source).ino);
   expect(await readFile(join(path, "window.json"), "utf8")).toBe('{"version":1}');
   expect((await readdir(root)).sort()).toEqual(["before", "control"]);
+});
+
+it("sees a fence port another fixture already listens on, so selection passes it over", async () => {
+  // Fixture fences are held for the life of their worker, and every selected fixture lands in
+  // the same ports below autobind: clear of autobind alone let a second worker's fixture hash
+  // onto a port the first still held, and its fence failed with EADDRINUSE.
+  const root = await base();
+  const workspace = join(root, "workspace");
+  await mkdir(workspace, { mode: 0o700 });
+  await selectFenceDirectory(workspace, [], { firstRun: true });
+  const identity = fenceDirectory(workspace);
+  const port = fencePort(identity);
+  // Free once selected, and taken as soon as another fixture's fence listens there.
+  expect(await heldPorts(identity, [workspace], { firstRun: true })).toEqual([]);
+  const other = createServer();
+  await new Promise<void>((resolve) => other.listen({ host: "127.0.0.1", port, exclusive: true }, resolve));
+  try {
+    expect(await heldPorts(identity, [workspace], { firstRun: true })).toEqual([port]);
+  } finally {
+    await new Promise<void>((resolve) => other.close(() => resolve()));
+  }
+});
+
+it("never selects ports an earlier selection in this process chose", async () => {
+  // Two fixtures selected before either binds: the second must not take the first's port.
+  const root = await base();
+  const workspace = join(root, "workspace");
+  await mkdir(workspace, { mode: 0o700 });
+  await selectFenceDirectory(workspace, [], { firstRun: true });
+  const first = fencePort(fenceDirectory(workspace));
+  // Selecting the very same directory again cannot keep its identity: its port is chosen.
+  await selectFenceDirectory(workspace, [], { firstRun: true });
+  expect(fencePort(fenceDirectory(workspace))).not.toBe(first);
+});
+
+it("gives one port to only one of two selections that overlap in this process", async () => {
+  // Both claims pass the probe before either claims: the claim must check again after it, not
+  // trust its first look. (Two real probes of one port can exclude each other by chance; this
+  // probe lets both through, as probes of different port sets sharing one port would.)
+  const root = await base();
+  const workspace = join(root, "workspace");
+  await mkdir(workspace, { mode: 0o700 });
+  const identity = fenceDirectory(workspace);
+  const fences = { firstRun: true } as const;
+  let arrived = 0;
+  let release: () => void = () => undefined;
+  const bothProbing = new Promise<void>((resolve) => (release = resolve));
+  const free = async () => {
+    if (++arrived === 2) release();
+    await bothProbing;
+    return true;
+  };
+  // Views of one inode under different paths hash to different ports: take one clear of
+  // autobind whose port no earlier test in this process claimed. The first clear one is claimed
+  // here beforehand, so the loop always passes over a claimed candidate once.
+  let first = 0;
+  while (!clearOfAutobind({ ...identity, path: join(root, `candidate-${first}`) }, undefined, fences)) first++;
+  const taken = { ...identity, path: join(root, `candidate-${first}`) };
+  await claimFencePorts(taken, [taken.path], fences, async () => true);
+  let skipped = 0;
+  for (let n = 0; n < 256; n++) {
+    const at = { ...identity, path: join(root, `candidate-${n}`) };
+    if (!clearOfAutobind(at, [at.path], fences)) continue;
+    arrived = 0;
+    // Both look at the claimed set synchronously, before any await: either both reach the
+    // probe, or both refuse at once because an earlier test in this process claimed the port.
+    const claims = await Promise.all([
+      claimFencePorts(at, [at.path], fences, free),
+      claimFencePorts(at, [at.path], fences, free),
+    ]);
+    if (arrived < 2) {
+      expect(claims).toEqual([false, false]);
+      skipped++;
+      continue;
+    }
+    expect(skipped).toBeGreaterThan(0);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    return;
+  }
+  throw new Error("no unclaimed identity clear of autobind");
 });

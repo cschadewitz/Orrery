@@ -1,0 +1,391 @@
+# The way a scheduled run of the memory benchmark is to take, taken with no key (#1392, step 5:
+# "Order of the job" and "How each claim is checked" in
+# docs/performance/memory-benchmark/CREDENTIALS.md). A real agent (Claude Code, with its ACP
+# adapter, at the version its definition pins) is run by a real ORCA daemon inside the
+# benchmark's sandbox. Its calls go to the model gateway, from there to a provider proxy's
+# socket file, and from the proxy to a provider's host. Here the proxy is a stand-in proxy,
+# which holds a canary where a proxy holds a key, and the host is a stand-in provider on this
+# runner's loopback (tools/benchmarks/memory/stand-in/provider.js).
+#
+# No secret is named in this file and none is needed: the canary is a random string made in
+# one step, of a shape no provider's key has, and nothing is billed. The stand-in provider is
+# no model and does no task's work, so every graded check of a task fails here and the scripted
+# person corrects it; a run is complete all the same. What the job shows is the way a call
+# takes and what is counted on the way:
+#
+#   - The provider's counts agree with the proxy's: it answered as many calls as the proxy
+#     forwarded, counted as many requests with the canary where a key goes, and counted no
+#     other request (stand-in/agree.js, asked of the two states they left, after both were
+#     stopped).
+#   - The proxy counted exactly the calls the runs handed to it, each of which got a whole
+#     answer (the row of the proxies' counts in the qualified report, qualify.js).
+#
+# Both are agreements of totals between receipts. Neither is what shows that the proxy is the
+# only way to the provider: here that rests on the boundary check, which this job makes before
+# anything is started (the agents' side has a loopback of its own, and a listener on the
+# runner's loopback, where the stand-in provider listens, cannot be reached from it).
+#
+# This is not the scheduled job, and the proxy is not a provider's own. So the qualified report
+# has to qualify for nothing and say so, and the job fails where it does not.
+#
+# The steps before the proxy is started are the ones the job "Memory benchmark agents" runs
+# (memory-benchmark-agents.yml), in the order a scheduled job is to have: the job's own file,
+# the agents from the committed lock, the two accounts, the boundary check and the grading
+# acceptance check.
+name: Memory benchmark stand-in
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - tools/benchmarks/memory/**
+      - .github/workflows/memory-benchmark-stand-in.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-benchmark-stand-in-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: memory benchmark, a scheduled job's way with a stand-in provider (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # What this run is, as the runner says it. Every program below that writes a report or a
+      # state is given this file and copies it in.
+      - name: Write down which job this is
+        shell: bash
+        run: node tools/benchmarks/memory/job.js --out "$RUNNER_TEMP/job.json"
+
+      - name: Install the pinned agents outside the workspace, from the committed lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/memory-benchmark-agents"
+          node tools/benchmarks/memory/install-agents.js "$d" --locked \
+            --job "$RUNNER_TEMP/job.json" --record "$RUNNER_TEMP/install.json"
+          echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
+
+      - name: Create the agents' account and the work's account
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-work
+
+      # The same check, with the same fixture, as the job "Memory benchmark boundary" makes
+      # (memory-benchmark-boundary.yml): the sandbox is a boundary on this runner, today.
+      - name: Plant a device file every account may write, outside /dev
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo mknod -m 666 /opt/orca-planted-device c 1 3
+          echo "to nowhere" > /opt/orca-planted-device
+
+      - name: The boundary check
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/boundary.json"
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report" \
+            --job "$RUNNER_TEMP/job.json" \
+            --planted-device /opt/orca-planted-device
+          jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
+
+      # The harness starts the ORCA daemon from the built CLI.
+      - name: Build the ORCA CLI
+        run: pnpm exec tsc -b packages/cli
+
+      # The acceptance check of the grading, as the job "Memory benchmark agents" makes it:
+      # what the work's account is given where work runs, asserted against fixtures the check
+      # makes and throws away. It attacks nothing and involves no key. The verdict is jq's, on
+      # the report this invocation wrote.
+      - name: The grading acceptance check
+        shell: bash
+        run: |
+          set -euo pipefail
+          ran=0
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+            --agents-account orca-bench --trusted-account "$USER" \
+            --output "$RUNNER_TEMP/grading-output.txt" --report "$RUNNER_TEMP/grading-outside.json" \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/sandbox/grading-check.js --job "$RUNNER_TEMP/job.json" \
+            --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+            --out "$RUNNER_TEMP/grading.json" || ran=$?
+          echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
+          jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \
+            || { echo "the grading acceptance check does not hold: it is open, is incomplete or was not made"; exit 1; }
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq "$RUNNER_TEMP/grading-outside.json" > /dev/null 2>&1 \
+            || { echo "the check did not end with 0 outside a sandbox that was as described"; exit 1; }
+          echo "every control and every assertion of the grading acceptance check holds"
+          exit "$ran"
+
+      # The step that, in the scheduled job, is the only one whose `env:` names a secret. Here
+      # it makes a canary and starts the stand-in provider and then the stand-in proxy with it.
+      # The canary is in this step's shell and in those two processes, and nowhere else: not in
+      # a file, not in an argument, and not in the environment of a later step.
+      #
+      # The proxy's socket file is in a directory of this job's own account that is closed to
+      # every other and is not in the sandbox. Each of the two is given the job's file and
+      # names the job in its state. What either prints is not kept and not printed here: where
+      # one does not start, the step says so in its own words.
+      - name: Start a stand-in provider, and a stand-in proxy in front of it
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/proxies"
+          mkdir -m 700 "$d"
+          ORCA_MEMORY_BENCH_STAND_IN_CANARY="orca-canary-$(openssl rand -hex 16)"
+          export ORCA_MEMORY_BENCH_STAND_IN_CANARY
+          nohup node tools/benchmarks/memory/stand-in/provider.js \
+            --address-file "$d/address" --state-file "$RUNNER_TEMP/provider.json" \
+            --job "$RUNNER_TEMP/job.json" > "$d/provider.log" 2>&1 < /dev/null &
+          echo "$!" > "$d/provider.pid"
+          for _ in $(seq 100); do [[ -s "$d/address" ]] && break; sleep 0.1; done
+          [[ -s "$d/address" ]] || { echo "the stand-in provider did not start"; exit 1; }
+          nohup node tools/benchmarks/memory/provider-proxy.js --provider anthropic \
+            --prices tools/benchmarks/memory/prices.json --ceiling-micro-usd 50000000 \
+            --socket "$d/anthropic.sock" --state-file "$RUNNER_TEMP/proxy-anthropic.json" \
+            --stand-in-host "$(< "$d/address")" \
+            --job "$RUNNER_TEMP/job.json" > "$d/proxy.log" 2>&1 < /dev/null &
+          echo "$!" > "$d/proxy.pid"
+          for _ in $(seq 100); do [[ -S "$d/anthropic.sock" ]] && break; sleep 0.1; done
+          [[ -S "$d/anthropic.sock" ]] || { echo "the stand-in proxy did not start"; exit 1; }
+          echo "a stand-in provider and a stand-in proxy in front of it are running"
+
+      # The run, arranged as a scheduled run is: the harness and the gateway as this job's own
+      # account, outside the sandbox and in its network; the daemon and the agent inside as
+      # `orca-bench`; the work, where a check runs it, as `orca-work`; and the agent answered
+      # through the proxy, by its socket file. This step is given no canary and no key.
+      #
+      # A task none of whose checks runs the work and one whose checks do, under both baseline
+      # arms: 4 runs. The harness's log holds what the agents' side said, so it goes to a file,
+      # and the step prints its own words and checked numbers only.
+      - name: Run the benchmark with a real agent answered through the proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/proxies"
+          ran=0
+          sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
+            --agents-account orca-bench --trusted-account "$USER" --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
+            --output "$RUNNER_TEMP/run-output.txt" --report "$RUNNER_TEMP/run.json" \
+            --job "$RUNNER_TEMP/job.json" \
+            -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
+            --task smoke,preference-changelog --configuration claude-code --arm no-memory,agent-memory \
+            --agents "$ORCA_MEMORY_BENCH_AGENTS" \
+            --proxy "anthropic=$d/anthropic.sock,$RUNNER_TEMP/proxy-anthropic.json" \
+            --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+            --output "$RUNNER_TEMP/run-report.json" || ran=$?
+          echo "run-outside.js ended with $ran; the harness's output is in the artifact (run-output.txt)"
+          jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
+            "$RUNNER_TEMP/run.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
+          counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
+          jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 4 and .[1] == 4)" \
+            "$RUNNER_TEMP/run-report.json" > /dev/null 2>&1 || { echo "not every one of the 4 runs completed"; exit 1; }
+          jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/run-report.json"
+          exit "$ran"
+
+      # A control of the question the step after next asks. While the proxy and the provider
+      # are still running, neither state is its last, and a state that is not the last may
+      # still change. So asked now, of the same two files, the question has to be answered no,
+      # for exactly that reason, and end with 1. A job that passes has seen a reading on this
+      # runner that says no, and not only one that said yes.
+      - name: Control, nothing is shown of states that are not the last
+        shell: bash
+        run: |
+          set -euo pipefail
+          said=0
+          node tools/benchmarks/memory/stand-in/agree.js --job "$RUNNER_TEMP/job.json" \
+            --proxy "$RUNNER_TEMP/proxy-anthropic.json" --provider "$RUNNER_TEMP/provider.json" \
+            > "$RUNNER_TEMP/proxies/control.txt" || said=$?
+          [[ "$said" -eq 1 ]] || { echo "the control ended with $said: states that are not the last were not refused"; exit 1; }
+          expected="the provider's state is not its last"$'\n'"the proxy's state is not its last"$'\n'"it is not shown that the stand-in provider's counts agree with the proxy's"
+          [[ "$(< "$RUNNER_TEMP/proxies/control.txt")" == "$expected" ]] \
+            || { echo "the control was refused for another reason than that the states are not the last"; exit 1; }
+          echo "control: while both are running, nothing is shown of their states"
+
+      # The proxy first, so that every call it forwarded is over before the provider goes: a
+      # proxy that is told to end takes no more work, lets the calls it forwarded run to their
+      # end and writes its last state, which says `closed: true`. Then the provider, the same
+      # way. One that does not end in the time it is given is killed, and the state it left
+      # does not say that it closed, which the next step finds. This runs however the run ended.
+      - name: Stop the proxy, and then the provider
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          d="$RUNNER_TEMP/proxies"
+          for each in "proxy 400" "provider 100"; do
+            read -r name tenths <<< "$each"
+            [[ -f "$d/$name.pid" ]] || { echo "the $name was not started"; continue; }
+            pid="$(< "$d/$name.pid")"
+            [[ "$pid" =~ ^[0-9]+$ ]] || continue
+            kill -TERM "$pid" 2> /dev/null || { echo "the $name was not running"; continue; }
+            for _ in $(seq "$tenths"); do kill -0 "$pid" 2> /dev/null || break; sleep 0.1; done
+            if kill -0 "$pid" 2> /dev/null; then
+              kill -KILL "$pid" 2> /dev/null
+              echo "the $name did not end when it was told to, and was killed"
+            else
+              echo "the $name ended"
+            fi
+          done
+
+      # For claim 1's "the stand-in provider received the canary in the key header": the two
+      # states, read against each other after the fact by a program that saw neither run
+      # (stand-in/agree.js). Both states are of this job and are the last; the proxy is a
+      # stand-in proxy that never stopped forwarding and left no call waiting and nothing
+      # reserved; it forwarded a call; and the provider answered as many calls as the proxy
+      # forwarded, counted as many requests with the canary where a key goes, and counted no
+      # other request. That is agreement of totals, as the header says. The line it prints is
+      # its own, and holds a count and nothing of a call.
+      - name: The stand-in provider's counts agree with the proxy's
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/benchmarks/memory/stand-in/agree.js --job "$RUNNER_TEMP/job.json" \
+            --proxy "$RUNNER_TEMP/proxy-anthropic.json" --provider "$RUNNER_TEMP/provider.json" \
+            | tee "$RUNNER_TEMP/agree.txt"
+
+      # The qualified report, made as the scheduled job is to make it (qualify.js): from the
+      # job's files, each under its name, and from nothing else. The proxy's last state is one
+      # of them here, so the row of the proxies' counts is judged from files a proxy wrote and
+      # has to hold: the proxy counted exactly the calls the runs handed to it, and each got a
+      # whole answer. This is not the scheduled job and the proxy held no key, so the report
+      # has to qualify for nothing and say so; the rows of the files this job's own steps have
+      # judged above have to hold as well.
+      - name: Qualify the report from the job's files
+        shell: bash
+        run: |
+          set -euo pipefail
+          e="$RUNNER_TEMP/evidence"
+          mkdir "$e"
+          cp "$RUNNER_TEMP/job.json" "$e/job.json"
+          cp "$RUNNER_TEMP/boundary.json" "$e/boundary.json"
+          cp "$RUNNER_TEMP/grading.json" "$e/grading.json"
+          cp "$RUNNER_TEMP/run.json" "$e/outside.json"
+          cp "$RUNNER_TEMP/install.json" "$e/install.json"
+          cp "$RUNNER_TEMP/run-report.json" "$e/report.json"
+          cp "$RUNNER_TEMP/proxy-anthropic.json" "$e/proxy-anthropic.json"
+          node tools/benchmarks/memory/qualify.js --evidence "$e" --out "$RUNNER_TEMP/qualified.json" \
+            | tee "$RUNNER_TEMP/qualified.txt"
+          node tools/benchmarks/memory/qualify.js --of-another-job "$RUNNER_TEMP/qualified.json" --counts-compared
+
+      # The qualified report is made again from an archive of the same files, laid out as the
+      # artifact below is, and has to come out the same byte for byte (qualify.js --again). The
+      # archive is made by `zip` on this runner and is not kept. It is not the artifact GitHub
+      # serves, and this says nothing of which run an archive is of.
+      - name: Make the qualified report again from an archive of the job's files
+        shell: bash
+        run: |
+          set -euo pipefail
+          again="$RUNNER_TEMP/again"
+          mkdir "$again"
+          (cd "$RUNNER_TEMP" && zip -q -X "$again/artifact.zip" qualified.json evidence/*.json)
+          node tools/benchmarks/memory/qualify.js --again "$again/artifact.zip" > /dev/null
+          echo "made again from an archive of the job's files, the qualified report is the same"
+
+      # Each of the nine files below names this job, and no other: the whole of what the runner
+      # said of it, field for field (job.js). They are every file this job keeps that one of
+      # this repository's own programs wrote of what it did or found: seven reports and the two
+      # states. A file that names no job, one that is not there and a job's file that holds
+      # none are each a file that does not name this job.
+      #
+      # What a command printed (each `*-output.txt`) and what a program said of a report
+      # (`qualified.txt`, `agree.txt`) are kept as text for a person to read and name no job.
+      # `evidence/` holds copies of seven of the files under the names qualify.js reads them by.
+      - name: Every report of this job names it
+        shell: bash
+        run: |
+          set -euo pipefail
+          for report in install boundary grading-outside grading run run-report proxy-anthropic provider qualified; do
+            node tools/benchmarks/memory/job.js --job "$RUNNER_TEMP/job.json" --names "$RUNNER_TEMP/$report.json" \
+              > /dev/null 2>&1 || { echo "$report.json does not name this job"; exit 1; }
+          done
+          echo "nine files name this job"
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/boundary.json" ]]; then
+            {
+              echo "### The boundary check"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/boundary-check.js --render "$RUNNER_TEMP/boundary.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/grading.json" ]]; then
+            {
+              echo "### The grading acceptance check"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/grading-check.js --render "$RUNNER_TEMP/grading.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/run.json" ]]; then
+            {
+              echo "### The sandbox the harness stayed outside of"
+              echo '```'
+              node tools/benchmarks/memory/sandbox/run-outside.js --render "$RUNNER_TEMP/run.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/agree.txt" ]]; then
+            {
+              echo "### The stand-in provider's counts and the proxy's"
+              echo '```'
+              cat "$RUNNER_TEMP/agree.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/qualified.txt" ]]; then
+            {
+              echo "### The report, qualified from the job's files"
+              echo '```'
+              cat "$RUNNER_TEMP/qualified.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: memory-benchmark-stand-in
+          path: |
+            ${{ runner.temp }}/job.json
+            ${{ runner.temp }}/install.json
+            ${{ runner.temp }}/boundary.json
+            ${{ runner.temp }}/grading-outside.json
+            ${{ runner.temp }}/grading.json
+            ${{ runner.temp }}/grading-output.txt
+            ${{ runner.temp }}/run.json
+            ${{ runner.temp }}/run-report.json
+            ${{ runner.temp }}/run-output.txt
+            ${{ runner.temp }}/proxy-anthropic.json
+            ${{ runner.temp }}/provider.json
+            ${{ runner.temp }}/agree.txt
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/qualified.json
+            ${{ runner.temp }}/qualified.txt
+          if-no-files-found: ignore
+          retention-days: 90

@@ -129,61 +129,66 @@ const view = (r: RecoveryIntentRecord): RecoveryIntentView => ({
 
 export class RecoveryIntents {
   private readonly journal: ProtectedJournal<RecoveryIntentRecord>;
-  constructor(path: string, encryption: IntentEncryption) {
-    this.journal = new ProtectedJournal(path, encryption, rows);
+  constructor(path: string, encryption: IntentEncryption, platform?: NodeJS.Platform) {
+    this.journal = new ProtectedJournal(path, encryption, rows, platform);
   }
 
   /**
    * The intent for this source and checkpoint: the one already held (retained or resolved), or a
    * new one persisted before the first network call.
    */
-  retain(scope: IntentScope, sourceRunId: string, checkpoint: string): RecoveryIntentRecord {
-    if (![scope.target, scope.principalId, scope.workspaceId, sourceRunId, checkpoint].every((v) => v?.length))
-      throw new Error("Verified recovery scope is unavailable. No attempt was started.");
-    const records = this.journal.read();
-    const held = records.find((r) => r.sourceRunId === sourceRunId && live(r));
-    if (held) {
-      if (!sameScope(held, scope))
-        throw new Error(
-          "This run has a recovery on another connection or principal. Return to it to finish or dismiss it.",
-        );
-      if (held.checkpoint !== checkpoint)
-        throw new Error(
-          held.state === "resolved"
-            ? "This run already started an attempt from another checkpoint. Dismiss it to start a separate attempt."
-            : "This run has an unresolved recovery from another checkpoint. Finish or abandon it before starting another.",
-        );
-      return { ...held };
-    }
-    if (records.filter(live).length >= LIMIT)
-      throw new Error("Too many recoveries on record. No attempt was started; dismiss earlier ones first.");
-    const record: RecoveryIntentRecord = {
-      ...scope,
-      id: randomUUID(),
-      sourceRunId,
-      checkpoint,
-      idempotencyKey: randomUUID(),
-      state: "retained",
-    };
-    this.journal.writeNewWork([...records, record]);
-    return { ...record };
+  retain(scope: IntentScope, sourceRunId: string, checkpoint: string): Promise<RecoveryIntentRecord> {
+    return this.journal.transaction(async () => {
+      if (![scope.target, scope.principalId, scope.workspaceId, sourceRunId, checkpoint].every((v) => v?.length))
+        throw new Error("Verified recovery scope is unavailable. No attempt was started.");
+      const records = await this.journal.read();
+      const held = records.find((r) => r.sourceRunId === sourceRunId && live(r));
+      if (held) {
+        if (!sameScope(held, scope))
+          throw new Error(
+            "This run has a recovery on another connection or principal. Return to it to finish or dismiss it.",
+          );
+        if (held.checkpoint !== checkpoint)
+          throw new Error(
+            held.state === "resolved"
+              ? "This run already started an attempt from another checkpoint. Dismiss it to start a separate attempt."
+              : "This run has an unresolved recovery from another checkpoint. Finish or abandon it before starting another.",
+          );
+        return { ...held };
+      }
+      if (records.filter(live).length >= LIMIT)
+        throw new Error("Too many recoveries on record. No attempt was started; dismiss earlier ones first.");
+      const record: RecoveryIntentRecord = {
+        ...scope,
+        id: randomUUID(),
+        sourceRunId,
+        checkpoint,
+        idempotencyKey: randomUUID(),
+        state: "retained",
+      };
+      await this.journal.writeNewWork([...records, record]);
+      return { ...record };
+    });
   }
 
-  get(scope: IntentScope, id: string): RecoveryIntentRecord {
-    const record = this.journal.read().find((r) => r.id === id && live(r) && sameScope(r, scope));
-    if (!record) throw new Error("This recovery is unavailable on this connection.");
-    return { ...record };
+  get(scope: IntentScope, id: string): Promise<RecoveryIntentRecord> {
+    return this.journal.transaction(async () => {
+      const record = (await this.journal.read()).find((r) => r.id === id && live(r) && sameScope(r, scope));
+      if (!record) throw new Error("This recovery is unavailable on this connection.");
+      return { ...record };
+    });
   }
 
-  list(scope: IntentScope, sourceRunId: string): RecoveryIntentView[] {
-    return this.journal
-      .read()
-      .filter((r) => live(r) && r.sourceRunId === sourceRunId && sameScope(r, scope))
-      .map(view);
+  list(scope: IntentScope, sourceRunId: string): Promise<RecoveryIntentView[]> {
+    return this.journal.transaction(async () =>
+      (await this.journal.read())
+        .filter((r) => live(r) && r.sourceRunId === sourceRunId && sameScope(r, scope))
+        .map(view),
+    );
   }
 
   /** Record the reserved receipt. A different receipt for the same intent is a mismatch, never a replacement. */
-  recordReceipt(record: RecoveryIntentRecord, operationId: string): RecoveryIntentRecord {
+  recordReceipt(record: RecoveryIntentRecord, operationId: string): Promise<RecoveryIntentRecord> {
     return this.update(record, (held) => {
       if (held.state !== "retained") throw new Error("This recovery already has an outcome. Refresh to see it.");
       if (held.operationId !== undefined && held.operationId !== operationId)
@@ -193,7 +198,7 @@ export class RecoveryIntents {
   }
 
   /** Persist the accepted attempt against its intent before anyone is told about it. */
-  resolve(record: RecoveryIntentRecord, attemptRunId: string): RecoveryIntentRecord {
+  resolve(record: RecoveryIntentRecord, attemptRunId: string): Promise<RecoveryIntentRecord> {
     return this.update(record, (held) => {
       if (held.state === "resolved" && held.attemptRunId !== attemptRunId)
         throw new Error("The daemon answered with a different attempt for this recovery. Do not start new work.");
@@ -203,21 +208,26 @@ export class RecoveryIntents {
   }
 
   /** Dismiss exactly this record, as it was read: a record that changed since is refused. */
-  dismiss(record: RecoveryIntentRecord): void {
-    this.update(record, (held) => {
+  async dismiss(record: RecoveryIntentRecord): Promise<void> {
+    await this.update(record, (held) => {
       if (held.state !== record.state || held.operationId !== record.operationId)
         throw new Error("This recovery changed while you were confirming. Refresh before dismissing it.");
       held.state = "abandoned";
     });
   }
 
-  private update(record: RecoveryIntentRecord, change: (held: RecoveryIntentRecord) => void): RecoveryIntentRecord {
-    const records = this.journal.read();
-    const held = records.find((r) => r.id === record.id && live(r) && sameScope(r, record));
-    if (!held) throw new Error("This recovery changed. Refresh before continuing.");
-    change(held);
-    this.journal.write(records);
-    return { ...held };
+  private update(
+    record: RecoveryIntentRecord,
+    change: (held: RecoveryIntentRecord) => void,
+  ): Promise<RecoveryIntentRecord> {
+    return this.journal.transaction(async () => {
+      const records = await this.journal.read();
+      const held = records.find((r) => r.id === record.id && live(r) && sameScope(r, record));
+      if (!held) throw new Error("This recovery changed. Refresh before continuing.");
+      change(held);
+      await this.journal.write(records);
+      return { ...held };
+    });
   }
 }
 
@@ -251,7 +261,7 @@ export class RecoveryIntentController {
   async list(sourceRunId: string): Promise<RecoveryIntentView[]> {
     const connection = await this.connect();
     connection.assertCurrent();
-    return this.journal.list(connection.scope, sourceRunId);
+    return await this.journal.list(connection.scope, sourceRunId);
   }
 
   /** Start recovering `sourceRunId` from `checkpoint`, or ask again for the intent already held. */
@@ -259,7 +269,7 @@ export class RecoveryIntentController {
     return this.exclusive(sourceRunId, async () => {
       const connection = await this.connect();
       connection.assertCurrent();
-      const intent = this.journal.retain(connection.scope, sourceRunId, checkpoint);
+      const intent = await this.journal.retain(connection.scope, sourceRunId, checkpoint);
       if (intent.state === "resolved") return this.present(connection, { state: "accepted", ...accepted(intent) });
       if (intent.operationId !== undefined) return this.reconcile(connection, intent);
       connection.assertCurrent();
@@ -278,9 +288,9 @@ export class RecoveryIntentController {
   async finish(id: string): Promise<RecoveryIntentOutcome> {
     const connection = await this.connect();
     connection.assertCurrent();
-    const held = this.journal.get(connection.scope, id);
+    const held = await this.journal.get(connection.scope, id);
     return this.exclusive(held.sourceRunId, async () => {
-      const intent = this.journal.get(connection.scope, id);
+      const intent = await this.journal.get(connection.scope, id);
       if (intent.state === "resolved") return this.present(connection, { state: "accepted", ...accepted(intent) });
       if (intent.operationId === undefined) throw new Error("This recovery has no reserved attempt to finish.");
       return this.reconcile(connection, intent);
@@ -296,13 +306,13 @@ export class RecoveryIntentController {
   async dismiss(id: string): Promise<{ abandoned: boolean }> {
     const connection = await this.connect();
     connection.assertCurrent();
-    const held = this.journal.get(connection.scope, id);
+    const held = await this.journal.get(connection.scope, id);
     return this.exclusive(held.sourceRunId, async () => {
-      const intent = this.journal.get(connection.scope, id);
+      const intent = await this.journal.get(connection.scope, id);
       if (!(await this.confirmDismiss(intent.state === "resolved" ? "resolved" : "retained")))
         return { abandoned: false };
       connection.assertCurrent();
-      this.journal.dismiss(intent);
+      await this.journal.dismiss(intent);
       return { abandoned: true };
     });
   }
@@ -327,22 +337,22 @@ export class RecoveryIntentController {
   }
 
   /** Persist what the daemon answered, then tell the caller only if its connection is still current. */
-  private settle(
+  private async settle(
     connection: RecoveryConnection,
     intent: RecoveryIntentRecord,
     result: RunsRecoverResult,
-  ): RecoveryIntentOutcome {
+  ): Promise<RecoveryIntentOutcome> {
     if (result.state === "accepted") {
       if (
         result.sourceRunId !== intent.sourceRunId ||
         (intent.operationId && result.operationId !== intent.operationId)
       )
         throw new Error("The daemon's receipt does not match this recovery. Do not start new work; refresh first.");
-      const resolved = this.journal.resolve(intent, result.runId);
+      const resolved = await this.journal.resolve(intent, result.runId);
       return this.present(connection, { state: "accepted", ...accepted(resolved) });
     }
     if (result.state === "recoverable-failure") {
-      const held = this.journal.recordReceipt(intent, result.operationId);
+      const held = await this.journal.recordReceipt(intent, result.operationId);
       return this.present(connection, {
         state: "reserved",
         intent: view(held),
