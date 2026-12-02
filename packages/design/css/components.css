@@ -1057,7 +1057,7 @@
    line breaks kept and long lines wrapped (`.orca-well`), in a box that scrolls by itself, so
    a plan of any length leaves the answer on screen. */
 .orca-card__detail {
-  max-height: min(24rem, 45vh);
+  max-height: var(--card-detail-max-height);
   overflow-y: auto;
   margin-bottom: var(--space-3);
 }
