@@ -19,6 +19,7 @@ import { childBundle } from "@orca/testing/child-bundle";
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { environment, files, run, sameAccount, succeed, workAnswer } from "../benchmarks/memory/side.js";
+import { hasEnded } from "./memory-benchmark-processes.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-side-test-"));
@@ -112,16 +113,10 @@ describe("memory benchmark: a command on the agents' side", () => {
     );
     const pid = Number(readFileSync(noted, "utf8"));
     expect(pid).toBeGreaterThan(1);
-    /** Gone, or ended and not yet collected by whoever inherited it. */
-    const ended = () => {
-      try {
-        return /^\d+ \(.*\) Z /s.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
-      } catch {
-        return true;
-      }
-    };
-    for (let tries = 0; tries < 50 && !ended(); tries++) await new Promise((done) => setTimeout(done, 100));
-    expect(ended()).toBe(true);
+    // Gone, or ended and not yet collected by whoever inherited it. One that could not be
+    // looked at has not been seen to end.
+    for (let tries = 0; tries < 50 && !hasEnded(pid); tries++) await new Promise((done) => setTimeout(done, 100));
+    expect(hasEnded(pid)).toBe(true);
   });
 });
 

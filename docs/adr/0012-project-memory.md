@@ -25,7 +25,10 @@ runs, and what was learned in one repository must not leak into another.
   move to L3), forgotten. `reduceMemory` folds a journal into the current entries, copy‑on‑write,
   so replaying any valid journal gives the same entries however it is batched. An entry's text
   never changes; a correction supersedes it. Forgetting leaves a tombstone with the id, time and
-  actor only (removing the text from the stored log is the store's purge, #1394).
+  actor only. The store's purge (#1394) then removes the text from the stored log: each event
+  carrying the forgotten entry's content becomes a `memory.redacted` event at the same `seq`,
+  holding only what replaying the journal checks (ids, owner, visibility, level, status), and
+  the purged journal replays to the same entries.
 - **Promotion ladder.** L0 the record and marks (searched, never loaded), L1 notes, L2 topic
   pages, L3 pinned core under a hard budget, L4 out of memory into a rule, workflow step or
   `AGENTS.md` through a reviewed pull request. Entries hold L1 to L3. Level is separate from
@@ -34,6 +37,19 @@ runs, and what was learned in one repository must not leak into another.
   - **Owner**: `shared`, or one `user` (a principal). User memory is the daemon owner's only for
     now; the owner is stored on every entry from the first version, so per‑person memory is
     additive later.
+    A user's entries placed everywhere live outside every workspace store, in that OS account's
+    **user‑memory home** (`orca-user-memory` in its state directory: `$XDG_STATE_HOME` or
+    `~/.local/state`, `~/Library/Application Support`, `%LOCALAPPDATA%`). The home has its own
+    identity and owner‑only permissions, laid out like a store's workspace identity, is bound to
+    the principal it was first opened for, and keeps only that principal's entries placed
+    everywhere; every other entry lives in its workspace's store. Owner, identity and journal are
+    created in one locked initialization; a home with any of them lost or damaged is refused,
+    never rebound, and repaired only explicitly and offline. On Windows the home keeps the ACLs it
+    inherits from the profile, which nothing validates yet; native protection is to be verified
+    before the service (#1395) opens a home there. Ordinary store backups do not include the
+    home, and a purge of its journal does not reach copies made before it; an account‑scoped
+    backup and restore of the home (owner, identity and journal together, owner‑only) is part of
+    #1394.
   - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
     `repo` (the remote the workspace's checkout fetches from).
     Two remotes are one repo only where a rule establishes it. A host with a documented
@@ -77,7 +93,8 @@ runs, and what was learned in one repository must not leak into another.
   from the first entry.
 − A third persistence shape beside run events and plan documents: memory's read model is
   derived from its journal.
-− Forgetting needs a purge primitive the append‑only JSONL log does not have (#1394).
+− Forgetting needs a purge the append‑only JSONL log did not have: the log is rewritten whole,
+  by rename, for each purge (#1394).
 − A repo identity errs towards two identities, never one: off a documented host, HTTPS and SSH
   remotes of one repository, `app` and `app.git`, or an SSH host alias and its host name are
   separate repos until a rule for that host is added, and a checkout without a usable remote

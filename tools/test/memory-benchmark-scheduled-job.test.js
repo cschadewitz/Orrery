@@ -32,6 +32,7 @@ import { PROVIDERS } from "../benchmarks/memory/provider-proxy.js";
 import { ARTIFACT, SCHEDULED_EVENTS, SCHEDULED_REF, SCHEDULED_WORKFLOW } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, PROXY_FILES } from "../benchmarks/memory/report.js";
 import { commands, jobSteps, runner } from "./memory-benchmark-job-steps.js";
+import { hasEnded } from "./memory-benchmark-processes.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -512,7 +513,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     }
   });
 
-  it("ends where a proxy does not start, and stops a proxy that does not end when told to", () => {
+  it("ends where a proxy does not start, and stops a proxy that does not end when told to", async () => {
     // One that ends at once and leaves no socket: the step waits, then ends, and nothing is listed as started.
     const at = start(
       "anthropic,openai",
@@ -541,8 +542,13 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       0,
       "anthropic: its proxy did not end when it was told to, and was killed\nopenai: no proxy was started for it\n",
     ]);
-    // It is no longer running: it is gone, or is left only as a process that has ended.
-    expect(!existsSync(`/proc/${pid}`) || /^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"))).toBe(true);
+    // It is no longer running: it is gone, or is left only as a process that has ended. The
+    // step signals it and does not wait, and a signal that cannot be caught is still acted on
+    // only when the kernel next gets to the process, which can be after `kill` has returned.
+    // So it is given a moment here, and one that is still running after that fails the test,
+    // as does one that could not be looked at.
+    for (let tries = 0; tries < 100 && !hasEnded(pid); tries++) await new Promise((done) => setTimeout(done, 100));
+    expect(hasEnded(pid)).toBe(true);
     expect(job.script(STOP)).toContain("for _ in $(seq 400); do kill -0");
     // What is no number is not signalled, and nothing is said of it. The values tried here are
     // ones `kill` takes for no process at all: a test of this line must not name one with a

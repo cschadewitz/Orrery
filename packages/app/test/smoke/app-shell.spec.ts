@@ -548,7 +548,16 @@ async function setWindowSize(width: number, height: number): Promise<void> {
   // Not `window`: that name is the renderer's inside the `page.evaluate` below, and shadowing
   // it here is how this first failed to compile.
   const browserWindow = await app.browserWindow(page);
-  await browserWindow.evaluate((win, size) => win.setContentSize(size.width, size.height), { width, height });
+  // Below the window's minimum size (#1559) on purpose. The floor is in DIPs, and page zoom
+  // still makes the CSS viewport this short (560×380 at 125% is 448×304), so the scroll
+  // structure has to hold here whatever a person can drag the frame to.
+  await browserWindow.evaluate(
+    (win, size) => {
+      win.setMinimumSize(0, 0);
+      win.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
   // Within a couple of pixels: a window manager may round, and the point is "short", not "340".
   await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeLessThanOrEqual(height + 4);
   await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeGreaterThanOrEqual(height - 4);

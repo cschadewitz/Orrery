@@ -565,6 +565,23 @@ class Pass {
   }
 }
 
+/**
+ * Which runs a list read may show, applied before a run's log is read (#367). The guard
+ * installs one for a restricted principal so a list costs what the caller can see rather than
+ * the whole store; an unrestricted caller passes none and every list is answered as before.
+ */
+export interface RunListScope {
+  /** Whether a run (and so its rows: its gates, its claims) may be listed. */
+  visible(runId: string): Promise<boolean>;
+  /** Whether a store-wide `artifacts.list` may show the artifacts a run produced. */
+  artifactsVisible(runId: string): Promise<boolean>;
+  /**
+   * Set by the read model once it has filtered through this scope, so the guard knows the
+   * totals and pages it got back already count only visible runs.
+   */
+  applied?: boolean;
+}
+
 export interface ReadModelOptions {
   orchestrator: Orchestrator;
   /**
@@ -601,10 +618,13 @@ export class ReadModel {
   }
 
   /** Newest first, filtered, paged. A run whose log has gone missing is skipped, not faked. */
-  async runsList(params: RunsListParams): Promise<RunsListResult> {
+  async runsList(params: RunsListParams, scope?: RunListScope): Promise<RunsListResult> {
     const pass = this.pass();
     const only = params.runIds ? new Set(params.runIds) : undefined;
-    const ids = (await this.orc.listRuns()).filter((id) => !only || only.has(id));
+    const ids = await visibleIds(
+      (await this.orc.listRuns()).filter((id) => !only || only.has(id)),
+      scope,
+    );
     const from = params.createdFrom === undefined ? undefined : Date.parse(params.createdFrom);
     const to = params.createdTo === undefined ? undefined : Date.parse(params.createdTo);
     const rows: RunSummaryView[] = [];
@@ -775,14 +795,23 @@ export class ReadModel {
   }
 
   /** Every open gate and permission ask, longest-waiting first: the attention surface. */
-  async inputsList(params: InputsListParams): Promise<InputsListResult> {
+  async inputsList(params: InputsListParams, scope?: RunListScope): Promise<InputsListResult> {
     const pass = this.pass();
-    const pending = params.runId ? await this.orc.pendingInputs(params.runId) : await this.orc.pendingInputs();
+    // Store-wide, a hidden run's state is never replayed; under a named visible run, its
+    // subtree is what is read, and each gate is still checked on its own run.
+    // A named run the scope hides is not read at all: its descendants share its root.
+    const pending = params.runId
+      ? !scope || (await scope.visible(params.runId))
+        ? await this.orc.pendingInputs(params.runId)
+        : []
+      : await this.orc.pendingInputs(undefined, scope ? (id) => scope.visible(id) : undefined);
+    if (scope) scope.applied = true;
     const kinds = params.kind;
     const states = new Map<string, RunState>();
     const inputs: OpenInputView[] = [];
     for (const request of pending) {
       if (kinds?.length && !kinds.includes(request.kind)) continue;
+      if (scope && !(await scope.visible(request.runId))) continue;
       let state = states.get(request.runId);
       if (!state) {
         state = await this.orc.getState(request.runId);
@@ -870,11 +899,15 @@ export class ReadModel {
   }
 
   /** Who owns which work item, and whether the run that took it is still alive. */
-  async claimsList(params: ClaimsListParams): Promise<ClaimsListResult> {
+  async claimsList(params: ClaimsListParams, scope?: RunListScope): Promise<ClaimsListResult> {
     const pass = this.pass();
-    const held = (await this.orc.stores.claims.list()).filter(
+    const matching = (await this.orc.stores.claims.list()).filter(
       (c) => (!params.runId || c.runId === params.runId) && (!params.workItemId || c.workItemId === params.workItemId),
     );
+    // A claim held by a hidden run is dropped before its owner's log is read for the row.
+    const held: typeof matching = [];
+    for (const claim of matching) if (!scope || (await scope.visible(claim.runId))) held.push(claim);
+    if (scope) scope.applied = true;
     held.sort((a, b) => a.at.localeCompare(b.at) || a.workItemId.localeCompare(b.workItemId));
     const claims: ClaimView[] = [];
     for (const claim of held) claims.push(await this.claimView(pass, claim));
@@ -885,14 +918,28 @@ export class ReadModel {
    * The artifact index, filtered: a run's artifacts, one name's versions, one step's
    * output. Metadata only - a version list must not cost the bodies it lists.
    */
-  async artifactsList(params: ArtifactsListParams): Promise<ArtifactsListResult> {
+  async artifactsList(params: ArtifactsListParams, scope?: RunListScope): Promise<ArtifactsListResult> {
     const asOf = this.clock.isoNow();
     const found = await this.orc.stores.artifacts.list({
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.kind ? { kind: params.kind } : {}),
       ...(params.name ? { name: params.name } : {}),
     });
-    const rows = found
+    // One named run is the guard's to authorize whole; a store-wide listing is filtered here,
+    // by producing run, before it is counted or paged. The index has the metadata already, so
+    // no run's log is read for it.
+    let scoped = found;
+    if (scope && !params.runId) {
+      const shown = new Map<string, boolean>();
+      scoped = [];
+      for (const a of found) {
+        const runId = a.producedBy.runId;
+        if (!shown.has(runId)) shown.set(runId, await scope.artifactsVisible(runId));
+        if (shown.get(runId)) scoped.push(a);
+      }
+      scope.applied = true;
+    }
+    const rows = scoped
       .filter((a) => !params.producedByStepRunId || a.producedBy.stepRunId === params.producedByStepRunId)
       // Grouped by name, oldest version first: `version` is monotonic per (run, name), so
       // this is the version list the panel steps through with `[` and `]`.
@@ -1311,4 +1358,13 @@ function standingPreview(
   const allow = standingRulePreview(request, state, agentId, "allow");
   const deny = standingRulePreview(request, state, agentId, "deny");
   return allow && deny ? { standing: { allow, deny } } : {};
+}
+
+/** `ids` in their order, less those `scope` hides; all of them when there is no scope. */
+async function visibleIds(ids: readonly string[], scope: RunListScope | undefined): Promise<string[]> {
+  if (!scope) return [...ids];
+  const out: string[] = [];
+  for (const id of ids) if (await scope.visible(id)) out.push(id);
+  scope.applied = true;
+  return out;
 }

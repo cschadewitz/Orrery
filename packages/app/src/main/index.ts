@@ -93,7 +93,7 @@ import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
 import { appMenuTemplate } from "./app-menu.js";
-import { hasTitleBarOverlay, titleBarOverlay, windowChrome } from "./window-chrome.js";
+import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } from "./window-chrome.js";
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
@@ -2243,6 +2243,9 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    // No smaller than every surface can lay out in (#1559, window-chrome.ts).
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
     // No white flash on open in dark: the native background is the theme's canvas, and the
     // window stays hidden until the renderer has painted once.
     backgroundColor: canvasColor(theme),

@@ -374,6 +374,19 @@ that moment, before it is written to the socket:
   The code, message and details are identical. Lists come back empty rather than refused. A
   subscription to an invisible run succeeds with `replayed: 0` and delivers nothing.
   `WORKFLOW_NOT_FOUND` omits the `known` list for a principal with a workflow allowlist.
+- **Restricted lists are filtered before they are read (#367).** For a principal whose scope
+  is restricted, `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list`
+  are filtered inside the read model, by the same root rule, before a run's log is read and
+  before anything is counted or paged. The guard keeps each run's workflow, parent and
+  dry-run flag in memory, learned from the run's `run.created` line, so once a run is known a
+  restricted list reads only the logs of the runs its caller can see (an `inputs.list` naming
+  a run it cannot see reads nothing). Every run let through is judged again once the rows are
+  built, against one read of ownership; if ownership changed meanwhile, the list is read
+  again, and after three tries the call fails closed with a retryable `RUN_STATE` that returns
+  nothing it read. A store-wide
+  `artifacts.list` leaves out dry runs' artifacts, as it did before; asked for by run, they
+  are listed. Only a method table that never applies the scope is filtered after the fact, as
+  before: slower, never wider.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from
   a caller-supplied path.
