@@ -523,6 +523,75 @@ export function runStoreConformance(backend: ConformanceBackend): void {
       });
     });
 
+    // ---------------------------------------------------------- memory journal
+    describe("memory journal seam", () => {
+      const entry = (id: string) => ({
+        id,
+        kind: "convention" as const,
+        owner: { kind: "shared" as const },
+        place: { kind: "everywhere" as const },
+        text: `text of ${id}`,
+        sources: [{ kind: "run" as const, ref: "run_1" }],
+        trust: "inferred" as const,
+        level: "L1" as const,
+        status: "proposed" as const,
+        visibility: "private" as const,
+        validFrom: "2026-12-01T00:00:00Z",
+        supersedes: [],
+        copies: [],
+        origin: { kind: "agent" as const },
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+      });
+      const added = (id: string) =>
+        ({ type: "memory.added", origin: { kind: "agent" }, payload: { entry: entry(id) } }) as const;
+
+      it("sequences each journal gap-free under concurrent appends from several handles", async () => {
+        const b = await create();
+        const handles = [b.stores().memory!, b.stores().memory!];
+        await Promise.all(
+          Array.from({ length: 8 }, (_, i) => handles[i % 2]!.append(`ws-${i % 2}`, added(`mem_${i}`))),
+        );
+        for (const journal of ["ws-0", "ws-1"])
+          expect((await b.stores().memory!.read(journal)).map((e) => e.seq)).toEqual([0, 1, 2, 3]);
+        expect((await b.stores().memory!.list()).sort()).toEqual(["ws-0", "ws-1"]);
+        expect(await b.stores().memory!.read("ws-none")).toEqual([]);
+        expect(Object.keys((await b.stores().memory!.state("ws-0")).entries).sort()).toEqual([
+          "mem_0",
+          "mem_2",
+          "mem_4",
+          "mem_6",
+        ]);
+      });
+
+      it("checks every append against the entries it follows, under concurrency too, and writes nothing it refuses", async () => {
+        const b = await create();
+        const journal = b.stores().memory!;
+        await journal.append("ws", added("mem_1"));
+        // Two handles race to activate the same proposed entry: exactly one may win.
+        const activate = {
+          type: "memory.activated",
+          origin: { kind: "agent" },
+          payload: { entryId: "mem_1" },
+        } as const;
+        const results = await Promise.allSettled([
+          b.stores().memory!.append("ws", activate),
+          b.stores().memory!.append("ws", activate),
+        ]);
+        expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+        const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+        expect(isOrcaError(refused.reason, "MEMORY_INVALID")).toBe(true);
+        await expect(journal.append("ws", added("mem_1"))).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+        expect((await b.stores().memory!.read("ws")).map((e) => e.type)).toEqual(["memory.added", "memory.activated"]);
+      });
+
+      it("refuses a journal id that could name a path", async () => {
+        const b = await create();
+        for (const id of ["../ws", "a/b", "", ".hidden", "a\\b"])
+          await expect(b.stores().memory!.append(id, added("mem_1"))).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+      });
+    });
+
     // --------------------------------------------------------------- artifacts
     describe("artifact seam", () => {
       it("round-trips text and binary bodies and queries the index", async () => {
