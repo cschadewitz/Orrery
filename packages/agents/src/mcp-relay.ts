@@ -10,8 +10,12 @@
  * The agent speaks MCP 2026-07-28 over `mcp/message` (`server/discover`, then requests that
  * each carry their own protocol metadata). The real server is a stdio server of any recent
  * version: ORCA opens it with `initialize` and answers `server/discover` from what it said.
- * Requests the server makes of its client (sampling, roots, elicitation) are refused; ORCA
- * has no model or person to put them to on the agent's behalf.
+ * Requests the server makes of its client (sampling, roots) are refused; ORCA has no model to
+ * put them to on the agent's behalf. A form the server asks a person to fill in during a tool
+ * call (`elicitation/create`) is refused too, unless the session gives the relay `elicit`
+ * (#1135): then ORCA offers form elicitation at `initialize`, and a form asked while exactly
+ * one of that server's tool calls is in flight is put to `elicit`, tied to that call (its tool
+ * use, its turn, its cancellation). Any other is answered `cancel`, nobody asked.
  *
  * Admission is only the first gate. Every request is checked again when it is dispatched
  * (`authorize`, which the session supplies): the session must still be live, and a request
@@ -72,6 +76,17 @@ export interface McpRelayOptions {
    * that ends the request with the turn or session it belongs to.
    */
   authorize: (call: McpRelayCall, request: AbortSignal, context?: McpRelayContext) => Promise<McpRelayDispatch>;
+  /**
+   * Puts a form a server asks for during a tool call to a person (#1135); absent, such a request
+   * is refused as before. `signal` aborts with the tool call the form belongs to.
+   */
+  elicit?:
+    | ((
+        request: McpRelayElicitation,
+        signal: AbortSignal,
+        context?: McpRelayContext,
+      ) => Promise<McpRelayElicitationResult>)
+    | undefined;
   /** How long a server has to answer `initialize` before it is stopped. */
   startTimeoutMs?: number | undefined;
   /** How long one relayed request may take. */
@@ -86,6 +101,17 @@ export interface McpRelayOptions {
 export interface McpRelayContext {
   toolUseId?: string | undefined;
 }
+
+/** A form a relayed server asks for (`elicitation/create`), as the server sent it. */
+export interface McpRelayElicitation {
+  server: string;
+  message: string;
+  requestedSchema: unknown;
+}
+
+/** The answer a relayed server gets: only these three shapes ever reach it. */
+export type McpRelayElicitationResult =
+  { action: "accept"; content: Record<string, unknown> } | { action: "decline" } | { action: "cancel" };
 
 /** One relayed request as a transport hands it over: the method, its params, and its cancellation. */
 export interface McpRelayOperation {
@@ -186,6 +212,7 @@ interface Upstream {
     params: Record<string, unknown> | undefined,
     signal: AbortSignal,
     authority?: Pick<McpRelayDispatch, "recheck" | "dispatch">,
+    context?: McpRelayContext,
   ): Promise<unknown>;
   close(): Promise<void>;
   /** False once the server exited, broke the protocol or was stopped. */
@@ -321,7 +348,10 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       }
       try {
         return {
-          result: (await up.request(op.method, withoutRequestMeta(op.params), signal, gate)) as Record<string, unknown>,
+          result: (await up.request(op.method, withoutRequestMeta(op.params), signal, gate, context)) as Record<
+            string,
+            unknown
+          >,
         };
       } catch (error) {
         // An error the server answered was made bounded and redacted when it was read.
@@ -477,6 +507,37 @@ async function startUpstream(
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   /** Requests that were written and then cancelled: a late answer to one is expected, and dropped. */
   const cancelled = new Set<number>();
+  /** Tool calls written to the server and not yet settled: what a form it asks for belongs to. */
+  const toolCalls = new Map<number, { signal: AbortSignal; context?: McpRelayContext | undefined }>();
+  /** A form the server asks for (#1135): put to `elicit` when it belongs to one tool call, else `cancel`. */
+  const answerElicitation = async (id: string | number, params: unknown) => {
+    const respond = (result: McpRelayElicitationResult) => enqueue({ id, result }).catch(() => undefined);
+    const calls = [...toolCalls.values()];
+    // Only one call in flight says which call, turn and tool use the form is part of.
+    if (calls.length !== 1 || !isPlainObject(params)) return respond({ action: "cancel" });
+    // Only forms are offered: a page the server would send a person to is not shown.
+    if (params.mode !== undefined && params.mode !== "form") return respond({ action: "decline" });
+    const [call] = calls as [(typeof calls)[number]];
+    let result: McpRelayElicitationResult;
+    try {
+      result = await opts.elicit!(
+        {
+          server: server.name,
+          message: typeof params.message === "string" ? params.message : "",
+          requestedSchema: params.requestedSchema,
+        },
+        call.signal,
+        call.context,
+      );
+    } catch (error) {
+      opts.logger.debug("relayed MCP form not answered", { server: server.name, error: describeError(error) });
+      result = { action: "cancel" };
+    }
+    if (call.signal.aborted) result = { action: "cancel" };
+    await respond(
+      result.action === "accept" ? { action: "accept", content: result.content } : { action: result.action },
+    );
+  };
   let nextId = 0;
   let ended: Error | undefined;
   const end = (error: Error) => {
@@ -533,7 +594,9 @@ async function startUpstream(
           else if (m.id === undefined)
             continue; // Notifications belong to no request ORCA relays.
           else if (typeof m.id !== "number" && typeof m.id !== "string") violation("a request id of the wrong type");
-          // A request the server makes of its client: ORCA has nobody to put it to.
+          // A form asked during a tool call goes to a person when the session offers one (#1135).
+          else if (m.method === "elicitation/create" && opts.elicit) void answerElicitation(m.id, m.params);
+          // Any other request the server makes of its client: ORCA has nobody to put it to.
           else
             void enqueue({ id: m.id, error: { code: METHOD_NOT_FOUND, message: "not offered" } }).catch(
               () => undefined,
@@ -584,6 +647,7 @@ async function startUpstream(
     params: Record<string, unknown> | undefined,
     signal: AbortSignal,
     authority?: Pick<McpRelayDispatch, "recheck" | "dispatch">,
+    context?: McpRelayContext,
   ): Promise<unknown> => {
     if (ended) return Promise.reject(ended);
     if (signal.aborted) return Promise.reject(new RelayFailure(abortFailure(signal)));
@@ -596,6 +660,7 @@ async function startUpstream(
         if (settled) return;
         settled = true;
         pending.delete(id);
+        toolCalls.delete(id);
         signal.removeEventListener("abort", onAbort);
         outcome();
       };
@@ -639,6 +704,7 @@ async function startUpstream(
             // Only now can an answer to it be taken: a reply to anything not yet sent is a reply
             // to nothing.
             written = true;
+            if (method === "tools/call") toolCalls.set(id, { signal, context });
             pending.set(id, {
               resolve: (v) => settle(() => resolve(v)),
               reject: (e) => settle(() => reject(e)),
@@ -662,7 +728,12 @@ async function startUpstream(
     const startTimeoutMs = opts.startTimeoutMs ?? MCP_RELAY_START_TIMEOUT_MS;
     const init = (await request(
       "initialize",
-      { protocolVersion: RELAY_UPSTREAM_PROTOCOL_VERSION, capabilities: {}, clientInfo: opts.clientInfo },
+      {
+        protocolVersion: RELAY_UPSTREAM_PROTOCOL_VERSION,
+        // Form elicitation only, and only where the session puts forms to a person (#1135).
+        capabilities: opts.elicit ? { elicitation: {} } : {},
+        clientInfo: opts.clientInfo,
+      },
       AbortSignal.any([stopping, AbortSignal.timeout(startTimeoutMs)]),
     ).catch((error: unknown) => {
       if (stopping.aborted) throw new RelayFailure("session-closed");

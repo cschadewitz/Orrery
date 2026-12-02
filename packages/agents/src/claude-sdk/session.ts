@@ -426,7 +426,7 @@ async function openClaudeSdkProcess(
   /** Aborted when the session ends: its MCP servers serve nothing after it (#1125). */
   const sessionLive = new AbortController();
   const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
-  const { preToolUse, canUseTool, authorizeMcp } = claudeSdkPermissionBridge({
+  const { preToolUse, canUseTool, authorizeMcp, elicitMcp } = claudeSdkPermissionBridge({
     agent: options.agent,
     sessionId: id,
     cwd,
@@ -468,6 +468,8 @@ async function openClaudeSdkProcess(
       servers: mcpServers.map((m) => ({ name: m.name, command: m.command, args: [...m.args], env: { ...m.env } })),
       admitted: ready,
       authorize: authorizeMcp,
+      // A form a server asks for during a tool call goes to a person, as Claude's questions do (#1135).
+      ...(options.askElicitation ? { elicit: elicitMcp } : {}),
       logger,
       clientInfo: { ...ORCA_CLIENT_INFO },
       exitGraceMs,
