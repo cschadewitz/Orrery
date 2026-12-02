@@ -20,14 +20,19 @@
  * when every one of those holds, for both cases, is `--publish` made, with a copy of each
  * verified file in it, and are the lines that were printed printed here. With one that does not
  * hold, `--publish` is not there, nothing of what was captured is printed, and what is said is
- * which case and which check, in this file's own words. A directory left at `--publish` by
- * another invocation is removed first.
+ * which case and which check, in this file's own words.
+ *
+ * **It removes nothing it did not make.** `--publish` names a directory that is not there yet,
+ * in a directory that is: this program makes it, and only it. Where anything is at that path
+ * already (a directory, a file, a link), it starts nothing, leaves what is there as it is and
+ * fails. It runs as root in a job, and a path that was mistyped is not a thing to delete. The
+ * one directory it removes is the one it made to capture in.
  *
  * It exits with 0 when everything was verified and published, and with 1 otherwise.
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -76,9 +81,13 @@ export function stoppedControl({
   committed = COMMITTED,
   stagingIn = tmpdir(),
 }) {
-  // What is at the place that is published is this invocation's, or nothing is there.
-  rmSync(publish, { recursive: true, force: true });
   const problem = (said) => ({ ok: false, problem: said });
+  // The place that is published is made here, new, or not at all. Whatever is there already is
+  // not this invocation's: it is left as it is, and nothing is started.
+  if (lstatSync(publish, { throwIfNoEntry: false }) !== undefined)
+    return problem("the place to publish to is there already, and is left as it is");
+  if (statSync(dirname(publish), { throwIfNoEntry: false })?.isDirectory() !== true)
+    return problem("the directory to publish in is not there");
   if (!/^orca-none-[0-9a-f]{16}$/.test(marker)) return problem("the marker is not of the shape of one");
   if (spawnSync("id", [marker], { stdio: "ignore" }).status === 0) return problem("the marker names an account");
 
@@ -118,7 +127,12 @@ export function stoppedControl({
       return problem(`${CASES[0].name}: the report is not printed again as it was printed`);
 
     // Only now is anything put where it is published: copies of what was verified, and no more.
-    mkdirSync(publish, { recursive: true, mode: 0o755 });
+    // The directory is made here and has to be new: one that appeared since is not written into.
+    try {
+      mkdirSync(publish, { mode: 0o755 });
+    } catch {
+      return problem("the place to publish to could not be made new");
+    }
     for (const [name, bytes] of verified) writeFileSync(join(publish, name), bytes, { mode: 0o644 });
     return {
       ok: true,
@@ -126,6 +140,7 @@ export function stoppedControl({
       printed: verified.filter(([name]) => name.endsWith(".txt")).map(([, bytes]) => bytes.toString("utf8")),
     };
   } finally {
+    // The one thing this removes: the directory it made above, by the name `mkdtemp` gave it.
     rmSync(staging, { recursive: true, force: true });
   }
 }

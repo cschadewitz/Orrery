@@ -125,8 +125,10 @@ jobs:
       # whatever the outcome. Only when both cases were verified are copies put into
       # `stopped-control`, which the artifact takes, and are the lines the wrapper printed
       # printed here. With a check that does not hold the step fails, that directory is not
-      # there, and this log gets the control's own words for which check it was. Nothing is
-      # started, inside a sandbox or outside one.
+      # there, and this log gets the control's own words for which check it was. The control
+      # makes `stopped-control` itself, new, in the runner's temporary directory: where anything
+      # is at that path already it starts nothing and removes nothing. Nothing is started,
+      # inside a sandbox or outside one.
       - name: Control, a wrapper that is stopped publishes a stage and a code
         shell: bash
         run: |

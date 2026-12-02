@@ -7,7 +7,17 @@
  * here needs root.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -270,9 +280,6 @@ process.exit(end);
 
   it("publishes copies of what it verified, and prints the lines, when the wrapper says a stage and a code", () => {
     const at = places("holds");
-    // A directory left there by another invocation is not this one's, and is removed.
-    mkdirSync(at.publish);
-    writeFileSync(join(at.publish, "left-by-another.json"), "{}");
     const made = stoppedControl({ ...accounts, publish: at.publish, stagingIn: at.stagingIn });
     expect(made).toEqual({
       ok: true,
@@ -321,8 +328,6 @@ process.exit(end);
         ['if (name === "options") ', "options"],
       ]) {
         const at = places(`${name}-${first}`);
-        mkdirSync(at.publish);
-        writeFileSync(join(at.publish, "left-by-another.json"), "{}");
         const marker = newMarker();
         const wrapper = standIn(`${name}-${first}`, `${only}{ ${how} }`);
         const made = stoppedControl({ ...accounts, publish: at.publish, stagingIn: at.stagingIn, wrapper, marker });
@@ -348,6 +353,80 @@ process.exit(end);
       problem: "setup: the report is not printed again as it was printed",
     });
     expect([at.published(), at.staged()]).toEqual([null, []]);
+  });
+
+  // It runs as root in a job, and the place to publish to is a path it is given. A path that
+  // is mistyped names something else, so nothing that is there already is removed or written
+  // into, whatever it is, and the wrapper is not started.
+  it("leaves what is at the place to publish to as it is, and starts nothing, when anything is there already", () => {
+    const started = join(scratch, "started-all-the-same");
+    const wrapper = standIn("tells-that-it-started", `writeFileSync(${JSON.stringify(started)}, "");`);
+    const tree = (dir) =>
+      readdirSync(dir, { recursive: true, withFileTypes: true })
+        .map((entry) => [
+          join(entry.parentPath, entry.name).slice(dir.length),
+          entry.isFile() ? readFileSync(join(entry.parentPath, entry.name), "utf8") : entry.isDirectory(),
+        ])
+        .sort();
+    const there = "the place to publish to is there already, and is left as it is";
+    const refused = (at, said) => {
+      const made = stoppedControl({ ...accounts, publish: at.publish, stagingIn: at.stagingIn, wrapper });
+      expect(made).toEqual({ ok: false, problem: said });
+      expect([at.staged(), existsSync(started)]).toEqual([[], false]);
+    };
+
+    // A directory with files of someone else's, some of them named as this would name its own.
+    const unrelated = places("unrelated");
+    mkdirSync(join(unrelated.publish, "kept/deeper"), { recursive: true });
+    writeFileSync(join(unrelated.publish, "notes.txt"), "not this program's\n");
+    writeFileSync(join(unrelated.publish, "kept/deeper/data.json"), '{"kept": true}\n');
+    writeFileSync(join(unrelated.publish, "stopped-setup-report.json"), "an older one\n");
+    const before = tree(unrelated.publish);
+    expect(before).toHaveLength(5);
+    refused(unrelated, there);
+    expect(tree(unrelated.publish)).toEqual(before);
+
+    // An empty directory, a file, and a link to a directory with a file in it.
+    const empty = places("empty");
+    mkdirSync(empty.publish);
+    refused(empty, there);
+    expect(empty.published()).toEqual([]);
+    const file = places("a-file");
+    writeFileSync(file.publish, "a file\n");
+    refused(file, there);
+    expect(readFileSync(file.publish, "utf8")).toBe("a file\n");
+    const linked = places("a-link");
+    const target = join(scratch, "linked-to");
+    mkdirSync(target);
+    writeFileSync(join(target, "kept.txt"), "kept\n");
+    symlinkSync(target, linked.publish);
+    refused(linked, there);
+    expect([lstatSync(linked.publish).isSymbolicLink(), tree(target)]).toEqual([true, [["/kept.txt", "kept\n"]]]);
+    // A link that leads nowhere is something at that path all the same.
+    const dangling = places("a-dangling-link");
+    symlinkSync(join(scratch, "nowhere"), dangling.publish);
+    refused(dangling, there);
+    expect([lstatSync(dangling.publish).isSymbolicLink(), existsSync(join(scratch, "nowhere"))]).toEqual([true, false]);
+
+    // A place in a directory that is not there is not made, with the directories on the way to it.
+    const deep = places("deep");
+    const under = { ...deep, publish: join(deep.publish, "not-there", "published") };
+    refused(under, "the directory to publish in is not there");
+    expect(deep.published()).toBeNull();
+
+    // The stand-in does tell when it is started: where nothing is in the way, it was.
+    const free = places("nothing-in-the-way");
+    expect(stoppedControl({ ...accounts, publish: free.publish, stagingIn: free.stagingIn, wrapper }).ok).toBe(true);
+    expect(existsSync(started)).toBe(true);
+
+    // The program says so, ends with 1, and leaves the same.
+    const given = ["--agents-account", "65534:65534", "--trusted-account", "0:0", "--publish", unrelated.publish];
+    expect(ran("stopped-control.js", ...given)).toEqual([
+      1,
+      `The control did not hold, and nothing of it is published. ${there}.\n`,
+      "",
+    ]);
+    expect(tree(unrelated.publish)).toEqual(before);
   });
 
   it("refuses a marker that is none, or that names an account, before it starts anything", () => {
