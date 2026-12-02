@@ -40,6 +40,7 @@
  * With the flag off nothing constructs this (`createMemoryService` returns `undefined`).
  */
 import {
+  composeBrief,
   featureEnabled,
   memoryEntries,
   MemoryKindSchema,
@@ -51,6 +52,8 @@ import {
   selectMemory,
   systemClock,
   type Clock,
+  type BriefOptions,
+  type MemoryBrief,
   type MemoryEntry,
   type MemoryEvent,
   type MemoryEventInput,
@@ -72,6 +75,13 @@ import {
   type MemoryJournal,
   type UserMemoryHome,
 } from "@orca/store";
+
+/** Composes the project memory brief for one agent step (#1396). */
+export type MemoryBriefSource = (step: {
+  runId: string;
+  stepRunId: string;
+  nodeId: string;
+}) => Promise<MemoryBrief | undefined>;
 
 /**
  * Maps a verified actor to the person it works for. Configuration, so per-person memory is
@@ -211,6 +221,19 @@ export class MemoryService {
   async forRun(runId: string, place: MemorySessionPlace): Promise<ScopedMemory> {
     const person = await this.personForRun(runId);
     return selectMemory(await this.entriesFor(person), { person, place });
+  }
+
+  /**
+   * The brief for a step of run `runId` in `place` (#1396): what the run may be told
+   * (`forRun`), composed under the step's budget.
+   */
+  async briefForRun(
+    runId: string,
+    place: MemorySessionPlace,
+    options: Omit<BriefOptions, "now"> = {},
+  ): Promise<MemoryBrief | undefined> {
+    const scoped = await this.forRun(runId, place);
+    return composeBrief(scoped.entries, { ...options, now: this.clock.isoNow() });
   }
 
   /** The current entries of the workspace journal and, for the home's person, the home's. */

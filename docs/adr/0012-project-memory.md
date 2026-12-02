@@ -102,6 +102,19 @@ runs, and what was learned in one repository must not leak into another.
   A credential record keeps them apart from its `permissions`, in `memoryPermissions`, as it keeps
   plan grants: a release from before them drops that key, reads the rest of the file, and grants
   no memory access.
+- **The brief: what a step is told** (#1396). Each agent step gets one brief, composed from what
+  the scope filter let through for that step's run and nothing else: the pinned core (L3) first,
+  most recently confirmed first, within 500 tokens, then active notes ranked by how closely their
+  place matches the session (repo, project, everywhere), then kind, trust and recency, within the
+  step's budget (`memory.briefTokens`, 1,500 by default; a token is counted as four characters).
+  A core over its budget keeps what fits and says how many pinned notes it left out. Each line
+  shows kind, trust, age and source. Private entries are left out unless the workspace sets
+  `memory.privateEntries`: ORCA does not know whether a repository is public. Every template gets
+  the brief after its task and before ORCA's deliverable instructions, or where it places
+  `{{ memory }}`, once. Routing conditions never see it. The step's `agent.turn.started` event
+  records the entries given (id and revision) and the brief's hash, never its text, so a forgotten
+  entry leaves no text in a past run. A retried or resumed step composes a fresh brief and records
+  that one on its own turn. The judge's request never carries the brief.
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the

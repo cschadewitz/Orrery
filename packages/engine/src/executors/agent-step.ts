@@ -313,10 +313,16 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   // The run's template pack (#191), when it chose one: `<pack>/<id>` wins over `<id>`.
   const pack = ctx.run.state.run.overrides?.templatePack;
   const body = spec.template ? ctx.templates.get(spec.template, pack ? { pack } : {}).body : (spec.prompt ?? "");
+  // Project memory (#1396): composed once for the step, given to the template as `memory` and,
+  // when the template did not place it, appended after the task. Never part of the context
+  // conditions, routing or inputs read. Without the flag `memory` is not set and the prompt is as before.
+  const brief = ctx.memoryBrief ? await ctx.memoryBrief() : undefined;
+  const memory = ctx.memoryBrief ? { memory: brief?.text ?? "" } : {};
   const renderTask = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
-    (await ctx.render(body, { ...extra, deliverables, ...(revision ? { revision } : {}) })).trim();
+    (await ctx.render(body, { ...extra, deliverables, ...memory, ...(revision ? { revision } : {}) })).trim();
+  const withBrief = (task: string) => (brief && !task.includes(brief.text) ? `${task}\n\n${brief.text}` : task);
   const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
-    (await renderTask(revision)) +
+    withBrief(await renderTask(revision)) +
     "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
     ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
     "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
@@ -341,8 +347,12 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           stepRunId: ctx.step.id,
           sessionId: session.id,
           promptHash: sha256(prompt),
-          promptPreview: revisionHandoff ? "[REDACTED]" : prompt.slice(0, 400),
+          // The brief's text stays out of every public projection: its ids and hash say what was given.
+          promptPreview: revisionHandoff
+            ? "[REDACTED]"
+            : (brief ? prompt.split(brief.text).join("[memory brief]") : prompt).slice(0, 400),
           followUp,
+          ...(brief ? { memory: { entries: [...brief.entries], hash: brief.hash } } : {}),
         },
       });
 

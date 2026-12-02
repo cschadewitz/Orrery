@@ -6,6 +6,7 @@
  * transition is an event; a run can be resumed from its log at any time.
  */
 import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
+import type { MemoryBriefSource } from "./memory/service.js";
 import { ConfigurationGenerations, type GenerationMaterial } from "./configuration-generation.js";
 import { configuredGenerationSecrets, launchProvenance } from "./configuration-provenance.js";
 
@@ -577,6 +578,11 @@ export class Orchestrator {
   secretUse: OrchestratorOptions["secretUse"];
   /** The use check for catalog MCP servers (#337); settable for the same reason. */
   capabilityUse: OrchestratorOptions["capabilityUse"];
+  /**
+   * Composes a step's project memory brief (#1396). Set by `orca serve` with project memory on
+   * (incubating flag `project-memory`); unset, no step is given one and prompts are as before.
+   */
+  memoryBrief: MemoryBriefSource | undefined;
   readonly plan: PlanService;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -2396,6 +2402,21 @@ export class Orchestrator {
         rc.abort.signal,
       ),
       plan: this.plan,
+      // Memory is advice: a brief that cannot be composed (a home that will not open, say) leaves
+      // the step without one rather than failing it, and says so in the daemon log.
+      ...(this.memoryBrief
+        ? {
+            memoryBrief: () =>
+              this.memoryBrief!({ runId: rc.id, stepRunId: step.id, nodeId: step.nodeId }).catch((error: unknown) => {
+                this.logger.warn("memory brief not composed", {
+                  runId: rc.id,
+                  stepRunId: step.id,
+                  error: error instanceof Error ? error.message : String(error),
+                });
+                return undefined;
+              }),
+          }
+        : {}),
 
       async emit(event) {
         await rc.emit(event);
