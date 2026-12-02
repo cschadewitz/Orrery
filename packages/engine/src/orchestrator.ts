@@ -5,7 +5,7 @@
  * Concurrency comes from `parallel` nodes, which spawn child runs. Every state
  * transition is an event; a run can be resumed from its log at any time.
  */
-import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
+import { attachAgentReports, attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import { ConfigurationGenerations, type GenerationMaterial } from "./configuration-generation.js";
 import { configuredGenerationSecrets, launchProvenance } from "./configuration-provenance.js";
 
@@ -3032,22 +3032,25 @@ export class Orchestrator {
   ): void {
     const spool = session.hookTelemetry;
     const store = this.stores.toolTelemetry;
-    if (!spool || !store || agent.diagnostics?.toolCalls !== "keep" || rc.state.run.dryRun) return;
-    const stop = attachHookTelemetry({
-      spool,
-      store,
-      scope: {
-        runId: rc.id,
-        sessionId: session.id,
-        agentId: agent.id,
-        stepRunId: () => current.step.id,
-        retainDays: agent.diagnostics.retainDays,
-      },
-      redact: (value) => rc.redactSecrets(value),
-      clock: this.clock,
-      logger: rc.logger,
-    });
-    void session.closed.then(stop, stop);
+    if (!store || agent.diagnostics?.toolCalls !== "keep" || rc.state.run.dryRun) return;
+    const scope = {
+      runId: rc.id,
+      sessionId: session.id,
+      agentId: agent.id,
+      stepRunId: () => current.step.id,
+      retainDays: agent.diagnostics.retainDays,
+    };
+    const redact = <T>(value: T): T => rc.redactSecrets(value);
+    if (spool) {
+      const stop = attachHookTelemetry({ spool, store, scope, redact, clock: this.clock, logger: rc.logger });
+      void session.closed.then(stop, stop);
+    }
+    // What the agent reports itself beside its tool calls (#1182): hook runs and file diffs.
+    if (session.onReport) {
+      const stop = attachAgentReports({ session, store, scope, redact, clock: this.clock, logger: rc.logger });
+      const end = () => void stop();
+      void session.closed.then(end, end);
+    }
   }
 
   /** A child's values redact its ancestors too: a child's result is written to its parent's log. */
