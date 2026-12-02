@@ -900,7 +900,7 @@ it.skipIf(typeof process.getuid !== "function")(
     sender.mainFrame = {};
     complete({ canceled: false, filePaths: [project] });
     expect(await choosing).toMatchObject({ ok: false });
-    expect(await readdir(selected)).toEqual(["first-run", "orca.config.yaml"]);
+    expect((await readdir(selected)).sort()).toEqual(["first-run", "orca.config.yaml", "templates", "workflows"]);
   },
 );
 
