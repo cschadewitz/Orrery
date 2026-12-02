@@ -135,6 +135,8 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   risk: "A risk is shown by its key.",
   dec: "A decision is shown by its key.",
   pev: "A plan journal entry is shown by its sequence number and what it recorded.",
+  mem: "No screen shows a memory entry yet; the Memory view (#1407) decides how it names one.",
+  mev: "A memory journal entry is shown by its sequence number and what it recorded.",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */
