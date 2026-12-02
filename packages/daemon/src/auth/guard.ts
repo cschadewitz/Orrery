@@ -52,6 +52,7 @@ import {
 } from "@orca/protocol";
 import type { OrcaEvent } from "@orca/core";
 import type { MethodContext, MethodTable } from "../methods.js";
+import type { RunListScope } from "../read-model.js";
 import {
   artifactEvent,
   eventWithoutArtifacts,
@@ -318,9 +319,11 @@ export class Authorizer {
             this.deny(principal, meta, name, params, "AUTH_FORBIDDEN", `missing-permission:${spec.permission}`);
             throw authForbidden();
           }
+          const listScope = isUnrestricted(principal.scope) ? undefined : this.listScope(principal);
           const invocation = bindPrincipal(
             {
               ...ctx,
+              ...(listScope ? { listScope } : {}),
               readScope: {
                 // Restricted: only the named run, which `case "search"` authorizes first.
                 runs: isUnrestricted(principal.scope) ? "all" : "named",
@@ -387,7 +390,7 @@ export class Authorizer {
           );
           const original = (p: Params) => method.handle(p, invocation);
           try {
-            const result = await this.authorized(name, spec, principal, params, original, table, ctx);
+            const result = await this.authorized(name, spec, principal, params, original, table, ctx, listScope);
             if (spec.audit) this.operation(principal, meta, name, params, "succeeded", undefined, result);
             return result;
           } catch (e) {
@@ -415,8 +418,17 @@ export class Authorizer {
     original: (p: Params) => unknown,
     table: MethodTable,
     ctx: MethodContext,
+    listScope?: RunListScope,
   ): Promise<unknown> {
     const restricted = !isUnrestricted(principal.scope);
+    /* A restricted list is filtered inside the read model, through `listScope`, before any
+       hidden run's log is read (#367). A table that did not apply the scope - a test's, or a
+       method no read model answers yet - gets the filter-afterwards path below, which pages
+       through everything: slower, never wider. */
+    const scoped = async (): Promise<unknown> => {
+      const result = await original(params);
+      return listScope?.applied ? result : undefined;
+    };
     if (name === "hello") return this.hello(principal, (await original(params)) as HelloResult);
 
     switch (spec.resource) {
@@ -473,23 +485,33 @@ export class Authorizer {
       }
 
       case "run-list":
-        return restricted ? this.runsList(principal, params, original) : original(params);
+        if (!restricted) return original(params);
+        return (await scoped()) ?? this.runsList(principal, params, original);
 
       case "input-list": {
         const result = (await original(params)) as { inputs: OpenInputView[]; waiting: number };
-        let inputs = restricted ? await this.visible(principal, result.inputs, (i) => i.runId) : result.inputs;
+        let inputs =
+          restricted && !listScope?.applied
+            ? await this.visible(principal, result.inputs, (i) => i.runId)
+            : result.inputs;
         if (!holds(principal, "artifacts.read")) inputs = inputs.map((input) => ({ ...input, artifacts: [] }));
         return { ...result, inputs, waiting: inputs.length };
       }
 
       case "claim-list": {
         const result = (await original(params)) as { claims: ClaimView[] };
-        if (!restricted) return result;
+        if (!restricted || listScope?.applied) return result;
         return { ...result, claims: await this.visible(principal, result.claims, (c) => c.owner.runId) };
       }
 
       case "artifact-list":
-        return restricted ? this.artifactsList(principal, params, original, table, ctx) : original(params);
+        if (!restricted) return original(params);
+        // One named run is authorized whole, as before; the scope filters a store-wide listing.
+        if (params.runId === undefined) {
+          const result = await scoped();
+          if (result !== undefined) return result;
+        }
+        return this.artifactsList(principal, params, original, table, ctx);
 
       case "artifact": {
         if (!restricted) return original(params);
@@ -616,7 +638,11 @@ export class Authorizer {
       for (const row of last.runs) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
-        this.runs.learn(row.id, { workflowId: row.workflowId, parentRunId: row.parentRunId });
+        this.runs.learn(row.id, {
+          workflowId: row.workflowId,
+          parentRunId: row.parentRunId,
+          ...(row.dryRun ? { dryRun: true } : {}),
+        });
         rows.push(row);
       }
       offset += last.runs.length;
@@ -694,6 +720,18 @@ export class Authorizer {
       artifacts: rows.slice(params.offset as number, (params.offset as number) + (params.limit as number)),
       total: rows.length,
       asOf: stamp,
+    };
+  }
+
+  /**
+   * What a restricted principal's list reads are filtered through (#367): its runs, by the
+   * same root rule every other check uses. A store-wide artifact listing also leaves out dry
+   * runs' artifacts, as it did when it was rebuilt from a default `runs.list`.
+   */
+  private listScope(principal: Principal): RunListScope {
+    return {
+      visible: (runId) => this.runs.allows(principal, runId),
+      artifactsVisible: async (runId) => (await this.runs.allows(principal, runId)) && !(await this.runs.dryRun(runId)),
     };
   }
 

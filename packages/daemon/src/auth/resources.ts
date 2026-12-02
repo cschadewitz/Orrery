@@ -20,6 +20,8 @@ import { isUnrestricted, workflowAllowed, type Principal } from "./principal.js"
 export interface RunFacts {
   workflowId: string;
   parentRunId?: string | undefined;
+  /** Whether `run.created` marks this run a dry run (#183); restricted artifact listings skip those (#367). */
+  dryRun?: boolean | undefined;
 }
 
 /**
@@ -56,7 +58,11 @@ export function orchestratorResolver(source: ResolverSource): ResourceResolver {
     async run(runId) {
       const [first] = await source.eventsRange(runId, { limit: 1 });
       if (!first || first.type !== "run.created") return undefined;
-      return { workflowId: first.payload.workflowId, parentRunId: first.payload.parentRunId };
+      return {
+        workflowId: first.payload.workflowId,
+        parentRunId: first.payload.parentRunId,
+        ...(first.payload.dryRun ? { dryRun: true } : {}),
+      };
     },
     async inputRun(requestId) {
       return (await source.pendingInputs()).find((r) => r.id === requestId)?.runId;
@@ -75,7 +81,13 @@ export function orchestratorResolver(source: ResolverSource): ResourceResolver {
 
 /** How deep a parent chain is followed before it is treated as broken (and so denied). */
 const MAX_DEPTH = 64;
-const MAX_CACHED = 50_000;
+/**
+ * How many runs' facts are held. They are the index a restricted list read is filtered
+ * through before any log is read (#367), so the bound is set well above a large store: past
+ * it, the oldest entries go first, and a run that was evicted costs one `run.created` line to
+ * learn again. A few hundred bytes each.
+ */
+const MAX_CACHED = 250_000;
 
 export interface RunRoot {
   rootRunId: string;
@@ -92,7 +104,10 @@ export class RunAccess {
 
   /** Seed the cache from a row the caller already holds (a `runs.list` page carries both facts). */
   learn(runId: string, facts: RunFacts): void {
-    if (this.facts.size >= MAX_CACHED) this.facts.clear();
+    if (!this.facts.has(runId) && this.facts.size >= MAX_CACHED) {
+      const oldest = this.facts.keys().next();
+      if (!oldest.done) this.facts.delete(oldest.value);
+    }
     this.facts.set(runId, facts);
   }
 
@@ -137,6 +152,11 @@ export class RunAccess {
   rootAllows(principal: Principal, root: RunRoot): boolean {
     if (!workflowAllowed(principal.scope, root.workflowId)) return false;
     return principal.scope.runs === "all" || this.ownership.owner(root.rootRunId) === principal.id;
+  }
+
+  /** Whether the run is a dry run by its own `run.created`; a run this cannot read is not one. */
+  async dryRun(runId: string): Promise<boolean> {
+    return (await this.factsOf(runId))?.dryRun === true;
   }
 
   /** Whether `ancestor` is `runId` or one of its ancestors - "this run and its descendants". */

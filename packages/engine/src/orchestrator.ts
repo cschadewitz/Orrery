@@ -1270,8 +1270,12 @@ export class Orchestrator {
 
   // ------------------------------------------------------------ human input
 
-  /** Human-input requests still waiting for an answer: in one run and its descendants, or in every run of the store. */
-  async pendingInputs(runId?: string): Promise<HumanInputRequest[]> {
+  /**
+   * Human-input requests still waiting for an answer: in one run and its descendants, or in
+   * every run of the store. Store-wide, `include` skips a run before its state is replayed
+   * (#367: a restricted reader's listing costs the runs it can see).
+   */
+  async pendingInputs(runId?: string, include?: (runId: string) => Promise<boolean>): Promise<HumanInputRequest[]> {
     const out: HumanInputRequest[] = [];
     const seen = new Set<string>();
     const visit = async (id: string, descend: boolean) => {
@@ -1291,7 +1295,7 @@ export class Orchestrator {
       if (descend) for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await visit(c, true);
     };
     if (runId) await visit(runId, true);
-    else for (const id of await this.listRuns()) await visit(id, false);
+    else for (const id of await this.listRuns()) if (!include || (await include(id))) await visit(id, false);
     return out;
   }
 
