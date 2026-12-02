@@ -7,6 +7,7 @@
  * only, and no job starts it yet.
  *
  *   node tools/benchmarks/memory/stand-in/provider.js --address-file <file> --state-file <file>
+ *                                                      [--job <file>]
  *
  * It listens on a port of 127.0.0.1 the system picks and writes `http://127.0.0.1:<port>` to
  * `--address-file` when it does (a file that must not be there yet). It answers the Messages
@@ -29,6 +30,8 @@
  *             model could answer (400).
  *   notFound  The requests for any other method or path (404).
  *   closed    Whether this is the last state it writes.
+ *   job       The job it was started in, where it was given one (`--job`, a file job.js reads),
+ *             as a proxy's state names its job: so the file says which job it is of.
  *
  * Every request is in `keys` once, from when it comes, and in exactly one of `calls`, `broken`
  * and `notFound`, from when it is known which. So in a state that is the last, the three of
@@ -54,6 +57,7 @@ import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
+import { jobProblems, readJob } from "../job.js";
 import { STAND_IN_CANARY, STAND_IN_CANARY_ENV } from "../provider-proxy.js";
 import { standInModel } from "./model.js";
 
@@ -92,12 +96,22 @@ function bodyOf(req, limit) {
 /**
  * Start the stand-in provider. `canary` is what a request has to carry as its key to be counted
  * as one that did; `stateFile`, when given, is where the counts are written, a file that is not
- * there yet; `maxBodyBytes` is the largest body it takes. Returns
+ * there yet; `job` is the job it is started in (job.js), named in its state, or null;
+ * `maxBodyBytes` is the largest body it takes. Returns
  * `{ address, state(), close({ settleMs }) }`.
  */
-export async function startStandInProvider({ canary, stateFile = null, maxBodyBytes = MAX_BODY_BYTES } = {}) {
+export async function startStandInProvider({
+  canary,
+  stateFile = null,
+  job = null,
+  maxBodyBytes = MAX_BODY_BYTES,
+} = {}) {
   if (typeof canary !== "string" || !STAND_IN_CANARY.test(canary))
     throw new Refusal("a stand-in provider is given a canary (orca-canary- and 32 hex digits)");
+  if (job !== null && jobProblems(job).length > 0)
+    throw new Refusal("a stand-in provider is given the job it is started in (job.js), or none");
+  // The job as it was given: what its caller does to it afterwards changes no state.
+  const named = structuredClone(job);
   const expected = Buffer.from(canary);
   // The stand-in model of a task with no request: no step has any work, and none fails.
   const model = standInModel({ task: { requests: [] }, seed: 0, root: undefined, asAsked: true });
@@ -113,7 +127,7 @@ export async function startStandInProvider({ canary, stateFile = null, maxBodyBy
   let handling = 0;
   /** Called when the last of them is over, while `close()` waits for that. */
   let whenSettled = null;
-  const state = () => ({ closed, ...structuredClone(counts) });
+  const state = () => ({ job: structuredClone(named), closed, ...structuredClone(counts) });
   const save = (flag = "w") => {
     if (stateFile) writeFileSync(stateFile, `${JSON.stringify(state(), null, 2)}\n`, { flag, mode: 0o600 });
   };
@@ -226,18 +240,27 @@ export async function startStandInProvider({ canary, stateFile = null, maxBodyBy
   };
 }
 
-const USAGE = "usage: node stand-in/provider.js --address-file <file> --state-file <file>";
+const USAGE = "usage: node stand-in/provider.js --address-file <file> --state-file <file> [--job <file>]";
 
 async function main(argv, env) {
   const options = {};
   for (let i = 0; i < argv.length; i += 2) {
-    if (!["--address-file", "--state-file"].includes(argv[i])) throw new Refusal(USAGE);
+    if (!["--address-file", "--state-file", "--job"].includes(argv[i]) || !argv[i + 1]) throw new Refusal(USAGE);
     options[argv[i]] = argv[i + 1];
   }
   if (!options["--address-file"] || !options["--state-file"]) throw new Refusal(USAGE);
   const canary = env[STAND_IN_CANARY_ENV];
   if (!canary) throw new Refusal(`${STAND_IN_CANARY_ENV} is not set`);
-  const provider = await startStandInProvider({ canary, stateFile: options["--state-file"] });
+  let job = null;
+  if (Object.hasOwn(options, "--job")) {
+    try {
+      job = readJob(options["--job"]);
+    } catch (error) {
+      // What job.js says of a file that is no job is in its own words, with nothing of the file.
+      throw new Refusal(error.message);
+    }
+  }
+  const provider = await startStandInProvider({ canary, stateFile: options["--state-file"], job });
   // Its address is written once it listens, and not over a file that is there.
   writeFileSync(options["--address-file"], `${provider.address}\n`, { flag: "wx", mode: 0o600 });
   // A provider that was shut with a request that was not over did not leave its last state:

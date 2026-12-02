@@ -220,7 +220,8 @@ loopback. It answers the Messages calls with the stand-in model and no task, so 
 model a call asked for and writes a step's deliverables and nothing of any task. It counts
 every request that reached it, by what it carried where a key goes (the canary, something
 else, nothing) and by what became of it (a call, a broken one, one not found), and its state
-says whether it is the last. It has Anthropic's face only. No job starts it yet.
+names the job it was started in and says whether it is the last. It has Anthropic's face only.
+No job starts it yet.
 
 A run can be given a proxy that is already running, by its socket file and its state file
 (`run.js --proxy anthropic=SOCKET,STATE`). The agents of that provider are then answered

@@ -22,6 +22,16 @@ import { startStandInProvider } from "../benchmarks/memory/stand-in/provider.js"
 const PROVIDER_FILE = fileURLToPath(new URL("../benchmarks/memory/stand-in/provider.js", import.meta.url));
 const CANARY = "orca-canary-3c1f7a90d2e64b58a7c0e9f15b2d4a61";
 const OTHER = "orca-canary-00000000000000000000000000000000";
+/** A job, as the runner names one (job.js). */
+const JOB = {
+  repository: "someone/Some.Repo",
+  workflow: "someone/Some.Repo/.github/workflows/memory-benchmark-agents.yml@refs/pull/7/merge",
+  runId: "46654791303",
+  runAttempt: "1",
+  sha: "985cbf4e5d6c7b8a9f0e1d2c3b4a5968778695a4",
+  ref: "refs/pull/7/merge",
+  event: "pull_request",
+};
 const MESSAGES = "/v1/messages";
 const COUNT = "/v1/messages/count_tokens";
 const scratch = await mkdtemp(join(tmpdir(), "orca-memory-provider-test-"));
@@ -52,8 +62,9 @@ async function providerWith(options = {}) {
   open.push(provider);
   return { ...provider, stateFile, written: async () => JSON.parse(await readFile(stateFile, "utf8")) };
 }
-/** A state: what it is said to hold, and nothing counted otherwise. */
-const stateOf = ({ closed = false, keys = {}, calls = {}, broken = 0, notFound = 0 } = {}) => ({
+/** A state: what it is said to hold, of no job and with nothing counted otherwise. */
+const stateOf = ({ job = null, closed = false, keys = {}, calls = {}, broken = 0, notFound = 0 } = {}) => ({
+  job,
   closed,
   keys: { canary: 0, other: 0, none: 0, ...keys },
   calls: { [MESSAGES]: 0, [COUNT]: 0, ...calls },
@@ -370,6 +381,28 @@ describe("memory benchmark: the stand-in provider", () => {
     );
   });
 
+  it("names the job it was started in, in every state it writes", async () => {
+    const given = { ...JOB };
+    const provider = await providerWith({ job: given });
+    expect(await provider.written()).toEqual(stateOf({ job: JOB }));
+    // The job as it was given: what is done to it afterwards, or to a state that was read, changes no state.
+    given.sha = "0".repeat(40);
+    provider.state().job.runId = "1";
+    expect((await call(provider, { body: ask("one") })).status).toBe(200);
+    expect(await provider.written()).toEqual(stateOf({ job: JOB, keys: { canary: 1 }, calls: { [MESSAGES]: 1 } }));
+    expect(await soon(provider.close())).toBe(true);
+    const last = stateOf({ job: JOB, closed: true, keys: { canary: 1 }, calls: { [MESSAGES]: 1 } });
+    expect([provider.state(), await provider.written()]).toEqual([last, last]);
+    // It is given a job or none: not half of one, one with more to it, or anything else.
+    for (const job of [{}, { ...JOB, sha: "main" }, { ...JOB, more: "of it" }, "a job", [JOB], 7, false]) {
+      const stateFile = join(scratch, `state-${files++}.json`);
+      await expect(startStandInProvider({ canary: CANARY, stateFile, job })).rejects.toThrow(
+        "a stand-in provider is given the job it is started in (job.js), or none",
+      );
+      await expect(stat(stateFile)).rejects.toThrow("ENOENT");
+    }
+  });
+
   it("is given a canary of the one shape and a state file that is not there yet", async () => {
     for (const canary of [undefined, "", "a-key-in-a-test", `${CANARY}0`, CANARY.toUpperCase(), 7, [CANARY]])
       await expect(startStandInProvider({ canary })).rejects.toThrow(
@@ -414,7 +447,7 @@ describe("memory benchmark: the stand-in provider", () => {
       const [code] = await soon(once(child, "exit"));
       return [code, said.trim()];
     };
-    const USAGE = "usage: node stand-in/provider.js --address-file <file> --state-file <file>";
+    const USAGE = "usage: node stand-in/provider.js --address-file <file> --state-file <file> [--job <file>]";
     const given = { [STAND_IN_CANARY_ENV]: CANARY };
 
     // What is wrong with how it was started is a sentence of its own, and nothing is written.
@@ -430,12 +463,24 @@ describe("memory benchmark: the stand-in provider", () => {
       ["--address-file", refused.address],
       ["--state-file", refused.state],
       [...argsOf(refused), "--state-file"],
+      [...argsOf(refused), "--job"],
       [...argsOf(refused), "--settle-ms", "30"],
       [...argsOf(refused), "--canary", CANARY],
       [...argsOf(refused), "extra", "word"],
       ["--address-file", "", "--state-file", refused.state],
     ])
       expect([args, await refusal(given, args)]).toEqual([args, [2, USAGE]]);
+    // A job that is not there, or a file that names none, is said in the words job.js has for it.
+    const jobFile = join(refused.dir, "job.json");
+    expect(await refusal(given, [...argsOf(refused), "--job", jobFile])).toEqual([
+      2,
+      "the file could not be read as a job (ENOENT)",
+    ]);
+    await writeFile(jobFile, JSON.stringify({ ...JOB, sha: "main" }));
+    expect(await refusal(given, [...argsOf(refused), "--job", jobFile])).toEqual([
+      2,
+      "the file does not name a job: the job's sha is not one",
+    ]);
     for (const file of [refused.address, refused.state]) await expect(stat(file)).rejects.toThrow("ENOENT");
 
     // An error of the system's is its code alone: not the path it was given, and nothing of the error's text.
@@ -456,10 +501,10 @@ describe("memory benchmark: the stand-in provider", () => {
     expect(await readFile(named.address, "utf8")).toBe("an address that is there\n");
 
     /** Start one, and wait for its address. */
-    const started = async () => {
+    const started = async (args = []) => {
       const files = filesOf();
       await mkdir(files.dir);
-      const child = run(given, argsOf(files));
+      const child = run(given, [...argsOf(files), ...args]);
       let output = "";
       child.stdout.on("data", (chunk) => (output += chunk));
       child.stderr.on("data", (chunk) => (output += chunk));
@@ -485,8 +530,9 @@ describe("memory benchmark: the stand-in provider", () => {
       };
     };
 
-    // Told to end with nothing left to do, it leaves its last state and ends with 0.
-    const one = await started();
+    // Told to end with nothing left to do, it leaves its last state, of the job it was given, and ends with 0.
+    await writeFile(jobFile, JSON.stringify(JOB));
+    const one = await started(["--job", jobFile]);
     try {
       expect(one.address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       for (const file of [one.files.address, one.files.state]) expect((await stat(file)).mode & 0o777).toBe(0o600);
@@ -496,7 +542,9 @@ describe("memory benchmark: the stand-in provider", () => {
     } finally {
       expect(await one.end()).toBe(0);
     }
-    expect(await one.written()).toEqual(stateOf({ closed: true, keys: { canary: 1 }, calls: { [MESSAGES]: 1 } }));
+    expect(await one.written()).toEqual(
+      stateOf({ job: JOB, closed: true, keys: { canary: 1 }, calls: { [MESSAGES]: 1 } }),
+    );
     expect(one.output()).toBe("");
     for (const file of Object.values(one.files).slice(1)) expect(await readFile(file, "utf8")).not.toContain(CANARY);
 
@@ -512,6 +560,6 @@ describe("memory benchmark: the stand-in provider", () => {
     expect(two.output().trim()).toBe(
       "the stand-in provider was shut with a request that was not over: its state is not its last",
     );
-    expect(await two.written()).toMatchObject({ closed: false, keys: { canary: 1, other: 0, none: 0 } });
+    expect(await two.written()).toMatchObject({ job: null, closed: false, keys: { canary: 1, other: 0, none: 0 } });
   });
 });
