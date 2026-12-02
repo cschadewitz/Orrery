@@ -1075,6 +1075,12 @@ describe("delegation through a proxy the test controls (#883)", () => {
     const methodsByStream: string[][] = [];
     /** The params of every request each method was sent with, in order, forwarded or not. */
     const paramsByMethod: Record<string, unknown[]> = {};
+    /**
+     * What the remote answered, in order, for the methods a failure needs explained: the error
+     * code of a refusal, or the run's status for `runs.get`. Answers the proxy made are not here.
+     */
+    const answered: string[] = [];
+    const explained = new Set(["runs.cancel", "runs.get", "admissions.fence"]);
     let held: Buffer[] | undefined;
     let onHeld: (() => void) | undefined;
     const heldNow = new Promise<void>((resolve) => (onHeld = resolve));
@@ -1086,6 +1092,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       rules,
       methodsByStream,
       paramsByMethod,
+      answered,
       /** Resolves once a stream carrying `rules.hold` was held. */
       held: heldNow,
       /** Resolves once the reply to `rules.dropReply` was lost. */
@@ -1179,6 +1186,13 @@ describe("delegation through a proxy the test controls (#883)", () => {
         if (!holding) upstream.write(chunk);
       });
       upstream.on("data", (chunk: Buffer) => {
+        const last = methods.at(-1);
+        if (last && explained.has(last)) {
+          const text = chunk.toString("utf8");
+          const code = /"ok":false[\s\S]*?"code":"([A-Z_]+)"/.exec(text)?.[1];
+          const status = /"status":"([a-z_-]+)"/.exec(text)?.[1];
+          answered.push(`${last} ${code ?? (last === "runs.get" ? status : "ok")}`);
+        }
         if (loseReply) {
           // The remote did the work; the answer never arrives.
           loseReply = false;
@@ -1617,7 +1631,8 @@ describe("delegation through a proxy the test controls (#883)", () => {
     expect(proxy.state.rules.answer).toBeUndefined();
     expect((proxy.state.paramsByMethod["runs.cancel"] ?? []).length).toBeGreaterThanOrEqual(2);
     const receipt = receipts.read("run_cancel_busy", "run_cancel_busy_step1");
-    expect(receipt).toMatchObject({ state: "settled", outcome: "cancelled" });
+    // On failure, say what the remote answered to each cancel and read.
+    expect(receipt, proxy.state.answered.join(", ")).toMatchObject({ state: "settled", outcome: "cancelled" });
     expect(await finished(remote, receipt!.remoteRunId!)).toMatchObject({ status: "cancelled" });
     await session.close();
     await proxy.close();
