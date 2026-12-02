@@ -683,6 +683,30 @@ export function runStoreConformance(backend: ConformanceBackend): void {
         expect((await journal.read("ws")).map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6]);
       });
 
+      it("never appends a record only a purge writes", async () => {
+        const b = await create();
+        const journal = b.stores().memory!;
+        await journal.append("ws", added("mem_1"));
+        const before = await journal.read("ws");
+        const { text: _text, sources: _sources, kind: _kind, place: _place, ...shape } = entry("mem_2");
+        for (const payload of [
+          { was: "memory.added", entry: shape, purgedAt: "2026-12-02T00:00:00Z" },
+          { was: "memory.marked-stale", entryId: "mem_1", purgedAt: "2026-12-02T00:00:00Z" },
+        ])
+          await expect(
+            b.stores().memory!.append("ws", {
+              type: "memory.redacted",
+              origin: { kind: "agent" },
+              payload,
+            } as unknown as Parameters<typeof journal.append>[1]),
+          ).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+        expect(await journal.read("ws")).toEqual(before);
+        await expect(journal.append("ws-new", { type: "memory.redacted" } as never)).rejects.toMatchObject({
+          code: "MEMORY_INVALID",
+        });
+        expect(await journal.list()).toEqual(["ws"]);
+      });
+
       it("refuses to purge an entry that is not forgotten, and leaves the journal as it was", async () => {
         const b = await create();
         const journal = b.stores().memory!;

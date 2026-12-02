@@ -32,6 +32,7 @@ import {
   type Logger,
   type MemoryEvent,
   type MemoryEventInput,
+  type MemoryPurgeEventType,
   type MemoryState,
 } from "@orca/core";
 import { JsonlLogDir } from "./jsonl-log.js";
@@ -47,6 +48,9 @@ export const MEMORY_JOURNAL_DIR = "memory";
  */
 const JOURNAL_ID = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
+
+/** The event types only a purge writes. */
+const PURGE_ONLY: ReadonlySet<string> = new Set<MemoryPurgeEventType>(["memory.redacted"]);
 
 /** How many times an append re-checks after losing its sequence number to another writer. */
 const APPEND_ATTEMPTS = 8;
@@ -103,6 +107,13 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
 
   async append(journalId: string, input: MemoryEventInput): Promise<MemoryEvent> {
     checkJournalId(journalId);
+    // The input type leaves it out, but a caller past the type system must not write a record
+    // only a purge may write: a redacted add would put a content-free placeholder in the journal.
+    if (PURGE_ONLY.has((input as { type?: unknown }).type as string))
+      throw new OrcaError("MEMORY_INVALID", `a ${String(input.type)} event is written by a purge, never appended`, {
+        journalId,
+        type: input.type,
+      });
     for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt++) {
       const current = await this.state(journalId);
       const event = MemoryEventSchema.parse({

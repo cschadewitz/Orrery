@@ -184,13 +184,28 @@ describe("JsonlLogDir.rewrite (#1394)", () => {
     expect((await log.read("k", Text)).map((r) => r.seq)).toEqual([0, 1, 2]);
   });
 
-  it("refuses to drop a complete line it cannot parse, and leaves out a torn tail", async () => {
+  it("refuses to change or drop a complete line it cannot decode or parse, and leaves out a torn tail", async () => {
     const d = await tmp();
     const log = new JsonlLogDir(d);
     await writeFile(join(d, "bad.jsonl"), '{"seq":0,"text":"a"}\nnot json\n{"seq":2,"text":"c"}\n');
     const bad = await readFile(join(d, "bad.jsonl"));
     await expect(log.rewrite("bad", Text, (r) => r)).rejects.toSatisfy((e: unknown) => isOrcaError(e, "STORE_WRITE"));
     expect(await readFile(join(d, "bad.jsonl"))).toEqual(bad);
+    // Invalid UTF-8 inside a string of a complete, otherwise valid line: decoding would replace
+    // it and JSON would still parse, so the rewrite would change a record it never touched.
+    await writeFile(
+      join(d, "bytes.jsonl"),
+      Buffer.concat([
+        Buffer.from('{"seq":0,"text":"a"}\n{"seq":1,"text":"b'),
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from('"}\n'),
+      ]),
+    );
+    const malformed = await readFile(join(d, "bytes.jsonl"));
+    await expect(
+      log.rewrite("bytes", Text, (r) => r.map((x) => (x.seq === 0 ? { ...x, text: "-" } : x))),
+    ).rejects.toSatisfy((e: unknown) => isOrcaError(e, "STORE_WRITE"));
+    expect(await readFile(join(d, "bytes.jsonl"))).toEqual(malformed);
     await writeFile(join(d, "torn.jsonl"), '{"seq":0,"text":"a"}\n{"seq":1,"te');
     expect(await log.rewrite("torn", Text, (r) => r)).toBe(true);
     expect(await readFile(join(d, "torn.jsonl"), "utf8")).toBe('{"seq":0,"text":"a"}\n');

@@ -228,8 +228,8 @@ export class JsonlLogDir {
    * rewrite. The new file has a new inode, so a process whose tail cache still describes the old
    * one reads the log again before its next append.
    *
-   * Strict where `read` is forgiving: a complete line that does not parse fails the rewrite
-   * rather than being dropped, and an interrupted final append (a torn tail) is left out, as the
+   * Strict where `read` is forgiving: a complete line that is not valid UTF-8 or does not parse
+   * fails the rewrite rather than being changed or dropped, and an interrupted final append (a torn tail) is left out, as the
    * next append would truncate it.
    */
   rewrite<T>(
@@ -252,6 +252,10 @@ export class JsonlLogDir {
             bytes = EMPTY;
           }
           const end = bytes.lastIndexOf(NEWLINE) + 1;
+          // Decoding would replace invalid UTF-8 and still parse; the rewrite would then commit
+          // changed text in records it was never asked to touch.
+          if (!isUtf8(bytes.subarray(0, end)))
+            throw new OrcaError("STORE_WRITE", `${file}: a record that is not valid UTF-8; nothing was rewritten`);
           const records = splitJsonlLines(bytes.toString("utf8", 0, end)).map((line, seq) => {
             let raw: unknown;
             try {
