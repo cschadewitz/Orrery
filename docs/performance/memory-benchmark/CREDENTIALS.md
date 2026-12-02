@@ -462,8 +462,9 @@ check ran the work in a grader of its own account (`work-in-grader`), that the c
 `git`'s word on the agents' side (`commits-inside`), and one that it names in every report
 today:
 
-- `no-boundary-check`. The second half is not built: nothing tells the harness which job it
-  runs in or what that job's boundary checks and acceptance check found, so no report holds
+- `no-boundary-check`. The second half is not built. A report names the job it was made in
+  where the harness is given one (`run.js --job`), and that is all: nothing tells the harness
+  what that job's boundary checks and acceptance check found, so no report holds
   those results, and none can qualify for anything. That is for the scheduled workflow
   (step 5) to supply, and what it supplies is reviewed with it: the design is
   [The job's evidence](#the-jobs-evidence).
@@ -686,8 +687,12 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 
 ## The job's evidence
 
-**Status: a design, not built. It is the second half of the report's stamp ("How the gate is
-kept to it"), and part of step 5.**
+**Status: a design, built in one part. It is the second half of the report's stamp ("How the
+gate is kept to it"), and part of step 5. Built: the job's identity (`job.js`), written by
+the job's first step and copied into every report the hosted job "Memory benchmark agents"
+writes, with a step that asks of each report whether it names the job. Not built: the record
+of an install, `qualify.js`, the gate making a qualified report again, `history.js`, and the
+scheduled workflow. No reason is taken off a report yet, and no figure qualifies.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
