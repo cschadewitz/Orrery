@@ -642,6 +642,7 @@ export class Authorizer {
           workflowId: row.workflowId,
           parentRunId: row.parentRunId,
           ...(row.dryRun ? { dryRun: true } : {}),
+          startedBy: row.startedBy?.principalId,
         });
         rows.push(row);
       }
