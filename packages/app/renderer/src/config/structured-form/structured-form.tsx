@@ -842,15 +842,19 @@ function Scalar({
             {readable === "" ? "Choose" : (presentation?.choices?.[readable] ?? readable)}
           </Menu>
         ) : shape.field.type === "boolean" ? (
-          <Button
-            {...control}
-            aria-pressed={value === true}
-            disabled={!allowed(value !== true)}
-            {...(!editAccess.allowed ? { disabledReason: editAccess.reason } : {})}
-            onClick={() => change(value !== true)}
-          >
-            {value === true ? "On" : "Off"}
-          </Button>
+          // A real switch (#1363): its state is the control's own, not a pressed button's label.
+          <span className={`orca-field__switch ${textClass("body")}`}>
+            <input
+              {...control}
+              type="checkbox"
+              role="switch"
+              checked={value === true}
+              disabled={!allowed(value !== true)}
+              title={editAccess.allowed ? undefined : editAccess.reason}
+              onChange={(event) => change(event.target.checked)}
+            />
+            <span aria-hidden="true">{value === true ? "On" : "Off"}</span>
+          </span>
         ) : shape.field.type === "string" || shape.field.type === "number" ? (
           <input
             {...control}
@@ -861,8 +865,12 @@ function Scalar({
             onChange={(event) => {
               const text = event.target.value;
               if (shape.field.type === "string") change(text);
-              else if (text !== "" && Number.isFinite(Number(text)))
-                change(seconds ? secondsToMs(Number(text)) : Number(text));
+              else if (text === "") {
+                // Deleting a number's text clears it, back to its default where it has one (#1363).
+                const clear: EditIntent[] = [{ kind: "remove", path }];
+                if (value !== undefined && shape.acceptsAbsent === true && form.access(clear).allowed)
+                  form.onEdit(clear);
+              } else if (Number.isFinite(Number(text))) change(seconds ? secondsToMs(Number(text)) : Number(text));
             }}
           />
         ) : (

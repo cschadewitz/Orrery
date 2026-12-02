@@ -47,6 +47,15 @@ import {
   windowsWorkspaceParent,
 } from "./directories.js";
 
+/** The schema's default patterns (`@orca/core` config), which first-run keeps (#1375). */
+export const FIRST_RUN_WORKFLOW_PATTERNS = ["workflows/**/*.yaml", "workflows/**/*.yml"] as const;
+export const FIRST_RUN_TEMPLATE_PATTERNS = ["templates/**/*.md"] as const;
+const FIRST_RUN_DEFAULT_FOLDERS = ["workflows", "templates"] as const;
+const changedWhileWriting = () =>
+  selectionFailure(
+    "The app workspace folder changed while setup was writing to it. Choose a fresh empty app workspace.",
+  );
+
 const changedSetupFiles = () =>
   selectionFailure("Setup files in the app workspace were changed, moved or removed since setup wrote them.");
 /** Shown on the first screen and in setup when only orca.config.yaml changed since it was last bound (#1192). */
@@ -270,8 +279,12 @@ export class FirstRunSetup {
         plugins: [],
         hosts: [{ id: "local", type: "local" }],
         workspace: { provider: "local", root: project, hostId: "local" },
-        workflows: ["first-run/workflow.yaml"],
-        templates: [],
+        // The sample, then the schema's own default folders (#1375): writing only the sample's
+        // path replaced those defaults, so a workflow or prompt saved in the usual folder was
+        // not loaded until someone edited the list. The folders are created empty beside
+        // `first-run/`; reopening verifies only the files listed here, never what a person adds.
+        workflows: ["first-run/workflow.yaml", ...FIRST_RUN_WORKFLOW_PATTERNS],
+        templates: [...FIRST_RUN_TEMPLATE_PATTERNS],
         humanInput: { mode: "pause" },
       }),
     };
@@ -339,16 +352,26 @@ export class FirstRunSetup {
       this.selection = undefined;
       if (parent) workspace = windowsPrivateChild(workspace.path, parent);
       const files = this.files(project.path);
-      if (process.platform === "win32") windowsPrivateChild(join(workspace.path, "first-run"));
-      else await mkdir(join(workspace.path, "first-run"), { mode: 0o700 });
+      const reviewed = workspace;
+      // Every directory setup creates goes into the reviewed workspace identity, checked just before
+      // the write; on Windows the native call also binds the child to that parent identity.
+      const createChild = async (name: string) => {
+        const current = await ownedDirectory(reviewed.path, this.deps.home);
+        if (!sameDirectory(reviewed, current)) throw changedWhileWriting();
+        assertCurrent();
+        if (process.platform === "win32") windowsPrivateChild(join(reviewed.path, name), reviewed);
+        else await mkdir(join(reviewed.path, name), { mode: 0o700 });
+      };
+      await createChild("first-run");
+      // The default workflow and prompt folders the configuration names (#1375), created in the
+      // same fresh workspace so New workflow and New prompt template have somewhere to save.
+      for (const folder of FIRST_RUN_DEFAULT_FOLDERS) await createChild(folder);
       const assetDirectory = await ownedDirectory(join(workspace.path, "first-run"), this.deps.home);
       for (const [name, text] of Object.entries(files)) {
         const current = await ownedDirectory(workspace.path, this.deps.home);
         const assetCurrent = await ownedDirectory(join(workspace.path, "first-run"), this.deps.home);
         if (!sameDirectory(workspace, current) || !sameDirectory(assetDirectory, assetCurrent))
-          throw selectionFailure(
-            "The app workspace folder changed while setup was writing to it. Choose a fresh empty app workspace.",
-          );
+          throw changedWhileWriting();
         assertCurrent();
         await this.writeExclusive(join(workspace.path, name), text);
       }
