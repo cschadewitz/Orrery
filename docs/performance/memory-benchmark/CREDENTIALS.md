@@ -688,8 +688,9 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 ## The job's evidence
 
 **Status: part of step 5, and built in part. It is the second half of the report's stamp
-("How the gate is kept to it"). Built: the job's identity in every file (`job.js`), the record
-of a locked install, and `qualify.js` with every row of the table but the proxies', which
+("How the gate is kept to it"). Built: the job's identity in every report (`job.js`; what a
+command wrote and the receipts of the stopped wrapper's control name no job and are not
+evidence), the record of a locked install, and `qualify.js` with every row of the table but the proxies', which
 never holds: `no-count-comparison` is named in every qualified report. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
 for nothing. Not built: the row of the proxies' counts, the gate making a qualified report
