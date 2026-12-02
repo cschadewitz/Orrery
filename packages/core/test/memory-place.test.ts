@@ -14,7 +14,11 @@ describe("repoIdentity", () => {
     ["ssh://git@github.com:22/owner/repo/", "github.com/owner/repo"],
     ["git+ssh://git@GitHub.com/owner/repo", "github.com/owner/repo"],
     ["git://example.org/group/sub/project.git", "example.org/group/sub/project"],
-    ["https://gitlab.example.com:8443/group//project", "gitlab.example.com/group/project"],
+    ["https://GitLab.Example.com:8443/Group/Project", "gitlab.example.com:8443/Group/Project"],
+    ["ssh://git@git.example.com:2222/team/app.git", "git.example.com:2222/team/app"],
+    ["https://git.example.com:443/team/app", "git.example.com/team/app"],
+    ["git@git.example.com:Team/App.git", "git.example.com/Team/App"],
+    ["https://git.example.com/team/caf%C3%A9", "git.example.com/team/café"],
     ["work:owner/repo", "work/owner/repo"],
     ["  git@github.com:owner/repo.git\n", "github.com/owner/repo"],
   ])("names %s as %s", (remote, identity) => {
@@ -34,8 +38,37 @@ describe("repoIdentity", () => {
     ["git@github.com:.git"],
     ["ftp://example.org/repo"],
     ["https://exa mple.org/repo"],
+    ["https://git.example.com/group//project"],
+    ["https://git.example.com/team/%E0%A4%A"],
+    ["https://git.example.com/team/%ZZ"],
+    ["https://git.example.com/team%2Fapp"],
+    ["https://git.example.com/team/../app"],
+    ["https://git.example.com/team/%2e%2e/app"],
+    ["git@git.example.com:team/./app"],
+    ["https://git.example.com/team/app?x=1"],
+    ["https://git.example.com/team/app#main"],
+    ["https://:8443/team/app"],
   ])("names no repo for %s", (remote) => {
     expect(repoIdentity(remote)).toBeUndefined();
+  });
+
+  it("keeps separate origins separate: another port, another case on a case-sensitive host, another host", () => {
+    const identities = [
+      "https://git.example.com/team/app",
+      "https://git.example.com:8443/team/app",
+      "ssh://git@git.example.com:2222/team/app",
+      "https://git.example.com/Team/App",
+      "https://git.example.org/team/app",
+      "https://git.example.com/team/app-two",
+    ].map(repoIdentity);
+    expect(identities.every((identity) => identity !== undefined)).toBe(true);
+    expect(new Set(identities).size).toBe(identities.length);
+  });
+
+  it("returns no identity for malformed input instead of throwing", () => {
+    for (const remote of ["https://%", "https://[::1", "ssh://git@host:99999/r", "https://h/%", "\u0000", "::"])
+      expect(() => repoIdentity(remote)).not.toThrow();
+    expect(repoIdentity("https://h/%")).toBeUndefined();
   });
 
   it("never keeps a credential from the remote", () => {

@@ -35,9 +35,14 @@ runs, and what was learned in one repository must not leak into another.
     now; the owner is stored on every entry from the first version, so per‑person memory is
     additive later.
   - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
-    `repo` (the normalised identity of the remote the workspace's checkout fetches from:
-    `host/path`, lower case, without user, password, port, scheme or `.git`). A session whose
-    workspace has no such remote is in no repo: repo entries never reach it.
+    `repo` (the identity of the remote the workspace's checkout fetches from:
+    `host[:port]/path`). Distinct remotes stay distinct unless a rule makes them one
+    repository: credentials and the scheme are dropped, a scheme's default port is dropped and
+    any other port kept, the host is lower case, the path keeps its case except on hosts whose
+    own rules make names case‑insensitive (github.com), and one trailing `/` or `.git` is
+    dropped. A remote that is ambiguous or malformed (a local path, `file://`, an empty, `.` or
+    `..` segment, an encoded separator, broken percent‑encoding) names no repo, and neither does
+    a missing one: such a session is in no repo, and repo entries never reach it.
   - `memoryInScope` admits an entry when its owner is shared or the person the run works for,
     and its place contains the session's place. A run that works for nobody reads shared entries
     only. `selectMemory` applies it, keeps active entries, and ranks one topic within one owner
@@ -67,5 +72,6 @@ runs, and what was learned in one repository must not leak into another.
 − A third persistence shape beside run events and plan documents: memory's read model is
   derived from its journal.
 − Forgetting needs a purge primitive the append‑only JSONL log does not have (#1394).
-− A repo identity is only as good as the remote: an SSH host alias and its host name are two
-  repos, and a checkout without a remote has no repo.
+− A repo identity is only as good as the remote, and errs towards two identities: an SSH host
+  alias and its host name, or two spellings of a path on a case‑sensitive server, are two
+  repos, and a checkout without a usable remote has no repo.
