@@ -76,12 +76,17 @@ describe("tools/backport.sh", () => {
     git(origin, "checkout", "-q", "release/0.9");
     commit(origin, "other.txt", "line only\n");
     git(origin, "checkout", "-q", "main");
+    // The checkout in Actions is main, with the tools from this repository committed there; the
+    // release line has none of them, as release/0.8 has no tools/backport.js, so the script must
+    // keep working after it checks the line out.
+    mkdirSync(join(origin, "tools"));
+    for (const f of ["backport.js", "backport.sh", "backport-change.sh", "release-line-guard.js", "release-lane.js"])
+      writeFileSync(join(origin, "tools", f), readFileSync(resolve("tools", f)));
+    writeFileSync(join(origin, "package.json"), '{"type":"module"}\n');
+    git(origin, "add", "-A");
+    git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "tools");
     clone = join(work, "clone");
     git(work, "clone", "-q", "--no-local", origin, clone);
-    // The checkout in Actions is main, with the tools from this repository.
-    mkdirSync(join(clone, "tools"));
-    for (const f of ["backport.js", "backport.sh", "backport-change.sh", "release-line-guard.js", "release-lane.js"])
-      writeFileSync(join(clone, "tools", f), readFileSync(resolve("tools", f)));
     log = join(work, "gh.log");
     mkdirSync(join(work, "bin"));
     writeFileSync(
@@ -117,6 +122,9 @@ describe("tools/backport.sh", () => {
         },
       }),
     );
+    // Every Actions run starts from a fresh checkout of main; an earlier run here left the
+    // clone on a release line.
+    git(clone, "checkout", "-q", "main");
     return spawnSync("bash", ["tools/backport.sh"], {
       cwd: clone,
       encoding: "utf8",
