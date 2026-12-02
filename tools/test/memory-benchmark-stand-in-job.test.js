@@ -5,7 +5,8 @@
  * files the two programs were given and in the order that makes them mean something, and
  * every file it keeps that names a job is asked whether it names this one. No agent, proxy or
  * sandbox is started here: the job itself runs on a hosted runner. The steps that ask the
- * plan's program are run here as they are written, with `bash`, on files this test makes.
+ * plan's program are run here as they are written, with `bash`, on files this test makes: on
+ * Linux, which is where the job runs and where CI runs this file.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -74,6 +75,9 @@ const PROXY_STATE = `"$RUNNER_TEMP/${PROXY_FILES[STANDS_IN_FOR]}"`;
 const PROVIDER_STATE = '"$RUNNER_TEMP/provider.json"';
 const JOB_FILE = '"$RUNNER_TEMP/job.json"';
 const ASKED = `node tools/benchmarks/memory/stand-in/agree.js --job ${JOB_FILE} --proxy ${PROXY_STATE} --provider ${PROVIDER_STATE}`;
+
+/** A test that runs a step's script as the runner runs it, with `bash`. */
+const linux = it.runIf(process.platform === "linux");
 
 describe("memory benchmark: the job that takes a scheduled run's way with a stand-in provider", () => {
   it("names no secret, has no environment, and runs with no more than a read of the contents", () => {
@@ -157,7 +161,7 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     expect(names.indexOf(INSTALL)).toBeLessThan(names.indexOf(START));
   });
 
-  it("is told by the plan's program what it runs, and is handed no list of a plan that is not this job's", () => {
+  linux("is told by the plan's program what it runs, and is handed no list of a plan that is not this job's", () => {
     // The plan is written once, after the proxy is started, for the one provider it stands
     // in for, and names the job.
     expect(commands(step(PLAN))).toContain(
