@@ -694,7 +694,8 @@ evidence), the record of a locked install, and `qualify.js` with every row of th
 never holds: `no-count-comparison` is named in every qualified report. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
 for nothing. Not built: the row of the proxies' counts, the gate making a qualified report
-again from an artifact, `history.js`, and the scheduled workflow itself.**
+again from an artifact, `history.js`, and the scheduled workflow itself. No report counts for
+the gate.**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it

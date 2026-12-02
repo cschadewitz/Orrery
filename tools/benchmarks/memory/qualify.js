@@ -114,13 +114,15 @@ const digestOf = (bytes) => `sha256:${createHash("sha256").update(bytes).digest(
 
 /**
  * Whether the verdict of `row` holds of `value`: `jq` runs the committed file on it and says
- * yes (status 0) or anything else. Throws where `jq` did not get as far as a verdict (it is
- * not installed, the file is not a program of it, it was stopped): that is a fault of this
- * side, and no finding about the evidence.
+ * yes (status 0) or no. No is a last word of `false` or `null` (1), no word at all (4) or a
+ * value the verdict could not judge (5): evidence that is not as the verdict asks counts for
+ * nothing. Any other end throws: `jq` did not get as far as a verdict (it is not installed, the
+ * file is not a program of it, it was stopped, it ended some way its manual does not name).
+ * That is a fault of this side and no finding about the evidence, so it is neither a yes nor
+ * a no. `files` is for this file's tests.
  */
-export function jqVerdict(row, value) {
-  const file = VERDICTS[row];
-  const ran = spawnSync("jq", ["--exit-status", "--from-file", file], {
+export function jqVerdict(row, value, files = VERDICTS) {
+  const ran = spawnSync("jq", ["--exit-status", "--from-file", files[row]], {
     input: JSON.stringify(value),
     stdio: ["pipe", "ignore", "ignore"],
     timeout: 60_000,
@@ -128,10 +130,10 @@ export function jqVerdict(row, value) {
   // What stopped jq is kept as its code alone (ENOENT where there is no jq, ETIMEDOUT).
   if (ran.error)
     throw Object.assign(new Error(`jq could not be run for the verdict of ${row}`), { code: ran.error.code });
+  if (ran.status === 0) return true;
+  if ([1, 4, 5].includes(ran.status)) return false;
   // 2 is a mistake in how jq was called and 3 a program that does not compile (jq's manual).
-  if (ran.status === null || ran.status === 2 || ran.status === 3)
-    throw Object.assign(new Error(`jq made no verdict of ${row}`), { code: "FAILED" });
-  return ran.status === 0;
+  throw Object.assign(new Error(`jq made no verdict of ${row}`), { code: "FAILED" });
 }
 
 /** Whether `job` is one of the scheduled workflow on the main branch of its own repository. */

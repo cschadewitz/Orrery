@@ -25,6 +25,7 @@ import {
   JUDGED_ROWS,
   NoReport,
   bytesOf,
+  jqVerdict,
   ofAnotherJob,
   qualify,
   readEvidence,
@@ -374,6 +375,44 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
     expect(commits.diagnostic.leaks).toEqual(["no-boundary-check", "commits-inside"]);
     // Nothing above was a fault of the row beside it.
     expect(qualified().evidence.holds).toEqual({ ...ALL_HOLD, counts: false });
+  });
+
+  it("takes a verdict that was not made for neither a yes nor a no", () => {
+    // Files of jq that are made up, each asked in place of the boundary check's verdict.
+    const asked = (name, program) => {
+      const file = join(scratch, `${name}.jq`);
+      writeFileSync(file, program);
+      try {
+        return jqVerdict("boundary", { any: "value" }, { boundary: file });
+      } catch (error) {
+        return [error.message, error.code];
+      }
+    };
+    expect(asked("yes", "true")).toBe(true);
+    // No: `false`, `null`, no word at all, and a value the verdict cannot judge.
+    expect(asked("false", "false")).toBe(false);
+    expect(asked("null", "null")).toBe(false);
+    expect(asked("empty", "empty")).toBe(false);
+    expect(asked("error", '.any | error("it cannot be judged")')).toBe(false);
+    // Neither: a file that is no program of jq, a file that is not there, and an end that
+    // jq's manual does not name. Nothing of the file or of what jq wrote is in what is thrown.
+    const NONE = ["jq made no verdict of boundary", "FAILED"];
+    expect(asked("no-program", `this is no program of jq ${MARKER}`)).toEqual(NONE);
+    expect(asked("ends-7", `"${MARKER}" | halt_error(7)`)).toEqual(NONE);
+    let absent;
+    try {
+      absent = jqVerdict("boundary", {}, { boundary: join(scratch, `${MARKER}-absent.jq`) });
+    } catch (error) {
+      absent = [error.message, error.code];
+    }
+    expect(absent).toEqual(NONE);
+    // And a verdict that was not made is no row of a report: it stops the report being made.
+    const stopped = () => {
+      throw Object.assign(new Error("jq made no verdict of boundary"), { code: "FAILED" });
+    };
+    expect(() => qualify({ files: filesOf(content()), gate, lockSha256, verdict: stopped })).toThrow(
+      "jq made no verdict of boundary",
+    );
   });
 
   it("makes no report where there is none to qualify", () => {

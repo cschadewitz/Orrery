@@ -34,8 +34,11 @@
  *
  * With `--record <file>`, a locked install writes down what it did when it is done: that it
  * installed from the lock, the digest of the lock, the packages, and the job it was made in
- * where `--job <file>` names one (job.js). That file is one of a job's evidence (qualify.js).
- * It is not written over, and it is not written where the install did not succeed.
+ * where `--job <file>` names one (job.js). Nothing reads that file yet: it is for the qualified
+ * report of a job ("The job's evidence" in docs/performance/memory-benchmark/CREDENTIALS.md).
+ * It is not written over, and it is not written where the install did not succeed. What is
+ * said of a job's file that names no job, of a record that is there already or of one that
+ * could not be written is this script's own words and a code, without the file's name.
  *
  *   node tools/benchmarks/memory/install-agents.js --update-lock
  *
@@ -55,6 +58,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { BENCHMARK_DIR, loadDefinitions } from "./definitions.js";
 import { readJob } from "./job.js";
+import { code } from "./sandbox/stopped.js";
 
 /** Every package the agents of `definitions` need, as sorted `name@version`. */
 export function packagesOf(definitions) {
@@ -233,6 +237,20 @@ export const installRecord = ({ lock, packages, job = null }) => ({
   job,
 });
 
+/**
+ * Write `record` to `file`, which is not written over. Returns nothing where it was written,
+ * and where it could not be, the code of what stopped it, from a fixed list
+ * (sandbox/stopped.js): the error's text names the path, and is not kept.
+ */
+export function writeRecord(file, record) {
+  try {
+    writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
+  } catch (error) {
+    return code(error?.code);
+  }
+  return undefined;
+}
+
 const USAGE =
   "usage: install-agents.js <dir> [--definitions DIR]... | install-agents.js <dir> --locked [--record FILE [--job FILE]] | install-agents.js --update-lock\n";
 
@@ -308,8 +326,13 @@ function main() {
   if (lock) {
     // `npm ci` installs what the lock holds or nothing, after checking each archive's digest.
     npm(["ci", "--ignore-scripts", "--no-audit", "--no-fund"], dir);
-    if (record !== undefined)
-      writeFileSync(record, `${JSON.stringify(installRecord({ lock, packages, job }), null, 2)}\n`, { flag: "wx" });
+    if (record !== undefined) {
+      const stopped = writeRecord(record, installRecord({ lock, packages, job }));
+      if (stopped !== undefined) {
+        process.stderr.write(`the agents were installed, and the record could not be written (${stopped})\n`);
+        process.exit(1);
+      }
+    }
     process.stdout.write(
       `Installed in ${dir}, from the lock (sha256 ${lock.sha256}, ${Object.keys(lock.lock.packages).length - 1} packages):\n${packages.map((spec) => `  ${spec}`).join("\n")}\n`,
     );

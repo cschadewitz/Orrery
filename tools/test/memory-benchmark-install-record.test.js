@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { installRecord } from "../benchmarks/memory/install-agents.js";
+import { installRecord, writeRecord } from "../benchmarks/memory/install-agents.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), "orca-memory-install-record-"));
@@ -39,6 +39,18 @@ describe("memory benchmark: the record of a locked install", () => {
       job: JOB,
     });
     expect(installRecord({ lock, packages: [] }).job).toBeNull();
+  });
+
+  it("is written once, and what stops it is said as a code", () => {
+    const record = installRecord({ lock: { sha256: "b".repeat(64), lock: { packages: { "": {} } } }, packages: [] });
+    const file = join(scratch, "written.json");
+    expect(writeRecord(file, record)).toBeUndefined();
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(record);
+    expect(readFileSync(file, "utf8").endsWith("}\n")).toBe(true);
+    // Not over a file, and not into a directory that is not there.
+    expect(writeRecord(file, { ...record, locked: false })).toBe("EEXIST");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(record);
+    expect(writeRecord(join(scratch, "not-there", "record.json"), record)).toBe("ENOENT");
   });
 
   it("is written by a locked install only, and never over a file", () => {
