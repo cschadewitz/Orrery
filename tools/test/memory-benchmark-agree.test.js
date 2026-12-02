@@ -1,8 +1,8 @@
 /**
- * Whether what reached a stand-in provider is what a stand-in proxy forwarded
- * (#1392; tools/benchmarks/memory/stand-in/reached.js): the question a job asks of the two
- * states they left. It is asked here of the states a proxy and a provider wrote, and of made-up
- * ones for everything that keeps it from being shown. No test here has a key, and no job asks it.
+ * Whether a stand-in provider's counts agree with a stand-in proxy's (#1392;
+ * tools/benchmarks/memory/stand-in/agree.js): the question a job asks of the two states they
+ * left. It is asked here of the states a proxy and a provider wrote, and of made-up ones for
+ * everything that keeps it from being shown. No test here has a key, and no job asks it.
  */
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
@@ -14,9 +14,9 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { startStandInProxy } from "../benchmarks/memory/provider-proxy.js";
 import { startStandInProvider } from "../benchmarks/memory/stand-in/provider.js";
-import { STATE_BYTES, reached, reachedProblems } from "../benchmarks/memory/stand-in/reached.js";
+import { STATE_BYTES, agree, agreeProblems } from "../benchmarks/memory/stand-in/agree.js";
 
-const REACHED_FILE = fileURLToPath(new URL("../benchmarks/memory/stand-in/reached.js", import.meta.url));
+const AGREE_FILE = fileURLToPath(new URL("../benchmarks/memory/stand-in/agree.js", import.meta.url));
 const CANARY = "orca-canary-5b0e7d21c4f94a36b8d1e0f26a3c7b59";
 /** A job, as the runner names one (job.js), and another run of the same workflow. */
 const JOB = {
@@ -31,8 +31,13 @@ const JOB = {
 const ANOTHER = { ...JOB, runAttempt: "2" };
 const MESSAGES = "/v1/messages";
 const COUNT = "/v1/messages/count_tokens";
-const NOT_SHOWN = "it is not shown that what reached the stand-in provider is what the proxy forwarded";
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-reached-test-"));
+const NOT_SHOWN = "it is not shown that the stand-in provider's counts agree with the proxy's";
+const SAID_CALLS = "the provider did not answer as many calls as the proxy forwarded";
+const SAID_CANARY = "the provider did not count as many requests with the canary as the proxy forwarded";
+const SAID_WITHOUT = "the provider counted a request without the canary where a key goes";
+const SAID_NO_CALL = "the provider counted a request that it did not answer as a call";
+const SAID_NOTHING = "the proxy forwarded nothing";
+const scratch = await mkdtemp(join(tmpdir(), "orca-memory-agree-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 const open = [];
@@ -72,7 +77,7 @@ function states(change = () => {}) {
   change(made);
   return made;
 }
-const problems = (change) => reachedProblems(states(change));
+const problems = (change) => agreeProblems(states(change));
 
 /** One call to `to` (`{ address }` or `{ socketPath }`). Resolves to its status. */
 function call(to, { path = MESSAGES, key = null } = {}) {
@@ -148,13 +153,13 @@ async function started() {
 function asked({ jobFile, proxyFile, providerFile }) {
   const ran = spawnSync(
     process.execPath,
-    [REACHED_FILE, "--job", jobFile, "--proxy", proxyFile, "--provider", providerFile],
+    [AGREE_FILE, "--job", jobFile, "--proxy", proxyFile, "--provider", providerFile],
     { encoding: "utf8" },
   );
   return [ran.status, `${ran.stdout}${ran.stderr}`.trim().split("\n")];
 }
 
-describe("memory benchmark: what reached the stand-in provider", () => {
+describe("memory benchmark: whether the stand-in provider's counts agree with the proxy's", () => {
   it("is shown of the states a stand-in proxy and a stand-in provider left, where every call took the proxy's way", async () => {
     const job = await started();
     // With a caller's own key, with none, and a count of tokens: each reaches the provider with the canary.
@@ -162,56 +167,42 @@ describe("memory benchmark: what reached the stand-in provider", () => {
     expect(await call(job.proxy)).toBe(200);
     expect(await call(job.proxy, { path: COUNT })).toBe(200);
     // It is not shown while either is running: neither state is its last.
-    expect(reached(job.files)).toEqual({
-      shown: false,
+    expect(agree(job.files)).toEqual({
+      agree: false,
       lines: ["the provider's state is not its last", "the proxy's state is not its last", NOT_SHOWN],
     });
     await job.end();
     const said =
-      "the proxy forwarded 3 calls: each reached the stand-in provider with the canary where a key goes, and nothing else reached it";
-    expect(reached(job.files)).toEqual({ shown: true, lines: [said] });
+      "the two counts agree: the proxy forwarded 3 calls, and the stand-in provider answered as many, counted as many requests with the canary where a key goes, and counted no other request";
+    expect(agree(job.files)).toEqual({ agree: true, lines: [said] });
     expect(asked(job.files)).toEqual([0, [said]]);
     // What it was shown from is what the two programs wrote, and nothing of the test's.
-    expect(reachedProblems({ job: JOB, proxy: job.proxy.state(), provider: job.provider.state() })).toEqual([]);
+    expect(agreeProblems({ job: JOB, proxy: job.proxy.state(), provider: job.provider.state() })).toEqual([]);
   });
 
-  it("is not shown where something reached the provider that the proxy did not forward", async () => {
+  it("is not shown where the provider counted something the proxy did not forward", async () => {
     // A call that went round the proxy with nothing where a key goes.
     const round = await started();
     expect(await call(round.proxy)).toBe(200);
     expect(await call(round.provider)).toBe(200);
     await round.end();
-    const more = "the provider did not answer as many calls as the proxy forwarded";
-    expect(asked(round.files)).toEqual([
-      1,
-      [more, "a request reached the provider without the canary where a key goes", NOT_SHOWN],
-    ]);
+    expect(asked(round.files)).toEqual([1, [SAID_CALLS, SAID_WITHOUT, NOT_SHOWN]]);
     // One that went round it with the canary, as if something else held it.
     const held = await started();
     expect(await call(held.proxy)).toBe(200);
     expect(await call(held.provider, { key: CANARY })).toBe(200);
     await held.end();
-    expect(asked(held.files)).toEqual([
-      1,
-      [more, "the canary did not come with as many requests as the proxy forwarded", NOT_SHOWN],
-    ]);
+    expect(asked(held.files)).toEqual([1, [SAID_CALLS, SAID_CANARY, NOT_SHOWN]]);
     // A request for something that is no call.
     const other = await started();
     expect(await call(other.proxy)).toBe(200);
     expect(await call(other.provider, { path: "/v1/models", key: CANARY })).toBe(404);
     await other.end();
-    expect(asked(other.files)).toEqual([
-      1,
-      [
-        "the canary did not come with as many requests as the proxy forwarded",
-        "a request reached the provider that it did not answer as a call",
-        NOT_SHOWN,
-      ],
-    ]);
+    expect(asked(other.files)).toEqual([1, [SAID_CANARY, SAID_NO_CALL, NOT_SHOWN]]);
     // And a proxy nothing called shows nothing.
     const idle = await started();
     await idle.end();
-    expect(asked(idle.files)).toEqual([1, ["the proxy forwarded nothing", NOT_SHOWN]]);
+    expect(asked(idle.files)).toEqual([1, [SAID_NOTHING, NOT_SHOWN]]);
   });
 
   it("asks each state for what its program writes, as the literal it writes", () => {
@@ -254,16 +245,34 @@ describe("memory benchmark: what reached the stand-in provider", () => {
         stopped,
         ["the proxy stopped forwarding"],
       ]);
+    // Its accounting is over: no call is waiting and nothing is reserved, each said as the count `0`.
+    for (const waiting of [1, "0", null, undefined, false, -1])
+      expect([waiting, problems(({ proxy }) => void (proxy.waiting = waiting))]).toEqual([
+        waiting,
+        ["the proxy left a call waiting"],
+      ]);
+    for (const reserved of [1, 0.5, "0", null, undefined, false, -1])
+      expect([reserved, problems(({ proxy }) => void (proxy.reservedMicroUsd = reserved))]).toEqual([
+        reserved,
+        ["the proxy left something reserved"],
+      ]);
     // The job that asks is one: with none, neither state is of it.
     expect(problems((made) => void (made.job = null))).toEqual([
       "the provider's state is not of this job",
       "the proxy's state is not of this job",
     ]);
-    // Everything that is wrong is said, and not the first thing only.
+    // Everything that is wrong with the two states is said, and not the first thing only.
     expect(
       problems(({ proxy, provider }) => {
-        Object.assign(proxy, { standIn: false, job: ANOTHER, closed: false, stopped: "a 429", forwarded: 0 });
-        Object.assign(provider, { job: ANOTHER, closed: false, keys: { canary: 1, other: 1, none: 1 }, broken: 1 });
+        Object.assign(proxy, {
+          standIn: false,
+          job: ANOTHER,
+          closed: false,
+          stopped: "a 429",
+          waiting: 2,
+          reservedMicroUsd: 7,
+        });
+        Object.assign(provider, { job: ANOTHER, closed: false });
       }),
     ).toEqual([
       "the provider's state is not of this job",
@@ -272,19 +281,46 @@ describe("memory benchmark: what reached the stand-in provider", () => {
       "the proxy's state is not of this job",
       "the proxy's state is not its last",
       "the proxy stopped forwarding",
-      "the proxy forwarded nothing",
-      "the provider did not answer as many calls as the proxy forwarded",
-      "the canary did not come with as many requests as the proxy forwarded",
-      "a request reached the provider without the canary where a key goes",
-      "a request reached the provider that it did not answer as a call",
+      "the proxy left a call waiting",
+      "the proxy left something reserved",
     ]);
   });
 
+  it("compares no count of a state that is not final: what is said is the state's", () => {
+    // Counts that agree in nothing, in two states that are final: each of the five is said.
+    const disagree = ({ proxy, provider }) => {
+      proxy.forwarded = 0;
+      Object.assign(provider, { keys: { canary: 1, other: 1, none: 1 }, broken: 1, notFound: 1 });
+    };
+    expect(problems(disagree)).toEqual([SAID_NOTHING, SAID_CALLS, SAID_CANARY, SAID_WITHOUT, SAID_NO_CALL]);
+    // The same counts in a state that is not final, each way in turn: the state's one sentence, and none of a count.
+    for (const [change, said] of [
+      [({ provider }) => void (provider.closed = false), "the provider's state is not its last"],
+      [({ provider }) => void (provider.job = ANOTHER), "the provider's state is not of this job"],
+      [({ proxy }) => void (proxy.closed = false), "the proxy's state is not its last"],
+      [({ proxy }) => void (proxy.job = ANOTHER), "the proxy's state is not of this job"],
+      [({ proxy }) => void (proxy.stopped = "an answer that broke off"), "the proxy stopped forwarding"],
+      [({ proxy }) => void (proxy.waiting = 1), "the proxy left a call waiting"],
+      [({ proxy }) => void (proxy.reservedMicroUsd = 120_000), "the proxy left something reserved"],
+      [({ proxy }) => void delete proxy.waiting, "the proxy left a call waiting"],
+      [({ proxy }) => void delete proxy.reservedMicroUsd, "the proxy left something reserved"],
+      [
+        ({ proxy }) => void (proxy.standIn = false),
+        "the proxy is not a stand-in proxy of the provider this stands in for",
+      ],
+    ]) {
+      const both = (made) => {
+        disagree(made);
+        change(made);
+      };
+      expect([said, problems(both)]).toEqual([said, [said]]);
+      // And with counts that agree, the state alone keeps it from being shown.
+      expect([said, problems(change)]).toEqual([said, [said]]);
+    }
+  });
+
   it("compares the counts, each with the proxy's", () => {
-    const calls = "the provider did not answer as many calls as the proxy forwarded";
-    const canary = "the canary did not come with as many requests as the proxy forwarded";
-    const without = "a request reached the provider without the canary where a key goes";
-    const noCall = "a request reached the provider that it did not answer as a call";
+    const [calls, canary, without, noCall] = [SAID_CALLS, SAID_CANARY, SAID_WITHOUT, SAID_NO_CALL];
     // A call the proxy forwarded that the provider did not answer, and one it answered that the proxy did not forward.
     expect(problems(({ proxy }) => void (proxy.forwarded = 4))).toEqual([calls, canary]);
     expect(problems(({ proxy }) => void (proxy.forwarded = 2))).toEqual([calls, canary]);
@@ -304,7 +340,7 @@ describe("memory benchmark: what reached the stand-in provider", () => {
       proxy.forwarded = 0;
       Object.assign(provider, { keys: { canary: 0, other: 0, none: 0 }, calls: { [MESSAGES]: 0, [COUNT]: 0 } });
     };
-    expect(problems(nothing)).toEqual(["the proxy forwarded nothing"]);
+    expect(problems(nothing)).toEqual([SAID_NOTHING]);
     // The largest exact count is still compared, and two counts whose sum is not exact are no count of a proxy's.
     const most = Number.MAX_SAFE_INTEGER;
     const large = (messages, count) => (made) => {
@@ -466,7 +502,7 @@ describe("memory benchmark: what reached the stand-in provider", () => {
 
     // Asked another way, it ends with 2 and asks nothing.
     const files = await filesWith();
-    const usage = "usage: stand-in/reached.js --job <file> --proxy <state file> --provider <state file>";
+    const usage = "usage: stand-in/agree.js --job <file> --proxy <state file> --provider <state file>";
     const all = ["--job", files.jobFile, "--proxy", files.proxyFile, "--provider", files.providerFile];
     for (const args of [
       [],
@@ -478,7 +514,7 @@ describe("memory benchmark: what reached the stand-in provider", () => {
       [...all, "a word"],
       ["--job", "", ...all.slice(2)],
     ]) {
-      const ran = spawnSync(process.execPath, [REACHED_FILE, ...args], { encoding: "utf8" });
+      const ran = spawnSync(process.execPath, [AGREE_FILE, ...args], { encoding: "utf8" });
       expect([args, ran.status, ran.stdout, ran.stderr.trim()]).toEqual([args, 2, "", usage]);
     }
   });
