@@ -62,7 +62,8 @@
  * **Calls.** A run's `calls` holds, for each provider whose agents were answered through a
  * proxy, what the run's backend counted of its calls to that proxy (hosted-backend.js
  * `counts`): how many it handed over (`sent`), how many the proxy began to answer (`started`)
- * and how many answers arrived whole (`complete`). It is empty for a run without a proxy.
+ * and how many answers arrived whole (`complete`). It is empty for a run without a proxy, and
+ * names no provider the run has no agent of.
  * The run's own check of them against the proxy is `accounting`, above. They are in the
  * report so that the same comparison can be made again over the whole job, from files, by a
  * program that did not see the run. Nothing makes that comparison yet.
@@ -415,6 +416,10 @@ export function validateReport(report) {
       if (run.requests.some((request) => request.status !== "ran"))
         problems.push(`${at} is complete with a request that did not run`);
     }
+    // Only an agent of the run calls a proxy, so a run hands calls to the proxies of its own
+    // agents' providers and to no other.
+    if (Object.keys(run.calls).some((provider) => !run.agents.some((agent) => agent.provider === provider)))
+      problems.push(`${at}.calls names a provider the run has no agent of`);
     const failed = run.requests.findIndex((request) => request.status === "error");
     if (failed >= 0 && run.failure?.request !== run.requests[failed].id)
       problems.push(`${at}: the failure does not name the request that failed`);

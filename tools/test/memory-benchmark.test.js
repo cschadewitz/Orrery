@@ -1683,10 +1683,25 @@ describe("memory benchmark: the report", () => {
     // What a run handed to each provider's proxy: the backend's three counts, and nothing else.
     const counts = { sent: 3, started: 3, complete: 2 };
     const none = { sent: 0, started: 0, complete: 0 };
-    for (const calls of [{}, { anthropic: counts }, { anthropic: counts, openai: none }])
-      expect([calls, problems((run) => void (run.calls = calls))]).toEqual([calls, []]);
+    // The run has agents of two providers here: `p`, and `q` for this.
+    const second = (run) => void run.agents.push({ ...run.agents[0], id: "b", provider: "q" });
+    const said = (calls) => (run) => {
+      second(run);
+      run.calls = calls;
+    };
+    for (const calls of [{}, { p: counts }, { q: none }, { p: counts, q: none }])
+      expect([calls, problems(said(calls))]).toEqual([calls, []]);
     // The three in another order are the same three.
-    expect(problems((run) => void (run.calls = { anthropic: { complete: 2, started: 3, sent: 3 } }))).toEqual([]);
+    expect(problems(said({ p: { complete: 2, started: 3, sent: 3 } }))).toEqual([]);
+    // Only for a provider the run has an agent of: not for another, and not once `q`'s agent is gone.
+    for (const calls of [{ anthropic: counts }, { p: counts, anthropic: none }])
+      expect([calls, problems(said(calls))]).toEqual([
+        calls,
+        ["report.runs[0].calls names a provider the run has no agent of"],
+      ]);
+    expect(problems((run) => void (run.calls = { p: counts, q: none }))).toEqual([
+      "report.runs[0].calls names a provider the run has no agent of",
+    ]);
     expect(problems((run) => void delete run.calls)).toEqual(["report.runs[0].calls is missing"]);
     for (const calls of [
       null,
