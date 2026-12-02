@@ -25,6 +25,7 @@ import {
 } from "./tool-telemetry-store.js";
 import { refuseOtherBackend } from "./store-backend.js";
 import { filePlanStores, memoryPlanStores, type PlanStores } from "./plan-store.js";
+import { InMemoryMemoryJournal, JsonlMemoryJournal, type MemoryJournal } from "./memory-store.js";
 import { replaceFile } from "./durable-file.js";
 import {
   documentVersion,
@@ -458,6 +459,11 @@ export interface Stores {
    * tool-telemetry-store.ts. Files on every backend. Absent on stores built before it.
    */
   toolTelemetry?: ToolTelemetryStore;
+  /**
+   * Project memory's journal (#1394, incubating flag `project-memory`); see memory-store.ts.
+   * Files on every durable backend. Nothing touches it while the flag is off.
+   */
+  memory?: MemoryJournal;
   /** What this backend guarantees beyond the baseline contracts (#338); see store-contracts.ts. */
   capabilities?: StoreCapabilityMatrix;
   /** Present only on a backend that can commit several metadata collections together. */
@@ -485,6 +491,7 @@ export function fileStores(dir: string, clock?: Clock, logger?: Logger): Stores 
     plan: filePlanStores(dir, clock, logger),
     workflows,
     ...withToolTelemetry(fileToolTelemetryStore(dir)),
+    memory: new JsonlMemoryJournal(dir, clock, logger),
     capabilities: FILE_STORE_CAPABILITIES,
   };
 }
@@ -503,6 +510,7 @@ export function memoryStores(clock?: Clock): Stores {
     plan: memoryPlanStores(clock),
     workflows,
     toolTelemetry: new InMemoryToolTelemetryStore(),
+    memory: new InMemoryMemoryJournal(clock),
     capabilities: MEMORY_STORE_CAPABILITIES,
   };
 }
