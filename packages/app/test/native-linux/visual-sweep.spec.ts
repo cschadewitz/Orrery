@@ -259,7 +259,7 @@ async function explore(page: Page, surface: string) {
     });
 }
 
-/** Config > Edit YAML: replace the document, Validate and review, Save, Apply, as a person would. */
+/** Config > Edit YAML: replace the document, Validate and review, Save and apply, as a person would. */
 async function saveRawConfig(page: Page, text: string, label: string) {
   await openSurface(page, "Config");
   await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
@@ -269,21 +269,16 @@ async function saveRawConfig(page: Page, text: string, label: string) {
   await bar.getByRole("button", { name: "Validate and review" }).click({ timeout: 10_000 });
   await page.waitForFunction(() =>
     [...document.querySelectorAll("button")].some(
-      (b) => b.textContent === "Save reviewed changes" && b.getAttribute("aria-disabled") !== "true",
+      (b) => b.textContent === "Save and apply" && b.getAttribute("aria-disabled") !== "true",
     ),
   );
   await capture(page, `${label}-raw-reviewed`);
-  await bar.getByRole("button", { name: "Save reviewed changes" }).click({ timeout: 10_000 });
-  const apply = page.getByRole("button", { name: "Apply saved configuration" });
-  await apply.waitFor();
-  await capture(page, `${label}-raw-saved`);
-  if (await apply.isEnabled()) {
-    await apply.click();
-    await page
-      .getByText(/^(Apply outcome:|Applied\. )/)
-      .first()
-      .waitFor();
-  }
+  // Save and apply (#1363): one press; the outcome line is the end of it, applied or not.
+  await bar.getByRole("button", { name: "Save and apply" }).click({ timeout: 10_000 });
+  await page
+    .getByText(/^(Saved and applied\.|Saved\. |Saved, but not active|Applied\. )/)
+    .first()
+    .waitFor();
   await capture(page, `${label}-applied`);
 }
 

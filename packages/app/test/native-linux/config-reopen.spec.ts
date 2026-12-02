@@ -1,6 +1,6 @@
 /**
  * #1192 on the installed package: an agent added the way the app offers it, in Config > Raw
- * (Validate and review, Save reviewed changes, Apply saved configuration), must survive a quit
+ * (Validate and review, then Save and apply), must survive a quit
  * and reopen. Before the fix the reopened app never started its bundled daemon, because the
  * saved configuration was never bound for reopening, and the first screen said only "Start one
  * with orca serve".
@@ -28,20 +28,19 @@ test.afterAll(async () => {
   await session?.stop();
 });
 
-/** Config > Edit YAML: replace the document, Validate and review, Save, Apply, as a person would. */
+/** Config > Edit YAML: replace the document, Validate and review, Save and apply, as a person would. */
 async function saveRawConfig(page: Page, text: string): Promise<void> {
   await openConfig(page);
   await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
   await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();
-  const save = bar.getByRole("button", { name: "Save reviewed changes" });
+  const save = bar.getByRole("button", { name: "Save and apply" });
   await expect(save).not.toHaveAttribute("aria-disabled", "true");
-  await save.click();
-  // Apply at once, as a person does. Apply waits for the save's reopen bind; the outcome is the
+  // Save and apply (#1363): its apply half waits for the save's reopen bind; the outcome is the
   // person's cue to restart, so the quit right after it is the order that used to lose the bind.
-  await page.getByRole("button", { name: "Apply saved configuration" }).click();
-  await expect(page.getByText(/^(Apply outcome:|Applied\. )/).first()).toBeVisible({ timeout: 60_000 });
+  await save.click();
+  await expect(page.getByText(/^(Saved and applied\.|Applied\. )/).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('[data-reopen-binding="bound"]')).toBeVisible();
 }
 

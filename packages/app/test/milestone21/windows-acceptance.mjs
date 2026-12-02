@@ -921,31 +921,26 @@ async function configForm() {
   );
   await field("hosts[1].id").fill("");
   check(
-    await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled(),
+    await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled(),
     "config-edit-invalidates-review",
   );
   await reviewGroup.getByRole("button", { name: "Validate and review", exact: true }).click();
   await field("hosts[1].id").locator("..").locator(".orca-field__error").waitFor();
   check(
-    await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled(),
+    await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled(),
     "config-invalid-cannot-save",
   );
   await field("hosts[1].id").fill("m21-local");
   await reviewGroup.getByRole("button", { name: "Validate and review", exact: true }).click();
   await waitUntil(
-    async () => !(await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled()),
+    async () => !(await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled()),
   );
+  const applyCount = (await observation()).methods["config.apply"] ?? 0;
   await field("roles.builder").focus();
+  // Ctrl+S is Save and apply (#1363): one press saves the reviewed bytes and applies them.
   await page.keyboard.press("Control+s");
-  await reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }).waitFor();
-  const saved = await rpc("config.get");
-  check(
-    saved.config.revision !== before.config.revision &&
-      saved.generation.activeGeneration === before.generation.activeGeneration &&
-      saved.generation.activeRevision === before.config.revision &&
-      saved.generation.state === "restart-required",
-    "config-save-separate-from-apply",
-  );
+  await waitUntil(async () => ((await observation()).methods["config.apply"] ?? 0) > applyCount);
+  await reviewGroup.getByText(/^Applied\. (Quit and reopen the app|Restart orca serve)/).waitFor();
   const source = await readFile(join(fixture.workspace, "orca.config.yaml"), "utf8");
   const parsed = parseYaml(source);
   check(source.includes(COMMENT), "config-preserves-comments");
@@ -960,10 +955,6 @@ async function configForm() {
     !Object.hasOwn(parsed.agents[2], "env") && !Object.hasOwn(parsed.agents[2], "permissions"),
     "config-absent-defaults-stay-absent",
   );
-  const applyCount = (await observation()).methods["config.apply"] ?? 0;
-  await pressTwice(reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }));
-  await waitUntil(async () => ((await observation()).methods["config.apply"] ?? 0) > applyCount);
-  await reviewGroup.getByText(/^Applied\. (Quit and reopen the app|Restart orca serve)/).waitFor();
   const refused = await rpc("config.get");
   check(
     refused.generation.state === "restart-required" &&
@@ -996,17 +987,12 @@ async function configRestartAndRoleApply() {
   const reviewGroup = surface().getByRole("region", { name: "Configuration review and activation" });
   await reviewGroup.getByRole("button", { name: "Validate and review", exact: true }).click();
   await waitUntil(
-    async () => !(await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled()),
+    async () => !(await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled()),
   );
-  await pressTwice(reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }));
-  await reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }).waitFor();
-  const saved = await rpc("config.get");
-  check(
-    saved.generation.state === "pending" && saved.generation.activeGeneration === before.generation.activeGeneration,
-    "config-role-save-remains-unapplied",
-  );
-  await pressTwice(reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }));
+  await pressTwice(reviewGroup.getByRole("button", { name: "Save and apply", exact: true }));
   await waitUntil(async () => (await rpc("config.get")).generation.state === "active");
+  const saved = await rpc("config.get");
+  check(saved.config.revision !== before.config.revision, "config-role-save-and-apply-writes");
   const applied = await rpc("config.get");
   check(
     applied.generation.activeGeneration !== before.generation.activeGeneration &&

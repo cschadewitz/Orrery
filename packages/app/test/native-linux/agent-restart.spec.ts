@@ -1,6 +1,6 @@
 /**
  * #1368 on the installed package: an agent added the way the app offers it, in Config > Raw
- * (Validate and review, Save reviewed changes, Apply saved configuration), applies as
+ * (Validate and review, then Save and apply), applies as
  * restart-required. **Restart daemon now** in Config's Daemon restart section then stops the
  * bundled daemon, starts it again from the saved setup and reconnects, with no quit: the daemon
  * process is a new one, the app is the same one, and the agent is on Agents (screenshot attached).
@@ -40,10 +40,9 @@ async function saveAndApply(page: Page, text: string): Promise<void> {
   await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();
-  const save = bar.getByRole("button", { name: "Save reviewed changes" });
+  const save = bar.getByRole("button", { name: "Save and apply" });
   await expect(save).not.toHaveAttribute("aria-disabled", "true");
   await save.click();
-  await page.getByRole("button", { name: "Apply saved configuration" }).click();
   // restart-required, in #1358's words for the app's own daemon.
   await expect(page.getByText(/^Applied\. Quit and reopen the app/).first()).toBeVisible({ timeout: 60_000 });
 }
