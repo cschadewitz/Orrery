@@ -315,6 +315,20 @@ The two files are not named `package.json` and `package-lock.json` where they ar
 they are not a package of this repository, and what they list are the agents' dependencies,
 not ORCA's. Nothing that reads a repository's manifests for its dependencies reads them there.
 
+So nothing that scans this repository's dependencies scans the agents' either, and a program
+of the benchmark's own asks instead: `audit-agents.js` runs `npm audit` on the committed
+manifest and lock, in a directory of its own, and installs nothing. It ends with 0 only where
+the registry answered, of this lock, that it knows of nothing against any package of it: the
+answer has to be of as many packages as the lock holds, to name only packages the lock holds,
+and to count what it names. It ends with 1 where the registry knows of something, and says
+how much and against which packages. It ends with 2 where nothing was found out: npm could
+not be run, did not end in the time it is given or wrote more than is read, or what it wrote
+is not such an answer. A 2 is no finding and no answer of "nothing known". Nothing npm wrote
+is printed, and npm is started without any variable a key is read from. **No job runs it
+yet.** A job that is to hold a provider's key asks it first
+([CREDENTIALS.md](CREDENTIALS.md), "Build order", step 5). What it finds out is of the day it
+is asked.
+
 A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
 another field of a manifest than `version` (`"field"`). A run whose agent is any other version,
 or whose probe cannot say which version is there, does not start: a definition's memory
