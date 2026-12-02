@@ -954,6 +954,39 @@ describe("pools of remote daemons (#1237)", () => {
     expect(order).toEqual(["pool"]);
   });
 
+  it("fails a pool wait as impossible only when every member is full of this run's own per-run sessions", async () => {
+    const pinnedTo = (remoteId: string, run: string) =>
+      request("p", "local", { remote: 1 }, { remoteId, pinnedTo: run, runs: [run] });
+    // One member, its one slot pinned by this run: no deadline, and still refused at once.
+    const single = new SessionSlots();
+    expect(single.tryAcquire(pinnedTo("a", "run_1"))).toBeDefined();
+    await expect(single.acquire(pooled(["a"], { a: 1 }, { runs: ["run_1"] }))).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringMatching(/on every member of pool builders[\s\S]*per-run sessions of this same run \(p\)/),
+    });
+    // Both members pinned by this run: refused as well.
+    const both = new SessionSlots();
+    both.tryAcquire(pinnedTo("a", "run_1"));
+    both.tryAcquire(pinnedTo("b", "run_1"));
+    await expect(both.acquire(pooled(["a", "b"], { a: 1, b: 1 }, { runs: ["run_1"] }))).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    // One member pinned by this run, the other full but held by another run: that one can come
+    // free, so the step waits and gets it.
+    const healthy = new SessionSlots();
+    healthy.tryAcquire(pinnedTo("a", "run_1"));
+    const other = healthy.tryAcquire(request("q", "local", { remote: 1 }, { remoteId: "b", runs: ["run_2"] }))!;
+    let granted: string | undefined;
+    void healthy
+      .acquire(pooled(["a", "b"], { a: 1, b: 1 }, { runs: ["run_1"] }))
+      .then((slot) => (granted = slot.remoteId));
+    await settled();
+    expect(healthy.view().queued).toBe(1);
+    other.release();
+    await settled();
+    expect(granted).toBe("b");
+  });
+
   it("treats a member with no known cap as unlimited", () => {
     const slots = new SessionSlots();
     for (let i = 0; i < 5; i++) expect(slots.tryAcquire(pooled(["a"], {}))!.remoteId).toBe("a");
@@ -1020,6 +1053,41 @@ describe("pools of remote daemons (#1237)", () => {
         expect(specs.map((s) => s.profile)).toEqual(["box-b"]);
         expect(asked).toHaveLength(1);
         expect(asked[0]![0]).toBe(run.id);
+      } finally {
+        restore();
+      }
+    });
+
+    it("waits for a bound retry's member as for a profile: remote, even when another member is free", async () => {
+      flag(true);
+      try {
+        const caps: Record<string, number | undefined> = { "box-a": 1, "box-b": 1 };
+        let release!: () => void;
+        const gate = new Promise<void>((r) => (release = r));
+        let turns = 0;
+        const { orchestrator, specs } = fake({
+          agents: [
+            { id: "worker", ...delegating },
+            { id: "to-b", type: "orca-daemon", command: "", workflow: "remote-task", profile: "box-b" },
+          ],
+          remoteSessionCap: (id) => caps[id],
+          options: {
+            remotePools: () => pools,
+            delegatedMember: () => "box-b",
+          },
+          turn: () => (++turns === 1 ? gate : Promise.resolve()),
+        });
+        const holding = orchestrator.startAndRun({ workflowId: "one-to-b" });
+        await until(() => specs.length === 1);
+        const retried = orchestrator.startAndRun({ workflowId: "one-worker" });
+        await until(() => orchestrator.sessionSlots.view().queued === 1);
+        release();
+        const [first, second] = await Promise.all([holding, retried]);
+        expect([first.run.status, second.run.status]).toEqual(["completed", "completed"]);
+        expect(specs.map((s) => s.profile)).toEqual(["box-b", "box-b"]);
+        expect(waits(await orchestrator.events(second.run.id))).toEqual([
+          "waiting for an agent slot: 1 of 1 in use on remote box-b (its limits.maxAgentSessions)",
+        ]);
       } finally {
         restore();
       }

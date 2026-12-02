@@ -55,9 +55,9 @@
  * least used of those members (the first listed on a tie). The granted slot names the member
  * (`SessionSlot.remoteId`), and the session goes there. When every member is full, the
  * waiter is blocked on every member's cap, so a later step for one of them does not overtake
- * it. A member's per-run slots are not part of the proven-impossible check: another member
- * can always come free, so a pool wait is never failed as impossible, only bounded by
- * `limits.agentSlotWaitMs` when that is set.
+ * it. A pool wait is proven impossible (or possibly stuck) only when *every* member is full
+ * and every slot of each is pinned as above; one member that can come free is enough to wait.
+ * A retried step bound to the member it went to is an ordinary `remoteId` request.
  */
 import { OrcaError } from "@orca/core";
 
@@ -378,7 +378,40 @@ export class SessionSlots {
       );
       if (pinned.length >= cap) return { used, cap, where, agents: [...new Set(pinned.map((h) => h.agentId))] };
     }
-    return undefined;
+    return this.poolPinnedFull(request, runs);
+  }
+
+  /**
+   * For a pool request: every member full, each with every slot pinned by one of `runs` and
+   * not closing. One member with room, an unlimited one or one with an unpinned slot is
+   * capacity that can still come free, so the pool is not blocked.
+   */
+  private poolPinnedFull(
+    request: SessionSlotRequest,
+    runs: ReadonlySet<string>,
+  ): { used: number; cap: number; where: string; agents: string[] } | undefined {
+    if (!request.pool) return undefined;
+    const members = this.poolMembers(request);
+    if (members.length === 0) return undefined;
+    let used = 0;
+    let cap = 0;
+    const agents = new Set<string>();
+    for (const member of members) {
+      if (member.cap === undefined || member.used < member.cap) return undefined;
+      const pinned = [...this.held].filter(
+        (h) => h.pinnedTo !== undefined && !h.closing && runs.has(h.pinnedTo) && h.remoteId === member.id,
+      );
+      if (pinned.length < member.cap) return undefined;
+      used += member.used;
+      cap += member.cap;
+      for (const h of pinned) agents.add(h.agentId);
+    }
+    return {
+      used,
+      cap,
+      where: `on every member of pool ${request.pool.id} (their limits.maxAgentSessions)`,
+      agents: [...agents],
+    };
   }
 
   /** Why this request can never be granted, when that is proven (see the file comment). */

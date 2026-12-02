@@ -3577,8 +3577,10 @@ export class Orchestrator {
     /** The session will be pooled for the run: its slot is held until the run ends. */
     pinned: boolean,
   ): Promise<SessionSlot> {
-    const pool = this.delegatedPool(rc, step, agent);
-    const remoteId = pool ? undefined : this.delegatedRemote(agent);
+    const target = this.delegatedPool(rc, step, agent);
+    // A retried pool step bound to its member is an ordinary request for that one remote.
+    const pool = target && "remotes" in target ? target : undefined;
+    const remoteId = target && "member" in target ? target.member : this.delegatedRemote(agent);
     const request = {
       agentId: agent.id,
       hostId: host.id,
@@ -3650,13 +3652,13 @@ export class Orchestrator {
    * The pool a pool agent's session goes to (#1237, incubating flag `tailnet-hosts`), with the
    * members it may take, else undefined. The members are those of the configuration generation
    * the run is bound to. A delegation an earlier attempt already sent goes back to the member
-   * it went to, and only there.
+   * it went to, and only there: that is `{ member }`, waited for like a `profile:` remote.
    */
   private delegatedPool(
     rc: RunContext,
     step: StepRun,
     agent: { id: string },
-  ): { id: string; remotes: readonly string[] } | undefined {
+  ): { id: string; remotes: readonly string[] } | { member: string } | undefined {
     const spec = agent as { type?: string; pool?: string };
     if (spec.type !== "orca-daemon" || spec.pool === undefined) return undefined;
     const id = spec.pool;
@@ -3675,7 +3677,7 @@ export class Orchestrator {
         profile: id,
       });
     const bound = this.delegatedMember?.(rc.id, firstAttemptOf(rc.state, step));
-    return { id, remotes: bound !== undefined ? [bound] : pool.remotes };
+    return bound !== undefined ? { member: bound } : { id, remotes: pool.remotes };
   }
 
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */
