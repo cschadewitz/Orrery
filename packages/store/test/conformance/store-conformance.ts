@@ -18,6 +18,7 @@ import {
   PlanSchema,
   sha256,
   type Artifact,
+  type MemoryEvent,
   type OrcaEventInput,
   type WorkflowDefinition,
 } from "@orca/core";
@@ -585,10 +586,42 @@ export function runStoreConformance(backend: ConformanceBackend): void {
         expect((await b.stores().memory!.read("ws")).map((e) => e.type)).toEqual(["memory.added", "memory.activated"]);
       });
 
-      it("refuses a journal id that could name a path", async () => {
+      it("refuses a journal id that could name a path, or another spelling of one", async () => {
         const b = await create();
-        for (const id of ["../ws", "a/b", "", ".hidden", "a\\b"])
+        for (const id of ["../ws", "a/b", "", ".hidden", "a\\b", "Ws-1", "WS-1", "con", "nul", "com1", "lpt9", "-ws"])
           await expect(b.stores().memory!.append(id, added("mem_1"))).rejects.toMatchObject({ code: "MEMORY_INVALID" });
+        expect(await b.stores().memory!.list()).toEqual([]);
+      });
+
+      it("keeps journals with different ids apart", async () => {
+        const b = await create();
+        const ids = ["ws-1", "ws_1", "ws-10", "ws1", "1ws", "console"];
+        for (const [i, id] of ids.entries()) await b.stores().memory!.append(id, added(`mem_${i}`));
+        expect((await b.stores().memory!.list()).sort()).toEqual([...ids].sort());
+        for (const [i, id] of ids.entries())
+          expect(Object.keys((await b.stores().memory!.state(id)).entries)).toEqual([`mem_${i}`]);
+      });
+
+      it("never lets a caller change history through an event it was given", async () => {
+        const b = await create();
+        const journal = b.stores().memory!;
+        const returned = await journal.append("ws", added("mem_1"));
+        const before = await journal.read("ws");
+        const mutate = (event: MemoryEvent) => {
+          event.seq = 99;
+          if (event.type === "memory.added") {
+            event.payload.entry.text = "changed";
+            event.payload.entry.sources.push({ kind: "run", ref: "run_x" });
+          }
+        };
+        mutate(returned);
+        for (const event of await journal.read("ws")) mutate(event);
+        expect(await b.stores().memory!.read("ws")).toEqual(before);
+        expect((await b.stores().memory!.state("ws")).entries.mem_1!.text).toBe("text of mem_1");
+        await b
+          .stores()
+          .memory!.append("ws", { type: "memory.activated", origin: { kind: "agent" }, payload: { entryId: "mem_1" } });
+        expect((await b.stores().memory!.read("ws")).map((e) => e.seq)).toEqual([0, 1]);
       });
     });
 

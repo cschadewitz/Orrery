@@ -33,8 +33,14 @@ import { JsonlLogDir } from "./jsonl-log.js";
 /** The directory under a store root that holds memory journals. */
 export const MEMORY_JOURNAL_DIR = "memory";
 
-/** A journal id: a workspace identity (UUID) or another opaque id; never a path. */
-const JOURNAL_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+/**
+ * A journal id: a workspace identity (UUID) or another opaque id; never a path. One portable
+ * spelling, so a journal id names the same file on every volume: lower case only (a
+ * case-insensitive volume would open `Ws` and `ws` as one file), and none of the names Windows
+ * reserves for devices (`con`, `nul`, `com1`, ...), which it opens whatever the extension.
+ */
+const JOURNAL_ID = /^[a-z0-9][a-z0-9_-]{0,127}$/;
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 
 /** How many times an append re-checks after losing its sequence number to another writer. */
 const APPEND_ATTEMPTS = 8;
@@ -100,22 +106,30 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
 }
 
 function checkJournalId(journalId: string): string {
-  if (!JOURNAL_ID.test(journalId))
-    throw new OrcaError("MEMORY_INVALID", `"${journalId}" is not a memory journal id`, { journalId });
+  if (!JOURNAL_ID.test(journalId) || WINDOWS_DEVICE.test(journalId))
+    throw new OrcaError(
+      "MEMORY_INVALID",
+      `"${journalId}" is not a memory journal id (lower-case letters, digits, "_" and "-")`,
+      { journalId },
+    );
   return journalId;
 }
 
+/**
+ * Keeps its own copy of every event and hands out copies, as the file backends do by
+ * serializing: nothing a caller does to an event it was given changes the history.
+ */
 export class InMemoryMemoryJournal extends BaseMemoryJournal {
   private readonly journals = new Map<string, MemoryEvent[]>();
   protected async write(journalId: string, build: (seq: number) => MemoryEvent): Promise<MemoryEvent> {
     const list = this.journals.get(journalId) ?? [];
     const event = build(list.length);
-    list.push(event);
+    list.push(structuredClone(event));
     this.journals.set(journalId, list);
-    return event;
+    return structuredClone(event);
   }
   protected async readEvents(journalId: string): Promise<MemoryEvent[]> {
-    return [...(this.journals.get(journalId) ?? [])];
+    return structuredClone(this.journals.get(journalId) ?? []);
   }
   async list(): Promise<string[]> {
     return [...this.journals.keys()];

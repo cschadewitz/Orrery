@@ -110,7 +110,10 @@ backend makes no durability promise (`durable: false`).
 ### 8. Memory journal (`MemoryJournal`, incubating flag `project-memory`)
 
 - **Identity:** `(journalId, seq)`; `id` is a unique `mev_` id. A journal id is a workspace
-  identity or another opaque id: letters, digits, `_` and `-`, never a path.
+  identity or another opaque id with one portable spelling: lower‑case letters, digits, `_` and
+  `-`, never a path or a Windows device name, so it names the same file on every volume.
+  Other spellings are refused, not folded.
+- **Isolation:** events handed to a caller are copies; changing one never changes the history.
 - **Validity:** every append is checked against the entries it follows (`applyMemoryEvent`,
   ADR 0012) and written at exactly the `seq` the check saw; an append that loses its `seq` to
   another writer checks again. A change that does not apply is `MEMORY_INVALID` and writes
