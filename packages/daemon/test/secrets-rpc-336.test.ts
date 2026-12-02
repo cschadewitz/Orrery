@@ -184,15 +184,19 @@ it("bounds concurrent remote checks across callers; denied and excess requests s
       return answer;
     }),
   );
-  await vi.waitFor(() => expect(probes).toHaveLength(MAX_REMOTE_CHECKS));
-  await vi.waitFor(() => expect(early).toHaveLength(2));
-  expect(early).toEqual([
-    expect.objectContaining({ ok: true, result: expect.objectContaining({ reason: "busy" }) }),
-    expect.objectContaining({ ok: true, result: expect.objectContaining({ reason: "busy" }) }),
-  ]);
-  for (const answer of await Promise.all(denied))
-    expect(answer).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
-  release();
+  // Release in every case, so a failed wait or assertion leaves no probe pending at teardown.
+  try {
+    await vi.waitFor(() => expect(probes).toHaveLength(MAX_REMOTE_CHECKS));
+    await vi.waitFor(() => expect(early).toHaveLength(2));
+    expect(early).toEqual([
+      expect.objectContaining({ ok: true, result: expect.objectContaining({ reason: "busy" }) }),
+      expect.objectContaining({ ok: true, result: expect.objectContaining({ reason: "busy" }) }),
+    ]);
+    for (const answer of await Promise.all(denied))
+      expect(answer).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+  } finally {
+    release();
+  }
   const results = (await Promise.all(checks)).map((a) => (a.result as { available: boolean; reason?: string }).reason);
   expect(results.filter((r) => r === "busy")).toHaveLength(2);
   expect(results.filter((r) => r === undefined)).toHaveLength(MAX_REMOTE_CHECKS);
