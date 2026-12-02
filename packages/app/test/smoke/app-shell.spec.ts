@@ -543,7 +543,7 @@ async function setWindowSize(width: number, height: number): Promise<void> {
   // it here is how this first failed to compile.
   const browserWindow = await app.browserWindow(page);
   // Below the window's minimum size (#1559) on purpose. The floor is in DIPs, and page zoom
-  // still makes the CSS viewport this short (560×420 at 125% is 448×336), so the scroll
+  // still makes the CSS viewport this short (560×380 at 125% is 448×304), so the scroll
   // structure has to hold here whatever a person can drag the frame to.
   await browserWindow.evaluate(
     (win, size) => {

@@ -32,9 +32,10 @@ export const MAC_WINDOW_BUTTONS = { width: 54, height: 16 } as const;
  * was stopping a window 211px wide, where the Config header sat on the "Launch work" button.
  * At this size every surface lays out without a control drawn over another and the title bar
  * fits beside the Windows caption buttons (`test/layout/layout.spec.ts` sweeps it). It is small
- * enough to fit the work area of a 1280×800 display at 175%, about 730×430 DIPs.
+ * enough to fit the work area of a 1280×800 display at 175% with the taskbar shown: 731×457
+ * DIPs, less the taskbar's 48, is about 731×409, and the height keeps a margin under that.
  */
-export const MIN_WINDOW_SIZE = { width: 560, height: 420 } as const;
+export const MIN_WINDOW_SIZE = { width: 560, height: 380 } as const;
 
 export type WindowChrome = Pick<
   BrowserWindowConstructorOptions,

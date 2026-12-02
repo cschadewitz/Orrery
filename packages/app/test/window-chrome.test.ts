@@ -59,9 +59,10 @@ describe("titleBarOverlay", () => {
 
 describe("MIN_WINDOW_SIZE", () => {
   it("is a real floor that still fits a 1280×800 display at 175% (#1559)", () => {
-    // The work area there is about 731×430 DIPs once the taskbar has its share.
+    // The display is 731×457 DIPs there, and the taskbar takes 48 DIPs of it at any scale,
+    // so the work area is about 731×409: the window has to fit that, with some margin.
     expect(MIN_WINDOW_SIZE.width).toBeLessThanOrEqual(Math.floor(1280 / 1.75));
-    expect(MIN_WINDOW_SIZE.height).toBeLessThanOrEqual(Math.floor((800 - 48) / 1.75));
+    expect(MIN_WINDOW_SIZE.height).toBeLessThanOrEqual(Math.floor(800 / 1.75) - 48 - 16);
     // And far above the 211px the window could be dragged to, where Config's header sat on a button.
     expect(MIN_WINDOW_SIZE.width).toBeGreaterThanOrEqual(480);
     expect(MIN_WINDOW_SIZE.height).toBeGreaterThanOrEqual(360);
