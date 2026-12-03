@@ -41,10 +41,9 @@ export function codexAppServerSessionOptions(
   if (options.relayMcpServers !== undefined && options.relayMcpServers !== false) throw refuse("relayed MCP servers");
   if (options.requireEmbeddedContext !== undefined) throw refuse("embedded context");
   // `recordFsOperation` is the durable record of ORCA's own file executor, which every run
-  // supplies. This route has no such executor: Codex reads and writes itself, inside its
-  // sandbox, and the driver serves no `fs/*` request. So the callback is not carried, and
-  // nothing on this route could invoke it; an executor here needs its own authorization and
-  // audit first (#1173).
+  // supplies. ORCA's read for Codex (#1173) would use it, but that read runs on ORCA's host,
+  // outside Codex's sandbox, so it is not admitted for a step: nothing on this route invokes
+  // the callback, and it is not carried. Codex's own reads and writes run inside its sandbox.
   if (options.authorizeCapabilityDelivery !== undefined) throw refuse("capability delivery");
   // The driver's judge advises on commands only (#1184-#1188 for the rest).
   if (options.judgeKinds?.edit || options.judgeKinds?.mcp) throw refuse("a judge for edits or MCP calls", "#1187");
@@ -79,6 +78,10 @@ export function codexAppServerSessionOptions(
     ...(options.judgePermission ? { judgePermission: options.judgePermission } : {}),
     ...(options.judgeKinds?.command ? { judgeKinds: { command: options.judgeKinds.command } } : {}),
     ...(options.onPermission ? { onPermission: options.onPermission } : {}),
+    // ORCA's own step tools (#1173) in an ordinary session: the step's plan and its
+    // deliverables. Not ORCA's read, which is admitted explicitly only (#1638 review). A code
+    // review's session gets none (#1176).
+    ...(options.readOnly ? {} : { orcaTools: {} }),
     // Run-level redaction: every secret value the app-server is given, before it says anything.
     ...(options.onSecretValues ? { onSecretValues: options.onSecretValues } : {}),
     ...(options.resumeSessionId ? { resumeThreadId: options.resumeSessionId } : {}),

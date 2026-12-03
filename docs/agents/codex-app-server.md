@@ -87,6 +87,26 @@ signed in.
   (`features.default_mode_request_user_input`). A question that asks for a secret is never
   shown, and a non-blocking question that is not answered in time (Codex's `autoResolutionMs`,
   or two minutes) is answered with nothing. ORCA's rules and the judge never answer either.
+- **ORCA's own tools inside Codex** (#1173). Every step's session (not a review's) gives Codex
+  two tools under the name `orca`, the same ones the Claude Agent SDK route offers (#1142):
+  `orca.update_plan` replaces the plan the step shows, and `orca.report_deliverable` says on the
+  step that one of its deliverables is written, once the file is there. ORCA still checks every
+  deliverable when the turn ends.
+
+  A third, `orca.read_file`, is a file read ORCA performs itself. It runs on ORCA's machine,
+  outside Codex's sandbox, so it is **off**, and no step turns it on yet. It is only for a
+  session that admits it explicitly, and never without the run's durable record. Admitted, it
+  reads inside the workspace only, never ORCA's own files. Links are followed and decided both
+  as written and where they lead. The agent's `permissions` decide it as `Read <path>`, and an
+  ask goes to a person with one-time options only. It is bound to the very file decided,
+  recorded on the step before and after, and at most 4 MiB. A refused read does no I/O, and
+  Codex gets an error with the reason (a person's note beside a decline included).
+
+  These are app-server dynamic tools, which Codex 0.171.0 offers only through its experimental
+  API, so ORCA asks for that API in the handshake of such a session. Codex keeps a thread's
+  tools with the thread: a resumed thread has the ones its first session declared, and ORCA
+  refuses a call its own session did not admit. Codex's own shell reads still run in its
+  sandbox, unasked.
 
 ## What it does not fix
 

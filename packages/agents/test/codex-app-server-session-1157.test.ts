@@ -1799,7 +1799,7 @@ describe("asks through ORCA's policy (#1159)", () => {
     s.peer.say({ id: "a1", method: "item/commandExecution/requestApproval", params: COMMAND() });
     s.peer.say({ id: "a2", method: "item/fileChange/requestApproval", params: FILE_CHANGE() });
     s.peer.say({ id: "a3", method: "item/permissions/requestApproval", params: PERMISSIONS() });
-    s.peer.say({ id: "a4", method: "item/tool/call", params: { threadId: "thr_1" } });
+    s.peer.say({ id: "a4", method: "attestation/generate", params: { threadId: "thr_1" } });
     // a question outside a live turn is answered with nothing (#1170)
     s.peer.say({ id: "a5", method: "item/tool/requestUserInput", params: QUESTION() });
     await vi.waitFor(() => expect(s.peer.received.length).toBe(before + 5));
@@ -1809,7 +1809,7 @@ describe("asks through ORCA's policy (#1159)", () => {
     expect(byId("a3")).toEqual({ id: "a3", result: { permissions: {}, scope: "turn" } });
     expect(byId("a4")).toEqual({
       id: "a4",
-      error: { code: -32601, message: "ORCA does not answer item/tool/call yet" },
+      error: { code: -32601, message: "ORCA does not answer attestation/generate yet" },
     });
     expect(byId("a5")).toEqual({ id: "a5", result: { answers: {} } });
     await session.close();
