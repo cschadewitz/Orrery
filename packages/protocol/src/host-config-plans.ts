@@ -171,6 +171,9 @@ function managedBy(
 export function withHostConfigEdits(document: unknown, edits: readonly HostConfigEdit[]): unknown {
   const next: unknown = structuredClone(isRecord(document) ? document : {});
   for (const edit of edits) {
+    // Paths come from the plans above, never from the document; a prototype key is refused anyway.
+    if (edit.path.some((key) => key === "__proto__" || key === "constructor" || key === "prototype"))
+      throw new Error(`Refused a configuration edit path: ${edit.path.join(".")}`);
     let parent: unknown = next;
     for (const key of edit.path.slice(0, -1)) parent = (parent as Record<string | number, unknown>)[key];
     const last = edit.path[edit.path.length - 1]!;
