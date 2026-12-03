@@ -2712,8 +2712,8 @@ export class Orchestrator {
         return {
           ...opened,
           release: async () => {
-            // A live control begun under this step finishes before the session can reach
-            // another step (#1181): it is bound to this step's hold through its mutation.
+            // A live control begun under this step, and the put-back of what it changed, finish before
+            // the session can reach another step (Cal on PR 1639).
             await letGo();
             await opened.release();
           },
@@ -3633,7 +3633,12 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
-    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[]; readOnly?: boolean } = {},
+    options: {
+      workspace?: Workspace;
+      fork?: StepFork;
+      subagents?: readonly OpenSessionSubagent[];
+      readOnly?: boolean;
+    } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const tried = new Map<string, OrcaError>();
     for (;;) {

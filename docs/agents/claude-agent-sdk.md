@@ -615,8 +615,19 @@ that does not take the chosen level goes back to `default`. A session starts on 
 
 ### Live controls and diagnostics (#1144)
 
-A running SDK session can be steered while it runs. ACP sessions do not offer this. This part
-is the session's side; the app and daemon surface follow in later changes.
+A running SDK session can be steered while it runs. ACP sessions do not offer this. The daemon
+offers it as `runs.liveSession` (the step's session, its controls and diagnostics; `runs.read`)
+and `runs.controlSession` (one control; `runs.control`, audited), protocol 2.67. Only the daemon
+driving the run holds its sessions: for a step that has finished, waits, or runs in another
+process, there is no live session. Each control that took effect is written to the run's log as
+`agent.session.controlled`, with ORCA's line for it and the principal who asked (never a
+credential).
+
+In the desktop app, a running step on such a session shows a **Live session** section in its
+detail: the diagnostics above, read again every 10 seconds, with the model and permission mode
+selects, a Stop task button per background task (it asks to confirm), and Reconnect and Turn
+off or Turn on per MCP server. Each control's result is shown and announced, and each is
+offered only when the daemon lists `runs.controlSession` and the app can write.
 
 - **Switch model.** Claude Code runs on the new model from its next model call, in a running
   turn too. Only a model Claude Code lists is taken; an effort level the new model does not
@@ -649,6 +660,13 @@ more, and what a step's controls changed (model, effort, permission mode, an MCP
 off or on) is put back before the session reaches the next step. A setting that cannot be put
 back, with Claude Code's confirmation of the mode where it gives one, stops the session rather
 than hand it on.
+
+**Across a host-grant restart (#1150).** A session whose Claude Code is restarted after a revoked
+sandbox host grant keeps its live controls. The new Claude Code takes the step's permission mode
+and the MCP servers it turned off back, confirmed by it, or the session ends. Neither a
+diagnostics read nor a step letting go starts a Claude Code: a put-back with none running is kept
+for the next one, which starts with the settings the step started with. A step's put-back with
+another Claude Code already under it sets the step's model, effort, mode and servers on that one.
 
 Each control returns one line in ORCA's own words (for example `model switched to sonnet (was
 default)`) for the run log.

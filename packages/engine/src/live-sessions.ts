@@ -17,7 +17,8 @@
  *   session waits for the controls in flight on that hold. A control whose step began to let go
  *   while it was being read changes nothing (`LiveControlScope`), and one asked after that is
  *   refused.
- * - The settings a control changed (model, effort) are put back before the session reaches the
+ * - The settings a control changed (model, effort, and on the Claude route the permission mode
+ *   and MCP servers) are put back before the session reaches the
  *   next step (`LiveSessionControls.checkpoint`). Each one put back is recorded in the run's log
  *   as `agent.session.controlled` with no actor, so the log says the change ended with the step.
  * - Diagnostics do not hold the session up. An answer that arrives after its hold ended is
@@ -55,8 +56,6 @@ interface Hold {
   running: Set<Promise<unknown>>;
   /** The step-scoped settings as the step took the session. */
   checkpoint?: LiveSettingsCheckpoint;
-  /** Whether a control took effect under this hold, so its settings are put back. */
-  changed: boolean;
 }
 
 export class LiveSessions {
@@ -77,7 +76,6 @@ export class LiveSessions {
       entry,
       ended: false,
       running: new Set(),
-      changed: false,
       ...(checkpoint ? { checkpoint } : {}),
     };
     this.entries.set(key, hold);
@@ -85,16 +83,23 @@ export class LiveSessions {
       hold.ended = true;
       if (this.entries.get(key) === hold) this.entries.delete(key);
       while (hold.running.size) await Promise.allSettled([...hold.running]);
-      if (!hold.changed || !hold.checkpoint) return;
-      for (const restored of await hold.checkpoint.restore())
+      // Whatever its controls' outcome: a refused control may have changed a setting all the
+      // same, and the put-back compares the settings with the checkpoint.
+      if (!hold.checkpoint) return;
+      // A put-back may talk to the agent (the Claude Agent SDK route): it finishes first. One
+      // that fails has stopped the session itself, which the next step finds.
+      const restored = await Promise.resolve()
+        .then(() => hold.checkpoint!.restore())
+        .catch(() => [] as const);
+      for (const put of restored)
         await entry
           .emit({
             type: "agent.session.controlled",
             payload: {
               stepRunId: entry.stepRunId,
               sessionId: entry.session.id,
-              control: restored.kind,
-              record: restored.record.slice(0, 400),
+              control: put.kind,
+              record: put.record.slice(0, 400),
             },
           })
           .catch(() => undefined);
@@ -170,7 +175,6 @@ export class LiveSessions {
   ): Promise<{ record: string }> {
     const entry = hold.entry;
     const { record } = await controls.apply(control, { held: () => !hold.ended });
-    hold.changed = true;
     await entry.emit({
       type: "agent.session.controlled",
       payload: {

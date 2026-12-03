@@ -337,6 +337,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * strips; the app that reads it ships with the daemon (ADR 0008).
  */
 /**
+ * 2.67 (#1144, the Claude SDK branch's block) gave Claude Agent SDK sessions the live session
+ * methods `runs.liveSession` and `runs.controlSession`, with the Claude control kinds
+ * `permission-mode` and `mcp-enabled`. On main the methods and `agent.session.controlled` arrived
+ * at 2.70 (below), so a client of 2.70 or later reads them; the Claude kinds are new values an
+ * older app shows as data it does not act on.
+ */
+/**
  * 2.70 (#1181, held branch `feature/codex-app-server`, which numbers its changes from 2.70 so
  * they never collide with main's, the config branch's or the Claude SDK branch's; they move
  * above main's when the branch merges) adds `runs.liveSession` (a read) and
