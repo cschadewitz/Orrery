@@ -41,8 +41,7 @@
  */
 import {
   composeBrief,
-  MEMORY_ADMISSION_POLICY,
-  memoryAdmission,
+  MEMORY_ADMISSION_METHODS,
   type ConsolidationCheck,
   featureEnabled,
   memoryEntries,
@@ -59,6 +58,7 @@ import {
   type Clock,
   type BriefOptions,
   type MemoryAdmissionContext,
+  type MemoryAdmissionMethodName,
   type MemoryBrief,
   type MemoryEntry,
   type MemoryEvent,
@@ -608,34 +608,36 @@ export class MemoryService {
   }
 
   /**
-   * Admit, by the admission policy (#1403, `memoryAdmission`), the proposals a consolidation just
-   * wrote: each that passes becomes active, recorded as the policy's (`origin.kind: policy`) and
-   * undoable from the digest; the rest wait for a person. One activation per note, each under the
-   * journal's lock after `options.guard` (a pause, or consolidation turned off, stops the rest).
-   * A proposal that is no longer one (a person acted first) is left alone.
+   * Admit, by the owner's chosen admission method (#1403, `memory.admission`), the proposals a
+   * consolidation just wrote: each the method admits becomes active, recorded as its policy's
+   * (`origin.kind: policy`) and undoable from the digest; the rest wait for a person. One
+   * activation per note, each under the journal's lock after `options.guard` (a pause, a change
+   * of method, or consolidation turned off, stops the rest). A proposal that is no longer one (a
+   * person acted first) is left alone.
    */
   async admit(
     proposed: readonly string[],
     context: MemoryAdmissionContext,
-    options: MemoryAppendOptions & { consolidationRunId: string },
+    options: MemoryAppendOptions & { consolidationRunId: string; method: MemoryAdmissionMethodName },
   ): Promise<{ admitted: string[]; waiting: { entryId: string; reason: string }[] }> {
     this.open();
     const workspace = this.options.workspace;
+    const method = MEMORY_ADMISSION_METHODS[options.method];
     const admitted: string[] = [];
     const waiting: { entryId: string; reason: string }[] = [];
     for (const entryId of proposed) {
       const entry = (await this.journal.state(workspace)).entries[entryId];
       if (!entry) continue;
-      const decision = memoryAdmission(entry, context);
-      if (!decision.admit) {
-        waiting.push({ entryId, reason: decision.reason });
+      const decision = await Promise.resolve(method.decide(entry, context));
+      if (!decision.admit || !("policy" in method)) {
+        waiting.push({ entryId, reason: decision.admit ? "the method names no policy" : decision.reason });
         continue;
       }
       await this.append(
         workspace,
         {
           type: "memory.activated",
-          origin: { kind: "policy", policy: MEMORY_ADMISSION_POLICY, runId: options.consolidationRunId },
+          origin: { kind: "policy", policy: method.policy, runId: options.consolidationRunId },
           payload: { entryId },
         },
         options.guard ? { guard: options.guard } : {},

@@ -186,30 +186,38 @@ shown; it is not a spend cap, and nothing yet enforces one per request.
 
 ## Admission
 
-Most proposals wait for a person. A few are narrow enough to become active on their own (#1403):
-the admission policy (`admission-v1`) runs on what each consolidation wrote, right after it wrote
-it, and admits a proposal only when every rule holds:
+How a learned note becomes active is yours to choose, with `memory.admission` (#1403):
 
-- it is a proposal that ORCA learned (trust `inferred`), at L1;
-- it is one person's own note, private, kept at the narrowest place it was learned at (the
-  repository when memory knows one, else the workspace);
-- it changes no other note: it names none it would replace, copies none, supersedes none;
-- it is not about a person (`kind: person`);
-- it says exactly what that person said, twice: at least two different actions of theirs in the
-  request's record are each, as typed, the note's words and nothing else (case, spacing and
-  punctuation aside, after at most a leading "No," "Again:" or "Sorry."), each quoted whole. A
-  note ORCA worded itself, a fragment that drops a qualifier ("…, except on Windows"), words that
-  negate, condition or retract it, or answers that merely share its words all wait for a person.
-  Each item cited must be in the record exactly once, carry the verified actor of the run that
-  works for the note's owner (another person's answer is never taken as the owner's), and hold
-  typed words: a choice among a gate's options with no note of their own holds none. Two actions
-  in the same words count once, so a duplicate or a replay is not a second source. A note that
-  cites an agent's mark, a failure ORCA recorded or a request taken from an issue only ever
-  waits, so text planted in a repository file or a web page can never become active without a
-  person.
+- `ask` (the default): never on its own. Every note consolidation learns waits for you to accept or
+  reject it.
+- `auto`: the admission policy (`admission-v1`) makes active the narrowest notes, those you said as
+  worded at least twice, right after the consolidation that learned them. You can undo each from
+  the digest. Every rule must hold:
+  - it is a proposal that ORCA learned (trust `inferred`), at L1;
+  - it is one person's own note, private, kept at the narrowest place it was learned at (the
+    repository when memory knows one, else the workspace);
+  - it changes no other note: it names none it would replace, copies none, supersedes none;
+  - it is not about a person (`kind: person`);
+  - it rests on at least two different actions of its owner in the request's record, each in the
+    record exactly once, with the verified actor of the run that works for them (another person's
+    answer is never taken as the owner's), and what they typed in each is the note's text itself:
+    only case, spacing and a final full stop may differ. Nothing is stripped to make it match, so
+    a question ("Use pnpm, not npm?"), a negation ("No. Use pnpm, not npm."), wording they quoted
+    rather than said, a qualifier ("…, except on Windows") or a note ORCA worded itself waits. A
+    choice among a gate's options with no words of your own holds none.
 
-The policy is code, not a model: the rules above are the rules applied, and the first that fails
-is the reason the note waits. Everything else waits for a person, and some things are never the
+  A note that cites an agent's mark, a failure ORCA recorded or a request taken from an issue
+  always waits, so text planted in a repository file or a web page can never become active without
+  a person.
+
+`auto` applies only while both the configuration a consolidation run was admitted under and the
+live one choose it, checked again before each activation: switching back to `ask` stops admissions
+already under way. Each choice is one method in `MEMORY_ADMISSION_METHODS`
+(`packages/core/src/memory/admission.ts`), so another way to decide, such as asking the judge, is
+a new method and a new value of `memory.admission`.
+
+The `auto` policy is code, not a model: the rules above are the rules applied, and the first that
+fails is the reason the note waits. Everything else waits for a person, and some things are never the
 policy's: pinning, sharing and changing a note's owner. An admission is recorded with the policy's
 name and the consolidation run that made it.
 
@@ -237,6 +245,7 @@ memory:
   privateEntries: false                   # whether private entries reach agent sessions
   briefTokens: 1500                       # a step's brief, pinned core included
   learningPaused: false                   # stop learning: no consolidation, so no admission
+  admission: ask                          # ask (a person accepts every learned note) or auto
   search: false                           # whether steps may call memory_search mid-turn
   marks: false                            # whether steps may leave marks and propose notes
   consolidate:

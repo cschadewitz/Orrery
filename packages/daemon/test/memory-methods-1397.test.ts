@@ -368,8 +368,8 @@ describe("admission's methods (#1403)", () => {
           place: { kind: "project", workspace: WORKSPACE },
           text: "Use pnpm.",
           sources: [
-            { kind: "event", ref: "ev_1", quote: "Use pnpm." },
-            { kind: "event", ref: "ev_2", quote: "use pnpm" },
+            { kind: "event", ref: "ev_1", quote: "Use pnpm" },
+            { kind: "event", ref: "ev_2", quote: "Use pnpm" },
           ],
           trust: "inferred",
           level: "L1",
@@ -394,10 +394,14 @@ describe("admission's methods (#1403)", () => {
     });
     const context = {
       place: { workspace: WORKSPACE },
-      evidence: [said("ev_1", "Use pnpm."), said("ev_2", "Again: use pnpm!")],
+      evidence: [said("ev_1", "Use pnpm."), said("ev_2", "Use pnpm.")],
       owner: { person: OWNER_PERSON, principal: "owner-principal" },
     };
-    expect(await service.admit([id], context, { consolidationRunId: "run_c" })).toEqual({
+    expect(await service.admit([id], context, { consolidationRunId: "run_c", method: "ask" })).toMatchObject({
+      admitted: [],
+      waiting: [{ entryId: id, reason: expect.stringMatching(/set to ask/) }],
+    });
+    expect(await service.admit([id], context, { consolidationRunId: "run_c", method: "auto" })).toEqual({
       admitted: [id],
       waiting: [],
     });

@@ -1,40 +1,40 @@
 /**
  * Admission (#1403, incubating flag `project-memory`; ADR 0012): whether a checked proposal may
- * become active without a person. Pure and deterministic, so the rule a person reads in the docs is
- * the rule applied, and a model cannot argue with it.
+ * become active without a person. The owner chooses how, with `memory.admission`; each choice is
+ * a method here, so another (a judge, say) is one more entry in `MEMORY_ADMISSION_METHODS`:
  *
- * A proposal is admitted only when every rule holds; the first that fails is the reason it waits
- * for a person instead:
- * - it is a proposal, `inferred` (learned, not said), and an L1 note;
- * - it is narrowest on both axes: the note of the person the record was learned for (`user`),
- *   private, at the narrowest place there is where it was learned (the repository when memory
- *   knows one, else the workspace);
- * - it changes nothing else: it names no note it would replace, copies none, supersedes none;
- * - it is not about a person (`kind: person`);
- * - it says exactly what that person said: it rests on at least two different actions of theirs in
- *   the record, and each of them, as typed, is the note's words and nothing else (case, spacing and
- *   punctuation aside, after at most leading words such as "No." or "Again:"), quoted as such. A
- *   paraphrase, a retraction after it ("… Just kidding."), a fragment that drops a qualifier
- *   ("…, except on Windows"), a sentence that negates or conditions it ("Don't …", "When …, …") or
- *   a quote that merely shares words with the note waits for a person. An item cited must be
- *   in the record exactly once, a person's (`origin: person`), with the verified actor of the note's
- *   owner (another person's words are never assigned to the owner), and hold typed words (a choice
- *   among a workflow's options with no note of their own holds none). Two actions with the same
- *   words count once, so a duplicate or a replay does not make a second.
+ * - `ask` (the default): never. Every learned note waits for a person to accept or reject it.
+ * - `auto`: only the narrowest note that its owner said, as it is worded, in two different actions.
+ *   Pure and deterministic, so the rule a person reads in the docs is the rule applied, and a model
+ *   cannot argue with it. Every rule must hold; the first that fails is the reason it waits:
+ *   - it is a proposal, `inferred` (learned, not said), and an L1 note;
+ *   - it is narrowest on both axes: the note of the person the record was learned for (`user`),
+ *     private, at the narrowest place there is where it was learned (the repository when memory
+ *     knows one, else the workspace);
+ *   - it changes nothing else: it names no note it would replace, copies none, supersedes none;
+ *   - it is not about a person (`kind: person`);
+ *   - it rests on at least two different actions of its owner in the record: each in the record
+ *     exactly once, a person's (`origin: person`) with the verified actor of the run that works for
+ *     the owner (another person's action is never assigned to the owner), and what they typed in it
+ *     is the note's text itself, whole: only case, spacing and a final full stop may differ. Nothing
+ *     is stripped to make it match, so a question ("…?"), a negation ("No. …"), a quotation they
+ *     mentioned ("The README said "…"") or a sentence with a qualifier or condition is not the note
+ *     and waits. A choice among a workflow's options with no words of their own holds none.
  *   Text that came from tool output, a repository file or a web page is an agent's, ORCA's or
- *   outside words, never a person's, so it can only ever make a proposal.
+ *   outside words, never a person's, so under any method it can only ever make a proposal.
  *
  * Reaching the pinned core, leaving memory and changing owner are never admission's: they need a
- * person whatever this says.
+ * person whatever a method says.
  */
+import type { OrcaConfig } from "../config.js";
 import type { MemoryEntry, MemoryPlace } from "../model/memory.js";
-import { memoryWords, type MemoryEvidence } from "./consolidate.js";
+import type { MemoryEvidence } from "./consolidate.js";
 import type { MemorySessionPlace } from "./place.js";
 
-/** The policy's name, recorded on every admission it makes (`origin.policy`). */
+/** The `auto` method's policy name, recorded on every admission it makes (`origin.policy`). */
 export const MEMORY_ADMISSION_POLICY = "admission-v1";
 
-/** At least this many different actions of the owner, for a note to be admitted unreviewed. */
+/** At least this many different actions of the owner, for `auto` to admit a note. */
 export const MEMORY_ADMISSION_MIN_SOURCES = 2;
 
 export type MemoryAdmission = { readonly admit: true } | { readonly admit: false; readonly reason: string };
@@ -51,6 +51,13 @@ export interface MemoryAdmissionContext {
   readonly owner: { readonly person: string; readonly principal: string };
 }
 
+/** One way of deciding admission. A method that admits names the policy its admissions record. */
+export interface MemoryAdmissionMethod {
+  /** Recorded as `origin.policy` on each admission; absent for a method that never admits. */
+  readonly policy?: string;
+  decide(entry: MemoryEntry, context: MemoryAdmissionContext): MemoryAdmission | Promise<MemoryAdmission>;
+}
+
 /** The narrowest place a note learned at `place` can be kept. */
 export function narrowestPlace(place: MemorySessionPlace): MemoryPlace {
   return place.repo !== undefined
@@ -64,24 +71,10 @@ const samePlace = (a: MemoryPlace, b: MemoryPlace): boolean =>
     (a.kind === "project" && b.kind === "project" && a.workspace === b.workspace) ||
     (a.kind === "repo" && b.kind === "repo" && a.repo === b.repo));
 
-/** Words that may lead a correction without changing what it says ("No. …", "Again: …"). */
-const LEADING = new Set(["no", "nope", "again", "please", "sorry", "actually", "reminder"]);
+/** Text as compared: case and spacing aside, and one final full stop. Nothing else is removed. */
+const asTyped = (text: string): string => text.replace(/\s+/g, " ").trim().replace(/\.$/, "").trimEnd().toLowerCase();
 
-/**
- * Whether `text`, typed by a person, says exactly `note` (as words, case, spacing and punctuation
- * aside): all of it is the note, after at most leading words such as "No," or "Again:". Anything
- * else around the note (a condition, a qualifier, a negation, a retraction) is for a person to weigh.
- */
-const saysExactly = (text: string, note: string): boolean => {
-  const words = memoryWords(text).split(" ");
-  for (let start = 0; start < words.length; start++) {
-    if (words.slice(start).join(" ") === note) return true;
-    if (!LEADING.has(words[start]!)) return false;
-  }
-  return false;
-};
-
-/** Whether `entry` may become active without a person, and if not, why. */
+/** The `auto` method's rules: whether `entry` may become active without a person, and if not, why. */
 export function memoryAdmission(entry: MemoryEntry, context: MemoryAdmissionContext): MemoryAdmission {
   const wait = (reason: string): MemoryAdmission => ({ admit: false, reason });
   if (entry.status !== "proposed") return wait(`it is ${entry.status}, not a proposal`);
@@ -100,10 +93,8 @@ export function memoryAdmission(entry: MemoryEntry, context: MemoryAdmissionCont
 
   const items = new Map<string, MemoryEvidence[]>();
   for (const item of context.evidence) items.set(item.id, [...(items.get(item.id) ?? []), item]);
-  const noteWords = memoryWords(entry.text);
-  if (!noteWords) return wait("it holds no words");
+  const note = asTyped(entry.text);
   const actions = new Set<string>();
-  const said = new Set<string>();
   for (const source of entry.sources) {
     const found = items.get(source.ref) ?? [];
     if (found.length === 0) return wait(`source ${source.ref} is not in the record it was learned from`);
@@ -116,26 +107,32 @@ export function memoryAdmission(entry: MemoryEntry, context: MemoryAdmissionCont
       return wait(
         item.actor === undefined
           ? `source ${source.ref} names no verified person`
-          : `source ${source.ref} is another person's words, not the note's owner's`,
+          : `source ${source.ref} is another person's action, not the note's owner's`,
       );
     if ((source.kind === "request") !== (item.kind === "request"))
       return wait(`source ${source.ref} is cited as ${source.kind}, but it is ${item.kind}`);
-    const words = memoryWords(item.text);
-    if (!words) return wait(`source ${source.ref} holds no words the person typed`);
-    const quote = source.quote === undefined ? "" : memoryWords(source.quote);
-    if (!quote) return wait(`source ${source.ref} is cited without a quote of the person's words`);
-    if (!` ${words} `.includes(` ${quote} `)) return wait(`source ${source.ref} is quoted in words it does not hold`);
-    if (quote !== noteWords)
-      return wait(`the quote of source ${source.ref} is not the note's own words; a paraphrase is reviewed`);
-    if (!saysExactly(item.text, noteWords))
-      return wait(`source ${source.ref} says more than the note; a person weighs what else it says`);
+    if (!item.text.trim()) return wait(`source ${source.ref} holds no words the person typed`);
+    if (asTyped(item.text) !== note)
+      return wait(`what the person typed in ${source.ref} is not the note as worded; a person weighs the difference`);
     actions.add(item.id);
-    said.add(words);
   }
-  const distinct = Math.min(actions.size, said.size);
-  if (distinct < MEMORY_ADMISSION_MIN_SOURCES)
+  if (actions.size < MEMORY_ADMISSION_MIN_SOURCES)
     return wait(
-      `it rests on ${distinct} different action${distinct === 1 ? "" : "s"} of its owner; it needs ${MEMORY_ADMISSION_MIN_SOURCES}`,
+      `it rests on ${actions.size} action${actions.size === 1 ? "" : "s"} of its owner; it needs ${MEMORY_ADMISSION_MIN_SOURCES}`,
     );
   return { admit: true };
 }
+
+/** A value of `memory.admission`: the name of one method below. */
+export type MemoryAdmissionMethodName = NonNullable<OrcaConfig["memory"]>["admission"];
+
+/**
+ * The admission methods an owner may choose (`memory.admission`), exactly one per value the
+ * configuration accepts. To offer another, add its value there and its method here.
+ */
+export const MEMORY_ADMISSION_METHODS = {
+  ask: {
+    decide: () => ({ admit: false, reason: "admission is set to ask: a person accepts every learned note" }),
+  },
+  auto: { policy: MEMORY_ADMISSION_POLICY, decide: memoryAdmission },
+} as const satisfies Record<MemoryAdmissionMethodName, MemoryAdmissionMethod>;

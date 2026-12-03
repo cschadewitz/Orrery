@@ -64,6 +64,8 @@ export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory he
 The digest lists what ORCA learned and made active on its own in the period (default the last
 seven days), each with its id to undo, and the proposals waiting for you to accept or reject.
 ORCA has no clock of its own yet: the digest is made when you ask for it.
+Notes are made active on their own only with memory.admission: auto in the workspace config;
+with the default, ask, every learned note waits for you.
 Kinds: preference, convention, lesson, person, rationale, context.
 --mine makes it your own entry (only the daemon owner has one); otherwise it is shared.
 --place defaults to project (this workspace); repo needs memory.repo in the workspace config.

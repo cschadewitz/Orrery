@@ -241,6 +241,14 @@ export const OrcaConfigSchema = z
          */
         learningPaused: z.boolean().default(false),
         /**
+         * How a learned note becomes active (#1403): `ask` (default), a person accepts every one;
+         * `auto`, the admission policy makes the narrowest ones active, those their owner said word
+         * for word in two different actions (undoable from the digest). One name per method in
+         * `MEMORY_ADMISSION_METHODS` (memory/admission.ts), which must name exactly these; it applies
+         * only while the run's admitted configuration agrees.
+         */
+        admission: z.enum(["ask", "auto"]).default("ask"),
+        /**
          * Consolidation (#1402): after a request ends, a built-in workflow reads its record and
          * proposes notes for the person it worked for. It spends an agent turn per request, so it
          * is off unless the owner opts in. It runs only in the daemon that owns the workspace.

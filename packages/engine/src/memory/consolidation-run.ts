@@ -33,6 +33,7 @@ import {
   type CustomNode,
   type OrcaConfig,
   type Logger,
+  type MemoryAdmissionMethodName,
   type MemoryEntry,
   type MemoryEvidence,
   type MemorySessionPlace,
@@ -68,6 +69,8 @@ export interface MemoryConsolidationSettings {
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly evidenceChars: number;
+  /** How learned notes become active (#1403): `auto` only while both configurations choose it. */
+  readonly admission: MemoryAdmissionMethodName;
 }
 
 /**
@@ -95,11 +98,15 @@ export function consolidationSettings(
   if (!now?.enabled || live?.learningPaused === true) return undefined;
   const then = admitted ? admitted.memory?.consolidate : now;
   if (!then?.enabled) return undefined;
+  const chosen: MemoryAdmissionMethodName = live?.admission ?? "ask";
   return {
     workflow: now.workflow,
     agent: now.agent,
     model: now.model,
     evidenceChars: Math.min(now.evidenceChars, then.evidenceChars),
+    // The narrower method: `ask` unless both choose the same other one (an older admitted
+    // configuration, which had no choice, asks).
+    admission: chosen === (admitted ? (admitted.memory?.admission ?? "ask") : chosen) ? chosen : "ask",
   };
 }
 
@@ -260,7 +267,7 @@ export function memoryConsolidateExecutor(
       } catch (error) {
         return refused(error);
       }
-      const { programRunId, reader, evidence, place, admitted } = checked;
+      const { programRunId, reader, evidence, place, admitted, settings } = checked;
       const vars = (await ctx.evalContext()).vars as Record<string, unknown> | undefined;
       const shownKey = (vars?.[MEMORY_RECORD_VAR] as { key?: unknown } | undefined)?.key;
       if (shownKey !== evidence.evidence.key)
@@ -309,6 +316,13 @@ export function memoryConsolidateExecutor(
           admitted: [],
           waiting: [],
         };
+        // The method as the run began, and still the same at each activation: a change waits.
+        const method = settings.admission;
+        const admitGuard = () => {
+          guard();
+          if (source!.settings(admitted)?.admission !== method)
+            throw new OrcaError("NOT_SUPPORTED", "memory admission changed before the write");
+        };
         if (written.proposed.length)
           try {
             admission = await source!.memory.admit(
@@ -318,7 +332,7 @@ export function memoryConsolidateExecutor(
                 evidence: evidence.evidence.items,
                 owner: { person: reader.person, principal: reader.principal },
               },
-              { consolidationRunId: ctx.run.id, guard },
+              { consolidationRunId: ctx.run.id, guard: admitGuard, method },
             );
           } catch (error) {
             admission = { ...admission, stopped: error instanceof Error ? error.message : String(error) };

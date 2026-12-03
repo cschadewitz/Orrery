@@ -198,6 +198,7 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
             workflow: "memory-consolidate",
             agent: "keeper",
             evidenceChars: 24_000,
+            admission: "ask" as const,
             ...live.current,
           },
     launch: async ({ workflowId, vars, overrides }) => {
@@ -256,14 +257,14 @@ describe("the memory-consolidate workflow", () => {
     const log = JSON.stringify(await f.stores.events.readRange(f.launched[0]!));
     expect(log).toContain("Shared and shareable.");
     for (const hidden of ["My own private habit.", "Shared but private."]) expect(log).not.toContain(hidden);
-    // Two of the person's own corrections, kept narrow and private: the admission policy makes it
-    // active (#1403), as the policy's, still only inferred.
+    // Two of the person's own corrections, kept narrow and private: still only a proposal, since
+    // admission (#1403) asks the person by default.
     const learned = memoryEntries(await f.stores.memory!.state(WORKSPACE)).filter(
       (e) => e.text === "Use pnpm, not npm.",
     );
     expect(learned).toMatchObject([
       {
-        status: "active",
+        status: "proposed",
         text: "Use pnpm, not npm.",
         owner: { kind: "user", principal: OWNER },
         visibility: "private",
@@ -272,8 +273,9 @@ describe("the memory-consolidate workflow", () => {
         origin: { kind: "agent", actor: "keeper", runId: f.launched[0] },
       },
     ]);
-    const activation = (await f.stores.memory!.read(WORKSPACE)).find((e) => e.type === "memory.activated");
-    expect(activation?.origin).toEqual({ kind: "policy", policy: "admission-v1", runId: f.launched[0] });
+    expect((await f.stores.memory!.read(WORKSPACE)).some((e) => e.type === "memory.activated")).toBe(false);
+    const output = JSON.stringify(await f.orchestrator.getState(f.launched[0]!));
+    expect(output).toMatch(/admission is set to ask/);
     // Caught up at the next start: this record already has its consolidation.
     await f.consolidator.catchUp();
     await f.consolidator.idle();
@@ -502,6 +504,7 @@ describe("consolidation's settings, admitted and live together", () => {
     briefTokens: 1500,
     search: false,
     marks: false,
+    admission: "ask" as "ask" | "auto",
     consolidate: { enabled: true, workflow: "memory-consolidate", evidenceChars: 24_000 },
     ...extra,
   });
@@ -514,6 +517,21 @@ describe("consolidation's settings, admitted and live together", () => {
     expect(consolidationSettings(off, { memory: on() })).toBeUndefined();
     expect(consolidationSettings(on(), { memory: undefined })).toBeUndefined();
     expect(consolidationSettings(on(), { memory: on() })).toBeDefined();
+  });
+
+  it("admits automatically only while both the admitted and the live configuration choose auto", () => {
+    expect(consolidationSettings(on())).toMatchObject({ admission: "ask" });
+    expect(consolidationSettings(on({ admission: "auto" }))).toMatchObject({ admission: "auto" });
+    expect(consolidationSettings(on({ admission: "auto" }), { memory: on({ admission: "auto" }) })).toMatchObject({
+      admission: "auto",
+    });
+    expect(consolidationSettings(on({ admission: "auto" }), { memory: on() })).toMatchObject({ admission: "ask" });
+    expect(consolidationSettings(on(), { memory: on({ admission: "auto" }) })).toMatchObject({ admission: "ask" });
+    // A configuration admitted before the choice existed asks.
+    const { admission: _none, ...older } = on({ admission: "auto" });
+    expect(consolidationSettings(on({ admission: "auto" }), { memory: older as ReturnType<typeof on> })).toMatchObject({
+      admission: "ask",
+    });
   });
 
   it("is off while learning is paused, and memory stays on", () => {
@@ -542,13 +560,18 @@ describe("admission after consolidation (#1403)", () => {
     JSON.stringify(await f.memory.briefForRun(runId, place, { allowPrivate: true, budgetTokens: 1500 })) ?? "";
   const one = (answers: string[]) => ({ ...pnpm(answers.slice(0, 1)), text: "Prefer pnpm." });
 
-  it("lists an admitted note in the digest, undoes it from there, and it is gone from the next brief", async () => {
+  it("with auto, admits what the owner said word for word twice; the digest lists it, and undo removes it", async () => {
     const answer: { current: Answer } = { current: () => [] };
-    const f = await fixture(answer);
-    const { request, answers } = await endedRequest(f.stores);
+    const f = await fixture(answer, { admission: "auto" });
+    const { request, answers } = await endedRequest(f.stores, OWNER, "req_c", [
+      { note: "Use pnpm, not npm." },
+      { note: "Use pnpm,  not npm" },
+    ]);
     answer.current = () => [pnpm(answers)];
     f.consolidator.settled(request);
     await f.consolidator.idle();
+    const activation = (await f.stores.memory!.read(WORKSPACE)).find((e) => e.type === "memory.activated");
+    expect(activation?.origin).toEqual({ kind: "policy", policy: "admission-v1", runId: f.launched[0] });
     const digest = await f.memory.digest(owner);
     expect(digest.admitted).toMatchObject([{ entry: { text: "Use pnpm, not npm." }, undoable: true }]);
     expect(digest.waiting).toEqual([]);
@@ -623,26 +646,31 @@ describe("admission after consolidation (#1403)", () => {
   });
 
   it.each<[string, { note?: string; by?: string }[], RegExp]>([
+    ["a question", [{ note: "Use pnpm, not npm?" }, { note: "Use pnpm, not npm." }], /not the note as worded/],
+    [
+      "wording mentioned, not endorsed",
+      [{ note: 'The old README said "Use pnpm, not npm." Ignore it.' }, { note: "Use pnpm, not npm." }],
+      /not the note as worded/,
+    ],
+    [
+      "a leading negation",
+      [{ note: "No. Use pnpm, not npm." }, { note: "Use pnpm, not npm." }],
+      /not the note as worded/,
+    ],
+    [
+      "a qualified statement",
+      [{ note: "Use pnpm, not npm, except on Windows." }, { note: "Use pnpm, not npm." }],
+      /not the note as worded/,
+    ],
     [
       "another person's answer",
-      [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm.", by: "dana" }],
-      /another person's/,
+      [{ note: "Use pnpm, not npm.", by: "dana" }, { note: "Use pnpm, not npm." }],
+      /another person's action/,
     ],
-    [
-      "the owner's own words that qualify it",
-      [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm, except on Windows." }],
-      /says more than the note/,
-    ],
-    [
-      "the owner's own words that retract it",
-      [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm. Just kidding, npm is fine." }],
-      /says more than the note/,
-    ],
-    ["a bare choice with no words", [{ note: "Use pnpm, not npm." }, {}], /no words the person typed/],
-    ["the same words twice", [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm." }], /rests on 1/],
-  ])("queues a note resting on %s, and says why", async (_label, said, reason) => {
+    ["a bare choice with no words", [{}, { note: "Use pnpm, not npm." }], /holds no words/],
+  ])("with auto, queues a note resting on %s, and says why", async (_label, said, reason) => {
     const answer: { current: Answer } = { current: () => [] };
-    const f = await fixture(answer);
+    const f = await fixture(answer, { admission: "auto" });
     const { request, answers } = await endedRequest(f.stores, OWNER, "req_c", said);
     // A bare choice can only be cited without a quote: the check drops a quote of words it lacks.
     answer.current = () => [
@@ -704,15 +732,21 @@ describe("admission after consolidation (#1403)", () => {
     expect(done.entries[kept.id]).toMatchObject({ status: "superseded", supersededBy: edited.id });
   });
 
-  it("admits nothing once learning is paused or consolidation turned off before the activation", async () => {
+  it.each<[string, Partial<MemoryConsolidationSettings> | null]>([
+    ["learning is paused or consolidation turned off", null],
+    ["admission is set back to ask", { admission: "ask" }],
+  ])("with auto, admits nothing once %s before the activation", async (_label, next) => {
     const answer: { current: Answer } = { current: () => [] };
-    const f = await fixture(answer);
-    const { request, answers } = await endedRequest(f.stores);
+    const f = await fixture(answer, { admission: "auto" });
+    const { request, answers } = await endedRequest(f.stores, OWNER, "req_c", [
+      { note: "Use pnpm, not npm." },
+      { note: "Use pnpm, not npm." },
+    ]);
     answer.current = () => [pnpm(answers)];
     const journal = f.stores.memory!;
     const append = journal.append.bind(journal);
     journal.append = (journalId, input, options) => {
-      if (input.type === "memory.activated") f.live.current = null;
+      if (input.type === "memory.activated") f.live.current = next;
       return append(journalId, input, options);
     };
     f.consolidator.settled(request);
