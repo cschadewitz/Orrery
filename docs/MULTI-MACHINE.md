@@ -381,7 +381,9 @@ issues for this one change (reading and saving its configuration and listing its
 the server does not have yet is copied too, before it. If any file did not arrive intact, none of
 the workflows is listed. When the server's saved configuration is not the one its daemon runs,
 nothing is copied or written. `orca-cli remote add … --tailnet --workflow ID` does the same as
-part of the setup, and running either again changes nothing that is already there.
+part of the setup, through the connection and host keys that setup confirmed; if the server's
+directory is no longer the one confirmed, nothing is copied or changed. Running either again
+changes nothing that is already there.
 
 ### Installing and signing in agents
 

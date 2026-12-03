@@ -238,7 +238,10 @@ export async function remoteCommand(
     pushRepo: (c: CommandContext) => pushRepoCommand(c, destination, deps),
     agent: (c: CommandContext, action: "install" | "login") => agentCommand(c, action, destination, deps),
     signsIn: (id: string) => hostAgent(id).signIn !== "yourself",
-    serverConfig: (wanted: HostSetupPlan) => serverConfigCommand(ctx, destination, deps, root, wanted),
+    // Bound to what this run confirmed: the same profile (node, account), exactly the host keys
+    // discovery checked, and the confirmed root, never a profile rebuilt from the name.
+    serverConfig: (wanted: HostSetupPlan) =>
+      serverConfigCommand(ctx, destination, deps, { base, keys: discovery.keys, root }, wanted),
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.enroll ? { enroll: deps.enroll } : {}),
   };
@@ -599,7 +602,9 @@ export async function copyWorkflowsCommand(
   const workflows = hostSetupPlan(ctx).workflows;
   if (!workflows.length)
     throw new OrcaError("CONFIG_INVALID", "usage: orca remote copy-workflows [user@]host [--tailnet] --workflow ID...");
-  return serverConfigCommand(ctx, destination, deps, undefined, { join: false, agents: [], workflows });
+  // Resolved once here: the copy and the config change go through this one pinned profile.
+  const { base } = await profileFor(ctx, destination, deps);
+  return serverConfigCommand(ctx, destination, deps, { base }, { join: false, agents: [], workflows });
 }
 
 /** This workspace's workflows, as its daemon would load them, for a copy to a server. */
@@ -623,15 +628,18 @@ async function localWorkflows(ctx: CommandContext) {
  * The server's own configuration, set from here (#1233's last step, #1235): `workspace:` for the
  * repository this run pushed, `agents:` for the agents it installed, and the workflows it asked
  * for, copied from this workspace; written and applied on its daemon over the pinned ssh only
- * (see `remote-server-config.ts`). `root` is the directory `remote add` confirmed, when it ran.
+ * (see `remote-server-config.ts`). `target` is the connection to use: from `remote add`, the
+ * profile it confirmed, with the host keys it checked and the root it confirmed; the server's
+ * root must still be exactly that one, or nothing is copied or changed.
  */
 async function serverConfigCommand(
   ctx: CommandContext,
   destination: string,
   deps: RemoteDeps,
-  confirmedRoot: string | undefined,
+  target: { base: Awaited<ReturnType<typeof profileFor>>["base"]; keys?: string; root?: string },
   plan: HostSetupPlan,
 ): Promise<number> {
+  const confirmedRoot = target.root;
   // The directory `remote add` confirmed must name the server's CLI before anything is opened.
   if (confirmedRoot !== undefined && !launcherCommand(confirmedRoot))
     throw new OrcaError("CONFIG_INVALID", `No command can name the ORCA CLI in ${confirmedRoot}.`);
@@ -644,9 +652,12 @@ async function serverConfigCommand(
     repositoryName_ = repositoryName(typeof nameFlag === "string" ? nameFlag : basename(top.stdout.trim()));
   }
   const catalog = plan.workflows.length ? await localWorkflows(ctx) : undefined;
-  const { base } = await profileFor(ctx, destination, deps);
   const make = deps.tunnel ?? ((options: ConstructorParameters<typeof SshTunnel>[0]) => new SshTunnel(options));
-  const tunnel = make({ ...base, pinnedOnly: true });
+  const tunnel = make({
+    ...target.base,
+    pinnedOnly: true,
+    ...(target.keys !== undefined ? { expectKeys: target.keys } : {}),
+  });
   try {
     const url = await tunnel.open();
     const transport = {
@@ -656,24 +667,23 @@ async function serverConfigCommand(
         return tunnel.upload(path, remotePath, timeoutMs);
       },
     };
-    let root = confirmedRoot;
-    let workflows: ServerWorkflowWants | undefined;
+    let root: string;
     try {
-      // Copies go under the root as the server resolves it, which is where `copyWorkflowFiles` puts them.
-      if (catalog) {
-        const copiesRoot = await serverRoot(transport);
-        root ??= copiesRoot;
-        workflows = {
-          catalog,
-          ids: plan.workflows,
-          root: copiesRoot,
-          copy: (files) => copyWorkflowFiles(transport, files),
-        };
-      } else root ??= await serverRoot(transport);
+      // The root as the server resolves it now, which is where `copyWorkflowFiles` puts copies.
+      root = await serverRoot(transport);
     } catch (error) {
       if (error instanceof WorkflowCopyRefused) throw new OrcaError("CONFIG_INVALID", error.message);
       throw error;
     }
+    if (confirmedRoot !== undefined && root !== confirmedRoot) {
+      ctx.err(
+        `${destination}'s ORCA server is now at ${root}, not at ${confirmedRoot} as confirmed. Nothing was copied or changed there. Check the machine, then run this again with --restart to set it up from the start.`,
+      );
+      return 2;
+    }
+    const workflows: ServerWorkflowWants | undefined = catalog
+      ? { catalog, ids: plan.workflows, root, copy: (files) => copyWorkflowFiles(transport, files) }
+      : undefined;
     const serverCommand = launcherCommand(root);
     if (!serverCommand) throw new OrcaError("CONFIG_INVALID", `No command can name the ORCA CLI in ${root}.`);
     const repository =

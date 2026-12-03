@@ -100,9 +100,12 @@ function tailnet(): ReadTailnetOptions {
 }
 
 /** A server presenting KEY that inspects as `account` and sets up when asked. */
-function fakeServer(account = "dev") {
+function fakeServer(account = "dev", serverRoot = ROOT) {
   const commands: string[][] = [];
+  const opened: SshTunnelOptions[] = [];
+  const uploads: string[] = [];
   const make = (options: SshTunnelOptions) => {
+    opened.push(options);
     let sealed: string | undefined;
     return {
       get pinnedKeys() {
@@ -119,8 +122,13 @@ function fakeServer(account = "dev") {
         sealed = tunnelKeyIdentity(pins, false);
         return "http://127.0.0.1:1";
       },
+      upload: async (_path: string, remotePath: string) => {
+        uploads.push(remotePath);
+      },
       exec: async (command: string[]) => {
         commands.push(command);
+        // Where the server's root resolves now (`serverRoot`).
+        if (command[0] === "realpath") return { code: 0, serverLines: [], stdout: `${serverRoot}\n` };
         return {
           code: 0,
           serverLines: [],
@@ -135,7 +143,7 @@ function fakeServer(account = "dev") {
       close: async () => {},
     };
   };
-  return { make, commands };
+  return { make, commands, opened, uploads };
 }
 
 const codeOf = (errs: string[]) => /--confirm (\S+)/.exec(errs.join("\n"))![1]!;
@@ -217,6 +225,33 @@ describe("orca remote add --tailnet, all the way into the pool (#1233)", () => {
     const restart = ctx(["add", "build-1"], { tailnet: true, join: true, restart: true });
     expect(await remoteCommand(restart.context, deps)).toBe(3);
     expect(readHostSetupJournal(file)).toBeUndefined();
+  });
+
+  it("copies workflows only through the confirmed connection, and never to a server whose root moved", async () => {
+    mkdirSync(join(workspace, "workflows"));
+    writeFileSync(
+      join(workspace, "workflows/review.yaml"),
+      "id: review\nname: Review\nstart: s\nnodes:\n  s: { type: start }\n  done: { type: end, outcome: success }\nedges:\n  - { from: s, to: done }\n",
+    );
+    // The machine answers the confirmed setup, then its ORCA server resolves somewhere else.
+    const server = fakeServer("dev", "/srv/elsewhere/orca-server");
+    const deps = { tunnel: server.make, scripts: scripts(), version: "0.9.0", tailnet: tailnet(), stateDir: state };
+    const first = ctx(["add", "build-1"], { tailnet: true, workflow: ["review"] });
+    expect(await remoteCommand(first.context, deps)).toBe(3);
+    const before = server.opened.length;
+    const run = ctx(["add", "build-1"], { tailnet: true, workflow: ["review"], confirm: codeOf(first.errs) });
+    expect(await remoteCommand(run.context, deps)).toBe(2);
+    expect(run.errs.join("\n")).toContain(
+      `now at /srv/elsewhere/orca-server, not at ${ROOT} as confirmed. Nothing was copied or changed there.`,
+    );
+    // No file went over, and no credential was issued, so nothing in its config could change.
+    expect(server.uploads).toEqual([]);
+    expect(server.commands.some((c) => c.includes("auth"))).toBe(false);
+    // The config step used the profile the setup confirmed, held to exactly the keys it checked.
+    const step = server.opened.at(-1)!;
+    expect(step).toMatchObject({ pinnedOnly: true, expectKeys: expect.any(String) });
+    expect(step.profile).toBe(server.opened[before]!.profile);
+    expect(step.resolveHost).toBe(server.opened[before]!.resolveHost);
   });
 
   it("refuses the setup steps without --tailnet", async () => {
