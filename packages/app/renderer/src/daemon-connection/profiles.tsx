@@ -21,6 +21,7 @@ import type {
 } from "../../../src/daemon-connection.js";
 import { useTransientLayer } from "../layers-context.js";
 import { profileBinding, setUpProfile } from "./profile-binding.js";
+import { requestAddRemoteFromTailnet } from "../surface-requests.js";
 import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
 
 interface Draft {
@@ -182,6 +183,7 @@ export function ConnectionProfiles({
   busy,
   startAddingMachine,
   connect,
+  close,
 }: {
   profiles: RemoteProfilesBridge;
   /** The profile the app is connected through now, if any. */
@@ -190,6 +192,8 @@ export function ConnectionProfiles({
   /** Opened from Machines' "Add a machine" (#1233): start in that editor. */
   startAddingMachine?: boolean;
   connect(this: void, id: string): void;
+  /** Close the dialog, for a next step that goes on in another surface (#1233). */
+  close?: () => void;
 }): JSX.Element {
   const canSetUp = profiles.setUpServer !== undefined && profiles.inspectServer !== undefined;
   const adding = startAddingMachine === true && canSetUp;
@@ -211,7 +215,7 @@ export function ConnectionProfiles({
   /** The editor was opened by "Add a machine": saving it also sets the server up. */
   const [addingMachine, setAddingMachine] = useState(adding);
   /** A machine this dialog just set up: what is left to do with it (#1233). */
-  const [setUpNext, setSetUpNext] = useState<{ id: string; name: string; binding: string }>();
+  const [setUpNext, setSetUpNext] = useState<{ id: string; name: string; binding: string; node?: string }>();
   /** Tailscale SSH waits for the person to approve a connection (#1228). */
   const [approval, setApproval] = useState<LoginApprovalView>();
   /** The profile whose server's agents are shown (#1236). */
@@ -321,7 +325,12 @@ export function ConnectionProfiles({
           if (!live.current) return;
           const saved = views.find((p) => p.id === profile.id);
           if (saved && profileBinding(saved) === expected)
-            setSetUpNext({ id: saved.id, name: saved.name, binding: expected });
+            setSetUpNext({
+              id: saved.id,
+              name: saved.name,
+              binding: expected,
+              ...(saved.tailnet ? { node: saved.tailnet.node } : {}),
+            });
           else unbound(profile);
         });
       },
@@ -597,6 +606,16 @@ export function ConnectionProfiles({
             ? { showAgents: () => void stillBound(setUpNext).then((ok) => ok && setAgentsFor(setUpNext.id)) }
             : {})}
           connect={() => void stillBound(setUpNext).then((ok) => ok && connect(setUpNext.id))}
+          {...(setUpNext.node !== undefined && close && window.orca?.remotes?.enrollFromTailnet
+            ? {
+                addToWorkspace: () =>
+                  void stillBound(setUpNext).then((ok) => {
+                    if (!ok || setUpNext.node === undefined) return;
+                    requestAddRemoteFromTailnet(setUpNext.node);
+                    close();
+                  }),
+              }
+            : {})}
           done={() => {
             setSetUpNext(undefined);
             title.current?.focus();
@@ -643,6 +662,7 @@ function SetUpNext({
   disabled,
   connected,
   showAgents,
+  addToWorkspace,
   connect,
   done,
 }: {
@@ -650,6 +670,8 @@ function SetUpNext({
   disabled: boolean;
   connected: boolean;
   showAgents?: () => void;
+  /** Configuration's "Add from your tailnet" on this machine, in the daemon connected now. */
+  addToWorkspace?: () => void;
   connect(this: void): void;
   done(this: void): void;
 }): JSX.Element {
@@ -667,14 +689,15 @@ function SetUpNext({
         </li>
         <li>
           <Text style="caption" as="span">
-            Connect to it. Under Configuration, its pushed repositories and installed agents are offered for its own
-            configuration; save and apply them there.
+            {addToWorkspace
+              ? `To hand work to it from the workspace you are connected to now, add it there (Add to this workspace): Configuration, Remote daemons opens with ${name} picked. Review, save and apply the draft, then enroll it from its row.`
+              : `To hand work to it from your workspace, add ${name} there under Configuration, Remote daemons, then enroll it.`}
           </Text>
         </li>
         <li>
           <Text style="caption" as="span">
-            To hand work to it from your own workspace, connect back to that daemon and add {name} under Configuration,
-            Remote daemons, then enroll it.
+            Connect to it. Under Configuration, its pushed repositories and installed agents are offered for its own
+            configuration; save and apply them there.
           </Text>
         </li>
       </ol>
@@ -682,6 +705,11 @@ function SetUpNext({
         {showAgents && (
           <Button size="sm" disabled={disabled} onClick={showAgents}>
             Agents
+          </Button>
+        )}
+        {addToWorkspace && (
+          <Button size="sm" disabled={disabled} onClick={addToWorkspace}>
+            Add to this workspace
           </Button>
         )}
         <Button

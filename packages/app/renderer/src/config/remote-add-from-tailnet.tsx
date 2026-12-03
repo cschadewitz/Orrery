@@ -16,7 +16,7 @@
  * Shown only with the incubating `tailnet-hosts` flag (the bridge's `enrollFromTailnet`) and a
  * configuration draft to edit.
  */
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { remoteIdFor, withRemote } from "@orca/protocol";
 import type { RemoteProfileView, TailnetMachinesView } from "../../../src/daemon-connection.js";
 import { useAnnounce } from "../a11y/announce-context.js";
@@ -54,13 +54,21 @@ const UNAVAILABLE: Record<Exclude<TailnetMachinesView["state"], "running" | "off
   error: "Tailscale's list of machines could not be read on this computer.",
 };
 
-export function AddRemoteFromTailnet({ onClose }: { onClose: () => void }): JSX.Element | null {
+export function AddRemoteFromTailnet({
+  onClose,
+  initialNode,
+}: {
+  onClose: () => void;
+  /** Picked already (#1233): the machine the connection dialog just set up. */
+  initialNode?: string;
+}): JSX.Element | null {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
   const profiles = window.orca.daemonConnection?.profiles;
   const read = profiles?.tailnetMachines;
   const [tailnet, setTailnet] = useState<TailnetMachinesView>();
   const [saved, setSaved] = useState<RemoteProfileView[]>([]);
+  const [profilesRead, setProfilesRead] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -69,11 +77,23 @@ export function AddRemoteFromTailnet({ onClose }: { onClose: () => void }): JSX.
   useEffect(() => {
     let current = true;
     void read?.().then((result) => current && setTailnet(result.ok ? result.value : { state: "error" }));
-    void profiles?.list().then((list) => current && setSaved(list));
+    void profiles?.list().then((list) => {
+      if (!current) return;
+      setSaved(list);
+      setProfilesRead(true);
+    });
     return () => {
       current = false;
     };
   }, [read, profiles]);
+  const picked = useRef(false);
+  useEffect(() => {
+    // Once both lists are read, so the entry is filled from the profile bound to that node.
+    // (`pick` is defined below the early return, which these same conditions rule out.)
+    if (picked.current || !initialNode || !studio || tailnet?.state !== "running" || !profilesRead) return;
+    picked.current = true;
+    pick(initialNode);
+  });
   if (!studio || !read) return null;
 
   const machines = tailnet?.state === "running" ? tailnet.machines : [];

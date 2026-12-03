@@ -31,6 +31,7 @@ import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
 import { currentEditorTarget, sameEditorTarget } from "./configuration-adapter.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 import { AddRemoteFromTailnet } from "./remote-add-from-tailnet.js";
+import { onSurfaceRequest, takeRequestedRemoteNode } from "../surface-requests.js";
 
 const sameTarget = (a: ReturnType<typeof currentEditorTarget>, b: ReturnType<typeof currentEditorTarget>) =>
   (a === undefined && b === undefined) || sameEditorTarget(a, b);
@@ -327,14 +328,28 @@ export function RemotesSection(): JSX.Element | null {
   const [reload, setReload] = useState(0);
   const studio = useConfigurationStudio();
   const [adding, setAdding] = useState(false);
+  /** A machine the connection dialog's next steps asked to add (#1233). */
+  const [requestedNode, setRequestedNode] = useState<string>();
   const addRow = useRef<HTMLDivElement>(null);
   // Adding from the tailnet needs the flag (the bridge's tailnet enrollment) and a draft to edit.
   const canAdd =
     studio !== undefined &&
     window.orca.remotes?.enrollFromTailnet !== undefined &&
     window.orca.daemonConnection?.profiles?.tailnetMachines !== undefined;
+  useEffect(() => {
+    if (!canAdd) return;
+    const take = () => {
+      const node = takeRequestedRemoteNode();
+      if (node === undefined) return;
+      setRequestedNode(node);
+      setAdding(true);
+    };
+    take();
+    return onSurfaceRequest(take);
+  }, [canAdd]);
   const closeAdd = useCallback(() => {
     setAdding(false);
+    setRequestedNode(undefined);
     // The form leaves: focus goes back to the button that opened it, once it is drawn again.
     setTimeout(() => addRow.current?.querySelector("button")?.focus());
   }, []);
@@ -389,7 +404,7 @@ export function RemotesSection(): JSX.Element | null {
       </Text>
       {canAdd &&
         (adding ? (
-          <AddRemoteFromTailnet onClose={closeAdd} />
+          <AddRemoteFromTailnet onClose={closeAdd} {...(requestedNode ? { initialNode: requestedNode } : {})} />
         ) : (
           <div className="orca-config__remote-actions" ref={addRow}>
             <Button tone="ghost" size="sm" onClick={() => setAdding(true)}>
