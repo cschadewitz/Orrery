@@ -395,7 +395,8 @@ sessions just start cold.
 A spare is only ever given to a session with exactly the same setup: the same agent, Claude
 Code executable and version, environment, settings sources, sandbox and ORCA settings. When the
 agent's setup changes, its old spares are closed. A session never takes a spare, and starts its
-own Claude Code as before, when it resumes an earlier session, runs on an SSH host, has MCP
+own Claude Code as before, when it resumes an earlier session, runs on an SSH host, is a
+typed step (`output`, whose schema Claude Code takes only at start), has MCP
 servers, was delivered secrets, or loads the `project` or `local` settings sources (the
 workspace's own Claude settings).
 
@@ -407,6 +408,20 @@ Claude Code refuses the hand-over (for example a folder it cannot take), the spa
 and the session starts cold; no prompt ran in the spare. The daemon log says how long each
 session took to be ready and whether it was prewarmed (`Claude Code session ready`, with
 `prewarmed` and `readyMs`).
+
+### Typed step results
+
+A workflow step with `output` ([typed step results](../WORKFLOWS.md#typed-step-results-output),
+#1137) asks Claude for its final answer as JSON of the given shape. ORCA passes the schema as
+the SDK's `outputFormat`, Claude Code makes Claude end the turn with an answer of that shape,
+and ORCA checks it again and records it as the step's JSON artifact.
+
+- Claude Code takes the schema only when it starts, so such a step gets a session of its own,
+  opened with its schema and closed with the step, even under `sessionMode: per-run`, where
+  the run's idle shared session is closed first (as for a step with `secretEnv`). That session
+  refuses a prompt for another schema, or for none.
+- Claude Code asks Claude again a few times when the answer does not match. When it gives up,
+  the step fails with `ARTIFACT_INVALID`, and so does an answer ORCA's own check refuses.
 
 ### Model and effort
 

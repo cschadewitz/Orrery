@@ -15,7 +15,8 @@
  *   and hooks are registered) is a spare's key (`claudeSdkSpareKey`), and a session only claims
  *   a spare with its own key. A key that changes for an agent discards that agent's spares.
  * - **Only sessions whose setup does not depend on the folder or the session.** A spare is never
- *   used for a resumed session, on an SSH host, with MCP servers (relayed per session), with
+ *   used for a resumed session, on an SSH host, for a typed step result (#1137, Claude Code's
+ *   `outputFormat` is start-only), with MCP servers (relayed per session), with
  *   delivered secrets, or with the `project` or `local` settings sources (the workspace's own
  *   settings); those open cold, as before (`claudeSdkSpareIneligible`).
  * - **ORCA's decisions are in force before any work.** Hooks and `canUseTool` are registered at
@@ -137,12 +138,15 @@ function canonical(value: unknown): string {
 export function claudeSdkSpareIneligible(s: {
   resume: boolean;
   remote: boolean;
+  /** A typed step result (#1137): its `outputFormat` is fixed when Claude Code starts. */
+  typedResult: boolean;
   mcpServers: number;
   secretValues: number;
   settingSources: readonly string[];
 }): string | undefined {
   if (s.resume) return "it continues an earlier session";
   if (s.remote) return "its Claude Code runs on another machine";
+  if (s.typedResult) return "it asks for a typed result, which Claude Code takes only at start";
   if (s.mcpServers > 0) return "it has MCP servers, which ORCA relays per session";
   if (s.secretValues > 0) return "it was delivered secrets";
   if (s.settingSources.includes("project") || s.settingSources.includes("local"))

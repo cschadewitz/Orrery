@@ -157,10 +157,18 @@ describe("spare keys and eligibility (#1143)", () => {
   });
 
   it("keeps spares from sessions whose setup depends on the session or the folder", () => {
-    const ok = { resume: false, remote: false, mcpServers: 0, secretValues: 0, settingSources: ["user"] };
+    const ok = {
+      resume: false,
+      remote: false,
+      typedResult: false,
+      mcpServers: 0,
+      secretValues: 0,
+      settingSources: ["user"],
+    };
     expect(claudeSdkSpareIneligible(ok)).toBeUndefined();
     expect(claudeSdkSpareIneligible({ ...ok, resume: true })).toMatch(/continues/);
     expect(claudeSdkSpareIneligible({ ...ok, remote: true })).toMatch(/another machine/);
+    expect(claudeSdkSpareIneligible({ ...ok, typedResult: true })).toMatch(/typed result/);
     expect(claudeSdkSpareIneligible({ ...ok, mcpServers: 1 })).toMatch(/MCP/);
     expect(claudeSdkSpareIneligible({ ...ok, secretValues: 1 })).toMatch(/secrets/);
     expect(claudeSdkSpareIneligible({ ...ok, settingSources: ["project"] })).toMatch(/workspace/);
@@ -342,8 +350,9 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
   });
 
   it("starts cold, with nothing run in the spare, when the claim is refused or lands elsewhere", async () => {
-    for (const refusal of [{ STAND_IN_REFUSE_CLAIM: "cwd_not_found" }, { STAND_IN_CLAIM_CWD: "/" }]) {
-      await rm(logFile, { force: true });
+    for (const [i, refusal] of [{ STAND_IN_REFUSE_CLAIM: "cwd_not_found" }, { STAND_IN_CLAIM_CWD: "/" }].entries()) {
+      // A log of its own per case: the first case's pool may still start its replacement spare.
+      logFile = join(dir, `log-${i}.jsonl`);
       const p = pool();
       const spares = { pool: p, count: 1 };
       const preflight = { executable: claude, env: env(refusal) };
@@ -358,6 +367,7 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
       expect(turn.stopReason).toBe("end_turn");
       const prompted = (await lines()).filter((l) => (l.in as { type?: string } | undefined)?.type === "user");
       expect(prompted).toHaveLength(1);
+      p.close();
     }
   });
 
@@ -436,6 +446,35 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     expect((refused as OrcaError).code).toBe("NOT_SUPPORTED");
     expect(await claims()).toHaveLength(1);
     await until(() => !alive(next));
+  });
+
+  it("opens a typed step (#1137) cold with its output format, beside a matching parked spare", async () => {
+    const p = pool();
+    const spares = { pool: p, count: 1 };
+    await open(spares);
+    await until(async () => (await parkedStarts()).length === 1);
+    await new Promise((r) => setTimeout(r, 200));
+    const schema = {
+      type: "object",
+      properties: { approve: { type: "boolean" } },
+      required: ["approve"],
+    };
+    const typed = await open(spares, { outputSchema: schema });
+    // Not claimed: a process of its own, started with the schema.
+    expect(await claims()).toHaveLength(0);
+    expect(typed.acpSessionId).not.toBe(CLAIMED_ID);
+    const coldStarts = (await starts()).filter((l) => !(l.argv as string[]).includes("--await-claim"));
+    expect(coldStarts).toHaveLength(2);
+    const init = (await lines())
+      .map((l) => l.in as { type?: string; request?: { subtype?: string; jsonSchema?: unknown } } | undefined)
+      .filter((m) => m?.type === "control_request" && m.request?.subtype === "initialize");
+    expect(init.some((m) => JSON.stringify(m!.request!.jsonSchema) === JSON.stringify(schema))).toBe(true);
+    const turn = await typed.prompt(`typed {"approve":true}`, { outputSchema: schema });
+    expect(turn.finalAnswer).toBe(JSON.stringify({ approve: true }));
+    // The spare was one this agent's untyped sessions take: the next one claims it.
+    const untyped = await open(spares);
+    expect(untyped.acpSessionId).toBe(CLAIMED_ID);
+    expect(await claims()).toHaveLength(1);
   });
 
   it("opens cold without spares when the session may not use one", async () => {
