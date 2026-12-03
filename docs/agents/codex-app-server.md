@@ -80,6 +80,17 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
+- **The step's task as Codex's goal** (#1178). Before a step's first turn, ORCA sets the step's
+  task, as its template rendered it, as the thread's goal (`thread/goal/set`), and clears it
+  when the step ends. Codex tells the model about the goal, and every goal change shows in the
+  step's output as `Codex goal (<status>): <objective>`. ORCA sets the goal **paused**: an
+  active goal makes Codex start turns of its own whenever the thread is idle, and on this driver
+  only ORCA's steps start turns. A goal the model makes or sets active (its `create_goal` and
+  `update_goal` tools) is information, not a change to ORCA's plan: it shows in the output and
+  ORCA sets it back to paused. A turn Codex still starts on its own is interrupted, and its asks
+  are declined. A task that holds a value the run protects (a sensitive input or a secret) is
+  not set as a goal, and neither is a review's. A goal Codex refuses leaves the step to run, and
+  the output says so.
 
 ## What it does not fix
 

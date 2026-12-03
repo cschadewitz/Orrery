@@ -506,6 +506,12 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     throw new OrcaError("INTERNAL", "unreachable");
   } finally {
     unsubscribe();
+    // The step's goal ends with the step (#1178); the session may go on to serve another one.
+    await session
+      .clearGoal?.()
+      .catch((error: unknown) =>
+        ctx.logger.warn("could not clear the agent's goal", { stepRunId: ctx.step.id, error: describeError(error) }),
+      );
     await release();
   }
 }

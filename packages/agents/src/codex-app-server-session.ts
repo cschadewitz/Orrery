@@ -400,6 +400,8 @@ export const CODEX_SESSION_METHODS = [
   "hooks/list",
   "account/rateLimits/read",
   "mcpServerStatus/list",
+  "thread/goal/set",
+  "thread/goal/clear",
 ] as const;
 
 /** The notifications the session reads; anything else Codex sends is ignored. */
@@ -417,6 +419,8 @@ const HANDLED_NOTIFICATIONS = new Set([
   "account/rateLimits/updated",
   "thread/environment/connected",
   "mcpServer/startupStatus/updated",
+  "thread/goal/updated",
+  "thread/goal/cleared",
 ]);
 
 /** What ORCA takes from a subagent's thread (#1183): its turns and items, never its message deltas or plan. */
@@ -834,11 +838,65 @@ export function codexTokenUsageProblem(usage: unknown): string | undefined {
   return undefined;
 }
 
+/** The statuses a Codex thread goal can have (#1178). */
+const GOAL_STATUSES: ReadonlySet<string> = new Set([
+  "active",
+  "paused",
+  "blocked",
+  "usageLimited",
+  "budgetLimited",
+  "complete",
+]);
+
+/** The longest goal objective Codex 0.171.0 accepts. */
+export const CODEX_GOAL_MAX_CHARS = 4000;
+
+/** A thread goal as ORCA reads it from Codex (#1178). */
+export interface CodexGoal {
+  objective: string;
+  status: string;
+}
+
+/** What is wrong with a `ThreadGoal` Codex sent, for the fields ORCA reads; undefined when nothing is. */
+export function codexGoalProblem(goal: unknown): string | undefined {
+  if (!isObject(goal) || typeof goal.objective !== "string" || typeof goal.status !== "string")
+    return "a goal without its objective and status";
+  if (!GOAL_STATUSES.has(goal.status)) return "a goal with an unknown status";
+  return undefined;
+}
+
+/**
+ * The goal objective for a step's task (#1178): the task as its template rendered it, trimmed,
+ * and cut to what Codex accepts. Undefined for an empty task, which sets no goal.
+ */
+export function codexGoalObjective(task: string): string | undefined {
+  const t = task.trim();
+  if (!t) return undefined;
+  return t.length > CODEX_GOAL_MAX_CHARS ? `${t.slice(0, CODEX_GOAL_MAX_CHARS - 1)}\u2026` : t;
+}
+
+/**
+ * A goal change as a line of the run (#1178): information about what Codex holds as its goal,
+ * never a change to ORCA's plan. `null` is a cleared goal.
+ */
+export function codexGoalEvent(sessionId: string, goal: CodexGoal | null, at: number): SessionUpdateEvent {
+  const text = goal ? `Codex goal (${goal.status}): ${goal.objective}\n` : "Codex goal cleared\n";
+  return {
+    sessionId,
+    // An ACP client upstream sees it as the agent's thinking; ORCA records it as a goal line.
+    raw: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } },
+    summary: { kind: "goal_update", title: "Codex goal", text },
+    at,
+  };
+}
+
 interface ActiveTurn {
   /** Codex's turn id, once `turn/start` answers. */
   turnId?: string;
   /** Turns Codex finished while `turn/start` had not answered yet; dropped with the turn. */
   finishedEarly: Map<string, unknown>;
+  /** Turns Codex started on the thread while `turn/start` had not answered yet: all but this one's are stopped (#1178). */
+  startedEarly: Set<string>;
   /** Agent message items that streamed deltas, so their completion does not repeat the text. */
   streamed: Set<string>;
   /** The text of the turn's last completed agent message that is not commentary (#1172). */
@@ -1171,6 +1229,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * model ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
    */
   let undelivered: { text: string }[] = [];
+  /**
+   * The step whose task ORCA last set as the thread's goal (#1178), so each step sets it once.
+   * ORCA sets it `paused`: an active goal makes Codex start turns of its own once the thread is
+   * idle, and only ORCA's prompts start turns on this session.
+   */
+  let goalStep: string | undefined;
   /** Set once the session cannot take another prompt: Codex may still be running a turn. */
   let broken: OrcaError | undefined;
   /** The account the session started on, which every later answer is compared to. */
@@ -1241,9 +1305,34 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     summary: summarizeUpdate(update),
     at: clock.now(),
   });
-  const emit = (update: acp.SessionUpdate) => {
-    const e = event(update);
+  const emitEvent = (e: SessionUpdateEvent) => {
     for (const l of listeners) l(e);
+  };
+  const emit = (update: acp.SessionUpdate) => emitEvent(event(update));
+  /** Set the thread's goal back to paused (#1178), so Codex starts no turn of its own. */
+  const pauseGoal = (c: Connection) => {
+    void c.client.request("thread/goal/set", { threadId, status: "paused", origin: "user" }).then(
+      () => logger.info("Codex's goal was set active; ORCA keeps it paused", { agentId: agent.id }),
+      (error: unknown) =>
+        logger.warn("ORCA could not pause Codex's goal", {
+          agentId: agent.id,
+          why: error instanceof Error ? error.message : "goal/set failed",
+        }),
+    );
+  };
+  /**
+   * Interrupt a turn Codex started on the session's thread on its own (#1178): no step asked for
+   * it, so nothing of it is ORCA's to let run. Its asks are declined, as for any turn but the live one.
+   */
+  const stopOwnTurn = (c: Connection | undefined, turnId: string) => {
+    if (cancelledTurns.has(turnId)) return;
+    cancelledTurns.add(turnId);
+    logger.warn("Codex started a turn no step asked for; ORCA stops it", { agentId: agent.id });
+    emit({
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "Codex started a turn of its own; ORCA stopped it\n" },
+    });
+    if (c) void c.client.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
   };
   /** Who takes the hook runs and file diffs Codex reports (#1182): diagnostics, never a decision. */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
@@ -1480,6 +1569,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const from = isObject(params) && typeof params.threadId === "string" ? params.threadId : threadId;
     const sub = from !== threadId ? subagents.get(from) : undefined;
     if (from !== threadId && (!sub?.turnId || sub.rootTurnId !== turn.turnId))
+      return respond("decline", "not-the-live-turn");
+    // The thread's own ask is about the live turn only, never a turn Codex started on its own (#1178).
+    if (from === threadId && isObject(params) && typeof params.turnId === "string" && params.turnId !== turn.turnId)
       return respond("decline", "not-the-live-turn");
     const askTurn = sub?.turnId ?? turn.turnId;
     // A subagent's ask is bound to that very subagent turn: it is answered with an allow only
@@ -1813,9 +1905,30 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         if (update) emit(sub ? codexSubagentUpdate(update, sub) : update);
         return;
       }
+      case "thread/goal/updated": {
+        check(codexGoalProblem(params.goal));
+        const goal = params.goal as CodexGoal;
+        emitEvent(codexGoalEvent(threadId, { objective: goal.objective, status: goal.status }, clock.now()));
+        // The model's goal is information, not ORCA's plan: an active goal would have Codex start
+        // turns of its own once the thread is idle, so ORCA keeps it paused (#1178).
+        if (goal.status === "active" && conn) pauseGoal(conn);
+        return;
+      }
+      case "thread/goal/cleared":
+        emitEvent(codexGoalEvent(threadId, null, clock.now()));
+        return;
       case "turn/started": {
-        // Only a subagent's turn is followed (#1183); this thread's own turn is known from turn/start.
-        if (!sub) return;
+        if (!sub) {
+          // Only ORCA's prompts start turns on this thread: one Codex started on its own (a goal
+          // continuation, #1178) is stopped.
+          const turn = params.turn;
+          check(isObject(turn) && isString(turn.id) && turn.id ? undefined : "a turn without its id");
+          const id = (turn as { id: string }).id;
+          if (!active) stopOwnTurn(conn, id);
+          else if (active.turnId === undefined) active.startedEarly.add(id);
+          else if (active.turnId !== id) stopOwnTurn(conn, id);
+          return;
+        }
         const turn = params.turn;
         check(isObject(turn) && isString(turn.id) && turn.id ? undefined : "a turn without its id");
         const t = turn as { id: string; rootTurnId?: unknown };
@@ -2720,6 +2833,23 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }, cancelGraceMs);
   };
 
+  /**
+   * Set the step's task as the thread's goal, paused (#1178). A goal is information for the
+   * model, so a goal Codex refuses or does not confirm leaves the turn to go ahead: the run says so.
+   */
+  const setGoal = async (c: Connection, objective: string) => {
+    try {
+      await c.client.request("thread/goal/set", { threadId, objective, status: "paused", origin: "user" });
+    } catch (error) {
+      const why = error instanceof CodexRpcError ? error.message : "no usable answer";
+      logger.warn("Codex did not take the step's goal", { agentId: agent.id, why });
+      emit({
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: `Codex did not take the step's goal (${why})\n` },
+      });
+    }
+  };
+
   const session: AgentSession = {
     id,
     agentId: agent.id,
@@ -2791,6 +2921,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               reject(error);
             },
             finishedEarly: new Map(),
+            startedEarly: new Set(),
             earlyAnswers: new Map(),
             ...(review ? { review: true } : {}),
             reviews: new Map(),
@@ -2841,6 +2972,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
             const live = conn;
             if (live) {
+              // The step's task as the thread's goal, once per step (#1178). Setting it is an await,
+              // so the account gate runs again before turn/start goes out.
+              // A task holding a value the run protects (#363) is not kept in Codex's thread state.
+              const objective =
+                !review && options.turn && !options.turn.sensitive ? codexGoalObjective(options.turn.task) : undefined;
+              if (objective !== undefined && goalStep !== options.turn!.stepRunId) {
+                goalStep = options.turn!.stepRunId;
+                await setGoal(live, objective);
+                continue;
+              }
               c = live;
               break;
             }
@@ -2907,6 +3048,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               });
               stopSubagentTurn(c, sub);
             }
+          // A turn Codex started on its own while turn/start was unanswered is stopped now (#1178).
+          for (const other of turn.startedEarly) if (other !== turnId) stopOwnTurn(c, other);
+          turn.startedEarly.clear();
           const early = turn.earlyAnswers.get(turnId);
           if (early !== undefined) turn.finalAnswer = early;
           turn.earlyAnswers.clear();
@@ -2978,6 +3122,23 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         const c = conn;
         if (c) configOptions = await readConfigOptions(c.client, model, effort, logger);
         return configOptions;
+      }),
+
+    clearGoal: () =>
+      redacted(async () => {
+        // Only the goal ORCA set, and never under a running turn: the next step sets its own.
+        if (goalStep === undefined || active || closing || isBroken()) return;
+        goalStep = undefined;
+        const c = conn;
+        if (!c) return;
+        try {
+          await c.client.request("thread/goal/clear", { threadId, origin: "user" });
+        } catch (error) {
+          logger.warn("Codex did not clear the step's goal", {
+            agentId: agent.id,
+            why: error instanceof Error ? error.message : "goal/clear failed",
+          });
+        }
       }),
 
     cancel: async () => requestCancel("cancel requested"),

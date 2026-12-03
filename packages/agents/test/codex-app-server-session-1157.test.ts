@@ -3763,3 +3763,221 @@ describe("Codex's own code review (#1176)", () => {
     await session.close();
   });
 });
+
+describe("Codex goals from ORCA's plan (#1178)", () => {
+  const GOAL = (over: Record<string, unknown> = {}) => ({
+    threadId: "thr_1",
+    objective: "Fix the parser",
+    status: "paused",
+    tokenBudget: null,
+    tokensUsed: 0,
+    timeUsedSeconds: 0,
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  });
+  const turnFor = (stepRunId: string, task: string, more: Record<string, unknown> = {}) => ({
+    runId: "run_1",
+    stepRunId,
+    delegationId: stepRunId,
+    nodeId: "fix",
+    attempt: 1,
+    followUp: 0,
+    task,
+    deliverables: [],
+    ...more,
+  });
+  /** A Codex that answers goal requests as 0.171.0 does and ends each turn after `play`. */
+  const goals = (
+    play: (peer: Peer, turnId: string) => void = () => undefined,
+    more: Record<string, Responder> = {},
+  ) => {
+    let n = 0;
+    return {
+      ...BASE,
+      "thread/goal/set": (msg: Msg, peer: Peer) => {
+        const p = msg.params as Record<string, unknown>;
+        const goal = GOAL({ objective: p.objective ?? "Fix the parser", status: p.status ?? "active" });
+        setImmediate(() => peer.notify("thread/goal/updated", { threadId: "thr_1", turnId: null, goal }));
+        return { goal };
+      },
+      "thread/goal/clear": (_msg: Msg, peer: Peer) => {
+        setImmediate(() => peer.notify("thread/goal/cleared", { threadId: "thr_1" }));
+        return { cleared: true };
+      },
+      "turn/interrupt": () => ({}),
+      ...more,
+      "turn/start": (_msg: Msg, peer: Peer) => {
+        const turnId = `turn_${++n}`;
+        setImmediate(() => {
+          play(peer, turnId);
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: turnId, status: "completed", error: null } });
+        });
+        return { turn: { id: turnId, status: "inProgress" } };
+      },
+    };
+  };
+  const goalLines = (events: SessionUpdateEvent[]) =>
+    events.filter((e) => e.summary.kind === "goal_update").map((e) => e.summary.text);
+
+  it("sets the step's task as a paused goal before its first turn, once per step", async () => {
+    const s = scriptedHost(goals());
+    const events: SessionUpdateEvent[] = [];
+    const session = await open(s.host, { onUpdate: (e) => events.push(e) });
+    await session.prompt("go", { turn: turnFor("step_1", "  Fix the parser  ") });
+    await session.prompt("again", { turn: turnFor("step_1", "Fix the parser", { followUp: 1 }) });
+    const methods = () => s.peer.received.filter((m) => m.method).map((m) => m.method);
+    // set once, before the step's first turn/start; the follow-up of the same step sets nothing
+    expect(methods().filter((m) => m === "thread/goal/set" || m === "turn/start")).toEqual([
+      "thread/goal/set",
+      "turn/start",
+      "turn/start",
+    ]);
+    expect(s.peer.received.find((m) => m.method === "thread/goal/set")?.params).toEqual({
+      threadId: "thr_1",
+      objective: "Fix the parser",
+      status: "paused",
+      origin: "user",
+    });
+    await vi.waitFor(() => expect(goalLines(events)).toEqual(["Codex goal (paused): Fix the parser\n"]));
+    // the next step sets its own
+    await session.prompt("next", { turn: turnFor("step_2", "Write the docs") });
+    expect(s.peer.received.filter((m) => m.method === "thread/goal/set").at(-1)?.params).toMatchObject({
+      objective: "Write the docs",
+      status: "paused",
+    });
+    await session.close();
+  });
+
+  it("sets no goal without a task, for a task the run protects, or for a long task beyond Codex's limit", async () => {
+    const s = scriptedHost(goals());
+    const session = await open(s.host);
+    await session.prompt("go");
+    await session.prompt("go", { turn: turnFor("step_1", "   ") });
+    await session.prompt("go", {
+      turn: turnFor("step_2", "use sk-123", { sensitive: true, protectedValues: ["sk-123"] }),
+    });
+    expect(s.peer.received.some((m) => m.method === "thread/goal/set")).toBe(false);
+    await session.prompt("go", { turn: turnFor("step_3", "x".repeat(5000)) });
+    const objective = s.peer.received.find((m) => m.method === "thread/goal/set")?.params?.objective as string;
+    expect(objective).toHaveLength(4000);
+    expect(objective.endsWith("…")).toBe(true);
+    await session.close();
+  });
+
+  it("runs the turn when Codex refuses the goal, and says so in the run", async () => {
+    // a Codex without goals answers thread/goal/set with an error
+    const table: Record<string, Responder> = goals();
+    delete table["thread/goal/set"];
+    const s = scriptedHost(table);
+    const events: SessionUpdateEvent[] = [];
+    const session = await open(s.host, { onUpdate: (e) => events.push(e) });
+    await expect(session.prompt("go", { turn: turnFor("step_1", "Fix it") })).resolves.toMatchObject({
+      stopReason: "end_turn",
+    });
+    expect(events.some((e) => /Codex did not take the step's goal/.test(e.summary.text ?? ""))).toBe(true);
+    await session.close();
+  });
+
+  it("shows the model's goal changes in the run and keeps an active goal paused", async () => {
+    const s = scriptedHost(
+      goals((peer, turnId) =>
+        peer.notify("thread/goal/updated", {
+          threadId: "thr_1",
+          turnId,
+          goal: GOAL({ objective: "Model goal", status: "active" }),
+        }),
+      ),
+    );
+    const events: SessionUpdateEvent[] = [];
+    const session = await open(s.host, { onUpdate: (e) => events.push(e) });
+    await session.prompt("go");
+    await vi.waitFor(() =>
+      expect(s.peer.received.filter((m) => m.method === "thread/goal/set").map((m) => m.params)).toEqual([
+        { threadId: "thr_1", status: "paused", origin: "user" },
+      ]),
+    );
+    await vi.waitFor(() =>
+      expect(goalLines(events)).toEqual(["Codex goal (active): Model goal\n", "Codex goal (paused): Fix the parser\n"]),
+    );
+    await session.close();
+  });
+
+  it("clears the goal it set when the step ends, and only that one", async () => {
+    const s = scriptedHost(goals());
+    const session = await open(s.host);
+    await session.clearGoal!();
+    expect(s.peer.received.some((m) => m.method === "thread/goal/clear")).toBe(false);
+    await session.prompt("go", { turn: turnFor("step_1", "Fix it") });
+    await session.clearGoal!();
+    await session.clearGoal!();
+    expect(s.peer.received.filter((m) => m.method === "thread/goal/clear").map((m) => m.params)).toEqual([
+      { threadId: "thr_1", origin: "user" },
+    ]);
+    await session.close();
+  });
+
+  it("stops a turn Codex starts on its own, and declines its asks", async () => {
+    const s = scriptedHost(goals());
+    const session = await open(s.host);
+    await session.prompt("go");
+    // a goal continuation: Codex starts a turn on the idle thread
+    s.peer.notify("turn/started", { threadId: "thr_1", turn: { id: "turn_own", status: "inProgress" } });
+    await vi.waitFor(() =>
+      expect(s.peer.received.find((m) => m.method === "turn/interrupt")?.params).toEqual({
+        threadId: "thr_1",
+        turnId: "turn_own",
+      }),
+    );
+    await session.close();
+  });
+
+  it("stops a turn Codex started on its own while turn/start was unanswered, and declines an ask of it", async () => {
+    let release!: () => void;
+    const answered = new Promise<void>((r) => (release = r));
+    const asked: unknown[] = [];
+    const s = scriptedHost({
+      ...goals(),
+      "turn/start": (msg: Msg, peer: Peer) => {
+        peer.notify("turn/started", { threadId: "thr_1", turn: { id: "turn_own", status: "inProgress" } });
+        void answered.then(async () => {
+          peer.say({ id: msg.id, result: { turn: { id: "turn_1", status: "inProgress" } } });
+          peer.say({
+            id: "ask_1",
+            method: "item/commandExecution/requestApproval",
+            params: { threadId: "thr_1", turnId: "turn_own", itemId: "c", command: "ls", cwd: CWD },
+          });
+          await vi.waitFor(() => expect(peer.received.find((m) => m.id === "ask_1" && !m.method)).toBeDefined());
+          asked.push((peer.received.find((m) => m.id === "ask_1" && !m.method) as { result: unknown }).result);
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        });
+        return NO_ANSWER;
+      },
+    });
+    const askPermission = vi.fn(async () => "accept");
+    const session = await open(s.host, { askPermission });
+    const turn = session.prompt("go");
+    await settle();
+    expect(s.peer.received.some((m) => m.method === "turn/interrupt")).toBe(false);
+    release();
+    await turn;
+    expect(s.peer.received.find((m) => m.method === "turn/interrupt")?.params).toEqual({
+      threadId: "thr_1",
+      turnId: "turn_own",
+    });
+    expect(asked).toEqual([{ decision: "decline" }]);
+    expect(askPermission).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("ends the session on a goal Codex sends without its status", async () => {
+    const s = scriptedHost(goals());
+    const session = await open(s.host);
+    s.peer.notify("thread/goal/updated", { threadId: "thr_1", turnId: null, goal: { objective: "x", status: "soon" } });
+    await expect(session.closed).resolves.toBeUndefined();
+    await expect(session.prompt("go")).rejects.toThrow(/goal with an unknown status/);
+  });
+});
