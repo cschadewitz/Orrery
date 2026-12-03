@@ -195,14 +195,18 @@ it, and admits a proposal only when every rule holds:
   repository when memory knows one, else the workspace);
 - it changes no other note: it names none it would replace, copies none, supersedes none;
 - it is not about a person (`kind: person`);
-- it rests on at least two different actions of that person in the request's record, each cited
-  with a quote of words they typed themselves that shares words with the note. Each item cited
-  must be in the record exactly once, carry the verified actor of the run that works for the
-  note's owner (another person's answer is never taken as the owner's), and hold typed words: a
-  choice among a gate's options with no note of their own holds none. Two actions in the same
-  words count once, so a duplicate or a replay is not a second source. A note that cites an
-  agent's mark, a failure ORCA recorded or a request taken from an issue only ever waits, so text
-  planted in a repository file or a web page can never become active without a person.
+- it says exactly what that person said, twice: at least two different actions of theirs in the
+  request's record are each, as typed, the note's words and nothing else (case, spacing and
+  punctuation aside, after at most a leading "No," "Again:" or "Sorry."), each quoted whole. A
+  note ORCA worded itself, a fragment that drops a qualifier ("…, except on Windows"), words that
+  negate, condition or retract it, or answers that merely share its words all wait for a person.
+  Each item cited must be in the record exactly once, carry the verified actor of the run that
+  works for the note's owner (another person's answer is never taken as the owner's), and hold
+  typed words: a choice among a gate's options with no note of their own holds none. Two actions
+  in the same words count once, so a duplicate or a replay is not a second source. A note that
+  cites an agent's mark, a failure ORCA recorded or a request taken from an issue only ever
+  waits, so text planted in a repository file or a web page can never become active without a
+  person.
 
 The policy is code, not a model: the rules above are the rules applied, and the first that fails
 is the reason the note waits. Everything else waits for a person, and some things are never the

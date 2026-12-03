@@ -11,8 +11,12 @@
  *   knows one, else the workspace);
  * - it changes nothing else: it names no note it would replace, copies none, supersedes none;
  * - it is not about a person (`kind: person`);
- * - it rests on at least two different actions of that same person in the record, each cited with
- *   a quote of words they typed themselves that the note shares words with. An item cited must be
+ * - it says exactly what that person said: it rests on at least two different actions of theirs in
+ *   the record, and each of them, as typed, is the note's words and nothing else (case, spacing and
+ *   punctuation aside, after at most leading words such as "No." or "Again:"), quoted as such. A
+ *   paraphrase, a retraction after it ("… Just kidding."), a fragment that drops a qualifier
+ *   ("…, except on Windows"), a sentence that negates or conditions it ("Don't …", "When …, …") or
+ *   a quote that merely shares words with the note waits for a person. An item cited must be
  *   in the record exactly once, a person's (`origin: person`), with the verified actor of the note's
  *   owner (another person's words are never assigned to the owner), and hold typed words (a choice
  *   among a workflow's options with no note of their own holds none). Two actions with the same
@@ -60,13 +64,22 @@ const samePlace = (a: MemoryPlace, b: MemoryPlace): boolean =>
     (a.kind === "project" && b.kind === "project" && a.workspace === b.workspace) ||
     (a.kind === "repo" && b.kind === "repo" && a.repo === b.repo));
 
-/** Words of three letters or more: what a quote must share with the note to bear on it. */
-const contentWords = (text: string): Set<string> =>
-  new Set(
-    memoryWords(text)
-      .split(" ")
-      .filter((word) => word.length >= 3),
-  );
+/** Words that may lead a correction without changing what it says ("No. …", "Again: …"). */
+const LEADING = new Set(["no", "nope", "again", "please", "sorry", "actually", "reminder"]);
+
+/**
+ * Whether `text`, typed by a person, says exactly `note` (as words, case, spacing and punctuation
+ * aside): all of it is the note, after at most leading words such as "No," or "Again:". Anything
+ * else around the note (a condition, a qualifier, a negation, a retraction) is for a person to weigh.
+ */
+const saysExactly = (text: string, note: string): boolean => {
+  const words = memoryWords(text).split(" ");
+  for (let start = 0; start < words.length; start++) {
+    if (words.slice(start).join(" ") === note) return true;
+    if (!LEADING.has(words[start]!)) return false;
+  }
+  return false;
+};
 
 /** Whether `entry` may become active without a person, and if not, why. */
 export function memoryAdmission(entry: MemoryEntry, context: MemoryAdmissionContext): MemoryAdmission {
@@ -87,7 +100,8 @@ export function memoryAdmission(entry: MemoryEntry, context: MemoryAdmissionCont
 
   const items = new Map<string, MemoryEvidence[]>();
   for (const item of context.evidence) items.set(item.id, [...(items.get(item.id) ?? []), item]);
-  const noteWords = contentWords(entry.text);
+  const noteWords = memoryWords(entry.text);
+  if (!noteWords) return wait("it holds no words");
   const actions = new Set<string>();
   const said = new Set<string>();
   for (const source of entry.sources) {
@@ -111,8 +125,10 @@ export function memoryAdmission(entry: MemoryEntry, context: MemoryAdmissionCont
     const quote = source.quote === undefined ? "" : memoryWords(source.quote);
     if (!quote) return wait(`source ${source.ref} is cited without a quote of the person's words`);
     if (!` ${words} `.includes(` ${quote} `)) return wait(`source ${source.ref} is quoted in words it does not hold`);
-    if (![...contentWords(quote)].some((word) => noteWords.has(word)))
-      return wait(`the quote of source ${source.ref} shares no words with the note`);
+    if (quote !== noteWords)
+      return wait(`the quote of source ${source.ref} is not the note's own words; a paraphrase is reviewed`);
+    if (!saysExactly(item.text, noteWords))
+      return wait(`source ${source.ref} says more than the note; a person weighs what else it says`);
     actions.add(item.id);
     said.add(words);
   }

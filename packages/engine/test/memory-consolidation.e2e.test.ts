@@ -51,7 +51,7 @@ async function endedRequest(
   stores: Stores,
   actor: string | undefined = OWNER,
   id = "req_c",
-  said: { note?: string; by?: string }[] = [{ note: "Use pnpm, not npm." }, { note: "Again: pnpm, not npm." }],
+  said: { note?: string; by?: string }[] = [{ note: "Use pnpm, not npm." }, { note: "Again: Use pnpm, not npm." }],
 ) {
   const runId = `run_${id}`;
   if (actor)
@@ -216,7 +216,7 @@ const pnpm = (answers: string[]) => ({
   kind: "convention",
   text: "Use pnpm, not npm.",
   topic: "package-manager",
-  citations: answers.map((event) => ({ event, kind: "human.answered", quote: "pnpm, not npm" })),
+  citations: answers.map((event) => ({ event, kind: "human.answered", quote: "Use pnpm, not npm" })),
 });
 
 describe("the memory-consolidate workflow", () => {
@@ -268,7 +268,7 @@ describe("the memory-consolidate workflow", () => {
         owner: { kind: "user", principal: OWNER },
         visibility: "private",
         trust: "inferred",
-        sources: answers.map((ref) => ({ kind: "event", ref, quote: "pnpm, not npm" })),
+        sources: answers.map((ref) => ({ kind: "event", ref, quote: "Use pnpm, not npm" })),
         origin: { kind: "agent", actor: "keeper", runId: f.launched[0] },
       },
     ]);
@@ -625,8 +625,18 @@ describe("admission after consolidation (#1403)", () => {
   it.each<[string, { note?: string; by?: string }[], RegExp]>([
     [
       "another person's answer",
-      [{ note: "Use pnpm, not npm." }, { note: "pnpm, not npm", by: "dana" }],
+      [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm.", by: "dana" }],
       /another person's/,
+    ],
+    [
+      "the owner's own words that qualify it",
+      [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm, except on Windows." }],
+      /says more than the note/,
+    ],
+    [
+      "the owner's own words that retract it",
+      [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm. Just kidding, npm is fine." }],
+      /says more than the note/,
     ],
     ["a bare choice with no words", [{ note: "Use pnpm, not npm." }, {}], /no words the person typed/],
     ["the same words twice", [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm." }], /rests on 1/],
@@ -641,7 +651,7 @@ describe("admission after consolidation (#1403)", () => {
         citations: answers.map((event, i) => ({
           event,
           kind: "human.answered",
-          ...(said[i]!.note !== undefined ? { quote: "pnpm, not npm" } : {}),
+          ...(said[i]!.note !== undefined ? { quote: "Use pnpm, not npm" } : {}),
         })),
       },
     ];

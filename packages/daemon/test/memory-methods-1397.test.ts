@@ -368,8 +368,8 @@ describe("admission's methods (#1403)", () => {
           place: { kind: "project", workspace: WORKSPACE },
           text: "Use pnpm.",
           sources: [
-            { kind: "event", ref: "ev_1", quote: "use pnpm" },
-            { kind: "event", ref: "ev_2", quote: "pnpm" },
+            { kind: "event", ref: "ev_1", quote: "Use pnpm." },
+            { kind: "event", ref: "ev_2", quote: "use pnpm" },
           ],
           trust: "inferred",
           level: "L1",
@@ -394,7 +394,7 @@ describe("admission's methods (#1403)", () => {
     });
     const context = {
       place: { workspace: WORKSPACE },
-      evidence: [said("ev_1", "Please use pnpm."), said("ev_2", "pnpm again, please.")],
+      evidence: [said("ev_1", "Use pnpm."), said("ev_2", "Again: use pnpm!")],
       owner: { person: OWNER_PERSON, principal: "owner-principal" },
     };
     expect(await service.admit([id], context, { consolidationRunId: "run_c" })).toEqual({

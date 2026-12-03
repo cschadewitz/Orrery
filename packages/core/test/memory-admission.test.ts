@@ -27,28 +27,34 @@ const answer = (id: string, text: string, actor: string | undefined = PRINCIPAL)
 });
 const evidence: MemoryEvidence[] = [
   answer("ev_a1", "No, use pnpm, not npm."),
-  answer("ev_a2", "Again: pnpm, not npm, in this repo."),
+  answer("ev_a2", "Again: Use pnpm, not npm!"),
   // The owner corrects themselves: their own typed words, each a separate action.
-  answer("ev_fix1", "Sorry, I meant pnpm here."),
+  answer("ev_fix1", "Sorry. Use pnpm, not npm."),
+  // Paired with the above: the owner's real words, about the same thing, that do not say the note.
+  answer("ev_contra", "Do not use pnpm, not npm is fine."),
+  answer("ev_qualified", "Use pnpm, not npm, except on Windows."),
+  answer("ev_conditioned", "When offline, use pnpm, not npm."),
+  answer("ev_context", "On the docs site only. Use pnpm, not npm."),
+  answer("ev_retracted", "Use pnpm, not npm. Just kidding."),
   // A choice among a gate's options with no note: no typed words.
   { ...answer("ev_choice", ""), context: "Chose: Approve" },
   answer("ev_unrelated", "Ship it on Friday."),
-  answer("ev_other", "pnpm, not npm", "dana-desktop"),
+  answer("ev_other", "Use pnpm, not npm.", "dana-desktop"),
   {
     id: "ev_nobody",
     kind: "human.answered",
     origin: "system",
     at,
     text: "",
-    context: "Answered, by no verified person: pnpm",
+    context: "Answered, by no verified person: Use pnpm, not npm.",
   },
   answer("ev_dup", "No, use pnpm, not npm."),
-  answer("ev_twice", "pnpm, not npm"),
-  answer("ev_twice", "pnpm, not npm"),
-  { id: "ev_mark", kind: "agent.memory.marked", origin: "agent", at, text: "pnpm, not npm" },
-  { id: "ev_fail", kind: "step.failed", origin: "system", at, text: "npm ERR: use pnpm" },
+  answer("ev_twice", "Use pnpm, not npm."),
+  answer("ev_twice", "Use pnpm, not npm."),
+  { id: "ev_mark", kind: "agent.memory.marked", origin: "agent", at, text: "Use pnpm, not npm" },
+  { id: "ev_fail", kind: "step.failed", origin: "system", at, text: "Use pnpm, not npm" },
   { id: "req_1", kind: "request", origin: "external", at, text: "Use pnpm, not npm" },
-  { id: "req_2", kind: "request", origin: "person", actor: PERSON, at, text: "Switch the build to pnpm, not npm" },
+  { id: "req_2", kind: "request", origin: "person", actor: PERSON, at, text: "Use pnpm, not npm." },
 ];
 const context: MemoryAdmissionContext = {
   place: { workspace: WORKSPACE, repo: REPO },
@@ -56,7 +62,7 @@ const context: MemoryAdmissionContext = {
   owner: { person: PERSON, principal: PRINCIPAL },
 };
 
-const event = (ref: string, quote = "pnpm, not npm") => ({ kind: "event" as const, ref, quote });
+const event = (ref: string, quote = "use pnpm, not npm") => ({ kind: "event" as const, ref, quote });
 
 const note = (overrides: Partial<MemoryEntryInput> = {}): MemoryEntry =>
   MemoryEntrySchema.parse({
@@ -77,27 +83,48 @@ const note = (overrides: Partial<MemoryEntryInput> = {}): MemoryEntry =>
   } satisfies MemoryEntryInput);
 
 describe("memoryAdmission", () => {
-  it("admits an inferred, private L1 note of its owner's, at the narrowest place, on two of their own typed words", () => {
+  it("admits an inferred, private L1 note of its owner's, at the narrowest place, that two of their own actions say exactly", () => {
     expect(memoryAdmission(note(), context)).toEqual({ admit: true });
     // A request the person wrote by hand is their words too, and so is their own correction.
-    const withRequest = note({ sources: [event("ev_a1"), { kind: "request", ref: "req_2", quote: "pnpm, not npm" }] });
-    expect(memoryAdmission(withRequest, context)).toEqual({ admit: true });
-    expect(memoryAdmission(note({ sources: [event("ev_a1"), event("ev_fix1", "pnpm")] }), context)).toEqual({
-      admit: true,
+    const withRequest = note({
+      sources: [event("ev_a1"), { kind: "request", ref: "req_2", quote: "Use pnpm, not npm" }],
     });
+    expect(memoryAdmission(withRequest, context)).toEqual({ admit: true });
+    expect(memoryAdmission(note({ sources: [event("ev_a1"), event("ev_fix1")] }), context)).toEqual({ admit: true });
     expect(MEMORY_ADMISSION_POLICY).toBe("admission-v1");
   });
 
   it.each<[string, Partial<MemoryEntryInput>, RegExp]>([
     ["one source", { sources: [event("ev_a1")] }, /rests on 1 different action .* needs 2/],
-    ["the same source twice", { sources: [event("ev_a1"), event("ev_a1", "use pnpm")] }, /rests on 1/],
+    ["the same source twice", { sources: [event("ev_a1"), event("ev_a1")] }, /rests on 1/],
     ["a duplicate of the same words", { sources: [event("ev_a1"), event("ev_dup")] }, /rests on 1/],
     ["an item the record holds twice (a replay)", { sources: [event("ev_a1"), event("ev_twice")] }, /more than once/],
     ["a selection with no typed words", { sources: [event("ev_a1"), event("ev_choice")] }, /no words the person typed/],
+    // Paired with the admitted note: real quotes of the owner's, on the topic, that say otherwise.
+    ["a contradiction", { sources: [event("ev_a1"), event("ev_contra", "use pnpm")] }, /not the note's own words/],
+    [
+      "a contradiction quoted whole",
+      { sources: [event("ev_a1"), event("ev_contra", "Do not use pnpm, not npm is fine")] },
+      /not the note's own words/,
+    ],
+    [
+      "a qualified statement, quoted without its qualifier",
+      { sources: [event("ev_a1"), event("ev_qualified")] },
+      /says more than the note/,
+    ],
+    ["a conditioned statement", { sources: [event("ev_a1"), event("ev_conditioned")] }, /says more than the note/],
+    ["a statement in a context", { sources: [event("ev_a1"), event("ev_context")] }, /says more than the note/],
+    ["a retracted statement", { sources: [event("ev_a1"), event("ev_retracted")] }, /says more than the note/],
+    [
+      "a paraphrase",
+      { text: "Prefer pnpm over npm.", sources: [event("ev_a1"), event("ev_a2")] },
+      /not the note's own words/,
+    ],
+    ["a fragment quote", { sources: [event("ev_a1"), event("ev_a2", "pnpm")] }, /not the note's own words/],
     [
       "an unrelated answer of theirs",
       { sources: [event("ev_a1"), event("ev_unrelated", "Ship it on Friday")] },
-      /shares no words with the note/,
+      /not the note's own words/,
     ],
     ["another person's words", { sources: [event("ev_a1"), event("ev_other")] }, /another person's words/],
     ["an answer by no verified person", { sources: [event("ev_a1"), event("ev_nobody")] }, /system's words/],
