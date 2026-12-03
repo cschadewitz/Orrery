@@ -450,10 +450,13 @@ over, so unattended delegation to that machine cannot work. For a worker that sh
 at any hour, the choice is yours to make in your policy: for example, an `accept` rule from only
 your own devices to only that host's tag and account. ORCA never changes it.
 
-> **Coming.** Enrolling from the tailnet list in the app's Config › Remote daemons (#1229);
-> adding a set-up host to a pool from the app, and showing pool membership and use in Machines
-> (#1237). Until then, edit `remotes:` and `pools:` in Config > Raw (or the file) and enroll from
-> the command line.
+In the app, with `tailnet-hosts` on, Config › Remote daemons has **Add from your tailnet**: pick a
+machine your tailnet reports, optionally choose a pool for it, and the remote (and pool
+membership) is added to the draft for you to review, save and apply. Its **Enroll** form can then
+use the host keys your tailnet advertises for that machine instead of a typed fingerprint; the
+enrollment is held to the remote you reviewed, and refused if that entry changed since (#1229).
+
+> **Coming.** Showing pool membership and use in Machines (#1237).
 
 ### Trust and policy
 
