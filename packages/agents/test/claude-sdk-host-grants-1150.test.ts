@@ -332,6 +332,8 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     await say(session, "hello");
     await session.close();
     await session.closed;
+    // Both Claude Codes were real processes here: both confirmed gone.
+    await session.terminated;
     await expect(session.prompt("hello")).rejects.toThrow(/ended/);
   });
 });
@@ -340,6 +342,11 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
 function inertSession(over: { options?: SessionConfigOption[]; id?: string } = {}) {
   let end: () => void = () => undefined;
   const closed = new Promise<void>((r) => (end = r));
+  // The process's exit, controlled apart from the connection's closure.
+  let exit: () => void = () => undefined;
+  let exitUnseen: (e: Error) => void = () => undefined;
+  const terminated = new Promise<void>((resolve, reject) => ((exit = resolve), (exitUnseen = reject)));
+  terminated.catch(() => undefined);
   const options = over.options ?? [];
   const prompt = vi.fn(async () => ({ stopReason: "end_turn" }) as never);
   const close = vi.fn(async () => end());
@@ -350,6 +357,7 @@ function inertSession(over: { options?: SessionConfigOption[]; id?: string } = {
     cwd: "/w",
     acpSessionId: "acp-1",
     closed,
+    terminated,
     get configOptions() {
       return options;
     },
@@ -359,8 +367,18 @@ function inertSession(over: { options?: SessionConfigOption[]; id?: string } = {
     cancel: async () => undefined,
     close,
   };
-  return { session, end, prompt, close };
+  return { session, end, prompt, close, exit, exitUnseen };
 }
+/** Whether a promise has settled yet, and how. */
+const state = async (p: Promise<unknown>) => {
+  let seen = "pending";
+  p.then(
+    () => (seen = "resolved"),
+    () => (seen = "rejected"),
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  return seen;
+};
 const option = (id: string, currentValue: string) =>
   ({ id, name: id, type: "select", currentValue, options: [] }) as unknown as SessionConfigOption;
 
@@ -413,6 +431,66 @@ describe("the restart after a revoked host grant, with inert sessions (#1150)", 
     Object.assign(next.session, { forkPoint: "m-2", subagentTasks: [{ taskId: "t1" }] });
     expect(session.forkPoint).toBe("m-2");
     expect(session.subagentTasks).toEqual([{ taskId: "t1" }]);
+  });
+});
+
+describe("termination is not closure across restarts (#1150)", () => {
+  it("never reports the session terminated when a revoked grant's stop is unconfirmed", async () => {
+    const restart = claudeSdkRestartState(false);
+    const first = inertSession();
+    const session = restart.wrap(first.session, async () => inertSession().session);
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(false));
+    first.end();
+    first.exit(); // the process's own exit is seen, but its commands are not confirmed gone
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    await session.closed;
+    await expect(session.terminated).rejects.toMatchObject({ details: { hostGrantRestart: "unconfirmed" } });
+  });
+
+  it("keeps the same rule for a revoked session closed with no prompt since", async () => {
+    for (const confirmed of [false, true]) {
+      const restart = claudeSdkRestartState(false);
+      const first = inertSession();
+      const session = restart.wrap(first.session, async () => inertSession().session);
+      restart.hooks.onHostGrantRevoked!(Promise.resolve(confirmed));
+      await session.close();
+      await session.closed;
+      expect(await state(session.terminated!)).toBe(confirmed ? "pending" : "rejected");
+      first.exit();
+      expect(await state(session.terminated!)).toBe(confirmed ? "resolved" : "rejected");
+    }
+  });
+
+  it("keeps the slot when a failed replacement's cleanup is not confirmed", async () => {
+    const restart = claudeSdkRestartState(false);
+    const first = inertSession({ options: [option("model", "sonnet")] });
+    const next = inertSession();
+    const session = restart.wrap(first.session, async () => next.session);
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    first.exit();
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    await session.closed;
+    expect(await state(session.terminated!)).toBe("pending");
+    next.exitUnseen(new Error("exit not observed"));
+    expect(await state(session.terminated!)).toBe("rejected");
+  });
+
+  it("reports terminated only once every Claude Code it started is confirmed gone", async () => {
+    const restart = claudeSdkRestartState(false);
+    const first = inertSession();
+    const next = inertSession();
+    const session = restart.wrap(first.session, async () => next.session);
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    await session.prompt("hello");
+    await session.close();
+    await session.closed;
+    expect(await state(session.terminated!)).toBe("pending");
+    next.exit();
+    expect(await state(session.terminated!)).toBe("pending");
+    first.exit();
+    expect(await state(session.terminated!)).toBe("resolved");
   });
 });
 

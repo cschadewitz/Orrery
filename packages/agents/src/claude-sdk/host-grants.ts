@@ -26,12 +26,13 @@
  */
 import { OrcaError } from "@orca/core";
 import { claudeSandboxRequested } from "../claude-code-options.js";
-import type {
-  AgentReportInput,
-  AgentSession,
-  FileCheckpoints,
-  FileEditObservation,
-  SessionUpdateEvent,
+import {
+  startupTermination,
+  type AgentReportInput,
+  type AgentSession,
+  type FileCheckpoints,
+  type FileEditObservation,
+  type SessionUpdateEvent,
 } from "../session.js";
 import type { ClaudeSdkProcessHooks, ClaudeSdkSessionOptions } from "./session.js";
 import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-telemetry.js";
@@ -174,6 +175,38 @@ function restartingClaudeSdkSession(
       resolveClosed();
     })());
 
+  /**
+   * Termination is not closure (`AgentSession.terminated`): the session is over for its callers
+   * once `closed` settles, but its process is gone only once every Claude Code it started is
+   * confirmed gone. One stopped for a revoked grant counts only with its stop confirmed; any
+   * other, by its own `terminated`. Anything less rejects, so a session-capacity slot is kept.
+   */
+  const retired = new Set<AgentSession>();
+  const evidence: Promise<void>[] = [];
+  const gone = (session: AgentSession, stopped?: Promise<boolean>) =>
+    (async () => {
+      if (stopped && !(await stopped.catch(() => false)))
+        throw new OrcaError(
+          "AGENT_TRANSPORT",
+          `agent ${first.agentId}: ORCA could not confirm that a Claude Code stopped for a revoked host grant is gone`,
+          { agentId: first.agentId, hostGrantRestart: "unconfirmed" },
+        );
+      await (session.terminated ?? session.closed);
+    })();
+  const retire = (session: AgentSession, stopped?: Promise<boolean>) => {
+    if (retired.has(session)) return;
+    retired.add(session);
+    const proof = gone(session, stopped);
+    proof.catch(() => undefined);
+    evidence.push(proof);
+  };
+  const terminated = closed.then(async () => {
+    // The Claude Code running last: stopped for a grant (with no prompt since), or ended otherwise.
+    retire(current, state.revoked() ? state.stopped() : undefined);
+    await Promise.all(evidence);
+  });
+  terminated.catch(() => undefined);
+
   /** Who hears file edits (#1139): attached to every Claude Code of the session in turn. */
   const editListeners = new Set<(o: FileEditObservation) => Promise<void> | void>();
   const attach = (session: AgentSession) => {
@@ -216,9 +249,11 @@ function restartingClaudeSdkSession(
     if (closing) throw new OrcaError("AGENT_TRANSPORT", `agent ${first.agentId}: the session has ended`);
     reopening ??= (async () => {
       const before = current;
+      const stopped = state.stopped();
+      retire(before, stopped);
       // One Claude Code at a time, and the grant gone for certain: the stopped one, and every
       // command it started, confirmed gone first. Unconfirmed, nothing replaces it.
-      if (!(await state.stopped()))
+      if (!(await stopped))
         return fail(
           "ORCA could not confirm that the Claude Code holding a revoked host grant, and every command it started, stopped; no new Claude Code is started",
         );
@@ -229,6 +264,12 @@ function restartingClaudeSdkSession(
       try {
         next = await reopen(hooks);
       } catch (error) {
+        // A start that failed after its process began: that process's exit is evidence too.
+        const startExit = startupTermination(error);
+        if (startExit) {
+          startExit.catch(() => undefined);
+          evidence.push(startExit);
+        }
         return fail("Claude Code could not be started again on its transcript after a host grant was revoked", error);
       }
       // The person's model and effort, as they were: a restart never changes them, and an option
@@ -242,6 +283,8 @@ function restartingClaudeSdkSession(
           if (after?.currentValue !== option.currentValue) throw new Error(`${option.id} not restored`);
         }
       } catch (error) {
+        // Its own exit is its evidence; a close that could not confirm it keeps the session's slot.
+        retire(next);
         await next.close().catch(() => undefined);
         return fail("the restarted Claude Code did not take the session's model and effort back", error);
       }
@@ -262,7 +305,7 @@ function restartingClaudeSdkSession(
     cwd: first.cwd,
     acpSessionId: first.acpSessionId,
     closed,
-    terminated: closed,
+    terminated,
     ...(first.promptCapabilities ? { promptCapabilities: first.promptCapabilities } : {}),
     // A typed result (#1137) is fixed for the session: every Claude Code of it starts with it.
     ...(first.structuredOutput !== undefined ? { structuredOutput: first.structuredOutput } : {}),
