@@ -725,7 +725,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
         expect((await journal.state("ws")).entries.mem_2!.text).toBe("text of mem_2");
       });
 
-      it("takes secrets in the shape run redaction does: nested values, numbers and booleans", async () => {
+      it("takes secrets in the shape run redaction does: nested values, numbers and lists", async () => {
         const b = await create();
         // Fixture values, not real secrets: a structured secret, a numeric PIN, a nested list.
         const secrets: unknown[] = [{ api: { token: "nested-zebra-token" } }, 739215, ["listed-zebra-value"]];

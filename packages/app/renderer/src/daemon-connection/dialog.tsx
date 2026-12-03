@@ -8,15 +8,19 @@ import type {
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 import { ConnectionProfiles } from "./profiles.js";
+import type { ConnectionIntent } from "./intent.js";
 import { ConnectedServer } from "./server-update.js";
 
 export function ConnectionDialog({
   bridge,
   target,
+  intent,
   close,
 }: {
   bridge: DaemonConnectionBridge;
   target: DaemonTargetSnapshot;
+  /** Opened for one purpose (#1233): "add-machine" starts in the profiles' Add a machine. */
+  intent?: ConnectionIntent | undefined;
   close(this: void): void;
 }): JSX.Element {
   // A profile's URL is its tunnel's local end: never something to edit or save by hand.
@@ -37,7 +41,8 @@ export function ConnectionDialog({
   useEffect(() => {
     live.current = true;
     const previous = document.activeElement;
-    input.current?.focus();
+    // Adding a machine starts in its editor, which takes focus itself.
+    if (intent !== "add-machine") input.current?.focus();
     return () => {
       live.current = false;
       if (previous instanceof HTMLElement) previous.focus();
@@ -80,7 +85,10 @@ export function ConnectionDialog({
             profiles={bridge.profiles}
             current={target.profile?.id}
             busy={busy}
+            {...(intent === "add-machine" ? { startAddingMachine: true } : {})}
             connect={(id) => void connect({ profile: id })}
+            close={close}
+            epoch={target.epoch}
           />
         )}
         {target.profile && window.orca?.serverUpdate && <ConnectedServer bridge={window.orca.serverUpdate} />}

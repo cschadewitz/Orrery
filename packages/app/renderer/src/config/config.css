@@ -302,6 +302,16 @@
   gap: var(--space-2);
 }
 
+/* Where the host key comes from, typed or advertised by the tailnet (#1229): a plain group. */
+.orca-config__remote-source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 /* type: body */
 .orca-config__remote-check {
   display: flex;

@@ -10,7 +10,7 @@
  * keyboard — and docs/design/40-connection-states.md requires the reason to be *on* the
  * control. In file mode the button is absent instead; that is the caller's decision.
  */
-import type { ButtonHTMLAttributes, JSX, MouseEvent, ReactNode } from "react";
+import type { ButtonHTMLAttributes, JSX, MouseEvent, ReactNode, Ref } from "react";
 import type { TextStyle } from "@orca/design";
 import { textClass } from "./text.js";
 
@@ -28,6 +28,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   disabled?: boolean;
   /** Why it is disabled. Rendered as the button's `title`, so it is reachable on hover and focus. */
   disabledReason?: string;
+  /** The element, for a caller that moves focus to it (React 19 passes `ref` as a prop). */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({

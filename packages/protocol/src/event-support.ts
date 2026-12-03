@@ -18,6 +18,8 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "step.effect.reviewed": { major: 2, minor: 5 },
   // A person's live control of a running agent session (#1144, #1181; held Codex branch block).
   "agent.session.controlled": { major: 2, minor: 70 },
+  // A mark an agent left on the record (#1401; incubating flag `project-memory`).
+  "agent.memory.marked": { major: 2, minor: 16 },
 };
 
 /** Whether a client reading events in `reader` (2.0 when absent) can parse an event of `type`. */

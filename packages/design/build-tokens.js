@@ -311,6 +311,23 @@ export const AGENT_HEALTH_PRESENTATION: Record<AgentHealth, {
 ${presentation(S.agentHealth, true)}
 };
 
+export type HostAgentState = ${union(Object.keys(S.hostAgentState))};
+export const HOST_AGENT_STATES: readonly HostAgentState[] = [${Object.keys(S.hostAgentState).map(quote).join(", ")}] as const;
+/**
+ * An agent's state on a managed server, as that server's own status reports it (#1236): not a
+ * run status and not handshake health. \`unknown\` is first because it is the honest default:
+ * the status could not be read, so nothing is said about any agent there. \`sign-in-unknown\`
+ * is an install that is there and whose sign-in the server could not tell (Claude Code's is
+ * never read). Word and glyph, and no \`fg\`: drawn as a plain \`Chip\`, like a work item's
+ * status, with glyphs reused from the states that mean the same, so nothing new goes into the
+ * symbol faces.
+ */
+export const HOST_AGENT_STATE_PRESENTATION: Record<HostAgentState, {
+  word: string; glyph: string;
+}> = {
+${presentation(S.hostAgentState, true)}
+};
+
 export type StateViewKind = ${union(Object.keys(S.stateView))};
 export const STATE_VIEW_KINDS: readonly StateViewKind[] = [${Object.keys(S.stateView).map(quote).join(", ")}] as const;
 /** The word is the accessible name of the view; 'loading' has no glyph because it draws skeletons. */

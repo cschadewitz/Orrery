@@ -77,6 +77,7 @@ export const NOTIFICATION_METHODS = [
   "workflows.changed",
   "config.changed",
   "plan.changed",
+  "memory.changed",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -92,6 +93,7 @@ export const AGENT_CHANGED = "agent.changed";
 export const WORKFLOWS_CHANGED = "workflows.changed";
 export const CONFIG_CHANGED = "config.changed";
 export const PLAN_CHANGED = "plan.changed";
+export const MEMORY_CHANGED = "memory.changed";
 
 /**
  * What every *run* notification carries: which subscription asked for it, which run it is
@@ -391,6 +393,21 @@ export const PlanChangedParamsSchema = z.object({
 });
 export type PlanChangedParams = z.infer<typeof PlanChangedParamsSchema>;
 
+/**
+ * `memory.changed` - project memory changed (#1397, protocol 2.15; incubating flag
+ * `project-memory`). Store-wide subscriptions only, sent only to a subscriber holding
+ * `memory.read`, and only by a daemon with the flag on. It names no entry, and is sent only for
+ * a change that can alter what that subscriber sees: one touching a shared entry or their own
+ * person's. Another person's own entries are not even heard of. A client re-reads `memory.list`. Like `plan.changed` it hears
+ * this process's writes. A 2.14 client drops it as a method it does not know.
+ */
+export const MemoryChangedParamsSchema = z.object({
+  subscriptionId: z.string(),
+  /** When the change was made, by the daemon's clock. Not a cursor. */
+  at: z.string(),
+});
+export type MemoryChangedParams = z.infer<typeof MemoryChangedParamsSchema>;
+
 /** Each notification method's params schema, so a client can validate one it routed by name. */
 export const NOTIFICATION_PARAMS = {
   [RUN_CHANGED]: RunChangedParamsSchema,
@@ -404,6 +421,7 @@ export const NOTIFICATION_PARAMS = {
   [WORKFLOWS_CHANGED]: WorkflowsChangedParamsSchema,
   [CONFIG_CHANGED]: ConfigChangedParamsSchema,
   [PLAN_CHANGED]: PlanChangedParamsSchema,
+  [MEMORY_CHANGED]: MemoryChangedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -419,6 +437,7 @@ export interface NotificationParamsByMethod {
   "workflows.changed": WorkflowsChangedParams;
   "config.changed": ConfigChangedParams;
   "plan.changed": PlanChangedParams;
+  "memory.changed": MemoryChangedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

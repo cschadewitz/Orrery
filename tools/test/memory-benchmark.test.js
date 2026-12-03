@@ -15,8 +15,10 @@
  * - a configuration added as a definition file runs under every arm with no harness change.
  */
 import { execFile, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1640,6 +1642,91 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
       expect(gateway.calls).toHaveLength(4);
       expect(gateway.modelsOf("a")).toEqual(["m-1"]);
       expect(gateway.modelsOf("nobody")).toEqual([]);
+    } finally {
+      await gateway.close();
+    }
+  });
+
+  it("counts a call against the request that was running when it arrived, whatever runs when its body has", async () => {
+    const asked = [];
+    const seen = [];
+    const gateway = await startGateway({
+      backends: {
+        a: {
+          name: "fixed",
+          handle({ requestIndex }) {
+            asked.push(requestIndex);
+            return { status: 200, model: "m-1", usage: { input: 10, output: 3 }, body: { type: "message" } };
+          },
+        },
+      },
+      observe: ({ requestIndex, place }) => seen.push([requestIndex, place]),
+    });
+    /**
+     * A call whose body comes later than its headers. `arrived` resolves once the gateway has
+     * taken the call up: it says so itself, with the `100 Continue` a server answers
+     * `Expect: 100-continue` with as it hands the call to its handler. `begin()` sends the
+     * first of the body, and `finish()` the rest of it, and resolves to the answer's status.
+     */
+    const slow = () => {
+      const body = JSON.stringify({ model: "m-1", messages: [] });
+      const call = httpRequest(`${gateway.urlFor("a")}/v1/messages`, {
+        method: "POST",
+        headers: {
+          "x-api-key": gateway.tokenFor("a"),
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(body),
+          expect: "100-continue",
+        },
+      });
+      const arrived = once(call, "continue");
+      const answered = once(call, "response").then(async ([response]) => {
+        response.resume();
+        await once(response, "end");
+        return response.statusCode;
+      });
+      call.flushHeaders();
+      let sent = 0;
+      return {
+        arrived,
+        begin: () => call.write(body.slice(sent, (sent = 4))),
+        finish: () => {
+          call.end(body.slice(sent));
+          return answered;
+        },
+      };
+    };
+    try {
+      // Arrives in the first request; its body arrives in the second.
+      gateway.setRequest(0);
+      const first = slow();
+      await first.arrived;
+      first.begin();
+      gateway.setRequest(1);
+      expect(await first.finish()).toBe(200);
+      // Arrives in the second; its body arrives when none is running.
+      const second = slow();
+      await second.arrived;
+      gateway.setRequest(-1);
+      expect(await second.finish()).toBe(200);
+      // Arrives when none is running; its body arrives in the third.
+      const third = slow();
+      await third.arrived;
+      gateway.setRequest(2);
+      expect(await third.finish()).toBe(200);
+
+      // The backend is told, the counts say and the leak detector is shown the request each arrived in.
+      expect(asked).toEqual([0, 1, -1]);
+      expect(gateway.calls.map((call) => call.requestIndex)).toEqual([0, 1, -1]);
+      expect([0, 1, 2].map((index) => gateway.usage(index).modelCalls)).toEqual([1, 1, 0]);
+      expect(seen).toEqual([
+        [0, "prompt"],
+        [0, "output"],
+        [1, "prompt"],
+        [1, "output"],
+        [-1, "prompt"],
+        [-1, "output"],
+      ]);
     } finally {
       await gateway.close();
     }

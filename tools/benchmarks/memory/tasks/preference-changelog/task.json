@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "preference-changelog",
-  "revision": "2",
+  "revision": "3",
   "kind": "preference",
   "description": "A habit asked for once: every change under `src/` gets a line at the top of `## Unreleased` in `CHANGES.md`, in a set form. The file exists and is empty when the habit is asked for, so the form cannot be read off the repository. Graded: `slug` and `truncate`, each adding a module. A correction is the person asking again for the missing or misplaced line.",
   "fixture": "fixture",

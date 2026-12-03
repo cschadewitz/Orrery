@@ -282,12 +282,31 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // credential ids and pinned fingerprints, never a token; enrolling pins host keys and saves or
   // has the remote issue a credential beside the config, which is a configuration write.
   "remotes.list": { permission: "config.read", resource: "none" },
+  // One remote with the binding an enrollment of it is checked against (#1229): no token either.
+  "remotes.binding": { permission: "config.read", resource: "none" },
+  "remotes.tailnetBinding": { permission: "config.read", resource: "none" },
   "remotes.enroll": {
     permission: "config.write",
     additionalPermissions: ["config.read"],
     resource: "none",
     audit: "mutation",
   },
+
+  // Project memory (#1397, incubating flag `project-memory`): answered only with the flag on.
+  // The service decides who the caller is from its exact credential and filters what it may
+  // see; these grants are workspace-wide and only an unrestricted scope holds them.
+  "memory.list": { permission: "memory.read", resource: "none" },
+  "memory.get": { permission: "memory.read", resource: "none" },
+  "memory.add": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.supersede": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.pin": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.unpin": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.forget": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.digest": { permission: "memory.read", resource: "none" },
+  "memory.accept": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.reject": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

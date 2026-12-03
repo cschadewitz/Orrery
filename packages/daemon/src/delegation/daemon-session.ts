@@ -164,6 +164,22 @@ export interface DelegationTransport {
 }
 
 export interface OpenDaemonSessionOptions {
+  /**
+   * Check, before the session is returned, that the remote has the agent's workflow: set for a
+   * pool member picked for this open (#1237), so a member without it is refused while another
+   * can take the step. Never for a retry bound to its member: that recovers the run it already
+   * admitted there, even after the workflow has left the catalog.
+   */
+  requireWorkflow?: boolean;
+  /**
+   * Set for a pool member picked for this open (#1237): throws once that member has begun
+   * draining. A new reservation then stays `reserved` until this is asked, immediately before
+   * its first `runs.admit` is written (for a protected task, after the hello on the connection
+   * the admission goes on). If it throws, nothing was ever sent under the reservation: it is
+   * released, so no receipt binds the step to the member. Once an admission may have been sent
+   * the receipt is kept, and a replay of it is not asked again. Never for a bound retry.
+   */
+  beforeAdmit?: () => void;
   agent: AgentSpec;
   /** The host the step's deliverables are collected on; artifacts are written there. */
   host: AgentHost;
@@ -373,6 +389,13 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
         `The credential for ${options.remoteName} may not start runs there. Issue one with the client preset.`,
         { principal: discovery.principalId },
       );
+    // A pool member (#1237) is asked for the agent's workflow now, while the step can still go
+    // to another member; a profile: remote is refused at admission as ever. A credential that
+    // may not read workflows there leaves it to admission.
+    if (options.requireWorkflow && options.agent.workflow && discovery.operations.includes("workflows.get"))
+      await client.call("workflows.get", { id: options.agent.workflow }).catch((e: unknown) => {
+        throw fault(e);
+      });
     const session = new DaemonSession(
       options,
       client,
@@ -818,6 +841,9 @@ class DaemonSession implements AgentSession {
     wait: (what: string) => Promise<void>,
   ): Promise<DelegationReceipt | undefined> {
     if (!(await this.enrollmentGate(reserved, wait))) return undefined;
+    // A fresh pool pick (#1237) stays reserved until `beforeAdmit` has passed, immediately
+    // before the first send (after a protected task's hello): see `submit`.
+    if (this.options.beforeAdmit) return this.submit(reserved, task, deadline, signal, this.options.beforeAdmit);
     const { previous: _p, version: _v, updatedAt: _u, ...rest } = reserved;
     const submitting = this.store({ ...rest, state: "submitting" });
     return this.submit(submitting, task, deadline, signal);
@@ -937,7 +963,13 @@ class DaemonSession implements AgentSession {
    * connection and a new check. As a backstop the admission's params are strict, so a daemon
    * that does not know `protectedValues` refuses it rather than admitting it.
    */
-  private async admitProtected(params: unknown, deadline: number, signal?: AbortSignal): Promise<unknown> {
+  private async admitProtected(
+    params: unknown,
+    deadline: number,
+    signal?: AbortSignal,
+    /** Runs after the hello's checks and before `runs.admit` is written; throws to send nothing. */
+    beforeSend?: () => void,
+  ): Promise<unknown> {
     return this.client.onOneConnection(async (call) => {
       const hello = HelloResultSchema.parse(
         await call("hello", { client: "orca-daemon/delegation", ...helloOffer() }, this.bounded(deadline, signal)),
@@ -954,17 +986,77 @@ class DaemonSession implements AgentSession {
           "protocol",
           `The daemon on ${this.options.remoteName} no longer takes a protected task (its hello does not list \`sensitiveVars\` and \`protectedValues\` in admitFields). Nothing was sent; update ORCA there.`,
         );
+      beforeSend?.();
       return call("runs.admit", params, this.bounded(deadline, signal));
     });
   }
 
   /** Send the receipt's admission (same key every time) until it is accepted; `admitted` after. */
   private async submit(
-    receipt: DelegationReceipt,
+    given: DelegationReceipt,
     task: DelegatedTask,
     deadline: number,
     signal?: AbortSignal,
+    /**
+     * Set for a fresh pool pick (#1237): `given` is still `reserved`, and becomes `submitting`
+     * only once this check passes, immediately before the first `runs.admit` is written (for a
+     * protected task, after its hello). Until then nothing was ever sent under the receipt, so
+     * a refusal, or any other way out before that send, releases it; once promoted, the receipt
+     * is kept and settled as any other.
+     */
+    beforeAdmit?: () => void,
   ): Promise<DelegationReceipt> {
+    let receipt = given;
+    let reserved = beforeAdmit !== undefined;
+    const release = () => {
+      if (!reserved) return;
+      reserved = false;
+      this.options.receipts.unreserve(receipt);
+    };
+    const promoteNow = () => {
+      if (!reserved) return;
+      try {
+        beforeAdmit!();
+      } catch (error) {
+        release();
+        throw error;
+      }
+      const { previous: _p, version: _v, updatedAt: _u, ...rest } = receipt;
+      receipt = this.store({ ...rest, state: "submitting" });
+      reserved = false;
+    };
+    try {
+      return await this.submitPromoted(
+        () => receipt,
+        task,
+        deadline,
+        signal,
+        promoteNow,
+        () => reserved,
+      );
+    } catch (error) {
+      // Leaving before the first send: nothing was sent under the reservation.
+      if (reserved)
+        try {
+          release();
+        } catch (releaseError) {
+          if (!(releaseError instanceof ReceiptConflict)) throw releaseError;
+        }
+      throw error;
+    }
+  }
+
+  private async submitPromoted(
+    current: () => DelegationReceipt,
+    task: DelegatedTask,
+    deadline: number,
+    signal: AbortSignal | undefined,
+    /** Promotes a still-reserved receipt right before the first send; nothing otherwise. */
+    promoteNow: () => void,
+    /** The receipt is still reserved: nothing was sent under it yet. */
+    unsent: () => boolean,
+  ): Promise<DelegationReceipt> {
+    const receipt = current();
     const promptVar = this.options.agent.promptVar ?? "prompt";
     if (task.sensitive && !this.takesSensitive)
       throw delegationRefusal(
@@ -992,17 +1084,21 @@ class DaemonSession implements AgentSession {
         "protocol",
         `The daemon on ${this.options.remoteName} no longer takes a run origin, which this step's earlier admission stated. Nothing was sent; update ORCA there to settle the step.`,
       );
-    const admitted = (runId: string) => this.store({ ...receipt, state: "admitted", remoteRunId: runId });
+    const admitted = (runId: string) => this.store({ ...current(), state: "admitted", remoteRunId: runId });
+    const cancelled = () => {
+      if (unsent()) throw new OrcaError("CANCELLED", "cancelled before the remote run was admitted");
+      return this.abandon(current(), deadline);
+    };
     for (let attempt = 0; ; attempt++) {
-      if (signal?.aborted) return this.abandon(receipt, deadline);
+      if (signal?.aborted) return cancelled();
       try {
         // The capability seen at open may not be the daemon's now (a restart, an update or a
         // downgrade since): a protected task goes only on a connection whose daemon has just
         // said, on that connection, that it is the enrolled one and takes it.
         let answer = RunsAdmitResultSchema.parse(
           task.sensitive
-            ? await this.admitProtected(params, deadline, signal)
-            : await this.client.call("runs.admit", params, this.bounded(deadline, signal)),
+            ? await this.admitProtected(params, deadline, signal, promoteNow)
+            : await (promoteNow(), this.client.call("runs.admit", params, this.bounded(deadline, signal))),
         );
         // A prepared or recoverable admission settles through its receipt, never a new submit;
         // a recoverable failure's reserved run id is followed only once reconcile accepts it.
@@ -1010,7 +1106,7 @@ class DaemonSession implements AgentSession {
           // A ref that moved after the remote checked it (#956) is final: nothing will ever be
           // created under this key, so the receipt is settled and the step refused at once.
           if (answer.state === "recoverable-failure" && refusedFinally(answer)) {
-            this.store({ ...receipt, state: "settled", outcome: "never-admitted" });
+            this.store({ ...current(), state: "settled", outcome: "never-admitted" });
             throw delegationRefusal(
               this.options.profile,
               "git-ref",
@@ -1019,7 +1115,7 @@ class DaemonSession implements AgentSession {
             );
           }
           await sleep(this.pollMs, signal);
-          if (signal?.aborted) return this.abandon(receipt, deadline);
+          if (signal?.aborted) return this.abandon(current(), deadline);
           if (this.clock.now() > deadline)
             throw new OrcaError(
               "STEP_TIMEOUT",
@@ -1046,7 +1142,7 @@ class DaemonSession implements AgentSession {
         // Another session moved the receipt on: back to the outer re-read before anything else
         // is sent.
         if (error instanceof ReceiptConflict || error instanceof OrcaError) throw error;
-        if (signal?.aborted) return this.abandon(receipt, deadline);
+        if (signal?.aborted) return cancelled();
         if (error instanceof RemoteFault) {
           if (error.code === "AUTH_FORBIDDEN" && /scope/i.test(error.message))
             throw delegationRefusal(

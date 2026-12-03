@@ -8,6 +8,7 @@
  *     system, validate their front matter, and record them
  *  5. if something is missing, send a follow-up prompt (bounded)
  */
+import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
 import type { AgentSession, CodeReviewTarget, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
 import {
@@ -328,14 +329,45 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   // The run's template pack (#191), when it chose one: `<pack>/<id>` wins over `<id>`.
   const pack = ctx.run.state.run.overrides?.templatePack;
   const body = spec.template ? ctx.templates.get(spec.template, pack ? { pack } : {}).body : (spec.prompt ?? "");
+  // Project memory (#1396): composed once for the step. A delegated worker (`orca-daemon`) is
+  // told nothing: delegation is #1410's. The brief never passes through the template engine: a
+  // template that places `{{ memory }}` places a one-off mark, and the brief replaces the first
+  // mark after rendering (any other copy of it is dropped), so a filter or a repeat cannot
+  // transform or duplicate it. A template that places none gets it after its task. Never part
+  // of the context conditions, routing or inputs read. Without the flag `memory` is not set.
+  const delegated = ctx.agents.resolve(spec.agent).agent.type === "orca-daemon";
+  const brief = ctx.memoryBrief && !delegated ? await ctx.memoryBrief() : undefined;
+  const mark = brief ? `[[orca-memory-${randomBytes(12).toString("hex")}]]` : undefined;
+  const memory = ctx.memoryBrief ? { memory: mark ?? "" } : {};
+  const renderRaw = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
+    (await ctx.render(body, { ...extra, deliverables, ...memory, ...(revision ? { revision } : {}) })).trim();
+  const place = (raw: string): { text: string; placed: boolean } => {
+    if (!mark || !brief) return { text: raw, placed: false };
+    const at = raw.indexOf(mark);
+    if (at < 0) return { text: raw, placed: false };
+    return {
+      text:
+        raw.slice(0, at) +
+        brief.text +
+        raw
+          .slice(at + mark.length)
+          .split(mark)
+          .join(""),
+      placed: true,
+    };
+  };
   const renderTask = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
-    (await ctx.render(body, { ...extra, deliverables, ...(revision ? { revision } : {}) })).trim();
-  const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
-    (await renderTask(revision)) +
-    "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
-    ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
-    "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
-    renderDeliverablesBlock(deliverables);
+    place(await renderRaw(revision)).text;
+  const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) => {
+    const task = place(await renderRaw(revision));
+    return (
+      (task.placed || !brief ? task.text : `${task.text}\n\n${brief.text}`) +
+      "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
+      ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
+      "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
+      renderDeliverablesBlock(deliverables)
+    );
+  };
   const revisionHandoff = await ctx.revisionInput?.claim(renderPrompt);
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());
 
@@ -368,8 +400,15 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           stepRunId: ctx.step.id,
           sessionId: session.id,
           promptHash: sha256(prompt),
-          promptPreview: revisionHandoff ? "[REDACTED]" : prompt.slice(0, 400),
+          // A prompt rendered with a brief is withheld whole: the brief's text, or any part of it a
+          // template transformed, stays out of every public projection.
+          promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          // What this turn was actually sent: a receipt only when these bytes hold the brief
+          // (a follow-up prompt does not), never the text.
+          ...(brief && prompt.includes(brief.text)
+            ? { memory: { entries: [...brief.entries], hash: brief.hash } }
+            : {}),
         },
       });
 
