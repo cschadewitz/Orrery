@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
+import { memoryEntries, memorySessionPlace, OrcaError } from "@orca/core";
 import { memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
 import {
   briefScope,
@@ -413,6 +413,73 @@ describe("who hears of a change (#1397)", () => {
   });
 });
 
+describe("an agent's proposal (#1401)", () => {
+  const proposal = { kind: "lesson" as const, text: "The suite needs a warm cache." };
+
+  it("is the run person's own proposal: a shared-only reader never lists it", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    await run(stores, "run_p", { actor: OWNER });
+    const entry = await memory.proposeFromRun("run_p", "claude-code", memorySessionPlace(WORKSPACE), proposal);
+    expect(entry).toMatchObject({
+      status: "proposed",
+      trust: "inferred",
+      owner: { kind: "user", principal: OWNER },
+      visibility: "private",
+      place: { kind: "project", workspace: WORKSPACE },
+      sources: [{ kind: "run", ref: "run_p" }],
+      origin: { kind: "agent", actor: "claude-code", runId: "run_p" },
+    });
+    expect((await memory.list(owner)).map((e) => e.id)).toContain(entry.id);
+    // `client` reads shared entries only: the proposal, its text and its run are not among them.
+    const seen = JSON.stringify(await memory.list(client));
+    expect(seen).not.toContain(entry.id);
+    expect(seen).not.toContain("warm cache");
+    expect(seen).not.toContain("run_p");
+    expect(await code(memory.get(client, entry.id))).toBe("not-found");
+    // Nor does any brief or search tell it while it waits for a person.
+    const at = memorySessionPlace(WORKSPACE);
+    expect(await memory.briefForRun("run_p", at, { allowPrivate: true })).toBeUndefined();
+    expect((await memory.searchForRun("run_p", at, { query: "cache", allowPrivate: true })).entries).toEqual([]);
+  });
+
+  it("is refused for a run that works for nobody", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    await run(stores, "run_bot", { actor: "adapter-bot" });
+    expect(await code(memory.proposeFromRun("run_bot", "x", memorySessionPlace(WORKSPACE), proposal))).toBe(
+      "not-a-person",
+    );
+    expect(await code(memory.proposeFromRun("run_none", "x", memorySessionPlace(WORKSPACE), proposal))).toBe(
+      "not-a-person",
+    );
+    expect(memoryEntries(await stores.memory!.state(WORKSPACE))).toEqual([]);
+  });
+
+  it("writes nothing when its guard refuses under the lock, even after a delay in line", async () => {
+    const stores = sealedStores();
+    const journal = stores.memory!;
+    // A slow journal: each append waits in line before it starts.
+    const append = journal.append.bind(journal);
+    journal.append = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return append(...args);
+    };
+    const memory = service(stores);
+    await run(stores, "run_g", { actor: OWNER });
+    const call = new AbortController();
+    const pending = memory.proposeFromRun("run_g", "x", memorySessionPlace(WORKSPACE), proposal, {
+      guard: () => {
+        if (call.signal.aborted) throw new Error("the call ended before it was written");
+      },
+    });
+    // The turn ends while the append waits.
+    call.abort();
+    await expect(pending).rejects.toThrow(/ended before it was written/);
+    expect(memoryEntries(await journal.state(WORKSPACE))).toEqual([]);
+  });
+});
+
 describe("where an entry is kept", () => {
   let dir: string;
   beforeEach(async () => {
@@ -539,5 +606,13 @@ describe("briefScope (#1396)", () => {
     expect(scope({ memory: { search: true } }, { search: false }).search).toBe(false);
     expect(scope({ memory: { search: true } }, undefined).search).toBe(false);
     expect(scope(undefined, { search: true }).search).toBe(false);
+  });
+
+  it("allows marks and proposals only when both opt in, apart from search (#1401)", () => {
+    expect(scope({ memory: { marks: true } }, { marks: true }).marks).toBe(true);
+    expect(scope({ memory: { marks: true } }, { marks: true }).search).toBe(false);
+    expect(scope({ memory: {} }, { marks: true }).marks).toBe(false);
+    expect(scope({ memory: { marks: true } }, { marks: false }).marks).toBe(false);
+    expect(scope(undefined, { marks: true }).marks).toBe(false);
   });
 });

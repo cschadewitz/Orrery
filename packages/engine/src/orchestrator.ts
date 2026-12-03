@@ -7,7 +7,12 @@
  */
 import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import type { MemoryBriefSource } from "./memory/service.js";
-import { memorySearchServer, type MemorySearchRun, type MemorySearchSource } from "./memory/search-tool.js";
+import {
+  memoryToolsServer,
+  type MemoryProposal,
+  type MemorySearchRun,
+  type MemoryToolsSource,
+} from "./memory/memory-tools.js";
 import { ConfigurationGenerations, type GenerationMaterial } from "./configuration-generation.js";
 import { configuredGenerationSecrets, launchProvenance } from "./configuration-provenance.js";
 
@@ -22,6 +27,7 @@ import {
   secretHostBinding,
   startupTermination,
   type AgentHost,
+  type LocalMcpServer,
   type CapabilityUse,
   type CapabilityUseCheck,
   type AgentSession,
@@ -88,7 +94,13 @@ import {
   type Workspace,
   type SecretRef,
 } from "@orca/core";
-import { featureEnabled, reduceRun, type OrcaConfig } from "@orca/core";
+import {
+  featureEnabled,
+  MEMORY_MARK_LABEL_CHARS,
+  MEMORY_MARK_LINE_CHARS,
+  reduceRun,
+  type OrcaConfig,
+} from "@orca/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
 import {
   DEFAULT_LEASE_TTL_MS,
@@ -546,6 +558,9 @@ function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
 }
 
+/** A memory tool's opt-in was turned off while its write waited: nothing was written. */
+class MemoryToolOff extends Error {}
+
 export class Orchestrator {
   runtimeActivity?: ExecutionActivity;
   get attachedExecutionCount(): number {
@@ -600,10 +615,11 @@ export class Orchestrator {
    */
   memoryBrief: MemoryBriefSource | undefined;
   /**
-   * Answers a step's `memory_search` calls (#1398). Set by `orca serve` with project memory on;
-   * unset, no session is offered the tool.
+   * Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
+   * `memory_propose` (#1401). Set by `orca serve` with project memory on; unset, no session is
+   * offered them, and each is offered only where the source says the run may use it.
    */
-  memorySearch: MemorySearchSource | undefined;
+  memoryTools: MemoryToolsSource | undefined;
   readonly plan: PlanService;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -3091,11 +3107,91 @@ export class Orchestrator {
     void session.closed.then(stop, stop);
   }
 
-  /** The `memory_search` server for a session of run `rc`, scoped like the run's brief (#1398). */
-  private memorySearchServerFor(rc: RunContext, source: MemorySearchSource) {
-    return memorySearchServer((query, limit, signal) =>
-      source.search({ runId: rc.id, run: this.memorySearchRun(rc), query, limit, signal }),
-    );
+  /**
+   * The project memory server for a session of run `rc` by agent `agentId` (#1398, #1401), with
+   * the tools the source offers the run now, or nothing. Each call asks the source again.
+   */
+  private memoryToolServers(
+    rc: RunContext,
+    agentId: string,
+    current: { step: StepRun },
+    sessionId: () => string,
+  ): LocalMcpServer[] | undefined {
+    const source = this.memoryTools;
+    if (!source) return undefined;
+    const offered = source.offered(this.memorySearchRun(rc));
+    if (!offered.search && !offered.marks) return undefined;
+    const marksOn = () => source.offered(this.memorySearchRun(rc)).marks;
+    const clip = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
+    return [
+      memoryToolsServer({
+        ...(offered.search
+          ? {
+              search: (query: string, limit: number | undefined, signal: AbortSignal) =>
+                source.search({ runId: rc.id, run: this.memorySearchRun(rc), query, limit, signal }),
+            }
+          : {}),
+        ...(offered.marks
+          ? {
+              // A mark is agent output: redacted as the run's log is, and kept on the step only.
+              // Written under the run's write lock only while the call, its turn and the opt-in hold.
+              mark: async (mark: { label: string; line?: string | undefined }, commit: () => void) => {
+                if (!marksOn()) return "off" as const;
+                const label = clip(rc.redactSecrets(mark.label), MEMORY_MARK_LABEL_CHARS);
+                const line =
+                  mark.line === undefined ? undefined : clip(rc.redactSecrets(mark.line), MEMORY_MARK_LINE_CHARS);
+                try {
+                  await rc.emit(
+                    {
+                      type: "agent.memory.marked",
+                      payload: {
+                        stepRunId: current.step.id,
+                        sessionId: sessionId(),
+                        label,
+                        ...(line !== undefined && line !== "" ? { line } : {}),
+                      },
+                    },
+                    async () => {
+                      if (!marksOn()) throw new MemoryToolOff();
+                      commit();
+                    },
+                  );
+                } catch (error) {
+                  if (error instanceof MemoryToolOff) return "off" as const;
+                  throw error;
+                }
+                return "recorded" as const;
+              },
+              // A proposal is agent output too: its text redacted, a topic holding a secret dropped.
+              propose: async (note: MemoryProposal, commit: () => void) => {
+                if (!marksOn()) return "off" as const;
+                const topic = note.topic !== undefined && !rc.holdsProtectedValue(note.topic) ? note.topic : undefined;
+                try {
+                  const proposed = await source.propose({
+                    runId: rc.id,
+                    run: this.memorySearchRun(rc),
+                    agentId,
+                    note: {
+                      kind: note.kind,
+                      text: rc.redactSecrets(note.text),
+                      ...(note.why !== undefined ? { why: rc.redactSecrets(note.why) } : {}),
+                      ...(topic !== undefined ? { topic } : {}),
+                    },
+                    guard: () => {
+                      if (!marksOn()) throw new MemoryToolOff();
+                      commit();
+                    },
+                  });
+                  return proposed ?? ("off" as const);
+                } catch (error) {
+                  if (error instanceof MemoryToolOff) return "off" as const;
+                  throw error;
+                }
+              },
+            }
+          : {}),
+      }),
+    ];
   }
 
   /** The `memory` settings run `rc` was admitted under, as the brief reads them. */
@@ -3284,13 +3380,14 @@ export class Orchestrator {
         cwd: rc.workspace.cwd,
         logger: rc.logger,
         clock: this.clock,
-        // ORCA's own `memory_search` (#1398): scoped to this run like its brief; a delegated
-        // worker gets neither. The session offers it only to an agent that takes relayed servers.
-        // Only where the source offers it (`orca serve`: the run was admitted with `memory.search`
-        // on and it is on now); each call is checked again.
-        ...(this.memorySearch && agent.type !== "orca-daemon" && this.memorySearch.offered(this.memorySearchRun(rc))
-          ? { localMcpServers: [this.memorySearchServerFor(rc, this.memorySearch)] }
-          : {}),
+        // ORCA's own project memory tools (#1398, #1401), only those the source offers the run
+        // (`orca serve`: admitted with the opt-in on, and on now; each call checks again). Never
+        // for a delegated worker; the session offers them only to an agent that takes relayed servers.
+        ...(() => {
+          if (agent.type === "orca-daemon") return {};
+          const servers = this.memoryToolServers(rc, agent.id, current, () => session.id);
+          return servers ? { localMcpServers: servers } : {};
+        })(),
         // Secret references are read on the session's own host, at this open, every time (#336).
         secrets: registry.secrets(),
         ...(this.secretUse

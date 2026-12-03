@@ -22,7 +22,7 @@ import {
   MemoryService,
   memorySearchServer,
   Orchestrator,
-  type MemorySearchSource,
+  type MemoryToolsSource,
 } from "../src/index.js";
 
 const WORKSPACE = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -95,12 +95,16 @@ edges: [{ from: work, to: done }]
 describe("memory_search in an agent step", () => {
   it("is offered to a local agent's session while a source is set, scoped to its run, and never to a delegated worker", async () => {
     const { orchestrator, opened } = fixture();
-    const search = vi.fn<MemorySearchSource["search"]>(async (call) => ({
+    const search = vi.fn<MemoryToolsSource["search"]>(async (call) => ({
       text: `found for ${call.query}`,
       entries: [],
       omitted: 0,
     }));
-    orchestrator.memorySearch = { offered: () => true, search };
+    orchestrator.memoryTools = {
+      offered: () => ({ search: true, marks: false }),
+      search,
+      propose: async () => undefined,
+    };
     const local = await orchestrator.startAndRun({ workflowId: "to-local-a" });
     expect(local.run.status, JSON.stringify(local.run.error)).toBe("completed");
     await orchestrator.startAndRun({ workflowId: "to-remote-a" });
@@ -120,8 +124,8 @@ describe("memory_search in an agent step", () => {
     const { orchestrator, opened } = fixture();
     await orchestrator.startAndRun({ workflowId: "to-local-a" });
     expect(opened[0]!.localMcpServers).toBeUndefined();
-    const offered = vi.fn(() => false);
-    orchestrator.memorySearch = { offered, search: async () => undefined };
+    const offered = vi.fn(() => ({ search: false, marks: false }));
+    orchestrator.memoryTools = { offered, search: async () => undefined, propose: async () => undefined };
     await orchestrator.startAndRun({ workflowId: "to-local-a" });
     expect(opened[1]!.localMcpServers).toBeUndefined();
     // A run admitted under no configuration generation has no admitted settings.

@@ -240,6 +240,62 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
     ]);
   });
 
+  it("gives the exception to memory_mark too, and tells the tool its turn (#1401)", async () => {
+    const seen: unknown[] = [];
+    const recorded: string[] = [];
+    const server: LocalMcpServer = {
+      ...localServer(),
+      tools: [{ name: "memory_mark", description: "Mark.", inputSchema: { type: "object" } }],
+      async call(tool, _args, _signal, context) {
+        seen.push({ tool, turnId: context?.turnId });
+        return { content: [{ type: "text", text: "marked" }] };
+      },
+    };
+    const t = await setup({
+      local: [server],
+      permissions: { default: "deny", rules: [] },
+      onPermission: (info) => recorded.push(info.decision),
+    });
+    const [answer] = await t.turn([call("memory_mark", { label: "x" })]);
+    expect(answer).toEqual({ content: [{ type: "text", text: "marked" }] });
+    expect(seen).toEqual([{ tool: "memory_mark", turnId: expect.any(String) }]);
+    expect(recorded).toEqual(["mcp:orca"]);
+  });
+
+  it("reports a write that landed after the deadline as done, and writes nothing once the call ended (#1401)", async () => {
+    const written: string[] = [];
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const writer: LocalMcpServer = {
+      ...localServer(),
+      timeoutMs: 150,
+      tools: [
+        { name: "memory_mark", description: "Committed at once, lands late.", inputSchema: { type: "object" } },
+        { name: "memory_propose", description: "Waits in line past its deadline.", inputSchema: { type: "object" } },
+      ],
+      async call(tool, _args, _signal, context) {
+        if (tool === "memory_mark") {
+          context?.committing?.();
+          await wait(400);
+          written.push("mark");
+          return { content: [{ type: "text", text: "marked" }] };
+        }
+        await wait(400);
+        context?.committing?.(); // the call has ended: this throws and nothing is written
+        written.push("proposal");
+        return { content: [{ type: "text", text: "proposed" }] };
+      },
+    };
+    const t = await setup({ local: [writer] });
+    const [mark, proposal] = await t.turn([call("memory_mark", { label: "x" }), call("memory_propose", {})]);
+    expect(mark).toEqual({ content: [{ type: "text", text: "marked" }] });
+    expect(proposal).toEqual({
+      content: [{ type: "text", text: "memory_propose did not answer: the request's deadline passed" }],
+      isError: true,
+    });
+    await wait(500);
+    expect(written).toEqual(["mark"]);
+  });
+
   it("refuses a call outside the turn, and records it", async () => {
     const calls: unknown[] = [];
     const recorded: string[] = [];

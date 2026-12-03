@@ -230,6 +230,11 @@ export const OrcaConfigSchema = z
          * (#1398). A separate disclosure path from the brief, so off unless the owner opts in.
          */
         search: z.boolean().default(false),
+        /**
+         * Whether agent steps may leave marks on the record and propose notes, with ORCA's
+         * `memory_mark` and `memory_propose` tools (#1401). Off unless the owner opts in.
+         */
+        marks: z.boolean().default(false),
       })
       .optional(),
   })

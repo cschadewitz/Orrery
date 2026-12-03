@@ -61,7 +61,7 @@ import { processCleanup } from "./process-cleanup.js";
 import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import {
   createMcpRelay,
-  ORCA_MEMORY_SEARCH,
+  isOrcaMemoryTool,
   type LocalMcpServer,
   type McpRelay,
   type McpRelayCall,
@@ -853,15 +853,11 @@ async function openPlanned(
       logger.debug("mcp permission", { server: call.server, method: call.method, decision });
     };
     if (sessionLive.signal.aborted) throw new Error("the session has ended");
-    if (
-      call.local &&
-      call.method === "tools/call" &&
-      call.server === ORCA_MEMORY_SEARCH.server &&
-      call.tool === ORCA_MEMORY_SEARCH.tool
-    ) {
-      // Project memory search (#1398), and only it: the owner opted in to it (`memory.search`), so
-      // ORCA allows it by default. An explicit deny rule (or a protected location) still refuses it,
-      // read now and again at the handoff. Only in the live turn, recorded on the step.
+    if (call.local && call.method === "tools/call" && isOrcaMemoryTool(call.server, call.tool)) {
+      // ORCA's own project memory tools (#1398, #1401), and only those: the owner opted in to each
+      // (`memory.search`, `memory.marks`) before it was offered, so ORCA allows it by default. An
+      // explicit deny rule (or a protected location) still refuses it, read now and again at the
+      // handoff. Only in the live turn, recorded on the step.
       const title = `${call.server}: ${call.tool}`;
       const turn = activeTurn;
       if (!turn || turn.abort.signal.aborted) {
@@ -895,6 +891,7 @@ async function openPlanned(
       record(title, "orca");
       return {
         signal: turn.abort.signal,
+        turnId: turn.id,
         dispatch: check,
         recheck: async () => {
           if (await denied()) {

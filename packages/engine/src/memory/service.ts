@@ -87,6 +87,8 @@ export interface MemoryBriefConfig {
   readonly briefTokens?: number | undefined;
   /** Whether steps may call `memory_search` (#1398). */
   readonly search?: boolean | undefined;
+  /** Whether steps may call `memory_mark` and `memory_propose` (#1401). */
+  readonly marks?: boolean | undefined;
 }
 
 /** Composes the project memory brief for one agent step (#1396). */
@@ -104,7 +106,7 @@ export type MemoryBriefSource = (step: {
 /**
  * What a step's brief may cover, from the run's admitted settings and the live ones: never wider
  * than either. A repo only when both name the same repository; private entries only when both
- * allow them; the smaller budget; `memory_search` (#1398) only when both opt in. A run with no
+ * allow them; the smaller budget; `memory_search` (#1398), and marks and proposals (#1401), only when both opt in. A run with no
  * admitted settings gets no repo, no private entries and no search, so a configuration changed after admission narrows a brief and never widens it.
  */
 export function briefScope(
@@ -112,7 +114,7 @@ export function briefScope(
   run: { memory?: MemoryBriefConfig | undefined } | undefined,
   live: MemoryBriefConfig | undefined,
   defaultBudget: number,
-): { place: MemorySessionPlace; allowPrivate: boolean; budgetTokens: number; search: boolean } {
+): { place: MemorySessionPlace; allowPrivate: boolean; budgetTokens: number; search: boolean; marks: boolean } {
   const admitted = run?.memory;
   const runRepo = repoIdentity(admitted?.repo);
   const liveRepo = repoIdentity(live?.repo);
@@ -122,6 +124,7 @@ export function briefScope(
     allowPrivate: admitted?.privateEntries === true && live?.privateEntries === true,
     budgetTokens: Math.min(admitted?.briefTokens ?? defaultBudget, live?.briefTokens ?? defaultBudget),
     search: admitted?.search === true && live?.search === true,
+    marks: admitted?.marks === true && live?.marks === true,
   };
 }
 
@@ -299,6 +302,60 @@ export class MemoryService {
   ): Promise<MemorySearchResult> {
     const scoped = await this.forRun(runId, place);
     return searchMemory(scoped.entries, { ...options, now: this.clock.isoNow() });
+  }
+
+  /**
+   * A note an agent step of run `runId` proposes with `memory_propose` (#1401): always a
+   * proposal, private, inferred, placed where the run works (its repo when the run's scope names
+   * one, else the project), and sourced to the run. It stays in the run's own audience until a
+   * person accepts it: it is the own entry of the person the run works for, so no other reader
+   * lists it, and a run that works for nobody (a bounded client's, a delegated one) cannot
+   * propose at all. The caller redacts the text first; the agent's output is untrusted.
+   * `options.guard` runs under the journal's lock just before the write.
+   */
+  async proposeFromRun(
+    runId: string,
+    agentId: string,
+    place: MemorySessionPlace,
+    write: { kind: MemoryKind; text: string; why?: string | undefined; topic?: string | undefined },
+    options: MemoryAppendOptions = {},
+  ): Promise<MemoryEntry> {
+    this.open();
+    const kind = MemoryKindSchema.parse(write.kind);
+    const topic = write.topic === undefined ? undefined : MemoryTopicSchema.parse(write.topic);
+    const person = await this.personForRun(runId);
+    if (person === undefined)
+      return refuse("not-a-person", "only a run working for a person may propose a note", { runId });
+    const now = this.clock.isoNow();
+    const origin = { kind: "agent" as const, actor: agentId, runId };
+    const entry: MemoryEntry = {
+      id: newId("mem", this.clock.now()),
+      kind,
+      owner: { kind: "user", principal: person },
+      place:
+        place.repo !== undefined ? { kind: "repo", repo: place.repo } : { kind: "project", workspace: place.workspace },
+      text: write.text,
+      ...(write.why !== undefined ? { why: write.why } : {}),
+      ...(topic !== undefined ? { topic } : {}),
+      sources: [{ kind: "run", ref: runId, at: now }],
+      trust: "inferred",
+      level: "L1",
+      status: "proposed",
+      visibility: "private",
+      validFrom: now,
+      supersedes: [],
+      copies: [],
+      origin,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const event = await this.append(
+      this.options.workspace,
+      { type: "memory.added", origin, payload: { entry } },
+      options,
+      [entry.owner],
+    );
+    return (event as Extract<MemoryEvent, { type: "memory.added" }>).payload.entry;
   }
 
   /** The current entries of the workspace journal and, for the home's person, the home's. */

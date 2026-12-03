@@ -260,7 +260,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * so a 2.14 client sees nothing new, and a 2.15 client offers memory only to a daemon whose
  * `hello.methods` lists them. A 2.14 client drops `memory.changed` as a method it does not know.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 15 };
+/**
+ * 2.16 (#1401) adds the `agent.memory.marked` event: a mark an agent left on the record with
+ * ORCA's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
+ * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 16 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
