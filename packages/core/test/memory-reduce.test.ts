@@ -428,3 +428,45 @@ describe("a purged journal", () => {
     expect(MemoryEventSchema.parse(redacted)).toEqual(redacted);
   });
 });
+
+describe("admitting a proposal (#1403)", () => {
+  const policy: MemoryOrigin = { kind: "policy", policy: "admission-v1", runId: "run_c" };
+  const proposals = () =>
+    reduceMemory(
+      journal([
+        add("mem_old", { status: "active" }, person),
+        add("mem_new", { status: "proposed", replaces: "mem_old" }),
+        add("mem_plain", { status: "proposed" }),
+      ]),
+    );
+  const activate = (state: MemoryState, entryId: string, origin: MemoryOrigin) =>
+    applyMemoryEvent(state, journal([{ type: "memory.activated", origin, payload: { entryId } }], state.nextSeq)[0]!);
+
+  it("by a person: active and confirmed, and the note it names is replaced only now", () => {
+    const before = proposals();
+    expect(before.entries["mem_old"]).toMatchObject({ status: "active" });
+    const after = activate(before, "mem_new", person);
+    expect(after.entries["mem_new"]).toMatchObject({ status: "active", trust: "confirmed", supersedes: ["mem_old"] });
+    expect(after.entries["mem_new"]!.replaces).toBeUndefined();
+    expect(after.entries["mem_old"]).toMatchObject({ status: "superseded", supersededBy: "mem_new" });
+  });
+
+  it("by a policy: active, and still only inferred", () => {
+    const after = activate(proposals(), "mem_plain", policy);
+    expect(after.entries["mem_plain"]).toMatchObject({ status: "active", trust: "inferred" });
+  });
+
+  it("refuses to replace a note that is no longer active", () => {
+    const state = applyMemoryEvent(
+      proposals(),
+      journal([{ type: "memory.marked-stale", origin: person, payload: { entryId: "mem_old", reason: "x" } }], 3)[0]!,
+    );
+    // Stale may still be replaced.
+    expect(activate(state, "mem_new", person).entries["mem_old"]!.status).toBe("superseded");
+    const gone = applyMemoryEvent(
+      proposals(),
+      journal([{ type: "memory.forgotten", origin: person, payload: { entryId: "mem_old" } }], 3)[0]!,
+    );
+    expect(refusal(() => activate(gone, "mem_new", person))).toMatch(/mem_old was forgotten/);
+  });
+});

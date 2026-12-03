@@ -14,45 +14,37 @@
 # is no jq. Here a step installs jq, and ORCA_MEMORY_BENCH_VERDICTS=required makes a jq that
 # is not there a failed test and not a skipped one. Two controls show both of those on this
 # runner, with jq taken out of the path.
+#
+# What starts it: a change to anything of the benchmark (tools/benchmarks/memory/**), since the
+# tests of this lane load its programs and those load one another; to a file of the tests or
+# of what they share; to the reports written out as data; or to this file.
+# tools/test/memory-benchmark-verdicts-job.test.js holds the two lists below to that: every
+# file the lane's tests load is on them.
 name: Memory benchmark verdicts
 
 on:
   push:
     branches: [main]
     paths:
-      - tools/benchmarks/memory/sandbox/*.jq
+      - tools/benchmarks/memory/**
       - tools/test/memory-benchmark-grading-verdict.test.js
       - tools/test/memory-benchmark-boundary-verdicts.test.js
       - tools/test/memory-benchmark-qualify.test.js
       - tools/test/memory-benchmark-verdicts.js
       - tools/test/memory-benchmark-qualify-files.js
       - tools/test/memory-benchmark-zip.js
-      - tools/benchmarks/memory/qualify.js
-      - tools/benchmarks/memory/artifact.js
-      - tools/benchmarks/memory/ordinary-file.js
-      - tools/benchmarks/memory/report.js
-      - tools/benchmarks/memory/job.js
-      - tools/benchmarks/memory/gate.js
-      - tools/benchmarks/memory/install-agents.js
       - tools/test/fixtures/memory-benchmark/**
       - .github/workflows/memory-benchmark-verdicts.yml
   pull_request:
     branches: [main]
     paths:
-      - tools/benchmarks/memory/sandbox/*.jq
+      - tools/benchmarks/memory/**
       - tools/test/memory-benchmark-grading-verdict.test.js
       - tools/test/memory-benchmark-boundary-verdicts.test.js
       - tools/test/memory-benchmark-qualify.test.js
       - tools/test/memory-benchmark-verdicts.js
       - tools/test/memory-benchmark-qualify-files.js
       - tools/test/memory-benchmark-zip.js
-      - tools/benchmarks/memory/qualify.js
-      - tools/benchmarks/memory/artifact.js
-      - tools/benchmarks/memory/ordinary-file.js
-      - tools/benchmarks/memory/report.js
-      - tools/benchmarks/memory/job.js
-      - tools/benchmarks/memory/gate.js
-      - tools/benchmarks/memory/install-agents.js
       - tools/test/fixtures/memory-benchmark/**
       - .github/workflows/memory-benchmark-verdicts.yml
   workflow_dispatch:

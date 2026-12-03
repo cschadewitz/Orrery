@@ -56,6 +56,18 @@ import {
   type HostAgentPackage,
 } from "@orca/protocol/server-agents";
 import { hostRepositories, RepositoryRefused, type HostRepository } from "@orca/protocol/server-repository";
+import {
+  copyWorkflowFiles,
+  serverRoot,
+  WorkflowCopyRefused,
+  type WorkflowCopyResult,
+  type WorkflowFileCopy,
+} from "@orca/protocol/server-workflows";
+
+/** A refused workflow copy, as the sentence a connection refusal shows. */
+const workflowRefusal = (error: unknown): never => {
+  throw error instanceof WorkflowCopyRefused ? new ConnectionRefusal(error.message) : error;
+};
 
 /** What agent work was checked against when it began (#1236). */
 interface AgentTarget {
@@ -1050,6 +1062,26 @@ export class RemoteProfiles {
           throw error instanceof RepositoryRefused ? new ConnectionRefusal(error.message) : error;
         }),
       ),
+    );
+  }
+
+  /**
+   * The profile's managed server root (#1235), where copied workflows go. Read over a
+   * pinned-only connection, changing nothing; only with the `tailnet-hosts` flag on.
+   */
+  async workflowServerRoot(id: string): Promise<string> {
+    return this.agentWork(id, (target) =>
+      this.withAgentTunnel(target, (tunnel) => serverRoot(tunnel).catch(workflowRefusal)),
+    );
+  }
+
+  /**
+   * Put workflow and template files on the profile's managed server under `copied/` (#1235),
+   * over a pinned-only connection, never over a different file; only with `tailnet-hosts` on.
+   */
+  async copyWorkflowFiles(id: string, files: WorkflowFileCopy[]): Promise<WorkflowCopyResult> {
+    return this.agentWork(id, (target) =>
+      this.withAgentTunnel(target, (tunnel) => copyWorkflowFiles(tunnel, files).catch(workflowRefusal)),
     );
   }
 

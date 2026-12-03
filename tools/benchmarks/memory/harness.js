@@ -621,7 +621,15 @@ export async function runOne({
           // of the benchmark or in one before it. That is a rule and not a finding: a cheaper
           // call might still fit (`ceilingReached`).
           if ((first.refused[SPEND_CEILING] ?? 0) > 0) throw new RunFailure("accounting", ceilingReached(provider));
-          hosted.set(provider, { backend: hostedBackend({ provider, socketPath }), stateFile, first, last: first });
+          // Every call is marked with this run and the request it is made in, for the proxy's own
+          // account of what each cost.
+          const of = { key: run.key, requests: task.requests.map((request) => request.id) };
+          hosted.set(provider, {
+            backend: hostedBackend({ provider, socketPath, run: of }),
+            stateFile,
+            first,
+            last: first,
+          });
         }
         perAgent[id] = hosted.get(provider).backend;
         continue;

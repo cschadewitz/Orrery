@@ -11,15 +11,40 @@
  */
 import { PROTOCOL_VERSION } from "@orca/protocol";
 import {
+  REMOTES_BINDING_METHOD,
+  REMOTES_TAILNET_BINDING_METHOD,
+  RemotesTailnetBindingResultSchema,
+  type RemotesTailnetBindingResult,
   REMOTES_ENROLL_METHOD,
   REMOTES_LIST_METHOD,
+  RemotesBindingResultSchema,
   RemotesEnrollResultSchema,
   RemotesListResultSchema,
+  type RemotesBindingParams,
+  type RemotesBindingResult,
   type RemotesEnrollParams,
   type RemotesEnrollResult,
   type RemotesListResult,
 } from "@orca/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orca/protocol";
+import {
+  MEMORY_ACCEPT_METHOD,
+  MEMORY_DIGEST_METHOD,
+  MEMORY_REJECT_METHOD,
+  MEMORY_UNDO_METHOD,
+  MEMORY_PIN_METHOD,
+  MEMORY_DECLINE_PIN_METHOD,
+  MemoryDeclinePinResultSchema,
+  type MemoryDeclinePinParams,
+  type MemoryLevelParams,
+  MemoryDigestResultSchema,
+  MemoryEntryResultSchema,
+  MemoryForgetResultSchema,
+  type MemoryAcceptParams,
+  type MemoryDigestParams,
+  type MemoryRejectParams,
+  type MemoryUndoParams,
+} from "@orca/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orca/protocol";
 import {
   ConfigApplyResultSchema,
@@ -424,6 +449,27 @@ export class DaemonClient {
     return this.call(RUNS_EVENTS_METHOD, { protocol: PROTOCOL_VERSION, ...params }, RunsEventsResultSchema);
   }
 
+  /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
+  memoryDigest(params: MemoryDigestParams = {}) {
+    return this.call(MEMORY_DIGEST_METHOD, params, MemoryDigestResultSchema);
+  }
+  memoryAccept(params: MemoryAcceptParams) {
+    return this.call(MEMORY_ACCEPT_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryReject(params: MemoryRejectParams) {
+    return this.call(MEMORY_REJECT_METHOD, params, MemoryForgetResultSchema);
+  }
+  memoryUndo(params: MemoryUndoParams) {
+    return this.call(MEMORY_UNDO_METHOD, params, MemoryForgetResultSchema);
+  }
+  /** A person's answer to a pin suggestion (#1404): pin it, or decline it. */
+  memoryPin(params: MemoryLevelParams) {
+    return this.call(MEMORY_PIN_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryDeclinePin(params: MemoryDeclinePinParams) {
+    return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
   inputsRevise(params: import("@orca/protocol").InputsReviseParams) {
     return this.call("inputs.revise", params, RevisionResultSchema);
   }
@@ -702,6 +748,36 @@ export class DaemonClient {
   /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */
   remotesList(): Promise<RemotesListResult> {
     return this.call(REMOTES_LIST_METHOD, {}, RemotesListResultSchema);
+  }
+
+  /**
+   * One remote as the daemon resolves it now, with the binding `remotesEnroll`'s `expect` is
+   * checked against (#1229). Only on a daemon that lists `remotes.binding`.
+   */
+  remotesBinding(params: RemotesBindingParams): Promise<RemotesBindingResult> {
+    return this.call(REMOTES_BINDING_METHOD, params, RemotesBindingResultSchema);
+  }
+
+  /**
+   * The same, with the tailnet node the remote is bound to (#1229, protocol 2.21): the only read
+   * a daemon answers for a bound remote. Only on a daemon that lists `remotes.tailnetBinding`.
+   */
+  remotesTailnetBinding(params: RemotesBindingParams): Promise<RemotesTailnetBindingResult> {
+    return this.call(REMOTES_TAILNET_BINDING_METHOD, params, RemotesTailnetBindingResultSchema);
+  }
+
+  /**
+   * The remote as an enrollment is reviewed (#1229): `remotes.tailnetBinding` where the daemon
+   * answers it, so a remote bound to a tailnet node comes with its node; otherwise
+   * `remotes.binding`, which a daemon that can bind remotes refuses for a bound one.
+   */
+  async remotesReview(params: RemotesBindingParams): Promise<RemotesTailnetBindingResult> {
+    try {
+      return await this.remotesTailnetBinding(params);
+    } catch (error) {
+      if (!(error instanceof DaemonClientError) || error.error.code !== "PROTOCOL_METHOD") throw error;
+      return this.remotesBinding(params);
+    }
   }
 
   /**
