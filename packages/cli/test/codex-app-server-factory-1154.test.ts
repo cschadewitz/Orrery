@@ -73,7 +73,7 @@ describe("the factory's Codex app-server options", () => {
       requireContextRecovery: true,
       onSessionContinuity: fns.onSessionContinuity,
       onSecretValues: fns.onSecretValues,
-      // every run supplies it; it records ORCA's read (#1173)
+      // every run supplies it; nothing on this route invokes it (ORCA's read is not admitted, #1173)
       recordFsOperation: fns.recordFsOperation,
       exitGraceMs: 5,
       cancelGraceMs: 6,
@@ -97,8 +97,7 @@ describe("the factory's Codex app-server options", () => {
       judgePermission: fns.judgePermission,
       judgeKinds: { command: fns.command },
       onPermission: fns.onPermission,
-      orcaTools: true,
-      recordFsOperation: fns.recordFsOperation,
+      orcaTools: {},
       onSecretValues: fns.onSecretValues,
       resumeThreadId: "thr_old",
       requireContextRecovery: true,
@@ -208,10 +207,10 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     expect(state.run.status).toBe("completed");
     expect(mapped).toBeDefined();
     // the orchestrator gives every ordinary session ORCA's file-executor record, which this
-    // route carries for ORCA's read, with ORCA's tools on (#1173)
+    // route does not carry: ORCA's step tools are on, its host-side read is not admitted (#1173)
     expect(given!.recordFsOperation).toEqual(expect.any(Function));
-    expect(mapped!.recordFsOperation).toBe(given!.recordFsOperation);
-    expect(mapped!.orcaTools).toBe(true);
+    expect(mapped).not.toHaveProperty("recordFsOperation");
+    expect(mapped!.orcaTools).toEqual({});
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));

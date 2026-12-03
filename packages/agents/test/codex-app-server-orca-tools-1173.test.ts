@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { silentLogger, type PermissionPolicy } from "@orca/core";
+import { AgentSpecSchema, silentLogger, type PermissionPolicy } from "@orca/core";
 import {
   answerCodexOrcaTool,
   CODEX_ORCA_NAMESPACE,
@@ -19,7 +19,7 @@ import {
   type CodexOrcaToolsOptions,
   type CodexOrcaTurn,
 } from "../src/codex-app-server-orca-tools.js";
-import { LocalHost } from "../src/index.js";
+import { LocalHost, openCodexAppServerSession } from "../src/index.js";
 
 const policy = (decision: "allow" | "ask" | "deny", rules: PermissionPolicy["rules"] = []): PermissionPolicy => ({
   default: decision,
@@ -78,11 +78,13 @@ describe("ORCA's own tools for Codex (#1173)", () => {
       host,
       policy: async () => current,
       scope: { workspaceCwd: work },
-      recordFsOperation: async (record) => {
-        records.push(record);
-        return async (outcome) => {
-          records.push(outcome);
-        };
+      read: {
+        recordFsOperation: async (record) => {
+          records.push(record);
+          return async (outcome) => {
+            records.push(outcome);
+          };
+        },
       },
       onPermission: (info) => decisions.push(info.decision),
       emit: (u) => emitted.push(u),
@@ -101,8 +103,13 @@ describe("ORCA's own tools for Codex (#1173)", () => {
   });
   const text = (r: { contentItems: { type: string; text?: string }[] }) => r.contentItems[0]!.text;
 
-  it("declares one namespace, orca, with the read, plan and deliverable tools", () => {
-    const [spec] = codexOrcaToolSpecs();
+  it("declares one namespace, orca, with the plan and deliverable tools, and the read only when admitted", () => {
+    const [steps] = codexOrcaToolSpecs({ read: false });
+    expect((steps as { tools: { name: string }[] }).tools.map((t) => t.name)).toEqual([
+      "update_plan",
+      "report_deliverable",
+    ]);
+    const [spec] = codexOrcaToolSpecs({ read: true });
     expect(spec).toMatchObject({ type: "namespace", name: "orca" });
     expect((spec as { tools: { name: string }[] }).tools.map((t) => t.name)).toEqual([
       "read_file",
@@ -192,11 +199,13 @@ describe("ORCA's own tools for Codex (#1173)", () => {
 
   it("does not start a read the policy stopped allowing once it was recorded", async () => {
     const o = options({
-      recordFsOperation: async () => {
-        current = policy("deny");
-        return async (outcome) => {
-          records.push(outcome);
-        };
+      read: {
+        recordFsOperation: async () => {
+          current = policy("deny");
+          return async (outcome) => {
+            records.push(outcome);
+          };
+        },
       },
     });
     const r = await answerCodexOrcaTool(o, call("read_file", { file_path: file }));
@@ -207,9 +216,11 @@ describe("ORCA's own tools for Codex (#1173)", () => {
 
   it("withholds the contents when the turn ended during the read", async () => {
     const o = options({
-      recordFsOperation: async () => async (outcome) => {
-        records.push(outcome);
-        live = false;
+      read: {
+        recordFsOperation: async () => async (outcome) => {
+          records.push(outcome);
+          live = false;
+        },
       },
     });
     const r = await answerCodexOrcaTool(o, call("read_file", { file_path: file }));
@@ -218,9 +229,54 @@ describe("ORCA's own tools for Codex (#1173)", () => {
     expect(records).toEqual(["completed"]);
   });
 
+  it("refuses a read that is not admitted, or has no recorder, before looking at anything", async () => {
+    const policyRead = vi.fn(async () => current);
+    const liveTurn = vi.fn(async () => turn());
+    for (const read of [undefined, {}, { recordFsOperation: "no" }] as unknown[]) {
+      const r = await answerCodexOrcaTool(
+        options({ read: read as CodexOrcaToolsOptions["read"], policy: policyRead, liveTurn }),
+        call("read_file", { file_path: file }),
+      );
+      expect(r).toEqual({ success: false, contentItems: [{ type: "inputText", text: ORCA_TOOL_REFUSALS.readOff }] });
+    }
+    // Not the turn, not the policy, not the file: nothing.
+    expect(liveTurn).not.toHaveBeenCalled();
+    expect(policyRead).not.toHaveBeenCalled();
+    expect(reads).toBe(0);
+    expect(records).toEqual([]);
+    expect(decisions).toEqual(["fs:read-not-admitted", "fs:read-not-admitted", "fs:read-not-admitted"]);
+    // The step tools still answer in such a session.
+    const plan = await answerCodexOrcaTool(
+      options({ read: undefined }),
+      call("update_plan", { entries: [{ content: "a", status: "pending" }] }),
+    );
+    expect(plan.success).toBe(true);
+  });
+
+  it("refuses a read whose recorder hands back no outcome recorder, before I/O", async () => {
+    const r = await answerCodexOrcaTool(
+      options({ read: { recordFsOperation: async () => undefined as never } }),
+      call("read_file", { file_path: file }),
+    );
+    expect(text(r)).toBe(ORCA_READ_REFUSALS.unrecorded);
+    expect(reads).toBe(0);
+  });
+
+  it("refuses to open a session that admits the read without its record", async () => {
+    await expect(
+      openCodexAppServerSession({
+        host: new LocalHost({ id: "local", type: "local" }),
+        agent: AgentSpecSchema.parse({ id: "codex", command: "codex", driver: "codex-app-server" }),
+        cwd: work,
+        thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
+        orcaTools: { read: true },
+      }),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-orca-read-unrecorded" } });
+  });
+
   it("refuses a read that no one could record", async () => {
     const r = await answerCodexOrcaTool(
-      options({ recordFsOperation: () => Promise.reject(new Error("store down")) }),
+      options({ read: { recordFsOperation: () => Promise.reject(new Error("store down")) } }),
       call("read_file", { file_path: file }),
     );
     expect(text(r)).toBe(ORCA_READ_REFUSALS.unrecorded);

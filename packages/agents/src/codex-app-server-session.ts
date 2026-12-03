@@ -196,11 +196,16 @@ export interface OpenCodexAppServerSessionOptions {
    * (`codex-app-server-orca-tools.ts`). Codex keeps a thread's dynamic tools, so a resumed
    * thread has the ones the session that started it declared: without this option every call
    * is refused, and a resumed thread gets no new ones.
+   *
+   * `read` admits ORCA's file read, which runs on ORCA's host outside Codex's sandbox, and is
+   * off unless given (#1638 review); it needs `orcaTools` and `recordFsOperation`, or the
+   * session is refused before anything starts. Without it the read is not declared, and a
+   * call to it is refused before anything is looked at.
    */
-  orcaTools?: boolean;
+  orcaTools?: { read?: boolean };
   /**
-   * The engine's durable record of ORCA's own file executor (#703), for ORCA's read: the
-   * authorization before the I/O and the outcome after. Omitted, nothing is recorded.
+   * The engine's durable record of ORCA's own file executor (#703): required for ORCA's read,
+   * whose authorization is recorded before the I/O and its outcome after.
    */
   recordFsOperation?: (record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>;
   /** Called with what ORCA verified of Codex's config, on open and after each restart. */
@@ -1071,6 +1076,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       { agentId: agent.id },
     );
   if (opts.requireContextRecovery && !opts.resumeThreadId?.trim()) throw codexRecoveryFailure("missing-thread-id");
+  /**
+   * Whether the handshake asks for Codex's experimental API: the one session-level switch for
+   * every feature that needs it. ORCA's own tools do (#1173): thread/start refuses dynamic
+   * tools without it in 0.171.0.
+   */
+  const experimentalApi = opts.orcaTools !== undefined;
+  // ORCA's read runs on ORCA's host, outside Codex's sandbox (#1173): only explicitly admitted,
+  // and never without its durable record.
+  if (opts.orcaTools?.read && !opts.recordFsOperation)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: ORCA's file read for Codex needs the run's file-operation record, so every read is recorded before it happens`,
+      { agentId: agent.id, reason: "codex-orca-read-unrecorded" },
+    );
   // ORCA starts only a Codex build it verified for this machine (#1162): the file is checked
   // before it is started, and the process it started is then attested to run that same file.
   // A machine with no verified build is refused before anything starts.
@@ -1738,7 +1757,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           );
           requestCancel("permission callback failed");
         },
-        recordFsOperation: opts.recordFsOperation,
+        ...(opts.orcaTools?.read && opts.recordFsOperation
+          ? { read: { recordFsOperation: opts.recordFsOperation } }
+          : {}),
         onPermission: opts.onPermission,
         emit,
         logger,
@@ -2224,8 +2245,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         agentId: agent.id,
         orcaVersion: opts.orcaVersion ?? "0.0.0",
         requiredMethods: CODEX_SESSION_METHODS,
-        // Dynamic tools are experimental in 0.171.0: thread/start refuses them without it (#1173).
-        ...(opts.orcaTools ? { experimentalApi: true } : {}),
+        ...(experimentalApi ? { experimentalApi: true } : {}),
       });
       if (version !== imageVersion)
         throw codexImageRefusal(
@@ -2466,7 +2486,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
           : {}),
         // Experimental, so not in the stable types ORCA pins (#1173).
-        ...(opts.orcaTools ? ({ dynamicTools: codexOrcaToolSpecs() } as Partial<ThreadStartParams>) : {}),
+        ...(opts.orcaTools
+          ? ({ dynamicTools: codexOrcaToolSpecs({ read: opts.orcaTools.read === true }) } as Partial<ThreadStartParams>)
+          : {}),
       };
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
       opened = acceptThread("thread/start", await conn.client.request("thread/start", params));

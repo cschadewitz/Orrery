@@ -10,7 +10,9 @@
  * - one the policy asks about: a person's one-time allow reads it, a decline (with their reason)
  *   does not;
  * - `orca.update_plan` and `orca.report_deliverable` reach the step as a plan and a report;
- * - a resumed thread keeps the tools Codex was given, and a session without them refuses each call.
+ * - a step's session (the read not admitted) declares only the plan and deliverable tools;
+ * - a resumed thread keeps the tools Codex was given, and a session that does not admit the read
+ *   refuses a call to it.
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -71,7 +73,8 @@ describe.skipIf(!CODEX)("ORCA's own tools inside the real pinned Codex", () => {
     permissions: Record<string, unknown>;
     answer?: (req: AskRequest) => string | undefined;
     note?: string;
-    orcaTools?: boolean;
+    /** `read` (the default here) admits ORCA's read explicitly; `steps` is what a step's session gets. */
+    orcaTools?: "read" | "steps";
     resumeThreadId?: string;
   }) => {
     const host = new LocalHost({ id: "local", type: "local" });
@@ -105,7 +108,7 @@ describe.skipIf(!CODEX)("ORCA's own tools inside the real pinned Codex", () => {
       cwd: workspace,
       thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
       logger: silentLogger,
-      ...(o.orcaTools === false ? {} : { orcaTools: true }),
+      orcaTools: o.orcaTools === "steps" ? {} : { read: true },
       ...(o.resumeThreadId ? { resumeThreadId: o.resumeThreadId } : {}),
       recordFsOperation: async (record) => {
         records.push(record);
@@ -257,7 +260,22 @@ describe.skipIf(!CODEX)("ORCA's own tools inside the real pinned Codex", () => {
     );
   }, 120_000);
 
-  it("refuses every call on a resumed thread when the session has none of ORCA's tools", async () => {
+  it("declares only the step tools when the read is not admitted", async () => {
+    const s = session({ permissions: { default: "allow", rules: [] }, orcaTools: "steps" });
+    const opened = await s.opened;
+    try {
+      await opened.prompt(script(), { timeoutMs: 60_000 });
+    } finally {
+      await opened.close();
+    }
+    const offered = JSON.parse(model.requests.at(-1)!) as {
+      tools: { type: string; name?: string; tools?: { name: string }[] }[];
+    };
+    const ns = offered.tools.find((t) => t.type === "namespace" && t.name === "orca");
+    expect(ns?.tools?.map((t) => t.name).sort()).toEqual(["report_deliverable", "update_plan"]);
+  }, 120_000);
+
+  it("refuses ORCA's read on a resumed thread when the session does not admit it", async () => {
     const first = session({ permissions: { default: "allow", rules: [] } });
     const opened = await first.opened;
     const threadId = opened.acpSessionId;
@@ -270,7 +288,7 @@ describe.skipIf(!CODEX)("ORCA's own tools inside the real pinned Codex", () => {
     model.tools.clear();
     const resumed = session({
       permissions: { default: "allow", rules: [] },
-      orcaTools: false,
+      orcaTools: "steps",
       resumeThreadId: threadId,
     });
     const again = await resumed.opened;
@@ -279,10 +297,12 @@ describe.skipIf(!CODEX)("ORCA's own tools inside the real pinned Codex", () => {
     } finally {
       await again.close();
     }
-    // Codex kept the tools with the thread (it was resumed, not started anew), and ORCA refused the call.
+    // Codex kept the read with the thread (it was resumed, not started anew), and ORCA refused the
+    // call before looking at anything.
     expect(again.acpSessionId).toBe(threadId);
     expect(model.tools.has("orca")).toBe(true);
-    expect(model.outputs[0]).toContain(CODEX_ORCA_TOOL_REFUSALS.off);
+    expect(model.outputs[0]).toContain(CODEX_ORCA_TOOL_REFUSALS.readOff);
+    expect(resumed.decisions).toEqual(["fs:read-not-admitted"]);
     expect(resumed.io).toEqual([]);
     expect(resumed.records).toEqual([]);
   }, 180_000);

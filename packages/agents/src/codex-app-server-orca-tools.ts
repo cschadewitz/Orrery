@@ -5,8 +5,11 @@
  * `item/tool/call` request that ORCA answers itself. The tools and their texts are the Claude
  * SDK route's (#1142, `claude-sdk/orca-tools.ts`), so a model sees the same tools on both.
  *
- * - **`read_file`**: a file read ORCA performs itself, with the checks an ACP agent's
- *   `fs/read_text_file` gets (`acp-session.ts`), in the same order:
+ * - **`read_file`**: a file read ORCA performs itself, on ORCA's host and outside Codex's
+ *   sandbox, so it is **off unless explicitly admitted** (`read`, with the engine's recorder):
+ *   a session without it neither declares the tool nor reads, and refuses a call to it (a
+ *   resumed thread may still offer it) before anything is looked at (#1638 review). Admitted, it
+ *   gets the checks an ACP agent's `fs/read_text_file` gets (`acp-session.ts`), in the same order:
  *   1. The call must be for this session's thread and its live turn.
  *   2. The path must be absolute and inside the session's directories, and not one of ORCA's
  *      own files (C4-01).
@@ -17,9 +20,9 @@
  *   5. The policy decides the read as `Read <path>` of kind `read`: an allow reads it; an ask
  *      goes to a person with one-time options only, and the policy is read again after the
  *      answer; a deny, or anything else, refuses it.
- *   6. With the engine's recorder, the authorization is recorded durably before the I/O
- *      (`agent.fs.authorized`), and its outcome after (`agent.fs.completed`); a record that
- *      cannot be written refuses the read.
+ *   6. The authorization is recorded durably before the I/O (`agent.fs.authorized`), and its
+ *      outcome after (`agent.fs.completed`); there is no read without that record: one that
+ *      cannot be written, or a recorder that is missing, refuses the read before any I/O.
  *   7. In the step that starts the I/O the policy is read again and must still allow it, the
  *      turn must be the same live one, and the path must still reach the very file bound; the
  *      read checks that identity again on the open descriptor (`readBound`), bounded in size.
@@ -115,6 +118,8 @@ export const ORCA_STEP_REFUSALS = {
 export const ORCA_TOOL_REFUSALS = {
   /** A thread that has ORCA's tools from an earlier session (Codex keeps them with the thread) but not from this one. */
   off: "ORCA's tools are not on in this session; nothing was done.",
+  /** ORCA's read runs on ORCA's host, outside Codex's sandbox: only where it is admitted. */
+  readOff: "ORCA's file read is not admitted in this session; the file was not read.",
   otherThread: "ORCA's tools answer only the session's own thread; nothing was done.",
   unknown: "ORCA has no such tool; nothing was done.",
 } as const;
@@ -189,15 +194,27 @@ const DELIVERABLE_DESCRIPTION =
   "Tells ORCA that one of this step's deliverables is written. Write the file at its exact path first. ORCA " +
   "still checks every deliverable when the turn ends.";
 
-/** The `dynamicTools` ORCA declares on `thread/start`: one namespace, `orca`, with its tools. */
-export function codexOrcaToolSpecs(): DynamicToolSpec[] {
+/**
+ * The `dynamicTools` ORCA declares on `thread/start`: one namespace, `orca`, with the plan and
+ * deliverable tools, and the read only when `read` admits it.
+ */
+export function codexOrcaToolSpecs(o: { read: boolean }): DynamicToolSpec[] {
   return [
     {
       type: "namespace",
       name: CODEX_ORCA_NAMESPACE,
       description: "ORCA's own tools: ORCA runs them itself, under its permission policy.",
       tools: [
-        { type: "function", name: ORCA_READ_TOOL, description: READ_DESCRIPTION, inputSchema: READ_INPUT_SCHEMA },
+        ...(o.read
+          ? [
+              {
+                type: "function" as const,
+                name: ORCA_READ_TOOL,
+                description: READ_DESCRIPTION,
+                inputSchema: READ_INPUT_SCHEMA,
+              },
+            ]
+          : []),
         { type: "function", name: ORCA_PLAN_TOOL, description: PLAN_DESCRIPTION, inputSchema: PLAN_INPUT_SCHEMA },
         {
           type: "function",
@@ -243,8 +260,12 @@ export interface CodexOrcaToolsOptions {
     ((req: acp.RequestPermissionRequest, invocation?: PermissionInvocation) => Promise<string | undefined>) | undefined;
   /** A host that cannot hold or record an ask fails the turn, as on the ACP route. */
   onAskFailed?: ((turnId: string, error: unknown) => void) | undefined;
-  /** The engine's durable record of ORCA's own file executor (#703); omitted, nothing is recorded. */
-  recordFsOperation?: ((record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>) | undefined;
+  /**
+   * ORCA's read, admitted explicitly; omitted, every call to it is refused before anything is
+   * looked at. `recordFsOperation` is the engine's durable record of ORCA's own file executor
+   * (#703), required: no read happens without its authorization recorded first.
+   */
+  read?: { recordFsOperation: (record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder> } | undefined;
   /** Each decision about a read, for the run log (`fs:` decisions, as on the ACP route). */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -283,14 +304,26 @@ export async function answerCodexOrcaTool(
   if (p.threadId !== o.threadId()) return refusal(ORCA_TOOL_REFUSALS.otherThread);
   const callId = typeof p.callId === "string" && p.callId ? p.callId : undefined;
   if (p.namespace !== CODEX_ORCA_NAMESPACE) return refusal(ORCA_TOOL_REFUSALS.unknown);
-  const turn = typeof p.turnId === "string" && p.turnId ? await o.liveTurn(p.turnId) : undefined;
+  const liveTurn = () => (typeof p.turnId === "string" && p.turnId ? o.liveTurn(p.turnId) : undefined);
   switch (p.tool) {
-    case ORCA_READ_TOOL:
-      return readFile(o, turn, callId, p.arguments);
+    case ORCA_READ_TOOL: {
+      // Not admitted, or admitted without its record: refused before the turn, the path or the
+      // policy is looked at.
+      const record = o.read?.recordFsOperation;
+      if (typeof record !== "function") {
+        o.onPermission?.({
+          ...(callId ? { toolCallId: callId } : {}),
+          title: "Read",
+          decision: "fs:read-not-admitted",
+        });
+        return refusal(ORCA_TOOL_REFUSALS.readOff);
+      }
+      return readFile(o, record, await liveTurn(), callId, p.arguments);
+    }
     case ORCA_PLAN_TOOL:
-      return updatePlan(o, turn, p.arguments);
+      return updatePlan(o, await liveTurn(), p.arguments);
     case ORCA_DELIVERABLE_TOOL:
-      return reportDeliverable(o, turn, callId, p.arguments);
+      return reportDeliverable(o, await liveTurn(), callId, p.arguments);
     default:
       return refusal(ORCA_TOOL_REFUSALS.unknown);
   }
@@ -298,6 +331,7 @@ export async function answerCodexOrcaTool(
 
 async function readFile(
   o: CodexOrcaToolsOptions,
+  record: (record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>,
   turn: CodexOrcaTurn | undefined,
   callId: string | undefined,
   args: unknown,
@@ -350,29 +384,29 @@ async function readFile(
   }
   const authorized = await authorize(target.asWritten);
   if ("contentItems" in authorized) return authorized;
-  let recordOutcome: FsOutcomeRecorder | undefined;
-  if (o.recordFsOperation) {
-    try {
-      recordOutcome = await o.recordFsOperation({
-        operationId: randomUUID(),
-        turnId: turn.id,
-        access: "read",
-        display: fsDisplay(path, o.roots),
-        ...(target.io !== path ? { linked: true as const } : {}),
-        io: "bound",
-        decision: authorized.decision,
-        ...(authorized.rule ? { rule: authorized.rule } : {}),
-      });
-    } catch (error) {
-      o.logger.warn("the read's authorization could not be recorded; refusing it", {
-        path,
-        error: describeError(error),
-      });
-      return refusal(ORCA_READ_REFUSALS.unrecorded);
-    }
+  // No read without its authorization recorded first.
+  let recordOutcome: FsOutcomeRecorder;
+  try {
+    recordOutcome = await record({
+      operationId: randomUUID(),
+      turnId: turn.id,
+      access: "read",
+      display: fsDisplay(path, o.roots),
+      ...(target.io !== path ? { linked: true as const } : {}),
+      io: "bound",
+      decision: authorized.decision,
+      ...(authorized.rule ? { rule: authorized.rule } : {}),
+    });
+    if (typeof recordOutcome !== "function") throw new Error("the recorder returned no outcome recorder");
+  } catch (error) {
+    o.logger.warn("the read's authorization could not be recorded; refusing it", {
+      path,
+      error: describeError(error),
+    });
+    return refusal(ORCA_READ_REFUSALS.unrecorded);
   }
   const outcome = async (result: "completed" | "failed" | "not-dispatched") => {
-    await recordOutcome?.(result).catch((error: unknown) =>
+    await recordOutcome(result).catch((error: unknown) =>
       o.logger.warn("the read's outcome could not be recorded", { path, error: describeError(error) }),
     );
   };
