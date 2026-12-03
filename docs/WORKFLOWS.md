@@ -673,6 +673,20 @@ outcome is unknown stops the session at once. A session can also resume a thread
 history is replayed as session updates, and a thread that cannot be resumed starts a new one
 unless recovery is required.
 
+A session can also branch a thread or take it back (#1175). Opened with `fork` (the source's
+thread id, a fork point and the source's workspace), it starts from `thread/fork`: the new thread
+keeps the source's turns up to and including the fork point and goes on independently, and the
+source never sees the fork's turns. The fork works in its own workspace (one in or around the
+source's is refused), takes ORCA's policy like any other thread, and is never turned into a
+fresh thread when Codex cannot open it. A session's `forkPoint` is its thread's last turn that is
+not running, so read before a step's first turn it names the context the step began with.
+`rewindConversation` takes the session's thread back to such a point with `thread/revert`,
+dropping every later turn from what the model sees next. **It does not restore files**: Codex
+0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is a conversation rewind
+only. It is refused while a turn runs (Codex itself would accept it), no prompt starts while it
+runs, words held for the next prompt are dropped with the turns, and a revert with no usable
+answer stops the session.
+
 An `ask` is routed to the `humanInput` channel above, or upstream when ORCA runs as an ACP
 agent. **An `ask` nobody can answer is refused, never parked**: a permission cannot outlive
 the agent session that raised it, so `pause` cancels it, `auto` refuses it, and either way

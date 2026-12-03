@@ -62,6 +62,10 @@ signed in.
   See [WORKFLOWS.md](../WORKFLOWS.md#typed-step-results-output).
 - **A person's reason for a decline reaches the model** (#1174). The note written beside a
   declined ask is sent into the running turn with `turn/steer`, or with the next prompt.
+- **Fork or rewind a thread** (#1175). A session can open as a fork of another thread
+  (`thread/fork`), in its own workspace, and can take its own thread back to an earlier turn
+  (`thread/revert`). A rewind changes only the conversation: files stay as the dropped turns
+  left them.
 - **Codex subagents under the step** (#1183). When your own Codex config lets Codex start
   subagents (`[features] multi_agent_v2 = true` with `[agents] enabled = true`), each subagent
   shows under the step as `Codex subagent /root/<name>`, with its calls named after it. Its asks

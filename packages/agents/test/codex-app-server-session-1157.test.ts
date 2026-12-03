@@ -5,6 +5,7 @@
  * declined until #1159, config options, close, and the host handle's one-reader rule.
  */
 import { realpathSync } from "node:fs";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
@@ -3761,5 +3762,191 @@ describe("Codex's own code review (#1176)", () => {
       message: expect.stringMatching(/exitedReviewMode item without its review/) as string,
     });
     await session.close();
+  });
+});
+describe("forking a thread and rewinding it (#1175)", () => {
+  /** A Codex that keeps the thread's turns: each turn ends at once, and revert and fork act on them. */
+  const threads = (opts: { revert?: "refuse" | "silent"; fork?: "refuse" } = {}) => {
+    const turns: Record<string, string[]> = { thr_1: [], thr_src: ["t_a", "t_b", "t_c"] };
+    let n = 0;
+    const table: Record<string, Responder> = {
+      ...BASE,
+      "turn/start": (msg, peer) => {
+        const tid = (msg.params as { threadId: string }).threadId;
+        const id = `turn_${++n}`;
+        turns[tid]!.push(id);
+        setImmediate(() =>
+          peer.notify("turn/completed", { threadId: tid, turn: { id, status: "completed", error: null } }),
+        );
+        return { turn: { id, status: "inProgress" } };
+      },
+      "thread/turns/list": (msg) => ({
+        data: turns[(msg.params as { threadId: string }).threadId]!.map((id) => ({ id, items: [] })),
+        nextCursor: null,
+      }),
+      "thread/revert": (msg, peer) => {
+        if (opts.revert === "refuse") {
+          peer.say({ id: msg.id, error: { code: -32600, message: "turn not found" } });
+          return NO_ANSWER;
+        }
+        if (opts.revert === "silent") return NO_ANSWER;
+        const { threadId, beforeTurnId } = msg.params as { threadId: string; beforeTurnId: string };
+        turns[threadId] = turns[threadId]!.slice(0, turns[threadId]!.indexOf(beforeTurnId));
+        return { thread: { id: threadId }, turnsBackwardsCursor: null, itemsBackwardsCursor: null };
+      },
+      "thread/fork": (msg, peer) => {
+        if (opts.fork === "refuse") {
+          peer.say({ id: msg.id, error: { code: -32600, message: "thread not found" } });
+          return NO_ANSWER;
+        }
+        const { threadId, lastTurnId } = msg.params as { threadId: string; lastTurnId?: string };
+        const src = turns[threadId]!;
+        turns.thr_fork = lastTurnId ? src.slice(0, src.indexOf(lastTurnId) + 1) : [...src];
+        return THREAD({ thread: { id: "thr_fork" } });
+      },
+    };
+    return { table, turns };
+  };
+  const ELSEWHERE = "/somewhere/else";
+
+  it("reports the fork point: none before a turn, then each turn's id", async () => {
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    expect(session.forkPoint).toBeUndefined();
+    expect(session.forkedFrom).toBeUndefined();
+    await expect(session.prompt("one")).resolves.toMatchObject({ forkPoint: "turn_1" });
+    await expect(session.prompt("two")).resolves.toMatchObject({ forkPoint: "turn_2" });
+    expect(session.forkPoint).toBe("turn_2");
+    await session.close();
+  });
+
+  it("rewinds the thread to a fork point with thread/revert, and back to the start", async () => {
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    await session.prompt("one");
+    const start = session.forkPoint;
+    await session.prompt("two");
+    await session.prompt("three");
+    await expect(session.rewindConversation!(start)).resolves.toEqual({ removedTurns: 2 });
+    expect(s.peer.received.find((m) => m.method === "thread/revert")!.params).toEqual({
+      threadId: "thr_1",
+      beforeTurnId: "turn_2",
+    });
+    expect(t.turns.thr_1).toEqual(["turn_1"]);
+    expect(session.forkPoint).toBe("turn_1");
+    // Nothing after the point: nothing is sent.
+    await expect(session.rewindConversation!(start)).resolves.toEqual({ removedTurns: 0 });
+    expect(s.peer.received.filter((m) => m.method === "thread/revert")).toHaveLength(1);
+    await expect(session.rewindConversation!()).resolves.toEqual({ removedTurns: 1 });
+    expect(t.turns.thr_1).toEqual([]);
+    expect(session.forkPoint).toBeUndefined();
+    await expect(session.rewindConversation!("turn_9")).rejects.toMatchObject({ code: "RUN_STATE" });
+    await session.close();
+  });
+
+  it("refuses to rewind while a turn runs, and takes no prompt while it rewinds", async () => {
+    let finish!: () => void;
+    const t = threads();
+    const s = scriptedHost({
+      ...t.table,
+      "turn/start": (_msg, peer) => {
+        t.turns.thr_1!.push("turn_1");
+        finish = () =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host);
+    const running = session.prompt("one");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await expect(session.rewindConversation!()).rejects.toMatchObject({ code: "RUN_STATE" });
+    // A running turn is no fork point.
+    expect(session.forkPoint).toBeUndefined();
+    finish();
+    await running;
+    const rewinding = session.rewindConversation!();
+    await expect(session.prompt("two")).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(rewinding).resolves.toEqual({ removedTurns: 1 });
+    expect(s.peer.received.filter((m) => m.method === "thread/revert")).toHaveLength(1);
+    await session.close();
+  });
+
+  it("keeps the history when Codex refuses the revert, and stops the session when it does not answer", async () => {
+    const refused = threads({ revert: "refuse" });
+    const s = scriptedHost(refused.table);
+    const session = await open(s.host);
+    await session.prompt("one");
+    await expect(session.rewindConversation!()).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
+    expect(session.forkPoint).toBe("turn_1");
+    await expect(session.prompt("two")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+
+    const silent = threads({ revert: "silent" });
+    const t = scriptedHost(silent.table);
+    const quiet = await open(t.host, { requestTimeoutMs: 200 });
+    await quiet.prompt("one");
+    await expect(quiet.rewindConversation!()).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(quiet.prompt("two")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await quiet.close();
+  });
+
+  it("forks a thread through a turn, in the fork's own workspace, and reports where it came from", async () => {
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const fork = { sessionId: "thr_src", at: "t_b", sourceCwd: ELSEWHERE };
+    const session = await open(s.host, { fork });
+    const sent = s.peer.received.find((m) => m.method === "thread/fork")!;
+    expect(sent.params).toMatchObject({
+      threadId: "thr_src",
+      lastTurnId: "t_b",
+      cwd: CWD,
+      approvalPolicy: "on-request",
+      approvalsReviewer: "user",
+      sandbox: "workspace-write",
+      excludeTurns: true,
+    });
+    expect(s.peer.received.map((m) => m.method)).not.toContain("thread/start");
+    expect(session.acpSessionId).toBe("thr_fork");
+    expect(session.forkedFrom).toEqual({ sessionId: "thr_src", at: "t_b" });
+    expect(session.forkPoint).toBe("t_b");
+    await session.prompt("go on");
+    // The fork goes on alone: the source keeps its own turns.
+    expect(t.turns.thr_fork).toEqual(["t_a", "t_b", "turn_1"]);
+    expect(t.turns.thr_src).toEqual(["t_a", "t_b", "t_c"]);
+    await session.close();
+  });
+
+  it("refuses a fork in the source's workspace, with a resume, or that Codex cannot open, and never starts a fresh thread", async () => {
+    const s = scriptedHost(threads().table);
+    for (const [more, forkRefusal] of [
+      [{ fork: { sessionId: "thr_src", sourceCwd: CWD } }, "shared-workspace"],
+      [{ fork: { sessionId: "thr_src", sourceCwd: join(CWD, "packages") } }, "shared-workspace"],
+      [{ fork: { sessionId: "thr_src", sourceCwd: ELSEWHERE }, resumeThreadId: "thr_src" }, "resume-and-fork"],
+      [{ fork: { sessionId: " ", sourceCwd: ELSEWHERE } }, "source-id"],
+    ] as const)
+      await expect(open(s.host, more)).rejects.toMatchObject({ code: "CONFIG_INVALID", details: { forkRefusal } });
+    expect(s.spawnAgent).not.toHaveBeenCalled();
+
+    const t = scriptedHost(threads({ fork: "refuse" }).table);
+    await expect(open(t.host, { fork: { sessionId: "thr_src", sourceCwd: ELSEWHERE } })).rejects.toMatchObject({
+      details: { contextRecoveryReason: "load-failed" },
+    });
+    // A fork that does not end where it was asked to is not the fork asked for either.
+    const u = threads();
+    const v = scriptedHost({
+      ...u.table,
+      "thread/fork": () => ((u.turns.thr_fork = ["t_a"]), THREAD({ thread: { id: "thr_fork" } })),
+    });
+    await expect(
+      open(v.host, { fork: { sessionId: "thr_src", at: "t_b", sourceCwd: ELSEWHERE } }),
+    ).rejects.toMatchObject({
+      details: { contextRecoveryReason: "load-failed" },
+    });
+    for (const host of [t, v]) expect(host.peer.received.map((m) => m.method)).not.toContain("thread/start");
   });
 });

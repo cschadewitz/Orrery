@@ -38,6 +38,7 @@
  */
 import { realpathSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import { randomUUID } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
@@ -227,6 +228,13 @@ export interface OpenCodexAppServerSessionOptions {
   resumeThreadId?: string;
   /** Fail the open when the thread cannot be resumed, instead of starting a new one. */
   requireContextRecovery?: boolean;
+  /**
+   * Branch an earlier thread instead of starting one (#1175, `thread/fork`): the new thread keeps
+   * the source's turns up to and including `fork.at` (all of them when absent) and goes on
+   * independently of it. Not with `resumeThreadId`. A fork never works in the source's
+   * workspace, and one Codex cannot open is refused, never turned into a fresh thread.
+   */
+  fork?: CodexFork;
   /** Whether the session resumed the thread or started a new one, and why. */
   onSessionContinuity?: (state: CodexSessionContinuity) => void;
   /** Overrides the crash-loop budget for restarting an app-server that exited. */
@@ -265,6 +273,54 @@ export interface OpenCodexAppServerSessionOptions {
   ) => Promise<string | undefined>;
   /** For tests: the one deadline for that whole check (#1286). */
   packageCheckTimeoutMs?: number;
+}
+
+/** What a fork branches (#1175): an earlier thread, at one of its turns. */
+export interface CodexFork {
+  /** The `acpSessionId` (Codex thread id) of the session to branch. */
+  sessionId: string;
+  /** The turn the fork keeps history up to, inclusive: a `forkPoint` the source reported. */
+  at?: string | undefined;
+  /** The workspace the source session worked in. The fork must work somewhere else. */
+  sourceCwd: string;
+}
+
+/** A directory as the file system names it, so two spellings of one directory compare equal. */
+function canonicalDir(dir: string): string {
+  const absolute = resolvePath(dir);
+  try {
+    return realpathSync.native(absolute);
+  } catch {
+    return absolute;
+  }
+}
+
+/** Whether one directory is the other or holds it. */
+function dirsOverlap(a: string, b: string): boolean {
+  const inside = (child: string, parent: string) => {
+    const rel = relativePath(parent, child);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolutePath(rel));
+  };
+  return inside(a, b) || inside(b, a);
+}
+
+/**
+ * Refuses a fork ORCA cannot open as asked (#1175), before anything starts: a resume asked for
+ * as well, an empty source or fork point, or a workspace that overlaps the source's (two
+ * sessions must never write the same files).
+ */
+export function codexForkRefusal(
+  agentId: string,
+  opts: { cwd: string; resumeThreadId?: string | undefined; fork: CodexFork },
+) {
+  const refuse = (why: string, forkRefusal: string) =>
+    new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Codex thread: ${why}`, { agentId, forkRefusal });
+  if (opts.resumeThreadId?.trim()) return refuse("a session is either resumed or forked, not both", "resume-and-fork");
+  if (!opts.fork.sessionId.trim()) return refuse("the source has no thread id", "source-id");
+  if (opts.fork.at !== undefined && !opts.fork.at.trim()) return refuse("the fork point is empty", "fork-point");
+  if (dirsOverlap(canonicalDir(opts.cwd), canonicalDir(opts.fork.sourceCwd)))
+    return refuse("a fork works in its own workspace, never in or around the one it branched from", "shared-workspace");
+  return undefined;
 }
 
 /** As `SessionContinuity` on the ACP route: the thread was resumed, or a new one started. */
@@ -333,6 +389,8 @@ export async function codexThreadHistory(
   client: CodexAppServerClient,
   threadId: string,
   agentId: string,
+  /** Filled with the thread's turn ids, oldest first (#1175). */
+  turnIds?: string[],
 ): Promise<acp.SessionUpdate[]> {
   const updates: acp.SessionUpdate[] = [];
   const malformed = (what: string) =>
@@ -350,6 +408,10 @@ export async function codexThreadHistory(
     if (!isObject(answer) || !Array.isArray(answer.data)) throw malformed("no list of turns");
     for (const turn of answer.data as unknown[]) {
       if (!isObject(turn) || !Array.isArray(turn.items)) throw malformed("a turn without its items");
+      if (turnIds) {
+        if (typeof turn.id !== "string" || !turn.id) throw malformed("a turn without its id");
+        turnIds.push(turn.id);
+      }
       for (const item of turn.items as unknown[]) {
         const problem = codexItemProblem(item);
         if (problem) throw malformed(problem);
@@ -1034,7 +1096,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       `agent ${agent.id}: a Codex app-server session needs the approval policy on-request (Codex no longer supports untrusted) and a sandbox (read-only or workspace-write)`,
       { agentId: agent.id },
     );
-  if (opts.requireContextRecovery && !opts.resumeThreadId?.trim()) throw codexRecoveryFailure("missing-thread-id");
+  if (opts.fork) {
+    const refusal = codexForkRefusal(agent.id, { cwd: opts.cwd, resumeThreadId: opts.resumeThreadId, fork: opts.fork });
+    if (refusal) throw refusal;
+  } else if (opts.requireContextRecovery && !opts.resumeThreadId?.trim())
+    throw codexRecoveryFailure("missing-thread-id");
   // ORCA starts only a Codex build it verified for this machine (#1162): the file is checked
   // before it is started, and the process it started is then attested to run that same file.
   // A machine with no verified build is refused before anything starts.
@@ -1171,6 +1237,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * model ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
    */
   let undelivered: { text: string }[] = [];
+  /**
+   * The session thread's turns, oldest first, as far as this session knows them (#1175): a
+   * resumed or forked thread's history, then each turn Codex took. A fork or a rewind names one.
+   */
+  let turnIds: string[] = [];
+  /** Set while a rewind is under way: no prompt starts meanwhile (#1175). */
+  let rewinding = false;
   /** Set once the session cannot take another prompt: Codex may still be running a turn. */
   let broken: OrcaError | undefined;
   /** The account the session started on, which every later answer is compared to. */
@@ -2211,7 +2284,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const refuse = (what: string, got: unknown) =>
       new OrcaError(
         "NOT_SUPPORTED",
-        `agent ${agent.id}: Codex ${method === "thread/start" ? "started" : "resumed"} the thread with ${what} ${JSON.stringify(got)}, not what ORCA asked for. ORCA refuses the session.`,
+        `agent ${agent.id}: Codex ${method === "thread/start" ? "started" : method === "thread/fork" ? "forked" : "resumed"} the thread with ${what} ${JSON.stringify(got)}, not what ORCA asked for. ORCA refuses the session.`,
         { agentId: agent.id, [what.replace(/ /g, "_")]: got ?? null },
       );
     if (want !== undefined && thread.id !== want) throw refuse("thread id", thread.id);
@@ -2346,7 +2419,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         opened = await resumeOn(conn, opts.resumeThreadId);
         threadId = opened.id;
         // History is part of the resume: a thread whose history cannot be read is not resumed.
-        for (const update of await codexThreadHistory(conn.client, threadId, agent.id)) emit(update);
+        const ids: string[] = [];
+        for (const update of await codexThreadHistory(conn.client, threadId, agent.id, ids)) emit(update);
+        turnIds = ids;
         continuity = { mode: "loaded", reason: "load-supported" };
       } catch (error) {
         // A closed connection is the open's own failure, never a failed resume to fall back from.
@@ -2359,6 +2434,46 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         opened = undefined;
         threadId = "";
         continuity = { mode: "fresh", reason: "load-failed" };
+      }
+    }
+    if (opts.fork) {
+      const fork = opts.fork;
+      if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
+      try {
+        // The fork's own cwd is named: without it the new thread would work in the source's.
+        opened = acceptThread(
+          "thread/fork",
+          await conn.client.request("thread/fork", {
+            threadId: fork.sessionId,
+            ...(fork.at !== undefined ? { lastTurnId: fork.at } : {}),
+            ...policyParams(),
+            ...(conn.mcpServers
+              ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
+              : {}),
+            ...(agent.defaultModel ? { model: agent.defaultModel } : {}),
+            excludeTurns: true,
+          }),
+        );
+        threadId = opened.id;
+        // The shared history is the fork: one whose history cannot be read is not opened.
+        const ids: string[] = [];
+        for (const update of await codexThreadHistory(conn.client, threadId, agent.id, ids)) emit(update);
+        if (fork.at !== undefined && ids.at(-1) !== fork.at)
+          throw new OrcaError(
+            "AGENT_PROTOCOL",
+            `agent ${agent.id}: the fork does not end at the turn it was asked for`,
+          );
+        turnIds = ids;
+        continuity = { mode: "loaded", reason: "load-supported" };
+      } catch (error) {
+        if (conn.client.closed) throw conn.client.closed;
+        // A thread that is not what ORCA asked for is refused as such.
+        if (error instanceof OrcaError && error.code === "NOT_SUPPORTED") throw error;
+        // Never a fresh thread instead: without the shared history it is not a fork.
+        logger.warn("Codex could not fork the thread", {
+          code: error instanceof OrcaError ? error.code : error instanceof CodexRpcError ? error.code : "unknown",
+        });
+        throw codexRecoveryFailure("load-failed");
       }
     }
     if (!opened) {
@@ -2720,6 +2835,56 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }, cancelGraceMs);
   };
 
+  /** Takes the session thread back to `at` with `thread/revert` (#1175); see `rewindConversation`. */
+  const rewindThread = async (at: string | undefined): Promise<{ removedTurns: number }> => {
+    const c = conn;
+    if (!c)
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: Codex is not running for this session; it is not rewound`, {
+        agentId: agent.id,
+      });
+    // The thread's turns as Codex has them now, so no turn ORCA did not start survives the rewind.
+    const ids: string[] = [];
+    await codexThreadHistory(c.client, threadId, agent.id, ids);
+    const keep = at === undefined ? 0 : ids.indexOf(at) + 1;
+    if (keep === 0 && at !== undefined)
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the thread has no turn ${at} to rewind to`, {
+        agentId: agent.id,
+      });
+    const removed = ids.length - keep;
+    if (removed === 0) {
+      turnIds = ids;
+      return { removedTurns: 0 };
+    }
+    if (active || conn !== c || closing || broken)
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the session changed while it was being rewound`, {
+        agentId: agent.id,
+      });
+    try {
+      await c.client.request("thread/revert", { threadId, beforeTurnId: ids[keep]! });
+    } catch (error) {
+      // Codex refused: the history is as it was.
+      if (error instanceof CodexRpcError)
+        throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused thread/revert: ${error.message}`, {
+          agentId: agent.id,
+          code: error.code,
+        });
+      // No usable answer: the thread's history is unknown, so the session stops.
+      const stop = new OrcaError(
+        "AGENT_TRANSPORT",
+        `agent ${agent.id}: thread/revert got no usable answer, so the thread's history is unknown; ` +
+          `ORCA stops the session and takes no further prompt on it`,
+        { agentId: agent.id },
+      );
+      breakSession(stop);
+      throw stop;
+    }
+    turnIds = ids.slice(0, keep);
+    // What was held for the next prompt was about turns that are gone.
+    undelivered = [];
+    logger.info("rewound the Codex thread; files are not restored", { agentId: agent.id, removedTurns: removed });
+    return { removedTurns: removed };
+  };
+
   const session: AgentSession = {
     id,
     agentId: agent.id,
@@ -2731,12 +2896,44 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     promptCapabilities: { embeddedContext: false },
     structuredOutput: true,
     codeReview: true,
+    // The last turn of the thread that is not running: Codex forks through no turn in progress.
+    get forkPoint() {
+      const last = turnIds.at(-1);
+      return last !== undefined && active?.turnId === last ? turnIds.at(-2) : last;
+    },
+    ...(opts.fork
+      ? { forkedFrom: { sessionId: opts.fork.sessionId, ...(opts.fork.at !== undefined ? { at: opts.fork.at } : {}) } }
+      : {}),
+
+    rewindConversation: (at) =>
+      redacted(async () => {
+        if (broken) throw broken;
+        if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+        // Codex would take a running turn's history away under it (0.171.0 accepts the revert).
+        if (active) throw new OrcaError("RUN_STATE", "a prompt turn is active on this session; rewind once it ends");
+        if (rewinding) throw new OrcaError("RUN_STATE", "the session's thread is already being rewound");
+        if (cancelNotCarriedOut || unsettled.size)
+          throw new OrcaError(
+            "RUN_STATE",
+            `agent ${agent.id}: the session takes no further prompt, so it is not rewound`,
+            {
+              agentId: agent.id,
+            },
+          );
+        rewinding = true;
+        try {
+          return await rewindThread(at);
+        } finally {
+          rewinding = false;
+        }
+      }),
 
     prompt: (input, options: PromptOptions = {}) =>
       redacted(async (): Promise<TurnResult> => {
         if (broken) throw broken;
         if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
         if (active) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
+        if (rewinding) throw new OrcaError("RUN_STATE", "the session's thread is being rewound");
         if (cancelNotCarriedOut)
           throw new OrcaError(
             "RUN_STATE",
@@ -2897,6 +3094,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           // Codex took the turn and with it the held notes.
           if (held.length) undelivered = undelivered.filter((n) => !held.includes(n));
           turn.turnId = turnId;
+          turnIds.push(turnId);
           // A subagent turn taken while this turn's id was unknown is reconciled now: one whose
           // work is for another turn is stopped before anything of it is answered (#1183).
           for (const sub of subagents.values())
@@ -2925,12 +3123,18 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             return {
               stopReason,
               durationMs: clock.now() - started,
+              forkPoint: turnId,
               ...(options.outputSchema && turn.finalAnswer !== undefined ? { finalAnswer: turn.finalAnswer } : {}),
               ...(review && turn.reviews.has(turnId) ? { finalAnswer: turn.reviews.get(turnId)! } : {}),
             };
           // The turn ended: its cancel grace is over, and what remains is whether its commands did.
           if (turn.grace) clearTimeout(turn.grace);
-          return { stopReason, durationMs: clock.now() - started, cancel: await cancelOutcome(turn) };
+          return {
+            stopReason,
+            durationMs: clock.now() - started,
+            forkPoint: turnId,
+            cancel: await cancelOutcome(turn),
+          };
         } finally {
           if (timer) clearTimeout(timer);
           if (turn.grace) clearTimeout(turn.grace);
