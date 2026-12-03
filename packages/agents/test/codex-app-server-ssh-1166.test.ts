@@ -1,0 +1,421 @@
+/**
+ * The Codex app-server driver on an SSH host (#1166): only `codex app-server` runs there,
+ * started over the host's SSH configuration, checked and bound by the host before ORCA speaks
+ * to it, owned by a supervisor there and stopped with a confirmation.
+ *
+ * `ssh` here is a stand-in that records its arguments, drops everything up to `--` and runs the
+ * remote command line with the local shell and nothing of the daemon's environment beyond `PATH`
+ * and `HOME` (as a login shell on another machine would start). The "Codex" there is a package
+ * whose `bin/codex` is a copy of bash running the app-server stand-in
+ * (fixtures/codex-app-server-stand-in.mjs) as a child, so the host's image checks and binding run
+ * for real against pins the tests set; no account and no model are involved.
+ */
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AgentSpecSchema, HostSpecSchema, OrcaError, silentLogger } from "@orca/core";
+import {
+  CODEX_SSH_LAUNCH_VARIABLE,
+  SshHost,
+  codexSshLaunch,
+  codexSshRemoteScript,
+  codexSshReportLine,
+  codexSshVerdict,
+  openCodexAppServerSession,
+  type AgentSession,
+  type CodexSshPins,
+  type CodexSshReport,
+} from "../src/index.js";
+import { CONFIG_ANSWERS, WRITE_SANDBOX } from "./codex-config-fixture.js";
+
+const STAND_IN = fileURLToPath(new URL("./fixtures/codex-app-server-stand-in.mjs", import.meta.url));
+const TARGET = `linux-${process.arch}`;
+const BASH = ["/usr/bin/bash", "/bin/bash"].find((p) => existsSync(p))!;
+
+let dir: string;
+let ws: string;
+let sshLog: string;
+let standInLog: string;
+let codexBin: string;
+let pins: CodexSshPins;
+let host: SshHost;
+const sessions: AgentSession[] = [];
+
+const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+/** A Codex package there: `bin/codex` (bash) running the stand-in, and a pinned package file. */
+async function remotePackage(): Promise<void> {
+  const root = join(dir, "remote-codex");
+  await mkdir(join(root, "bin"), { recursive: true });
+  codexBin = join(root, "bin", "codex");
+  await copyFile(BASH, codexBin);
+  await chmod(codexBin, 0o755);
+  await writeFile(join(root, "codex-package.json"), '{"name":"stand-in"}\n');
+  await writeFile(join(root, "stand-in.sh"), `"${process.execPath}" "${STAND_IN}" "$@"\nexit $?\n`);
+  pins = {
+    images: { "0.171.0": { [TARGET]: sha(codexBin) } },
+    packageFiles: { "0.171.0": { [TARGET]: { "codex-package.json": sha(join(root, "codex-package.json")) } } },
+  };
+}
+
+beforeEach(async () => {
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-codex-ssh-")));
+  ws = join(dir, "remote-ws");
+  await mkdir(ws);
+  await mkdir(join(dir, "remote-bin"));
+  sshLog = join(dir, "ssh.log");
+  standInLog = join(dir, "stand-in.log");
+  await remotePackage();
+  const answers = {
+    initialize: {
+      userAgent: "orca/0.171.0 (test)",
+      codexHome: join(dir, ".codex"),
+      platformFamily: "unix",
+      platformOs: "linux",
+    },
+    ...Object.fromEntries(Object.entries(CONFIG_ANSWERS).map(([k, f]) => [k, f()])),
+    "account/read": { account: { type: "apiKey" }, userId: null, requiresOpenaiAuth: true },
+    "thread/start": {
+      thread: { id: "thr_1" },
+      model: "gpt-5.5",
+      modelProvider: "openai",
+      serviceTier: null,
+      disabledPluginIds: [],
+      cwd: ws,
+      instructionSources: [],
+      approvalPolicy: "on-request",
+      approvalsReviewer: "user",
+      sandbox: WRITE_SANDBOX,
+      reasoningEffort: "low",
+    },
+    "model/list": { data: [], nextCursor: null },
+    "thread/unsubscribe": { status: "unsubscribed" },
+  };
+  await writeFile(join(dir, "answers.json"), JSON.stringify(answers));
+  const ssh = join(dir, "ssh");
+  await writeFile(
+    ssh,
+    `#!/bin/sh
+printf '%s' "$*" | tr '\\n' ' ' >> "${sshLog}"; echo >> "${sshLog}"
+case "$*" in *orca_relay*) ;; *orca_stop*) [ -e "${dir}/no-stop" ] && exit 255 ;; esac
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+exec env -i PATH="${join(dir, "remote-bin")}:/usr/bin:/bin" HOME="${dir}" bash -c "$*"
+`,
+  );
+  await chmod(ssh, 0o755);
+  host = new SshHost(
+    HostSpecSchema.parse({
+      id: "build-box",
+      type: "ssh",
+      host: "build-box.invalid",
+      sshBinary: ssh,
+      remoteShell: "bash -c",
+    }) as never,
+  );
+});
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((s) => s.close().catch(() => undefined)));
+  await rm(dir, { recursive: true, force: true });
+});
+
+const SECRET_VALUE = "sk-orca-1166-it's $HOME";
+
+const agent = (more: Record<string, unknown> = {}) =>
+  AgentSpecSchema.parse({
+    id: "codex",
+    command: codexBin,
+    args: [join(dir, "remote-codex", "stand-in.sh")],
+    driver: "codex-app-server",
+    hostId: "build-box",
+    env: {
+      ORCA_STAND_IN_ANSWERS: join(dir, "answers.json"),
+      ORCA_STAND_IN_LOG: standInLog,
+      ORCA_STAND_IN_ECHO: "ORCA_1166_KEY",
+      ORCA_1166_KEY: SECRET_VALUE,
+    },
+    ...more,
+  });
+
+const open = async (more: Partial<Parameters<typeof openCodexAppServerSession>[0]> = {}) => {
+  const session = await openCodexAppServerSession({
+    host,
+    agent: agent(),
+    cwd: ws,
+    thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
+    logger: silentLogger,
+    remotePins: pins,
+    ...more,
+  });
+  sessions.push(session);
+  return session;
+};
+
+/** Every process on this machine that carries a Codex launch marker. */
+function marked(): number[] {
+  const pids: number[] = [];
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      if (readFileSync(`/proc/${entry}/environ`, "utf8").includes(`${CODEX_SSH_LAUNCH_VARIABLE}=`))
+        pids.push(Number(entry));
+    } catch {
+      /* gone, or not ours */
+    }
+  }
+  return pids;
+}
+
+const standInEntries = async (): Promise<Record<string, unknown>[]> =>
+  existsSync(standInLog)
+    ? (await readFile(standInLog, "utf8"))
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as Record<string, unknown>)
+    : [];
+
+const errorOf = async (p: Promise<unknown>) =>
+  (await p.then(
+    () => undefined,
+    (e: unknown) => e,
+  )) as OrcaError;
+
+describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (#1166)", () => {
+  it("runs a turn there, with the environment over stdin and nothing of it in any argument list", async () => {
+    const session = await open();
+    expect(session.acpSessionId).toBe("thr_1");
+    const texts: string[] = [];
+    session.onUpdate((e) => {
+      if (e.summary.kind === "agent_message_chunk" && e.summary.text) texts.push(e.summary.text);
+    });
+    await expect(session.prompt("hi")).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(texts.join("")).toContain("hello from the host");
+    const [started] = await standInEntries();
+    // The host started the checked file with ORCA's policy as session flags, then app-server,
+    // in the working directory there, with the agent's variable from stdin.
+    expect(started).toMatchObject({
+      argv: expect.arrayContaining(["-c", 'approval_policy="on-request"', "app-server"]) as unknown,
+      env: { ORCA_1166_KEY: SECRET_VALUE },
+      cwd: ws,
+    });
+    expect(await readFile(sshLog, "utf8")).not.toContain("sk-orca-1166");
+    expect(marked()).not.toHaveLength(0);
+    await session.close();
+    await session.terminated;
+    // Closed means stopped there: nothing of the launch runs, confirmed over its own connection.
+    expect(marked()).toEqual([]);
+    const lines = (await readFile(sshLog, "utf8")).trim().split("\n");
+    expect(lines.some((l) => l.includes("orca_relay"))).toBe(true);
+    expect(lines.filter((l) => !l.includes("orca_relay") && l.includes("orca_stop")).length).toBeGreaterThan(0);
+  });
+
+  it("reaps what the app-server left there when the connection is lost, and confirms it", async () => {
+    const launch = codexSshLaunch({
+      host,
+      agentId: "codex",
+      command: codexBin,
+      args: [join(dir, "remote-codex", "stand-in.sh"), "app-server"],
+      cwd: ws,
+      env: { ...agent().env, ORCA_STAND_IN_CHILD: "1" },
+      imageRefusal: (_t, why) => new OrcaError("NOT_SUPPORTED", why),
+      pins,
+    });
+    await launch.ready;
+    await expect.poll(async () => (await standInEntries()).some((e) => "child" in e)).toBe(true);
+    expect(marked().length).toBeGreaterThanOrEqual(2);
+    // ssh dies as a lost connection would end it
+    launch.handle.kill("SIGKILL");
+    await launch.handle.exited;
+    expect(marked()).toEqual([]);
+  });
+
+  it("does not count the app-server stopped when the host cannot confirm it", async () => {
+    await writeFile(join(dir, "no-stop"), "");
+    const session = await open();
+    const error = await errorOf(session.close());
+    expect(error).toMatchObject({ code: "AGENT_TRANSPORT", details: { reason: "remote-cleanup-unconfirmed" } });
+    await rm(join(dir, "no-stop"));
+    // the host's own watchdog (heartbeat gone, input ended) is what remains; here ORCA retries
+    const launch = codexSshLaunch({
+      host,
+      agentId: "codex",
+      command: codexBin,
+      args: [join(dir, "remote-codex", "stand-in.sh")],
+      cwd: ws,
+      env: agent().env as Record<string, string>,
+      imageRefusal: (_t, why) => new OrcaError("NOT_SUPPORTED", why),
+      pins,
+    });
+    await launch.ready;
+    await launch.cleanup();
+    await launch.handle.exited;
+  });
+
+  describe("refuses before Codex starts", () => {
+    it("a Codex there that is not a pinned build", async () => {
+      const error = await errorOf(
+        open({ remotePins: { ...pins, images: { "0.171.0": { [TARGET]: "0".repeat(64) } } } }),
+      );
+      expect(error).toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-image-unverified" } });
+      expect(error.message).toContain("on host build-box is not a build ORCA verified");
+      expect(await standInEntries()).toEqual([]);
+      expect(marked()).toEqual([]);
+    });
+
+    it("a package file that is not the pinned one", async () => {
+      await writeFile(join(dir, "remote-codex", "codex-package.json"), "{}\n");
+      const error = await errorOf(open());
+      expect(error.message).toContain(
+        "the package's codex-package.json on host build-box is not the file ORCA verified",
+      );
+      expect(await standInEntries()).toEqual([]);
+    });
+
+    it("a bubblewrap on Codex's PATH there that is not root's alone", async () => {
+      await writeFile(join(dir, "remote-bin", "bwrap"), "#!/bin/sh\n");
+      await chmod(join(dir, "remote-bin", "bwrap"), 0o755);
+      const error = await errorOf(open());
+      expect(error.message).toContain(`Codex would run the bubblewrap at ${join(dir, "remote-bin", "bwrap")}`);
+      expect(await standInEntries()).toEqual([]);
+    });
+
+    it("a process that does not run the file the host checked (bound after the start)", async () => {
+      // A script is checked as a file, but the kernel runs its interpreter.
+      const script = join(dir, "remote-codex", "bin", "codex");
+      await rm(script);
+      await writeFile(script, `#!${BASH}\n"${process.execPath}" "${STAND_IN}" "$@"\n`);
+      await chmod(script, 0o755);
+      const error = await errorOf(open({ remotePins: { ...pins, images: { "0.171.0": { [TARGET]: sha(script) } } } }));
+      expect(error.message).toContain("does not run the Codex file the host checked before starting it");
+      // killed before ORCA said anything to it
+      expect((await standInEntries()).filter((e) => "method" in e)).toEqual([]);
+      expect(marked()).toEqual([]);
+    });
+
+    it("a Codex missing there, naming the host", async () => {
+      const error = await errorOf(open({ agent: agent({ command: "codex-not-installed" }) }));
+      expect(error).toMatchObject({ code: "AGENT_NOT_FOUND" });
+      expect(error.message).toContain("host build-box has no Codex CLI");
+    });
+
+    it("a working directory that is not there", async () => {
+      const error = await errorOf(open({ cwd: join(dir, "nowhere") }));
+      expect(error).toMatchObject({ code: "CONFIG_INVALID" });
+    });
+
+    it("ORCA's hook, before ssh runs", async () => {
+      const hook = { sessionFlags: [], command: "x", admit: async () => undefined } as never;
+      const error = await errorOf(open({ nativeToolHook: hook }));
+      expect(error).toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-remote-hook" } });
+      expect(existsSync(sshLog)).toBe(false);
+    });
+
+    it("a secret reference, before ssh runs", async () => {
+      const error = await errorOf(
+        open({
+          agent: agent({ env: { TOKEN: { secret: "tok" } } }),
+          secrets: { tok: { host: "build-box", provider: "env", name: "TOKEN_SRC" } } as never,
+        }),
+      );
+      expect(error).toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-remote-secret" } });
+      expect(existsSync(sshLog)).toBe(false);
+    });
+  });
+});
+
+describe("the host's report (#1166)", () => {
+  const paths = ["codex-package.json"];
+  const PINS: CodexSshPins = {
+    images: { "0.171.0": { "linux-x64": "a".repeat(64) } },
+    packageFiles: { "0.171.0": { "linux-x64": { "codex-package.json": "b".repeat(64) } } },
+  };
+  const b64 = (s: string) => Buffer.from(s).toString("base64");
+  const read = (lines: string[]): CodexSshReport => {
+    const report: CodexSshReport = { files: new Map() };
+    for (const l of lines) expect(codexSshReportLine(`ORCA-CODEX-SSH ${l}`, report)).not.toBe(false);
+    return report;
+  };
+  const good = [
+    "target Linux x86_64",
+    `entry ${b64("/opt/codex/bin/codex")} ${"a".repeat(64)} 64769 1162`,
+    `file 0 ok ${"b".repeat(64)}`,
+    "bwrap ok",
+    "tmpdir -",
+    `cwd ${b64("/work")}`,
+  ];
+
+  it("accepts a pinned build and package, and names the version", () => {
+    expect(codexSshVerdict("h", read(good), PINS, paths)).toEqual({
+      version: "0.171.0",
+      target: "linux-x64",
+      cwd: "/work",
+    });
+  });
+
+  it("refuses another machine, an unpinned build, a command outside bin, and a report that lacks a check", () => {
+    const verdict = (lines: string[]) => codexSshVerdict("h", read(lines), PINS, paths);
+    expect(verdict(["target Darwin arm64", ...good.slice(1)])).toMatchObject({
+      refusal: "ORCA has no verified Codex build for host h (Darwin-arm64)",
+    });
+    expect(
+      verdict([good[0]!, `entry ${b64("/opt/codex/bin/codex")} ${"c".repeat(64)} 1 2`, ...good.slice(2)]),
+    ).toMatchObject({
+      refusal: expect.stringContaining("is not a build ORCA verified") as unknown,
+    });
+    expect(
+      verdict([good[0]!, `entry ${b64("/opt/codex/codex")} ${"a".repeat(64)} 1 2`, ...good.slice(2)]),
+    ).toMatchObject({
+      refusal: "its command on host h is not the bin/codex of a Codex package",
+    });
+    expect(verdict(good.filter((l) => !l.startsWith("bwrap")))).toMatchObject({
+      refusal: "host h did not report every check ORCA asked for",
+    });
+    expect(verdict([...good.filter((l) => !l.startsWith("bwrap")), `bwrap entry ${b64("")}`])).toMatchObject({
+      refusal: expect.stringContaining('has the entry ""') as unknown,
+    });
+  });
+
+  it("refuses a line it does not know, a repeated one, and text that is not base64", () => {
+    const report: CodexSshReport = { files: new Map() };
+    expect(codexSshReportLine("hello", report)).toBe(false);
+    expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(true);
+    expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(false);
+    expect(codexSshReportLine("ORCA-CODEX-SSH cwd not*base64", report)).toBe(false);
+    expect(codexSshReportLine("ORCA-CODEX-SSH end", report)).toBe("end");
+  });
+
+  it("puts names, the directory, the command and its arguments in the script, quoted, and no value", () => {
+    const script = codexSshRemoteScript({
+      agentId: "a",
+      hostId: "h",
+      command: "/opt/co dex/bin/codex",
+      args: ["-c", 'approval_policy="on-request"', "app-server"],
+      cwd: "/work/o'brien",
+      names: ["FOO"],
+      withheld: ["TOKEN"],
+      token: "0123456789abcdef0123456789abcdef",
+      packagePaths: paths,
+    });
+    expect(script).toContain("unset TOKEN || exit 125");
+    expect(script).toContain(`cd '/work/o'\\''brien' 2>/dev/null || exit 122`);
+    expect(script).toContain(`command -v -- '/opt/co dex/bin/codex'`);
+    expect(script).toContain(`exec "$orca_exe" -c 'approval_policy="on-request"' app-server`);
+    expect(script).toContain("case $orca_n in FOO) ;;");
+    expect(() =>
+      codexSshRemoteScript({
+        agentId: "a",
+        hostId: "h",
+        command: "codex",
+        args: [],
+        cwd: "/",
+        names: ["BAD NAME"],
+        token: "0123456789abcdef0123456789abcdef",
+        packagePaths: paths,
+      }),
+    ).toThrow(/cannot be set on host 'h'/);
+  });
+});

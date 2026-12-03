@@ -32,6 +32,7 @@ export * from "./codex-app-server-config.js";
 export * from "./codex-app-server-account.js";
 export * from "./codex-app-server-asks.js";
 export * from "./codex-app-server-mcp.js";
+export * from "./codex-app-server-remote.js";
 export * from "./host-ipc-inventory.js";
 export * from "./providers/index.js";
 export * from "./agent-profiles/index.js";
