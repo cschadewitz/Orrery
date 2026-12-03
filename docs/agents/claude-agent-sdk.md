@@ -372,6 +372,13 @@ is the session's side; the app and daemon surface follow in later changes.
   answer within 5 seconds is left out and named as unavailable. Names and descriptions are
   cleaned and cut; error text Claude Code or a server gave is never shown.
 
+**Step-scoped.** A control belongs to the step that asked for it. A pooled session passes from
+step to step, so a control whose step lets go of the session while it is applied changes nothing
+more, and what a step's controls changed (model, effort, permission mode, an MCP server turned
+off or on) is put back before the session reaches the next step. A setting that cannot be put
+back, with Claude Code's confirmation of the mode where it gives one, stops the session rather
+than hand it on.
+
 Each control returns one line in ORCA's own words (for example `model switched to sonnet (was
 default)`) for the run log.
 

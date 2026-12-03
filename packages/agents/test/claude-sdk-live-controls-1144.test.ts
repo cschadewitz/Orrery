@@ -274,6 +274,45 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
     expect((await session.liveControls!.apply({ kind: "model", model: "sonnet" })).record).toContain("sonnet");
   });
 
+  it("changes nothing for a step that let go of the session (Cal on PR 1639)", async () => {
+    const session = await open({}, withServer());
+    const live = controls(session);
+    const gone = { held: () => false };
+    for (const control of [
+      { kind: "model", model: "sonnet" },
+      { kind: "permission-mode", mode: "plan" },
+      { kind: "mcp-enabled", server: "tools", enabled: false },
+    ] as const)
+      expect((await refusal(live.apply(control, gone))).code).toBe("RUN_STATE");
+    expect(await said(session, "live")).toMatchObject({ model: null, mode: null, toggled: {} });
+  });
+
+  it("puts back what a step's controls changed when the step lets go", async () => {
+    const session = await open({}, withServer());
+    const live = controls(session);
+    const checkpoint = live.checkpoint!();
+    await live.apply({ kind: "model", model: "sonnet" });
+    await live.apply({ kind: "permission-mode", mode: "plan" });
+    await live.apply({ kind: "mcp-enabled", server: "tools", enabled: false });
+    const restored = await checkpoint.restore();
+    expect(restored.map((r) => r.kind)).toEqual(["model", "permission-mode", "mcp-enabled"]);
+    expect(restored[0]!.record).toBe("model put back to default (was sonnet) as its step ended");
+    const d = await live.diagnostics();
+    expect([d.model, d.permissionMode]).toEqual(["default", "default"]);
+    expect(await said(session, "live")).toMatchObject({ model: "default", mode: "default", toggled: { tools: true } });
+    // Nothing changed since: nothing to put back.
+    expect(await live.checkpoint!().restore()).toEqual([]);
+  });
+
+  it("stops the session when a step's change cannot be put back with Claude Code's confirmation", async () => {
+    const session = await open({ STAND_IN_MODE_RECOVERY: "none" });
+    const live = controls(session);
+    const checkpoint = live.checkpoint!();
+    await live.apply({ kind: "permission-mode", mode: "plan" });
+    await checkpoint.restore();
+    expect((await refusal(session.prompt("hello there"))).code).toBe("AGENT_TRANSPORT");
+  });
+
   it("refuses every control once the session has ended", async () => {
     const session = await open();
     const live = controls(session);

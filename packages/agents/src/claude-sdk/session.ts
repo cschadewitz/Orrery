@@ -86,6 +86,7 @@ import {
 } from "../session.js";
 import {
   CLAUDE_SDK_DEFAULT_EFFORT,
+  CLAUDE_SDK_EFFORT_OPTION,
   CLAUDE_SDK_MODEL_OPTION,
   claudeModelChoices,
   claudeSdkConfigOptions,
@@ -110,8 +111,10 @@ import {
   type LivePermissionMode,
   type LiveSessionControl,
   type LiveSessionControlOutcome,
+  type LiveControlScope,
   type LiveSessionControls,
   type LiveSessionDiagnostics,
+  type LiveSettingRestored,
 } from "../live-controls.js";
 import { liveCommands, liveContextUsage, liveMcpServers, LiveTaskSet } from "./live-controls.js";
 
@@ -285,7 +288,15 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
     (session as { liveControls?: LiveSessionControls }).liveControls = {
       kinds: live.kinds,
       diagnostics: () => redacted(async () => redactSecretValues(await live.diagnostics(), values)),
-      apply: (control) => redacted(async () => redactSecretValues(await live.apply(control), values)),
+      apply: (control, scope) => redacted(async () => redactSecretValues(await live.apply(control, scope), values)),
+      ...(live.checkpoint
+        ? {
+            checkpoint: () => {
+              const taken = live.checkpoint!();
+              return { restore: async () => redactSecretValues(await taken.restore(), values) };
+            },
+          }
+        : {}),
     };
   return session;
 }
@@ -958,16 +969,52 @@ async function openClaudeSdkProcess(
     liveChain = next.catch(() => undefined);
     return next;
   };
-  const applyLive = async (control: LiveSessionControl): Promise<LiveSessionControlOutcome> => {
+  /** The MCP servers a live control turned off (#1144), for the step's put-back. */
+  const mcpOff = new Set<string>();
+  /** A config change through the same chain as a run's model selection, allowed in a running turn. */
+  const liveOption = (configId: string, value: string, check: () => void = () => undefined) => {
+    configPending++;
+    const next = configChain
+      .then(() => {
+        check();
+        return setOption(configId, value, true);
+      })
+      .finally(() => configPending--);
+    configChain = next.catch(() => undefined);
+    return next;
+  };
+  /** Ask for `mode` and accept only an answer that names it. */
+  const confirmedMode = async (mode: LivePermissionMode): Promise<boolean> => {
+    try {
+      return (await q.setPermissionMode(mode))?.mode === mode;
+    } catch {
+      return false;
+    }
+  };
+  const applyLive = async (
+    control: LiveSessionControl,
+    scope: LiveControlScope | undefined,
+  ): Promise<LiveSessionControlOutcome> => {
     assertLive();
+    // A control is its step's (Cal on PR 1639): once the step lets go, it changes nothing more.
+    const held = () => {
+      if (scope && !scope.held())
+        throw new OrcaError(
+          "RUN_STATE",
+          `agent ${options.agent.id}: the step let go of the session; the ${control.kind} control changed nothing`,
+        );
+    };
+    held();
     switch (control.kind) {
       case "model": {
         const before = model;
         const beforeEffort = effort;
-        // The same path as a run's model selection, allowed in a running turn.
         configPending++;
         const next = configChain
-          .then(() => setOption(CLAUDE_SDK_MODEL_OPTION, control.model, true))
+          .then(() => {
+            held();
+            return setOption(CLAUDE_SDK_MODEL_OPTION, control.model, true);
+          })
           .finally(() => configPending--);
         configChain = next.catch(() => undefined);
         await next;
@@ -982,6 +1029,7 @@ async function openClaudeSdkProcess(
         const before = permissionMode;
         let answered: string | undefined;
         try {
+          held();
           answered = (await q.setPermissionMode(control.mode))?.mode;
         } catch (e) {
           throw liveRefusal(`Claude Code refused permission mode ${control.mode}`, { sdkError: errorName(e) });
@@ -1030,6 +1078,7 @@ async function openClaudeSdkProcess(
         if (!tasks.has(control.taskId))
           throw liveRefusal(`no running background task ${control.taskId}`, { taskId: control.taskId });
         try {
+          held();
           await q.stopTask(control.taskId);
         } catch (e) {
           throw liveRefusal(`Claude Code did not stop task ${control.taskId}`, { sdkError: errorName(e) });
@@ -1041,9 +1090,14 @@ async function openClaudeSdkProcess(
         // Only the servers ORCA gave the session; their calls are still decided by ORCA's policy.
         if (!mcpNames.includes(control.server))
           throw liveRefusal(`the session has no MCP server ${control.server} from ORCA`, { server: control.server });
+        held();
         try {
           if (control.kind === "mcp-reconnect") await q.reconnectMcpServer(control.server);
-          else await q.toggleMcpServer(control.server, control.enabled);
+          else {
+            await q.toggleMcpServer(control.server, control.enabled);
+            if (control.enabled) mcpOff.delete(control.server);
+            else mcpOff.add(control.server);
+          }
         } catch (e) {
           throw liveRefusal(`Claude Code refused the change to MCP server ${control.server}`, {
             server: control.server,
@@ -1100,7 +1154,79 @@ async function openClaudeSdkProcess(
       ...(mcpNames.length > 0 ? (["mcp-reconnect", "mcp-enabled"] as const) : []),
     ],
     diagnostics,
-    apply: (control) => serialized(() => applyLive(control)),
+    apply: (control, scope) => serialized(() => applyLive(control, scope)),
+    checkpoint: () => {
+      const saved = { model, effort, permissionMode, off: new Set(mcpOff) };
+      return {
+        // Between steps, after the turn: what this step's controls changed goes back before the
+        // session can reach the next step. A setting that cannot be put back, with Claude Code's
+        // confirmation where it gives one, stops the session rather than hand it on.
+        restore: () =>
+          serialized(async () => {
+            const restored: LiveSettingRestored[] = [];
+            if (ended || terminating) return restored;
+            const fail = () => {
+              const stopped = new OrcaError(
+                "AGENT_TRANSPORT",
+                `agent ${options.agent.id}: a live control could not be put back when its step ended; the session was stopped`,
+              );
+              logger.warn("a live control could not be put back when its step ended; stopping the session", {
+                agentId: options.agent.id,
+              });
+              ended ??= stopped;
+              void terminate();
+              return restored;
+            };
+            try {
+              if (saved.model !== undefined && model !== saved.model) {
+                const was = model;
+                await liveOption(CLAUDE_SDK_MODEL_OPTION, saved.model);
+                restored.push({
+                  kind: "model",
+                  record: `model put back to ${saved.model} (was ${was ?? "unknown"}) as its step ended`,
+                });
+              }
+              if (effort !== saved.effort) {
+                const was = effort;
+                await liveOption(CLAUDE_SDK_EFFORT_OPTION, saved.effort);
+                restored.push({
+                  kind: "effort",
+                  record: `effort put back to ${saved.effort} (was ${was}) as its step ended`,
+                });
+              }
+            } catch {
+              return fail();
+            }
+            if (saved.permissionMode !== undefined && permissionMode !== saved.permissionMode) {
+              const target = saved.permissionMode as LivePermissionMode;
+              const was = permissionMode;
+              if (!(LIVE_PERMISSION_MODES as readonly string[]).includes(target) || !(await confirmedMode(target)))
+                return fail();
+              permissionMode = target;
+              restored.push({
+                kind: "permission-mode",
+                record: `permission mode put back to ${target} (was ${was ?? "unknown"}) as its step ended`,
+              });
+            }
+            for (const server of mcpNames) {
+              const wasOff = saved.off.has(server);
+              if (mcpOff.has(server) === wasOff) continue;
+              try {
+                await q.toggleMcpServer(server, !wasOff);
+              } catch {
+                return fail();
+              }
+              if (wasOff) mcpOff.add(server);
+              else mcpOff.delete(server);
+              restored.push({
+                kind: "mcp-enabled",
+                record: `MCP server ${server} turned ${wasOff ? "off" : "on"} again as its step ended`,
+              });
+            }
+            return restored;
+          }),
+      };
+    },
   };
 
   // An answerer that failed fails the live turn it was asked in, as on the ACP route, and the

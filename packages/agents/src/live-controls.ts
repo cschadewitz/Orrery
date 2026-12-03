@@ -98,10 +98,41 @@ export interface LiveSessionDiagnostics {
   unavailable: Array<"commands" | "context" | "mcpServers">;
 }
 
+/**
+ * Whom a control is for (Cal on PR 1639, shared with #1181). A pooled session passes from step
+ * to step, and a control is the step's: `held` says whether that step still holds the session,
+ * and a control whose step let go while it was being applied changes nothing more.
+ */
+export interface LiveControlScope {
+  held(): boolean;
+}
+
+/** One setting a step's controls changed, put back for the next step. */
+export interface LiveSettingRestored {
+  kind: "model" | "effort" | "permission-mode" | "mcp-enabled";
+  /** ORCA's own line for the run log. */
+  record: string;
+}
+
+/**
+ * The settings a step's controls may change, as they were when the step took the session. A
+ * step's switches are the step's own: `restore` puts them back before another step is handed
+ * the session, and says what it put back. A route whose put-back talks to the agent answers a
+ * promise; one that cannot put a setting back stops the session rather than hand it on.
+ */
+export interface LiveSettingsCheckpoint {
+  restore(): LiveSettingRestored[] | Promise<LiveSettingRestored[]>;
+}
+
 export interface LiveSessionControls {
   /** Which controls the session takes. */
   readonly kinds: readonly LiveSessionControlKind[];
   diagnostics(): Promise<LiveSessionDiagnostics>;
-  /** Apply one control. Refused with an `OrcaError` that quotes nothing the agent said. */
-  apply(control: LiveSessionControl): Promise<LiveSessionControlOutcome>;
+  /**
+   * Apply one control. Refused with an `OrcaError` that quotes nothing the agent said, and
+   * refused without any further change when `scope` says its step let go of the session.
+   */
+  apply(control: LiveSessionControl, scope?: LiveControlScope): Promise<LiveSessionControlOutcome>;
+  /** The step-scoped settings now, for `restore` when the step lets go. */
+  checkpoint?(): LiveSettingsCheckpoint;
 }
