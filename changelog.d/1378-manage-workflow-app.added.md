@@ -1,0 +1,1 @@
+- **app:** Rename and Delete on each editable workflow in the Workflows list. Each shows its review first (what refers to the workflow or what a rename rewrites, what could not be checked, unpublished drafts, and launches waiting on this computer for this workspace) and is offered only while nothing holds it back. Past runs keep the definition they started on.

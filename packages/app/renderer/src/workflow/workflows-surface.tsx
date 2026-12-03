@@ -19,6 +19,11 @@
  * whose only action is the editor; discarding the draft removes the row. All of it is absent
  * where the daemon does not serve `workflowDrafts.create`, or says new workflows cannot be
  * made here (a managed release).
+ *
+ * **Rename and Delete (#1378)** are on a row the daemon says is editable, where it serves
+ * `workflowDrafts.renameWorkflow` / `workflowDrafts.deleteWorkflow`. Each opens a reviewed sheet
+ * (`workflow-manage-sheet.tsx`) that also holds the act back while a launch retained on this
+ * computer for this workspace names the workflow.
  */
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type { ConnectionState } from "@orca/design";
@@ -30,6 +35,7 @@ import { Button, StateView, Text, counted, textClass, type Crumb } from "../ui/i
 import "./workflow.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import { NewWorkflowSheet } from "./new-workflow-sheet.js";
+import { WorkflowManageSheet } from "./workflow-manage-sheet.js";
 import { startersSupported } from "./new-workflow.js";
 import { useConnection } from "../chrome/use-connection.js";
 import type { WorkflowStarter } from "../../../src/workflow-starters.js";
@@ -63,6 +69,10 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   const stream = useNotifications();
   const editing = useMethodPresent("workflowDrafts.open") && window.orca.workflowDrafts !== undefined;
   const creating = useMethodPresent("workflowDrafts.create") && editing;
+  const renaming = useMethodPresent("workflowDrafts.renameWorkflow") && editing;
+  const deleting = useMethodPresent("workflowDrafts.deleteWorkflow") && editing;
+  /** The Rename or Delete sheet, when open. */
+  const [manage, setManage] = useState<{ mode: "rename" | "delete"; id: string; name: string } | undefined>(undefined);
   const [created, setCreated] = useState<WorkflowDraftListNewResult | undefined>(undefined);
   /** The sheet, when open: `from` is Duplicate's workflow. */
   const [sheet, setSheet] = useState<{ from?: string } | undefined>(undefined);
@@ -194,6 +204,20 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
         onCreated={(workflowId) => {
           setSheet(undefined);
           onOpen(workflowEditUrl(workflowId));
+        }}
+      />
+    ) : null;
+  const manageView =
+    manage !== undefined ? (
+      <WorkflowManageSheet
+        mode={manage.mode}
+        workflow={{ id: manage.id, name: manage.name }}
+        taken={taken}
+        onOpen={onOpen}
+        onClose={() => setManage(undefined)}
+        onDone={() => {
+          setManage(undefined);
+          reload();
         }}
       />
     ) : null;
@@ -331,6 +355,24 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
                           Duplicate
                         </Button>
                       )}
+                      {renaming && facts?.editable === true && (
+                        <Button
+                          size="sm"
+                          tone="ghost"
+                          onClick={() => setManage({ mode: "rename", id: workflow.id, name: workflow.name })}
+                        >
+                          Rename
+                        </Button>
+                      )}
+                      {deleting && facts?.editable === true && (
+                        <Button
+                          size="sm"
+                          tone="ghost"
+                          onClick={() => setManage({ mode: "delete", id: workflow.id, name: workflow.name })}
+                        >
+                          Delete
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -340,6 +382,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
         </table>
       </div>
       {sheetView}
+      {manageView}
     </div>
   );
 }
