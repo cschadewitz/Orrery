@@ -358,24 +358,30 @@ ORCA starts Claude with a fixed setup:
     links followed) refuses the session, and so does any on an SSH host, where ORCA cannot check
     it.
   - `network.allowedDomains`: the only hosts sandboxed commands may reach (`example.com`, or
-    `*.example.com` for every host under it; no scheme, port or path). Every other host is
-    refused and nobody is asked (Claude Code's strict allowlist), with these rules and with
-    `sandbox: on` alone, on this route (the ACP route's `sandbox: on` keeps Claude Code's own
-    network behaviour, unchanged). Nobody is asked about a host: Claude Code keeps a host it
-    was allowed for the rest of its session, past any later change to ORCA's policy, so a
-    `SandboxNetworkAccess` ask that reaches ORCA is denied unasked, unless the judge allows it
-    (below).
-  - **Hosts the judge allows** (#1150): with the judge's `networkHosts` kind on and Claude Code
-    on ORCA's own machine, ORCA leaves the allowlist open to asks, and a host off it that a
-    judged rule with `network.hosts` covers is allowed for the rest of that Claude Code
-    process. The sandbox's proxy then lets commands reach that one host; another host, a
-    redirect's included, is a new ask. Every such grant is checked against your rules as they
-    are now at every tool call, every ask, before every prompt and every 2 seconds while a turn
-    runs. Once one no longer holds (the rule is gone or changed, a typed `deny` or `ask` now
-    covers the host, or the rules cannot be read), ORCA kills Claude Code and every command it
-    started, and the running turn fails saying why. The session goes on: its next prompt starts
-    a new Claude Code that resumes the same transcript with no grants, and the same model and
-    effort. If that restart fails, the session ends. A person is still never asked about a host.
+    `*.example.com` for every host under it; no scheme, port or path). With no judge and no
+    one to ask, every other host is refused unasked (Claude Code's strict allowlist), with
+    these rules and with `sandbox: on` alone, on this route (the ACP route's `sandbox: on`
+    keeps Claude Code's own network behaviour, unchanged). Claude Code keeps a host it was
+    allowed for the rest of its session, past any later change to ORCA's policy, so a yes to a
+    host is never "once": it lasts for that Claude Code process, and ORCA takes it back by
+    restarting Claude Code (below).
+  - **Hosts allowed for the Claude session** (#1150): with Claude Code on ORCA's own machine, no
+    role subagents (#1141), and a judge (its `networkHosts` kind on) or a person to ask, ORCA
+    leaves the allowlist open to asks. A session with role subagents keeps the strict allowlist:
+    a grant is the whole Claude Code process's, so a role held to stricter rules would share it. A host off it that a judged rule with `network.hosts` covers is allowed by the judge;
+    any other host is put to a person on a card that says what a yes grants, "Let sandboxed
+    commands reach `host` for the rest of this Claude session", with the options "Allow for
+    this Claude session" and "Reject" (and the judge's view, if it gave one). A typed `deny`
+    for the host refuses it before anyone is asked, a rule's `allow` never grants a host, and
+    with nobody to answer the host is refused. The sandbox's proxy then lets commands reach
+    that one host; another host, a redirect's included, is a new ask. Every such grant, the
+    judge's or a person's, is checked against your rules as they are now at every tool call,
+    every ask, before every prompt and every 2 seconds while a turn runs. Once one no longer
+    holds (for the judge's: the rule is gone or changed, or a typed `ask` covers the host; for
+    either: a typed `deny` now covers the host, or the rules cannot be read), ORCA kills Claude
+    Code and every command it started, and the running turn fails saying why. The session goes
+    on: its next prompt starts a new Claude Code that resumes the same transcript with no
+    grants, and the same model and effort. If that restart fails, the session ends.
   - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
     Linux's sandbox cannot tell sockets apart by path and keeps them all closed.
   - Commands are still asked about (`autoAllowBashIfSandboxed` stays off), none may leave the
@@ -752,7 +758,8 @@ A judge's allow on this route waits for ORCA to bound the operation itself (for 
 sent and where it may redirect; for an MCP tool, what the tool may do). The one exception is a
 sandboxed command's host (#1150, see the sandbox's rules above): what the judge allows there is
 exactly what Claude Code's sandbox then enforces, connections to that one host, for that Claude
-Code process only, and ORCA restarts Claude Code once the grant stops holding.
+Code process only, and ORCA restarts Claude Code once the grant stops holding. A host the judge
+does not allow goes to a person, with the judge's view.
 
 Reads Claude makes itself are not judged here: Claude, not ORCA, opens the file.
 No judge is asked for a session whose Claude runs on an SSH host.
