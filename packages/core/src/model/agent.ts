@@ -1257,7 +1257,9 @@ export const AgentSpecSchema = z
      * (`codex`, or a path to it), which ORCA is to start as `codex app-server` on the user's own
      * `codex login` and `CODEX_HOME`, with no sign-in of ORCA's own. ORCA refuses every session
      * that asks for it until the driver is built (#1157), on any host but ORCA's own (#1166),
-     * and together with `nativeToolHook` (#1161) or `codexExecGate` (#1171).
+     * and together with `nativeToolHook` (#1161). Together with `codexExecGate: experimental`
+     * it is the exec gate route (#1171): ORCA's gate is the thread's only executor; that route
+     * is refused at the session factory like the driver itself.
      */
     driver: z.enum(["acp", "codex-app-server"]).optional(),
     /**
@@ -1363,12 +1365,6 @@ export const AgentSpecSchema = z
           code: "custom",
           path: ["driver"],
           message: "driver: codex-app-server does not take nativeToolHook yet (#1161); an agent takes one of them",
-        });
-      if (agent.codexExecGate === "experimental")
-        ctx.addIssue({
-          code: "custom",
-          path: ["driver"],
-          message: "driver: codex-app-server does not take codexExecGate yet (#1171); an agent takes one of them",
         });
       // Claude Code's settings reach only the Claude ACP adapter; this route would drop them.
       if (agent.claudeCode !== undefined)

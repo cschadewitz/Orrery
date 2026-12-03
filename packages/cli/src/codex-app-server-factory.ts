@@ -3,8 +3,8 @@
  * options ORCA's runs give every session, as `openCodexAppServerSession` takes them, and a
  * refusal, never a silent drop, for each one the driver does not carry yet.
  *
- * The factory does not call it while it refuses the route (`codexAppServerRefused`,
- * "session-factory"); enabling the route is routing to it.
+ * The factory routes every local session for the driver here (#1154); it is experimental and
+ * not qualified (#1165).
  */
 import { OrcaError, systemClock } from "@orca/core";
 import {

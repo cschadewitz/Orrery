@@ -103,6 +103,12 @@ export interface CodexAskContext {
   mcpCalls?: Iterable<CodexMcpCall> | undefined;
   /** The MCP servers ORCA configured for the session: an ask from any other is declined. */
   mcpServers?: ReadonlySet<string> | undefined;
+  /**
+   * The one Codex environment whose commands ORCA's checks decide: `local` (this machine)
+   * unless given. On the exec gate route (#1171) it is the gate's, which runs on this machine's
+   * filesystem through ORCA's executor, and `local` is attached to no thread.
+   */
+  environment?: string | undefined;
 }
 
 const text = (lines: (string | undefined)[]): acp.ToolCallContent[] => {
@@ -250,7 +256,12 @@ function mapped(
   };
 }
 
-function commandAsk(sessionId: string, p: Record<string, unknown>, target: CodexAskTarget): CodexAskMapping {
+function commandAsk(
+  sessionId: string,
+  p: Record<string, unknown>,
+  target: CodexAskTarget,
+  environment: string = CODEX_LOCAL_ENVIRONMENT_ID,
+): CodexAskMapping {
   const kind = p.kind ?? "command";
   if (kind !== "command" && kind !== "humanCommand" && kind !== "writeStdin")
     return { target, refused: "a command ask of a kind ORCA does not know" };
@@ -267,7 +278,7 @@ function commandAsk(sessionId: string, p: Record<string, unknown>, target: Codex
     if (!optionalString(p[field])) return { target, refused: `a command ask whose ${field} is not a string` };
   // ORCA's checks read this machine's filesystem: a command in another of Codex's environments
   // is not one they can decide.
-  if (!isCodexLocalEnvironment(p.environmentId))
+  if (p.environmentId !== environment)
     return {
       target,
       refused: "a command in a Codex environment other than this machine, which ORCA's checks do not read",
@@ -549,7 +560,7 @@ export function codexAskRequest(
   if (!target) return { target: undefined, refused: "an ask without its thread, turn and item" };
   switch (method) {
     case "item/commandExecution/requestApproval":
-      return commandAsk(sessionId, params, target);
+      return commandAsk(sessionId, params, target, ctx.environment);
     case "item/fileChange/requestApproval":
       return fileChangeAsk(sessionId, params, target, ctx.changes);
     case "item/permissions/requestApproval":

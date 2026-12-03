@@ -34,6 +34,8 @@ on:
       - packages/agents/src/codex-app-server-questions.ts
       - packages/agents/src/codex-app-server-orca-tools.ts
       - packages/agents/src/owned-fs-io.ts
+      - packages/agents/src/codex-app-server-exec-gate.ts
+      - packages/agents/src/codex-exec-gate.ts
       - packages/agents/src/codex-image.ts
       - packages/agents/src/native-tool-hook-session.ts
       - packages/agents/src/bin/claude-pre-tool-hook.ts
@@ -54,6 +56,7 @@ on:
       - packages/cli/test/codex-app-server-review-real-1176.test.ts
       - packages/cli/test/codex-app-server-questions-real-1170.test.ts
       - packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts
+      - packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts
       - packages/cli/src/codex-app-server-factory.ts
       - packages/cli/test/codex-model-stand-in.ts
       - tools/codex-protocol.mjs
@@ -163,6 +166,7 @@ jobs:
             packages/cli/test/codex-app-server-review-real-1176.test.ts \
             packages/cli/test/codex-app-server-questions-real-1170.test.ts \
             packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts \
+            packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/protocol.json"
           # The suites skip their Codex tests without ORCA_CODEX_BIN; here every test has to have run.
           node -e '

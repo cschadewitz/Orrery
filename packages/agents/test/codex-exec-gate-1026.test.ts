@@ -234,6 +234,7 @@ interface OpenOptions {
   stopWaitMs?: number;
   directories?: CodexExecGateDirectories;
   backend?: () => FakeBackend;
+  auth?: "path" | "bearer";
 }
 
 async function open(decide: Decide = allowAll, more: OpenOptions = {}) {
@@ -254,6 +255,7 @@ async function open(decide: Decide = allowAll, more: OpenOptions = {}) {
     // A count of its own for each gate: a directory kept for good would stay on the shared one.
     directories: more.directories ?? (directories = codexExecGateDirectories(256)),
     stopWaitMs: more.stopWaitMs ?? 40,
+    ...(more.auth !== undefined ? { auth: more.auth } : {}),
   });
   if (more.admit !== false)
     gate.admit(() => {
@@ -1093,7 +1095,7 @@ describe("what one request needs", () => {
 });
 
 describe("who may connect", () => {
-  const upgrade = (url: string, headers: Record<string, string> = {}): Promise<number> =>
+  const upgrade = (url: string, headers: Record<string, string | string[]> = {}): Promise<number> =>
     new Promise((resolve, reject) => {
       const target = new URL(url.replace("ws://", "http://"));
       const req = httpRequest({
@@ -1128,6 +1130,35 @@ describe("who may connect", () => {
     expect(await upgrade(g.url)).toBe(101);
     expect(records.filter((r) => r.method === "connection" && r.outcome === "refused")).toHaveLength(5);
     expect(backends).toHaveLength(0);
+  });
+
+  it("with bearer auth (#1171), takes only one Authorization header with the session's token, at /", async () => {
+    const g = await open(allowAll, { auth: "bearer" });
+    const port = new URL(g.url).port;
+    expect(g.url).toBe(`ws://127.0.0.1:${port}/`);
+    const token = g.bearerToken!;
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(g.url).not.toContain(token);
+    expect(await upgrade(g.url)).toBe(401);
+    expect(await upgrade(g.url, { Authorization: "Bearer not-the-token" })).toBe(401);
+    expect(await upgrade(g.url, { Authorization: `bearer ${token}` })).toBe(401);
+    expect(await upgrade(g.url, { Authorization: `Basic ${token}` })).toBe(401);
+    expect(await upgrade(g.url, { Authorization: [`Bearer ${token}`, `Bearer ${token}`] })).toBe(401);
+    // The token in the path is a client ORCA did not tell where to connect.
+    expect(await upgrade(`ws://127.0.0.1:${port}/${token}`, { Authorization: `Bearer ${token}` })).toBe(404);
+    expect(await upgrade(`ws://127.0.0.1:${port}/${token}`)).toBe(404);
+    expect(await upgrade(g.url, { Authorization: `Bearer ${token}`, Origin: "http://127.0.0.1" })).toBe(403);
+    expect(await upgrade(g.url, { Authorization: `Bearer ${token}` })).toBe(101);
+    const refused = records.filter((r) => r.method === "connection" && r.outcome === "refused");
+    expect(refused).toHaveLength(8);
+    // The token is in no record.
+    expect(JSON.stringify(records)).not.toContain(token);
+    expect(backends).toHaveLength(0);
+  });
+
+  it("with path auth, has no bearer token", async () => {
+    const g = await open();
+    expect(g.bearerToken).toBeUndefined();
   });
 
   it("holds nothing for a handshake that carries the token and then fails", async () => {
