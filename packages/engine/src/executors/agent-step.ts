@@ -10,7 +10,8 @@
  */
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
+import type { AgentSession, HostFileSystem, OpenSessionSubagent, SessionUpdateEvent, TurnContext } from "@orca/agents";
+import type { StepFork } from "../orchestrator.js";
 import {
   checkStepOutput,
   coerceWorkflowString,
@@ -48,8 +49,12 @@ export interface AgentTurnSpec {
   completion: CompletionPolicy;
   /** Already-evaluated template vars: callers resolve "="-prefixed expressions with evaluateVars first. */
   vars: Record<string, unknown>;
+  /** The earlier session this step's session branches, and its own checkout (#1140). */
+  fork?: StepFork | undefined;
   /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
   output?: StepOutput;
+  /** ORCA roles the step's agent may hand work to as its subagents (#1141). */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
 }
 
 export type AgentTurnOutcome =
@@ -335,7 +340,14 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());
 
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
-  const { session, release } = await ctx.openSession(spec.agent);
+  const { session, release } = await ctx.openSession(
+    spec.agent,
+    spec.fork || spec.subagents?.length
+      ? { ...(spec.fork ? { fork: spec.fork } : {}), ...(spec.subagents?.length ? { subagents: spec.subagents } : {}) }
+      : undefined,
+  );
+  // Only a session that can be forked reports where it stands (#1140).
+  const forkable = "forkPoint" in session;
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
   // What each file Claude's edit tools change held before and after (#1139), recorded before
@@ -385,6 +397,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           promptHash: sha256(prompt),
           promptPreview: revisionHandoff ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
           ...(fileCheckpoint ? { fileCheckpoint } : {}),
         },
       });
@@ -445,7 +458,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         await recorder.flush();
         await ctx.emit({
           type: "agent.turn.completed",
-          payload: { stepRunId: ctx.step.id, sessionId: session.id, stopReason, durationMs: turn.durationMs },
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            stopReason,
+            durationMs: turn.durationMs,
+            ...(forkable && turn.forkPoint !== undefined ? { forkPoint: turn.forkPoint } : {}),
+          },
         });
       } finally {
         stopWatching?.();
@@ -558,7 +577,21 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
   type: "agent",
   async execute(ctx): Promise<StepOutcome> {
     const n = ctx.node;
-    const turn = await runAgentTurn(ctx, {
+    // A fork (#1140) works in its own checkout: its deliverables are planned and read there too.
+    let fork: StepFork | undefined;
+    if (n.fork) {
+      if (!ctx.prepareFork) return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot fork a session here`, {}, false);
+      fork = await ctx.prepareFork(n.fork);
+    }
+    let subagents: OpenSessionSubagent[] | undefined;
+    if (n.subagents?.length) {
+      if (!ctx.resolveSubagents)
+        return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot give its agent subagents here`, {}, false);
+      subagents = ctx.resolveSubagents(n.subagents);
+    }
+    const turn = await runAgentTurn(fork ? { ...ctx, workspace: fork.workspace } : ctx, {
+      ...(fork ? { fork } : {}),
+      ...(subagents ? { subagents } : {}),
       agent: n.agent,
       ...(n.template ? { template: n.template } : {}),
       ...(n.prompt ? { prompt: n.prompt } : {}),

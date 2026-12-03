@@ -26,6 +26,7 @@ import {
   type ElicitationForm,
   type JudgedDecision,
   type Logger,
+  type ConfiguredPermissionPolicy,
   type PermissionPolicy,
   type SecretsConfig,
   type SessionConfigOption,
@@ -83,6 +84,19 @@ import {
   type SessionUpdateEvent,
   type TurnResult,
 } from "./session.js";
+
+/** An ORCA role given to a session's agent as a subagent (#1141). */
+export interface OpenSessionSubagent {
+  role: string;
+  /** The agent that fills the role, whose rules hold the subagent's calls. */
+  agentId: string;
+  permissions: ConfiguredPermissionPolicy;
+  description: string;
+  prompt: string;
+  tools?: readonly string[] | undefined;
+  model?: string | undefined;
+  background?: boolean | undefined;
+}
 
 export interface OpenSessionOptions {
   /**
@@ -194,7 +208,8 @@ export interface OpenSessionOptions {
   askElicitation?: (
     form: ElicitationForm,
     invocation: PermissionInvocation,
-    about: { toolCallId?: string },
+    /** `judged`: the judge's advice on the form (#1152), where a route asks one; never an answer. */
+    about: { toolCallId?: string; judged?: JudgedDecision },
   ) => Promise<ElicitationAnswer | undefined>;
   /** Explicit opt-in only. Loading context never restores a pending tool callback. */
   resumeSessionId?: string;
@@ -207,6 +222,26 @@ export interface OpenSessionOptions {
    */
   requireContextRecovery?: boolean;
   onSessionContinuity?: (state: SessionContinuity) => void;
+  /**
+   * Branch an earlier session instead of opening a new one (#1140): `sessionId` is its
+   * `acpSessionId`, `at` a `forkPoint` it reported (absent: all of its history), `sourceCwd` the
+   * workspace it worked in. Only a route whose sessions can be forked takes it; every other one
+   * refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  fork?:
+    | {
+        sessionId: string;
+        at?: string | undefined;
+        sourceCwd: string;
+        sourceAdditionalDirectories: readonly string[];
+      }
+    | undefined;
+  /**
+   * ORCA roles the session's agent may hand work to as its own subagents (#1141), each with the
+   * rules of the agent that fills it. Only a route that runs subagents takes them; every other
+   * one refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
   /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
    * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after
@@ -238,18 +273,30 @@ export interface OpenSessionOptions {
    * - `command`: advisory only; the verdict is recorded with the ask, and a person answers.
    * - `network`: network access an agent asks for (#1184, #1150), judged from host and protocol and allowed once.
    *   Not read on this route: ACP asks carry no host ORCA can read as its own fact.
+   * - `outsidePath`, `plan`, `elicitation`, `prompt`: the advice kinds (#1151, #1152); a route that
+   *   reads one shows or records a recommendation and nothing else.
    */
   judgeKinds?: {
     edit?: JudgePermission | undefined;
     mcp?: JudgePermission | undefined;
     command?: JudgePermission | undefined;
     network?: JudgePermission | undefined;
+    outsidePath?: JudgePermission | undefined;
+    plan?: JudgePermission | undefined;
+    elicitation?: JudgePermission | undefined;
+    prompt?: JudgePermission | undefined;
   };
   /**
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is
    * known, its layer, index and sidecar revision. `rule` is absent where no policy was read.
    */
-  onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
+  onPermission?: (info: {
+    toolCallId?: string;
+    title: string;
+    decision: string;
+    rule?: PermissionRuleRecord;
+    subagent?: string;
+  }) => void;
   /**
    * The durable record of ORCA's own file executor (#703): called with each `fs/*`
    * operation's authorization, and awaited before its I/O can start (a rejection refuses the

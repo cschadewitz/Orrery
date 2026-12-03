@@ -25,9 +25,23 @@
  *   resume is refused and no fresh session is opened; otherwise it falls back to a fresh session
  *   and `onSessionContinuity` says so. Only a UUID is passed on: Claude Code would also resume
  *   a session by its title, which ORCA never asks for.
+ * - **Forks (#1140).** `fork` opens a new session that branches an earlier one: Claude Code copies
+ *   its transcript, up to and including the chain entry `fork.at` when given, under a new id of
+ *   ORCA's choosing (`forkSession`, `resumeSessionAt`), so the source and every fork share the
+ *   history up to that point and diverge after it. A fork never works in the source's workspace:
+ *   one whose `cwd` or extra directories overlap any directory the source could write to
+ *   (`fork.sourceCwd`, `fork.sourceAdditionalDirectories`), or any of them unverifiable on disk, is refused before anything
+ *   starts. A fork is always a required recovery: one Claude Code cannot open is refused, never
+ *   turned into a fresh session that silently lost the shared history. `forkPoint` (on the session
+ *   and on each turn's result) is the chain entry a later fork from that point names.
  * - **Typed results (#1137).** A session opened with `outputSchema` passes it as Claude Code's
  *   `outputFormat`, which Claude Code takes only at start: every turn of that session ends with
  *   an answer of that shape (`TurnResult.finalAnswer`), and a prompt for another shape is refused.
+ * - **Role subagents (#1141).** `subagents` defines ORCA roles as Claude Code subagents (its
+ *   `agents` option): each has its own prompt, tools and model, and every tool call one of them
+ *   makes is held to its role's rules as well as the session agent's (`permission-bridge.ts`),
+ *   and asked about under the role's name. `subagentTasks` lists those started; `stopSubagent`
+ *   stops one (Claude Code's `stopTask`) and leaves the turn that started it running.
  * - **Tools (#1122).** Every tool call is decided by ORCA's permission policy, its people and
  *   the run's answerer, in a `PreToolUse` hook and in `canUseTool` (`permission-bridge.ts`).
  *   An allow is for one call only: Claude is never told to remember it.
@@ -36,6 +50,8 @@
  * not read at all.
  */
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import { realpath } from "node:fs/promises";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
@@ -72,6 +88,8 @@ import { ORCA_CLIENT_INFO } from "../acp-session.js";
 import { checkClaudeSdkMcpServers, claudeSdkMcpServers } from "./mcp-servers.js";
 import {
   CLAUDE_NATIVE_READ,
+  CLAUDE_ORCA_DELIVERABLE,
+  CLAUDE_ORCA_PLAN,
   CLAUDE_ORCA_READ,
   ORCA_SDK_SERVER,
   claudeSdkOrcaReadRefusal,
@@ -87,6 +105,7 @@ import {
   type AgentSession,
   type FileCheckpoints,
   type PromptOptions,
+  type TurnContext,
   type SessionUpdateEvent,
   type TurnResult,
 } from "../session.js";
@@ -100,7 +119,11 @@ import {
   type ClaudeEffort,
 } from "./config-options.js";
 import type { ClaudeSdkPreflight } from "./launch.js";
-import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
+import {
+  claudeSdkPermissionBridge,
+  type ClaudeSdkPermissionBridgeOptions,
+  type ClaudeSdkSubagentPolicy,
+} from "./permission-bridge.js";
 import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-telemetry.js";
 import {
   CLAUDE_SDK_HOST_GRANT_CHECK_MS,
@@ -115,7 +138,7 @@ import {
   refusalFallbackNotice,
   type ClaudeSdkFallbackOfferSetting,
 } from "./refusal-fallback.js";
-import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
+import { capFailure, rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
 import { ownedClaudeProcess } from "./process.js";
@@ -187,21 +210,31 @@ export interface ClaudeSdkSessionOptions {
    */
   modelFallbackOffer?: ClaudeSdkFallbackOfferSetting | undefined;
   /**
-   * The plain-language rule judge prepared for this session (#701), and its experimental classes
-   * (#1146, #1147), as on the ACP route: see the bridge's options. Omitted, no judge is asked.
-   */
-  judgePermission?: ClaudeSdkPermissionBridgeOptions["judgePermission"];
-  judgeKinds?: ClaudeSdkPermissionBridgeOptions["judgeKinds"];
-  /**
    * A typed step result (#1137): the JSON Schema every turn's final answer must match, given to
    * Claude Code as the query's `outputFormat`. Claude Code takes it only when it starts, so a
    * session has one for its whole life: it reports `structuredOutput` and takes only prompts
    * that ask for this same schema. Absent, it takes only prompts that ask for none.
    */
   outputSchema?: Record<string, unknown> | undefined;
+  /**
+   * The plain-language rule judge prepared for this session (#701), and its experimental classes
+   * (#1146, #1147), as on the ACP route: see the bridge's options. With `orcaRead`, it also judges
+   * the reads ORCA performs itself (#1148). Omitted, no judge is asked.
+   */
+  judgePermission?: ClaudeSdkPermissionBridgeOptions["judgePermission"];
+  judgeKinds?: ClaudeSdkPermissionBridgeOptions["judgeKinds"];
+  /** Where the session's prompts come from, when not from this daemon (#1152): see the bridge's. */
+  incomingPrompts?: ClaudeSdkPermissionBridgeOptions["incomingPrompts"];
   /** Each permission decision, for the run log. */
   onPermission?:
-    ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
+    | ((info: {
+        toolCallId?: string;
+        title: string;
+        decision: string;
+        rule?: PermissionRuleRecord;
+        subagent?: string;
+      }) => void)
+    | undefined;
   /**
    * Claude Code's file checkpoints (#1139, `claudeCode.fileCheckpoints: on`): Claude Code copies
    * each file before its edit tools change it, a turn's message carries the id its caller chose
@@ -212,6 +245,13 @@ export interface ClaudeSdkSessionOptions {
   resumeSessionId?: string | undefined;
   /** Refuse to open at all unless `resumeSessionId` is resumed; never fall back to a fresh session. */
   requireContextRecovery?: boolean | undefined;
+  /**
+   * Branch an earlier session instead of starting a new one (#1140): see the module comment.
+   * Not with `resumeSessionId`, and not on another machine (`remote`).
+   */
+  fork?: ClaudeSdkFork | undefined;
+  /** ORCA roles defined as Claude subagents (#1141): see the module comment. */
+  subagents?: readonly ClaudeSdkSubagent[] | undefined;
   /** Whether the session continued an earlier one, told once it is open. */
   onSessionContinuity?: ((state: SessionContinuity) => void) | undefined;
   /** More directories Claude may work in beside `cwd` (Claude Code's `additionalDirectories`). */
@@ -264,6 +304,72 @@ export interface ClaudeSdkSessionOptions {
   exitGraceMs?: number | undefined;
 }
 
+/** What a fork branches (#1140): an earlier session, at a point of its history. */
+export interface ClaudeSdkFork {
+  /** The `acpSessionId` of the session to branch. */
+  sessionId: string;
+  /**
+   * The chain entry the fork keeps history up to, inclusive: a `forkPoint` the source reported.
+   * Absent, the fork takes the source's whole history.
+   */
+  at?: string | undefined;
+  /** The workspace the source session worked in. The fork must work somewhere else. */
+  sourceCwd: string;
+  /**
+   * Every other directory the source session could write to (its `additionalDirectories`), none
+   * when it had none. Required: a fork whose source's write roots are not known is refused.
+   */
+  sourceAdditionalDirectories: readonly string[];
+}
+
+/** An ORCA role as a Claude subagent (#1141). */
+export interface ClaudeSdkSubagent extends ClaudeSdkSubagentPolicy {
+  /** When Claude should hand work to it. */
+  description: string;
+  /** Its system prompt. */
+  prompt: string;
+  /** The tools it may use; absent, the session's. */
+  tools?: readonly string[] | undefined;
+  /** Its model (an alias or id); absent, Claude Code's default for subagents. */
+  model?: string | undefined;
+  /** Runs in the background: the turn that starts it goes on without waiting for it. */
+  background?: boolean | undefined;
+}
+
+/** A role subagent Claude Code started in this session (#1141), by its task id. */
+export interface ClaudeSdkSubagentTask {
+  taskId: string;
+  role: string;
+  /** The tool call that started it. */
+  toolUseId?: string | undefined;
+  background: boolean;
+  status: "running" | "completed" | "failed" | "stopped";
+}
+
+/** A role name Claude Code can be given as a subagent type. */
+const SUBAGENT_ROLE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** How many ended subagent tasks a session remembers. */
+const ENDED_TASKS_KEPT = 64;
+/** How many other subagents' tasks a session remembers the type of (#1141). */
+const OTHER_TASKS_KEPT = 256;
+
+/** Refuses role subagents ORCA cannot define as asked (#1141), before anything starts. */
+function checkClaudeSdkSubagents(agentId: string, subagents: readonly ClaudeSdkSubagent[]): void {
+  const seen = new Set<string>();
+  for (const s of subagents) {
+    const refuse = (why: string) =>
+      new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot define role '${s.role}' as a Claude subagent: ${why}`, {
+        agentId,
+        role: s.role,
+      });
+    if (!SUBAGENT_ROLE.test(s.role)) throw refuse("a role name is letters, digits, '-' and '_'");
+    if (seen.has(s.role)) throw refuse("it is defined twice");
+    seen.add(s.role);
+    if (!s.description.trim()) throw refuse("it needs a description");
+    if (!s.prompt.trim()) throw refuse("it needs a prompt");
+  }
+}
+
 export const CLAUDE_SDK_STARTUP_TIMEOUT_MS = 30_000;
 export const CLAUDE_SDK_EXIT_GRACE_MS = 5_000;
 /** How long cleanup waits for the exit after the kill before it gives up observing it. */
@@ -287,6 +393,8 @@ interface ActiveTurn {
   lastCall?: CallSample;
   /** The retry on another model a person picked in this turn, not yet reported (#1135). */
   approvedFallback?: { from: string; to: string };
+  /** The workflow step this turn is for, when a step started it: its task and deliverables (#1151). */
+  step?: TurnContext | undefined;
 }
 
 /**
@@ -304,6 +412,77 @@ export function claudeSdkPlatformUnsupported(agentId: string): OrcaError {
 
 /** A Claude Code session id: what ORCA gives Claude Code and the only thing it resumes. */
 const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A transcript chain entry's id, as Claude Code reports it on a message (a UUID in practice). */
+const CHAIN_ENTRY_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,127}$/;
+
+/** A directory as the file system names it, so two spellings of one directory compare equal. */
+/** A directory as the file system names it, or undefined when that cannot be verified. */
+function canonicalDir(dir: string): string | undefined {
+  try {
+    return realpathSync.native(resolvePath(dir));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether `child` is `parent` or inside it, compared by whole path components. */
+function dirWithin(child: string, parent: string): boolean {
+  const rel = relativePath(parent, child);
+  if (rel === "") return true;
+  if (isAbsolutePath(rel)) return false;
+  const first = rel.split(/[\\/]/)[0];
+  return first !== "..";
+}
+
+/** Whether one directory is the other or holds it. */
+export function claudeSdkDirsOverlap(a: string, b: string): boolean {
+  return dirWithin(a, b) || dirWithin(b, a);
+}
+
+/**
+ * Refuses a fork ORCA cannot open as asked (#1140), before anything starts: a source that is not
+ * a Claude Code session id, a fork point that is not a chain entry id, a remote launch, or a
+ * workspace that overlaps the source's (two sessions must never write the same files).
+ */
+function checkClaudeSdkFork(options: ClaudeSdkSessionOptions, fork: ClaudeSdkFork): void {
+  const agentId = options.agent.id;
+  const refuse = (why: string, details: Record<string, unknown>) =>
+    new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Claude session: ${why}`, {
+      agentId,
+      ...details,
+    });
+  if (options.resumeSessionId?.trim())
+    throw refuse("a session is either resumed or forked, not both", { forkRefusal: "resume-and-fork" });
+  if (!CLAUDE_SESSION_ID.test(fork.sessionId))
+    throw refuse("the source is not a Claude Code session id", { forkRefusal: "source-id" });
+  if (fork.at !== undefined && !CHAIN_ENTRY_ID.test(fork.at))
+    throw refuse("the fork point is not a transcript entry id", { forkRefusal: "fork-point" });
+  if (options.remote)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agentId}: forking a Claude session on another machine (host ${options.remote.hostId}) is not supported yet`,
+      { agentId, host: options.remote.hostId },
+    );
+  // Every write root on both sides must be verified on disk: a path ORCA cannot resolve is not
+  // known to be apart from the other side's, so the fork is refused rather than trusted.
+  if (!Array.isArray(fork.sourceAdditionalDirectories))
+    throw refuse("the directories the source session could write to are not known", {
+      forkRefusal: "unknown-source-roots",
+    });
+  const resolveAll = (dirs: readonly string[]) => dirs.map((d) => canonicalDir(d));
+  const source = resolveAll([fork.sourceCwd, ...fork.sourceAdditionalDirectories]);
+  const own = resolveAll([options.cwd, ...(options.additionalDirectories ?? [])]);
+  if ([...source, ...own].some((d) => d === undefined))
+    throw refuse("a workspace directory of the fork or of its source cannot be verified", {
+      forkRefusal: "unverified-workspace",
+    });
+  for (const mine of own as string[])
+    for (const theirs of source as string[])
+      if (claudeSdkDirsOverlap(mine, theirs))
+        throw refuse("a fork works in its own workspace, never in or around one its source could write to", {
+          forkRefusal: "shared-workspace",
+        });
+}
 
 /**
  * Open a session that runs Claude through the Claude Agent SDK, continuing one when asked (#1121).
@@ -369,13 +548,16 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
         { agentId: options.agent.id, platform: process.platform },
       );
   }
+  const fork = options.fork;
+  if (fork) checkClaudeSdkFork(options, fork);
   const resume = options.resumeSessionId?.trim() ? options.resumeSessionId : undefined;
-  const required = options.requireContextRecovery === true;
+  // A fork is always a required recovery: without the shared history it is not a fork.
+  const required = options.requireContextRecovery === true || fork !== undefined;
+  if (required && !resume && !fork) throw contextRecoveryFailure("missing-session-id");
   const restart = claudeSdkHostGrantsOn(options)
     ? claudeSdkRestartState(options.toolCallTelemetry === "keep")
     : undefined;
   const hooks = restart?.hooks ?? {};
-  if (required && !resume) throw contextRecoveryFailure("missing-session-id");
   // The open decides the session and its continuity; only then is the observer told, outside the
   // load and its fallback. An observer that throws fails the open: the session it was told about
   // is closed and its process awaited, and the error is the caller's, never a load failure.
@@ -392,13 +574,13 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
     // With judged sandbox host grants (#1150), a grant that no longer holds stops Claude Code; the
     // session then starts it again on the same transcript at its next prompt.
     if (!restart) return session;
-    return restart.wrap(session, (next) => openClaudeSdkProcess(options, session.acpSessionId, next));
+    return restart.wrap(session, (next) => openClaudeSdkProcess(options, { resume: session.acpSessionId }, next));
   };
-  if (!resume) return opened(await openClaudeSdkProcess(options, undefined, hooks), { mode: "fresh", reason: "new" });
-  if (CLAUDE_SESSION_ID.test(resume)) {
+  if (!resume && !fork) return opened(await openClaudeSdkProcess(options, {}, hooks), { mode: "fresh", reason: "new" });
+  if (fork || CLAUDE_SESSION_ID.test(resume!)) {
     let resumed: AgentSession | undefined;
     try {
-      resumed = await openClaudeSdkProcess(options, resume, hooks);
+      resumed = await openClaudeSdkProcess(options, fork ? { fork } : { resume }, hooks);
     } catch (error) {
       // A cancelled open, or one refused before Claude Code started, is the open's own failure.
       if (error instanceof OrcaError && error.code === "CANCELLED") throw error;
@@ -413,7 +595,7 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
     }
     if (resumed) return opened(resumed, { mode: "loaded", reason: "load-supported" });
   } else if (required) throw contextRecoveryFailure("load-failed");
-  return opened(await openClaudeSdkProcess(options, undefined, hooks), { mode: "fresh", reason: "load-failed" });
+  return opened(await openClaudeSdkProcess(options, {}, hooks), { mode: "fresh", reason: "load-failed" });
 }
 
 /**
@@ -428,12 +610,16 @@ export interface ClaudeSdkProcessHooks {
   onHostGrantRevoked?: ((stopped: Promise<boolean>) => void) | undefined;
 }
 
-/** One Claude Code process and its `query()`: a new session, or `resume`'s transcript continued. */
+/**
+ * One Claude Code process and its `query()`: a new session, `resume`'s transcript continued, or
+ * `fork`'s source branched under a new id.
+ */
 async function openClaudeSdkProcess(
   options: ClaudeSdkSessionOptions,
-  resume: string | undefined,
+  start: { resume?: string | undefined; fork?: ClaudeSdkFork | undefined },
   hooks: ClaudeSdkProcessHooks = {},
 ): Promise<AgentSession> {
+  const { resume, fork } = start;
   const clock = options.clock ?? systemClock;
   const logger = options.logger ?? silentLogger;
   const { executable, env } = options.preflight;
@@ -460,15 +646,24 @@ async function openClaudeSdkProcess(
     );
   checkClaudeSdkMcpServers(options.agent.id, options.mcpServers ?? []);
   const orcaRead = options.orcaRead === true;
+  // ORCA's read (#1142) decides by the session agent's rules alone when it runs, so it cannot
+  // yet hold a role subagent's read to its role's: the two are not offered together (#1141).
+  if (orcaRead && (options.subagents?.length ?? 0) > 0)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${options.agent.id} has claudeCode.read: orca, which cannot hold a role subagent's read to its role's rules yet; a step with roles as subagents cannot use it`,
+      { agentId: options.agent.id },
+    );
   if (orcaRead) {
     const refused = claudeSdkOrcaReadRefusal(options.agent.id, {
       remoteHostId: remote?.hostId,
       host: options.host,
-      mcpServers: options.mcpServers ?? [],
       recorded: options.recordFsOperation !== undefined,
     });
     if (refused) throw refused;
   }
+  const subagents = options.subagents ?? [];
+  checkClaudeSdkSubagents(options.agent.id, subagents);
   if (options.signal?.aborted)
     throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
 
@@ -481,6 +676,7 @@ async function openClaudeSdkProcess(
   const fallbackOfferDeclared = options.modelFallbackOffer
     ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
     : false;
+  const caps = { maxTurns: options.agent.claudeCode?.maxTurns, maxBudgetUsd: options.agent.claudeCode?.maxBudgetUsd };
   const host: ClaudeSdkHostLevel = {
     agentId: options.agent.id,
     hostId: options.hostId,
@@ -508,11 +704,14 @@ async function openClaudeSdkProcess(
   const spares = options.spares && options.spares.count > 0 ? options.spares : undefined;
   const spareIneligible = spares
     ? claudeSdkSpareIneligible({
-        resume: resume !== undefined,
+        // A fork starts from a transcript too: never a spare.
+        resume: resume !== undefined || fork !== undefined,
         remote: remote !== undefined,
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
+        caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
         orcaTools: orcaRead,
+        subagents: subagents.length > 0,
         mcpServers: options.mcpServers?.length ?? 0,
         secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
         settingSources: host.settingOptions.settingSources,
@@ -577,6 +776,17 @@ async function openClaudeSdkProcess(
   const input = new InputQueue();
   const abort = spare?.abort ?? new AbortController();
   let activeTurn: ActiveTurn | undefined;
+  /**
+   * The last entry of the session's own transcript chain Claude Code reported (#1140): where a
+   * fork taken now would branch. A fork starts at its own fork point; a resumed session does not
+   * know its last entry until Claude Code reports one, and a fork without a point takes it all.
+   */
+  let forkPoint: string | undefined = fork?.at;
+  /** The role subagents Claude Code started in this session (#1141), by task id. */
+  const tasks = new Map<string, ClaudeSdkSubagentTask>();
+  /** Other subagents' tasks (#1141), by id: the type each started as, so their calls are placed. */
+  const otherTasks = new Map<string, string>();
+  const roleNames = new Set(subagents.map((s) => s.role));
   /** Which tool call started the subagent that made a tool call, from the stream (this turn's). */
   const parents = new Map<string, string>();
   // Set once the session is up; an ask before then has no turn and is denied anyway.
@@ -614,6 +824,12 @@ async function openClaudeSdkProcess(
     onDropped: (count) =>
       logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
   });
+  /**
+   * ORCA's step tools (#1142), on ORCA's machine or the SSH host Claude runs on, where deliverables
+   * are checked. Registered when Claude Code starts, so not for an agent that keeps prewarmed
+   * spares (#1143): a spare is started before any session's tools exist.
+   */
+  const stepHost = options.spares && options.spares.count > 0 ? undefined : options.host;
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -627,7 +843,20 @@ async function openClaudeSdkProcess(
     onPermission: options.onPermission,
     liveTurn: () =>
       activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
-        ? { id: activeTurn.id, signal: activeTurn.abort.signal }
+        ? {
+            id: activeTurn.id,
+            signal: activeTurn.abort.signal,
+            ...(activeTurn.step
+              ? {
+                  step: {
+                    task: activeTurn.step.task,
+                    deliverables: activeTurn.step.deliverables,
+                    sensitive: activeTurn.step.sensitive === true,
+                    followUp: activeTurn.step.followUp,
+                  },
+                }
+              : {}),
+          }
         : undefined,
     parentOf: (toolUseId) => parents.get(toolUseId),
     onAskFailed: (turnId, error) => failAsk(turnId, error),
@@ -654,17 +883,36 @@ async function openClaudeSdkProcess(
       ? {
           judgePermission: options.judgePermission,
           judgeKinds: options.judgeKinds,
+          ...(options.incomingPrompts ? { incomingPrompts: options.incomingPrompts } : {}),
           mcpServerNames: (options.mcpServers ?? []).map((m) => m.name),
           redact: (text: string) => redactSecretValues(text, [...(options.secretValues ?? [])]),
+        }
+      : {}),
+    ...(subagents.length
+      ? {
+          subagents: {
+            roles: new Map(
+              subagents.map((s) => [s.role, { role: s.role, agentId: s.agentId, permissions: s.permissions }]),
+            ),
+            taskType: (agentId: string) => tasks.get(agentId)?.role ?? otherTasks.get(agentId),
+            roleRunning: () => [...tasks.values()].some((t) => t.status === "running"),
+          },
         }
       : {}),
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     ...(hostGrantsOn ? { sandboxHostGrants: true, onHostGrantRevoked: () => stopForHostGrant() } : {}),
     // ORCA's own tools (#1142) decide what they do when they run.
-    ...(orcaRead ? { orcaTools: new Set([CLAUDE_ORCA_READ]) } : {}),
+    ...(stepHost || orcaRead
+      ? {
+          orcaTools: new Set([
+            ...(stepHost ? [CLAUDE_ORCA_DELIVERABLE, CLAUDE_ORCA_PLAN] : []),
+            ...(orcaRead ? [CLAUDE_ORCA_READ] : []),
+          ]),
+        }
+      : {}),
     logger,
   });
-  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, hostGrants } = bridge;
+  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, promptSubmitted, hostGrants } = bridge;
   // ORCA's MCP relay (#1125): the real servers run on ORCA's side, started only for a request
   // the bridge allows; Claude is told a name and nothing else.
   const mcpServers = options.mcpServers ?? [];
@@ -693,27 +941,49 @@ async function openClaudeSdkProcess(
       exitGraceMs,
     });
   }
-  // ORCA's own tools (#1142): only what the agent turned on; none, no server.
-  const orcaServer = orcaRead
-    ? claudeSdkOrcaServer({
-        read: {
-          roots: [cwd, ...(options.additionalDirectories ?? [])],
-          protectedPaths: options.protectedPaths,
-          host: options.host!,
-          admitted: ready,
-          liveTurn: () =>
-            activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
-              ? { id: activeTurn.id }
-              : undefined,
-          authorize: bridge.authorizeRead,
-          currentPolicy: bridge.currentPolicy,
-          recordFsOperation: options.recordFsOperation,
-          onRefused: options.onPermission,
-          logger,
-        },
-      })
-    : undefined;
-  const callbacks = { preToolUse, canUseTool, auditHooks: audit.hooks, userDialog, editHooks: edits?.hooks };
+  // ORCA's own tools (#1142): the step tools wherever there is a host to check deliverables on,
+  // and the read only when the agent turned it on.
+  const orcaLive = () =>
+    activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted ? { id: activeTurn.id } : undefined;
+  const orcaServer =
+    stepHost || orcaRead
+      ? claudeSdkOrcaServer({
+          ...(stepHost
+            ? {
+                step: {
+                  liveTurn: orcaLive,
+                  deliverables: () => activeTurn?.step?.deliverables ?? [],
+                  exists: (path: string) => stepHost.fs.exists(path),
+                  emit: (update: acp.SessionUpdate) => emit(update),
+                  logger,
+                },
+              }
+            : {}),
+          read: orcaRead
+            ? {
+                roots: [cwd, ...(options.additionalDirectories ?? [])],
+                protectedPaths: options.protectedPaths,
+                host: options.host!,
+                admitted: ready,
+                liveTurn: orcaLive,
+                authorize: bridge.authorizeRead,
+                currentPolicy: bridge.currentPolicy,
+                recordFsOperation: options.recordFsOperation,
+                onRefused: options.onPermission,
+                logger,
+              }
+            : undefined,
+        })
+      : undefined;
+  // The judge's advice on a prompt from elsewhere (#1152) observes beside the audit hooks, and
+  // answers nothing; a prewarmed process forwards it as it does theirs.
+  const auditHooks = promptSubmitted
+    ? {
+        ...audit.hooks,
+        UserPromptSubmit: [...(audit.hooks.UserPromptSubmit ?? []), { hooks: [promptSubmitted] }],
+      }
+    : audit.hooks;
+  const callbacks = { preToolUse, canUseTool, auditHooks, userDialog, editHooks: edits?.hooks };
   /** The session's query: started here, or, for a spare, the claim's (made once it is attested). */
   let q: Query | undefined = spare
     ? undefined
@@ -728,10 +998,25 @@ async function openClaudeSdkProcess(
           // Copies of the files Claude's edit tools change, kept by each turn's message (#1139).
           // Start-only, so such a session never takes a spare either.
           ...(options.fileCheckpoints ? { enableFileCheckpointing: true } : {}),
-          ...(resume ? { resume } : { sessionId: acpSessionId }),
+          // A fork (#1140) is Claude Code's copy of the source's transcript, up to `at`, kept under
+          // the id ORCA chose for it; the source's own transcript is left as it was.
+          ...(fork
+            ? {
+                resume: fork.sessionId,
+                forkSession: true,
+                sessionId: acpSessionId,
+                ...(fork.at !== undefined ? { resumeSessionAt: fork.at } : {}),
+              }
+            : resume
+              ? { resume }
+              : { sessionId: acpSessionId }),
           // A typed step result (#1137): Claude Code ends each turn with an answer of this shape.
           // Start-only, so such a session never takes a spare (`claudeSdkSpareIneligible`).
           ...(outputSchema ? { outputFormat: { type: "json_schema", schema: outputSchema } } : {}),
+          // Caps Claude Code enforces itself (#1138): the agent's, with a step's folded in.
+          // Start-only, so such a session never takes a spare either.
+          ...(caps.maxTurns !== undefined ? { maxTurns: caps.maxTurns } : {}),
+          ...(caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: caps.maxBudgetUsd } : {}),
           // Only ORCA's relayed servers and its own tools; `strictMcpConfig` keeps every other MCP config out.
           ...(relay || orcaServer
             ? {
@@ -741,6 +1026,24 @@ async function openClaudeSdkProcess(
                     : {}),
                   ...(orcaServer ? { [ORCA_SDK_SERVER]: orcaServer } : {}),
                 },
+              }
+            : {}),
+          // ORCA's roles as Claude Code subagents (#1141), only when the step asked for them.
+          // Sent with `initialize`, so such a session never takes a spare (`claudeSdkSpareIneligible`).
+          ...(subagents.length
+            ? {
+                agents: Object.fromEntries(
+                  subagents.map((s) => [
+                    s.role,
+                    {
+                      description: s.description,
+                      prompt: s.prompt,
+                      ...(s.tools ? { tools: [...s.tools] } : {}),
+                      ...(s.model ? { model: s.model } : {}),
+                      ...(s.background ? { background: true } : {}),
+                    },
+                  ]),
+                ),
               }
             : {}),
           // ORCA reads the files (#1142): Claude Code's own `Read` is gone, and its name is ORCA's read.
@@ -948,7 +1251,7 @@ async function openClaudeSdkProcess(
       throw cleanup instanceof Error
         ? cleanup
         : new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the prewarmed Claude Code's cleanup failed`);
-    return openClaudeSdkProcess({ ...options, spares: undefined }, resume).then((session) => {
+    return openClaudeSdkProcess({ ...options, spares: undefined }, start).then((session) => {
       spares?.pool.fill(host, spares.count, logger);
       return session;
     });
@@ -1101,9 +1404,47 @@ async function openClaudeSdkProcess(
   };
 
   const handle = (m: SDKMessage) => {
+    // The main chain's entries, not a subagent's (which Claude Code keeps in a side transcript),
+    // and not a replay of what the transcript already held.
+    if (
+      (m.type === "assistant" || m.type === "user") &&
+      m.parent_tool_use_id === null &&
+      !("isReplay" in m && m.isReplay === true) &&
+      typeof m.uuid === "string" &&
+      CHAIN_ENTRY_ID.test(m.uuid)
+    )
+      forkPoint = m.uuid;
     // A subagent's tool calls name the tool call that started it.
     if (m.type === "assistant" && typeof m.parent_tool_use_id === "string")
       for (const block of m.message.content) if (block.type === "tool_use") parents.set(block.id, m.parent_tool_use_id);
+    // A role subagent's task (#1141): started as one of the session's roles, and how it ended.
+    if (m.type === "system" && m.subtype === "task_started" && roleNames.has(m.subagent_type ?? "")) {
+      tasks.set(m.task_id, {
+        taskId: m.task_id,
+        role: m.subagent_type!,
+        ...(m.tool_use_id ? { toolUseId: m.tool_use_id } : {}),
+        background: m.is_backgrounded === true,
+        status: "running",
+      });
+    }
+    if (
+      m.type === "system" &&
+      m.subtype === "task_started" &&
+      typeof m.subagent_type === "string" &&
+      !roleNames.has(m.subagent_type)
+    ) {
+      otherTasks.delete(m.task_id);
+      while (otherTasks.size >= OTHER_TASKS_KEPT) otherTasks.delete(otherTasks.keys().next().value!);
+      otherTasks.set(m.task_id, m.subagent_type);
+    }
+    if (m.type === "system" && m.subtype === "task_notification") {
+      const task = tasks.get(m.task_id);
+      if (task) {
+        task.status = m.status;
+        const ended = [...tasks.values()].filter((t) => t.status !== "running");
+        for (const t of ended.slice(0, Math.max(0, ended.length - ENDED_TASKS_KEPT))) tasks.delete(t.taskId);
+      }
+    }
     for (const update of sessionUpdates(m, tools)) emit(update);
     // Usage and limits as Claude Code reports them (#1127).
     if (m.type === "assistant" && m.parent_tool_use_id === null) {
@@ -1160,7 +1501,9 @@ async function openClaudeSdkProcess(
             rejectedInTurn: turn.rejectedInTurn === true,
             now: clock.now(),
           });
-      settle(turn, limit ?? turnOutcome(m, turn, clock.now(), options.agent.id, outputSchema !== undefined));
+      const cap = turn.cancelReason ? undefined : capFailure(options.agent.id, m, caps);
+      const outcome = limit ?? cap ?? turnOutcome(m, turn, clock.now(), options.agent.id, outputSchema !== undefined);
+      settle(turn, outcome instanceof Error || forkPoint === undefined ? outcome : { ...outcome, forkPoint });
     }
   };
 
@@ -1297,6 +1640,10 @@ async function openClaudeSdkProcess(
     hostId: options.hostId,
     cwd,
     acpSessionId,
+    ...(fork ? { forkedFrom: { sessionId: fork.sessionId, ...(fork.at !== undefined ? { at: fork.at } : {}) } } : {}),
+    get forkPoint() {
+      return forkPoint;
+    },
     closed,
     terminated,
     promptCapabilities: { embeddedContext: false },
@@ -1324,6 +1671,34 @@ async function openClaudeSdkProcess(
       return configOptions;
     },
     ...(fileCheckpoints ? { fileCheckpoints } : {}),
+    get subagentTasks(): readonly ClaudeSdkSubagentTask[] {
+      return [...tasks.values()].map((t) => ({ ...t }));
+    },
+    ...(subagents.length
+      ? {
+          async stopSubagent(taskId: string): Promise<void> {
+            if (ended || terminating)
+              throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+            const task = tasks.get(taskId);
+            if (!task || task.status !== "running")
+              throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: no role subagent ${taskId} is running`, {
+                taskId,
+              });
+            // A session with roles never takes a spare, so its query is its own from the start.
+            if (!q) throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: the session has not started`);
+            await q.stopTask(taskId).catch((e: unknown) => {
+              throw new OrcaError(
+                "AGENT_PROTOCOL",
+                `agent ${options.agent.id}: Claude Code did not stop subagent ${taskId}`,
+                {
+                  taskId,
+                  sdkError: errorName(e),
+                },
+              );
+            });
+          },
+        }
+      : {}),
 
     async prompt(promptInput, promptOptions: PromptOptions = {}): Promise<TurnResult> {
       // Before any work: every judged host grant must still hold (#1150).
@@ -1355,7 +1730,14 @@ async function openClaudeSdkProcess(
       const content = claudeContent(promptInput);
       let turn!: ActiveTurn;
       const done = new Promise<TurnResult>((resolve, reject) => {
-        turn = { id: randomUUID(), abort: new AbortController(), started: clock.now(), resolve, reject };
+        turn = {
+          id: randomUUID(),
+          abort: new AbortController(),
+          started: clock.now(),
+          resolve,
+          reject,
+          ...(promptOptions.turn ? { step: promptOptions.turn } : {}),
+        };
       });
       activeTurn = turn;
       const onAbort = () => requestCancel(`aborted: ${String(promptOptions.signal?.reason ?? "cancelled")}`);
@@ -1516,6 +1898,8 @@ const TOOL_KINDS: Record<string, acp.ToolKind> = {
   WebFetch: "fetch",
   WebSearch: "fetch",
   TodoWrite: "think",
+  [CLAUDE_ORCA_READ]: "read",
+  [CLAUDE_ORCA_PLAN]: "think",
 };
 
 /** The ACP session updates one SDK message stands for. `tools` remembers tool names by id. */

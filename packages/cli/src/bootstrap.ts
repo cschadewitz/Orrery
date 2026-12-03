@@ -400,6 +400,20 @@ export function makeSessionFactory(
     // Claude through the Claude Agent SDK (#1118, held on feature/claude-agent-sdk): the
     // person's own `claude` and login, checked before anything starts, then a session over
     // one streaming `query()` (#1120).
+    // Only the Claude Agent SDK route can fork a session (#1140); any other refuses before it starts.
+    if (options.fork && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot fork a session: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
+    // Only the Claude Agent SDK route runs ORCA roles as subagents (#1141).
+    if (options.subagents?.length && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot run roles as subagents: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
     if (claudeSdkRequested(options.agent)) {
       // ORCA's own machine, or an SSH host where only `claude` runs (#1130): the SDK and the
       // permission bridge stay here.
@@ -481,9 +495,15 @@ export function makeSessionFactory(
         // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
         ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
-        // The plain-language rule judge the daemon prepared for this session (#701, #1146).
+        // The plain-language rule judge the daemon prepared for this session (#701, #1146); it also
+        // judges the reads ORCA performs itself (#1148).
         ...(options.judgePermission
-          ? { judgePermission: options.judgePermission, judgeKinds: options.judgeKinds }
+          ? {
+              judgePermission: options.judgePermission,
+              judgeKinds: options.judgeKinds,
+              // A delegated run's prompts come from another daemon (#1152).
+              ...(options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
+            }
           : {}),
         // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
         // route, and the session records it (#1585).
@@ -501,6 +521,8 @@ export function makeSessionFactory(
         ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
         resumeSessionId: options.resumeSessionId,
         requireContextRecovery: options.requireContextRecovery,
+        ...(options.fork ? { fork: options.fork } : {}),
+        ...(options.subagents?.length ? { subagents: options.subagents } : {}),
         onSessionContinuity: options.onSessionContinuity,
         signal: options.origin?.signal,
         logger: options.logger,

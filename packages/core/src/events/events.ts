@@ -302,6 +302,26 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
        * with project memory on (incubating flag `project-memory`).
        */
       ownMemory: AgentOwnMemoryRecordSchema.optional(),
+      /**
+       * The agent's own id for this conversation (#1140), which a later fork of it names: only
+       * for a session that can be forked (`driver: claude-agent-sdk`).
+       */
+      acpSessionId: z.string().optional(),
+      /**
+       * What this session branched (#1140): the step whose session it forked, that session, and
+       * the transcript entry it kept history up to (absent: the source's whole history). `empty`:
+       * the source step began with no history, so this session started fresh in its own workspace.
+       */
+      fork: z
+        .object({
+          fromStepRunId: z.string(),
+          fromSessionId: z.string(),
+          at: z.string().optional(),
+          /** Which end of that step the fork kept history up to, as the workflow asked (#1140). */
+          point: z.enum(["start", "end"]).optional(),
+          empty: z.literal(true).optional(),
+        })
+        .optional(),
     }),
   ),
   base(
@@ -312,6 +332,11 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       promptHash: z.string(),
       promptPreview: z.string(),
       followUp: z.number().int().nonnegative(),
+      /**
+       * Where a fork of the session taken before this turn would branch (#1140): the last entry of
+       * its transcript, or `null` when it had none yet. Only for a session that can be forked.
+       */
+      forkPoint: z.string().nullable().optional(),
       /**
        * Claude Code's file checkpoint this turn's message names (#1139): sent only to a session
        * that keeps them (`claudeCode.fileCheckpoints: on`), and recorded before the prompt is.
@@ -345,6 +370,8 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       toolCallId: z.string().optional(),
       title: z.string(),
       decision: z.string(),
+      /** The role subagent that made the call (#1141), when one of the step's roles did. */
+      subagent: z.string().optional(),
       /**
        * What decided it (#702): the basis, and for a rule its layer and its index in that
        * layer. Absent on events written before this existed and where the policy was not
@@ -368,7 +395,9 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
               reasonCode: z.string().optional(),
               judgeConfigRef: z.string().optional(),
               /** The experimental class asked about (#701): absent for a read or search. */
-              kind: z.enum(["edit", "mcp", "command", "network"]).optional(),
+              kind: z
+                .enum(["edit", "mcp", "command", "network", "outsidePath", "plan", "elicitation", "prompt"])
+                .optional(),
               /** A command verdict: a recommendation shown to the person, never an allow. */
               advisory: z.boolean().optional(),
             })
@@ -443,7 +472,14 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
   ),
   base(
     "agent.turn.completed",
-    z.object({ stepRunId: z.string(), sessionId: z.string(), stopReason: z.string(), durationMs: z.number() }),
+    z.object({
+      stepRunId: z.string(),
+      sessionId: z.string(),
+      stopReason: z.string(),
+      durationMs: z.number(),
+      /** The transcript entry this turn ended at (#1140): only for a session that can be forked. */
+      forkPoint: z.string().optional(),
+    }),
   ),
   base(
     "agent.session.closed",

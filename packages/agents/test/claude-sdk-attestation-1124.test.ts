@@ -15,13 +15,14 @@ import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, OrcaError, type Logger } from "@orca/core";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_SDK_VERIFIED_PAIRS,
   LocalHost,
   attestClaudeSdkRuntime,
+  checkClaudeSdkInstall,
   claudeSdkPreflight,
   openClaudeSdkSession,
   requireVerifiedClaudeSdkInstall,
@@ -474,5 +475,31 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     for (const answer of late) answer();
     await new Promise((r) => setTimeout(r, 300));
     expect(existsSync(ran)).toBe(false);
+  });
+});
+
+describe("a check stopped while it opens the file (#1124)", () => {
+  it("reports it stopped and raises nothing uncaught", async () => {
+    // Stopped after the file is opened and before it is read: a read stream handed an aborted
+    // signal rejects the read and raises the same error again with nobody listening.
+    let looks = 0;
+    const signal = {
+      get aborted() {
+        return ++looks > 2;
+      },
+      reason: undefined,
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as AbortSignal;
+    const uncaught = vi.fn();
+    process.on("uncaughtException", uncaught);
+    try {
+      const result = await checkClaudeSdkInstall({ executable: process.execPath, platform: "linux", signal });
+      expect(result.verified === false && result.reason).toMatch(/the check was stopped/);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(uncaught).not.toHaveBeenCalled();
+    } finally {
+      process.off("uncaughtException", uncaught);
+    }
   });
 });

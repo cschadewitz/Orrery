@@ -613,6 +613,12 @@ agents:
   When it elapses ORCA sends `session/cancel`; an agent that does not end the turn within
   its `cancelGraceMs` (default 10s) is killed and the step fails with `AGENT_TRANSPORT`.
 
+An agent node can also set caps on the node, not under `completion`:
+`limits: { maxTurns: 2, maxBudgetUsd: 0.5 }` (#1138). Claude Code enforces them itself, so only
+an agent with `driver: claude-agent-sdk` takes them; a step with `limits` for any other agent is
+refused before it starts. A cap hit fails the step with `AGENT_CAP_REACHED` and the usage so far.
+See [Turn and budget caps](agents/claude-agent-sdk.md#turn-and-budget-caps).
+
 ## Typed step results (`output`)
 
 An agent step can ask for its result as JSON of a given shape instead of a file (#1172). Give
@@ -1259,6 +1265,112 @@ nodes:
 - **Not across daemons.** A step whose agent delegates to another daemon cannot take a
   `secretEnv` mapping, and the launch is refused with `reason: unsupported`. A daemon with
   no use check refuses it with `reason: unauthorized`, as for any reference.
+
+### Forking an earlier step's session
+
+An agent step can branch the agent session of an earlier step of the same run instead of
+starting with no history (#1140, held branch `feature/claude-agent-sdk`). It is incubating:
+the step is refused with `NOT_SUPPORTED` unless the daemon runs with
+`ORCA_INCUBATING=session-fork`, until forks are verified against the real Claude Code. Use it to start a
+reviewer from the exact context a step began with, or to try a second approach from where a
+step finished:
+
+```yaml
+nodes:
+  implement: { type: agent, agent: { role: coder }, template: implement }
+  review:
+    type: agent
+    agent: { role: coder }
+    template: review
+    fork: { from: implement, at: start }   # or at: end
+```
+
+- **What it branches.** The session that ran the latest completed step of `from` in this run.
+  `at: start` (the default) keeps that session's history up to the moment that step's first
+  turn began; `at: end` keeps it up to where that step's last turn ended. Whatever came after
+  that point is not part of the fork, and the source session is not changed.
+- **A checkout of its own.** The fork works in its own git worktree,
+  `<worktreeRoot>/forks/<stepRunId>` on branch `<branchPrefix>forks/<stepRunId>`, made from the
+  commit the run's workspace has checked out when the step starts. Uncommitted changes are not
+  carried over. Its deliverables are written and read there. A workspace provider that gives a
+  fork no checkout of its own (the shared `local` one) refuses the step with `NOT_SUPPORTED`.
+- **A session of its own.** The fork step opens its own session, even for a `per-run` agent,
+  and does not take or leave a pooled one. It must run on the agent and host that ran the
+  source session, which keep its transcript.
+- **Which agents.** Only an agent whose sessions can be forked (`driver: claude-agent-sdk`). Any
+  other agent, or a source step whose session did not record where its turns began and ended,
+  refuses the step before anything starts. A fork that the agent cannot open is never
+  replaced by a fresh session. The one exception: if the source step began with no history
+  (`at: start` on the run's first turn), the fork starts fresh in its own checkout and the log
+  says `empty`.
+- **In the run log.** `agent.session.opened` of the fork has
+  `fork: { fromStepRunId, fromSessionId, at }`. A forkable session's `agent.session.opened`
+  has its `acpSessionId`, and its `agent.turn.started` and `agent.turn.completed` events have
+  the `forkPoint` they began and ended at.
+- **Only history the step may see.** A fork copies the source session's transcript up to the
+  fork point, which can hold turns of earlier steps too. The step is refused with
+  `NOT_SUPPORTED`, before anything starts, if any step whose turns would be copied had secret
+  inputs (`secretEnv`), ran with other MCP servers or skills than the fork step gets, or had a
+  protected prompt. Forking at the start of a step copies none of that step's own turns.
+  A source session that was itself a fork, or that loaded an earlier conversation, carries
+  history this run's log cannot attribute to steps, so forking it is refused the same way
+  (unless it began with no history).
+- **In the app.** The run tree draws a fork step right after the step it forked, at the same
+  level, marked "fork of implement, from its start" (or end, or "started fresh"), so two
+  approaches from one point read as sibling attempts. When the forked step was attempted more
+  than once, the mark names the attempt it came from ("fork of implement attempt 1 of 2, from
+  its end"). `runs.get` carries it as the step's `forkedFrom` (protocol 2.66).
+- **Checked when the workflow is validated.** `fork.from` must name another agent node of the
+  same graph.
+
+### Roles as subagents of a step's agent
+
+An agent step can hand its agent ORCA roles as subagents that run inside its own session (#1141,
+held branch `feature/claude-agent-sdk`), for lighter work that does not need a session of its own.
+It is incubating: the step is refused with `NOT_SUPPORTED` unless the daemon runs with
+`ORCA_INCUBATING=role-subagents`, until it is verified against the real Claude Code:
+
+```yaml
+nodes:
+  implement:
+    type: agent
+    agent: { role: coder }
+    template: implement
+    subagents:
+      - role: reviewer
+        description: Reviews a change before it is handed back
+        prompt: You review the change you are given and report problems.
+        tools: [Read, Grep, Glob]
+        model: sonnet
+      - { role: planner, description: Plans the next steps, prompt: You plan., background: true }
+```
+
+- **Each role's rules still apply.** A tool call a role's subagent makes is decided by the rules
+  of the agent that fills that role in this run (its configured `permissions` and sidecar
+  rules) and by the step's agent's rules, the stricter winning: a role can narrow what the
+  session may do, never widen it. A call from any other subagent the agent starts by itself is
+  decided by the step's agent's rules alone. A call whose caller ORCA cannot place (a subagent
+  id of no task Claude Code reported, an id and a type that disagree, or no id while a role
+  subagent is running) is held to the step agent's and every role's rules, the strictest
+  winning, and logged as `subagent: unattributed`. A role that no agent fills refuses the step
+  with `CONFIG_INVALID`.
+- **Not with ORCA's read.** An agent with `claudeCode.read: orca` refuses a step with
+  `subagents` (`NOT_SUPPORTED`): ORCA's read cannot hold a role's read to the role's rules yet.
+- **Attributed.** An ask for a role subagent's call names the role in its title
+  (`reviewer: Fetch …`) and in `_meta.claudeAgentSdk.subagentRole`, and each decision in the run
+  log (`agent.permission`) carries `subagent: <role>`.
+- **Its own prompt, tools and model.** `description` tells the agent when to use it; `tools`
+  (absent: the session's) and `model` (an alias or id; absent: Claude Code's default for
+  subagents) are the subagent's own. `background: true` lets the turn that starts it go on
+  without waiting.
+- **Stopping one.** The session lists the role subagents it started (`subagentTasks`) and stops
+  one with `stopSubagent(taskId)` (Claude Code's `stopTask`); the turn that started it keeps
+  running. There is no app or daemon control for it yet.
+- **A session of its own.** A step with `subagents` does not take or leave a pooled session, and
+  never starts on a prewarmed Claude Code: the roles are sent when Claude Code starts.
+- **Which agents.** Only `driver: claude-agent-sdk`. Any other agent refuses the step with
+  `NOT_SUPPORTED` before anything starts. Each role is defined once per step; names are letters,
+  digits, `-` and `_`.
 
 ## Templates
 

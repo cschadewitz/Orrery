@@ -18,6 +18,9 @@
  * holding its prompts, which `--resume <id>` continues and the `history` script reports. A resume
  * of an id with no file fails the way Claude Code does (an error result, then exit), and
  * `STAND_IN_RESUME_SILENT` makes a resume never answer initialize.
+ * `--fork-session` (#1140) copies the resumed session's file to the new `--session-id`, cut after
+ * the chain entry `--resume-session-at` names (each main-chain message's uuid is marked in the
+ * file), and fails as an unknown session when that entry is not there.
  * `STAND_IN_MCP_EARLY=<server>` lists that in-process MCP server's tools as initialize arrives,
  * before answering it (as Claude Code may), and logs the answer as `{ mcp }`.
  * `STAND_IN_MCP_ON_END=<server>` lists them once its input has ended.
@@ -61,12 +64,27 @@ const flag = (name) => {
   return argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined;
 };
 const resumed = flag("--resume");
+const forked = argv.includes("--fork-session");
+const forkAt = flag("--resume-session-at");
 const sessionFile = (() => {
   const dir = process.env.STAND_IN_TRANSCRIPTS;
-  const sessionId = resumed ?? flag("--session-id");
+  const sessionId = (forked ? undefined : resumed) ?? flag("--session-id");
   return dir && sessionId ? join(dir, sessionId) : undefined;
 })();
-if (resumed !== undefined && (!sessionFile || !existsSync(sessionFile))) {
+const sourceFile =
+  resumed !== undefined && process.env.STAND_IN_TRANSCRIPTS
+    ? join(process.env.STAND_IN_TRANSCRIPTS, resumed)
+    : undefined;
+/** A fork's copy of its source, cut after `--resume-session-at`; undefined when that is not there. */
+const forkCopy = () => {
+  const lines = readFileSync(sourceFile, "utf8").split("\n").filter(Boolean);
+  if (forkAt === undefined) return lines;
+  const end = lines.findIndex((l) => JSON.parse(l)?.mark === forkAt);
+  return end < 0 ? undefined : lines.slice(0, end + 1);
+};
+const copied = forked && sourceFile && existsSync(sourceFile) ? forkCopy() : undefined;
+if (copied && sessionFile) writeFileSync(sessionFile, copied.map((l) => l + "\n").join(""));
+if (resumed !== undefined && (!sourceFile || !existsSync(sourceFile) || (forked && !copied))) {
   out({
     type: "result",
     subtype: "error_during_execution",
@@ -91,7 +109,10 @@ const history = () =>
         .split("\n")
         .filter(Boolean)
         .map((l) => JSON.parse(l))
+        .filter((l) => typeof l === "string")
     : [];
+/** Marks a main-chain entry in the session's file, where a fork can cut it (#1140). */
+const mark = (uuid) => sessionFile && appendFileSync(sessionFile, JSON.stringify({ mark: uuid }) + "\n");
 if (process.env.STAND_IN_DESCENDANT) {
   const child = spawn("sleep", ["600"], { stdio: "ignore" });
   child.unref();
@@ -102,6 +123,11 @@ if (process.env.STAND_IN_STUBBORN) {
   setInterval(() => undefined, 1000);
   process.on("SIGTERM", () => undefined);
 }
+
+/** The session's estimated spend so far, as the `loop` script runs it up. */
+let spent = 0;
+/** CLI text a cap's result carries, which ORCA must never show. */
+const CAP_TEXT = "SENTINEL-1138-cap-cli-text";
 
 /** What `set_model` and `apply_flag_settings` changed, reported by the `config` turn. */
 const state = { model: null, effort: null };
@@ -159,6 +185,10 @@ async function fire(event, input, toolUseId) {
 /** The dialog kinds the SDK declared at initialize. */
 let dialogKinds = [];
 let outputSchema;
+/** The subagents the SDK defined at initialize (#1141). */
+let initAgents = {};
+/** Background subagent tasks waiting to be stopped, by task id (#1141). */
+const stoppable = new Map();
 let nextRequest = 0;
 const pending = new Map();
 let interrupted;
@@ -185,11 +215,13 @@ function ask(request) {
   return new Promise((resolve) => pending.set(id, resolve));
 }
 
-const assistant = (content, parent = null) =>
+const assistant = (content, parent = null) => {
+  const uuid = `a${nextRequest++}`;
+  if (parent === null) mark(uuid);
   out({
     type: "assistant",
     session_id: SESSION,
-    uuid: `a${nextRequest++}`,
+    uuid,
     parent_tool_use_id: parent,
     message: {
       id: "msg",
@@ -201,14 +233,18 @@ const assistant = (content, parent = null) =>
       usage: {},
     },
   });
-const toolResult = (id, content, isError) =>
+};
+const toolResult = (id, content, isError) => {
+  const uuid = `u${nextRequest++}`;
+  mark(uuid);
   out({
     type: "user",
     session_id: SESSION,
-    uuid: `u${nextRequest++}`,
+    uuid,
     parent_tool_use_id: null,
     message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, is_error: isError }] },
   });
+};
 const result = (extra = {}) =>
   out({
     type: "result",
@@ -236,7 +272,7 @@ const result = (extra = {}) =>
  */
 /** What the next tool that runs does, set by the script before calling `tool`. */
 let toolEffect;
-async function tool(id, name, input, asks = false, extra = {}, parent = null, cwd = process.cwd()) {
+async function tool(id, name, input, asks = false, extra = {}, parent = null, cwd = process.cwd(), hookExtra = {}) {
   assistant([{ type: "tool_use", id, name, input }], parent);
   const pre = {
     hook_event_name: "PreToolUse",
@@ -245,6 +281,7 @@ async function tool(id, name, input, asks = false, extra = {}, parent = null, cw
     tool_use_id: id,
     session_id: SESSION,
     cwd,
+    ...hookExtra,
   };
   // The deciding hook and every other PreToolUse hook that takes this tool, together; only the
   // deciding one's answer is read here.
@@ -397,6 +434,103 @@ async function turn(text) {
       });
       assistant([{ type: "text", text: JSON.stringify(answer) }]);
       if (c.hold) await new Promise((r) => (interrupted = r));
+      return result();
+    }
+    case "subagent": {
+      // `subagent {"role":…,"call":{"name":…,"input":…,"asks":…}}` (#1141): the main thread starts
+      // the role's subagent, which makes one tool call as Claude Code reports a subagent's.
+      const c = JSON.parse(text.slice("subagent ".length).split("\n")[0]);
+      const agentTool = `ag${nextRequest++}`;
+      const taskId = `task${nextRequest++}`;
+      assistant([{ type: "tool_use", id: agentTool, name: "Agent", input: { subagent_type: c.role, prompt: "go" } }]);
+      out({
+        type: "system",
+        subtype: "task_started",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        description: "go",
+        subagent_type: c.role,
+        is_backgrounded: false,
+        session_id: SESSION,
+        uuid: `ts${nextRequest++}`,
+      });
+      lastAnswer = undefined;
+      // How Claude Code names the caller (`attribution`): in full by default; `none`: not at all;
+      // `unknown`: by an id of no task it reported; `mismatch`: the hook names another type.
+      const attribution = c.attribution ?? "full";
+      const asked =
+        attribution === "none" ? {} : { agent_id: attribution === "unknown" ? "task-nobody-started" : taskId };
+      const hooked =
+        attribution === "none"
+          ? {}
+          : attribution === "mismatch"
+            ? { agent_id: taskId, agent_type: "planner" }
+            : { ...asked, agent_type: c.role };
+      const ran = await tool(
+        `s${nextRequest++}`,
+        c.call.name,
+        c.call.input,
+        c.call.asks ?? false,
+        asked,
+        agentTool,
+        process.cwd(),
+        hooked,
+      );
+      out({
+        type: "system",
+        subtype: "task_notification",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        status: "completed",
+        output_file: "",
+        summary: "done",
+        session_id: SESSION,
+        uuid: `tn${nextRequest++}`,
+      });
+      toolResult(agentTool, "subagent done", false);
+      assistant([{ type: "text", text: JSON.stringify({ ran, answer: lastAnswer ?? null, agents: initAgents }) }]);
+      return result();
+    }
+    case "bgsub": {
+      // `bgsub <role>` (#1141): starts the role's subagent in the background, and the turn goes on
+      // until the SDK stops that subagent; then the turn says so and ends.
+      const role = text.split(/\s+/)[1];
+      const agentTool = `ag${nextRequest++}`;
+      const taskId = `task${nextRequest++}`;
+      assistant([
+        {
+          type: "tool_use",
+          id: agentTool,
+          name: "Agent",
+          input: { subagent_type: role, prompt: "go", run_in_background: true },
+        },
+      ]);
+      out({
+        type: "system",
+        subtype: "task_started",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        description: "go",
+        subagent_type: role,
+        is_backgrounded: true,
+        session_id: SESSION,
+        uuid: `ts${nextRequest++}`,
+      });
+      toolResult(agentTool, `started ${taskId} in the background`, false);
+      assistant([{ type: "text", text: `working beside ${taskId}` }]);
+      await new Promise((r) => stoppable.set(taskId, r));
+      out({
+        type: "system",
+        subtype: "task_notification",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        status: "stopped",
+        output_file: "",
+        summary: "stopped",
+        session_id: SESSION,
+        uuid: `tn${nextRequest++}`,
+      });
+      assistant([{ type: "text", text: "the turn went on after the subagent stopped" }]);
       return result();
     }
     case "history":
@@ -660,6 +794,25 @@ async function turn(text) {
     }
     case "maxturns":
       return result({ subtype: "error_max_turns", is_error: true, errors: [] });
+    case "loop": {
+      // `loop <n> [<usd per turn>]`: a model that wants n turns, each costing that much (0.01
+      // when left out), under the caps it was started with as Claude Code applies them:
+      // `--max-turns` per prompt, `--max-budget-usd` against the session's spend so far.
+      const [, n, each] = text.split(/\s+/);
+      const maxTurns = flag("--max-turns") === undefined ? Infinity : Number(flag("--max-turns"));
+      const budget = flag("--max-budget-usd") === undefined ? Infinity : Number(flag("--max-budget-usd"));
+      const cost = each === undefined ? 0.01 : Number(each);
+      const capped = (subtype, turns) =>
+        result({ subtype, is_error: true, num_turns: turns, total_cost_usd: spent, errors: [CAP_TEXT] });
+      for (let turns = 1; turns <= Number(n); turns++) {
+        // Claude Code counts the turn it refuses to start.
+        if (turns > maxTurns) return capped("error_max_turns", turns);
+        assistant([{ type: "text", text: `turn ${turns}` }]);
+        spent = Math.round((spent + cost) * 1e6) / 1e6;
+        if (spent > budget) return capped("error_max_budget_usd", turns);
+      }
+      return result({ num_turns: Number(n), total_cost_usd: spent });
+    }
     case "die":
       assistant([{ type: "text", text: "about to go" }]);
       return process.exit(7);
@@ -698,6 +851,7 @@ lines.on("line", (line) => {
         eventHooks[event] = (matchers ?? []).map((m) => ({ matcher: m.matcher, ids: m.hookCallbackIds ?? [] }));
       dialogKinds = req.supportedDialogKinds ?? [];
       outputSchema = req.jsonSchema ?? (flag("--json-schema") ? JSON.parse(flag("--json-schema")) : undefined);
+      initAgents = req.agents ?? {};
       // Stops reading its input once it has answered, so whatever is sent next backs up.
       if (process.env.STAND_IN_DEAF)
         setImmediate(() => {
@@ -761,6 +915,16 @@ lines.on("line", (line) => {
           response: rewindFiles(req.user_message_id, req.dry_run === true),
         },
       });
+    }
+    if (req.subtype === "stop_task") {
+      const stop = stoppable.get(req.task_id);
+      stoppable.delete(req.task_id);
+      if (!stop)
+        return out({
+          type: "control_response",
+          response: { subtype: "error", request_id: m.request_id, error: `no task ${req.task_id}` },
+        });
+      setImmediate(stop);
     }
     if (req.subtype === "set_model" || req.subtype === "apply_flag_settings") {
       const refuse =

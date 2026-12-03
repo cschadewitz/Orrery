@@ -269,7 +269,23 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * strips. A new method name in `hello.methods`: the app offers the restore only to a daemon
  * that lists it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 63 };
+/**
+ * 2.64 (#1151, #1152, held feature/claude-agent-sdk, protocol block 2.60+; 2.62 and 2.63 are
+ * other threads') adds the judge's advice kinds: `outsidePaths`, `plans`, `elicitations` and
+ * `incomingPrompts` join `JUDGE_KINDS` in `judge.status`'s grant rows; `outsidePath`, `plan`,
+ * `elicitation` and `prompt` join the kinds a judge's ask note and a permission event's judge
+ * record may carry; an effective judged rule may carry `advice`; and a question's `context` may
+ * carry the judge's note (`context.judge`) on an MCP server's form. New values and optional
+ * fields, sent only when the owner turns a kind on; the app that reads them ships with the
+ * daemon (ADR 0008).
+ */
+/**
+ * 2.66 (#1140, held feature/claude-agent-sdk, protocol block 2.60+; 2.65 is another thread's)
+ * adds an optional `forkedFrom` on a step view (`runs.get`): the earlier step run whose agent
+ * session this attempt's session forked, and which end of it. An optional field an older client
+ * strips; the app that reads it ships with the daemon (ADR 0008).
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 66 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

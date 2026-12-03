@@ -409,6 +409,10 @@ describe("the restart after a revoked host grant, with inert sessions (#1150)", 
     await session.prompt("hello");
     expect(next.prompt).toHaveBeenCalledWith("hello", undefined);
     expect(first.prompt).not.toHaveBeenCalled();
+    // What the session reports of its history and subagents comes from the Claude Code running now.
+    Object.assign(next.session, { forkPoint: "m-2", subagentTasks: [{ taskId: "t1" }] });
+    expect(session.forkPoint).toBe("m-2");
+    expect(session.subagentTasks).toEqual([{ taskId: "t1" }]);
   });
 });
 

@@ -290,6 +290,26 @@ function restartingClaudeSdkSession(
           } satisfies FileCheckpoints,
         }
       : {}),
+    // A fork (#1140) is where the session came from; the Claude Code running now says how far
+    // its history reaches.
+    ...(first.forkedFrom ? { forkedFrom: first.forkedFrom } : {}),
+    get forkPoint() {
+      return current.forkPoint;
+    },
+    // Role subagents (#1141) run in the Claude Code running now; a stopped one took its own along.
+    get subagentTasks() {
+      return current.subagentTasks ?? [];
+    },
+    ...(first.stopSubagent
+      ? {
+          async stopSubagent(taskId: string) {
+            const now = await running();
+            if (!now.stopSubagent)
+              throw new OrcaError("RUN_STATE", `agent ${first.agentId}: no role subagent ${taskId} is running`);
+            return now.stopSubagent(taskId);
+          },
+        }
+      : {}),
     get configOptions() {
       return current.configOptions;
     },

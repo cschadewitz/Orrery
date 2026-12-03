@@ -24,6 +24,7 @@ import {
   type CapabilityUseCheck,
   type AgentSession,
   type OpenSessionOptions,
+  type OpenSessionSubagent,
   type SecretUse,
 } from "@orca/agents";
 import { applyModel, currentModel, selectedModel } from "./session-model.js";
@@ -60,6 +61,7 @@ import {
   capabilityManifestKey,
   redactCapabilityManifest,
   type AgentSelector,
+  type AgentNode,
   type AgentSpec,
   type CapabilityScope,
   type DryRun,
@@ -166,6 +168,11 @@ export interface SessionOrigin {
    * `generationId` is. A session's plain-rule judge is prepared from these, never from boot config.
    */
   review?: OrcaConfig["review"];
+  /**
+   * Set when the run's prompts come from elsewhere (#1152): `delegation`, a run another daemon
+   * created here (`run.origin`). A session may have the judge advise on such a prompt.
+   */
+  incoming?: "delegation";
   /** Aborts when the run is cancelled, so work done to open the session stops with it. */
   signal?: AbortSignal;
 }
@@ -545,6 +552,19 @@ function canonicalJson(value: unknown): string {
     .filter(([, v]) => v !== undefined)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+/** What a step that forks an earlier step's session opens (#1140): see `Orchestrator.prepareFork`. */
+export interface StepFork {
+  /** The fork's own checkout. */
+  workspace: Workspace;
+  /** The agent and host that ran the source session, which keep its transcript. */
+  agentId: string;
+  hostId: string;
+  /** The session factory's `fork`; absent when the source step began with no history. */
+  open?: { sessionId: string; at?: string; sourceCwd: string; sourceAdditionalDirectories: readonly string[] };
+  /** `agent.session.opened`'s `fork`. */
+  record: { fromStepRunId: string; fromSessionId: string; at?: string; point: "start" | "end"; empty?: true };
 }
 
 export class Orchestrator {
@@ -2447,6 +2467,8 @@ export class Orchestrator {
           err.code !== "WORKFLOW_INVALID" &&
           err.code !== "NOT_SUPPORTED" &&
           err.code !== "AGENT_MODEL_NOT_FOUND" &&
+          // A cap (#1138) meets the same cap again, after spending again.
+          err.code !== "AGENT_CAP_REACHED" &&
           // A delegated step the remote refuses for good (#883): a retry meets the same refusal.
           err.code !== "DELEGATION_REFUSED",
       };
@@ -2601,7 +2623,9 @@ export class Orchestrator {
           own?.removeEventListener("abort", onOwnAbort);
         }
       },
-      openSession: (selector) => self.openSession(rc, step, selector),
+      openSession: (selector, options) => self.openSession(rc, step, selector, options),
+      prepareFork: (fork) => self.prepareFork(rc, step, fork),
+      resolveSubagents: (defs) => self.resolveSubagents(rc, step, defs),
     };
     return ctx;
   }
@@ -2615,15 +2639,17 @@ export class Orchestrator {
    */
   private sessionOrigin(rc: RunContext): SessionOrigin {
     const generation = this.contextGenerations.get(rc);
+    const incoming = rc.state.run.origin ? { incoming: "delegation" as const } : {};
     return generation
       ? {
           runId: rc.id,
           generationId: generation.snapshot.id,
           remotes: generation.snapshot.config.remotes,
           review: generation.snapshot.config.review,
+          ...incoming,
           signal: rc.abort.signal,
         }
-      : { runId: rc.id, signal: rc.abort.signal };
+      : { runId: rc.id, ...incoming, signal: rc.abort.signal };
   }
 
   private interruptedChild(rc: RunContext, step: StepRun, branch: string | undefined): string | undefined {
@@ -2764,6 +2790,31 @@ export class Orchestrator {
    * read on the agent's host at session open, under the run owner's grant. A step whose input
    * names no secret, or whose agent delegates to another daemon, is refused before anything starts.
    */
+  /**
+   * The agent's `claudeCode` with a step's `limits` (#1138) folded in, the lower cap winning,
+   * or undefined for a step that sets none. Only Claude Code on the SDK route enforces caps,
+   * so a capped step for any other agent is refused before anything starts, never run uncapped.
+   */
+  private stepCaps(step: StepRun, node: NodeDef | undefined, agent: AgentSpec): AgentSpec["claudeCode"] | undefined {
+    const limits = node?.type === "agent" ? node.limits : undefined;
+    if (!limits) return undefined;
+    if (agent.driver !== "claude-agent-sdk")
+      throw new OrcaError(
+        "CONFIG_INVALID",
+        `step '${step.nodeId}' sets limits, which only an agent with driver: claude-agent-sdk enforces; agent ${agent.id} cannot`,
+        { nodeId: step.nodeId, agentId: agent.id, reason: "unsupported" },
+      );
+    const lower = (a: number | undefined, b: number | undefined) =>
+      a === undefined ? b : b === undefined ? a : Math.min(a, b);
+    const maxTurns = lower(agent.claudeCode?.maxTurns, limits.maxTurns);
+    const maxBudgetUsd = lower(agent.claudeCode?.maxBudgetUsd, limits.maxBudgetUsd);
+    return {
+      ...agent.claudeCode,
+      ...(maxTurns !== undefined ? { maxTurns } : {}),
+      ...(maxBudgetUsd !== undefined ? { maxBudgetUsd } : {}),
+    };
+  }
+
   private stepSecretEnv(rc: RunContext, step: StepRun, agent: AgentSpec): Record<string, SecretRef> | undefined {
     const node = rc.definition.nodes[step.nodeId];
     const mapping = node?.type === "agent" ? node.secretEnv : undefined;
@@ -3169,11 +3220,207 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * What a step that forks an earlier step's session (#1140) opens: the source step's session
+   * (from the run's log), the point to branch at, and a checkout of its own from the run's
+   * workspace provider. Refused before anything starts when the source step never completed, its
+   * session cannot be forked, the history it would copy holds anything the fork step is not
+   * entitled to, or the provider gives a fork no checkout of its own. Incubating (`session-fork`).
+   */
+  /**
+   * A fork copies its source's transcript, so it may hold only what the fork step itself is
+   * entitled to (#1140 review). Every step whose turns ran on the source session up to the fork
+   * point is checked; the fork is refused when one had secret inputs of its own (`secretEnv`),
+   * other MCP servers or skills than the fork step gets, or a protected (redacted) prompt.
+   */
+  private checkForkAuthority(
+    rc: RunContext,
+    step: StepRun,
+    sessionId: string,
+    agentId: string,
+    events: readonly OrcaEvent[],
+    sourceStepRunId: string,
+    at: "start" | "end",
+  ): void {
+    const hold = (why: string, stepRunId: string) =>
+      new OrcaError(
+        "NOT_SUPPORTED",
+        `step ${step.nodeId} cannot fork that session: its history ${why}, which this step is not given`,
+        { stepRunId: step.id, sourceStepRunId: stepRunId },
+      );
+    const turns = events.filter(
+      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> =>
+        e.type === "agent.turn.started" && e.payload.sessionId === sessionId,
+    );
+    const sourceTurns = turns.filter((e) => e.payload.stepRunId === sourceStepRunId);
+    const end = at === "start" ? turns.indexOf(sourceTurns[0]!) : turns.indexOf(sourceTurns.at(-1)!) + 1;
+    const copied = turns.slice(0, end);
+    const registry = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
+    const agent = registry.resolve({ id: agentId }).agent;
+    const own = this.stepCapabilities(rc, step, agent).key;
+    for (const stepRunId of new Set(copied.map((e) => e.payload.stepRunId))) {
+      const earlier = rc.state.steps[stepRunId];
+      if (!earlier) throw hold("comes from a step this run does not hold", stepRunId);
+      const node = rc.definition.nodes[earlier.nodeId];
+      if (node?.type === "agent" && Object.keys(node.secretEnv ?? {}).length > 0)
+        throw hold(`includes step '${earlier.nodeId}', which had secret inputs of its own`, stepRunId);
+      if (this.stepCapabilities(rc, earlier, agent).key !== own)
+        throw hold(`includes step '${earlier.nodeId}', which had other MCP servers or skills`, stepRunId);
+    }
+    if (copied.some((e) => e.payload.promptPreview === "[REDACTED]"))
+      throw hold("includes a protected prompt", sourceStepRunId);
+  }
+
+  private async prepareFork(
+    rc: RunContext,
+    step: StepRun,
+    fork: { from: string; at: "start" | "end" },
+  ): Promise<StepFork> {
+    const refuse = (code: "NOT_SUPPORTED" | "RUN_STATE", why: string) =>
+      new OrcaError(code, `step ${step.nodeId} cannot fork the session of '${fork.from}': ${why}`, {
+        stepRunId: step.id,
+        from: fork.from,
+      });
+    // Dark until a fork is verified against the real Claude Code (#1140 review).
+    if (!featureEnabled("session-fork"))
+      throw refuse("NOT_SUPPORTED", "forking sessions is incubating (ORCA_INCUBATING=session-fork)");
+    const sourceStep = [...rc.state.stepOrder]
+      .reverse()
+      .map((id) => rc.state.steps[id])
+      .find((s) => s?.nodeId === fork.from && s.status === "completed" && !s.reusedFrom);
+    if (!sourceStep) throw refuse("RUN_STATE", "that step has not completed in this run");
+    const events = await this.stores.events.read(rc.id);
+    const started = events.filter(
+      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> =>
+        e.type === "agent.turn.started" && e.payload.stepRunId === sourceStep.id,
+    );
+    const completed = events.filter(
+      (e): e is Extract<OrcaEvent, { type: "agent.turn.completed" }> =>
+        e.type === "agent.turn.completed" && e.payload.stepRunId === sourceStep.id,
+    );
+    const sessionId = started[0]?.payload.sessionId;
+    // One session per step: a step whose turns ran on more than one cannot name one to fork.
+    if (!sessionId || started.some((e) => e.payload.sessionId !== sessionId))
+      throw refuse("RUN_STATE", "that step's turns did not run on one agent session");
+    const opened = events.find(
+      (e): e is Extract<OrcaEvent, { type: "agent.session.opened" }> =>
+        e.type === "agent.session.opened" && e.payload.sessionId === sessionId,
+    );
+    if (!opened?.payload.acpSessionId) throw refuse("NOT_SUPPORTED", "its agent's sessions cannot be forked");
+    let at: string | undefined;
+    let empty = false;
+    if (fork.at === "start") {
+      const point = started[0]!.payload.forkPoint;
+      if (point === undefined) throw refuse("NOT_SUPPORTED", "its session did not report where its first turn began");
+      if (point === null) empty = true;
+      else at = point;
+    } else {
+      at = completed.at(-1)?.payload.forkPoint;
+      if (at === undefined) throw refuse("RUN_STATE", "its session did not report where its last turn ended");
+    }
+    if (!empty) {
+      // A source that was itself forked or loaded an earlier conversation carries turns this run
+      // log does not stamp with its id, so its whole history cannot be checked: held (#1140).
+      const inherited =
+        (opened.payload.fork && !opened.payload.fork.empty) ||
+        (opened.payload.continuity !== undefined && opened.payload.continuity.mode !== "fresh");
+      if (inherited)
+        throw new OrcaError(
+          "NOT_SUPPORTED",
+          `step ${step.nodeId} cannot fork that session: it holds history inherited from another session, which cannot be checked for what this step may see`,
+          { stepRunId: step.id, sourceStepRunId: sourceStep.id },
+        );
+      this.checkForkAuthority(rc, step, sessionId, opened.payload.agentId, events, sourceStep.id, fork.at);
+    }
+    const generation = this.contextGenerations.get(rc);
+    const provider =
+      generation && this.generationWorkspaceProvider
+        ? this.generationWorkspaceProvider(generation)
+        : this.workspaceProvider;
+    if (!provider.forkWorkspace)
+      throw refuse("NOT_SUPPORTED", `the '${provider.name}' workspace gives a fork no checkout of its own`);
+    const workspace = await provider.forkWorkspace({ base: rc.workspace, runId: rc.id, stepRunId: step.id });
+    if (workspace.cwd === opened.payload.cwd || workspace.cwd === rc.workspace.cwd)
+      throw refuse("RUN_STATE", "the workspace provider gave the fork the source's own checkout");
+    return {
+      workspace,
+      agentId: opened.payload.agentId,
+      hostId: opened.payload.hostId,
+      // A source step that began with no history: the fork starts fresh, in its own checkout.
+      ...(empty
+        ? {}
+        : {
+            open: {
+              sessionId: opened.payload.acpSessionId,
+              ...(at ? { at } : {}),
+              sourceCwd: opened.payload.cwd,
+              // The engine opens no session with directories beyond its workspace.
+              sourceAdditionalDirectories: [],
+            },
+          }),
+      record: {
+        fromStepRunId: sourceStep.id,
+        fromSessionId: sessionId,
+        ...(at ? { at } : {}),
+        point: fork.at,
+        ...(empty ? { empty: true as const } : {}),
+      },
+    };
+  }
+
+  /**
+   * The roles a step hands its agent as subagents (#1141), each with the rules of the agent that
+   * fills it in this run (its overrides included). A role no agent fills refuses the step.
+   */
+  private resolveSubagents(
+    rc: RunContext,
+    step: StepRun,
+    defs: NonNullable<AgentNode["subagents"]>,
+  ): OpenSessionSubagent[] {
+    // Dark until role subagents are verified against the real Claude Code (#1141).
+    if (!featureEnabled("role-subagents"))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `step ${step.nodeId} gives its agent roles as subagents, which is incubating (ORCA_INCUBATING=role-subagents)`,
+        { stepRunId: step.id },
+      );
+    const registry = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
+    return defs.map((d) => {
+      let filled: AgentSpec;
+      try {
+        filled = registry.resolve({ role: d.role }).agent;
+      } catch {
+        throw new OrcaError(
+          "CONFIG_INVALID",
+          `step ${step.nodeId} gives role '${d.role}' as a subagent, but no agent fills that role`,
+          {
+            stepRunId: step.id,
+            role: d.role,
+          },
+        );
+      }
+      return {
+        role: d.role,
+        agentId: filled.id,
+        permissions: filled.permissions,
+        description: d.description,
+        prompt: d.prompt,
+        ...(d.tools ? { tools: d.tools } : {}),
+        ...(d.model ? { model: d.model } : {}),
+        ...(d.background ? { background: true } : {}),
+      };
+    });
+  }
+
   private async openSession(
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
+    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[] } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
+    const fork = options.fork;
+    const subagents = options.subagents?.length ? options.subagents : undefined;
+    const cwd = fork?.workspace.cwd ?? options.workspace?.cwd ?? rc.workspace.cwd;
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
     if (
@@ -3186,6 +3433,9 @@ export class Orchestrator {
     const capabilities = this.stepCapabilities(rc, step, agent);
     // `secret` launch inputs the step hands its agent as environment variables (#363).
     const secretEnv = this.stepSecretEnv(rc, step, agent);
+    // The step's own caps (#1138), folded into the agent's: refused before anything starts
+    // for an agent that cannot enforce them.
+    const cappedClaudeCode = this.stepCaps(step, rc.definition.nodes[step.nodeId], agent);
     // A typed result (#1137): a driver that takes the schema only when the agent starts (the
     // Claude Agent SDK route) is opened with it, so the step gets a session of its own.
     const outputSchema = this.stepOutputSchema(rc, step);
@@ -3193,8 +3443,19 @@ export class Orchestrator {
     const sessionShape = capabilities.key;
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
-    // takes a pooled session nor leaves its own in the pool for the next step.
-    const pooling = agent.sessionMode === "per-run" && !secretEnv && !outputSchema;
+    // takes a pooled session nor leaves its own in the pool for the next step. A capped step
+    // does too (#1138), so that its budget counts from its own start and ends with it.
+    // A fork (#1140) is a session of its own too, in its own checkout, never left in the pool.
+    // So is a step whose agent runs roles as subagents (#1141): the roles are the step's own.
+    const pooling =
+      agent.sessionMode === "per-run" && !secretEnv && !fork && !outputSchema && !cappedClaudeCode && !subagents;
+    // The transcript a fork branches is kept by the agent that ran it, where it ran.
+    if (fork && (fork.agentId !== agent.id || fork.hostId !== host.id))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `step ${step.nodeId} forks a session of agent ${fork.agentId} on host ${fork.hostId}, but runs agent ${agent.id} on host ${host.id}`,
+        { stepRunId: step.id },
+      );
     // Asked at every open, pooled or not: a revoked grant stops the next step (#337).
     const delivered = await this.deliverCatalog(rc, step, agent, host, capabilities);
     const { mcpServers, authorize } = delivered;
@@ -3316,6 +3577,7 @@ export class Orchestrator {
           ...poolMemberAgent(agent, slot.remoteId),
           mcpServers,
           ...(secretEnv ? { env: { ...agent.env, ...secretEnv } } : {}),
+          ...(cappedClaudeCode ? { claudeCode: cappedClaudeCode } : {}),
         },
         ...(outputSchema ? { outputSchema } : {}),
         // An agent that cannot take the step's skills is refused right after `initialize`,
@@ -3339,7 +3601,9 @@ export class Orchestrator {
             }
           : {}),
         origin: this.sessionOrigin(rc),
-        cwd: rc.workspace.cwd,
+        cwd,
+        ...(fork?.open ? { fork: fork.open } : {}),
+        ...(subagents ? { subagents } : {}),
         logger: rc.logger,
         clock: this.clock,
         // Secret references are read on the session's own host, at this open, every time (#336).
@@ -3429,7 +3693,12 @@ export class Orchestrator {
             options: [],
             elicitation: form,
             agent: { id: agent.id, hostId: host.spec.id },
-            context: { elicitation: form, ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}) },
+            // The judge's advice on the form (#1152), where the person answers it: never an answer.
+            context: {
+              elicitation: form,
+              ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}),
+              ...(about.judged ? { judge: askJudgeNote(about.judged) } : {}),
+            },
             onRequested: () => {
               pendingAsks++;
             },
@@ -3455,6 +3724,7 @@ export class Orchestrator {
                 title: info.title,
                 decision: info.decision,
                 ...(info.toolCallId ? { toolCallId: info.toolCallId } : {}),
+                ...(info.subagent ? { subagent: info.subagent } : {}),
                 // Which rule decided it (#702), when the session knows: the basis and the rule's
                 // place, field by field, so nothing else (a file digest) reaches the public log.
                 ...(info.rule
@@ -3590,6 +3860,16 @@ export class Orchestrator {
     // Until the release function or pool takes ownership, every startup failure
     // must close the newly created session, including a failed opened-event append.
     try {
+      // A factory that does not take `fork` would have opened a session without the shared
+      // history: that is not the fork this step asked for (#1140).
+      if (fork?.open && session.forkedFrom?.sessionId !== fork.open.sessionId)
+        throw new OrcaError(
+          "AGENT_PROTOCOL",
+          `agent ${agent.id} opened a session that is not the fork step ${step.nodeId} asked for`,
+          {
+            stepRunId: step.id,
+          },
+        );
       handshake.ok();
       // The run's model goes on before any turn does; a model nobody offers fails the step here.
       if (model !== undefined) await applyModel(session, agent, model);
@@ -3601,8 +3881,11 @@ export class Orchestrator {
           sessionId: session.id,
           agentId: agent.id,
           hostId: host.id,
-          cwd: rc.workspace.cwd,
+          cwd,
           ...(applied !== undefined ? { model: applied } : {}),
+          // A session that can be forked says its own id, which a later fork names (#1140).
+          ...("forkPoint" in session ? { acpSessionId: session.acpSessionId } : {}),
+          ...(fork ? { fork: fork.record } : {}),
           ...(continuity ? { continuity } : {}),
           ...(session.ownMemory ? { ownMemory: session.ownMemory } : {}),
         },

@@ -141,10 +141,26 @@ export interface StepContext {
       overrides?: import("@orca/core").RunOverrides;
     },
   ): Promise<import("@orca/core").RunState>;
-  /** Obtain an ACP session for an agent (honours sessionMode). */
+  /**
+   * Obtain an ACP session for an agent (honours sessionMode). With `fork` (#1140), a session of
+   * the step's own that branches the earlier step's session, in the fork's own checkout.
+   */
   openSession(
     selector: import("@orca/core").AgentSelector,
+    options?: {
+      fork?: import("../orchestrator.js").StepFork;
+      subagents?: readonly import("@orca/agents").OpenSessionSubagent[];
+    },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }>;
+  /**
+   * Resolve an agent node's `fork` (#1140): the earlier step's session and the point to branch
+   * at, and the fork's own checkout. Absent in a context that cannot fork (refused there).
+   */
+  prepareFork?(fork: { from: string; at: "start" | "end" }): Promise<import("../orchestrator.js").StepFork>;
+  /** An agent node's `subagents` (#1141), each with the rules of the agent filling its role. */
+  resolveSubagents?(
+    defs: NonNullable<import("@orca/core").AgentNode["subagents"]>,
+  ): import("@orca/agents").OpenSessionSubagent[];
 }
 
 export interface NodeExecutor<N extends NodeDef = NodeDef> {
