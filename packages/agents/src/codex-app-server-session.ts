@@ -55,7 +55,18 @@ import {
   type SessionConfigOption,
 } from "@orca/core";
 import type { AgentHost, AgentProcessHandle, ProcessExit, SpawnAgentOptions } from "./host.js";
+import { SshHost } from "./hosts/ssh-host.js";
 import {
+  codexLocalView,
+  codexSshLaunch,
+  codexSshSeparation,
+  type CodexSshView,
+  type CodexSshAccepted,
+  type CodexSshHeartbeat,
+  type CodexSshPins,
+} from "./codex-app-server-remote.js";
+import {
+  CODEX_APP_SERVER_SUBCOMMAND,
   codexAppServerLaunch,
   codexAppServerRequested,
   codexAppServerRefused,
@@ -105,7 +116,8 @@ import {
   codexMcpStartupProblem,
   type CodexMcpServerStatus,
 } from "./codex-app-server-mcp.js";
-import type { PermissionInvocation } from "./acp-session.js";
+import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
+import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
 import { judgedLane } from "./judged-lane.js";
 import {
   loadEffectivePermissionPolicy,
@@ -152,6 +164,7 @@ import {
   type CodeReviewTarget,
   type PromptOptions,
   type SessionUpdateEvent,
+  type TurnDeliverable,
   type TurnResult,
 } from "./session.js";
 
@@ -187,6 +200,25 @@ export interface OpenCodexAppServerSessionOptions {
   judgeKinds?: { command?: JudgePermission | undefined };
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
+  /**
+   * ORCA's own tools (#1173): `read_file`, `update_plan` and `report_deliverable` in the
+   * namespace `orca`, declared on `thread/start` as app-server dynamic tools (so the handshake
+   * asks for Codex's experimental API) and run by ORCA itself when Codex calls them
+   * (`codex-app-server-orca-tools.ts`). Codex keeps a thread's dynamic tools, so a resumed
+   * thread has the ones the session that started it declared: without this option every call
+   * is refused, and a resumed thread gets no new ones.
+   *
+   * `read` admits ORCA's file read, which runs on ORCA's host outside Codex's sandbox, and is
+   * off unless given (#1638 review); it needs `orcaTools` and `recordFsOperation`, or the
+   * session is refused before anything starts. Without it the read is not declared, and a
+   * call to it is refused before anything is looked at.
+   */
+  orcaTools?: { read?: boolean };
+  /**
+   * The engine's durable record of ORCA's own file executor (#703): required for ORCA's read,
+   * whose authorization is recorded before the I/O and its outcome after.
+   */
+  recordFsOperation?: (record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>;
   /** Called with what ORCA verified of Codex's config, on open and after each restart. */
   onVerifiedConfig?: (config: CodexVerifiedConfig) => void;
   /**
@@ -267,6 +299,12 @@ export interface OpenCodexAppServerSessionOptions {
   ) => Promise<string | undefined>;
   /** For tests: the one deadline for that whole check (#1286). */
   packageCheckTimeoutMs?: number;
+  /** For tests: the pins an SSH host's report is checked against (#1166). */
+  remotePins?: CodexSshPins;
+  /** For tests: the host-side stop's heartbeat on an SSH host (#1166). */
+  remoteHeartbeat?: CodexSshHeartbeat;
+  /** For tests: this machine's kernel, mount namespace and mounts, compared with an SSH host's (#1166). */
+  remoteLocalView?: () => CodexSshView | undefined;
 }
 
 /** As `SessionContinuity` on the ACP route: the thread was resumed, or a new one started. */
@@ -561,6 +599,20 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
         };
       return undefined;
     }
+    case "dynamicToolCall": {
+      // One of ORCA's own tools (#1173), shown by its name; what it returned stays out of the
+      // record (a read's contents are the file's).
+      const name = item.namespace ? `${item.namespace}.${item.tool}` : item.tool;
+      return start
+        ? {
+            sessionUpdate: "tool_call",
+            ...head,
+            title: name,
+            kind: item.namespace === "orca" && item.tool === "read_file" ? "read" : "other",
+            status: "in_progress",
+          }
+        : { sessionUpdate: "tool_call_update", ...head, status: toolStatus(item.status) };
+    }
     case "webSearch":
       return start
         ? { sessionUpdate: "tool_call", ...head, title: "Web search", kind: "fetch", status: "in_progress" }
@@ -800,6 +852,10 @@ export function codexItemProblem(item: unknown): string | undefined {
       return isString(item.server) && isString(item.tool) && status
         ? undefined
         : "an mcpToolCall item without its server, tool or status";
+    case "dynamicToolCall":
+      return isString(item.tool) && optionalString(item.namespace) && status
+        ? undefined
+        : "a dynamicToolCall item without its tool or status";
     case "subAgentActivity":
       return isString(item.agentThreadId) && item.agentThreadId && isString(item.agentPath) && isString(item.kind)
         ? undefined
@@ -958,6 +1014,8 @@ interface ActiveTurn {
   fileChanges: Map<string, FileUpdateChange[]>;
   /** The MCP tool calls Codex started in this turn and has not finished, by turn and item id (#1163). */
   mcpCalls: Map<string, CodexMcpCall>;
+  /** The step's deliverables for this turn (`PromptOptions.turn`), for `report_deliverable` (#1173). */
+  deliverables: readonly TurnDeliverable[];
   /**
    * The command items in flight when this turn's cancel was asked for, or started after it, by
    * turn and item id (#1299): the work the cancel has to be shown to have ended.
@@ -1108,7 +1166,8 @@ function codexImageRefusal(
 
 /**
  * Open a Codex app-server session. Refused unless the spec asks for the driver and the host is
- * ORCA's own; every failure after the process starts stops it, with its exit attached.
+ * ORCA's own or an SSH host (#1166); every failure after the process starts stops it, with its
+ * exit attached.
  */
 export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionOptions): Promise<AgentSession> {
   const agent = opts.agent;
@@ -1116,7 +1175,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     throw new OrcaError("NOT_SUPPORTED", `agent ${agent.id} does not ask for driver: codex-app-server`, {
       agentId: agent.id,
     });
-  if (opts.host.spec.type !== "local") throw codexAppServerRefused(agent, "non-local-host", opts.host.spec)!;
+  // On an SSH host (#1166) only `codex app-server` runs there, checked and bound by the host
+  // before ORCA speaks to it (`codexSshLaunch`); any other host is refused.
+  const remote = opts.host.spec.type === "ssh" && opts.host instanceof SshHost ? opts.host : undefined;
+  if (opts.host.spec.type !== "local" && !remote) throw codexAppServerRefused(agent, "non-local-host", opts.host.spec)!;
+  // What cannot be verified on another machine is refused there before anything starts: ORCA's
+  // hook is admitted against a process on this machine (#1161), as on the ACP route.
+  if (remote && opts.nativeToolHook)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: ORCA's pre-tool hook (nativeToolHook: experimental) is refused on SSH host ${remote.id}: ` +
+        `ORCA admits the hook against a process on its own machine and cannot attest it on another. Run the agent on ORCA's own machine, or without the hook.`,
+      { agentId: agent.id, host: remote.id, reason: "codex-remote-hook" },
+    );
   const policy = opts.thread as Partial<CodexThreadPolicy> | undefined;
   // Codex 0.171.0 refuses approval_policy="untrusted" at startup, so on-request is the only
   // policy under which Codex asks before it acts outside its sandbox (#1269).
@@ -1131,11 +1202,26 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       { agentId: agent.id },
     );
   if (opts.requireContextRecovery && !opts.resumeThreadId?.trim()) throw codexRecoveryFailure("missing-thread-id");
+  /**
+   * Whether the handshake asks for Codex's experimental API: the one session-level switch for
+   * every feature that needs it. ORCA's own tools do (#1173): thread/start refuses dynamic
+   * tools without it in 0.171.0.
+   */
+  const experimentalApi = opts.orcaTools !== undefined;
+  // ORCA's read runs on ORCA's host, outside Codex's sandbox (#1173): only explicitly admitted,
+  // and never without its durable record.
+  if (opts.orcaTools?.read && !opts.recordFsOperation)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: ORCA's file read for Codex needs the run's file-operation record, so every read is recorded before it happens`,
+      { agentId: agent.id, reason: "codex-orca-read-unrecorded" },
+    );
   // ORCA starts only a Codex build it verified for this machine (#1162): the file is checked
   // before it is started, and the process it started is then attested to run that same file.
   // A machine with no verified build is refused before anything starts.
+  // On an SSH host the machine is known only from the host's own report, checked as it comes.
   const imageTarget = opts.imageTarget ?? codexImageTarget();
-  if (!Object.values(CODEX_VERIFIED_IMAGES).some((images) => images[imageTarget] !== undefined))
+  if (!remote && !Object.values(CODEX_VERIFIED_IMAGES).some((images) => images[imageTarget] !== undefined))
     throw codexImageRefusal(agent.id, imageTarget, `ORCA has no verified Codex build for ${imageTarget}`);
 
   // A read-only session runs a code review (#1176): no MCP server is started for it, since
@@ -1148,6 +1234,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       { agentId: agent.id, reason: "codex-read-only-mcp" },
     );
   const secretPlan = planSessionSecrets(opts.host, agent, opts.secrets);
+  // Secrets are read where the agent runs, and reported back for redaction, on the ACP route's
+  // SSH launch only; this route does not carry them to another machine yet.
+  if (remote && secretPlan.deliveries.length > 0)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: with driver: codex-app-server, secret references are not carried to SSH host ${remote.id}. ` +
+        `Set the values in the Codex login's own environment there, or run the agent on ORCA's own machine.`,
+      { agentId: agent.id, host: remote.id, reason: "codex-remote-secret" },
+    );
   // Codex's PATH decides which bubblewrap it runs (#1286): ORCA checks the PATH it starts
   // Codex with, so no secret may set it. Refused before any value is read.
   if (secretPlan.deliveries.some((d) => d.env.includes("PATH")))
@@ -1167,16 +1262,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       throw redactError(error, values);
     });
 
-  const launch = await codexAppServerLaunch(agent, {
-    cwd: opts.cwd,
-    env: { ...process.env, ...(opts.env ?? {}) },
-    sessionFlags: [...codexSessionFlags(opts.thread), ...(opts.nativeToolHook?.sessionFlags ?? [])],
-  });
+  const sessionFlags = [...codexSessionFlags(opts.thread), ...(opts.nativeToolHook?.sessionFlags ?? [])];
+  // On an SSH host the command is found, resolved and checked by the host itself, at each start.
+  const launch = remote
+    ? { command: agent.command, args: [...agent.args, ...sessionFlags, CODEX_APP_SERVER_SUBCOMMAND] }
+    : await codexAppServerLaunch(agent, {
+        cwd: opts.cwd,
+        env: { ...process.env, ...(opts.env ?? {}) },
+        sessionFlags,
+      });
   // The file itself, not a link to it, is what is checked and then started: a link moved in
   // between cannot change what runs.
   let command: string;
   try {
-    command = await realpath(launch.command);
+    command = remote ? launch.command : await realpath(launch.command);
   } catch (error) {
     throw codexImageRefusal(
       agent.id,
@@ -1211,6 +1310,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   /** The `$TMPDIR` Codex sees, which a workspace-write sandbox lets it write unless excluded. */
   const fromAgent = agent.env.TMPDIR;
   const tmpdir = opts.env?.TMPDIR ?? (typeof fromAgent === "string" ? fromAgent : process.env.TMPDIR);
+  /** On an SSH host: what the host reported at the latest start, read before any thread on it. */
+  let remoteStart: CodexSshAccepted | undefined;
   // Everything logged passes the session's secret values through redaction first: a stderr
   // tail or a provider message can carry them.
   const logger = redactingLogger(
@@ -1794,6 +1895,56 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
   };
 
+  /**
+   * What ORCA's own tools (#1173) see of the session on connection `c`: its thread, the live
+   * turn a call names (bound to that connection), the policy as every ask reads it, and the
+   * person who answers. Undefined without `orcaTools`.
+   */
+  const orcaTools = opts.orcaTools
+    ? (c: Connection): CodexOrcaToolsOptions => ({
+        sessionId: id,
+        threadId: () => threadId,
+        liveTurn: async (turnId) => {
+          const turn = active;
+          if (conn !== c || !turn || turn.review) return undefined;
+          // A call can come before turn/start has answered with the turn's id.
+          if (!turn.turnId) await turn.turnIdKnown;
+          const live = () =>
+            conn === c && active === turn && !turn.cancelReason && !turn.asks.signal.aborted && !closing && !isBroken();
+          if (!live() || turn.turnId !== turnId) return undefined;
+          return { id: turnId, signal: turn.asks.signal, live, deliverables: turn.deliverables };
+        },
+        roots: [opts.cwd],
+        protectedPaths: opts.policyProtectedPaths,
+        host: opts.host,
+        policy: policyForAsk,
+        scope: evalScope,
+        ...(opts.askPermission
+          ? {
+              askPermission: (req: acp.RequestPermissionRequest, inv?: PermissionInvocation) =>
+                opts.askPermission!(req, inv),
+            }
+          : {}),
+        onAskFailed: (turnId, error) => {
+          const turn = active;
+          if (!turn || turn.turnId !== turnId || turn.asks.signal.aborted) return;
+          // A host that cannot hold or record the ask fails the turn, as on the ACP route.
+          turn.fail(
+            error instanceof Error
+              ? error
+              : new OrcaError("INTERNAL", "permission callback failed", {}, { cause: error }),
+          );
+          requestCancel("permission callback failed");
+        },
+        ...(opts.orcaTools?.read && opts.recordFsOperation
+          ? { read: { recordFsOperation: opts.recordFsOperation } }
+          : {}),
+        onPermission: opts.onPermission,
+        emit,
+        logger,
+      })
+    : undefined;
+
   const onNotification = (method: string, params: unknown) => {
     if (!isObject(params)) {
       if (HANDLED_NOTIFICATIONS.has(method)) throw new PayloadProblem("params that are not an object");
@@ -2141,7 +2292,76 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * its spawn (`owned`, and `starting` for a replacement), so a close or cancel can stop it at
    * any step; `stopped` says why it must not go on. The process is stopped on any failure.
    */
-  const connect = async (replacement: boolean, stopped: () => Error | undefined): Promise<Connection> => {
+  const connect = async (replacement: boolean, stopped: () => Error | undefined): Promise<Connection> =>
+    remote ? connectRemote(remote, replacement, stopped) : connectLocal(replacement, stopped);
+
+  /**
+   * Start `codex app-server` on the SSH host (#1166): the host checks the file it finds against
+   * ORCA's pins and binds the process it starts to it before ORCA speaks to it, and the launch is
+   * owned from the spawn, so a close or cancel stops it there at any step.
+   */
+  const connectRemote = async (
+    host: SshHost,
+    replacement: boolean,
+    stopped: () => Error | undefined,
+  ): Promise<Connection> => {
+    const early = stopped();
+    if (early) throw early;
+    const launch = codexSshLaunch({
+      host,
+      agentId: agent.id,
+      command: spec.command,
+      args: spec.args,
+      cwd: opts.cwd,
+      env: { ...literalEnv(spec.env), ...(opts.env ?? {}) },
+      withheld: secretPlan.withheldEnv,
+      imageRefusal: (target, why, details) => codexImageRefusal(agent.id, target, why, details),
+      ...(opts.remotePins ? { pins: opts.remotePins } : {}),
+      ...(opts.remoteHeartbeat ? { heartbeat: opts.remoteHeartbeat } : {}),
+    });
+    const c = { proc: launch.handle, cleanup: launch.cleanup } as Connection;
+    owned.add(c);
+    if (replacement) starting = c;
+    let started: CodexSshAccepted;
+    try {
+      started = await launch.ready;
+    } catch (error) {
+      // The launch's `exited` settles only once the host confirmed nothing of it runs there, not
+      // when ssh here ends: it is what the failure carries, so a caller holding the session's
+      // slot keeps it until then. A stop the host cannot confirm is the failure itself, and on a
+      // restart it ends the session: no replacement starts beside what may still run there.
+      const unconfirmed = await launch.cleanup().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      if (unconfirmed !== undefined) {
+        const failure =
+          unconfirmed instanceof OrcaError
+            ? unconfirmed
+            : new OrcaError(
+                "AGENT_TRANSPORT",
+                `agent ${agent.id}: ORCA could not confirm the launch on host ${host.id} stopped`,
+                {
+                  reason: "remote-cleanup-unconfirmed",
+                },
+              );
+        if (replacement) breakSession(failure);
+        throw withStartupTermination(failure, launch.handle.exited);
+      }
+      const why = stopped();
+      const failure = why ?? redactError(error instanceof Error ? error : new Error(String(error)), values);
+      if (replacement && !why && failure instanceof OrcaError && failure.code === "NOT_SUPPORTED")
+        breakSession(failure);
+      throw withStartupTermination(failure, launch.handle.exited);
+    }
+    c.imageVersion = started.version;
+    remoteStart = started;
+    const mcpConfig = codexMcpServersConfig(agent.id, fillMcpSecrets(secretPlan, new Map<string, string>()));
+    if (mcpConfig) c.mcpServers = mcpConfig;
+    return handshake(c, replacement, stopped);
+  };
+
+  const connectLocal = async (replacement: boolean, stopped: () => Error | undefined): Promise<Connection> => {
     // The executable is checked before it is started, on every start: nothing it is not runs,
     // and no secret is read for it (the host reads them as it starts the process). A restart
     // onto another build ends the session (#1162).
@@ -2193,16 +2413,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (mcpConfig) c.mcpServers = mcpConfig;
     owned.add(c);
     if (replacement) starting = c;
-    const fail = async (reason: unknown): Promise<never> => {
-      await cleanup().catch(() => undefined);
-      // Built once the stop was attempted, from whether the process was then seen gone.
-      const error =
-        typeof reason === "function"
-          ? (reason as (stopped: boolean) => unknown)((await exitedWithin(proc.exited, 0)) !== undefined)
-          : reason;
-      const failure = redactError(error instanceof Error ? error : new Error(String(error)), values);
-      throw withStartupTermination(failure, proc.exited);
-    };
+    const fail = failFor(c);
     // Before the handshake, and once the process is owned: nothing it says reaches the run
     // before its values do. A run that cannot take them cannot redact this process's output,
     // so the open, or the whole session on a restart, stops; the callback's own error is not
@@ -2244,8 +2455,36 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (replacement) breakSession(refusal);
       return fail(refusal);
     }
-    const imageVersion = fileVersion;
-    c.imageVersion = imageVersion;
+    c.imageVersion = fileVersion;
+    return handshake(c, replacement, stopped);
+  };
+
+  /** Stop `c`'s process and fail with `reason`, the process's exit attached. */
+  const failFor =
+    (c: Connection) =>
+    async (reason: unknown): Promise<never> => {
+      await c.cleanup().catch(() => undefined);
+      // Built once the stop was attempted, from whether the process was then seen gone.
+      const error =
+        typeof reason === "function"
+          ? (reason as (stopped: boolean) => unknown)((await exitedWithin(c.proc.exited, 0)) !== undefined)
+          : reason;
+      const failure = redactError(error instanceof Error ? error : new Error(String(error)), values);
+      throw withStartupTermination(failure, c.proc.exited);
+    };
+
+  /**
+   * The handshake on a started and attested app-server: its client, `initialize`, the version
+   * check against the attested image, the login, and ORCA's hook when installed.
+   */
+  const handshake = async (
+    c: Connection,
+    replacement: boolean,
+    stopped: () => Error | undefined,
+  ): Promise<Connection> => {
+    const proc = c.proc;
+    const imageVersion = c.imageVersion;
+    const fail = failFor(c);
     const why = stopped();
     if (why) return fail(why);
     if (!proc.stdio)
@@ -2302,6 +2541,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       // v1 approvals are declined; anything else is refused.
       onServerRequest: async (method, params) => {
         if (isCodexPolicyAsk(method)) return answerAsk(c, method, params);
+        // ORCA's own tools (#1173): run by ORCA, each call decided as its tool says.
+        if (method === "item/tool/call") return answerCodexOrcaTool(orcaTools?.(c), params);
         const answer = APPROVAL_ASKS[method];
         if (answer !== undefined) {
           logger.warn("Codex sent a legacy approval ask; ORCA declines it", { method });
@@ -2321,6 +2562,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         agentId: agent.id,
         orcaVersion: opts.orcaVersion ?? "0.0.0",
         requiredMethods: CODEX_SESSION_METHODS,
+        ...(experimentalApi ? { experimentalApi: true } : {}),
       });
       if (version !== imageVersion)
         throw codexImageRefusal(
@@ -2400,12 +2642,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (want !== undefined && thread.id !== want) throw refuse("thread id", thread.id);
     if (t.approvalsReviewer !== "user") throw refuse("approvals reviewer", t.approvalsReviewer);
     if (t.approvalPolicy !== opts.thread.approvalPolicy) throw refuse("approval policy", t.approvalPolicy);
-    if (typeof t.cwd !== "string" || !samePath(t.cwd, opts.cwd)) throw refuse("working directory", t.cwd);
+    // On an SSH host the directory is that machine's: as given, or as the host resolved it.
+    const sameCwd = remote
+      ? t.cwd === opts.cwd || (remoteStart !== undefined && t.cwd === remoteStart.cwd)
+      : typeof t.cwd === "string" && samePath(t.cwd, opts.cwd);
+    if (typeof t.cwd !== "string" || !sameCwd) throw refuse("working directory", t.cwd);
     const sandbox = isObject(t.sandbox) ? t.sandbox.type : undefined;
-    const roots = codexWritableRoots(t.sandbox, opts.cwd, tmpdir);
+    const roots = codexWritableRoots(t.sandbox, opts.cwd, remote ? remoteStart?.tmpdir : tmpdir);
     if (roots === undefined || sandbox !== SANDBOX_TYPES[opts.thread.sandbox])
       throw configRefusal(refuse("sandbox", sandbox));
-    const overlap = codexWritableRootsProblem(roots, opts.protectedPaths ?? []);
+    // On an SSH host ORCA's protected files are this machine's: the roots there are checked
+    // against them as here when the host shares this machine's view of its files; anything else
+    // that can write is refused (`codexSshSeparation`).
+    const overlap = remote ? remoteOverlap(roots) : codexWritableRootsProblem(roots, opts.protectedPaths ?? []);
     if (overlap)
       throw configRefusal(
         new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: ${overlap}. ORCA refuses the session.`, {
@@ -2417,6 +2666,21 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       model: typeof t.model === "string" ? t.model : undefined,
       effort: typeof t.reasoningEffort === "string" ? t.reasoningEffort : null,
     };
+  };
+  /**
+   * On an SSH host: why the thread's writable roots may reach ORCA's protected files, or
+   * undefined. A read-only thread has none. Otherwise the host must share this machine's kernel
+   * and mount namespace, so the roots are checked as here; on another kernel ORCA has no trusted
+   * evidence of where the host's storage lives, so a session there that can write is refused.
+   */
+  const remoteOverlap = (roots: readonly string[]): string | undefined => {
+    const guarded = opts.protectedPaths ?? [];
+    if (guarded.length === 0 || roots.length === 0) return undefined;
+    const start = remoteStart;
+    if (!start) return `ORCA has no report from host ${opts.host.id} to check the thread's writable roots against`;
+    const separation = codexSshSeparation(opts.host.id, start.view, (opts.remoteLocalView ?? codexLocalView)());
+    if (separation === "same-view") return codexWritableRootsProblem(roots, guarded);
+    return `ORCA cannot establish that the thread's writable roots on host ${opts.host.id} are apart from its protected files (${separation.problem})`;
   };
   /**
    * Refusals of what Codex would run with: its config, or the sandbox a thread came back with.
@@ -2559,6 +2823,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         // can carry secrets (#1163).
         ...(conn.mcpServers
           ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
+          : {}),
+        // Experimental, so not in the stable types ORCA pins (#1173).
+        ...(opts.orcaTools
+          ? ({ dynamicTools: codexOrcaToolSpecs({ read: opts.orcaTools.read === true }) } as Partial<ThreadStartParams>)
           : {}),
       };
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
@@ -3061,6 +3329,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           knowTurnId,
           fileChanges: new Map(),
           mcpCalls: new Map(),
+          deliverables: options.turn?.deliverables ?? [],
           cancelOwned: new Set(),
           cancelEnded: new Map(),
         };

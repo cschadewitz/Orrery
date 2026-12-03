@@ -60,8 +60,8 @@ export type AgentTurnOutcome =
   | {
       kind: "failed";
       error: { code: string; message: string; details?: Record<string, unknown> };
-      /** A retry would not help (a person stopped the step at a usage hold, #1179). */
-      final?: true;
+      /** False: the step is not tried again whatever its retry budget (a refused typed turn, #1137, or a person stopping it at a usage hold, #1179). */
+      retryable?: boolean;
     };
 
 interface PlannedDeliverable extends Deliverable {
@@ -314,7 +314,7 @@ export function watchForArtifacts(
 export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promise<AgentTurnOutcome> {
   // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
   const held = await holdForUsage(ctx, spec.agent);
-  if (held) return { kind: "failed", error: held, final: true };
+  if (held) return { kind: "failed", error: held, retryable: false };
   // resolved[i] belongs to spec.inputs[i] (undefined when an optional ref did not resolve),
   // so a missing optional input never shifts an `as` alias onto the next artifact.
   const resolved = await ctx.resolveInputs(spec.inputs);
@@ -452,6 +452,20 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       }
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
 
+      // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
+      // step before anything is collected or asked again, whatever answer came with it; a
+      // refusal is the model's answer about the content, so the step is not tried again either.
+      if (spec.output && stopReason !== "end_turn")
+        return {
+          kind: "failed",
+          error: {
+            code: "ARTIFACT_INVALID",
+            message: `step ${ctx.nodeId}: the agent's turn ended with ${stopReason}, so its answer is not taken as the step's typed result`,
+            details: { nodeId: ctx.nodeId, stopReason },
+          },
+          ...(stopReason === "refusal" ? { retryable: false } : {}),
+        };
+
       const { artifacts, problems } = await collect(ctx, deliverables, inputs, session);
       if (problems.length === 0) {
         if (!spec.output) return { kind: "completed", artifacts, stopReason };
@@ -468,8 +482,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             },
           };
         // What is stored is the run's redacted form (#336): a secret value the agent read is
-        // replaced as the artifact is recorded. The check runs there, on exactly the bytes
-        // stored, so an answer that no longer matches once redacted fails the step unrecorded.
+        // replaced in the parsed answer, keys included, before it is serialized (`json`, #1137).
+        // The check runs there, on exactly the bytes stored, so an answer that no longer matches
+        // once redacted fails the step unrecorded.
         const output = spec.output;
         let recorded: Artifact;
         try {
@@ -486,6 +501,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
               parents: inputs.map((i) => i.id),
               agentSessionId: session.id,
               agentId: session.agentId,
+              json: checked.value,
               check: (stored) =>
                 "problem" in checkStepOutput(output.schema, stored)
                   ? `step ${ctx.nodeId}: the agent's final answer holds a secret value of this run, and once ` +
@@ -553,7 +569,7 @@ export async function runReviewTurn(
   const target = codeReviewTarget(spec.review);
   // A review uses the agent's login as much as a prompt does: the workflow's usage hold applies (#1179).
   const held = await holdForUsage(ctx, spec.agent);
-  if (held) return { kind: "failed", error: held, final: true };
+  if (held) return { kind: "failed", error: held, retryable: false };
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
   const { session, release } = await ctx.openSession(spec.agent, { readOnly: true });
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
@@ -663,7 +679,7 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
           reviewed.error.code,
           reviewed.error.message,
           reviewed.error.details,
-          reviewed.error.code !== "NOT_SUPPORTED" && reviewed.final !== true,
+          reviewed.error.code !== "NOT_SUPPORTED" && reviewed.retryable !== false,
         );
       return completed({
         artifactIds: reviewed.artifacts.map((a) => a.id),
@@ -682,7 +698,7 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
       ...(n.goal !== undefined ? { goal: n.goal } : {}),
     });
     if (turn.kind === "failed")
-      return failed(turn.error.code, turn.error.message, turn.error.details, turn.final !== true);
+      return failed(turn.error.code, turn.error.message, turn.error.details, turn.retryable !== false);
     return completed({ artifactIds: turn.artifacts.map((a) => a.id), data: { stopReason: turn.stopReason } });
   },
 };
