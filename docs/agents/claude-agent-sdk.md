@@ -486,6 +486,49 @@ server's command, arguments or environment, and its secrets stay on ORCA's side.
   longer fits with the server's name ahead of it) or a page to visit (`mode: url`) is declined,
   and nobody is asked. The permission rules and the judge never answer a form.
 
+### ORCA's read (`claudeCode.read: orca`)
+
+By default Claude reads files with Claude Code's own `Read`, decided by the rules above but
+performed by Claude. With `claudeCode.read: orca` (#1142) ORCA performs every file read itself,
+the way it serves an ACP agent's `fs/read_text_file`:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      read: orca
+```
+
+- Claude Code's `Read` is taken away, and its name points at ORCA's `read_file`, a tool on an
+  in-process server named `orca` (`mcp__orca__read_file`). It takes `Read`'s input
+  (`file_path`, `offset`, `limit`) and gives back numbered lines as `Read` does, 2,000 at a time.
+- A read is decided when it runs, as a `Read <path>` call of kind `read`: inside the session's
+  directories only, never ORCA's own files, links followed and the stricter answer standing for
+  the path as written and the file it reaches. An ask goes to the run's answerer with one-time
+  options only, and after the answer the rules are read again; a deny since wins.
+- Only an ordinary file is read, bound to the file that was decided, and checked again on the
+  open file before a byte is read. A file swapped in between is not read.
+- Each read is recorded on the step before it starts and its outcome after
+  (`agent.fs.authorized`, `agent.fs.completed`), as on the ACP route. A read whose record cannot
+  be written does not start.
+- Claude's use of the tool itself is not asked about (the read is). Outside a live turn it is
+  refused.
+- The text is not redacted, as on the ACP route: what Claude edits has to match the file.
+
+Limits:
+
+- **ORCA's own machine only.** For a Claude Code on an SSH host the files are on that host, so
+  the session is refused before it starts. Over ACP the setting is refused when the config is
+  loaded: Claude's ACP adapter reads files itself and never asks ORCA to.
+- **An MCP server of the agent may not be named `orca`** with this on.
+- **Editing an existing file.** Claude Code's `Edit` and `Write` can refuse to change an
+  existing file that its own `Read` has not read in the session, and ORCA's read is not `Read`.
+  Where they do, Claude changes existing files by other means (a shell command, which the rules
+  decide as usual) until ORCA's own write tools exist. This has not yet been checked against a
+  signed-in Claude Code.
+- `Grep` and `Glob` stay denied, as without it.
+
 ### How your permission rules read these calls
 
 ORCA decides each call with the same permission rules it uses for Claude over ACP (#1119). A rule that matches by title (`titlePattern`) is matched

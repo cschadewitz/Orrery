@@ -1276,6 +1276,11 @@ export const AgentSpecSchema = z
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
      *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
      *   remembers that answer in its store, and setting it here overrides the answer.
+     * - `read` (`driver: claude-agent-sdk` only, #1142): `orca` takes Claude Code's own `Read`
+     *   away and gives Claude ORCA's read tool in its place, so ORCA performs every file read
+     *   itself, decided by `permissions` as an ACP agent's `fs/read_text_file` is, bound to the
+     *   file it decided and recorded on the step. On ORCA's own machine only; `native`, the
+     *   meaning of leaving it out, keeps Claude Code's `Read`.
      */
     claudeCode: z
       .object({
@@ -1286,6 +1291,7 @@ export const AgentSpecSchema = z
           .optional(),
         sandbox: z.enum(["off", "on"]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
+        read: z.enum(["native", "orca"]).optional(),
       })
       .strict()
       .refine((c) => c.sandbox !== "on" || (c.settingSources !== undefined && c.settingSources.length === 0), {
@@ -1379,7 +1385,13 @@ export const AgentSpecSchema = z
           path: ["codexExecGate"],
           message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
         });
-    }
+    } else if (agent.claudeCode?.read === "orca")
+      ctx.addIssue({
+        code: "custom",
+        path: ["claudeCode", "read"],
+        message:
+          "read: orca needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks ORCA to",
+      });
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });

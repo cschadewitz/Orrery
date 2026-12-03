@@ -357,7 +357,7 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 const FS_DISPLAY_MAX = 200;
 
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
-function fsDisplay(path: string, roots: readonly string[]): string {
+export function fsDisplay(path: string, roots: readonly string[]): string {
   let shown = path;
   for (const root of roots) {
     const rel = relative(root, path);
