@@ -100,6 +100,7 @@ import {
   PlanService,
   createMemoryService,
   briefScope,
+  configuredGenerationSecrets,
   autoHumanInput,
   builtinExecutors,
   createRevisionRuntime,
@@ -125,6 +126,7 @@ import { recoveryCommand } from "./recovery.js";
 import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
+import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrcaVersion } from "../version.js";
@@ -595,6 +597,12 @@ export const commands: Record<string, Command> = {
         detach();
       }
     },
+  },
+
+  memory: {
+    help: MEMORY_HELP,
+    usage: MEMORY_USAGE,
+    run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
   },
 
   plan: {
@@ -1277,6 +1285,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             admitted: () => app.firstRunWriter?.check() ?? true,
           },
         }),
+    // Project memory's methods (#1397), only when the flag constructed its service. The repo is
+    // the one the owner's configuration names; writes are redacted with the configured secrets.
+    ...(app.memory
+      ? {
+          memorySource: {
+            service: app.memory,
+            workspace: workspaceId,
+            repo: () => repoIdentity(app.generations.effectiveConfig().memory?.repo),
+            secrets: () => configuredGenerationSecrets(app.generations.current),
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {

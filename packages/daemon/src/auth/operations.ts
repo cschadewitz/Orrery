@@ -286,6 +286,17 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     audit: "mutation",
   },
 
+  // Project memory (#1397, incubating flag `project-memory`): answered only with the flag on.
+  // The service decides who the caller is from its exact credential and filters what it may
+  // see; these grants are workspace-wide and only an unrestricted scope holds them.
+  "memory.list": { permission: "memory.read", resource: "none" },
+  "memory.get": { permission: "memory.read", resource: "none" },
+  "memory.add": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.supersede": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.pin": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.unpin": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.forget": { permission: "memory.write", resource: "none", audit: "mutation" },
+
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
   subscribe: { permission: null, resource: "subscription" },

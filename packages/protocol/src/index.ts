@@ -22,6 +22,7 @@ export * from "./agents.js";
 export * from "./secrets.js";
 export * from "./judge.js";
 export * from "./remotes.js";
+export * from "./memory.js";
 export * from "./control.js";
 export * from "./recovery.js";
 export * from "./event-support.js";

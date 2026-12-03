@@ -8,7 +8,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrcaError } from "@orca/core";
 import { memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
-import { briefScope, createMemoryService, daemonOwnerPeople, MemoryService, type MemoryWrite } from "../src/index.js";
+import {
+  briefScope,
+  createMemoryService,
+  daemonOwnerPeople,
+  MemoryService,
+  type MemoryChange,
+  type MemoryWrite,
+} from "../src/index.js";
 
 const WORKSPACE = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
 const OWNER = "local-owner";
@@ -376,6 +383,33 @@ describe("review fixes (#1395)", () => {
     });
     expect(theirs.type).toBe("memory.added");
     expect(await code(memory.forget(owner, "mem_theirs"))).toBe("not-yours");
+  });
+});
+
+describe("who hears of a change (#1397)", () => {
+  it("names the owners each change touched, and only those may hear of it", async () => {
+    const memory = service(sealedStores());
+    const changes: MemoryChange[] = [];
+    memory.onChange((change) => changes.push(change));
+    const mine = await memory.add(owner, note("mine", { owner: "user" }));
+    await memory.pin(owner, mine.id);
+    const shared = await memory.add(owner, note("shared"));
+    // Replacing a person's own entry with a shared one changes what both may see.
+    await memory.supersede(owner, mine.id, note("now shared"));
+    await memory.forget(owner, shared.id);
+    const self = { kind: "user", principal: OWNER } as const;
+    expect(changes.map((change) => change.owners)).toEqual([
+      [self],
+      [self],
+      [{ kind: "shared" }],
+      [{ kind: "shared" }, self],
+      [{ kind: "shared" }],
+      [{ kind: "shared" }],
+    ]);
+    // `client` is nobody: it hears only of changes touching a shared entry.
+    expect(changes.map((change) => memory.sees(client, change))).toEqual([false, false, true, true, true, true]);
+    expect(changes.every((change) => memory.sees(owner, change))).toBe(true);
+    expect(memory.sees(undefined, changes[0]!)).toBe(false);
   });
 });
 
