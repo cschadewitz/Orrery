@@ -166,7 +166,9 @@ export interface DelegationTransport {
 export interface OpenDaemonSessionOptions {
   /**
    * Check, before the session is returned, that the remote has the agent's workflow: set for a
-   * pool member (#1237), so a member without it is refused while another can take the step.
+   * pool member picked for this open (#1237), so a member without it is refused while another
+   * can take the step. Never for a retry bound to its member: that recovers the run it already
+   * admitted there, even after the workflow has left the catalog.
    */
   requireWorkflow?: boolean;
   agent: AgentSpec;

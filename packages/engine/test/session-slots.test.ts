@@ -1122,7 +1122,7 @@ describe("pools of remote daemons (#1237)", () => {
       flag(true);
       try {
         const asked: [string, string][] = [];
-        const { orchestrator, specs } = fake({
+        const { orchestrator, specs, attempts } = fake({
           agents: [{ id: "worker", ...delegating }],
           options: {
             remotePools: () => pools,
@@ -1135,6 +1135,9 @@ describe("pools of remote daemons (#1237)", () => {
         const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
         expect(run.status).toBe("completed");
         expect(specs.map((s) => s.profile)).toEqual(["box-b"]);
+        // Not opened as a pool pick: the member is not asked for the workflow again, so a
+        // workflow removed from its catalog after admission cannot block recovering the run.
+        expect(attempts).toEqual([{ profile: "box-b", pool: undefined }]);
         expect(asked).toHaveLength(1);
         expect(asked[0]![0]).toBe(run.id);
       } finally {

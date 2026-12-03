@@ -57,6 +57,27 @@ afterAll(async () => {
 async function remoteDaemon(): Promise<TestDaemon> {
   const wf = await mkdtemp(join(tmpdir(), "orca-883-remote-wf-"));
   dirs.push(wf);
+  // A pool step's workflow that is removed from the catalog after admission (#1237).
+  writeFileSync(
+    join(wf, "remote-removable.yaml"),
+    `
+id: remote-removable
+name: remote removable
+start: s
+nodes:
+  s: { type: start }
+  work:
+    type: agent
+    agent: { id: scripted }
+    prompt: "{{ vars.prompt }}"
+    produces:
+      - { kind: report, name: report, path: "out/report.md" }
+  done: { type: end }
+edges:
+  - { from: s, to: work }
+  - { from: work, to: done }
+`,
+  );
   writeFileSync(
     join(wf, "remote-task.yaml"),
     `
@@ -1309,6 +1330,44 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await unchecked.close();
     await proxy.close();
   }, 60_000);
+
+  it("recovers a bound pool step's run from its member after the workflow left the catalog, admitting nothing new (#1237)", async () => {
+    const proxy = await proxied();
+    const receipts = new DelegationReceipts(join(work, "receipts-pool-bound"));
+    const agent = agentFor("remote-removable");
+    // The first attempt picked this member from the pool: it was asked for the workflow, and
+    // the run was admitted.
+    const picked = await open(proxy.transport(), receipts, { agent, requireWorkflow: true });
+    const first = join(work, "pool-bound", "report.md");
+    await picked.prompt("ignored", { timeoutMs: 60_000, turn: turn("run_pool_bound", first) });
+    await expect(readFile(first, "utf8")).resolves.toContain("Remote report for: task run_pool_bound");
+    await picked.close();
+    const admitted = (await runsOf("remote-removable")).length;
+    expect(receipts.read("run_pool_bound", "run_pool_bound_step1")).toMatchObject({ state: "settled" });
+
+    // The workflow leaves the member's catalog after admission: from now on the member answers
+    // every catalog read for it as unknown.
+    proxy.state.rules.answer = {
+      method: "workflows.get",
+      keep: true,
+      error: { code: "WORKFLOW_NOT_FOUND", message: "workflow remote-removable not found" },
+    };
+    // A fresh pick would now refuse this member, as it should for a step not yet sent...
+    await expect(open(proxy.transport(), receipts, { agent, requireWorkflow: true })).rejects.toMatchObject({
+      code: "DELEGATION_REFUSED",
+      details: { reason: "workflow" },
+    });
+    // ...but the retry bound to it by the receipt is not a pick: it opens without the catalog
+    // check and recovers the run it already admitted there, from the same member.
+    const bound = await open(proxy.transport(), receipts, { agent });
+    const retried = join(work, "pool-bound-retried", "report.md");
+    await bound.prompt("ignored", { timeoutMs: 60_000, turn: turn("run_pool_bound", retried, 2) });
+    await expect(readFile(retried, "utf8")).resolves.toContain("Remote report for: task run_pool_bound");
+    expect(await runsOf("remote-removable")).toHaveLength(admitted);
+    proxy.state.rules.answer = undefined;
+    await bound.close();
+    await proxy.close();
+  }, 120_000);
 
   it("reattaches to the same remote run after the connection drops, without a second submission", async () => {
     const proxy = await proxied();
