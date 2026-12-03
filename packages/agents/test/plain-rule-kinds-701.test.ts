@@ -25,6 +25,7 @@ import {
 } from "@orca/agents";
 import {
   createPlainRuleJudge,
+  PLAIN_RULE_ACTION_CLASSES,
   PLAIN_RULE_REQUEST_SCHEMA,
   PLAIN_RULE_REQUEST_SCHEMAS,
   PLAIN_RULE_VERDICT_SCHEMA,
@@ -125,11 +126,9 @@ describe("#701 judge classes", () => {
 
   it("gives every class its own schema, prompt and provider version, so its own grant", () => {
     const provider = resolvePlainRuleProvider({ kind: "anthropic" })!;
-    const versions = new Set(
-      (["read", "edit", "mcp", "command", "network"] as const).map((c) => plainRuleProviderVersion(provider, c)),
-    );
-    expect(versions.size).toBe(5);
-    expect(new Set(Object.values(PLAIN_RULE_REQUEST_SCHEMAS)).size).toBe(5);
+    const versions = new Set(PLAIN_RULE_ACTION_CLASSES.map((c) => plainRuleProviderVersion(provider, c)));
+    expect(versions.size).toBe(9);
+    expect(new Set(Object.values(PLAIN_RULE_REQUEST_SCHEMAS)).size).toBe(9);
     expect(plainRuleSystemPrompt("mcp")).toContain(PLAIN_RULE_REQUEST_SCHEMAS.mcp);
     expect(plainRuleSystemPrompt("command")).toContain("advice");
     // Cal's 23:12Z refinements: an edit's evidence is its path only, an MCP call's only the listed arguments.
@@ -140,11 +139,9 @@ describe("#701 judge classes", () => {
       destination: "https://api.anthropic.com/v1/messages",
       credential: "judge-key",
     };
-    const queries = (["read", "edit", "mcp", "command", "network"] as const).map((c) =>
-      plainRuleDisclosureQuery(config, c),
-    );
+    const queries = PLAIN_RULE_ACTION_CLASSES.map((c) => plainRuleDisclosureQuery(config, c));
     expect(queries.map((q) => q?.requestSchema)).toEqual(Object.values(PLAIN_RULE_REQUEST_SCHEMAS));
-    expect(new Set(queries.map((q) => q?.providerVersion)).size).toBe(5);
+    expect(new Set(queries.map((q) => q?.providerVersion)).size).toBe(9);
   });
 
   it("asks each class's judge only about its own class, under its own schema", async () => {

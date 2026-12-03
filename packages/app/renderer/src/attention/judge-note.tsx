@@ -1,8 +1,9 @@
 /**
  * The judge's note on a permission ask (#701): what a plain-language rule's judge said about the
- * call before the person was asked. It answers nothing. For an edit or a command it is advice,
- * and the person decides either way; for a read, a search or an MCP tool call it says why the
- * judge did not allow it, so the ask came to the person.
+ * call before the person was asked. It answers nothing. For an edit, a command, a path outside
+ * the workspace, a plan or an MCP server's form (#1151, #1152) it is advice, and the person
+ * decides either way; where a judge may allow (a read, a search, an MCP tool call on the ACP
+ * route) it says why the judge did not, so the ask came to the person.
  *
  * The daemon carries it on the ask's free `context` record as `context.judge`
  * (`JudgeAskNoteSchema`). The wording is ORCA's own, from fixed verdicts and reason codes: never
@@ -54,10 +55,14 @@ export function judgeNoteText(note: JudgeAskNote): JudgeNoteText {
   const headline = ((): string => {
     switch (note.verdict) {
       case "covered":
+        if (advice && note.kind === "elicitation")
+          return "The judge says your rule covers this form. It's advice only: you answer.";
         return advice
           ? "The judge recommends allowing this. It's advice only: you decide."
           : "The judge said a rule covers this, but ORCA's check afterwards didn't hold, so you decide.";
       case "not-covered":
+        if (advice && note.kind === "elicitation")
+          return "The judge says your rule doesn't cover this form. It's advice only: you answer.";
         return advice
           ? "The judge doesn't recommend allowing this. It's advice only: you decide."
           : "The judge didn't find a plain-language rule that covers this.";
