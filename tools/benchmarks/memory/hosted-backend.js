@@ -21,6 +21,13 @@
  * not only from the harness's readings of a running total. A backend that is given no run
  * names nothing.
  *
+ * The request a call is marked with is the one that was running when the call arrived at the
+ * gateway, read once, before any of its body (gateway.js): a call whose body or whose answer
+ * comes when the next request is running keeps the mark of the one it arrived in. That is
+ * when a call arrived, and no proof of what caused it. A call that an agent makes for one
+ * request's work and that first arrives after that request has ended is marked with what is
+ * running then: the next request, or the run alone.
+ *
  * **What comes back.** The proxy's answer, whole: its status and its body, or, for an answer
  * that is a stream, its events in their order. The gateway sends an answer when it has all of
  * it, so an agent that asked for a stream gets every event at once, at the end. A refusal of

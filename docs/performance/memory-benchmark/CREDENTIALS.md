@@ -155,8 +155,13 @@ processes, signal them, trace them or write their files. The gateway stays what 
 per-agent routes, the metering and the leak detector's view. Its hosted backends forward to a
 proxy's socket and hold no key. Each marks every call it hands over with the run's key
 (task, configuration, arm and seed) and the id of the request the gateway says is running, or
-with the run alone where none is. The agent chooses none of that: a header of its own by that
-name is not sent on. So a proxy's last state says what each request of each run cost, by the
+with the run alone where none is. The request is the one that was running when the call
+arrived at the gateway, read once, before any of the call's body: a call whose body or whose
+answer comes when the next request is running keeps the mark of the request it arrived in.
+That says when a call arrived and is no proof of what caused it: a call an agent makes for
+one request's work that first arrives after that request has ended is marked with what is
+running then, the next request or the run alone. The agent chooses none of that: a header of
+its own by that name is not sent on. So a proxy's last state says what each request of each run cost, by the
 proxy's measure of the calls that were marked for it. Which mark a call carries is the word of
 the workflow's account, which runs the gateway. What the calls of a mark cost is the proxy's.
 Nothing judges a report by those figures yet: a request's cost in a report is still what the

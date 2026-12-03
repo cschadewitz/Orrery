@@ -589,6 +589,83 @@ describe("the gateway's backend for a hosted model", () => {
     expect(bare.state()).toMatchObject({ marks: {}, unmarked: { calls: 1, costMicroUsd: COST } });
   });
 
+  it("marks a call with the request it arrived in, and not with the one that runs when its body has arrived", async () => {
+    const upstream = await provider(() => ({ body: message("model-a") }));
+    const proxy = await proxyFor(upstream);
+    const key = { task: "smoke", configuration: "hosted", arm: "no-memory", seed: 3 };
+    const backend = hostedBackend({
+      provider: "anthropic",
+      socketPath: proxy.socketPath,
+      run: { key, requests: ["r1", "r2"] },
+    });
+    const { gateway, token } = await gatewayFor(backend);
+    /**
+     * A call whose body comes later than its headers. `arrived` resolves once the gateway has
+     * taken the call up, which it says itself with the `100 Continue` a server answers
+     * `Expect: 100-continue` with as it hands a call to its handler. `begin()` sends the
+     * first of the body, and `finish()` the rest of it, and resolves to the answer's status.
+     */
+    const slow = () => {
+      const body = JSON.stringify(CALL);
+      const call = request(`${gateway.urlFor("worker")}/v1/messages`, {
+        method: "POST",
+        headers: {
+          "x-api-key": token,
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(body),
+          expect: "100-continue",
+        },
+      });
+      const arrived = once(call, "continue");
+      const answered = once(call, "response").then(async ([response]) => {
+        response.resume();
+        await once(response, "end");
+        return response.statusCode;
+      });
+      call.flushHeaders();
+      let sent = 0;
+      return {
+        arrived,
+        begin: () => call.write(body.slice(sent, (sent = 10))),
+        finish: () => {
+          call.end(body.slice(sent));
+          return answered;
+        },
+      };
+    };
+    /** What one answer with `USAGE` costs at `PRICES`. */
+    const COST = 6510;
+
+    // A call that arrives in the first request, with part of its body. The rest of the body
+    // comes when the second request is running, and so does the provider's answer.
+    gateway.setRequest(0);
+    const late = slow();
+    await late.arrived;
+    late.begin();
+    gateway.setRequest(1);
+    expect(await late.finish()).toBe(200);
+    // It did not acquire the second request's mark: the proxy counted it for the first.
+    expect(proxy.state().marks).toEqual({ "smoke/hosted/no-memory/3/r1": { calls: 1, costMicroUsd: COST } });
+    expect([gateway.usage(0).modelCalls, gateway.usage(1).modelCalls]).toEqual([1, 0]);
+
+    // A call that arrives in the second request and ends after it is the second's.
+    const last = slow();
+    await last.arrived;
+    gateway.setRequest(-1);
+    expect(await last.finish()).toBe(200);
+    // One that arrives between requests is no request's, whichever request its body arrives in.
+    const between = slow();
+    await between.arrived;
+    gateway.setRequest(1);
+    expect(await between.finish()).toBe(200);
+    expect(proxy.state().marks).toEqual({
+      "smoke/hosted/no-memory/3/r1": { calls: 1, costMicroUsd: COST },
+      "smoke/hosted/no-memory/3/r2": { calls: 1, costMicroUsd: COST },
+      "smoke/hosted/no-memory/3": { calls: 1, costMicroUsd: COST },
+    });
+    expect(proxy.state().unmarked).toEqual({ calls: 0, costMicroUsd: 0 });
+  });
+
   it("makes a mark of a run's key and a request's id, and is no backend for a run that makes none", () => {
     const key = { task: "preference-changelog", configuration: "claude-single", arm: "agent-memory", seed: 0 };
     expect(markOf(key)).toBe("preference-changelog/claude-single/agent-memory/0");
