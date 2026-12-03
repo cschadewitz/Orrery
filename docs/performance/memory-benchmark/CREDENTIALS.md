@@ -139,8 +139,11 @@ once per provider by the workflow's account, in the only step whose `env:` names
   place is not a call at the pinned price.
 - It logs counts and totals. It never logs a header or a body. Where it is given a state file
   it writes them there after every call, and replaces the file whole each time: the state is
-  written beside the file and moved over it. So the harness, which reads the file while the
-  proxy runs, reads one state or the next and never part of one.
+  written to a file beside it that the proxy makes for that one state, with mode 600, and
+  that file is moved over the state file. So the harness, which reads the file while the
+  proxy runs, reads one state or the next and never part of one, and the state file is
+  always a file the proxy made: one that was there before under either name is not written
+  to.
 - It keeps what the calls of each run's requests cost, by its own measure. A caller may say
   what a call is for in one header (`x-orca-bench-mark`): a mark, which is lower-case names
   joined by `/`. The proxy sends the header nowhere, since it is not on the list it forwards,

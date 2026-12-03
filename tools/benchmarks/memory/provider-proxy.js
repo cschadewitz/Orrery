@@ -59,9 +59,12 @@
  * price is not the provider's. `state().stopped` says why.
  *
  * It keeps counts and totals (`state()`), and writes them to `stateFile` after every call when
- * given one. The file is replaced whole each time: the state is written beside it, under the
- * file's name with `NEXT_STATE` after it, and moved over it, so a reader never finds part of
- * a state there. It never logs or stores a header or a body, and nothing it writes holds the key.
+ * given one. The file is replaced whole each time: the state is written to a file beside it
+ * that the proxy makes for that one state (`stagedAs`, mode 600, never a file that was there),
+ * and that file is moved over it. So a reader never finds part of a state there, and the state
+ * file is always one the proxy made. A proxy that is killed between the two leaves that file
+ * beside the state file: no proxy writes to it or removes it afterwards. It never logs or
+ * stores a header or a body, and nothing it writes holds the key.
  * The state names the job the proxy was started in, where it was given one (`job`, `--job`:
  * job.js), and says whether the proxy has been closed (`closed`): a state file with `closed`
  * true is the last the proxy wrote, and its counts are of everything it was ever asked. It
@@ -99,7 +102,7 @@
  * provider's key variable is set, whatever is in it.
  */
 import { once } from "node:events";
-import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname } from "node:path";
@@ -113,8 +116,11 @@ export const CLOSE_SETTLE_MS = 30 * 1000;
 /** How long a provider may be silent, before its answer begins or between two parts of it. */
 export const UPSTREAM_IDLE_MS = 15 * 60 * 1000;
 
-/** What a state is written under before it takes the state file's place: the file's name with this after it. */
-export const NEXT_STATE = ".next";
+/**
+ * Where a state is written before it takes the place of `stateFile`: a file beside it, named
+ * by this process and a number. The proxy takes the first of them, from 0, that is not there.
+ */
+export const stagedAs = (stateFile, n) => `${stateFile}.${process.pid}.${n}.next`;
 
 /** The header in which a caller says what a call is for. It is read here and never sent on. */
 export const MARK_HEADER = "x-orca-bench-mark";
@@ -556,12 +562,37 @@ async function start({
   });
   const save = () => {
     if (!stateFile) return;
+    const text = `${JSON.stringify(state(), null, 2)}\n`;
     // Each state is written beside the file and moved over it, which puts it in the file's
     // place in one step. So whoever reads the file while the proxy runs, as the harness does,
     // reads one state whole, the one before or this one, and never part of one.
-    const next = `${stateFile}${NEXT_STATE}`;
-    writeFileSync(next, `${JSON.stringify(state(), null, 2)}\n`, { mode: 0o600 });
-    renameSync(next, stateFile);
+    //
+    // The file it is written to is one this call makes (`wx`: a name that is taken, by a file
+    // or by a link, is not opened and the next name is tried), with mode 600. So what takes
+    // the state file's place is a file nobody else made or had open, and nothing that was
+    // there before is written to, moved or removed.
+    let staged;
+    let fd;
+    for (let n = 0; fd === undefined; n++) {
+      staged = stagedAs(stateFile, n);
+      try {
+        fd = openSync(staged, "wx", 0o600);
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+    try {
+      try {
+        writeFileSync(fd, text);
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(staged, stateFile);
+    } catch (error) {
+      // What could not take the state file's place is this call's own file, and is not left.
+      rmSync(staged, { force: true });
+      throw error;
+    }
   };
   const refuse = (res, status, type, message) => {
     totals.refused[type] = (totals.refused[type] ?? 0) + 1;

@@ -7,12 +7,25 @@
  * takes a canary and no key, and the tests look for the canary everywhere it must not be.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, open as openFile, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open as openFile,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -20,12 +33,12 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   MARK_HEADER,
   MAX_MARKS,
-  NEXT_STATE,
   PROVIDERS,
   STAND_IN_CANARY,
   STAND_IN_CANARY_ENV,
   costMicroUsd,
   priceProblems,
+  stagedAs,
   startProviderProxy,
   isMark,
   startStandInProxy,
@@ -1398,7 +1411,8 @@ describe("memory benchmark: the provider proxy", () => {
 
   it("puts each state in the file's place whole, so that a reader finds one state there or the next", async () => {
     const upstream = await provider(() => ({ body: { usage: USAGE } }));
-    const stateFile = join(scratch, "state-whole.json");
+    const dir = await mkdtemp(join(scratch, "whole-"));
+    const stateFile = join(dir, "state.json");
     const proxy = await proxyFor(upstream, { stateFile });
     // A reader that has the file open, as one that is reading it while the proxy runs has.
     const first = await readFile(stateFile, "utf8");
@@ -1418,12 +1432,86 @@ describe("memory benchmark: the provider proxy", () => {
       await reader.close();
     }
     // Nothing is left beside the file, while the proxy runs or once it is closed.
-    expect(existsSync(`${stateFile}${NEXT_STATE}`)).toBe(false);
+    expect(await readdir(dir)).toEqual(["state.json"]);
     expect((await stat(stateFile)).mode & 0o777).toBe(0o600);
     expect(await proxy.close()).toBe(true);
-    expect(existsSync(`${stateFile}${NEXT_STATE}`)).toBe(false);
+    expect(await readdir(dir)).toEqual(["state.json"]);
     expect(JSON.parse(await readFile(stateFile, "utf8"))).toMatchObject({ forwarded: 1, closed: true });
     expect((await stat(stateFile)).mode & 0o777).toBe(0o600);
+  });
+
+  it("writes a state to a file it made itself, and to none that was there, whatever was there", async () => {
+    const upstream = await provider(() => ({ body: { usage: USAGE } }));
+    const dir = await mkdtemp(join(scratch, "staged-"));
+    const stateFile = join(dir, "state.json");
+    // What is there before the proxy is, and is nothing a proxy made: a file under the first
+    // name a state would be written to, open to every account to read; a link under the
+    // second name, to a file of somebody's; and a file under the state file's own name.
+    const [taken, linked] = [stagedAs(stateFile, 0), stagedAs(stateFile, 1)];
+    const victim = join(dir, "somebody's");
+    await writeFile(taken, "not a state\n", { mode: 0o644 });
+    await writeFile(victim, "not the proxy's\n", { mode: 0o644 });
+    await symlink(victim, linked);
+    await writeFile(stateFile, "not a state either\n", { mode: 0o644 });
+    const before = { taken: await stat(taken), victim: await stat(victim) };
+    const untouched = async () => {
+      expect(await readFile(taken, "utf8")).toBe("not a state\n");
+      expect(await readFile(victim, "utf8")).toBe("not the proxy's\n");
+      for (const [name, path] of [
+        ["taken", taken],
+        ["victim", victim],
+      ]) {
+        const now = await stat(path);
+        expect([name, now.ino, now.mode, now.mtimeMs]).toEqual([
+          name,
+          before[name].ino,
+          before[name].mode,
+          before[name].mtimeMs,
+        ]);
+      }
+      expect((await lstat(linked)).isSymbolicLink()).toBe(true);
+      expect(await readlink(linked)).toBe(victim);
+      // Nothing more is there than was, and the state file.
+      expect((await readdir(dir)).sort()).toEqual(
+        ["somebody's", "state.json", basename(taken), basename(linked)].sort(),
+      );
+    };
+    /** The state file is the proxy's own state, in a file of mode 600 that is none of the others. */
+    const published = async (proxy) => {
+      const live = await lstat(stateFile);
+      expect(live.isFile()).toBe(true);
+      expect(live.mode & 0o777).toBe(0o600);
+      expect(live.nlink).toBe(1);
+      expect([before.taken.ino, before.victim.ino]).not.toContain(live.ino);
+      expect(JSON.parse(await readFile(stateFile, "utf8"))).toEqual(proxy.state());
+    };
+
+    // As it starts, after a call, and as it is closed: three states, each put in place.
+    const proxy = await proxyFor(upstream, { stateFile });
+    await published(proxy);
+    await untouched();
+    expect((await call(proxy)).status).toBe(200);
+    expect(proxy.state().forwarded).toBe(1);
+    await published(proxy);
+    await untouched();
+    expect(await proxy.close()).toBe(true);
+    expect(proxy.state().closed).toBe(true);
+    await published(proxy);
+    await untouched();
+  });
+
+  it("leaves no file of its own behind where a state cannot take the state file's place", async () => {
+    const upstream = await provider();
+    const dir = await mkdtemp(join(scratch, "no-place-"));
+    // A directory where the state file is to be: nothing can be moved over it.
+    const stateFile = join(dir, "state.json");
+    await mkdir(stateFile);
+    await expect(proxyFor(upstream, { stateFile })).rejects.toThrow(/EISDIR|ENOTDIR|EEXIST|ENOTEMPTY/);
+    expect(await readdir(dir)).toEqual(["state.json"]);
+    expect(await readdir(stateFile)).toEqual([]);
+    // And where no file can be made beside it at all, that is what the proxy says.
+    await expect(proxyFor(upstream, { stateFile: join(dir, "no-directory", "state.json") })).rejects.toThrow("ENOENT");
+    expect(await readdir(dir)).toEqual(["state.json"]);
   });
 
   it("says it is no stand-in where it is the provider's own, which a stand-in cannot say", async () => {
