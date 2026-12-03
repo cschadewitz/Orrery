@@ -304,15 +304,7 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
     z.object({
       stepRunId: z.string(),
       sessionId: z.string(),
-      control: z.enum([
-        "model",
-        "permission-mode",
-        "stop-task",
-        "mcp-reconnect",
-        "mcp-enabled",
-        "effort",
-        "steer",
-      ]),
+      control: z.enum(["model", "permission-mode", "stop-task", "mcp-reconnect", "mcp-enabled", "effort", "steer"]),
       record: z.string().max(400),
       actor: RunActorSchema.optional(),
     }),
