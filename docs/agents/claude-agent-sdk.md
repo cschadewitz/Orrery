@@ -402,8 +402,8 @@ Claude Code puts the files back **in place**, and nothing ORCA holds (the run le
 keeps another editor, a person or a tool, out of the workspace. So a restore runs only when you
 state that nothing else is editing those files until it ends: `--exclusive` on the command line,
 the confirmation in the app, `exclusive: true` on the method. Without it nothing is restored.
-ORCA does not promise protection against an edit made at the same moment; it narrows the window
-and tells you when it was hit.
+ORCA does not protect against an edit made while the restore runs: it narrows the window, but
+such an edit may be overwritten without ORCA noticing.
 
 ORCA opens the step's Claude Code session again (resumed, required, with no MCP servers and no
 turn) and:
@@ -419,8 +419,10 @@ turn) and:
 4. asks Claude Code to wind back, then reads each file again and records `step.files.restored`:
    a file is `restored` only when it holds what it held before the step's first edit of it (or
    is gone again, if the step created it), and `unconfirmed` otherwise, whatever Claude Code
-   answered. An edit made while Claude Code writes is overwritten and shows up here as
-   `unconfirmed`. Links Claude Code left alone are counted (`skippedLinks`).
+   answered. These readings say which bytes are there afterwards, not what happened on the way:
+   `restored` does not prove that nobody edited the file during the restore, since an edit
+   Claude Code then overwrote leaves the same bytes. Only an edit whose bytes are still there
+   shows, as `unconfirmed`. Links Claude Code left alone are counted (`skippedLinks`).
 
 The outcome is `restored`, `partial` (some files confirmed, some not), `failed` (Claude Code
 refused, and every file is still as Claude left them), `uncertain` (Claude Code's answer was

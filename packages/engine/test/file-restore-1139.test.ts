@@ -529,7 +529,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     expect(readFileSync(app.a, "utf8")).toBe("export const a = 1;\n");
   });
 
-  it("an edit made while Claude Code writes is not prevented, only detected (unconfirmed)", async () => {
+  it("an edit made while Claude Code writes is not prevented; only one whose bytes survive shows (unconfirmed)", async () => {
     const app = setup();
     const runId = await interrupted(app);
     app.behaviour.rewind = async () => {
@@ -546,6 +546,19 @@ describe("restoring an interrupted step's files (#1139)", () => {
         { path: app.notes, status: "restored" },
       ],
     });
+  });
+
+  it("an edit Claude Code overwrites during the rewind is not noticed: `restored` proves only the bytes", async () => {
+    const app = setup();
+    const runId = await interrupted(app);
+    app.behaviour.rewind = async () => {
+      // Someone saves a.ts mid-restore, and Claude Code's write then lands on top of it.
+      writeFileSync(app.a, "export const a = 99; // lost\n");
+      writeFileSync(app.a, "export const a = 1;\n");
+      rmSync(app.notes);
+      return { canRewind: true, skippedLinks: 0 };
+    };
+    expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore.outcome).toBe("restored");
   });
 
   it("tells a refused rewind that changed nothing (failed) from one that put back only some files (partial)", async () => {

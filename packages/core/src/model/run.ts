@@ -150,7 +150,7 @@ export type NotRestoredCall = z.infer<typeof NotRestoredCallSchema>;
 
 /**
  * How a restore ended (#1139). `restored`: every file Claude Code put back holds what it held
- * before the step. `partial`: some do not (`unconfirmed`). `uncertain`: Claude Code's answer was
+ * before the step (which says nothing of an edit made during the restore and overwritten). `partial`: some do not (`unconfirmed`). `uncertain`: Claude Code's answer was
  * lost or it failed, and the files could not all be confirmed either way. `failed`: Claude Code
  * refused the rewind, and the files were checked untouched. `withdrawn`: a file changed after
  * the restore was recorded as started and before Claude Code was asked, so it was not asked; a

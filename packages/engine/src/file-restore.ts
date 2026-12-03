@@ -23,9 +23,11 @@
  *
  * Claude Code writes the files in place, and nothing ORCA holds (the run lease included) keeps
  * another writer out of the workspace. The last check narrows the window to the rewind itself but
- * cannot close it: an edit made while Claude Code writes is overwritten, and only detected after
- * (`unconfirmed`). So a restore runs only when the operator states that nothing else writes these
- * files until it ends (`exclusive`); ORCA does not promise it.
+ * cannot close it: an edit made while Claude Code writes may be overwritten without detection.
+ * The readings after the rewind say which bytes are there, not what happened on the way, so
+ * `restored` does not prove nobody edited a file meanwhile; only an edit whose bytes survive
+ * shows (`unconfirmed`). So a restore runs only when the operator states that nothing else
+ * writes these files until it ends (`exclusive`); ORCA does not promise it.
  *
  * Calls no checkpoint covers (a shell command, an MCP tool) are listed as not restored.
  */
