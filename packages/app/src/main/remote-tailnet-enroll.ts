@@ -47,8 +47,12 @@ export interface TailnetEnrollDeps {
   enabled: boolean;
   /** One read of this computer's tailnet (`readTailnet`). */
   read: () => Promise<TailnetRead>;
-  /** The connection's daemon, captured once for the whole request: `remotes.binding`. */
-  binding: (id: string) => Promise<RemotesBindingResult>;
+  /**
+   * The connection's daemon, captured once for the whole request: `remotes.tailnetBinding`, or
+   * `remotes.binding` on a daemon without it (which cannot have a bound remote). `tailnet` is the
+   * node a bound remote is bound to: its keys are read for that node only.
+   */
+  binding: (id: string) => Promise<RemotesBindingResult & { tailnet?: { node: string; name: string } | undefined }>;
   enroll: (params: RemotesEnrollParams) => Promise<RemotesEnrollResult>;
   /** Throws when the connection the request was made on is no longer the current one. */
   assertCurrent: () => void;
@@ -62,7 +66,7 @@ export async function enrollFromTailnet(raw: unknown, deps: TailnetEnrollDeps): 
   const parsed = TailnetEnrollParamsSchema.safeParse(raw);
   if (!parsed.success) throw refuse("That enrollment request is not valid.");
   const params = parsed.data;
-  const { remote, binding } = await deps.binding(params.id);
+  const { remote, binding, tailnet } = await deps.binding(params.id);
   deps.assertCurrent();
   if (binding !== params.expect)
     throw refuse(
@@ -73,12 +77,16 @@ export async function enrollFromTailnet(raw: unknown, deps: TailnetEnrollDeps): 
   deps.assertCurrent();
   if (read.state !== "running")
     throw refuse("Tailscale is not installed, running and signed in on this computer, so it advertises no host keys.");
-  const found = advertisedEnrollmentKeys(read.snapshot, remote.destination);
+  // A bound remote's keys come from the node the daemon dials, never from whatever machine its
+  // name finds now (#1229).
+  const found = advertisedEnrollmentKeys(read.snapshot, tailnet?.name ?? remote.destination, tailnet?.node);
   if (!found.ok) {
     const instead = "Enter its host key fingerprint instead.";
     throw refuse(
       found.reason === "unknown"
-        ? `${found.host} is not a single machine on this computer's tailnet. ${instead}`
+        ? tailnet
+          ? `${tailnet.name}, the machine remote ${remote.id} is bound to, is not on this computer's tailnet. ${instead}`
+          : `${found.host} is not a single machine on this computer's tailnet. ${instead}`
         : found.reason === "shared-in"
           ? `${found.host} is shared in from another tailnet, which your tailnet does not vouch for. ${instead}`
           : `${found.host} advertises no SSH host keys on your tailnet (it does not run Tailscale SSH). ${instead}`,

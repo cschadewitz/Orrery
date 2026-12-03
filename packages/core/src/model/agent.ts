@@ -99,6 +99,22 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
    * and must not be readable by other users.
    */
   credentialFile: z.string().min(1).optional(),
+  /**
+   * Bound to a node on this computer's tailnet (#1229, incubating flag `tailnet-hosts`): ssh
+   * dials that node's current Tailscale address, looked up from its stable node ID at each
+   * connect, instead of `destination`'s host (whose user is still used). A node that is gone,
+   * replaced or offline fails closed; it never falls back to the typed host. `name` is the
+   * MagicDNS name it had when bound, kept only to explain a refusal (default: `destination`'s
+   * host). Never with `jump`. Binding a remote, or binding it to another node, changes its
+   * route, so it is enrolled again.
+   */
+  tailnet: z
+    .object({
+      node: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "a Tailscale stable node ID"),
+      name: z.string().min(1).optional(),
+    })
+    .strict()
+    .optional(),
 }).strict();
 export type RemoteDaemonSpec = z.infer<typeof RemoteDaemonSpecSchema>;
 

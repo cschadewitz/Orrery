@@ -42,6 +42,9 @@ const SAME_MACHINE = [
   "credentialFile",
 ] as const;
 
+/** The tailnet node an entry is bound to (#1229), or undefined. */
+const nodeOf = (entry: Record<string, unknown>): unknown => (isRecord(entry.tailnet) ? entry.tailnet.node : undefined);
+
 function sameMachine(written: Record<string, unknown>, wanted: RemoteDaemonSpec): boolean {
   // A missing remotePort is the default port, 6722, on either side.
   const port = (value: unknown) => (value === undefined ? 6722 : value);
@@ -49,6 +52,8 @@ function sameMachine(written: Record<string, unknown>, wanted: RemoteDaemonSpec)
     SAME_MACHINE.every((key) =>
       key === "remotePort" ? port(written[key]) === port(wanted[key]) : written[key] === wanted[key],
     ) &&
+    // Bound to the same tailnet node, or both unbound: another node is another machine.
+    nodeOf(written) === wanted.tailnet?.node &&
     written.jump === undefined &&
     wanted.jump === undefined
   );
@@ -77,14 +82,29 @@ export function withRemote(document: unknown, remote: RemoteDaemonSpec, poolId?:
     if (same.length > 1) return { kind: "conflict", reason: `More than one remote has the id ${remote.id}.` };
     const existing = same[0];
     if (existing && isRecord(existing)) {
-      if (!sameMachine(existing, remote))
+      // The same entry written before it was bound to a tailnet node (#1229): bind it.
+      if (
+        remote.tailnet !== undefined &&
+        existing.tailnet === undefined &&
+        sameMachine(existing, { ...remote, tailnet: undefined })
+      )
+        edits.push({
+          kind: "set",
+          path: ["remotes", remotes.indexOf(existing), "tailnet"],
+          value: { ...remote.tailnet },
+        });
+      else if (!sameMachine(existing, remote))
         return {
           kind: "conflict",
           reason: `A remote with the id ${remote.id} already points somewhere else. Pick another id, or change that remote.`,
         };
     } else {
       const other = remotes.find(
-        (item) => isRecord(item) && item.destination === remote.destination && item.jump === undefined,
+        (item) =>
+          isRecord(item) &&
+          item.jump === undefined &&
+          (item.destination === remote.destination ||
+            (remote.tailnet !== undefined && nodeOf(item) === remote.tailnet.node)),
       );
       if (isRecord(other) && typeof other.id === "string")
         return {

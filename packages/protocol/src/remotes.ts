@@ -31,6 +31,17 @@ export const REMOTES_ENROLL_METHOD = "remotes.enroll";
  */
 export const REMOTES_BINDING_METHOD = "remotes.binding";
 
+/**
+ * `remotes.tailnetBinding` (#1229, protocol 2.21, `config.read`): `remotes.binding`'s answer, plus
+ * the tailnet node the remote is bound to (`remotes[].tailnet`), so a client that reads host keys
+ * from its own tailnet looks up that node, never the name in `destination`. Listed in
+ * `hello.methods` only with the incubating `tailnet-hosts` flag on. A remote bound to a node is
+ * reviewed only through this method: `remotes.binding` refuses it (`DELEGATION_REFUSED`, reason
+ * `tailnet-bound`), so a client that cannot see the binding never enrolls it, and `remotes.enroll`
+ * refuses it without an `expect`.
+ */
+export const REMOTES_TAILNET_BINDING_METHOD = "remotes.tailnetBinding";
+
 export const RemotesBindingParamsSchema = z.object({ id: z.string().min(1).max(200) }).strict();
 export type RemotesBindingParams = z.infer<typeof RemotesBindingParamsSchema>;
 
@@ -151,6 +162,28 @@ export const RemotesBindingResultSchema = z
   })
   .strict();
 export type RemotesBindingResult = z.infer<typeof RemotesBindingResultSchema>;
+
+/**
+ * A tailnet node binding as `remotes.tailnetBinding` reports it: the stable node ID and the name
+ * that explains a refusal. The same shape as `@orca/protocol/remote-access`'s `TailnetBinding`,
+ * restated here because this module is read by the renderer, which may not load that one.
+ */
+const RemoteTailnetSchema = z
+  .object({
+    node: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    name: z.string().min(1).max(253),
+  })
+  .strict();
+
+export const RemotesTailnetBindingResultSchema = z
+  .object({
+    remote: RemoteViewSchema,
+    binding: Binding,
+    /** The node the remote is bound to; absent for a remote reached by `destination`'s host. */
+    tailnet: RemoteTailnetSchema.optional(),
+  })
+  .strict();
+export type RemotesTailnetBindingResult = z.infer<typeof RemotesTailnetBindingResultSchema>;
 
 /**
  * The field edits that put a remote, and its pool membership, into a config document (#1233,

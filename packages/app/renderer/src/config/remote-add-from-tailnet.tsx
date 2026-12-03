@@ -138,6 +138,8 @@ export function AddRemoteFromTailnet({
     destination: d.destination.trim(),
     ...(d.sshPort !== undefined ? { sshPort: d.sshPort } : {}),
     ...(d.serverCommand.trim() ? { serverCommand: d.serverCommand.trim() } : {}),
+    // Bound to the picked node (#1229): delegation dials its current address, never the name.
+    tailnet: { node: d.node, name: hostOf(d.destination.trim()) },
   });
   /** Why the plan adds nothing, or its edits. */
   const planFor = (d: Draft, name: string) => {

@@ -12,6 +12,9 @@
 import { PROTOCOL_VERSION } from "@orca/protocol";
 import {
   REMOTES_BINDING_METHOD,
+  REMOTES_TAILNET_BINDING_METHOD,
+  RemotesTailnetBindingResultSchema,
+  type RemotesTailnetBindingResult,
   REMOTES_ENROLL_METHOD,
   REMOTES_LIST_METHOD,
   RemotesBindingResultSchema,
@@ -744,6 +747,28 @@ export class DaemonClient {
    */
   remotesBinding(params: RemotesBindingParams): Promise<RemotesBindingResult> {
     return this.call(REMOTES_BINDING_METHOD, params, RemotesBindingResultSchema);
+  }
+
+  /**
+   * The same, with the tailnet node the remote is bound to (#1229, protocol 2.21): the only read
+   * a daemon answers for a bound remote. Only on a daemon that lists `remotes.tailnetBinding`.
+   */
+  remotesTailnetBinding(params: RemotesBindingParams): Promise<RemotesTailnetBindingResult> {
+    return this.call(REMOTES_TAILNET_BINDING_METHOD, params, RemotesTailnetBindingResultSchema);
+  }
+
+  /**
+   * The remote as an enrollment is reviewed (#1229): `remotes.tailnetBinding` where the daemon
+   * answers it, so a remote bound to a tailnet node comes with its node; otherwise
+   * `remotes.binding`, which a daemon that can bind remotes refuses for a bound one.
+   */
+  async remotesReview(params: RemotesBindingParams): Promise<RemotesTailnetBindingResult> {
+    try {
+      return await this.remotesTailnetBinding(params);
+    } catch (error) {
+      if (!(error instanceof DaemonClientError) || error.error.code !== "PROTOCOL_METHOD") throw error;
+      return this.remotesBinding(params);
+    }
   }
 
   /**

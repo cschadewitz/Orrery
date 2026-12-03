@@ -489,19 +489,33 @@ export type AdvertisedEnrollmentRefusal = "unknown" | "shared-in" | "none-advert
 
 /**
  * The host-key fingerprints to enroll a delegation remote with (#1229), from what the tailnet
- * advertises for the machine its `destination` names: in place of fingerprints read off the
- * worker's console. Refuses a machine that is unknown, shared in from another tailnet, or
- * advertises no keys (no Tailscale SSH): those keep the `--host-key` route.
+ * advertises for the machine its `destination` names, or for a remote bound to a node, that node
+ * (found by its stable ID only, never by name): in place of fingerprints read off the worker's
+ * console. Refuses a machine that is unknown, shared in from another tailnet, or advertises no
+ * keys (no Tailscale SSH): those keep the `--host-key` route.
  */
 export function advertisedEnrollmentKeys(
   snapshot: TailnetSnapshot,
   destination: string,
+  node?: string,
 ):
   | { ok: true; peer: TailnetPeer; fingerprints: string[] }
   | { ok: false; reason: AdvertisedEnrollmentRefusal; host: string; message: string } {
   const host = destination.slice(destination.lastIndexOf("@") + 1);
-  const peer = findTailnetPeer(snapshot, host);
-  if (!peer) return { ok: false, reason: "unknown", host, message: `No single machine named ${host} on your tailnet.` };
+  const peer =
+    node !== undefined
+      ? snapshot.peers.find((candidate) => candidate.nodeId === node)
+      : findTailnetPeer(snapshot, host);
+  if (!peer)
+    return {
+      ok: false,
+      reason: "unknown",
+      host,
+      message:
+        node !== undefined
+          ? `The tailnet node ${node} that remote is bound to (${host}) is not on your tailnet.`
+          : `No single machine named ${host} on your tailnet.`,
+    };
   if (peer.sharedIn)
     return {
       ok: false,

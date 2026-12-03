@@ -304,6 +304,12 @@ export const OrcaConfigSchema = z
       if (remotes.has(remote.id))
         ctx.addIssue({ code: "custom", path: ["remotes", i, "id"], message: `duplicate remote id ${remote.id}` });
       remotes.add(remote.id);
+      if (remote.tailnet && remote.jump)
+        ctx.addIssue({
+          code: "custom",
+          path: ["remotes", i, "tailnet"],
+          message: `remote ${remote.id} is bound to a tailnet node, which is dialled directly: remove jump`,
+        });
     });
     if (config.version < CONFIG_COMMAND_RULES_VERSION)
       config.agents.forEach((agent, i) =>

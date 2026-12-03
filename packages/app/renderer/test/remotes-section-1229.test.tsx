@@ -185,6 +185,8 @@ describe("#1229 Remote daemons from the tailnet", () => {
             destination: "casey@build-1.example-tailnet.ts.net",
             sshPort: 2222,
             serverCommand: "/home/casey/.local/share/orca-server/current/bin/orca-cli",
+            // Bound to the picked node: delegation dials its current address (#1229).
+            tailnet: { node: "nBuild1", name: "build-1.example-tailnet.ts.net" },
           },
         },
         { kind: "insert", path: ["pools", 0, "remotes"], index: 1, value: "build-1" },

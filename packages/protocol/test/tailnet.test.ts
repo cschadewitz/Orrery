@@ -512,6 +512,19 @@ describe("advertisedEnrollmentKeys (#1229)", () => {
     // The app words its own refusal from these (#1229).
     expect(found).toMatchObject({ reason, host });
   });
+
+  it("finds a remote bound to a node by its node ID only, never by the name it was bound under", () => {
+    // Bound to nBuild1: found even when the destination names another machine now.
+    expect(advertisedEnrollmentKeys(snapshot, "dev@plain", "nBuild1")).toMatchObject({
+      ok: true,
+      peer: { nodeId: "nBuild1" },
+      fingerprints: [hostKeyFingerprint(buildKey), hostKeyFingerprint(otherKey)],
+    });
+    // A node that left is unknown, even though a machine still holds the name.
+    const gone = advertisedEnrollmentKeys(snapshot, "dev@build-1", "nLeft");
+    expect(gone).toMatchObject({ ok: false, reason: "unknown", host: "build-1" });
+    expect(gone.ok ? "" : gone.message).toMatch(/node nLeft .* is not on your tailnet/);
+  });
 });
 
 describe("tailnetLoginOrigins", () => {

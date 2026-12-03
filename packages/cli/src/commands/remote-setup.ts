@@ -225,7 +225,11 @@ async function joinWorkspace(
   const host = profile.tailnet?.name ?? profile.destination.slice(profile.destination.lastIndexOf("@") + 1);
   const taken = new Set(config.remotes.map((remote) => remote.id));
   // An id chosen on an earlier run, or by the person, is kept; otherwise one from the host name.
-  const existing = config.remotes.find((remote) => remote.destination === `${journal.binding.account}@${host}`);
+  const existing = config.remotes.find(
+    (remote) =>
+      remote.destination === `${journal.binding.account}@${host}` &&
+      (remote.tailnet === undefined || remote.tailnet.node === profile.tailnet?.node),
+  );
   const id = journal.remoteId ?? plan.remoteId ?? existing?.id ?? remoteIdFor(host, taken);
   const remote: RemoteDaemonSpec = {
     id,
@@ -235,6 +239,9 @@ async function joinWorkspace(
     ...(profile.identityFile ? { identityFile: profile.identityFile } : {}),
     ...(profile.remotePort !== 6722 ? { remotePort: profile.remotePort } : {}),
     ...(serverCommand ? { serverCommand } : {}),
+    // Bound to the node (#1229): delegation dials its current address, so a rename or a new
+    // address on the tailnet keeps working and a different machine under the name is refused.
+    ...(profile.tailnet ? { tailnet: { node: profile.tailnet.node, name: profile.tailnet.name } } : {}),
   };
   const model = new ConfigModel({ configDir, configFile });
   const document = await model.read("config");

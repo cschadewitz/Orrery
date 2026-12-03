@@ -58,6 +58,7 @@ import {
   TunnelRefusal,
   type ConnectionProfile,
 } from "@orca/protocol/remote-access";
+import { tailnetHostResolver } from "@orca/protocol/tailnet";
 import { DELEGATION_METHODS } from "./daemon-session.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
@@ -78,6 +79,11 @@ export const EnrolledRouteSchema = z
     remotePort: z.number().int().nullable(),
     serverCommand: z.string().nullable(),
     serverConfig: z.string().nullable(),
+    /**
+     * The tailnet node the remote is bound to (#1229), whose current address ssh dials. Absent
+     * on an unbound route, and on every record written before bindings existed.
+     */
+    tailnet: z.string().min(1).optional(),
   })
   .strict();
 export type EnrolledRoute = z.infer<typeof EnrolledRouteSchema>;
@@ -91,7 +97,16 @@ export function routeOf(profile: ConnectionProfile): EnrolledRoute {
     remotePort: profile.remotePort ?? null,
     serverCommand: profile.serverCommand ?? null,
     serverConfig: profile.serverConfig ?? null,
+    ...(profile.tailnet ? { tailnet: profile.tailnet.node } : {}),
   };
+}
+
+/**
+ * The tunnel's `resolveHost` for a remote bound to a tailnet node (#1229): the node's current
+ * address, read at each connect. Nothing for an unbound remote.
+ */
+export function tailnetDial(profile: ConnectionProfile): { resolveHost?: () => Promise<string> } {
+  return profile.tailnet ? { resolveHost: tailnetHostResolver(profile.tailnet) } : {};
 }
 
 export function sameRoute(a: EnrolledRoute, b: EnrolledRoute): boolean {
@@ -643,6 +658,7 @@ async function enrollLocked(
       profile: options.profile,
       knownHostsFile: pinFile,
       ...(staging ? { markEnrolled: () => undefined } : { pinnedOnly: true }),
+      ...tailnetDial(options.profile),
     });
   let issuing: PendingRevoke | undefined;
   let committed = false;
