@@ -1164,6 +1164,15 @@ function codexImageRefusal(
 }
 
 /**
+ * Whether an environment name would give Codex an executor of its own choosing (#1171 review):
+ * `CODEX_EXEC_SERVER_URL` and the `CODEX_EXEC_SERVER_NOISE_*` relay settings Codex 0.171.0 reads,
+ * matched as a prefix and case-insensitively so a later setting of the same family counts too.
+ */
+export function isCodexExecutorOverride(name: string): boolean {
+  return name.toUpperCase().startsWith("CODEX_EXEC_SERVER_");
+}
+
+/**
  * Open a Codex app-server session. Refused unless the spec asks for the driver and the host is
  * ORCA's own or an SSH host (#1166); every failure after the process starts stops it, with its
  * exit attached.
@@ -1186,6 +1195,23 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       `agent ${agent.id}: ORCA's pre-tool hook (nativeToolHook: experimental) is refused on SSH host ${remote.id}: ` +
         `ORCA admits the hook against a process on its own machine and cannot attest it on another. Run the agent on ORCA's own machine, or without the hook.`,
       { agentId: agent.id, host: remote.id, reason: "codex-remote-hook" },
+    );
+  // Codex's executor is chosen by ORCA alone (#1171 review): its own on this route, or ORCA's gate
+  // on the exec gate route. Codex reads another one from its environment (CODEX_EXEC_SERVER_URL,
+  // and the CODEX_EXEC_SERVER_NOISE_* relay settings in 0.171.0), so any CODEX_EXEC_SERVER_*
+  // name in what Codex would be started with (a secret reference's name included) refuses the
+  // session first, before a secret is read or anything is checked or started. On this machine
+  // Codex inherits ORCA's own environment, so that counts too.
+  const executorOverride = Object.keys({
+    ...(remote ? {} : process.env),
+    ...agent.env,
+    ...(opts.env ?? {}),
+  }).find(isCodexExecutorOverride);
+  if (executorOverride)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: ${executorOverride} is set for Codex, which would give it an executor ORCA did not choose; unset it`,
+      { agentId: agent.id, name: executorOverride, reason: "codex-exec-server-override" },
     );
   const policy = opts.thread as Partial<CodexThreadPolicy> | undefined;
   // Codex 0.171.0 refuses approval_policy="untrusted" at startup, so on-request is the only
@@ -1234,9 +1260,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       { agentId: agent.id, reason: "codex-read-only-mcp" },
     );
   // On the exec gate route (#1171) the gate is the only executor, attached per thread. MCP
-  // servers run beside Codex, not through the gate, so none is started on this route; and a
-  // CODEX_EXEC_SERVER_URL anywhere in what Codex would see would give it an executor ORCA did
-  // not attach. Both are refused here, before a secret is read or anything starts.
+  // servers run beside Codex, not through the gate, so none is started on this route. Refused
+  // here, before a secret is read or anything starts.
   if (opts.executor) {
     // The gate listens on this machine's loopback: a Codex on an SSH host (#1166) cannot reach it.
     if (remote)
@@ -1251,13 +1276,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         `agent ${agent.id}: on the exec gate route Codex starts no MCP server, since its calls would not pass ORCA's gate, and this agent names ${agent.mcpServers.length}`,
         { agentId: agent.id, reason: "codex-gate-mcp" },
       );
-    const seen = { ...process.env, ...agent.env, ...(opts.env ?? {}) };
-    if (Object.keys(seen).some((name) => name.toUpperCase() === "CODEX_EXEC_SERVER_URL"))
-      throw new OrcaError(
-        "NOT_SUPPORTED",
-        `agent ${agent.id}: CODEX_EXEC_SERVER_URL is set for Codex, which would give it an executor other than ORCA's gate; unset it`,
-        { agentId: agent.id, reason: "codex-gate-exec-server-url" },
-      );
   }
   const secretPlan = planSessionSecrets(opts.host, agent, opts.secrets);
   // Secrets are read where the agent runs, and reported back for redaction, on the ACP route's
@@ -1269,14 +1287,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         `Set the values in the Codex login's own environment there, or run the agent on ORCA's own machine.`,
       { agentId: agent.id, host: remote.id, reason: "codex-remote-secret" },
     );
-  if (
-    opts.executor &&
-    secretPlan.deliveries.some((d) => d.env.some((name) => name.toUpperCase() === "CODEX_EXEC_SERVER_URL"))
-  )
+  // Nor may a secret deliver one (already refused above by its name; kept for a plan that adds names).
+  const secretOverride = secretPlan.deliveries.flatMap((d) => d.env).find(isCodexExecutorOverride);
+  if (secretOverride)
     throw new OrcaError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: CODEX_EXEC_SERVER_URL cannot come from a secret on the exec gate route, since it would give Codex an executor other than ORCA's gate`,
-      { agentId: agent.id, reason: "codex-gate-exec-server-url" },
+      `agent ${agent.id}: ${secretOverride} cannot come from a secret, since it would give Codex an executor ORCA did not choose`,
+      { agentId: agent.id, name: secretOverride, reason: "codex-exec-server-override" },
     );
   // Codex's PATH decides which bubblewrap it runs (#1286): ORCA checks the PATH it starts
   // Codex with, so no secret may set it. Refused before any value is read.

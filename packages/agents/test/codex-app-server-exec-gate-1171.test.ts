@@ -420,10 +420,10 @@ describe("a session on the gate", () => {
       open(s.host, { agent: agent({ mcpServers: [{ name: "x", command: "/bin/true", args: [] }] }) }),
     ).rejects.toMatchObject({ details: { reason: "codex-gate-mcp" } });
     await expect(open(s.host, { agent: agent({ env: { CODEX_EXEC_SERVER_URL: "ws://x/" } }) })).rejects.toMatchObject({
-      details: { reason: "codex-gate-exec-server-url" },
+      details: { reason: "codex-exec-server-override" },
     });
     await expect(open(s.host, { env: { codex_exec_server_url: "ws://x/" } })).rejects.toMatchObject({
-      details: { reason: "codex-gate-exec-server-url" },
+      details: { reason: "codex-exec-server-override" },
     });
     expect(s.spawned).not.toHaveBeenCalled();
   });

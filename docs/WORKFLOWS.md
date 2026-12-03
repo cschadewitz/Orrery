@@ -529,7 +529,10 @@ qualified; on an SSH host (#1166) the factory still refuses it until the route i
 config rejects it on an `orca-daemon` agent and together with `nativeToolHook`. Together with
 `codexExecGate: experimental` it is the exec gate route (#1171), where ORCA's gate is each
 thread's only executor; that route is refused at the gate's admission, with every reason, as on
-the ACP route, and runs only on ORCA's own machine. The factory's options for it: a session gets ORCA's permission files and protected
+the ACP route, and runs only on ORCA's own machine. On every session of this driver, a `CODEX_EXEC_SERVER_*` variable
+(such as `CODEX_EXEC_SERVER_URL`) in Codex's environment, ORCA's own included, or as a secret
+reference refuses the session before anything starts, since Codex would take its executor from
+it. The factory's options for it: a session gets ORCA's permission files and protected
 paths, its answerer, judge advice on commands, resume and the run's secrets (each
 app-server's secret values reach the run's redaction before ORCA sends it anything), with
 `on-request` and a `workspace-write` sandbox, and is refused, rather than run without, when

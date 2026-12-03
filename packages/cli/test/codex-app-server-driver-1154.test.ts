@@ -6,7 +6,7 @@
  * the user's own Codex CLI and passes the agent's environment through unchanged, and the login
  * check maps Codex's `account/read` answer onto "run `codex login`".
  */
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -118,6 +118,47 @@ describe("where a session opens, and where it is refused before anything starts"
     );
     expect(open).not.toHaveBeenCalled();
     expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it("the session factory refuses an executor Codex would take from its environment, before any spawn or secret read (#1171 review)", async () => {
+    // An inert fixture: a "codex" that exists but must never run, and a secret source that must
+    // never be read. Each way Codex could be handed CODEX_EXEC_SERVER_URL or a relay setting of
+    // the same family is refused on the plain local route, which passes no executor.
+    const codexBin = join(root, "codex");
+    const ran = join(root, "codex-ran");
+    await writeFile(codexBin, `#!/bin/sh\ntouch '${ran}'\n`);
+    await chmod(codexBin, 0o755);
+    const secretFile = join(root, "secret-was-read");
+    const open = vi.fn();
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const cases: { name: string; env?: Record<string, unknown>; parent?: string }[] = [
+      { name: "CODEX_EXEC_SERVER_URL", env: { CODEX_EXEC_SERVER_URL: "ws://127.0.0.1:1/" } },
+      { name: "codex_exec_server_url", env: { codex_exec_server_url: "ws://127.0.0.1:1/" } },
+      { name: "CODEX_EXEC_SERVER_NOISE_REGISTRY_URL", env: { CODEX_EXEC_SERVER_NOISE_REGISTRY_URL: "https://x/" } },
+      { name: "CODEX_EXEC_SERVER_URL", env: { CODEX_EXEC_SERVER_URL: { secret: "exec" } } },
+      { name: "CODEX_EXEC_SERVER_URL", parent: "ws://127.0.0.1:1/" },
+    ];
+    for (const c of cases) {
+      const { host, spawned } = watchedHost();
+      const before = process.env["CODEX_EXEC_SERVER_URL"];
+      if (c.parent) process.env["CODEX_EXEC_SERVER_URL"] = c.parent;
+      try {
+        const error = (await factory({
+          host,
+          agent: codex({ command: codexBin, ...(c.env ? { env: c.env } : {}) }),
+          cwd: root,
+          secrets: { exec: { host: "local", provider: "file", path: secretFile } },
+        } as never).catch((e: unknown) => e)) as OrcaError;
+        expect(error.code).toBe("NOT_SUPPORTED");
+        expect(error.details).toMatchObject({ reason: "codex-exec-server-override", name: c.name });
+      } finally {
+        if (before === undefined) delete process.env["CODEX_EXEC_SERVER_URL"];
+        else process.env["CODEX_EXEC_SERVER_URL"] = before;
+      }
+      expect(spawned).not.toHaveBeenCalled();
+    }
+    expect(open).not.toHaveBeenCalled();
+    await expect(stat(ran)).rejects.toThrow();
   });
 
   it("the session factory refuses the exec gate route (#1171) at the gate's admission, starting nothing", async () => {
