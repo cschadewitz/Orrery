@@ -2607,9 +2607,13 @@ export class Orchestrator {
       agentSessionId?: string;
       agentId?: string;
       check?: (stored: string) => string | undefined;
+      json?: unknown;
     },
   ): Promise<Artifact> {
     const { extractStructuredData } = await import("@orca/core");
+    // Structured data is redacted as data, keys included, before it becomes text (#1137): its
+    // JSON form can spell a secret differently from the value the run knows.
+    if (extra.json !== undefined) content = JSON.stringify(rc.redactRuntimeSecrets(extra.json, true), null, 2);
     // A secret value a session of this run read (#336) is replaced before anything is derived
     // or written: the stored body, its digest and byte count, its structured data, and what
     // planning takes from it all describe the redacted text. The agent's own file in the
