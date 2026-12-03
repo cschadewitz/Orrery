@@ -59,7 +59,7 @@ import {
   type Logger,
   type SessionConfigOption,
 } from "@orca/core";
-import { claudeSdkSettingOptions } from "../claude-code-options.js";
+import { claudeSandboxAvailability, claudeSandboxRequested, claudeSdkSettingOptions } from "../claude-code-options.js";
 import { contextRecoveryFailure, type PermissionInvocation, type SessionContinuity } from "../acp-session.js";
 import { redactError, redactingLogger } from "../secrets.js";
 import { redactSecretValues } from "@orca/core";
@@ -293,7 +293,19 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
 
 async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promise<AgentSession> {
   // Checked before anything starts: a config ORCA cannot enforce as written is refused.
-  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths);
+  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, { remote: options.remote !== undefined });
+  // A sandbox asked for and unable to start here is refused now, with what is missing (#1136).
+  // Claude Code refuses it at startup too (`failIfUnavailable`); on an SSH host only that holds.
+  if (claudeSandboxRequested(options.agent.claudeCode) && !options.remote) {
+    const sandbox = claudeSandboxAvailability(process.platform, options.preflight.env["PATH"] ?? process.env["PATH"]);
+    if (!sandbox.available)
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} asks for Claude Code's command sandbox, which cannot start here: ${sandbox.reason}. ` +
+          `ORCA refuses the session rather than run its commands unsandboxed.`,
+        { agentId: options.agent.id, platform: process.platform },
+      );
+  }
   const resume = options.resumeSessionId?.trim() ? options.resumeSessionId : undefined;
   const required = options.requireContextRecovery === true;
   if (required && !resume) throw contextRecoveryFailure("missing-session-id");
@@ -570,7 +582,7 @@ async function openClaudeSdkProcess(
       ...(options.additionalDirectories?.length ? { additionalDirectories: [...options.additionalDirectories] } : {}),
       abortController: abort,
       permissionMode: "default",
-      ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths),
+      ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, { remote: remote !== undefined }),
       // The `--settings` layer outranks the user's, project and local settings files and the
       // agent's environment, so what ORCA sets there holds whatever they say. A refused turn
       // stays refused (#1135): no switch to another model, and, with no dialog kinds declared,
