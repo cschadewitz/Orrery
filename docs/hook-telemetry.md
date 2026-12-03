@@ -22,7 +22,8 @@ agents:
       retainDays: 30    # 1 to 365, default 30
 ```
 
-`toolCalls: keep` without an installed hook records nothing. An `orca-daemon` agent cannot
+`toolCalls: keep` without an installed hook records no tool calls (an agent on the Codex
+app-server driver still has its own reports kept, below). An `orca-daemon` agent cannot
 keep tool calls: its remote daemon's own agents do the work, so keep them there.
 
 ## What a record holds
@@ -46,6 +47,90 @@ gets.
 Coverage is the hook's coverage. A call the hook does not see (see
 `docs/agent-hook-coverage.md`: for example Codex `write_stdin`, or a provider's hosted
 search) has no record, and no record implies one.
+
+## What an agent reports itself (Codex app-server driver)
+
+An agent on the experimental Codex app-server driver (`driver: codex-app-server`, held, #1189)
+also announces things beside its tool calls, and with `toolCalls: keep` ORCA keeps them in the
+same place (#1182). Each one is a record with `source: agent-reported` and a `report`:
+
+- `hook-run`: every hook run Codex finished (`hook/completed`), whichever hook it was: its
+  `event` (`preToolUse`, `permissionRequest`, `postToolUse`, ...), `status` (`completed`,
+  `failed`, `blocked`, `stopped`), `statusMessage`, `handler` (the hook's file as Codex names
+  it) and `durationMs`. `possibleFailOpen: true` marks a `preToolUse` or `permissionRequest` hook that
+  failed or was stopped, as Codex reports it: the hook supplied no decision, a possible fail-open.
+  The record says only what Codex reported about the hook; whether the call it was about then ran
+  is not shown by it, and is that call's own outcome.
+- `file-diff`: one per file of a change Codex applied (a completed `fileChange` item): its
+  `itemId`, `path`, `change` (`add`, `delete`, `update`) and `diff`, cut to 8,000 characters.
+
+ORCA stamps where each record belongs, as for tool calls, and its ids are
+`<sessionId>:report:<seq>`, so they never collide with the session's tool-call ids. Every text is
+redacted and cut to its bound (`AGENT_REPORT_LIMITS`). This needs no installed hook: the records
+come from Codex's own notifications. They are what Codex says, never evidence that a guard held.
+`orca-cli diagnostics tool-calls export` lists them with the tool calls.
+
+## The audit trail of a Claude Agent SDK session
+
+An agent on the Claude Agent SDK driver (`driver: claude-agent-sdk`, held, #1153) decides tool
+calls with an in-process `PreToolUse` hook (#1123). With `toolCalls: keep` the session also
+registers observe-only hooks for the rest of what Claude Code reports, and ORCA keeps each one
+as an `agent-reported` record beside the tool calls (#1145):
+
+| `report.kind` | Claude Code event | What it holds |
+| --- | --- | --- |
+| `tool-result` | `PostToolUse`, `PostToolUseFailure` | `toolUseId`, `tool`, `outcome` (`succeeded`, `failed`, `interrupted`), `durationMs`, `output` |
+| `permission-denied` | `PermissionDenied` | `toolUseId`, `tool`, `reason`: a call Claude Code denied itself |
+| `config-change` | `ConfigChange` | `source` (`user_settings`, `project_settings`, `local_settings`, `policy_settings`, `skills`), `path` |
+| `file-changed` | `FileChanged` | `path`, `change` (`change`, `add`, `unlink`) |
+| `subagent` | `SubagentStart`, `SubagentStop` | `phase`, `agentId`, `agentType` |
+| `prompt-submitted` | `UserPromptSubmit` | `source`, `prompt` as a fingerprint |
+| `compaction` | `PreCompact`, `PostCompact` | `phase`, `trigger` (`manual`, `auto`), `summary` as a fingerprint |
+
+Every record carries `turnId`, ORCA's id of the turn under way. A tool call's `tool-result` has
+the same `toolUseId` as its pre-tool record, so the two pair up.
+
+A tool's output, a prompt and a compaction summary are kept as a fingerprint: the SHA-256 of the
+text after the run's secret values are taken out, and its length. Only a tool's output can be
+kept as text, and only when the agent asks for it:
+
+```yaml
+    diagnostics:
+      toolCalls: keep
+      toolOutputs: keep   # default digest: SHA-256 and length only
+```
+
+Kept, an output is redacted and cut to 8,000 characters, with the length it had; a prompt and a
+summary stay fingerprints either way. Every text is redacted twice: of the session's own secret
+values before it leaves the session, and of the run's in the engine, as for tool calls.
+
+A structured output stays structured until both redactions are done: every string value and
+every key is redacted on its own, and only then is it serialized for its fingerprint or kept
+text, so serializing (escaping a quote or a backslash, say) cannot change how a secret value is
+written before the redactor looks for it. The session also looks for each of its own secret
+values as it reads inside JSON text, for a tool that already put one into JSON itself. As
+everywhere in ORCA, other encodings, transformations and fragments of a value are not caught.
+
+**Ingress bounds.** Before any redaction, serialization or hashing, a report is held to
+`AGENT_REPORT_INGRESS` (256 KiB of string and key characters per value, 32 levels deep), both
+where the session makes it and again where the engine takes it. An output past either bound is
+left out whole and stored as `{ "omitted": "too-large" }` or `"too-deep"`; a prompt or summary past
+it as `{ "omitted": "too-large" }`; any other text as a note of its length. The walk stops at the
+bound, key by key and item by item, and a report arriving while the session's buffer is full is
+dropped and counted before any work is done on it.
+
+The hook itself does only work whose size is already known: reading the event's fields and
+checking each text's length. A structured tool output, whose size is not known without walking
+it, is never touched there: the hook keeps a reference, answers, and the output is prepared
+afterwards, off the hook path, in the order the hooks ran. At most 32 outputs wait at once; a
+result past that keeps its record, with `{ "omitted": "busy" }` for its output and nothing of it
+held, and past 1,000 waiting reports of any kind a report is dropped and counted. The session
+hands over whatever is still waiting before it counts as closed.
+
+These hooks never decide anything. Each answers nothing at once, whatever happens, and a report
+that cannot be built or kept is dropped; only `PreToolUse` decides (non-goal of #1145: blocking
+on these events). What a record says is what Claude Code reported, never evidence a guard held.
+With `toolCalls` off no audit hook is registered at all.
 
 ## How records reach the store
 

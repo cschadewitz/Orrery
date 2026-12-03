@@ -349,6 +349,12 @@ export function claudeToolCall(frame: ClaudePreToolFrame): ClaudePreToolVerdict[
       const url = str(input, "url");
       return { title: url ? `Fetch ${url}` : "Fetch", kind: "fetch", locations: [] };
     }
+    case "SandboxNetworkAccess": {
+      // Not a tool call: Claude Code's sandbox asking whether a command may reach a host that is
+      // not on its allowlist (#1136). It reaches ORCA only as an ask, never through a hook.
+      const host = str(input, "host");
+      return { title: host ? `Connect to ${host}` : "Connect to a host", kind: "fetch", locations: [] };
+    }
     case "WebSearch": {
       const q = str(input, "query");
       return { title: q ? `Search "${q}"` : "Web search", kind: "fetch", locations: [] };

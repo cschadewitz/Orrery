@@ -6,7 +6,7 @@ import { appendFile, chmod, link, mkdir, mkdtemp, readdir, readFile, rm, symlink
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ToolCallTelemetry } from "@orca/core";
+import type { AgentReportTelemetry, ToolCallTelemetry } from "@orca/core";
 import {
   fileStores,
   FileToolTelemetryStore,
@@ -78,6 +78,32 @@ describe.each(hostBackends)("tool telemetry store (%s)", (_name, make) => {
     expect((await store.list({ runId: "run_a", sessionId: "sess_2" })).map((r) => r.id)).toEqual(["sess_2:0"]);
     expect(await store.list({ runId: "run_none" })).toEqual([]);
     expect(await store.runs()).toEqual(["run_a", "run_b"]);
+  });
+
+  it("keeps an agent's own reports beside its tool calls, in order (#1182)", async () => {
+    const { store } = await make();
+    const report: AgentReportTelemetry = {
+      v: 1,
+      id: "sess_1:report:0",
+      runId: "run_a",
+      sessionId: "sess_1",
+      agentId: "codex",
+      seq: 0,
+      source: "agent-reported",
+      receivedAt: "2026-12-02T10:00:00.000Z",
+      expiresAt: "2030-01-01T00:00:00.000Z",
+      report: {
+        kind: "file-diff",
+        itemId: { text: "p1", length: 2 },
+        path: { text: "/w/a", length: 4 },
+        change: "add",
+        diff: { text: "+a", length: 2 },
+      },
+    };
+    await store.append([record("run_a", "sess_1", 0)]);
+    await store.append([report]);
+    expect(await store.list({ runId: "run_a" })).toEqual([record("run_a", "sess_1", 0), report]);
+    expect(await store.delete({ runId: "run_a", sessionId: "sess_1" })).toBe(2);
   });
 
   it("refuses a batch that mixes runs or sessions", async () => {

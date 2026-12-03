@@ -54,7 +54,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rm, rmdir, unlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import { OrcaError, ToolCallTelemetrySchema, type ToolCallTelemetry } from "@orca/core";
+import { DiagnosticsRecordSchema, OrcaError, type DiagnosticsRecord } from "@orca/core";
 import { syncDirectory, replaceFile } from "./durable-file.js";
 import { withFileLock } from "./file-lock.js";
 
@@ -84,9 +84,9 @@ export interface ToolTelemetryStore {
    * Append records. Every record must belong to the same run and session. Returns how many
    * were kept: 0 when that run or session was deleted.
    */
-  append(records: readonly ToolCallTelemetry[]): Promise<number>;
+  append(records: readonly DiagnosticsRecord[]): Promise<number>;
   /** The unexpired records of a run (or one session of it), in session then ingestion order. */
-  list(scope: ToolTelemetryScope, options?: { now?: Date }): Promise<ToolCallTelemetry[]>;
+  list(scope: ToolTelemetryScope, options?: { now?: Date }): Promise<DiagnosticsRecord[]>;
   /** The runs that have any unexpired records. */
   runs(options?: { now?: Date }): Promise<string[]>;
   /**
@@ -98,7 +98,7 @@ export interface ToolTelemetryStore {
   prune(now: Date): Promise<number>;
 }
 
-function sameScope(records: readonly ToolCallTelemetry[]): { runId: string; sessionId: string } | undefined {
+function sameScope(records: readonly DiagnosticsRecord[]): { runId: string; sessionId: string } | undefined {
   const first = records[0];
   if (!first) return undefined;
   for (const r of records)
@@ -107,7 +107,7 @@ function sameScope(records: readonly ToolCallTelemetry[]): { runId: string; sess
   return { runId: first.runId, sessionId: first.sessionId };
 }
 
-const expired = (record: ToolCallTelemetry, now: Date) => {
+const expired = (record: DiagnosticsRecord, now: Date) => {
   const at = Date.parse(record.expiresAt);
   // A record whose expiry cannot be read is not kept forever.
   return !Number.isFinite(at) || at <= now.getTime();
@@ -126,8 +126,8 @@ export function toolTelemetrySegment(id: string): string {
   return `x-${createHash("sha256").update(id).digest("hex").slice(0, 40)}`;
 }
 
-function parseLines(text: string): ToolCallTelemetry[] {
-  const out: ToolCallTelemetry[] = [];
+function parseLines(text: string): DiagnosticsRecord[] {
+  const out: DiagnosticsRecord[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let raw: unknown;
@@ -136,7 +136,7 @@ function parseLines(text: string): ToolCallTelemetry[] {
     } catch {
       continue;
     }
-    const parsed = ToolCallTelemetrySchema.safeParse(raw);
+    const parsed = DiagnosticsRecordSchema.safeParse(raw);
     if (parsed.success) out.push(parsed.data);
   }
   return out;
@@ -345,11 +345,11 @@ export class FileToolTelemetryStore implements ToolTelemetryStore {
     return withFileLock(join(this.root, ".locks", `${segment}.lock`), fn);
   }
 
-  async append(records: readonly ToolCallTelemetry[]): Promise<number> {
+  async append(records: readonly DiagnosticsRecord[]): Promise<number> {
     this.refuseUnsupported();
     const scope = sameScope(records);
     if (!scope) return 0;
-    const text = records.map((r) => JSON.stringify(ToolCallTelemetrySchema.parse(r))).join("\n") + "\n";
+    const text = records.map((r) => JSON.stringify(DiagnosticsRecordSchema.parse(r))).join("\n") + "\n";
     return this.withRun(toolTelemetrySegment(scope.runId), async () => {
       if (await exists(this.runMarker(scope.runId))) return 0;
       const dir = this.runDir(scope.runId);
@@ -384,8 +384,8 @@ export class FileToolTelemetryStore implements ToolTelemetryStore {
     return sessions.filter((seg) => !marked.has(seg)).map((seg) => join(dir, `${seg}.jsonl`));
   }
 
-  private async readRun(runId: string, sessionId: string | undefined): Promise<ToolCallTelemetry[]> {
-    const out: ToolCallTelemetry[] = [];
+  private async readRun(runId: string, sessionId: string | undefined): Promise<DiagnosticsRecord[]> {
+    const out: DiagnosticsRecord[] = [];
     for (const file of await this.visibleFiles(runId, sessionId)) {
       const text = await readChecked(file);
       if (text === undefined) continue;
@@ -397,7 +397,7 @@ export class FileToolTelemetryStore implements ToolTelemetryStore {
     return out;
   }
 
-  async list(scope: ToolTelemetryScope, options: { now?: Date } = {}): Promise<ToolCallTelemetry[]> {
+  async list(scope: ToolTelemetryScope, options: { now?: Date } = {}): Promise<DiagnosticsRecord[]> {
     this.refuseUnsupported();
     const now = options.now ?? new Date();
     return (await this.readRun(scope.runId, scope.sessionId)).filter((r) => !expired(r, now));
@@ -513,23 +513,23 @@ export class FileToolTelemetryStore implements ToolTelemetryStore {
 }
 
 export class InMemoryToolTelemetryStore implements ToolTelemetryStore {
-  private readonly byRun = new Map<string, Map<string, ToolCallTelemetry[]>>();
+  private readonly byRun = new Map<string, Map<string, DiagnosticsRecord[]>>();
   private readonly deletedRuns = new Set<string>();
   private readonly deletedSessions = new Set<string>();
 
-  async append(records: readonly ToolCallTelemetry[]): Promise<number> {
+  async append(records: readonly DiagnosticsRecord[]): Promise<number> {
     const scope = sameScope(records);
     if (!scope) return 0;
     if (this.deletedRuns.has(scope.runId) || this.deletedSessions.has(JSON.stringify([scope.runId, scope.sessionId])))
       return 0;
-    const parsed = records.map((r) => ToolCallTelemetrySchema.parse(structuredClone(r)));
-    const sessions = this.byRun.get(scope.runId) ?? new Map<string, ToolCallTelemetry[]>();
+    const parsed = records.map((r) => DiagnosticsRecordSchema.parse(structuredClone(r)));
+    const sessions = this.byRun.get(scope.runId) ?? new Map<string, DiagnosticsRecord[]>();
     this.byRun.set(scope.runId, sessions);
     sessions.set(scope.sessionId, [...(sessions.get(scope.sessionId) ?? []), ...parsed]);
     return records.length;
   }
 
-  private all(scope: ToolTelemetryScope): ToolCallTelemetry[] {
+  private all(scope: ToolTelemetryScope): DiagnosticsRecord[] {
     const sessions = this.byRun.get(scope.runId);
     if (!sessions) return [];
     const lists =
@@ -539,7 +539,7 @@ export class InMemoryToolTelemetryStore implements ToolTelemetryStore {
     return lists.flat().map((r) => structuredClone(r));
   }
 
-  list(scope: ToolTelemetryScope, options: { now?: Date } = {}): Promise<ToolCallTelemetry[]> {
+  list(scope: ToolTelemetryScope, options: { now?: Date } = {}): Promise<DiagnosticsRecord[]> {
     const now = options.now ?? new Date();
     return Promise.resolve(this.all(scope).filter((r) => !expired(r, now)));
   }
