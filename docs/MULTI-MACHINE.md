@@ -338,7 +338,9 @@ checkout and fetches from `origin`,
 **Allow pushed branches** only adds the pushed branches it does not allow yet; any other workspace
 is left alone and Config says why. Review, save and apply the draft as with any other change.
 
-**Copying your workflows there** (#1235). While the app is connected to the machine's profile and
+### Copying your workflows there
+
+While the app is connected to the machine's profile and
 its own workspace's daemon is running on this computer, Config lists that workspace's workflows.
 **Copy to configuration** copies the workflow's file, and the prompt templates it uses (with the
 partials they include) that the server does not have, over the pinned host key into
@@ -355,7 +357,7 @@ never copies over it), a template the server has with other text or does not sho
 side has, another copy of the same id already in the draft, a workflow it runs that the server
 does not have yet (copy that one first), and a configuration that leaves `workflows:` or
 `templates:` to their defaults. A template pack (`<pack>/<id>`) chosen at run time is not
-copied. There is no command-line equivalent yet.
+copied. There is no command-line equivalent yet (#1235).
 
 ### Installing and signing in agents
 
