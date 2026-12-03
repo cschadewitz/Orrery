@@ -86,6 +86,12 @@ import {
 
 export interface OpenSessionOptions {
   /**
+   * The session may not change the workspace (#1176): the step runs the agent's own code review.
+   * A session factory opens such a session read-only or refuses it; an ACP session has no
+   * read-only mode and is not opened for one.
+   */
+  readOnly?: boolean | undefined;
+  /**
    * Where each `{ secret: <id> }` in the agent's env, or its MCP servers' env, is read (#336).
    * Every reference is resolved on `host` before the agent is spawned; a missing, unreadable
    * or other-host reference fails the open with nothing started.
@@ -390,6 +396,13 @@ export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSes
   // metadata or without: metadata is not an admission.
   const gateRefused = codexExecGateRefused(opts.agent, "launch");
   if (gateRefused) throw gateRefused;
+  // ACP has no read-only session (#1176): a code review step never runs on it.
+  if (opts.readOnly)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${opts.agent.id}: an ACP session cannot be opened read-only; only the codex-app-server driver runs a code review step`,
+      { agentId: opts.agent.id },
+    );
   // The Codex app-server driver (#1154) is not ACP: this launch would start the Codex CLI as an
   // ACP agent, so it starts none, whatever the session metadata.
   const driverRefused = codexAppServerRefused(opts.agent, "launch");

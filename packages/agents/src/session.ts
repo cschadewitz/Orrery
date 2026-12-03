@@ -30,7 +30,8 @@ export interface TurnResult {
   cancel?: "confirmed" | "unconfirmed" | "not-carried-out";
   /**
    * The agent's final answer for a turn that asked for a shape (`PromptOptions.outputSchema`,
-   * #1172): the text of its last message, unparsed. Absent when the turn gave none.
+   * #1172): the text of its last message, unparsed. For a review (`PromptOptions.review`,
+   * #1176), the review's findings as the agent wrote them up. Absent when the turn gave none.
    */
   finalAnswer?: string;
 }
@@ -56,7 +57,19 @@ export interface PromptOptions {
    * `structuredOutput` takes it; the caller still checks the answer.
    */
   outputSchema?: Record<string, unknown>;
+  /**
+   * Run the agent's own code review of `review` instead of a prompt (#1176): the prompt text is
+   * not sent, and the review's findings come back as `TurnResult.finalAnswer`. Only a session
+   * with `codeReview` takes it.
+   */
+  review?: CodeReviewTarget;
 }
+
+/** What an agent's own code review looks at (#1176). */
+export type CodeReviewTarget =
+  | { type: "uncommittedChanges" }
+  | { type: "baseBranch"; branch: string }
+  | { type: "commit"; sha: string; title?: string };
 
 /** What a step tells its session about the turn (see `PromptOptions.turn`). */
 export interface TurnContext {
@@ -153,6 +166,11 @@ export interface AgentSession {
    * `TurnResult.finalAnswer` (#1172). Absent: a prompt with `outputSchema` is refused.
    */
   readonly structuredOutput?: boolean;
+  /**
+   * The session can run the agent's own code review (`PromptOptions.review`, #1176), and only
+   * does so read-only. Absent: a prompt with `review` is refused.
+   */
+  readonly codeReview?: boolean;
   /**
    * The spool this session's native pre-tool hook writes tool-call telemetry to (#1000), when
    * the agent keeps it (`diagnostics.toolCalls: keep`) and the hook is installed. The session

@@ -53,7 +53,8 @@ export function codexAppServerSessionOptions(
     host: options.host,
     agent,
     cwd: options.cwd,
-    thread: { ...CODEX_FACTORY_THREAD },
+    // A code review step's session cannot write (#1176): Codex's sandbox is read-only.
+    thread: options.readOnly ? { ...CODEX_FACTORY_THREAD, sandbox: "read-only" } : { ...CODEX_FACTORY_THREAD },
     orcaVersion,
     ...(options.env ? { env: options.env } : {}),
     ...(options.logger ? { logger: options.logger } : {}),

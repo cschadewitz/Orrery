@@ -130,6 +130,16 @@ describe("the factory's Codex app-server options", () => {
     expect(() => codexAppServerSessionOptions(base({ additionalDirectories: [] }), "1.2.3")).not.toThrow();
   });
 
+  it("opens a code review step's session on a read-only thread (#1176)", () => {
+    expect(codexAppServerSessionOptions(base({ readOnly: true }), "1.2.3").thread).toEqual({
+      approvalPolicy: "on-request",
+      sandbox: "read-only",
+    });
+    expect(codexAppServerSessionOptions(base({ readOnly: false }), "1.2.3").thread).toEqual(CODEX_FACTORY_THREAD);
+    // The shared policy is not changed by a read-only session.
+    expect(CODEX_FACTORY_THREAD.sandbox).toBe("workspace-write");
+  });
+
   it("carries the agent's own MCP servers to the session (#1163)", () => {
     const servers = [{ name: "m", command: "m", args: ["--x"], env: { K: { secret: "s" } } }];
     const mapped = codexAppServerSessionOptions(base({ agent: agent({ mcpServers: servers }) }), "1.2.3");

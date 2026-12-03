@@ -122,6 +122,39 @@ export const StepOutputSchema = z.object({
 });
 export type StepOutput = z.infer<typeof StepOutputSchema>;
 
+const StepReviewBase = {
+  kind: ArtifactKindSchema.default("review"),
+  name: z.string().min(1).optional(),
+};
+
+/**
+ * A code review step (#1176): the agent runs its own code review of `target` in a session that
+ * cannot write, instead of a prompt, and the engine records the findings as an artifact of
+ * `kind` (default `review`), named `name` (default: the node id), with media type
+ * `text/markdown`. Only drivers that run a review read-only take it (`codex-app-server`).
+ */
+export const StepReviewSchema = z.discriminatedUnion("target", [
+  /** The workspace's staged, unstaged and untracked changes. */
+  z.object({ target: z.literal("uncommitted-changes"), ...StepReviewBase }),
+  /** The changes against `branch` (its merge base with HEAD). */
+  z.object({
+    target: z.literal("base-branch"),
+    branch: z
+      .string()
+      .min(1)
+      .regex(/^[^-\s][^\s]*$/, "a branch name, not an option"),
+    ...StepReviewBase,
+  }),
+  /** The changes one commit introduced. */
+  z.object({
+    target: z.literal("commit"),
+    sha: z.string().regex(/^[0-9a-fA-F]{4,64}$/, "a commit sha"),
+    title: z.string().min(1).optional(),
+    ...StepReviewBase,
+  }),
+]);
+export type StepReview = z.infer<typeof StepReviewSchema>;
+
 /** Why `schema` cannot be a step's output schema, or undefined when it can. */
 export function stepOutputSchemaProblem(schema: Record<string, unknown>): string | undefined {
   if (schema.type !== "object") return "the output schema's root must be 'type: object'";

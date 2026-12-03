@@ -9,7 +9,7 @@
  *  5. if something is missing, send a follow-up prompt (bounded)
  */
 import { isAbsolute } from "node:path";
-import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
+import type { AgentSession, CodeReviewTarget, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
 import {
   checkStepOutput,
   coerceWorkflowString,
@@ -27,6 +27,7 @@ import {
   type CompletionPolicy,
   type Deliverable,
   type StepOutput,
+  type StepReview,
 } from "@orca/core";
 import {
   completed,
@@ -509,10 +510,152 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   }
 }
 
+/** The agent session's review target for a step's `review` (#1176). */
+export function codeReviewTarget(review: StepReview): CodeReviewTarget {
+  switch (review.target) {
+    case "uncommitted-changes":
+      return { type: "uncommittedChanges" };
+    case "base-branch":
+      return { type: "baseBranch", branch: review.branch };
+    case "commit":
+      return { type: "commit", sha: review.sha, ...(review.title ? { title: review.title } : {}) };
+  }
+}
+
+/**
+ * Run a code review step (#1176): the agent's own review of `review`'s target, in a session of
+ * the step's own that cannot write. No prompt is sent and nothing is asked again: the findings,
+ * as the agent wrote them up, are recorded (redacted) as the step's artifact, and a review that
+ * gave none fails the step.
+ */
+export async function runReviewTurn(
+  ctx: StepContext,
+  spec: { agent: AgentSelector; review: StepReview; completion: CompletionPolicy },
+): Promise<AgentTurnOutcome> {
+  const refuse = (message: string): AgentTurnOutcome => ({
+    kind: "failed",
+    error: { code: "NOT_SUPPORTED", message, details: { nodeId: ctx.nodeId } },
+  });
+  // A revision is delivered as part of a prompt, and a review sends none.
+  if (ctx.revisionInput)
+    return refuse(`step ${ctx.nodeId} is a code review step (review), which cannot take a revision`);
+  const target = codeReviewTarget(spec.review);
+  await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
+  const { session, release } = await ctx.openSession(spec.agent, { readOnly: true });
+  const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
+  const unsubscribe = session.onUpdate(recorder.handle);
+  const { agent } = ctx.agents.resolve(spec.agent);
+  const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
+  try {
+    // A factory that opened a session at all opened it read-only; one that cannot review is refused here.
+    if (session.codeReview !== true)
+      return refuse(
+        `step ${ctx.nodeId} is a code review step (review), but agent ${agent.id}'s session cannot run ` +
+          `one; only the codex-app-server driver can`,
+      );
+    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    const described = `code review: ${JSON.stringify(target)}`;
+    await ctx.emit({
+      type: "agent.turn.started",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        promptHash: sha256(described),
+        promptPreview: described,
+        followUp: 0,
+      },
+    });
+    let turn: Awaited<ReturnType<AgentSession["prompt"]>>;
+    try {
+      turn = await session.prompt("", {
+        signal: ctx.signal,
+        timeoutMs,
+        review: target,
+        turn: {
+          runId: ctx.run.id,
+          stepRunId: ctx.step.id,
+          delegationId: firstAttemptOf(ctx.run.state, ctx.step),
+          nodeId: ctx.nodeId,
+          attempt: ctx.step.attempt,
+          followUp: 0,
+          task: described,
+          deliverables: [],
+        },
+      });
+      await recorder.flush();
+      await ctx.emit({
+        type: "agent.turn.completed",
+        payload: {
+          stepRunId: ctx.step.id,
+          sessionId: session.id,
+          stopReason: turn.stopReason,
+          durationMs: turn.durationMs,
+        },
+      });
+    } finally {
+      await recorder.flush();
+    }
+    const appendFailure = await recorder.drain();
+    if (appendFailure !== undefined) {
+      const failure = describeError(appendFailure);
+      return {
+        kind: "failed",
+        error: {
+          code: "STORE_WRITE",
+          message: `could not record agent output for step ${ctx.step.id} (${ctx.nodeId}): ${failure.message}`,
+          details: { stepRunId: ctx.step.id, nodeId: ctx.nodeId, sessionId: session.id, cause: failure },
+        },
+      };
+    }
+    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    const stopReason = turn.stopReason;
+    const findings = turn.finalAnswer;
+    if (stopReason !== "end_turn" || findings === undefined || !findings.trim())
+      return {
+        kind: "failed",
+        error: {
+          code: "ARTIFACT_MISSING",
+          message: `step ${ctx.nodeId}: the code review ended (${stopReason}) without its findings`,
+          details: { nodeId: ctx.nodeId, stopReason },
+        },
+      };
+    // Stored in the run's redacted form (#336), as every agent output is.
+    const recorded = await ctx.recordArtifact(
+      {
+        kind: spec.review.kind,
+        name: spec.review.name ?? ctx.nodeId,
+        path: "",
+        mediaType: "text/markdown",
+        required: true,
+      },
+      findings,
+      { parents: [], agentSessionId: session.id, agentId: session.agentId },
+    );
+    return { kind: "completed", artifacts: [recorded], stopReason };
+  } finally {
+    unsubscribe();
+    await release();
+  }
+}
+
 export const agentExecutor: NodeExecutor<AgentNode> = {
   type: "agent",
   async execute(ctx): Promise<StepOutcome> {
     const n = ctx.node;
+    if (n.review) {
+      const reviewed = await runReviewTurn(ctx, { agent: n.agent, review: n.review, completion: n.completion });
+      if (reviewed.kind === "failed")
+        return failed(
+          reviewed.error.code,
+          reviewed.error.message,
+          reviewed.error.details,
+          reviewed.error.code !== "NOT_SUPPORTED",
+        );
+      return completed({
+        artifactIds: reviewed.artifacts.map((a) => a.id),
+        data: { stopReason: reviewed.stopReason },
+      });
+    }
     const turn = await runAgentTurn(ctx, {
       agent: n.agent,
       ...(n.template ? { template: n.template } : {}),

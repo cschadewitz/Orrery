@@ -69,6 +69,7 @@ import {
   stdioLineTransport,
 } from "./codex-app-server-client.js";
 import type { ThreadItem } from "./codex-protocol/0.171.0/v2/ThreadItem.js";
+import type { ReviewTarget } from "./codex-protocol/0.171.0/v2/ReviewTarget.js";
 import type { ThreadStartParams } from "./codex-protocol/0.171.0/v2/ThreadStartParams.js";
 import type { TurnPlanStep } from "./codex-protocol/0.171.0/v2/TurnPlanStep.js";
 import type { ThreadTokenUsage } from "./codex-protocol/0.171.0/v2/ThreadTokenUsage.js";
@@ -148,6 +149,7 @@ import {
   withStartupTermination,
   type AgentReportInput,
   type AgentSession,
+  type CodeReviewTarget,
   type PromptOptions,
   type SessionUpdateEvent,
   type TurnResult,
@@ -591,6 +593,24 @@ export interface CodexSubagent {
   turnLive?: AbortController;
 }
 
+/** Codex's `review/start` target for ORCA's review target (#1176), refusing a malformed one. */
+export function codexReviewTarget(agentId: string, target: CodeReviewTarget): ReviewTarget {
+  const bad = (why: string) =>
+    new OrcaError("NOT_SUPPORTED", `agent ${agentId}: a code review target ${why}`, { agentId });
+  switch (target.type) {
+    case "uncommittedChanges":
+      return { type: "uncommittedChanges" };
+    case "baseBranch":
+      if (!target.branch.trim() || target.branch.startsWith("-")) throw bad("needs a branch name");
+      return { type: "baseBranch", branch: target.branch };
+    case "commit":
+      if (!/^[0-9a-fA-F]{4,64}$/.test(target.sha)) throw bad("needs a commit sha");
+      return { type: "commit", sha: target.sha, title: target.title ?? null };
+    default:
+      throw bad("of a kind ORCA does not know");
+  }
+}
+
 /** How a subagent turn Codex never reported ended is held among the unsettled commands (#1183). */
 const subagentTurnKey = (turnId: string) => `${turnId}\0(subagent turn)`;
 
@@ -778,6 +798,9 @@ export function codexItemProblem(item: unknown): string | undefined {
       return isString(item.agentThreadId) && item.agentThreadId && isString(item.agentPath) && isString(item.kind)
         ? undefined
         : "a subAgentActivity item without its thread, path or kind";
+    case "enteredReviewMode":
+    case "exitedReviewMode":
+      return isString(item.review) ? undefined : `an ${item.type} item without its review`;
     default:
       return status ? undefined : `a ${item.type} item with a malformed status`;
   }
@@ -825,6 +848,10 @@ interface ActiveTurn {
    * names: only the one for this turn's id counts, once it is known (#1172).
    */
   earlyAnswers: Map<string, string>;
+  /** A review turn (#1176): Codex's own code review, read-only, whose asks are all declined. */
+  review?: boolean;
+  /** The review's findings as Codex wrote them up (its exitedReviewMode item), by the turn each names. */
+  reviews: Map<string, string>;
   cancelReason?: string;
   /** Aborted when the turn is cancelled or ends: an ask still open then is no longer answered by anyone. */
   asks: AbortController;
@@ -1437,6 +1464,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const live = () =>
       conn === c && active === turn && !turn.cancelReason && !turn.asks.signal.aborted && !closing && !isBroken();
     if (!live() || !turn.turnId) return respond("decline", "no-live-turn");
+    // A code review is read-only (#1176): nothing it asks to do beyond its sandbox is allowed.
+    if (turn.review) return respond("decline", "review-is-read-only");
     // A subagent's ask, from a turn it runs for this one (#1183), is decided as this turn's own
     // would be; any other thread's is not about this turn.
     const from = isObject(params) && typeof params.threadId === "string" ? params.threadId : threadId;
@@ -1764,6 +1793,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             if (typeof params.turnId === "string") active.earlyAnswers.set(params.turnId, item.text);
           } else if (params.turnId === active.turnId) active.finalAnswer = item.text;
         }
+        // A review's findings (#1176), kept under the turn the item names.
+        if (method === "item/completed" && item.type === "exitedReviewMode" && active?.review && !sub)
+          active.reviews.set(typeof params.turnId === "string" ? params.turnId : "", item.review);
         // Each file of a change Codex applied, as diagnostics (#1182).
         if (method === "item/completed" && item.type === "fileChange" && item.status === "completed")
           for (const r of codexFileDiffReports(item, typeof params.turnId === "string" ? params.turnId : undefined))
@@ -2689,6 +2721,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     terminated,
     promptCapabilities: { embeddedContext: false },
     structuredOutput: true,
+    codeReview: true,
 
     prompt: (input, options: PromptOptions = {}) =>
       redacted(async (): Promise<TurnResult> => {
@@ -2710,6 +2743,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             { agentId: agent.id, reason: "codex-cancel-unconfirmed", commands: unsettled.size },
           );
         if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
+        // A code review (#1176) runs only on a thread that cannot write, and asks for no shape.
+        const review = options.review;
+        if (review && opts.thread.sandbox !== "read-only")
+          throw new OrcaError(
+            "NOT_SUPPORTED",
+            `agent ${agent.id}: a code review runs only in a session opened read-only; this one's sandbox is ${opts.thread.sandbox}`,
+            { agentId: agent.id },
+          );
+        if (review && options.outputSchema)
+          throw new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: a code review takes no output schema`, {
+            agentId: agent.id,
+          });
+        const reviewTarget = review ? codexReviewTarget(agent.id, review) : undefined;
         const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : [...input];
         const other = blocks.find((b) => b.type !== "text");
         if (other)
@@ -2719,7 +2765,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           );
         // A person's decline reasons that missed their turn go first (#1174). They are dropped
         // only once Codex accepts a turn/start carrying them; a note that arrives meanwhile waits.
-        const held = [...undelivered];
+        const held = review ? [] : [...undelivered];
         if (held.length) blocks.unshift(...held.map((n) => ({ type: "text" as const, text: n.text })));
         const started = clock.now();
         // Only limits Codex reports during this turn can name the window a failure ran into.
@@ -2737,6 +2783,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             },
             finishedEarly: new Map(),
             earlyAnswers: new Map(),
+            ...(review ? { review: true } : {}),
+            reviews: new Map(),
             streamed: new Set(),
             asks: new AbortController(),
             turnIdKnown,
@@ -2801,14 +2849,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               if (restarting === r) restarting = undefined;
             }
           }
-          const start = c.client.request("turn/start", {
-            threadId,
-            clientUserMessageId: randomUUID(),
-            input: blocks.map((b) => ({ type: "text", text: (b as { text: string }).text, text_elements: [] })),
-            ...(model ? { model } : {}),
-            ...(effort ? { effort } : {}),
-            ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
-          });
+          const start = reviewTarget
+            ? // The review runs inline on the session's thread, which is read-only (#1176).
+              c.client.request("review/start", { threadId, target: reviewTarget, delivery: "inline" })
+            : c.client.request("turn/start", {
+                threadId,
+                clientUserMessageId: randomUUID(),
+                input: blocks.map((b) => ({ type: "text", text: (b as { text: string }).text, text_elements: [] })),
+                ...(model ? { model } : {}),
+                ...(effort ? { effort } : {}),
+                ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
+              });
           start.catch(() => undefined);
           let answer: unknown;
           try {
@@ -2819,9 +2870,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             if (turn.failed) throw error;
             // Codex answered with an error: it did not start the turn, and the session goes on.
             if (error instanceof CodexRpcError)
-              throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused turn/start: ${error.message}`, {
-                code: error.code,
-              });
+              throw new OrcaError(
+                "AGENT_PROTOCOL",
+                `agent ${agent.id}: Codex refused ${review ? "review/start" : "turn/start"}: ${error.message}`,
+                {
+                  code: error.code,
+                },
+              );
             // No usable answer (timeout, a malformed error): Codex may be running the turn, so the session ends.
             throw unknownStart(`no usable answer (${(error as Error).message})`);
           }
@@ -2862,6 +2917,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               stopReason,
               durationMs: clock.now() - started,
               ...(options.outputSchema && turn.finalAnswer !== undefined ? { finalAnswer: turn.finalAnswer } : {}),
+              ...(review && turn.reviews.has(turnId) ? { finalAnswer: turn.reviews.get(turnId)! } : {}),
             };
           // The turn ended: its cancel grace is over, and what remains is whether its commands did.
           if (turn.grace) clearTimeout(turn.grace);
