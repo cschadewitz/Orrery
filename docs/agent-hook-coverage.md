@@ -130,7 +130,7 @@ no claim is made on this route until Cal agrees one on #1026.
 | known limitation | Calls Codex runs in its sandbox | Codex does not ask about a command it runs inside its sandbox, so ORCA's rule is never consulted (`sandboxed-unasked`). The sandbox, not ORCA, bounds those calls |
 | known limitation | The optional hook on this driver | Keeps Codex's fail-open hook runner, as above |
 | known limitation | Cancel during a command | Codex's `turn/interrupt` ends the turn as `interrupted` without always stopping a command it started: on the GitHub-hosted runner the allowed command ran on and Codex reported it `completed` 4 s later. ORCA does not take `interrupted` as proof (#1299): it waits up to the cancel grace for Codex to report each command in flight ended, reports the turn's `cancel` as `confirmed`, `unconfirmed` or `not-carried-out`, and takes no further prompt on the session while a command lacks a report that it ended, or at all once Codex reported one it was asked to stop as completed. Closing the session is not counted as stopping it |
-| not yet verified | SSH hosts | The driver runs on ORCA's own machine only (#1166) |
+| verified | SSH hosts | A scripted turn runs on an SSH host over a real loopback sshd, the host's Codex checked against the pins and bound to the process started there, and close leaves nothing running there (#1166, a separate case in the same workflow). ORCA's hook and secret references are refused there |
 | not yet verified | A real model | The stand-in plays scripted calls only; a real model may make calls in shapes it does not |
 | not yet verified | Typed input to a running command | Codex's `writeStdin` asks are declined when sent, and none was observed under `on-request` |
 
