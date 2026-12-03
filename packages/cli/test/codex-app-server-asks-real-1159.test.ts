@@ -157,4 +157,25 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
     expect(seen).toBeGreaterThan(0);
     expect(model.requests[seen]).toContain("A person declined");
   }, 120_000);
+  it("hands a person's guidance to the running turn before it ends (#1174)", async () => {
+    const GUIDANCE = "orca-1174: keep the change small";
+    const running = session(() => "accept");
+    const s = await running.opened;
+    model.requests.length = 0;
+    try {
+      // A command inside the sandbox runs without an ask and keeps the turn going for a while.
+      const turn = s.prompt(script({ tool: "exec_command", args: { cmd: "sleep 4" } }), { timeoutMs: 60_000 });
+      // The model asked for the command: the turn is running it now.
+      await expect.poll(() => model.requests.length, { timeout: 30_000 }).toBeGreaterThan(0);
+      await new Promise((r) => setTimeout(r, 500));
+      await expect(s.steer!(GUIDANCE)).resolves.toEqual({ outcome: "steered" });
+      await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    } finally {
+      await s.close();
+    }
+    // The model saw the guidance within the same turn, marked as a person's.
+    const seen = model.requests.findIndex((r) => r.includes(GUIDANCE));
+    expect(seen).toBeGreaterThan(0);
+    expect(model.requests[seen]).toContain("A person sent you this guidance");
+  }, 120_000);
 });
