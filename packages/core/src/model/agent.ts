@@ -1372,6 +1372,13 @@ export const AgentSpecSchema = z
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
      *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
      *   remembers that answer in its store, and setting it here overrides the answer.
+     * - `prewarm` (`driver: claude-agent-sdk` only, #1143): how many spare Claude Code
+     *   processes ORCA keeps started for this agent, 0 to 4, so that a session starts without
+     *   waiting for Claude Code to start. Each holds about 250 MB while it waits. Left out it is
+     *   0 (off). Spares are started after the agent's first session, kept only while the agent
+     *   has sessions (closed after 10 minutes without one), and used only by a session with the
+     *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
+     *   host, MCP servers, delivered secrets or the `project` and `local` settings sources.
      * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
      *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
      *   record a digest of each such file before and after the edit, so that an operator can
@@ -1390,6 +1397,7 @@ export const AgentSpecSchema = z
           .optional(),
         sandbox: z.union([z.enum(["off", "on"]), ClaudeSandboxRulesSchema]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
+        prewarm: z.number().int().min(0).max(4).optional(),
         fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
       .strict()
