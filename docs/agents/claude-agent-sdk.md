@@ -328,6 +328,27 @@ Code's `resume`), with the same guarantees as `session/load` on the ACP route:
   the earlier session ended is not restored, and resuming authorizes nothing: every tool call
   is decided again.
 
+### Forks
+
+A session opened with `fork` branches an earlier session (#1140, held branch): Claude Code copies
+that session's transcript under a new id ORCA chooses (`forkSession`), up to and including the
+transcript entry `fork.at` when one is named (`resumeSessionAt`). The source and each fork share
+the history up to that point and diverge after it; the source's own transcript is not changed.
+
+- **Where to branch.** Every session reports `forkPoint`, the last entry of its own transcript
+  so far, and each turn's result carries the point that turn ended at. Read before a step's first
+  turn, `forkPoint` is the exact context the step began with. A subagent's messages are not
+  entries of the session's own transcript and never become a fork point.
+- **Its own workspace.** A fork whose working directory, or any of its additional directories,
+  is the source's workspace, inside it, or holds it is refused with `CONFIG_INVALID`
+  (`details.forkRefusal: shared-workspace`) before anything starts, so two sessions never write
+  the same files.
+- **Always a required recovery.** A fork Claude Code cannot open (an unknown session, or a point
+  that is not in its transcript) is refused like a required resume, with
+  `details.contextRecoveryReason`; ORCA never opens a fresh session in its place.
+- **Refused before anything starts.** A source that is not a session id in UUID form, a malformed
+  point, a fork that also asks to resume, and a fork on an SSH host (not supported yet).
+
 Each ORCA turn is one message to Claude; the turn ends with Claude's result. Cancelling a step,
 or a turn timeout, interrupts Claude; a turn that has not ended within the agent's
 `cancelGraceMs` after that is failed and the process stopped. Claude's text, thinking, tool calls
