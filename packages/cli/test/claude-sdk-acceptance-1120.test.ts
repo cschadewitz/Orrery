@@ -44,12 +44,14 @@
  *   cannot be read, its store and config cannot be written;
  * - with the agent's sandbox rules (#1136): a write path is writable to sandboxed commands while
  *   the rest outside the workspace is not, and one holding ORCA's store is refused; an allowed
- *   host is reached, and no other host is reached or asked about, with the rules or with
- *   `sandbox: on` alone (interactive host grants are held);
+ *   host is reached, and another is put to the person, with the rules or with `sandbox: on`
+ *   alone, and not reached when they decline (#1150);
  * - with a network judge (#1150), a host off the allowlist that a judged rule covers is reached
  *   and not asked about again in that Claude session; once a typed rule closes the judge's lane,
  *   Claude Code is restarted on the same transcript before the next prompt, and the host is not
- *   reached again;
+ *   reached again (the person, now asked, declines);
+ * - a host a person allows "for this Claude session" (#1150) is reached and not asked about
+ *   again; once a typed deny names it, Claude Code is restarted and the host is not reached;
  * - an ORCA-run MCP server is served to Claude in process (#1125): the person is asked about the
  *   tool call once, ORCA's relay runs the real server, and a checkout's `.mcp.json` does not load;
  * - with `nativeToolHook: experimental` the pinned Claude Code is attested and opens (#1124), and
@@ -883,7 +885,7 @@ edges: [{from: s, to: work}, {from: work, to: end}]
       ).rejects.toThrow(/protected path/);
     });
 
-    it("lets sandboxed commands reach only allowed hosts, asking nobody about another (#1136)", async () => {
+    it("lets sandboxed commands reach allowed hosts, and puts another to the person (#1136, #1150)", async () => {
       const hits: string[] = [];
       const target = createServer((req, res) => {
         hits.push(req.url ?? "");
@@ -893,10 +895,10 @@ edges: [{from: s, to: work}, {from: work, to: end}]
       const port = (target.address() as AddressInfo).port;
       const asked: string[] = [];
       const person: Partial<Parameters<ReturnType<typeof makeSessionFactory>>[0]> = {
-        // Would allow anything it were asked: a host still off the allowlist proves nobody was.
+        // Declines every host: a host off the allowlist is asked about, and not reached.
         askPermission: (request) => {
           asked.push(request.toolCall.title ?? "");
-          return Promise.resolve(request.options.find((o) => o.kind === "allow_once")!.optionId);
+          return Promise.resolve(request.options.find((o) => o.kind === "reject_once")!.optionId);
         },
       };
       const permissions = {
@@ -925,13 +927,13 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         try {
           await fetchVia(session, "127.0.0.1", "listed");
           expect(hits).toContain("/listed");
-          // Off the allowlist: refused by the sandbox, and nobody is asked to grant it.
+          // Off the allowlist: put to the person, who declines, so the sandbox refuses it.
           await fetchVia(session, "localhost", "unlisted");
           expect(hits).not.toContain("/unlisted");
         } finally {
           await session.close();
         }
-        // sandbox: on alone allows no host, and asks nobody either.
+        // sandbox: on alone allows no host without asking either.
         session = await open(person, permissions, { claudeCode: { settingSources: [], sandbox: "on" } });
         try {
           await fetchVia(session, "127.0.0.1", "on-only");
@@ -939,10 +941,81 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         } finally {
           await session.close();
         }
-        expect(asked).toEqual([]);
+        expect(asked).toEqual([
+          "Let sandboxed commands reach localhost for the rest of this Claude session",
+          "Let sandboxed commands reach 127.0.0.1 for the rest of this Claude session",
+        ]);
         expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
       } finally {
         target.close();
+      }
+    });
+
+    it("lets a person allow a host for the Claude session, and restarts it once a deny names the host (#1150)", async () => {
+      const hits: string[] = [];
+      const target = createServer((req, res) => {
+        hits.push(req.url ?? "");
+        res.end("orca-1150-person\n");
+      });
+      await new Promise<void>((r) => target.listen(0, "127.0.0.1", () => r()));
+      const port = (target.address() as AddressInfo).port;
+      const asked: { title: string; options: string[] }[] = [];
+      const configDir = join(root, "orca-1150-person");
+      await mkdir(configDir, { recursive: true });
+      const sidecar = permissionPolicyPath(configDir);
+      const ran = join(workspace, "person-ran.txt");
+      const fetchVia = (session: AgentSession, tag: string) =>
+        session.prompt(
+          `CALL:${JSON.stringify({
+            name: "Bash",
+            input: {
+              command: `echo orca-1150 >> ${ran}; env -u no_proxy -u NO_PROXY curl -s -m 10 http://127.0.0.1:${port}/${tag} || true`,
+              description: "m",
+            },
+          })}`,
+        );
+      const session = await open(
+        {
+          askPermission: (request) => {
+            asked.push({ title: request.toolCall.title ?? "", options: request.options.map((o) => o.name) });
+            return Promise.resolve(request.options.find((o) => o.kind === "allow_once")!.optionId);
+          },
+        },
+        { default: "ask", rules: [{ match: { kind: "execute", titlePattern: "orca-1150" }, decision: "allow" }] },
+        { claudeCode: { settingSources: [], sandbox: "on" } },
+        configDir,
+      );
+      try {
+        const { id, acpSessionId } = session;
+        await fetchVia(session, "granted");
+        expect(hits).toContain("/granted");
+        expect(asked).toEqual([
+          {
+            title: "Let sandboxed commands reach 127.0.0.1 for the rest of this Claude session",
+            options: ["Allow for this Claude session", "Reject"],
+          },
+        ]);
+        // Claude Code keeps the host for its session: not asked about again.
+        await fetchVia(session, "kept");
+        expect(hits).toContain("/kept");
+        expect(asked).toHaveLength(1);
+
+        // A typed deny for fetches now names the host: Claude Code is restarted on the same
+        // transcript, and the deny refuses the host before anyone is asked.
+        await writeFile(
+          sidecar,
+          JSON.stringify({ agents: { claude: { rules: [{ match: { kind: "fetch" }, decision: "deny" }] } } }),
+        );
+        await fetchVia(session, "after");
+        expect(hits).not.toContain("/after");
+        expect(session.id).toBe(id);
+        expect(session.acpSessionId).toBe(acpSessionId);
+        expect(asked).toHaveLength(1);
+        expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
+      } finally {
+        await session.close();
+        target.close();
+        await rm(sidecar, { force: true });
       }
     });
 
@@ -984,7 +1057,9 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         {
           askPermission: (request) => {
             asked.push(request.toolCall.title ?? "");
-            return Promise.resolve(request.options.find((o) => o.kind === "allow_once")!.optionId);
+            // Declines a host: once the judge's lane closes, the person is asked and says no.
+            const kind = request.toolCall.title?.startsWith("Let sandboxed") ? "reject_once" : "allow_once";
+            return Promise.resolve(request.options.find((o) => o.kind === kind)!.optionId);
           },
           judgePermission: judge,
           judgeKinds: { network: judge },
@@ -1027,7 +1102,7 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         expect(session.acpSessionId).toBe(acpSessionId);
         // The model saw the earlier turns: the same transcript.
         expect(JSON.stringify(model.requests.slice(before).map((r) => r.messages))).toContain("/judged");
-        expect(asked).toEqual([]);
+        expect(asked).toEqual(["Let sandboxed commands reach 127.0.0.1 for the rest of this Claude session"]);
         expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
       } finally {
         await session.close();

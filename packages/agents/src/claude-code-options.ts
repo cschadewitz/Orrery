@@ -292,7 +292,8 @@ export function claudeCodeSessionMeta(
  *   network allowlist added (`claudeSandboxSettings`); write paths that touch ORCA's protected
  *   paths, or any on an SSH host, refuse the session.
  * - A host off the allowlist is refused unasked (a strict allowlist), unless `hostAsks`: the
- *   session's judge may grant hosts (#1150, `host-grants.ts`), so Claude Code asks about them.
+ *   session's judge or a person may grant hosts for the Claude session (#1150, `host-grants.ts`),
+ *   so Claude Code asks about them.
  */
 export function claudeSdkSettingOptions(
   config: ClaudeCodeConfig | undefined,

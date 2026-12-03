@@ -24,6 +24,12 @@
  * `STAND_IN_MCP_EARLY=<server>` lists that in-process MCP server's tools as initialize arrives,
  * before answering it (as Claude Code may), and logs the answer as `{ mcp }`.
  * `STAND_IN_MCP_ON_END=<server>` lists them once its input has ended.
+ * Live controls (#1144): it lists two commands (one it should not), answers `get_context_usage`,
+ * `mcp_status` (the SDK servers it was given, `disabled` once toggled off, and one foreign
+ * server), `set_permission_mode` (answering `STAND_IN_MODE_ANSWER` when set, `error` after taking the mode), `stop_task` (a
+ * `task_notification` and the new task set), `mcp_toggle` and `mcp_reconnect`;
+ * `STAND_IN_REFUSE_LIVE` refuses those changes. The `bg` script starts two background tasks
+ * (one ambient) and `live` reports what the controls changed.
  * The output schema a query passes (`outputFormat`, #1137) is kept: `typed <json>` ends the turn
  * with `<json>` as its `structured_output` (none without a schema), `typed-refused <json>` the same
  * with a refusal stop reason, `typed-give-up` as Claude
@@ -131,6 +137,15 @@ const CAP_TEXT = "SENTINEL-1138-cap-cli-text";
 
 /** What `set_model` and `apply_flag_settings` changed, reported by the `config` turn. */
 const state = { model: null, effort: null };
+/** What the live controls changed (#1144), reported by the `live` turn. */
+const live = { mode: null, stopped: [], toggled: {}, reconnected: [] };
+let sdkServers = [];
+let bgTasks = [];
+let modeAnswers = 0;
+const COMMANDS = [
+  { name: "review", description: "Review\u0007 a change", argumentHint: "<pr>" },
+  { name: "bad name!", description: "not offered" },
+];
 const MODELS = [
   {
     value: "default",
@@ -792,6 +807,17 @@ async function turn(text) {
       assistant([{ type: "text", text: JSON.stringify({ answer }) }]);
       return result();
     }
+    case "bg":
+      bgTasks = [
+        { task_id: "task-1", task_type: "local_bash", description: "npm test\u0007" },
+        { task_id: "watch-1", task_type: "monitor", description: "watcher", ambient: true },
+      ];
+      out({ type: "system", subtype: "background_tasks_changed", tasks: bgTasks, uuid: "bg", session_id: SESSION });
+      assistant([{ type: "text", text: "started" }]);
+      return result();
+    case "live":
+      assistant([{ type: "text", text: JSON.stringify({ ...live, model: state.model }) }]);
+      return result();
     case "maxturns":
       return result({ subtype: "error_max_turns", is_error: true, errors: [] });
     case "loop": {
@@ -847,6 +873,7 @@ lines.on("line", (line) => {
       if (process.env.STAND_IN_MCP_EARLY) void mcpList(process.env.STAND_IN_MCP_EARLY);
       if (startup === "silent" || (resumed && process.env.STAND_IN_RESUME_SILENT)) return;
       hookId = req.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
+      sdkServers = req.sdkMcpServers ?? [];
       for (const [event, matchers] of Object.entries(req.hooks ?? {}))
         eventHooks[event] = (matchers ?? []).map((m) => ({ matcher: m.matcher, ids: m.hookCallbackIds ?? [] }));
       dialogKinds = req.supportedDialogKinds ?? [];
@@ -865,7 +892,7 @@ lines.on("line", (line) => {
           subtype: "success",
           request_id: m.request_id,
           response: {
-            commands: [],
+            commands: COMMANDS,
             agents: [],
             output_style: "default",
             available_output_styles: [],
@@ -905,6 +932,91 @@ lines.on("line", (line) => {
       });
     }
     if (req.subtype === "interrupt") interrupted?.();
+    const answer = (response) =>
+      out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response } });
+    const LIVE_CHANGES = ["set_permission_mode", "stop_task", "mcp_toggle", "mcp_reconnect"];
+    if (LIVE_CHANGES.includes(req.subtype) && process.env.STAND_IN_REFUSE_LIVE)
+      return out({
+        type: "control_response",
+        response: { subtype: "error", request_id: m.request_id, error: "SENTINEL-7c1e-cli-text refused" },
+      });
+    if (req.subtype === "get_context_usage")
+      return answer({
+        totalTokens: 1200,
+        maxTokens: 200000,
+        rawMaxTokens: 200000,
+        percentage: 0.6,
+        categories: [
+          { id: "system_prompt", name: "System\u0007 prompt", tokens: 800, color: "x", kind: "used" },
+          { id: "made_up", name: "Messages", tokens: 400, color: "x", kind: "used" },
+          { name: "bad row", tokens: -1, color: "x", kind: "used" },
+        ],
+        gridRows: [],
+        model: "stand-in",
+        memoryFiles: [{ path: "/secret/CLAUDE.md", type: "x", tokens: 1 }],
+        mcpTools: [],
+      });
+    if (req.subtype === "mcp_status")
+      return answer({
+        mcpServers: [
+          ...sdkServers.map((name) => ({
+            name,
+            status: live.toggled[name] === false ? "disabled" : "connected",
+            error: "SENTINEL-7c1e-cli-text",
+            tools: [{ name: "a" }, { name: "b" }],
+          })),
+          { name: "foreign", status: "connected", tools: [] },
+        ],
+      });
+    if (req.subtype === "set_permission_mode") {
+      // The first answer is STAND_IN_MODE_ANSWER when set; later ones (ORCA putting the mode
+      // back) follow STAND_IN_MODE_RECOVERY: `confirm` names the mode asked for, `none` names
+      // no mode, `error` takes the mode asked for and then answers with an error (so whether it
+      // changed is unknown to ORCA), any other value is answered as that mode.
+      const recovery = modeAnswers++ > 0 ? process.env.STAND_IN_MODE_RECOVERY : undefined;
+      const said = recovery === undefined ? (process.env.STAND_IN_MODE_ANSWER ?? req.mode) : recovery;
+      if (said === "error") {
+        live.mode = req.mode;
+        return out({
+          type: "control_response",
+          response: { subtype: "error", request_id: m.request_id, error: "SENTINEL-7c1e-cli-text lost" },
+        });
+      }
+      live.mode = said === "none" ? live.mode : said === "confirm" ? req.mode : said;
+      if (said === "none") return answer({});
+      return answer({ mode: said === "confirm" ? req.mode : said });
+    }
+    // A background task from the `bg` script (#1144); a subagent's stop is handled below (#1141).
+    if (req.subtype === "stop_task" && !stoppable.has(req.task_id)) {
+      live.stopped.push(req.task_id);
+      answer({});
+      bgTasks = bgTasks.filter((t) => t.task_id !== req.task_id);
+      out({
+        type: "system",
+        subtype: "task_notification",
+        task_id: req.task_id,
+        status: "stopped",
+        output_file: "",
+        summary: "stopped",
+        uuid: "tn",
+        session_id: SESSION,
+      });
+      return out({
+        type: "system",
+        subtype: "background_tasks_changed",
+        tasks: bgTasks,
+        uuid: "bg2",
+        session_id: SESSION,
+      });
+    }
+    if (req.subtype === "mcp_toggle") {
+      live.toggled[req.serverName] = req.enabled;
+      return answer({});
+    }
+    if (req.subtype === "mcp_reconnect") {
+      live.reconnected.push(req.serverName);
+      return answer({});
+    }
     if (req.subtype === "rewind_files") {
       log({ rewind: req });
       return out({
