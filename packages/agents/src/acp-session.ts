@@ -8,6 +8,7 @@
  * permission sidecars say at that moment, then the defaults (ADR 0009, #271).
  * ORCA's own files are refused to both, ahead of any rule (`protectedPaths`, C4-01).
  */
+import type { AgentUsageLimits } from "./hosts/registry.js";
 import { isAbsolute, relative } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
@@ -85,6 +86,13 @@ import {
 } from "./session.js";
 
 export interface OpenSessionOptions {
+  /**
+   * Called with the usage limits of the login the agent runs on whenever the session learns them
+   * (#1179), or `null` once what it reported no longer holds. Only a session that can read them
+   * calls it (the Codex app-server driver, for a ChatGPT login); the engine keeps them as the
+   * agent's, for its card and for a workflow's usage hold.
+   */
+  onUsageLimits?: ((limits: AgentUsageLimits | null) => void) | undefined;
   /**
    * The session may not change the workspace (#1176): the step runs the agent's own code review.
    * A session factory opens such a session read-only or refuses it; an ACP session has no

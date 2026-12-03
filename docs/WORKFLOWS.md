@@ -689,6 +689,30 @@ outcome is unknown stops the session at once. A session can also resume a thread
 history is replayed as session updates, and a thread that cannot be resumed starts a new one
 unless recovery is required.
 
+A session can also branch a thread or take it back (#1175). Opened with `fork` (the source's
+thread id, the fixed turn the fork keeps history up to, the source's workspace and every root it
+could write, and the caller's check of authority for that history), it starts from `thread/fork`:
+the new thread keeps the source's turns up to and including that turn, whatever the source did
+since, and goes on independently; the source never sees the fork's turns. The caller's check is
+asked for that fixed boundary three times, against authority as it is each time: before the
+app-server starts, right before Codex copies the history, and before any of it is published. A
+fork is refused before Codex is asked to copy anything when it names no boundary, when its
+workspace is in or around any of the source's roots, when a root on either side cannot be
+resolved, when the source's roots are not given, or when the check refuses; and after, with none
+of the copied history published, when the roots Codex reports for the fork meet the source's, the
+fork does not end at the boundary, or the last check refuses. This keeps the two workspaces
+apart and nothing more: the machine's shared `/tmp` and `$TMPDIR`, which any thread may write,
+are left out of the comparison and are **not** isolated between a fork and its source. A fork is
+never turned into a fresh thread. A session's `workspaceRoots` are the roots
+it reported at the open, and its `forkPoint` is its thread's last turn that is not running, so
+read before a step's first turn it names the context the step began with. `rewindConversation`
+takes the session's thread back to such a point with `thread/revert`, dropping every later turn
+from what the model sees next, and counts only when Codex then answers for this thread and its
+history, read back, ends right before the dropped turn; anything else stops the session. **It does
+not restore files**: Codex 0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is
+a conversation rewind only. It is refused while a turn runs (Codex itself would accept it), no
+prompt starts while it runs, and words held for the next prompt are dropped with the turns.
+
 An `ask` is routed to the `humanInput` channel above, or upstream when ORCA runs as an ACP
 agent. **An `ask` nobody can answer is refused, never parked**: a permission cannot outlive
 the agent session that raised it, so `pause` cancels it, `auto` refuses it, and either way
@@ -849,6 +873,33 @@ fix:
   they use. An ordinary step of the same agent still gets them.
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
+
+## Usage holds (`usageLimits`)
+
+A workflow can hold an agent step before it starts while its agent's login is low on usage
+(#1179). With `usageLimits.holdBelowPercentLeft`, each agent step (a code review step too) first
+checks the usage windows its agent last reported. When a window has less than that share left,
+the step is held and the person is asked, as at a gate:
+
+```yaml
+id: refactor
+name: Refactor
+usageLimits:
+  holdBelowPercentLeft: 20   # hold while any window of the agent's login has under 20% left
+```
+
+- The question names the window, how much is left and when it resets. **Start the step now**
+  (`start`) starts it; **Stop the step** (`stop`) fails it with `CANCELLED`, and it is not retried.
+  A run in pause mode parks on the question and asks once: the resumed attempt takes the answer,
+  before it looks at the usage again (a stop holds even when the window has reset meanwhile). The
+  answer serves only the next attempt of that step, for the same agent and threshold.
+  An unattended run (`humanInput: auto`) answers `start`, as it passes a gate.
+- The limits are the last ones the agent's sessions reported, kept for the agent (the Agents
+  surface shows them on its card). Only the Codex app-server driver reports them today, and only
+  for a ChatGPT login (an API key has no usage windows). An agent that has reported none, or a
+  window whose reset time has passed, holds nothing; the first step after the daemon starts is
+  never held, since no session has reported yet.
+- The hold reads; it never changes the account, buys credits or picks another agent.
 
 ## Agent session caps
 
