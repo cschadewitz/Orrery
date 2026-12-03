@@ -11,6 +11,16 @@
  * Nothing else: the agent's `x-api-key` or `authorization` is its gateway token, and stays
  * here. A query string is not sent either; the gateway does not pass one on.
  *
+ * **What a call is said to be for.** A backend that is given a run (`run`, the run's key)
+ * names, with every call it hands over, the run and the benchmark request the call was made
+ * in, as the gateway attributes it: a mark (`markOf`), in the header the proxy reads it from
+ * and sends nowhere (`MARK_HEADER`). A call made while no request was running names the run
+ * alone. The agent chooses none of it: its own header of that name is not sent on, like every
+ * header that is not on the provider's list. The proxy keeps what the calls of each mark cost
+ * by its own measure, so that what a run's requests cost can be read from the proxy's file and
+ * not only from the harness's readings of a running total. A backend that is given no run
+ * names nothing.
+ *
  * **What comes back.** The proxy's answer, whole: its status and its body, or, for an answer
  * that is a stream, its events in their order. The gateway sends an answer when it has all of
  * it, so an agent that asked for a stream gets every event at once, at the end. A refusal of
@@ -54,7 +64,7 @@
 import { once } from "node:events";
 import { request } from "node:http";
 
-import { PROVIDERS, UPSTREAM_IDLE_MS } from "./provider-proxy.js";
+import { MARK_HEADER, PROVIDERS, UPSTREAM_IDLE_MS, isMark } from "./provider-proxy.js";
 
 const MAX_ANSWER_BYTES = 64 * 1024 * 1024;
 /** The longest wait a timer holds; a longer one would end at once. */
@@ -117,13 +127,25 @@ function read(rules, answer) {
 }
 
 /**
+ * What a call is marked as for a proxy: the run it was made in, by the run's key (`{ task,
+ * configuration, arm, seed }`), and the id of the request it was made in, or the run alone
+ * where `request` is null. Every part is a lower-case id or a whole number, so the parts are
+ * read back from a mark without doubt.
+ */
+export const markOf = ({ task, configuration, arm, seed }, request = null) =>
+  [task, configuration, arm, String(seed), ...(request === null ? [] : [request])].join("/");
+
+/**
  * A backend for the agents of one provider. `socketPath` is the socket file of that provider's
  * proxy; `answerTimeoutMs` and `bodyTimeoutMs` are the two limits of a call, in milliseconds.
- * Returns `{ name, handle, counts }`.
+ * `run`, where given, is `{ key, requests }`: the key of the run the calls are made in and the
+ * ids of its requests in their order, by which each call is marked. Returns `{ name, handle,
+ * counts }`.
  */
 export function hostedBackend({
   provider,
   socketPath,
+  run = null,
   answerTimeoutMs = ANSWER_TIMEOUT_MS,
   bodyTimeoutMs = BODY_TIMEOUT_MS,
 }) {
@@ -134,16 +156,28 @@ export function hostedBackend({
   for (const [name, limit] of Object.entries({ answerTimeoutMs, bodyTimeoutMs }))
     if (!Number.isInteger(limit) || limit <= 0 || limit > MAX_TIMER_MS)
       throw new Error(`${name} needs a positive whole number of milliseconds that a timer can hold`);
+  // What a call is marked as, by the index of the request it was made in. Each part is one
+  // name and each mark is a mark, or this is no backend: a part with a `/` in it would be read
+  // back as two, and a call that the proxy refuses for its mark is not what a run is for.
+  const ofRun = run === null ? null : markOf(run.key);
+  const ofRequest = run === null ? [] : run.requests.map((id) => markOf(run.key, id));
+  if (run !== null) {
+    const { task, configuration, arm, seed } = run.key;
+    const named = [task, configuration, arm, ...run.requests].every((part) => isMark(part) && !part.includes("/"));
+    if (!named || !Number.isSafeInteger(seed) || ![ofRun, ...ofRequest].every(isMark))
+      throw new Error("the run's key and requests do not make a mark each");
+  }
   const counted = { sent: 0, started: 0, complete: 0 };
 
   return {
     name: `hosted ${provider}`,
-    async handle({ path, headers, body, signal }) {
+    async handle({ path, headers, body, signal, requestIndex = -1 }) {
       if (signal?.aborted) throw new Error(`a call was cancelled before it was handed to the ${provider} proxy`);
       const sent = JSON.stringify(body);
       const forward = { "content-type": "application/json", "content-length": Buffer.byteLength(sent) };
       for (const name of rules.requestHeaders)
         if (name !== "content-type" && typeof headers?.[name] === "string") forward[name] = headers[name];
+      if (ofRun !== null) forward[MARK_HEADER] = ofRequest[requestIndex] ?? ofRun;
       // A connection of its own for every call, so that no answer is read from another call's.
       const call = request({ socketPath, path, method: "POST", headers: forward, agent: false });
       // What this backend ends a call for is said where the call is awaited; nothing is left to throw here.

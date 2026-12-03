@@ -22,8 +22,14 @@ import { childBundle } from "@orca/testing/child-bundle";
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { ceilingReached, refusedForCeiling, runBenchmark } from "../benchmarks/memory/harness.js";
-import { countProblems, eventsOf, hostedBackend } from "../benchmarks/memory/hosted-backend.js";
-import { SPEND_CEILING, startStandInProxy, worstCaseMicroUsd } from "../benchmarks/memory/provider-proxy.js";
+import { countProblems, eventsOf, hostedBackend, markOf } from "../benchmarks/memory/hosted-backend.js";
+import {
+  MARK_HEADER,
+  SPEND_CEILING,
+  isMark,
+  startStandInProxy,
+  worstCaseMicroUsd,
+} from "../benchmarks/memory/provider-proxy.js";
 import { stable, validateReport } from "../benchmarks/memory/report.js";
 import { STAND_IN_MODEL, standInModel } from "../benchmarks/memory/stand-in/model.js";
 
@@ -543,6 +549,85 @@ describe("the gateway's backend for a hosted model", () => {
     expect(second.counts()).toEqual({ sent: 1, started: 1, complete: 0 });
   });
 
+  it("marks every call with its run and the request the gateway says is running, and takes no mark from an agent", async () => {
+    const upstream = await provider(() => ({ body: message("model-a") }));
+    const proxy = await proxyFor(upstream);
+    const key = { task: "smoke", configuration: "hosted", arm: "no-memory", seed: 3 };
+    const backend = hostedBackend({
+      provider: "anthropic",
+      socketPath: proxy.socketPath,
+      run: { key, requests: ["r1", "r2"] },
+    });
+    const { gateway, ask } = await gatewayFor(backend);
+    // What an agent says of its own call is not what the call is marked as, here or anywhere.
+    const own = { headers: { [MARK_HEADER]: "another/run/altogether/0/r1" } };
+    // The first request, the second twice, no request, and the index of a request the run has not.
+    for (const index of [0, 1, 1, -1, 2]) {
+      gateway.setRequest(index);
+      expect((await ask(CALL, own)).status).toBe(200);
+    }
+    /** What one answer with `USAGE` costs at `PRICES`: 4000 + 2000 + 40 + 150 + 320. */
+    const COST = 6510;
+    const state = proxy.state();
+    expect(state.marks).toEqual({
+      "smoke/hosted/no-memory/3/r1": { calls: 1, costMicroUsd: COST },
+      "smoke/hosted/no-memory/3/r2": { calls: 2, costMicroUsd: 2 * COST },
+      // A call in no request of the run is the run's, and no request's.
+      "smoke/hosted/no-memory/3": { calls: 2, costMicroUsd: 2 * COST },
+    });
+    expect(state.unmarked).toEqual({ calls: 0, costMicroUsd: 0 });
+    expect(state.spentMicroUsd).toBe(5 * COST);
+    // The marks are the proxy's to read: the provider gets none, the agent's own included.
+    expect(upstream.seen).toHaveLength(5);
+    for (const got of upstream.seen) expect(got.headers[MARK_HEADER]).toBeUndefined();
+    expect(JSON.stringify(upstream.seen)).not.toContain("altogether");
+
+    // A backend that is given no run names nothing, whatever the agent says.
+    const bare = await proxyFor(upstream);
+    const unmarked = await gatewayFor(hostedBackend({ provider: "anthropic", socketPath: bare.socketPath }));
+    expect((await unmarked.ask(CALL, own)).status).toBe(200);
+    expect(bare.state()).toMatchObject({ marks: {}, unmarked: { calls: 1, costMicroUsd: COST } });
+  });
+
+  it("makes a mark of a run's key and a request's id, and is no backend for a run that makes none", () => {
+    const key = { task: "preference-changelog", configuration: "claude-single", arm: "agent-memory", seed: 0 };
+    expect(markOf(key)).toBe("preference-changelog/claude-single/agent-memory/0");
+    expect(markOf(key, "r2")).toBe("preference-changelog/claude-single/agent-memory/0/r2");
+    expect(markOf({ ...key, seed: 12 }, "r10")).toBe("preference-changelog/claude-single/agent-memory/12/r10");
+    for (const mark of [markOf(key), markOf(key, "r2")]) expect(isMark(mark)).toBe(true);
+    // Two runs, or two requests of one, never make the same mark: every part is a whole id.
+    const marks = [
+      markOf(key),
+      markOf(key, "r1"),
+      markOf({ ...key, seed: 1 }),
+      markOf({ ...key, arm: "no-memory" }),
+      markOf({ ...key, task: "preference", configuration: "changelog-claude-single" }),
+    ];
+    expect(new Set(marks).size).toBe(marks.length);
+
+    const made = (run) => () => hostedBackend({ provider: "anthropic", socketPath: "/tmp/s", run });
+    expect(made({ key, requests: ["r1", "r2"] })).not.toThrow();
+    expect(made({ key, requests: [] })).not.toThrow();
+    for (const run of [
+      { key: { ...key, task: "Preference" }, requests: ["r1"] },
+      { key: { ...key, arm: "agent/memory" }, requests: ["r1"] },
+      { key: { ...key, configuration: "" }, requests: ["r1"] },
+      { key: { ...key, seed: -1 }, requests: ["r1"] },
+      { key: { ...key, seed: 1.5 }, requests: ["r1"] },
+      { key: { ...key, seed: "0" }, requests: ["r1"] },
+      { key: { ...key, seed: 2 ** 53 }, requests: ["r1"] },
+      { key: { ...key, task: 7 }, requests: ["r1"] },
+      { key, requests: ["r1", "R2"] },
+      { key, requests: ["r1", "r/2"] },
+      { key, requests: [""] },
+      { key: { ...key, task: "a".repeat(600) }, requests: [] },
+      // Each part a name, and the whole of them longer than a mark is.
+      { key: { ...key, task: "a".repeat(300), configuration: "b".repeat(300) }, requests: [] },
+      { key: { ...key, task: "a".repeat(480) }, requests: ["r1", "r".repeat(40)] },
+    ])
+      expect(made(run)).toThrow("the run's key and requests do not make a mark each");
+  });
+
   it("is made only for a known provider, an absolute socket path and limits that are whole milliseconds", () => {
     expect(() => hostedBackend({ provider: "elsewhere", socketPath: "/tmp/s" })).toThrow('no provider "elsewhere"');
     expect(() => hostedBackend({ provider: "constructor", socketPath: "/tmp/s" })).toThrow(/no provider/);
@@ -751,6 +836,19 @@ describe("a run that is given a proxy", () => {
       expect(costs.every((cost) => Number.isInteger(cost) && cost > 0)).toBe(true);
       expect(costs.reduce((sum, cost) => sum + cost, 0)).toBe(state.spentMicroUsd);
       expect(run.totals.costMicroUsd).toBe(state.spentMicroUsd);
+      // The proxy's own account of what each request's calls cost, under the mark of the run
+      // and the request, is the cost the report gives the request: every call of the run was
+      // made in one of its requests, and each cost what the proxy measured for it.
+      const marks = Object.fromEntries(
+        run.requests.map((request) => [
+          markOf(run.key, request.id),
+          { calls: request.modelCalls, costMicroUsd: request.costMicroUsd },
+        ]),
+      );
+      expect(Object.keys(marks)).toHaveLength(run.requests.length);
+      expect(Object.keys(marks)[0]).toBe(`smoke/hosted/no-memory/3/${run.requests[0].id}`);
+      expect(state.marks).toEqual(marks);
+      expect(state.unmarked).toEqual({ calls: 0, costMicroUsd: 0 });
       // At $1 and $2 a million tokens the cost is bounded by the tokens the gateway counted,
       // and differs from it only by the rounding up of each call.
       const { input, output } = run.totals.tokens;
@@ -768,6 +866,12 @@ describe("a run that is given a proxy", () => {
       expect(again.runs[0].calls).toEqual(run.calls);
       expect(proxy.state().forwarded).toBe(2 * sent);
       expect(proxy.state().spentMicroUsd).toBe(2 * run.totals.costMicroUsd);
+      // A run of the same key is marked the same, so the proxy has counted both under its marks.
+      expect(proxy.state().marks).toEqual(
+        Object.fromEntries(
+          Object.entries(marks).map(([mark, of]) => [mark, { calls: 2 * of.calls, costMicroUsd: 2 * of.costMicroUsd }]),
+        ),
+      );
     },
     2 * RUN_TIMEOUT,
   );

@@ -135,13 +135,30 @@ once per provider by the workflow's account, in the only step whose `env:` names
   (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01), so a call that names no
   place is not a call at the pinned price.
 - It logs counts and totals. It never logs a header or a body.
+- It keeps what the calls of each run's requests cost, by its own measure. A caller may say
+  what a call is for in one header (`x-orca-bench-mark`): a mark, which is lower-case names
+  joined by `/`. The proxy sends the header nowhere, since it is not on the list it forwards,
+  and does not know what a mark means. For each mark it keeps how many calls that named it
+  were forwarded and what their whole answers cost by their usage, in the way it keeps them
+  for each model, and the same for the calls that named none. A reservation that was kept as
+  spend is under no mark: it is a bound and no measurement. A call that names something that
+  is no mark is not forwarded, and neither is one that would be the first of more marks than
+  the proxy keeps (4096), so what it writes after every call stays bounded.
 
 **The harness and the gateway** run as the workflow's account, in the runner's own process and
 mount namespaces, joined to the sandbox's network namespace and to nothing else of it. So they
 listen and call on the sandbox's loopback, and the agents' account cannot see them as
 processes, signal them, trace them or write their files. The gateway stays what it is: the
 per-agent routes, the metering and the leak detector's view. Its hosted backends forward to a
-proxy's socket and hold no key. An agent is still given its gateway route's URL and token where
+proxy's socket and hold no key. Each marks every call it hands over with the run's key
+(task, configuration, arm and seed) and the id of the request the gateway says is running, or
+with the run alone where none is. The agent chooses none of that: a header of its own by that
+name is not sent on. So a proxy's last state says what each request of each run cost, by the
+proxy's measure of the calls that were marked for it. Which mark a call carries is the word of
+the workflow's account, which runs the gateway. What the calls of a mark cost is the proxy's.
+Nothing judges a report by those figures yet: a request's cost in a report is still what the
+harness read from the proxy's running total as the request ended, and holding each request
+against the proxy's own figure for it is a step of its own (#1392). An agent is still given its gateway route's URL and token where
 it expects a base URL and a key, so no agent configuration holds a provider key either. The
 harness starts the daemon through the launcher, and reaches it over the same RPC as today.
 
