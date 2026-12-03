@@ -169,6 +169,10 @@ export function installAppearance(
       ...(patch.canvases === undefined ? {} : { canvases: mergeCanvases(patch.canvases) }),
       // Notification tiers (#1359): main reads the file on every decision, this keeps preferences() current.
       ...(patch.alerts === undefined ? {} : { alerts: mergeAlerts(patch.alerts) }),
+      // Experimental features (#1225): main reads them at its next start; this keeps preferences() current.
+      ...(patch.experimental?.["tailnet-hosts"] === undefined
+        ? {}
+        : { experimental: { ...current.experimental, "tailnet-hosts": patch.experimental["tailnet-hosts"] } }),
     };
     if (patch.theme !== undefined) applyTheme(doc.documentElement, patch.theme);
     if (patch.density !== undefined) applyDensities(doc, current.density);

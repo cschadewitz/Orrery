@@ -36,6 +36,16 @@ import {
  * promises, and a client that has to hide a button needs the first one.
  */
 import {
+  RUNS_CONTROL_SESSION_METHOD,
+  RUNS_LIVE_SESSION_METHOD,
+  RunsControlSessionParamsSchema,
+  RunsLiveSessionParamsSchema,
+  type RunsControlSessionParams,
+  type RunsControlSessionResult,
+  type RunsLiveSessionParams,
+  type RunsLiveSessionResult,
+} from "@orca/protocol";
+import {
   CONFIG_APPLY_METHOD,
   ConfigApplyParamsSchema,
   type ConfigApplyParams,
@@ -810,6 +820,18 @@ export const runsCancel: Method<RunsCancelParams, RunsCancelResult> = {
   handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor),
 };
 
+/** `runs.liveSession` (#1144): a running step's live session and its diagnostics. */
+export const runsLiveSession: Method<RunsLiveSessionParams, RunsLiveSessionResult> = {
+  params: RunsLiveSessionParamsSchema,
+  handle: (params, ctx) => control(ctx).liveSession(params),
+};
+
+/** `runs.controlSession` (#1144): one live control on a running step's session. */
+export const runsControlSession: Method<RunsControlSessionParams, RunsControlSessionResult> = {
+  params: RunsControlSessionParamsSchema,
+  handle: (params, ctx) => control(ctx).controlSession(params, ctx.mutationActor),
+};
+
 /** `runs.recovery` (#357): how this run could be recovered. Read-only. */
 /** `runs.dryRunReport` (#183): what a dry run did. A read. */
 export const runsDryRunReport: Method<RunsDryRunReportParams, RunsDryRunReportResult> = {
@@ -1053,6 +1075,8 @@ export const controlMethods: MethodTable = {
   [INPUTS_ANSWER_METHOD]: inputsAnswer,
   [RUNS_RESUME_METHOD]: runsResume,
   [RUNS_CANCEL_METHOD]: runsCancel,
+  [RUNS_LIVE_SESSION_METHOD]: runsLiveSession,
+  [RUNS_CONTROL_SESSION_METHOD]: runsControlSession,
   [RUNS_START_METHOD]: runsStart,
   [RUNS_REVIEW_EFFECT_METHOD]: runsReviewEffect,
   [RUNS_RESTORE_FILES_METHOD]: runsRestoreFiles,
@@ -1103,7 +1127,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: RemotesBindingParamsSchema,
       handle: async (p: z.infer<typeof RemotesBindingParamsSchema>) => remotes.binding(p),
     };
-    // #1229 (2.21): with the incubating flag only, like the bindings it reads.
+    // #1229 (2.21): with the experimental flag only, like the bindings it reads.
     if (featureEnabled("tailnet-hosts"))
       table[REMOTES_TAILNET_BINDING_METHOD] = {
         params: RemotesBindingParamsSchema,

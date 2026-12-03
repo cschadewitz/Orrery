@@ -71,6 +71,48 @@ export interface AgentHealth {
   consecutiveFailures: number;
   /** Why the last handshake failed. Kept only while `down`. */
   lastError?: { code: string; message: string };
+  /**
+   * The usage limits of the login the agent runs on, as its last session reported them (#1179).
+   * Absent until a session reports some, and once one says what it reported no longer holds.
+   * A handshake leaves them as they are: they describe the login, not the connection.
+   */
+  usageLimits?: AgentUsageLimits;
+}
+
+/** One usage window of an agent's login (#1179): how much of it is used, and when it starts over. */
+export interface AgentUsageWindow {
+  /** What a person calls it: "5-hour window", "weekly window", with the limit's name when it has one. */
+  name: string;
+  usedPercent: number;
+  windowDurationMins: number | null;
+  /** ISO time the window resets; null when the agent did not say. */
+  resetsAt: string | null;
+}
+
+/** An agent login's usage limits as last reported (#1179). */
+export interface AgentUsageLimits {
+  /** When the agent reported them. */
+  observedAt: string;
+  /** The login's plan, when the agent names one (`pro`, `plus`, ...). */
+  plan?: string;
+  windows: AgentUsageWindow[];
+}
+
+/**
+ * The windows of `limits` that have less than `percentLeft` percent left and have not reset by
+ * `now` (ms), lowest first: what a usage hold is about (#1179). A window whose reset time has
+ * passed is known to have started over, so it holds nothing.
+ */
+export function usageWindowsBelow(
+  limits: AgentUsageLimits | undefined,
+  percentLeft: number,
+  now: number,
+): AgentUsageWindow[] {
+  if (!limits) return [];
+  return limits.windows
+    .filter((w) => !(w.resetsAt !== null && Date.parse(w.resetsAt) <= now))
+    .filter((w) => 100 - w.usedPercent < percentLeft)
+    .sort((a, b) => b.usedPercent - a.usedPercent);
 }
 
 /** Recording the two ends of one handshake, with the round trip measured by the tracker. */
@@ -166,6 +208,7 @@ export class AgentHealthTracker {
       lastSeenAt: at,
       roundTripMs,
       consecutiveFailures: 0,
+      ...(prior?.usageLimits ? { usageLimits: prior.usageLimits } : {}),
     };
     this.byAgent.set(agentId, health);
     return this.changed(health);
@@ -184,7 +227,21 @@ export class AgentHealthTracker {
       ...(prior.roundTripMs !== undefined ? { roundTripMs: prior.roundTripMs } : {}),
       consecutiveFailures: prior.consecutiveFailures + 1,
       lastError: { code, message },
+      ...(prior.usageLimits ? { usageLimits: prior.usageLimits } : {}),
     };
+    this.byAgent.set(agentId, health);
+    return this.changed(health);
+  }
+
+  /**
+   * A session reported the usage limits of the agent's login (#1179), or (`null`) that what it
+   * reported no longer holds. Listeners hear it, so a card shows the limits as they move; an agent
+   * never contacted in this process gets health of its own, still `unknown`.
+   */
+  recordUsageLimits(agentId: string, limits: AgentUsageLimits | null): AgentHealth {
+    const prior = this.byAgent.get(agentId) ?? unknownHealth(agentId);
+    const { usageLimits: _dropped, ...rest } = prior;
+    const health: AgentHealth = limits ? { ...rest, usageLimits: limits } : rest;
     this.byAgent.set(agentId, health);
     return this.changed(health);
   }

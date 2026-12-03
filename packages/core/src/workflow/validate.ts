@@ -195,8 +195,12 @@ function validateNode(
       capabilities?: CapabilityScope | undefined;
     },
     sub: string,
+    noPrompt?: "review" | "command",
   ) => {
-    if (!o.template && !o.prompt) err("agent step needs a 'template' id or an inline 'prompt'", sub);
+    // A code review step (#1176) or a command step (#1180) sends no prompt.
+    const what = noPrompt === "review" ? "a code review step (review)" : "a command step (command)";
+    if (noPrompt && (o.template || o.prompt)) err(`${what} sends no prompt: remove 'template' and 'prompt'`, sub);
+    if (!noPrompt && !o.template && !o.prompt) err("agent step needs a 'template' id or an inline 'prompt'", sub);
     if (o.template && o.prompt) err("agent step must not set both 'template' and 'prompt'", sub);
     if (o.template && ctx.hasTemplate && !ctx.hasTemplate(o.template))
       err(`template '${o.template}' is not registered`, `${sub}.template`);
@@ -230,7 +234,7 @@ function validateNode(
   };
   switch (n.type) {
     case "agent":
-      checkAgentPrompt(n, "");
+      checkAgentPrompt(n, "", n.review ? "review" : n.command ? "command" : undefined);
       checkVars(n.vars);
       for (const [name, input] of Object.entries(n.secretEnv ?? {}))
         if (ctx.launchInputs?.fields[input]?.type !== "secret")
@@ -265,6 +269,26 @@ function validateNode(
           if (roles.has(s.role)) err(`role '${s.role}' is defined as a subagent twice`, `.subagents[${i}].role`);
           roles.add(s.role);
         });
+      }
+      if (n.review) {
+        // The review is the whole turn, read-only: nothing to render into a prompt, no files written.
+        if (n.inputs.length) err("a code review step (review) sends no prompt, so it takes no inputs", ".inputs");
+        if (n.produces.length)
+          err("a code review step (review) cannot write, so it has no deliverables (produces)", ".produces");
+        if (n.output)
+          err("a code review step (review) records its findings; it takes no typed result (output)", ".output");
+        if (n.completion.mode !== "turn-end")
+          err("a code review step (review) needs completion.mode 'turn-end'", ".completion.mode");
+      }
+      if (n.command) {
+        // The command is the whole step: no prompt to render, nothing else asked of the agent.
+        if (n.review) err("a step is a command step (command) or a code review step (review), not both", ".command");
+        if (n.inputs.length) err("a command step (command) sends no prompt, so it takes no inputs", ".inputs");
+        if (n.produces.length)
+          err("a command step (command) records its output; it has no deliverables (produces)", ".produces");
+        if (n.output) err("a command step (command) records its output; it takes no typed result (output)", ".output");
+        if (n.completion.mode !== "turn-end")
+          err("a command step (command) needs completion.mode 'turn-end'", ".completion.mode");
       }
       // artifact-present only ever waits for *required* deliverables; with none there is nothing to
       // watch and the step silently behaves like turn-end.

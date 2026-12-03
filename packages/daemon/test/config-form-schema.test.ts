@@ -30,7 +30,7 @@ describe("authoritative rich configuration metadata", () => {
       kind: "scalar",
       visibility: "non-secret",
       acceptsAbsent: true,
-      field: { path: "agents[].driver", type: "enum", enum: ["acp", "claude-agent-sdk"] },
+      field: { path: "agents[].driver", type: "enum", enum: ["acp", "claude-agent-sdk", "codex-app-server"] },
     });
     if (driver?.kind !== "scalar") throw new Error("driver");
     expect(driver.field.help).toMatch(/experimental/);

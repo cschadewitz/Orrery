@@ -72,7 +72,23 @@ question tools can be added per agent once their behaviour is pinned.
 On the Claude Agent SDK driver (`driver: claude-agent-sdk`), Claude's `AskUserQuestion` is put to
 a person as the same form Claude's ACP adapter sends, with the same rules, and the answer fills in
 the tool's input (#1135, `docs/agents/claude-agent-sdk.md`). The Codex app-server route handles
-questions separately (#1170).
+questions separately (#1170), with the same card and the same rules. On the Codex app-server route:
+
+- Codex's `item/tool/requestUserInput` becomes one form for all of a call's questions: a choice
+  per question with options (and an "Other" box when Codex offers one), a text box for a
+  question without options, nothing required. The answer reaches Codex as the picked label and
+  any typed text as `user_note: <text>`, as Codex's own terminal UI answers. A decline, no
+  answer, a turn that ended, or a non-blocking question whose time ran out answers nothing.
+  A question that asks for a secret is never shown. Codex offers its question tool outside Plan
+  mode only because ORCA turns it on, and only where somebody can be asked.
+- An MCP server's own form (`mcpServer/elicitation/request` in `form` mode, not Codex's ask
+  about running a tool) is shown from one of the agent's configured servers only, in a live
+  turn, prefixed with the server's name, and only while the one call of that server Codex started in
+  that turn still runs. With no such call, or several running at once, it is declined. A URL elicitation is declined.
+- A person's answer counts only while its request is still open: the turn has not ended or been
+  cancelled, Codex has not resolved the request itself (`serverRequest/resolved`), and, for a
+  form, the server's call still runs. This is checked again in the same tick the answer is
+  written to Codex; a request retired before then gets the no-answer result instead.
 
 ## For clients
 

@@ -13,7 +13,7 @@
  * A push only moves a branch forward: a ref the host has at a commit the pushed one does not
  * descend from is refused, never overwritten. Fetching runs no hook on the host.
  *
- * Behind the incubating `tailnet-hosts` flag: nothing calls it while the flag is off.
+ * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, statSync } from "node:fs";

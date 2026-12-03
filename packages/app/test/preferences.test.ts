@@ -171,4 +171,18 @@ describe("preferences", () => {
     expect(file.write({ updates: { automatic: true } }).updates.automatic).toBe(true);
     expect(() => file.write({ updates: { automatic: "yes" } })).toThrow();
   });
+
+  it("keeps the app's experimental opt-ins by flag, absent until one is set, and refuses other names (#1225)", () => {
+    const file = new PreferencesFile(join(dir, "experimental", "preferences.json"));
+    expect(file.write({ theme: "dark" }).experimental).toBeUndefined();
+    expect(file.write({ experimental: { "tailnet-hosts": true } })).toMatchObject({
+      theme: "dark",
+      experimental: { "tailnet-hosts": true },
+    });
+    expect(file.write({ experimental: {} }).experimental).toEqual({ "tailnet-hosts": true });
+    expect(new PreferencesFile(file.path).read().experimental).toEqual({ "tailnet-hosts": true });
+    expect(file.write({ experimental: { "tailnet-hosts": false } }).experimental).toEqual({ "tailnet-hosts": false });
+    expect(() => file.write({ experimental: { "claude-agent-sdk": true } })).toThrow();
+    expect(() => file.write({ experimental: { "tailnet-hosts": "yes" } })).toThrow();
+  });
 });

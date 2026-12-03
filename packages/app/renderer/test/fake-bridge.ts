@@ -161,6 +161,8 @@ export type MethodName =
   | "runs.recovery"
   | "runs.reviewEffect"
   | "runs.restoreFiles"
+  | "runs.liveSession"
+  | "runs.controlSession"
   | "recoveryIntents.list"
   | "recoveryIntents.start"
   | "recoveryIntents.finish"
@@ -220,6 +222,12 @@ export interface Handlers {
   "runs.restoreFiles": (
     params: import("@orca/protocol").RunsRestoreFilesParams,
   ) => Answer<import("@orca/protocol").RunsRestoreFilesResult>;
+  "runs.liveSession": (
+    params: import("@orca/protocol").RunsLiveSessionParams,
+  ) => Answer<import("@orca/protocol").RunsLiveSessionResult>;
+  "runs.controlSession": (
+    params: import("@orca/protocol").RunsControlSessionParams,
+  ) => Answer<import("@orca/protocol").RunsControlSessionResult>;
   "recoveryIntents.list": (params: { runId: string }) => Answer<RecoveryIntentView[]>;
   "recoveryIntents.start": (params: { runId: string; checkpoint: string }) => Answer<RecoveryIntentOutcome>;
   "recoveryIntents.finish": (params: { id: string }) => Answer<RecoveryIntentOutcome>;
@@ -560,6 +568,9 @@ const defaults: Handlers = {
   "runs.recovery": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   "runs.reviewEffect": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   "runs.restoreFiles": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
+  /* Live session controls (#1144) are not in the fixture daemon's `hello.methods` either. */
+  "runs.liveSession": () => ok({ session: null, asOf: AS_OF }),
+  "runs.controlSession": () => err("NOT_SUPPORTED", "no live sessions in the fixture daemon"),
   // Main's journal of unresolved checkpoint attempts: empty unless a test scripts one.
   "recoveryIntents.list": () => ok([]),
   "recoveryIntents.start": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
@@ -885,6 +896,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("runs.reviewEffect", params) as Promise<BridgeResult<import("@orca/protocol").RunsReviewEffectResult>>,
       restoreFiles: (params) =>
         call("runs.restoreFiles", params) as Promise<BridgeResult<import("@orca/protocol").RunsRestoreFilesResult>>,
+      liveSession: (params) =>
+        call("runs.liveSession", params) as Promise<BridgeResult<import("@orca/protocol").RunsLiveSessionResult>>,
+      controlSession: (params) =>
+        call("runs.controlSession", params) as Promise<BridgeResult<import("@orca/protocol").RunsControlSessionResult>>,
     },
     recoveryIntents: {
       list: (params) => call("recoveryIntents.list", params) as Promise<BridgeResult<RecoveryIntentView[]>>,

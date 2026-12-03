@@ -387,6 +387,8 @@ export class LiveHumanInput implements HumanInputPort {
         entry.dispose();
         // The person's note goes with the answer it was written for, and only a delivered one.
         if (delivered && answer.note) entry.originalQuery.answerNote = answer.note;
+        // The person's note goes with the answer it was written beside, to a session that takes it (#1174).
+        if (delivered && answer.note) entry.query.onNote?.(answer.note);
         entry.resolve(delivered ? answer.optionId : undefined);
         return { answerRecorded: true, delivered };
       });

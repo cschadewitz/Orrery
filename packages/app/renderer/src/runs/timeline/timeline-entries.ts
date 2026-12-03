@@ -348,6 +348,11 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return `${subject} prompted the agent, ${event.payload.promptPreview}`;
     case "agent.update":
       return updatesSummary(subject, 1);
+    case "agent.session.controlled":
+      // ORCA's own line for a person's live control (#1144), and who asked when the log says.
+      return event.payload.actor === undefined
+        ? `${subject} session: ${event.payload.record}`
+        : `${subject} session: ${event.payload.record}, by ${event.payload.actor.principalId}`;
     case "agent.permission":
       return `${subject} asked to ${event.payload.title}, ${event.payload.decision}`;
     case "agent.memory.marked":

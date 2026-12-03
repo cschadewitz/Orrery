@@ -12,7 +12,7 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults, releaseAssets } from "@orca/core";
+import { admissionRetryFaults, releaseAssets, setProcessOptIns } from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
@@ -22,6 +22,7 @@ import {
   type DesktopSqliteSwitchOutcome,
 } from "./desktop-sqlite-switch.js";
 import { readOrcaVersion } from "./version.js";
+import { codexAppServerSessionOptions } from "./codex-app-server-factory.js";
 import {
   CheckpointAdmissionService,
   RegisteredRetryClaims,
@@ -39,6 +40,11 @@ import {
   AgentRegistry,
   admitCodexExecGateSession,
   claudePreToolHookScript,
+  codexAppServerRefused,
+  codexAppServerRequested,
+  codexAppServerNotEnabled,
+  CODEX_APP_SERVER_FLAG,
+  openCodexAppServerSession,
   codexExecGateRequested,
   hostIpcCaveat,
   hostIpcInventory,
@@ -74,6 +80,7 @@ import {
 } from "@orca/agents";
 import {
   consoleLogger,
+  silentLogger,
   experimentalOptIns,
   featureEnabled,
   featuresAt,
@@ -269,9 +276,27 @@ export async function loadConfig(
     const config = parseOrcaConfig(raw),
       configDir = dirname(resolve(file));
     await enterConfiguredUpdateBootstrap(configDir, resolve(configDir, config.storeDir));
+    // A command runs with the experimental features its workspace turned on (#1225).
+    setProcessOptIns(experimentalOptIns(config));
     return { config, configDir, configFile: resolve(file) };
   } catch (e) {
     throw new OrcaError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
+  }
+}
+
+/**
+ * The `experimental:` opt-ins of the workspace configuration `cwd` (or `configPath`) names, for a
+ * command that does not otherwise load it (`orca remote add` outside `--pool`, say). None when
+ * there is no configuration or it cannot be read: such a command then runs with the features the
+ * environment turns on (`ORCA_EXPERIMENTAL`), and a workspace it cannot read turns nothing on.
+ */
+export async function workspaceOptIns(cwd: string, configPath?: string): Promise<Record<string, boolean>> {
+  try {
+    const file = configPath ?? (await findConfig(cwd));
+    if (!file) return {};
+    return experimentalOptIns(parseConfigFile(file, await readFile(file, "utf8")));
+  } catch {
+    return {};
   }
 }
 
@@ -390,6 +415,32 @@ export function makeSessionFactory(
       () => undefined,
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
+    // The Codex app-server route is experimental and off by default (#1168): refused before
+    // anything about the agent is looked up or started unless the owner turned it on.
+    if (
+      codexAppServerRequested(options.agent) &&
+      !featureEnabled(CODEX_APP_SERVER_FLAG, { optIns: layout.experimental?.() ?? {} })
+    )
+      throw codexAppServerNotEnabled(options.agent.id);
+    // The Codex app-server driver (#1154): its own route, experimental and not qualified (#1165).
+    // The factory opens it on ORCA's own machine; on an SSH host (#1166) it stays refused until the
+    // route is qualified, and on any other host it is refused. Nothing falls back to ACP. A local
+    // session opens with `codexAppServerSessionOptions(bound, …)` below.
+    if (options.host.spec.type !== "local") {
+      const refused =
+        options.host.spec.type === "ssh"
+          ? codexAppServerRefused(options.agent, "session-factory")
+          : codexAppServerRefused(options.agent, "non-local-host", options.host.spec);
+      if (refused) throw refused;
+    }
+    // A read-only session runs the agent's own code review (#1176); only the Codex app-server
+    // driver opens one, and every other route is refused rather than opened writable.
+    if (options.readOnly && options.agent.driver !== "codex-app-server")
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot run a code review step: only an agent with driver: codex-app-server runs one, read-only`,
+        { agentId: options.agent.id },
+      );
     // The agent's own memory (#1399): set only with project memory on, and only in an agent
     // ORCA starts itself. Its variables go on the session's overrides, so ORCA's hook below
     // builds on them.
@@ -570,6 +621,31 @@ export function makeSessionFactory(
         ...(!sshHost && (options.agent.claudeCode?.prewarm ?? 0) > 0
           ? { spares: { pool: claudeSpares, count: options.agent.claudeCode!.prewarm! } }
           : {}),
+      });
+    }
+    if (options.agent.driver === "codex-app-server") {
+      // With the gate it is the exec gate route (#1171), admitted like the gate's ACP route:
+      // refused, with every reason, until the closed executor has none left.
+      if (codexExecGateRequested(options.agent))
+        admitCodexExecGateSession({
+          agentId: options.agent.id,
+          layout: {
+            configDir: layout.configDir,
+            storeDir: layout.storeDir,
+            configFile: layout.configFile,
+            workspace: options.cwd,
+            additionalDirectories: options.additionalDirectories,
+          },
+          ...(gate ?? {}),
+        });
+      (options.logger ?? silentLogger).warn(
+        "agent runs on the experimental Codex app-server driver, which is not qualified as a guard (#1165)",
+        { agentId: options.agent.id },
+      );
+      return openCodexAppServerSession({
+        ...codexAppServerSessionOptions(bound, readOrcaVersion()),
+        // A delegated run's prompts come from another daemon (#1187): the judge may advise on its task.
+        ...(options.judgePermission && options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
       });
     }
     // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
@@ -841,6 +917,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   const { config, configDir, configFile } = opts.config
     ? { config: opts.config, configDir: opts.configDir ?? cwd, configFile: undefined }
     : await loadConfig(cwd, opts.configPath);
+  // The experimental features this daemon runs with (#1225): `experimental:` waits for a restart.
+  setProcessOptIns(experimentalOptIns(config));
   const firstRunLaunch = process.env.ORCA_FIRST_RUN_LAUNCH;
   delete process.env.ORCA_FIRST_RUN_LAUNCH;
   // The desktop app asks for its store's switch to SQLite on one launch (#339); never inherited.

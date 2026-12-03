@@ -23,8 +23,14 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { OrcaError, type AgentSpec, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
-import { tailnetEnabled } from "@orca/protocol/tailnet";
-import { codexExecGateRefused, nativeToolHookRefused, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { TAILNET_TURN_ON, tailnetEnabled } from "@orca/protocol/tailnet";
+import {
+  codexAppServerRefused,
+  codexExecGateRefused,
+  nativeToolHookRefused,
+  type AgentSession,
+  type OpenSessionOptions,
+} from "@orca/agents";
 import {
   ConnectionProfileSchema,
   SshTunnel,
@@ -103,13 +109,13 @@ export function tailnetOf(remote: RemoteDaemonSpec): { node: string; name: strin
 
 /** The shared connection profile for a configured remote, or why it is not one. */
 export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
-  // A tailnet binding (#1229) is only dialled with the incubating flag on: never ignored, so a
+  // A tailnet binding (#1229) is only dialled with the experimental flag on: never ignored, so a
   // build without it refuses the remote instead of dialling the typed host.
   if (remote.tailnet && !tailnetEnabled())
     throw delegationRefusal(
       remote.id,
       "profile-invalid",
-      `remotes[${remote.id}]: tailnet: binding a remote to a tailnet node is not available in this build`,
+      `remotes[${remote.id}]: tailnet: binding a remote to a tailnet node needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
     );
   const parsed = ConnectionProfileSchema.safeParse({
     id: remote.id,
@@ -332,7 +338,9 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
     if (open.agent.type !== "orca-daemon") return base(open);
     // Config refuses this combination; a spec built another way is refused before any dispatch.
     const refused =
-      nativeToolHookRefused(open.agent, "remote-delegation") ?? codexExecGateRefused(open.agent, "remote-delegation");
+      nativeToolHookRefused(open.agent, "remote-delegation") ??
+      codexExecGateRefused(open.agent, "remote-delegation") ??
+      codexAppServerRefused(open.agent, "remote-delegation");
     if (refused) throw refused;
     if (open.agent.pool !== undefined)
       // The engine opens a pool agent's session with the member its slot was granted on as

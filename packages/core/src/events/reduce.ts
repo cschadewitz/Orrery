@@ -251,6 +251,7 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
     }
     case "agent.update":
     case "agent.file.observed":
+    case "agent.session.controlled":
     case "agent.permission":
     case "agent.memory.marked":
     case "agent.fs.authorized":

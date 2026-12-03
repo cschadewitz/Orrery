@@ -120,6 +120,36 @@ describe("the Agents surface", () => {
     expect(codex.textContent).not.toContain("Round trip");
   });
 
+  it("shows the usage limits an agent's session reported, and none for an agent without them (#1179)", async () => {
+    const withLimits = {
+      ...AGENTS_LIST,
+      agents: AGENTS.map((a) =>
+        a.id === "codex"
+          ? {
+              ...a,
+              usageLimits: {
+                observedAt: AS_OF,
+                plan: "pro",
+                windows: [
+                  { name: "5-hour window", usedPercent: 88, windowDurationMins: 300, resetsAt: AS_OF },
+                  { name: "weekly window", usedPercent: 30, windowDurationMins: 10_080, resetsAt: null },
+                ],
+              },
+            }
+          : a,
+      ),
+    };
+    fake.script({ "agents.list": () => ({ ok: true, result: withLimits }) });
+    renderAgents();
+    await screen.findByText("4 agents on 2 hosts");
+    const codex = card("codex");
+    expect(codex.textContent).toContain("Usage (pro plan)");
+    expect(codex.textContent).toContain("5-hour window");
+    expect(codex.textContent).toContain("88% used, resets");
+    expect(codex.textContent).toContain("30% used");
+    expect(card("claude").querySelector("[data-usage-limits]")).toBeNull();
+  });
+
   it("shows both timestamps, and the round trip and failure count that explain a down card", async () => {
     renderAgents();
     await screen.findByText("4 agents on 2 hosts");

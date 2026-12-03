@@ -78,9 +78,10 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "tailnet-hosts",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1225,
-    summary: "Find, pin and set up remote daemon hosts from the user's own Tailscale tailnet.",
+    summary:
+      "Find, pin and set up remote daemon hosts from the user's own Tailscale tailnet, and group delegation workers in pools.",
   },
 ];
 
@@ -169,7 +170,28 @@ export function featureWarning(name: string): string {
 
 const registry = featureRegistry(FEATURES);
 
-/** Whether the product feature `name` is on (see the stages above). */
-export const featureEnabled = registry.enabled;
+/**
+ * The opt-ins this process was started with: the `experimental:` section of the configuration a
+ * daemon or CLI command loaded, or the desktop app's own preferences. Set once at start, because
+ * `experimental:` is not reloadable (a change to it waits for a restart), so a check anywhere in
+ * the process reads the same answer the process started with. A caller that passes its own
+ * `optIns` is not affected.
+ */
+let processOptIns: Readonly<Record<string, boolean>> = Object.freeze({});
+
+/** Record the opt-ins this process runs with (see `processOptIns`). Only `true` entries count. */
+export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): void {
+  const next: Record<string, boolean> = {};
+  for (const [name, value] of Object.entries(optIns)) if (value === true) next[name] = true;
+  processOptIns = Object.freeze(next);
+}
+
+/**
+ * Whether the product feature `name` is on (see the stages above). Without `optIns` in the
+ * context, an experimental flag reads the opt-ins this process started with.
+ */
+export function featureEnabled(name: string, context: FeatureContext = {}): boolean {
+  return registry.enabled(name, context.optIns === undefined ? { ...context, optIns: processOptIns } : context);
+}
 /** The product's flags at a stage. */
 export const featuresAt = registry.atStage;

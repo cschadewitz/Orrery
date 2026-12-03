@@ -8,7 +8,7 @@
  * verified ssh (#883 part 4): a client credential for this workspace's own principal, scoped
  * to the workflows this config's agents delegate to that remote.
  *
- * With the incubating `tailnet-hosts` flag, `--tailnet` (#1229) takes the server's host keys from
+ * With the experimental `tailnet-hosts` flag, `--tailnet` (#1229) takes the server's host keys from
  * what this computer's tailnet advertises for the remote's host (it must run Tailscale SSH), in
  * place of `--host-key` fingerprints read off its console. Enrollment still checks the key the
  * server presents against them, and refuses on a mismatch.
@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { OrcaError, workflowsDelegatedTo } from "@orca/core";
 import { enrolledCredentialFile, enrollRemote, readRemoteCredential, remoteFiles, remoteProfile } from "@orca/daemon";
 import { workspaceIdentity } from "@orca/store";
-import { advertisedEnrollmentKeys, readTailnet, tailnetEnabled } from "@orca/protocol/tailnet";
+import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orca/protocol/tailnet";
 import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
@@ -100,7 +100,8 @@ export async function enrollConfiguredRemote(
 async function enrollmentHostKeys(ctx: CommandContext, destination: string, node?: string): Promise<string[]> {
   const given = (ctx.flags["host-key"] as string[] | undefined) ?? [];
   if (!ctx.flags.tailnet) return given;
-  if (!tailnetEnabled()) throw new OrcaError("CONFIG_INVALID", "--tailnet is not available in this build.");
+  if (!tailnetEnabled())
+    throw new OrcaError("CONFIG_INVALID", `--tailnet needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
   if (given.length) throw new OrcaError("CONFIG_INVALID", "Pass either --tailnet or --host-key, not both.");
   const read = await readTailnet();
   if (read.state !== "running")

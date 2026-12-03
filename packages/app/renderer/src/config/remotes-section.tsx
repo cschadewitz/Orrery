@@ -10,11 +10,12 @@
  * and a credential only when the person pastes one (where the daemon cannot have the remote
  * issue it, on Windows). Offered only when the daemon lists `remotes.list` and `remotes.enroll`.
  *
- * With the incubating `tailnet-hosts` flag (#1229), a remote is added from this computer's
+ * With the experimental `tailnet-hosts` flag (#1229), a remote is added from this computer's
  * tailnet into the configuration draft (`AddRemoteFromTailnet`), and enrolled with the host keys
  * the tailnet advertises for it in place of a typed fingerprint: main reads them at the moment
  * of the request and refuses when there are none, and the daemon refuses a server that presents
- * any other key.
+ * any other key. With the same flag, the draft's pools are listed under it, where a member is
+ * drained and then removed from its pool (`PoolMembersDraft`, #1237).
  */
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import {
@@ -31,6 +32,7 @@ import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
 import { currentEditorTarget, sameEditorTarget } from "./configuration-adapter.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 import { AddRemoteFromTailnet } from "./remote-add-from-tailnet.js";
+import { PoolMembersDraft } from "./pool-members-draft.js";
 import { onSurfaceRequest, takeRemoteFromTailnetRequest, type RemoteFromTailnetRequest } from "../surface-requests.js";
 
 const sameTarget = (a: ReturnType<typeof currentEditorTarget>, b: ReturnType<typeof currentEditorTarget>) =>
@@ -485,6 +487,8 @@ export function RemotesSection(): JSX.Element | null {
           ))}
         </ul>
       )}
+      {/* Pools are dark behind the same flag as adding from the tailnet (#1237). */}
+      {studio !== undefined && window.orca.remotes?.enrollFromTailnet !== undefined && <PoolMembersDraft />}
     </section>
   );
 }
