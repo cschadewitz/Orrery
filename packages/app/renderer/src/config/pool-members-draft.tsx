@@ -1,5 +1,5 @@
 /**
- * Pools in the configuration draft (#1237, incubating flag `tailnet-hosts`), on Config › Remote
+ * Pools in the configuration draft (#1237, experimental flag `tailnet-hosts`), on Config › Remote
  * daemons: each pool's members, and **Drain**, **Stop draining** and **Remove from pool**, so a
  * host leaves a pool without YAML. Removing is offered only once the member is draining: the
  * pool sends it no new step meanwhile, and a step already bound to it finishes there (Machines

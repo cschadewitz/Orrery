@@ -73,7 +73,10 @@ export class HostWorkflows {
 
   /** The connection now, which must be the profile's. */
   private bound(profileId: string): number {
-    if (!this.deps.enabled()) throw new ConnectionRefusal("Workflows on a server are not available in this build.");
+    if (!this.deps.enabled())
+      throw new ConnectionRefusal(
+        "Workflows on a server are turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+      );
     const focus = this.deps.focus();
     if (focus.profileId !== profileId) throw new ConnectionRefusal("Connect to that profile's server first.");
     return focus.epoch;

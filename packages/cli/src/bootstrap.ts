@@ -11,7 +11,7 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults, releaseAssets } from "@orca/core";
+import { admissionRetryFaults, experimentalOptIns, releaseAssets, setProcessOptIns } from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
@@ -252,9 +252,27 @@ export async function loadConfig(
     const config = parseOrcaConfig(raw),
       configDir = dirname(resolve(file));
     await enterConfiguredUpdateBootstrap(configDir, resolve(configDir, config.storeDir));
+    // A command runs with the experimental features its workspace turned on (#1225).
+    setProcessOptIns(experimentalOptIns(config));
     return { config, configDir, configFile: resolve(file) };
   } catch (e) {
     throw new OrcaError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
+  }
+}
+
+/**
+ * The `experimental:` opt-ins of the workspace configuration `cwd` (or `configPath`) names, for a
+ * command that does not otherwise load it (`orca remote add` outside `--pool`, say). None when
+ * there is no configuration or it cannot be read: such a command then runs with the features the
+ * environment turns on (`ORCA_EXPERIMENTAL`), and a workspace it cannot read turns nothing on.
+ */
+export async function workspaceOptIns(cwd: string, configPath?: string): Promise<Record<string, boolean>> {
+  try {
+    const file = configPath ?? (await findConfig(cwd));
+    if (!file) return {};
+    return experimentalOptIns(parseConfigFile(file, await readFile(file, "utf8")));
+  } catch {
+    return {};
   }
 }
 
@@ -653,6 +671,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   const { config, configDir, configFile } = opts.config
     ? { config: opts.config, configDir: opts.configDir ?? cwd, configFile: undefined }
     : await loadConfig(cwd, opts.configPath);
+  // The experimental features this daemon runs with (#1225): `experimental:` waits for a restart.
+  setProcessOptIns(experimentalOptIns(config));
   const firstRunLaunch = process.env.ORCA_FIRST_RUN_LAUNCH;
   delete process.env.ORCA_FIRST_RUN_LAUNCH;
   // The desktop app asks for its store's switch to SQLite on one launch (#339); never inherited.

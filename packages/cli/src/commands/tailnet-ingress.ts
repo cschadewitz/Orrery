@@ -5,7 +5,7 @@
  * The ingress is enabled only when every condition holds; otherwise `orca serve` refuses to
  * start rather than starting without the listener that was asked for:
  *
- * - the incubating `tailnet-hosts` flag is on;
+ * - the experimental `tailnet-hosts` flag is on;
  * - token authentication (never `--unauthenticated-loopback`);
  * - the running `tailscaled` (which terminates HTTPS for serve) is a vetted release build
  *   (`VETTED_INGRESS_TAILSCALE`) and the CLI is the same release, read with
@@ -20,6 +20,7 @@ import {
   checkIngressTailscale,
   execRunner,
   TAILSCALE_CLI,
+  TAILNET_TURN_ON,
   tailnetEnabled,
   tailscaleServeArgs,
   type ReadTailnetOptions,
@@ -75,7 +76,7 @@ export async function tailnetIngressRequest(
   if (appCapability !== undefined && (typeof appCapability !== "string" || appCapability === ""))
     throw new OrcaError("CONFIG_INVALID", "--tailnet-app-capability needs a capability name");
   if (!tailnetEnabled(options.features))
-    throw new OrcaError("CONFIG_INVALID", "--tailnet-ingress needs the incubating 'tailnet-hosts' feature flag");
+    throw new OrcaError("CONFIG_INVALID", `--tailnet-ingress needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
   if (flags["unauthenticated-loopback"])
     throw new OrcaError(
       "CONFIG_INVALID",
