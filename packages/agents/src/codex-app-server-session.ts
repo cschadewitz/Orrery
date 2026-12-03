@@ -1150,6 +1150,11 @@ interface ActiveTurn {
   /** The step's deliverables for this turn (`PromptOptions.turn`), for `report_deliverable` (#1173). */
   deliverables: readonly TurnDeliverable[];
   /**
+   * What the turn's step says of its protected values (#363), for what the judge may be shown (#1187): absent when
+   * the prompt came without a step's context, and then nothing of the turn is disclosed to a judge.
+   */
+  protection?: { sensitive: boolean; values: readonly string[] };
+  /**
    * The command items in flight when this turn's cancel was asked for, or started after it, by
    * turn and item id (#1299): the work the cancel has to be shown to have ended.
    */
@@ -2324,24 +2329,32 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     // from it. Only the server's name is ORCA's own (a server ORCA configured); its message and fields are what the
     // server wrote, and are labelled so in what the judge is shown.
     let judged: JudgedDecision | undefined;
-    if (elicitationAdvice && opts.askElicitation && turn && !turn.review) {
+    // A form inside a turn that holds a protected value, or one whose step context is unknown, is not shown to the
+    // judge (#363): what the server wrote may repeat that value, which is not a process secret and so is not redacted.
+    // The person's form is the same either way.
+    const evidence = {
+      configuredServer: call.serverName,
+      claimedByServer: {
+        message: call.form.message,
+        fields: call.form.fields.map((f) => ({
+          key: f.key,
+          ...(f.title ? { title: f.title } : {}),
+          kind: f.kind,
+          ...("format" in f && f.format ? { format: f.format } : {}),
+        })),
+      },
+    };
+    const disclosable =
+      turn?.protection !== undefined &&
+      !turn.protection.sensitive &&
+      !turn.protection.values.some((v) => v !== "" && JSON.stringify(evidence).includes(v));
+    if (elicitationAdvice && opts.askElicitation && turn && !turn.review && disclosable) {
       judged = await elicitationAdvice(
         await policyForAsk(),
         {
           about: "elicitations",
           title: `A form from MCP server ${call.serverName}`,
-          evidence: {
-            configuredServer: call.serverName,
-            claimedByServer: {
-              message: call.form.message,
-              fields: call.form.fields.map((f) => ({
-                key: f.key,
-                ...(f.title ? { title: f.title } : {}),
-                kind: f.kind,
-                ...("format" in f && f.format ? { format: f.format } : {}),
-              })),
-            },
-          },
+          evidence,
         },
         AbortSignal.any([turn.asks.signal, withdrawn]),
       ).catch(() => undefined);
@@ -4537,6 +4550,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             fileChanges: new Map(),
             mcpCalls: new Map(),
             deliverables: options.turn?.deliverables ?? [],
+            ...(options.turn
+              ? {
+                  protection: {
+                    sensitive: options.turn.sensitive === true,
+                    values: options.turn.protectedValues ?? [],
+                  },
+                }
+              : {}),
             cancelOwned: new Set(),
             cancelEnded: new Map(),
           };

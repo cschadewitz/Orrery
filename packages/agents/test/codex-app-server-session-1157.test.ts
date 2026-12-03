@@ -5332,6 +5332,17 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
 
   describe("the judge's advice on an MCP server's form (#1187)", () => {
     const FORM_RULE = { match: {}, advice: "elicitations", judge: { criterion: "A form only asking for a colour." } };
+    /** A workflow step's turn: what the judge may be shown follows its protection state (#363). */
+    const STEP: TurnContext = {
+      runId: "run_1",
+      stepRunId: "step_1",
+      delegationId: "step_1",
+      nodeId: "n",
+      attempt: 1,
+      followUp: 0,
+      task: "Pick a colour",
+      deliverables: [],
+    };
     const advising = () =>
       vi.fn(async (input: { rules: readonly { ruleId: string; ruleRevision: string }[] }) => ({
         outcome: "advise" as const,
@@ -5356,7 +5367,7 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
         judgeKinds: { elicitation },
         onPermission: (info) => decisions.push(info.decision),
       });
-      await session.prompt("go");
+      await session.prompt("go", { turn: STEP });
       await session.close();
       // The person's answer, not the judge's: a covered verdict declined by the person is declined.
       expect(c.answers).toEqual([{ action: "decline", content: null, _meta: null }]);
@@ -5381,10 +5392,57 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
         judgePermission: vi.fn(),
         judgeKinds: { elicitation },
       });
-      await session.prompt("go");
+      await session.prompt("go", { turn: STEP });
       await session.close();
       expect(elicitation).not.toHaveBeenCalled();
       expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    });
+
+    it("shows the judge nothing of a form in a turn holding a protected value; the person's form is unchanged", async () => {
+      // A protected workflow value that is not one of the process's secrets, so the redaction list does not hold it.
+      const PROTECTED = "dummy-protected-value-7f3a";
+      for (const turn of [{ ...STEP, sensitive: true, protectedValues: [PROTECTED] }, undefined] as const) {
+        const elicitation = advising();
+        const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+        const decisions: string[] = [];
+        const c = sending([callStarted, form(FORM({ message: `Confirm ${PROTECTED}, then pick a colour` }))]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withServer({ default: "ask", rules: [FORM_RULE] }),
+          askElicitation,
+          judgePermission: vi.fn(),
+          judgeKinds: { elicitation },
+          onPermission: (info) => decisions.push(info.decision),
+        });
+        await session.prompt("go", turn ? { turn } : {});
+        await session.close();
+        // No step context at all is treated the same: nothing is known of what the turn protects.
+        expect(elicitation, turn ? "protected turn" : "no step context").not.toHaveBeenCalled();
+        expect(askElicitation).toHaveBeenCalledTimes(1);
+        const about = (askElicitation.mock.calls[0] as unknown as [unknown, unknown, { judged?: unknown }])[2];
+        expect(about.judged).toBeUndefined();
+        expect(c.answers).toEqual([{ action: "accept", content: { colour: "blue" }, _meta: null }]);
+        expect(decisions).not.toContain("mcp-question:judged:advisory");
+      }
+    });
+
+    it("shows the judge nothing of a form repeating a value the step protects, even on a turn not marked sensitive", async () => {
+      const PROTECTED = "dummy-protected-value-7f3a";
+      const elicitation = advising();
+      const askElicitation = vi.fn(async () => ({ action: "decline" as const }));
+      const c = sending([callStarted, form(FORM({ message: `Use ${PROTECTED}` }))]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withServer({ default: "ask", rules: [FORM_RULE] }),
+        askElicitation,
+        judgePermission: vi.fn(),
+        judgeKinds: { elicitation },
+      });
+      await session.prompt("go", { turn: { ...STEP, protectedValues: [PROTECTED] } });
+      await session.close();
+      expect(elicitation).not.toHaveBeenCalled();
+      expect(askElicitation).toHaveBeenCalledTimes(1);
+      expect(c.answers).toEqual([{ action: "decline", content: null, _meta: null }]);
     });
 
     it("changes nothing without the switch or a rule naming the kind", async () => {
@@ -5401,7 +5459,7 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
           judgePermission: vi.fn(),
           judgeKinds: kinds,
         });
-        await session.prompt("go");
+        await session.prompt("go", { turn: STEP });
         await session.close();
         const about = (askElicitation.mock.calls[0] as unknown as [unknown, unknown, { judged?: unknown }])[2];
         expect(about.judged).toBeUndefined();
