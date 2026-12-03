@@ -106,6 +106,7 @@ import {
   isCodexPolicyAsk,
   codexEnvironmentForeign,
   codexEnvironmentProblem,
+  type CodexAskEffect,
   type CodexAskOutcome,
   type CodexMcpCall,
   type CodexPolicyAsk,
@@ -1607,11 +1608,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       ? opts.judgeKinds.network
       : undefined;
   /** The network lane for one network effect: its typed answer is read from the effect as ORCA mapped it. */
-  const networkLane = (judge: JudgePermission, effect: acp.RequestPermissionRequest) =>
+  const networkLane = (judge: JudgePermission, effect: CodexAskEffect) =>
     judgedNetworkLane({
       judge,
       reload: policyForAsk,
-      explain: (p) => explainPermission(p, effect, evalScope),
+      explain: (p) => explainPermission(p, effect.call, evalScope),
       redact: (text) => redactSecretValues(text, values),
     });
   /**
@@ -1735,14 +1736,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       const effect = effects[network.effect]!;
       const op = await networkLane(networkJudge, effect)(
         policy,
-        { host: network.host, protocol: network.protocol, request: effect, ctx: evalScope },
+        { host: network.host, protocol: network.protocol, request: effect.call, ctx: evalScope },
         invocation.signal,
       );
       if (!op.judged) return undefined;
       const advice: JudgedDecision = { ...op.judged, advisory: true };
       opts.onPermission?.({
-        toolCallId: effect.toolCall.toolCallId,
-        title: effect.toolCall.title ?? "",
+        toolCallId: effect.request.toolCall.toolCallId,
+        title: effect.call.title,
         decision: "judged:advice",
         rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: advice }),
       });
@@ -1752,19 +1753,21 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     let judgeConsulted = false;
     /** Whether any effect is denied under `now`, a protected path included. */
     const anyDenied = (now: Awaited<ReturnType<typeof policyForAsk>>): boolean =>
-      effects.some((effect) => explainPermission(now, effect, evalScope).decision === "deny");
+      effects.some((effect) => explainPermission(now, effect.call, evalScope).decision === "deny");
     let accepted: boolean;
     try {
       const policy = await policyForAsk();
       if (effects.length === 1) {
-        // One effect: decided as on the ACP route, the person shown it with Codex's context.
+        // One effect: its neutral call decided as on the ACP route (#1155), the person shown it
+        // with Codex's context.
         const effect = effects[0]!;
         // A network access alone (#1184): the judge's advice goes with the ask; the person decides.
         const op = network?.effect === 0 ? await judgeNetwork(policy) : undefined;
         const advice = op?.judged;
         // The judge may have taken a while: the ask is decided on the policy as it is now.
         const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
-          request: effect,
+          request: effect.request,
+          call: effect.call,
           signal: invocation.signal,
           ...(opts.askPermission
             ? {
@@ -1774,7 +1777,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           scope: evalScope,
           ...(judged ? { judged } : {}),
         });
-        opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
+        opts.onPermission?.({
+          toolCallId: effect.request.toolCall.toolCallId,
+          title,
+          decision,
+          ...(rule ? { rule } : {}),
+        });
         accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
         if (op) judgeConsulted = true;
       } else {
@@ -1788,13 +1796,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         let othersImplicit = false;
         for (const [i, effect] of effects.entries()) {
           const { decision, rule } = await resolvePermission(policy, {
-            request: effect,
+            request: effect.request,
+            call: effect.call,
             signal: invocation.signal,
             scope: evalScope,
           });
           opts.onPermission?.({
-            toolCallId: effect.toolCall.toolCallId,
-            title: effect.toolCall.title ?? "",
+            toolCallId: effect.request.toolCall.toolCallId,
+            title: effect.call.title,
             decision,
             ...(rule ? { rule } : {}),
           });
@@ -1802,7 +1811,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             if (network?.effect === i && networkJudge) networkAsks = true;
             else needsPerson = true;
           } else if (decision !== "allow") refused = true;
-          else if (network?.effect !== i && !explicitlyAllowed(explainPermission(policy, effect, evalScope)))
+          else if (network?.effect !== i && !explicitlyAllowed(explainPermission(policy, effect.call, evalScope)))
             othersImplicit = true;
         }
         // The judge is asked only when the network access alone is left for the person: every other effect allowed by
