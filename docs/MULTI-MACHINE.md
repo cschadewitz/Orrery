@@ -225,7 +225,10 @@ tunnel, and every daemon call still needs an ORCA credential.
 6. Watch it in the app's Machines surface, which says whether it is online on your tailnet
    (setup 3).
 
-Nothing on the host is touched after step 1. Steps 2 to 5 also run as one resumable command
+After step 1 everything is driven from your machine: you do not log in to the host again,
+though the later steps still change it (they install the daemon, put your repository there and
+install agents), and signing an agent in can still need you in your browser, or, for Claude
+Code, on the host. Steps 2 to 5 also run as one resumable command
 ("All of it in one command", below), and in the app **Add a machine** lists what is left after
 setup and offers each step ("In the app", below). The user guide's "Add a host to
 your pool" page walks through the app path.
