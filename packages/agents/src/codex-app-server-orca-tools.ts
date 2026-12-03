@@ -43,7 +43,7 @@
 import { randomUUID } from "node:crypto";
 import { isAbsolute, relative } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
-import { describeError, type Logger, type PermissionPolicy } from "@orca/core";
+import { describeError, type JudgedDecision, type Logger, type PermissionPolicy } from "@orca/core";
 import {
   fsDisplay,
   type FsAuthorizationRecord,
@@ -52,7 +52,8 @@ import {
 } from "./acp-session.js";
 import { isHostFileMissing, type AgentHost } from "./host.js";
 import { explainFsCall, fsToolCall, resolveOwnedFsTarget, stricterExplanation } from "./owned-fs-gate.js";
-import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound } from "./owned-fs-io.js";
+import { judgedAllowStillHolds, type JudgedLane } from "./judged-lane.js";
+import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound, type OwnedFsBinding } from "./owned-fs-io.js";
 import {
   permissionRuleRecord,
   protectedPathFor,
@@ -255,9 +256,24 @@ export interface CodexOrcaToolsOptions {
   /** The policy as it is now, read again for every decision. */
   policy: () => Promise<PermissionPolicy>;
   scope: PermissionEvalContext;
-  /** Who answers a read the policy puts to a person: the chosen option, or undefined. Omitted, no one. */
+  /**
+   * Who answers a read the policy puts to a person: the chosen option, or undefined. Omitted, no one. `judged` is
+   * the judge's view of the read (#1186), when one was asked and did not allow it.
+   */
   askPermission?:
-    ((req: acp.RequestPermissionRequest, invocation?: PermissionInvocation) => Promise<string | undefined>) | undefined;
+    | ((
+        req: acp.RequestPermissionRequest,
+        invocation?: PermissionInvocation,
+        judged?: JudgedDecision,
+      ) => Promise<string | undefined>)
+    | undefined;
+  /**
+   * The judged read lane (#1186), off unless given: a plain-language rule may allow one read the typed rules ask
+   * about, once, of an existing file ORCA resolved with no link, shown to the judge by its verified
+   * workspace-relative path and bound by identity. The read then opens that file and checks it again on the
+   * descriptor, and the lane's whole check runs again before the contents go back.
+   */
+  judgeRead?: JudgedLane | undefined;
   /** A host that cannot hold or record an ask fails the turn, as on the ACP route. */
   onAskFailed?: ((turnId: string, error: unknown) => void) | undefined;
   /**
@@ -276,7 +292,7 @@ export interface CodexOrcaToolsOptions {
 
 /** A read the policy and its people allowed, and what must still hold for it. */
 interface ReadAuthorization {
-  decision: "allow" | "ask:allow_once";
+  decision: "allow" | "ask:allow_once" | "judged";
   rule?: PermissionRuleRecord | undefined;
   stillAllowed: (policy: PermissionPolicy) => boolean;
 }
@@ -363,7 +379,7 @@ async function readFile(
   const binding = target.ok && bound ? bindOwnedFs(target.io) : undefined;
   const authorize = async (resolved: string): Promise<ReadAuthorization | DynamicToolCallResponse> => {
     try {
-      return await authorizeRead(o, turn, path, resolved, callId, title);
+      return await authorizeRead(o, turn, path, resolved, callId, title, binding);
     } catch (error) {
       if (error instanceof ReadRefused) return refusal(error.message);
       o.logger.warn("ORCA could not decide Codex's read; refusing it", { error: describeError(error) });
@@ -418,7 +434,12 @@ async function readFile(
   }
   let content: string;
   try {
-    content = await bound.read(binding, { maxBytes: ORCA_READ_MAX_FILE_BYTES });
+    // A judged read (#1186) opens only a file with one hard link, checked on the opened descriptor before any byte is
+    // read, as on the ACP route; a typed or a person's allow reads as before.
+    content = await bound.read(binding, {
+      maxBytes: ORCA_READ_MAX_FILE_BYTES,
+      ...(authorized.decision === "judged" ? { singleLink: true } : {}),
+    });
   } catch (error) {
     if (error instanceof OwnedFsNotDispatched) {
       await outcome("not-dispatched");
@@ -449,6 +470,7 @@ async function authorizeRead(
   resolved: string,
   callId: string | undefined,
   title: string,
+  binding?: OwnedFsBinding,
 ): Promise<ReadAuthorization> {
   const note = (decision: string, rule?: PermissionRuleRecord) =>
     o.onPermission?.({
@@ -485,6 +507,59 @@ async function authorizeRead(
       explained.basis === "protected" ? ORCA_READ_REFUSALS.protected : ORCA_READ_REFUSALS.denied,
       rule,
     );
+  // The judged lane (#1186): only for an existing file the I/O is bound to, reached with no link, so the file the
+  // judge is shown, the file the decision covers and the file read are one. Anything else goes to the person.
+  let advice: JudgedDecision | undefined;
+  if (o.judgeRead && binding?.exists === true && resolved === path) {
+    // One canonical request for every check of this read, at decision and at I/O: the file gate's own.
+    const canonical: acp.RequestPermissionRequest = {
+      sessionId: o.sessionId,
+      toolCall: fsToolCall(path, "read"),
+      options: [],
+    };
+    const identities = [binding.identity];
+    let lane: Awaited<ReturnType<JudgedLane>>;
+    try {
+      lane = await o.judgeRead(loaded, canonical, o.scope, turn.signal, identities);
+    } catch {
+      return refuse("judged:failed", ORCA_READ_REFUSALS.failed, rule);
+    }
+    if (!turn.live()) return refuse("judged:turn-ended", ORCA_READ_REFUSALS.noTurn, rule);
+    if (
+      lane.decision === "allow" &&
+      lane.basis === "judged" &&
+      lane.judged?.ruleId !== undefined &&
+      lane.judged.ruleRevision !== undefined
+    ) {
+      const by = { ruleId: lane.judged.ruleId, ruleRevision: lane.judged.ruleRevision };
+      const judgedRule = permissionRuleRecord(lane);
+      note("judged", judgedRule);
+      return {
+        decision: "judged",
+        rule: judgedRule,
+        // At the I/O and again before the contents go back: the lane's whole check on the same canonical request,
+        // against the policy as it is then, as the very file bound. Once: nothing is remembered.
+        stillAllowed: (now) => judgedAllowStillHolds(now, canonical, o.scope, by, identities),
+      };
+    }
+    // A typed deny or protected path since the first read of the policy refuses it, without asking anyone.
+    if (lane.decision === "deny")
+      return refuse(
+        lane.basis === "protected" ? "deny:protected" : "deny",
+        lane.basis === "protected" ? ORCA_READ_REFUSALS.protected : ORCA_READ_REFUSALS.denied,
+        permissionRuleRecord(lane),
+      );
+    if (lane.decision === "allow") {
+      note("allow", permissionRuleRecord(lane));
+      return {
+        decision: "allow",
+        rule: permissionRuleRecord(lane),
+        stillAllowed: (now) => explain(now).decision === "allow",
+      };
+    }
+    // Why the judge did not allow it goes with the ask.
+    advice = lane.judged;
+  }
   let personNote: string | undefined;
   const invocation: PermissionInvocation = {
     sessionId: o.sessionId,
@@ -513,7 +588,9 @@ async function authorizeRead(
         ? {
             ask: async (request: acp.RequestPermissionRequest) => {
               try {
-                return await o.askPermission!(request, invocation);
+                return await (advice
+                  ? o.askPermission!(request, invocation, advice)
+                  : o.askPermission!(request, invocation));
               } catch (error) {
                 // A retired ask has nothing left to fail; a live one fails its turn.
                 if (turn.live()) o.onAskFailed?.(turn.id, error);
