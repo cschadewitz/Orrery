@@ -86,6 +86,12 @@ import {
 
 export interface OpenSessionOptions {
   /**
+   * The typed result the step asks for (#1137), for a driver that takes it only when the agent
+   * starts (the Claude Agent SDK route). Other drivers ignore it: a session that cannot ask for
+   * a shape does not report `structuredOutput`, and the engine refuses the step.
+   */
+  outputSchema?: Record<string, unknown> | undefined;
+  /**
    * Where each `{ secret: <id> }` in the agent's env, or its MCP servers' env, is read (#336).
    * Every reference is resolved on `host` before the agent is spawned; a missing, unreadable
    * or other-host reference fails the open with nothing started.
