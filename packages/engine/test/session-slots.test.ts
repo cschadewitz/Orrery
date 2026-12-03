@@ -50,7 +50,7 @@ describe("SessionSlots", () => {
       teardownUnconfirmed: 0,
     });
     for (const slot of held) slot!.release();
-    expect(slots.view().inUse).toEqual({ total: 0, agents: {}, hosts: {} });
+    expect(slots.view().inUse).toEqual({ total: 0, agents: {}, hosts: {}, remotes: {} });
   });
 
   it("queues at a full cap, says which, and grants on release", async () => {
@@ -1257,13 +1257,17 @@ describe("pools of remote daemons (#1237)", () => {
         const fresh = fake({ agents: [{ id: "worker", ...delegating }], options: { remotePools: () => drained } });
         for (let i = 0; i < 2; i++)
           expect((await fresh.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("completed");
-        expect(fresh.attempts.map((a) => a.profile)).toEqual(["box-b", "box-b"]);
+        expect(fresh.attempts).toEqual([
+          { profile: "box-b", pool: "builders" },
+          { profile: "box-b", pool: "builders" },
+        ]);
         const bound = fake({
           agents: [{ id: "worker", ...delegating }],
           options: { remotePools: () => drained, delegatedMember: () => "box-a" },
         });
         expect((await bound.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("completed");
-        expect(bound.specs.map((s) => s.profile)).toEqual(["box-a"]);
+        // Bound, it is not a fresh pick: never moved off box-a, and not asked again for the workflow.
+        expect(bound.attempts).toEqual([{ profile: "box-a", pool: undefined }]);
       } finally {
         restore();
       }
