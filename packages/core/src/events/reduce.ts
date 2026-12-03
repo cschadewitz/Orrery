@@ -231,6 +231,7 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
       step(e.payload.stepRunId).dispatched = true;
       break;
     case "agent.update":
+    case "agent.session.controlled":
     case "agent.permission":
     case "agent.fs.authorized":
     case "agent.fs.completed":

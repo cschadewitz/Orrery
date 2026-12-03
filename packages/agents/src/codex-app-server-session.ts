@@ -49,8 +49,11 @@ import {
   systemClock,
   type AgentSpec,
   type Clock,
+  type ElicitationAnswer,
+  type ElicitationForm,
   type JudgedDecision,
   type Logger,
+  type PermissionExplanation,
   type SecretsConfig,
   type SessionConfigOption,
 } from "@orca/core";
@@ -75,6 +78,7 @@ import {
 } from "./codex-app-server.js";
 import {
   CodexAppServerClient,
+  CodexGuardedResult,
   CodexRpcError,
   initializeCodexAppServer,
   stdioLineTransport,
@@ -105,10 +109,21 @@ import {
   isCodexPolicyAsk,
   codexEnvironmentForeign,
   codexEnvironmentProblem,
+  type CodexAskEffect,
   type CodexAskOutcome,
   type CodexMcpCall,
   type CodexPolicyAsk,
 } from "./codex-app-server-asks.js";
+import {
+  CODEX_QUESTION_FLAGS,
+  CODEX_QUESTION_METHOD,
+  codexMcpForm,
+  codexMcpFormResponse,
+  codexQuestionCall,
+  codexQuestionForm,
+  codexQuestionResponse,
+  isCodexMcpToolCallAsk,
+} from "./codex-app-server-questions.js";
 import {
   codexForeignMcpServer,
   codexForeignMcpServers,
@@ -116,11 +131,29 @@ import {
   codexMcpStartupProblem,
   type CodexMcpServerStatus,
 } from "./codex-app-server-mcp.js";
+import {
+  codexListedModels,
+  codexLiveHooks,
+  codexLiveMcpServers,
+  codexLiveModelChoices,
+  codexVisibleModels,
+  type CodexListedModel,
+} from "./codex-app-server-live-controls.js";
+import type {
+  LiveControlScope,
+  LiveSettingRestored,
+  LiveSessionControl,
+  LiveSessionControlOutcome,
+  LiveSessionControls,
+  LiveSessionDiagnostics,
+} from "./live-controls.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
-import { judgedLane } from "./judged-lane.js";
+import { judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
 import {
+  explainPermission,
   loadEffectivePermissionPolicy,
+  permissionRuleRecord,
   resolvePermission,
   type PermissionRuleRecord,
   type ProtectedPaths,
@@ -192,13 +225,31 @@ export interface OpenCodexAppServerSessionOptions {
     invocation?: PermissionInvocation,
     judged?: JudgedDecision,
   ) => Promise<string | undefined>;
+  /**
+   * Puts Codex's questions and an MCP server's own form to a person (#1170), as `askElicitation`
+   * does on the ACP route (#1133): ORCA's checked form, undefined for no answer. Given, Codex is
+   * offered its question tool outside Plan mode; absent, every question is answered with nothing
+   * and every form declined. ORCA's policy, its rules and the judge never answer one.
+   */
+  askElicitation?: (
+    form: ElicitationForm,
+    invocation: PermissionInvocation,
+    about: { toolCallId?: string },
+  ) => Promise<ElicitationAnswer | undefined>;
   /** Permission sidecars layered under the agent's configured rules, as on the ACP route. */
   permissionFiles?: readonly string[];
   /** ORCA's own files, which no ask Codex makes may reach whatever the policy says (C4-01). */
   policyProtectedPaths?: ProtectedPaths;
-  /** The judge for plain-language rules: command advice only, as on the ACP route (#701). */
+  /** The judge for plain-language rules: command advice, as on the ACP route (#701). */
   judgePermission?: JudgePermission;
-  judgeKinds?: { command?: JudgePermission | undefined };
+  /**
+   * The experimental classes this route reads, each used only alongside `judgePermission`:
+   * - `command`: advice on a command ask; a person answers.
+   * - `network`: advice on the network access a command ask carries (#1184), by host and protocol, when the command
+   *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and ORCA never accepts
+   *   the host amendment Codex proposes.
+   */
+  judgeKinds?: { command?: JudgePermission | undefined; network?: JudgePermission | undefined };
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
   /**
@@ -266,6 +317,11 @@ export interface OpenCodexAppServerSessionOptions {
   onSessionContinuity?: (state: CodexSessionContinuity) => void;
   /** Overrides the crash-loop budget for restarting an app-server that exited. */
   recovery?: Partial<CodexRecoveryLimits>;
+  /**
+   * For tests: called once a person's answer to a question or form has been handed to the
+   * transport, just before it is checked a last time and written (#1170).
+   */
+  beforeAnswerWrite?: (method: string) => void;
   /** For tests: how the restart backoff waits. */
   sleep?: (ms: number) => Promise<void>;
   /** For tests: how long each stop signal waits for the process to exit (default 2 s). */
@@ -330,6 +386,19 @@ export const CODEX_RECOVERY_LIMITS: CodexRecoveryLimits = {
   windowMs: 5 * 60_000,
   backoffMs: [0, 1_000, 2_000, 4_000],
 };
+
+/**
+ * An allow by an explicit typed rule a person wrote (the config or the sidecar), not the fallthrough or ORCA's default
+ * rules: the only allow a judge's allow of another effect of the same ask may be bundled with (Cal on #1643).
+ */
+function explicitlyAllowed(explained: PermissionExplanation): boolean {
+  return (
+    explained.decision === "allow" &&
+    explained.basis === "rule" &&
+    explained.origin !== undefined &&
+    explained.origin.layer !== "default"
+  );
+}
 
 /** One app-server process and ORCA's connection to it. */
 interface Connection {
@@ -1268,7 +1337,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       throw redactError(error, values);
     });
 
-  const sessionFlags = [...codexSessionFlags(opts.thread), ...(opts.nativeToolHook?.sessionFlags ?? [])];
+  const sessionFlags = [
+    ...codexSessionFlags(opts.thread),
+    // Codex's question tool is offered only where somebody can be asked (#1170).
+    ...(opts.askElicitation ? CODEX_QUESTION_FLAGS : []),
+    ...(opts.nativeToolHook?.sessionFlags ?? []),
+  ];
   // On an SSH host the command is found, resolved and checked by the host itself, at each start.
   const launch = remote
     ? { command: agent.command, args: [...agent.args, ...sessionFlags, CODEX_APP_SERVER_SUBCOMMAND] }
@@ -1690,6 +1764,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           reads: false,
         })
       : undefined;
+  /** The network judge (#1184): only alongside the read judge, only on this machine, and only when given its own. */
+  const networkJudge =
+    opts.judgePermission && opts.judgeKinds?.network && opts.host.spec.type === "local"
+      ? opts.judgeKinds.network
+      : undefined;
+  /** The network lane for one network effect: its typed answer is read from the effect as ORCA mapped it. */
+  const networkLane = (judge: JudgePermission, effect: CodexAskEffect) =>
+    judgedNetworkLane({
+      judge,
+      reload: policyForAsk,
+      explain: (p) => explainPermission(p, effect.call, evalScope),
+      redact: (text) => redactSecretValues(text, values),
+    });
   /**
    * Codex's command, file change or permission ask on `c`, decided by ORCA's policy (#1159) and
    * answered once: `accept`, `decline` or `cancel`, never anything Codex would remember. Only an
@@ -1799,50 +1886,120 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         );
       }).catch(askFailed);
     };
+    /**
+     * The network judge on the ask's network effect (#1184), asked only when it alone stands between the ask and an
+     * allow. ADVICE ONLY on this route (Cal on #1643): Codex's `accept` answers the whole ask, and nothing here shows
+     * that what it grants at execution is limited to the reported host and protocol, or that the host may receive
+     * the request's data. So even a covered verdict is shown to the person as a recommendation, and the person
+     * decides; the judge's answer never becomes Codex's. Records what it said.
+     */
+    const network = mapping.network;
+    const judgeNetwork = async (
+      policy: Awaited<ReturnType<typeof policyForAsk>>,
+    ): Promise<Extract<JudgedOperation, { allowed: false }> | undefined> => {
+      if (!networkJudge || !network) return undefined;
+      const effect = effects[network.effect]!;
+      const op = await networkLane(networkJudge, effect)(
+        policy,
+        { host: network.host, protocol: network.protocol, request: effect.call, ctx: evalScope },
+        invocation.signal,
+      );
+      if (!op.judged) return undefined;
+      const advice: JudgedDecision = { ...op.judged, advisory: true };
+      opts.onPermission?.({
+        toolCallId: effect.request.toolCall.toolCallId,
+        title: effect.call.title,
+        decision: "judged:advice",
+        rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: advice }),
+      });
+      return { allowed: false, judged: advice };
+    };
+    /** Whether the judge was asked: a person's allow after that is checked for denies again. */
+    let judgeConsulted = false;
+    /** Whether any effect is denied under `now`, a protected path included. */
+    const anyDenied = (now: Awaited<ReturnType<typeof policyForAsk>>): boolean =>
+      effects.some((effect) => explainPermission(now, effect.call, evalScope).decision === "deny");
     let accepted: boolean;
     try {
       const policy = await policyForAsk();
       if (effects.length === 1) {
-        // One effect: decided as on the ACP route, the person shown it with Codex's context.
+        // One effect: its neutral call decided as on the ACP route (#1155), the person shown it
+        // with Codex's context.
         const effect = effects[0]!;
-        const { response, decision, rule } = await resolvePermission(policy, {
-          request: effect,
+        // A network access alone (#1184): the judge's advice goes with the ask; the person decides.
+        const op = network?.effect === 0 ? await judgeNetwork(policy) : undefined;
+        const advice = op?.judged;
+        // The judge may have taken a while: the ask is decided on the policy as it is now.
+        const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
+          request: effect.request,
+          call: effect.call,
           signal: invocation.signal,
           ...(opts.askPermission
-            ? { ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said) }
+            ? {
+                ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said ?? advice),
+              }
             : {}),
           scope: evalScope,
           ...(judged ? { judged } : {}),
         });
-        opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
+        opts.onPermission?.({
+          toolCallId: effect.request.toolCall.toolCallId,
+          title,
+          decision,
+          ...(rule ? { rule } : {}),
+        });
         accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
+        if (op) judgeConsulted = true;
       } else {
         // Several effects, which Codex carries out as one: each is decided by the policy on its
         // own, any refused one declines them all, and a person is asked once, about all of them.
         let needsPerson = false;
         let refused = false;
-        for (const effect of effects) {
+        /** Whether the network effect asks a person while every other effect is allowed: the judge's case. */
+        let networkAsks = false;
+        /** Whether an effect other than the network access is allowed by anything but an explicit typed rule. */
+        let othersImplicit = false;
+        for (const [i, effect] of effects.entries()) {
           const { decision, rule } = await resolvePermission(policy, {
-            request: effect,
+            request: effect.request,
+            call: effect.call,
             signal: invocation.signal,
             scope: evalScope,
           });
           opts.onPermission?.({
-            toolCallId: effect.toolCall.toolCallId,
-            title: effect.toolCall.title ?? "",
+            toolCallId: effect.request.toolCall.toolCallId,
+            title: effect.call.title,
             decision,
             ...(rule ? { rule } : {}),
           });
-          if (decision === "ask:no-answerer") needsPerson = true;
-          else if (decision !== "allow") refused = true;
+          if (decision === "ask:no-answerer") {
+            if (network?.effect === i && networkJudge) networkAsks = true;
+            else needsPerson = true;
+          } else if (decision !== "allow") refused = true;
+          else if (network?.effect !== i && !explicitlyAllowed(explainPermission(policy, effect.call, evalScope)))
+            othersImplicit = true;
         }
+        // The judge is asked only when the network access alone is left for the person: every other effect allowed by
+        // an explicit typed rule (Cal on #1643), never about a command a person decides or one only the fallthrough
+        // allows. Its view goes with the ask as advice.
+        let advice: JudgedDecision | undefined;
+        if (!refused && !needsPerson && networkAsks && !othersImplicit) {
+          const op = await judgeNetwork(policy);
+          // The judge may have taken a while: a typed deny of any effect since then refuses the whole ask.
+          if (anyDenied(await policyForAsk())) refused = true;
+          else {
+            needsPerson = true;
+            advice = op?.judged;
+            judgeConsulted = op !== undefined;
+          }
+        } else if (networkAsks) needsPerson = true;
         if (refused) accepted = false;
         else if (!needsPerson) accepted = true;
         else if (!opts.askPermission) {
           opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:no-answerer" });
           accepted = false;
         } else {
-          const answer = await askPerson();
+          const answer = await askPerson(advice);
           opts.onPermission?.({
             toolCallId: review.toolCall.toolCallId,
             title,
@@ -1851,6 +2008,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           });
           accepted = answer === "accept";
         }
+      }
+      // A person's allow after the judge was consulted: a typed deny since then still refuses the whole ask.
+      if (judgeConsulted && accepted && anyDenied(await policyForAsk())) {
+        opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
+        accepted = false;
       }
     } catch {
       return respond(turn.cancelReason ? "cancel" : "decline", "ask-failed", title);
@@ -1868,6 +2030,220 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       setImmediate(() => steerWithNote(c, turn, turnId, reason));
     }
     return codexAskResponse(method, accepted ? "accept" : "decline");
+  };
+
+  /**
+   * Puts a form to a person for the live turn on `c` (#1170): Codex's question or an MCP
+   * server's own form, from the thread `from` and its turn `askTurn`, which must be this
+   * session's live turn or a subagent turn running for it (#1183). Undefined is no answer: nobody
+   * to ask, the turn moved on, Codex withdrew the request (`withdrawn`), the originating call
+   * ended (`bound`), or `waitMs` ran out. Only `opts.askElicitation` answers; ORCA's policy, its
+   * rules and the judge are never consulted.
+   *
+   * A person's answer keeps its authority only while all of that still holds: `valid` says so,
+   * and the client checks it again in the same tick it writes the answer (`CodexGuardedResult`),
+   * so a request retired after the person answered gets the no-answer result instead.
+   */
+  const askForm = async (
+    c: Connection,
+    from: string,
+    askTurn: string,
+    form: ElicitationForm,
+    about: { toolCallId?: string },
+    withdrawn: AbortSignal,
+    bound: () => boolean = () => true,
+    waitMs?: number,
+  ): Promise<{ answer: ElicitationAnswer | undefined; why: string; valid: () => boolean }> => {
+    const none = (why: string) => ({ answer: undefined, why, valid: () => false });
+    const turn = active;
+    if (conn !== c || !turn || turn.cancelReason || turn.asks.signal.aborted || closing || isBroken())
+      return none("no-live-turn");
+    if (!turn.turnId) await turn.turnIdKnown;
+    const live = () =>
+      conn === c && active === turn && !turn.cancelReason && !turn.asks.signal.aborted && !closing && !isBroken();
+    if (!live() || !turn.turnId) return none("no-live-turn");
+    // A code review is unattended and read-only (#1176): nobody is asked anything during one.
+    if (turn.review) return none("review");
+    const sub = from !== threadId ? subagents.get(from) : undefined;
+    if (
+      from === threadId
+        ? askTurn !== turn.turnId
+        : !sub?.turnId || sub.rootTurnId !== turn.turnId || sub.turnId !== askTurn
+    )
+      return none("not-the-live-turn");
+    const childLive = sub?.turnLive?.signal;
+    if (childLive?.aborted || cancelledTurns.has(askTurn)) return none("not-the-live-turn");
+    if (withdrawn.aborted) return none("withdrawn");
+    if (!bound()) return none("call-ended");
+    if (!opts.askElicitation) return none("no-answerer");
+    // A non-blocking question is answered with nothing once its time runs out, as Codex's own
+    // terminal UI does; the person's open question is withdrawn with it.
+    const expired = new AbortController();
+    const timer = waitMs !== undefined ? setTimeout(() => expired.abort(), waitMs) : undefined;
+    const signals = [turn.asks.signal, expired.signal, withdrawn, ...(childLive ? [childLive] : [])];
+    const invocation: PermissionInvocation = {
+      sessionId: id,
+      turnId: turn.turnId,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any(signals),
+    };
+    const valid = () =>
+      live() &&
+      !invocation.signal.aborted &&
+      !cancelledTurns.has(askTurn) &&
+      (!sub || (sub.turnId === askTurn && sub.rootTurnId === turn.turnId)) &&
+      bound();
+    try {
+      const answer = await new Promise<ElicitationAnswer | undefined>((resolve, reject) => {
+        const signal = invocation.signal;
+        if (signal.aborted) return resolve(undefined);
+        const abort = () => resolve(undefined);
+        signal.addEventListener("abort", abort, { once: true });
+        opts.askElicitation!(form, invocation, about).then(
+          (a) => {
+            signal.removeEventListener("abort", abort);
+            resolve(a);
+          },
+          (error: unknown) => {
+            signal.removeEventListener("abort", abort);
+            reject(error instanceof Error ? error : new Error("question callback failed", { cause: error }));
+          },
+        );
+      });
+      if (expired.signal.aborted) return none("timed-out");
+      if (withdrawn.aborted) return none("withdrawn");
+      if (!answer || !valid()) return none(answer ? "turn-ended" : "unanswered");
+      return { answer, why: answer.action, valid };
+    } catch (error) {
+      // As for a permission ask: a host that cannot hold or record the question fails the turn;
+      // a late rejection of a retired one fails nothing.
+      if (valid()) {
+        turn.fail(error as Error);
+        requestCancel("question callback failed");
+      }
+      return none("ask-failed");
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  /**
+   * Codex's `request_user_input` call (#1170): its questions as one form for a person, answered
+   * in Codex's own shape. Anything but a person's answer (a decline, no answer, a question ORCA
+   * does not show, a turn that ended) answers nothing, which Codex tells the model. The answer
+   * is bound to this request and its turn up to the moment it is written.
+   */
+  const answerQuestion = async (c: Connection, params: unknown, withdrawn: AbortSignal): Promise<unknown> => {
+    const call = codexQuestionCall(params);
+    const done = (why: string, title = "Codex asks") => {
+      opts.onPermission?.({ title, decision: `codex-question:${why}` });
+      logger.debug("Codex question answered", { why });
+    };
+    if ("problem" in call) {
+      done("refused");
+      logger.warn("Codex asked a question ORCA cannot read; it is answered with nothing", { why: call.problem });
+      return codexQuestionResponse([], undefined);
+    }
+    const nothing = codexQuestionResponse(call.questions, undefined);
+    const checked = codexQuestionForm(call.questions);
+    if ("refused" in checked) {
+      done("refused");
+      logger.warn("Codex asked a question ORCA does not show; it is answered with nothing", { why: checked.refused });
+      return nothing;
+    }
+    const { answer, why, valid } = await askForm(
+      c,
+      call.threadId,
+      call.turnId,
+      checked.form,
+      { toolCallId: call.itemId },
+      withdrawn,
+      undefined,
+      call.waitMs,
+    );
+    done(why);
+    if (!answer) return nothing;
+    return new CodexGuardedResult(codexQuestionResponse(call.questions, answer), nothing, valid);
+  };
+
+  /**
+   * An MCP server's own form (#1170), from a server ORCA configured, put to a person in the
+   * live turn. The form names no call, so it is bound to the one call of that server Codex
+   * started in that turn and has not finished: with none, or several (which one asks is
+   * unknown), it is declined unasked, and the answer is given only while that very call runs.
+   * One ORCA does not show is declined, nobody asked; no answer is a cancel.
+   */
+  const answerMcpForm = async (c: Connection, params: unknown, withdrawn: AbortSignal): Promise<unknown> => {
+    const call = codexMcpForm(params, mcpNames);
+    const done = (why: string, title: string) => {
+      opts.onPermission?.({ title, decision: `mcp-question:${why}` });
+      logger.debug("MCP server's form answered", { why });
+    };
+    if ("refused" in call) {
+      done("refused", "MCP server form");
+      logger.warn("an MCP server asked for a form ORCA does not show; it is declined", { why: call.refused });
+      return codexMcpFormResponse("decline");
+    }
+    const title = `${call.serverName}: form`;
+    const turn = active;
+    const calls = turn
+      ? [...turn.mcpCalls.entries()].filter(([, m]) => m.turnId === call.turnId && m.server === call.serverName)
+      : [];
+    if (calls.length !== 1) {
+      done("refused", title);
+      logger.warn(
+        calls.length === 0
+          ? "an MCP server asked for a form outside any call of its own; it is declined"
+          : "an MCP server asked for a form while several of its calls run; which one asks is unknown, so it is declined",
+        { server: call.serverName },
+      );
+      return codexMcpFormResponse("decline");
+    }
+    const [key, source] = calls[0]!;
+    const bound = () => active === turn && turn!.mcpCalls.get(key) === source;
+    const { answer, why, valid } = await askForm(c, call.threadId, call.turnId, call.form, {}, withdrawn, bound);
+    done(why, title);
+    const cancel = codexMcpFormResponse(undefined);
+    if (!answer) return cancel;
+    return new CodexGuardedResult(codexMcpFormResponse(answer), cancel, valid);
+  };
+
+  /** Codex's requests to a person still open on each connection, by request id: Codex can withdraw one. */
+  const openForms = new WeakMap<Connection, Map<string | number, AbortController>>();
+  const formRequest = (
+    c: Connection,
+    requestId: string | number,
+    handle: (withdrawn: AbortSignal) => Promise<unknown>,
+  ): Promise<unknown> => {
+    let open = openForms.get(c);
+    if (!open) openForms.set(c, (open = new Map()));
+    const withdrawn = new AbortController();
+    open.set(requestId, withdrawn);
+    const forget = () => {
+      if (open.get(requestId) === withdrawn) open.delete(requestId);
+    };
+    return handle(withdrawn.signal).then(
+      (result) =>
+        result instanceof CodexGuardedResult
+          ? new CodexGuardedResult(result.value, result.fallback, () => {
+              forget();
+              return !withdrawn.signal.aborted && result.valid();
+            })
+          : (forget(), result),
+      (error: unknown) => {
+        forget();
+        throw error;
+      },
+    );
+  };
+  /** Codex says it resolved a request itself (`serverRequest/resolved`): a person's answer to it no longer counts. */
+  const formWithdrawn = (c: Connection, params: unknown) => {
+    if (!isObject(params) || typeof params.threadId !== "string")
+      throw new PayloadProblem("a resolved request without its thread");
+    const requestId = params.requestId;
+    if (typeof requestId !== "string" && !(typeof requestId === "number" && Number.isSafeInteger(requestId)))
+      throw new PayloadProblem("a resolved request without its id");
+    openForms.get(c)?.get(requestId)?.abort();
   };
 
   /**
@@ -2530,6 +2906,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const lifetime = new AbortController();
     const client: CodexAppServerClient = new CodexAppServerClient(stdioLineTransport(proc.stdio()), {
       requestTimeoutMs: opts.requestTimeoutMs ?? 30_000,
+      ...(opts.beforeAnswerWrite ? { beforeAnswerWrite: opts.beforeAnswerWrite } : {}),
       onNotification: (method, params) => {
         // Noted for a connection not yet live too: it is not published until it is re-read.
         if (method === "account/updated") c.accountUpdated = true;
@@ -2566,6 +2943,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           else logger.debug("MCP server status", { ...status });
           opts.onMcpServerStatus?.(status);
         }
+        // Codex retired one of its requests itself: a person's answer to it is not sent (#1170).
+        if (method === "serverRequest/resolved")
+          try {
+            formWithdrawn(c, params);
+          } catch (error) {
+            if (!(error instanceof PayloadProblem)) throw error;
+            client.closeOnProtocolError(`a ${method} notification with ${error.message}`);
+            return;
+          }
         if (conn !== c) return;
         try {
           onNotification(method, params);
@@ -2576,7 +2962,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       },
       // Command, file change and permission asks go through ORCA's policy (#1159). The legacy
       // v1 approvals are declined; anything else is refused.
-      onServerRequest: async (method, params) => {
+      onServerRequest: async (method, params, request) => {
+        // Codex's questions and an MCP server's own form go to a person, never the policy (#1170).
+        if (method === CODEX_QUESTION_METHOD)
+          return formRequest(c, request.id, (withdrawn) => answerQuestion(c, params, withdrawn));
+        if (method === "mcpServer/elicitation/request" && !isCodexMcpToolCallAsk(params))
+          return formRequest(c, request.id, (withdrawn) => answerMcpForm(c, params, withdrawn));
         if (isCodexPolicyAsk(method)) return answerAsk(c, method, params);
         // ORCA's own tools (#1173): run by ORCA, each call decided as its tool says.
         if (method === "item/tool/call") return answerCodexOrcaTool(orcaTools?.(c), params);
@@ -3212,6 +3603,170 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
+   * Live controls and diagnostics (#1181). On Codex's stable protocol a model or effort switch
+   * applies from the next turn (`turn/start` carries it). No control here reaches the approval
+   * policy, the approvals reviewer or the sandbox: those stay what `policyParams` set. There is
+   * no MCP reload: Codex's `config/mcpServer/reload` reads its config at the call and starts any
+   * server added there, and ORCA cannot bind that config to what it admitted (Cal, PR 1639).
+   */
+  const LIVE_PART_MS = 5_000;
+  const liveConnection = (): Connection => {
+    if (broken) throw broken;
+    if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+    const c = conn;
+    if (!c || c.client.closed || restarting)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: the Codex app-server is restarting; try again once it runs`,
+        {
+          agentId: agent.id,
+        },
+      );
+    return c;
+  };
+  /**
+   * After an await: the control still applies to the connection it was asked on. A session that
+   * broke, closed or restarted meanwhile takes no change from it (#1181, Cal on PR 1639).
+   */
+  const stillOn = (c: Connection, scope: LiveControlScope | undefined) => {
+    if (scope && !scope.held())
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was changed`, {
+        agentId: agent.id,
+      });
+    if (conn !== c || c.client.closed || broken || closing)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: the session changed while the control was read; nothing was changed`,
+        {
+          agentId: agent.id,
+        },
+      );
+  };
+  /** Codex's models, read now; a list Codex cannot give is a refusal that quotes nothing Codex said. */
+  const listModels = async (c: Connection): Promise<CodexListedModel[]> => {
+    try {
+      return codexListedModels(await c.client.request("model/list", {}, { timeoutMs: LIVE_PART_MS }));
+    } catch {
+      throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex did not list its models`, { agentId: agent.id });
+    }
+  };
+  /** One page-bounded read of ORCA's MCP servers on the thread. */
+  const listMcpServers = async (c: Connection) => {
+    const servers: LiveSessionDiagnostics["mcpServers"] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const answer: unknown = await c.client.request(
+        "mcpServerStatus/list",
+        { threadId, detail: "toolsAndAuthOnly", ...(cursor ? { cursor } : {}) },
+        { timeoutMs: LIVE_PART_MS },
+      );
+      servers.push(...codexLiveMcpServers(answer, mcpNames));
+      const next = isObject(answer) ? answer.nextCursor : undefined;
+      if (typeof next !== "string" || !next) break;
+      cursor = next;
+    }
+    return servers;
+  };
+  const liveControls: LiveSessionControls = {
+    kinds: ["model", "effort"],
+    diagnostics: () =>
+      redacted(async (): Promise<LiveSessionDiagnostics> => {
+        const c = liveConnection();
+        const [models, servers, hooks] = await Promise.allSettled([
+          listModels(c),
+          mcpNames.size ? listMcpServers(c) : Promise.resolve([]),
+          c.client.request("hooks/list", { threadId }, { timeoutMs: LIVE_PART_MS }),
+        ]);
+        const unavailable: LiveSessionDiagnostics["unavailable"] = [];
+        if (models.status === "rejected") unavailable.push("models");
+        if (servers.status === "rejected") unavailable.push("mcpServers");
+        if (hooks.status === "rejected") unavailable.push("hooks");
+        const listed = models.status === "fulfilled" ? models.value : [];
+        const current = listed.find((m) => m.model === model);
+        return {
+          ...(model ? { model } : {}),
+          ...(effort ? { effort } : {}),
+          permissionModes: [],
+          turnRunning: active !== undefined,
+          models: codexLiveModelChoices(codexVisibleModels(listed, model)),
+          commands: [],
+          mcpServers: servers.status === "fulfilled" ? servers.value : [],
+          tasks: [],
+          ...(current?.efforts.length ? { efforts: [...current.efforts] } : {}),
+          ...(hooks.status === "fulfilled" ? { hooks: codexLiveHooks(hooks.value) } : {}),
+          settingsApply: "next-turn",
+          unavailable,
+        };
+      }),
+    checkpoint: () => {
+      const before = { model, effort, configOptions };
+      return {
+        restore: () => {
+          const restored: LiveSettingRestored[] = [];
+          if (model !== before.model)
+            restored.push({
+              kind: "model",
+              record: `model put back to ${before.model ?? "Codex's default"} for the next step`,
+            });
+          if (effort !== before.effort)
+            restored.push({
+              kind: "effort",
+              record: before.effort
+                ? `reasoning effort put back to ${before.effort} for the next step`
+                : "reasoning effort left to Codex again for the next step",
+            });
+          if (restored.length) {
+            model = before.model;
+            effort = before.effort;
+            configOptions = before.configOptions;
+            logger.info("Codex model and effort put back for the next step", { model, effort });
+          }
+          return restored;
+        },
+      };
+    },
+    apply: (control: LiveSessionControl, scope?: LiveControlScope) =>
+      redacted(async (): Promise<LiveSessionControlOutcome> => {
+        const c = liveConnection();
+        const refuse = (message: string, details: Record<string, unknown> = {}) =>
+          new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: ${message}`, { agentId: agent.id, ...details });
+        switch (control.kind) {
+          case "model": {
+            const listed = codexVisibleModels(await listModels(c), model);
+            stillOn(c, scope);
+            const chosen =
+              typeof control.model === "string" ? listed.find((m) => m.model === control.model) : undefined;
+            if (!chosen) throw refuse("Codex does not offer that model", { control: "model" });
+            const from = model;
+            model = chosen.model;
+            // An effort the new model does not take would fail the next turn: it runs on the model's default.
+            let note = "";
+            if (effort && !chosen.efforts.includes(effort)) {
+              effort = chosen.defaultEffort ?? null;
+              note = effort ? `; reasoning effort set to its default, ${effort}` : "; reasoning effort left to Codex";
+            }
+            configOptions = configOptionsFrom(listed, model, effort);
+            logger.info("Codex model switched", { from, to: model });
+            return { record: `model switched to ${model} from the next turn${note}` };
+          }
+          case "effort": {
+            const listed = await listModels(c);
+            stillOn(c, scope);
+            const efforts = listed.find((m) => m.model === model)?.efforts ?? [];
+            if (typeof control.effort !== "string" || !efforts.includes(control.effort))
+              throw refuse("the current model does not take that reasoning effort", { control: "effort" });
+            effort = control.effort;
+            configOptions = configOptionsFrom(codexVisibleModels(listed, model), model, effort);
+            logger.info("Codex reasoning effort switched", { effort });
+            return { record: `reasoning effort switched to ${effort} from the next turn` };
+          }
+          default:
+            throw refuse("Codex sessions do not take that control", { control: "unsupported" });
+        }
+      }),
+  };
+
+  /**
    * Set the step's task as the thread's goal, active (#1178): Codex works on it, taking turns on
    * its own until it marks it done. A goal Codex refuses leaves the step to its one turn.
    */
@@ -3278,6 +3833,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   const session: AgentSession = {
     id,
+    liveControls,
     agentId: agent.id,
     hostId: opts.host.id,
     cwd: opts.cwd,
@@ -3668,32 +4224,23 @@ async function readConfigOptions(
   effort: string | null,
   logger: Logger,
 ): Promise<SessionConfigOption[]> {
-  let models: { model: string; displayName: string; description: string; hidden: boolean; efforts: string[] }[] = [];
+  let models: CodexListedModel[] = [];
   try {
-    const answer = await client.request("model/list", {}, { timeoutMs: 10_000 });
-    const data = isObject(answer) && Array.isArray(answer.data) ? answer.data : [];
-    models = data.filter(isObject).flatMap((m) =>
-      typeof m.model === "string"
-        ? [
-            {
-              model: m.model,
-              displayName: typeof m.displayName === "string" ? m.displayName : m.model,
-              description: typeof m.description === "string" ? m.description : "",
-              hidden: m.hidden === true,
-              efforts: Array.isArray(m.supportedReasoningEfforts)
-                ? m.supportedReasoningEfforts.flatMap((e) =>
-                    isObject(e) && typeof e.reasoningEffort === "string" ? [e.reasoningEffort] : [],
-                  )
-                : [],
-            },
-          ]
-        : [],
-    );
+    models = codexListedModels(await client.request("model/list", {}, { timeoutMs: 10_000 }));
   } catch (error) {
     logger.warn("Codex did not list its models", { error: (error as Error).message });
   }
+  return configOptionsFrom(models, model, effort);
+}
+
+/** The model and reasoning-effort options from Codex's listed models; only the current model when none are listed. */
+function configOptionsFrom(
+  models: readonly CodexListedModel[],
+  model: string | undefined,
+  effort: string | null,
+): SessionConfigOption[] {
   if (!model) return [];
-  const visible = models.filter((m) => !m.hidden || m.model === model);
+  const visible = codexVisibleModels(models, model);
   if (!visible.some((m) => m.model === model))
     visible.unshift({ model, displayName: model, description: "", hidden: false, efforts: [] });
   const options: SessionConfigOption[] = [

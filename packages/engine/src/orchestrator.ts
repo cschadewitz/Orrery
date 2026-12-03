@@ -146,6 +146,7 @@ import {
 } from "./capabilities.js";
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
+import { LiveSessions } from "./live-sessions.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -594,6 +595,8 @@ export class Orchestrator {
   /** Set only on a dry-run orchestrator (#183); see `OrchestratorOptions.dryRun`. */
   readonly dryRun: DryRun | undefined;
   private readonly live = new Map<string, RunContext>();
+  /** Sessions a person can steer while their step runs (#1144). */
+  readonly liveSessions = new LiveSessions();
   private readonly running = new Map<string, Promise<RunState>>();
   /**
    * Reduced states of runs that have reached a terminal status. A terminal run's log does not grow
@@ -2519,7 +2522,25 @@ export class Orchestrator {
           own?.removeEventListener("abort", onOwnAbort);
         }
       },
-      openSession: (selector, opening) => self.openSession(rc, step, selector, opening),
+      openSession: async (selector, opening) => {
+        const opened = await self.openSession(rc, step, selector, opening);
+        // Steerable while this step holds it (#1144); a pooled session is held by one step at a time.
+        const letGo = self.liveSessions.hold({
+          runId: rc.id,
+          stepRunId: step.id,
+          session: opened.session,
+          emit: (event) => rc.emit(event),
+        });
+        return {
+          ...opened,
+          release: async () => {
+            // A live control begun under this step finishes before the session can reach
+            // another step (#1181): it is bound to this step's hold through its mutation.
+            await letGo();
+            await opened.release();
+          },
+        };
+      },
     };
     return ctx;
   }

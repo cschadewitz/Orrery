@@ -46,6 +46,7 @@ describe("the factory's Codex app-server options", () => {
   it("carries every option ORCA's runs give a session, with ORCA's files bound", () => {
     const fns = {
       askPermission: vi.fn(),
+      askElicitation: vi.fn(),
       authorizeSecretUse: vi.fn(),
       judgePermission: vi.fn(),
       command: vi.fn(),
@@ -64,6 +65,7 @@ describe("the factory's Codex app-server options", () => {
       secrets: { sources: [] } as never,
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
+      askElicitation: fns.askElicitation,
       permissionFiles: ["/cfg/orca.permissions.json"],
       protectedPaths,
       judgePermission: fns.judgePermission,
@@ -91,6 +93,7 @@ describe("the factory's Codex app-server options", () => {
       secrets: { sources: [] },
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
+      askElicitation: fns.askElicitation,
       permissionFiles: ["/cfg/orca.permissions.json"],
       policyProtectedPaths: protectedPaths,
       protectedPaths: ["/cfg/orca.yaml", "/cfg/.orca", "/cfg/keys"],
@@ -127,6 +130,11 @@ describe("the factory's Codex app-server options", () => {
       expect(error.message).toMatch(why);
       expect(error.message).toMatch(/ORCA refuses the session rather than run it without; remove driver/);
     }
+    // the network judge is carried, alone or with command advice (#1184)
+    const network = vi.fn();
+    expect(
+      codexAppServerSessionOptions(base({ judgePermission: vi.fn(), judgeKinds: { network } }), "1.2.3").judgeKinds,
+    ).toEqual({ network });
     // an empty list is no directory
     expect(() => codexAppServerSessionOptions(base({ additionalDirectories: [] }), "1.2.3")).not.toThrow();
   });
@@ -254,6 +262,8 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));
+    // and so does the answerer of the agent's questions (#1170)
+    expect(mapped!.askElicitation).toEqual(expect.any(Function));
     // goals are off unless the step opts in (#1178)
     expect(mapped!.thread).toEqual({ approvalPolicy: "on-request", sandbox: "workspace-write" });
   });

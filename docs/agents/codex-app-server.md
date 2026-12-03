@@ -83,13 +83,19 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
+- **Codex's questions and MCP servers' forms reach a person** (#1170). Codex's
+  `request_user_input` and a form one of the agent's MCP servers asks for during a call are shown
+  as a question card, as on the ACP route ([agent questions](../agent-questions.md)). Where
+  somebody can be asked, ORCA turns Codex's question tool on outside Plan mode
+  (`features.default_mode_request_user_input`). A question that asks for a secret is never
+  shown, and a non-blocking question that is not answered in time (Codex's `autoResolutionMs`,
+  or two minutes) is answered with nothing. ORCA's rules and the judge never answer either.
 - **Your plan's usage limits on the agent's card, and a usage hold** (#1179). For a ChatGPT
   login, the usage windows Codex reports (`account/rateLimits/read` at open, then
   `account/rateLimits/updated`) become the agent's: the Agents surface shows each window's used
   share and reset time, and a workflow with `usageLimits.holdBelowPercentLeft` holds a step while
   a window is below it, until the person says to start
   ([WORKFLOWS.md](../WORKFLOWS.md#usage-holds-usagelimits)).
-
 - **The step's task as Codex's goal** (#1178, experimental, off unless a step sets
   `goal: true`). Codex 0.171.0 keeps a goal on a thread and, while it is active, takes turns on
   its own until the model marks it done. A step that opts in sets its task as
@@ -124,6 +130,20 @@ signed in.
   tools with the thread: a resumed thread has the ones its first session declared, and ORCA
   refuses a call its own session did not admit. Codex's own shell reads still run in its
   sandbox, unasked.
+- **Live controls and diagnostics** (#1181). The daemon serves them with `runs.liveSession`
+  and `runs.controlSession` (protocol 2.70 on this held branch, the same methods as #1144), and
+  each control is written to the run's log as `agent.session.controlled` with who asked. A
+  running session reports its model and reasoning effort, the models
+  Codex lists and the efforts the current model takes, the status of ORCA's own MCP servers,
+  and the hooks Codex runs. A person can switch the model or the effort, which applies from the
+  next turn (Codex's stable protocol has no mid-turn switch). A switch is the step's own: if
+  the session is pooled, ORCA puts the model and effort back before the next step is handed it,
+  and writes that to the run's log. A switch still reading when its step ends changes nothing. A switch to a model that does not
+  take the current effort puts the effort back to that model's default. No control changes the
+  approval policy, the approvals reviewer or the sandbox. Two things are not offered: reloading
+  MCP servers (Codex's reload reads its config at that moment and starts any server added there,
+  which ORCA cannot hold to what it admitted), and listing or stopping background terminals,
+  which needs Codex's experimental API (#1652).
 
 ## On an SSH host
 
@@ -224,4 +244,4 @@ agents:
   Codex (`ptrace`, `/proc/<pid>/mem`) and change what it does. Holding a program apart from
   your own user takes process isolation, which ORCA plans with its 0.9 sandbox holder, not a
   launch check (#1286).
-- **The judge advises on commands only** on this driver ([plain-language rules](../plain-language-rules.md#codex)).
+- **The judge advises on commands and on network access** on this driver ([plain-language rules](../plain-language-rules.md#codex)). With `networkHosts` on, a rule with `network` is shown to the judge for the network access a command ask carries, and its verdict goes to you with the ask as advice: you decide, even when the judge says the rule covers the access. Codex's `accept` answers the whole ask, and nothing yet shows that what it grants at execution is limited to the host and protocol the judge saw, so the verdict never answers Codex by itself. ORCA never accepts the host amendment Codex proposes. The judge is asked only when the command itself is already allowed by a typed rule.

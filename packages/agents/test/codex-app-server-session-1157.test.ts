@@ -4,13 +4,24 @@
  * given), how a turn's items become ACP updates and its end a stop reason, cancel, asks
  * declined until #1159, config options, close, and the host handle's one-reader rule.
  */
-import { realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, OrcaError as OrcaErrorClass, silentLogger, type OrcaError } from "@orca/core";
+import {
+  AgentSpecSchema,
+  OrcaError as OrcaErrorClass,
+  silentLogger,
+  type ElicitationAnswer,
+  type OrcaError,
+} from "@orca/core";
 import {
   codexItemUpdate,
+  codexListedModels,
+  codexLiveHooks,
+  codexLiveMcpServers,
   codexPlanUpdate,
   codexStopReason,
   LocalHost,
@@ -141,6 +152,30 @@ const BASE: Record<string, Responder> = {
   "model/list": () => MODELS,
   "thread/unsubscribe": () => ({ status: "unsubscribed" }),
 };
+
+/** Codex's `request_user_input` call (#1170). */
+const QUESTION = (over: Record<string, unknown> = {}, question: Record<string, unknown> = {}) => ({
+  threadId: "thr_1",
+  turnId: "turn_1",
+  itemId: "call_q",
+  questions: [
+    {
+      id: "colour",
+      header: "Colour",
+      question: "Which colour?",
+      isOther: true,
+      isSecret: false,
+      options: [
+        { label: "Red", description: "warm" },
+        { label: "Blue", description: "cool" },
+      ],
+      ...question,
+    },
+  ],
+  isBlocking: true,
+  autoResolutionMs: null,
+  ...over,
+});
 
 const agent = (more: Record<string, unknown> = {}) =>
   AgentSpecSchema.parse({ id: "codex", command: process.execPath, driver: "codex-app-server", ...more });
@@ -1771,16 +1806,19 @@ describe("asks through ORCA's policy (#1159)", () => {
     s.peer.say({ id: "a1", method: "item/commandExecution/requestApproval", params: COMMAND() });
     s.peer.say({ id: "a2", method: "item/fileChange/requestApproval", params: FILE_CHANGE() });
     s.peer.say({ id: "a3", method: "item/permissions/requestApproval", params: PERMISSIONS() });
-    s.peer.say({ id: "a4", method: "item/tool/requestUserInput", params: { threadId: "thr_1" } });
-    await vi.waitFor(() => expect(s.peer.received.length).toBe(before + 4));
+    s.peer.say({ id: "a4", method: "attestation/generate", params: { threadId: "thr_1" } });
+    // a question outside a live turn is answered with nothing (#1170)
+    s.peer.say({ id: "a5", method: "item/tool/requestUserInput", params: QUESTION() });
+    await vi.waitFor(() => expect(s.peer.received.length).toBe(before + 5));
     const byId = (id: string) => s.peer.received.find((m) => m.id === id);
     expect(byId("a1")).toEqual({ id: "a1", result: { decision: "decline" } });
     expect(byId("a2")).toEqual({ id: "a2", result: { decision: "decline" } });
     expect(byId("a3")).toEqual({ id: "a3", result: { permissions: {}, scope: "turn" } });
     expect(byId("a4")).toEqual({
       id: "a4",
-      error: { code: -32601, message: "ORCA does not answer item/tool/requestUserInput yet" },
+      error: { code: -32601, message: "ORCA does not answer attestation/generate yet" },
     });
+    expect(byId("a5")).toEqual({ id: "a5", result: { answers: {} } });
     await session.close();
   });
 
@@ -2058,6 +2096,330 @@ describe("asks through ORCA's policy (#1159)", () => {
     expect(asked).toHaveLength(1);
     expect(JSON.stringify(asked[0]!.toolCall.content)).toContain("Network access to example.com (https)");
     await next.close();
+  });
+
+  describe("the network judge: advice on one access, by host (#1184)", () => {
+    const NETWORK_RULE = {
+      match: { kind: "fetch" },
+      network: { hosts: ["registry.npmjs.org"] },
+      judge: { criterion: "May fetch packages from the npm registry." },
+    };
+    const covering = () =>
+      vi.fn(async (input: { rules: readonly { ruleId: string; ruleRevision: string }[] }) => ({
+        outcome: "allow" as const,
+        verdict: "covered" as const,
+        ruleId: input.rules[0]!.ruleId,
+        ruleRevision: input.rules[0]!.ruleRevision,
+        reasonCode: "matches-criterion" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+    const npm = (over: Record<string, unknown> = {}) =>
+      COMMAND({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" }, ...over });
+    const commandAllowed = (rules: unknown[] = [NETWORK_RULE]) => ({
+      default: "ask",
+      rules: [{ match: { kind: "execute" }, decision: "allow" }, ...rules],
+    });
+
+    it("gives a covered verdict to the person as advice; the answer Codex gets is the person's, and each access is judged", async () => {
+      const network = covering();
+      const decisions: { decision: string; rule?: { basis?: string; judged?: unknown } }[] = [];
+      const said: unknown[] = [];
+      const c = asking(() => [
+        { method: "item/commandExecution/requestApproval", params: npm() },
+        { method: "item/commandExecution/requestApproval", params: npm({ itemId: "call_2" }) },
+      ]);
+      const s = scriptedHost(c.table);
+      const answers = ["decline", "accept"];
+      const askPermission = vi.fn(async (_req: unknown, _inv: unknown, judged?: unknown) => {
+        said.push(judged);
+        return answers.shift()!;
+      });
+      const session = await open(s.host, {
+        agent: withPolicy(commandAllowed()),
+        askPermission,
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+        onPermission: (info) => decisions.push(info),
+      });
+      await session.prompt("go");
+      // The person's answers, as given: the covered verdict allowed nothing by itself.
+      expect(c.answers).toEqual([{ decision: "decline" }, { decision: "accept" }]);
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(network.mock.calls[0]![0]).toMatchObject({
+        action: { kind: "fetch", network: { host: "registry.npmjs.org", protocol: "https" }, locations: [] },
+      });
+      // Nothing about the command reaches the network judge.
+      expect(JSON.stringify(network.mock.calls[0]![0])).not.toContain("cat src");
+      expect(askPermission).toHaveBeenCalledTimes(2);
+      expect(said).toEqual([
+        expect.objectContaining({ kind: "network", verdict: "covered", advisory: true }),
+        expect.objectContaining({ kind: "network", verdict: "covered", advisory: true }),
+      ]);
+      expect(decisions.filter((d) => d.decision === "judged")).toEqual([]);
+      expect(decisions.filter((d) => d.decision === "judged:advice")).toHaveLength(2);
+      await session.close();
+    });
+
+    // What a covered verdict grants (Cal on #1643): nothing. These are inert request and response fixtures; they show
+    // ORCA's answer to Codex, not what Codex enforces at execution.
+    it("never answers Codex from the verdict: with nobody to ask a covered access is declined, and no answer carries an amendment", async () => {
+      for (const params of [npm(), npm({ command: null, commandActions: null })]) {
+        const network = covering();
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        expect(network).toHaveBeenCalledTimes(1);
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        await session.close();
+      }
+      for (const answer of ["accept", "decline"]) {
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          askPermission: async () => answer,
+          judgePermission: vi.fn(),
+          judgeKinds: { network: covering() },
+        });
+        await session.prompt("go");
+        // Exactly the one-time decision: never Codex's execpolicy or network-policy amendment.
+        expect(c.answers).toEqual([{ decision: answer }]);
+        expect(Object.keys(c.answers[0] as object)).toEqual(["decision"]);
+        await session.close();
+      }
+    });
+
+    it("leaves the access to the person, with the judge's view, when the judge does not cover it", async () => {
+      const network = vi.fn(async () => ({
+        outcome: "no-match" as const,
+        verdict: "unsure" as const,
+        reasonCode: "criterion-ambiguous" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+      const said: unknown[] = [];
+      const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy(commandAllowed()),
+        askPermission: async (_req, _inv, judged) => (said.push(judged), "accept"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "accept" }]);
+      expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "unsure" })]);
+      await session.close();
+    });
+
+    it("never allows the command itself: a command a person decides is asked about without the judge", async () => {
+      const network = covering();
+      const asked: acp.RequestPermissionRequest[] = [];
+      const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy({ default: "ask", rules: [NETWORK_RULE] }),
+        askPermission: async (req) => (asked.push(req), "decline"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "decline" }]);
+      expect(asked).toHaveLength(1);
+      expect(network).not.toHaveBeenCalled();
+      await session.close();
+    });
+
+    it("changes nothing with the switch off, a host the rule does not list, or a typed restriction", async () => {
+      for (const [policy, kinds, params] of [
+        [commandAllowed(), {}, npm()],
+        [
+          commandAllowed(),
+          { network: covering() },
+          npm({ networkApprovalContext: { host: "evil.example", protocol: "https" } }),
+        ],
+        [commandAllowed([{ match: { kind: "fetch" }, decision: "ask" }, NETWORK_RULE]), { network: covering() }, npm()],
+      ] as const) {
+        const asked = vi.fn(async () => "decline");
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(policy),
+          askPermission: asked,
+          judgePermission: vi.fn(),
+          judgeKinds: kinds,
+        });
+        await session.prompt("go");
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        expect(asked).toHaveBeenCalledTimes(1);
+        if ("network" in kinds) expect(kinds.network).not.toHaveBeenCalled();
+        await session.close();
+      }
+    });
+
+    it("asks the person when a typed ask appears while the judge decides", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
+      const sidecar = join(dir, "orca.permissions.json");
+      writeFileSync(sidecar, JSON.stringify({ version: 4, agents: {} }));
+      try {
+        const judge = covering();
+        const network = vi.fn(async (input: Parameters<typeof judge>[0]) => {
+          writeFileSync(
+            sidecar,
+            JSON.stringify({
+              version: 4,
+              agents: { codex: { rules: [{ match: { kind: "fetch" }, decision: "ask" }] } },
+            }),
+          );
+          return judge(input);
+        });
+        const said: unknown[] = [];
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          permissionFiles: [sidecar],
+          askPermission: async (_req, _inv, judged) => (said.push(judged), "decline"),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        expect(network).toHaveBeenCalledTimes(1);
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "changed-since" })]);
+        await session.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    describe("policy changes during the ask (Cal on #1643): ORCA's answers only, inert fixtures", () => {
+      const FETCH_DENY = { match: { kind: "fetch" }, decision: "deny" };
+      /** A sidecar ORCA reads on every ask, and a writer that replaces its rules for the agent. */
+      const sidecar = (rules: unknown[]) => {
+        const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
+        const file = join(dir, "orca.permissions.json");
+        const write = (next: unknown[]) =>
+          writeFileSync(file, JSON.stringify({ version: 4, agents: { codex: { rules: next } } }));
+        write(rules);
+        return { file, write, done: () => rmSync(dir, { recursive: true, force: true }) };
+      };
+      /** One ask; the judge (covering) runs `duringJudge`, the person runs `duringPerson` and answers `answer`. */
+      const askOnce = async (o: {
+        params: Record<string, unknown>;
+        policy: Record<string, unknown>;
+        file: string;
+        duringJudge?: () => void;
+        duringPerson?: () => void;
+        answer?: string;
+      }) => {
+        const judge = covering();
+        const network = vi.fn(async (input: Parameters<typeof judge>[0]) => (o.duringJudge?.(), judge(input)));
+        const said: unknown[] = [];
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: o.params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(o.policy),
+          permissionFiles: [o.file],
+          askPermission: async (_req, _inv, judged) => (said.push(judged), o.duringPerson?.(), o.answer ?? "accept"),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        await session.close();
+        return { answers: c.answers, said, network };
+      };
+
+      // The command's allow is the config's (a sidecar never allows a command), so it holds for the whole ask; the
+      // sidecar, read again on every check, is where a restriction appears meanwhile.
+      const CONFIG = { default: "ask", rules: [{ match: { kind: "execute" }, decision: "allow" }, NETWORK_RULE] };
+      const FETCH_ASK = { match: { kind: "fetch" }, decision: "ask" };
+
+      it("refuses the bundle when a typed deny appears while the judge decides, asking nobody", async () => {
+        const side = sidecar([]);
+        try {
+          const r = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_DENY]),
+          });
+          expect(r.network).toHaveBeenCalledTimes(1);
+          expect(r.answers).toEqual([{ decision: "decline" }]);
+          expect(r.said).toEqual([]);
+        } finally {
+          side.done();
+        }
+      });
+
+      it("refuses a network-only ask denied while the judge decided, asking nobody", async () => {
+        const side = sidecar([]);
+        try {
+          const r = await askOnce({
+            params: npm({ command: null, commandActions: null }),
+            policy: { default: "ask", rules: [NETWORK_RULE] },
+            file: side.file,
+            duringJudge: () => side.write([FETCH_DENY]),
+          });
+          expect(r.network).toHaveBeenCalledTimes(1);
+          expect(r.answers).toEqual([{ decision: "decline" }]);
+          expect(r.said).toEqual([]);
+        } finally {
+          side.done();
+        }
+      });
+
+      it("asks the person when a typed ask appears meanwhile, and refuses a deny that comes while they are asked", async () => {
+        const side = sidecar([]);
+        try {
+          const asked = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_ASK]),
+          });
+          expect(asked.answers).toEqual([{ decision: "accept" }]);
+          expect(asked.said).toEqual([expect.objectContaining({ kind: "network", verdict: "changed-since" })]);
+          side.write([]);
+          const denied = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_ASK]),
+            duringPerson: () => side.write([FETCH_DENY, FETCH_ASK]),
+          });
+          expect(denied.said).toHaveLength(1);
+          expect(denied.answers).toEqual([{ decision: "decline" }]);
+        } finally {
+          side.done();
+        }
+      });
+    });
+
+    it("asks the person about a network-only ask, with the judge's advice", async () => {
+      const network = covering();
+      const said: unknown[] = [];
+      const c = asking(() => [
+        { method: "item/commandExecution/requestApproval", params: npm({ command: null, commandActions: null }) },
+      ]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy({ default: "ask", rules: [NETWORK_RULE] }),
+        askPermission: async (_req, _inv, judged) => (said.push(judged), "accept"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "accept" }]);
+      expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "covered", advisory: true })]);
+      await session.close();
+    });
   });
 
   it("declines a patch when any one change is refused, a deletion or either side of a move", async () => {
@@ -2698,7 +3060,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     await session.close();
   });
 
-  it("declines a call ORCA's policy denies, and allows one it allows, without asking anybody", async () => {
+  it("declines a call ORCA's policy denies without asking anybody, and asks a person even under an allow (an MCP claim, #1021)", async () => {
     const askPermission = vi.fn(async () => "accept");
     const denied = calling([ASK()]);
     const d = scriptedHost(denied.table);
@@ -2716,8 +3078,9 @@ describe("MCP servers ORCA configures (#1163)", () => {
     const a = scriptedHost(allowed.table);
     const allow = await open(a.host, { agent: withServers({ default: "allow" }), askPermission });
     await allow.prompt("go");
+    // The tool Codex names is a claim ORCA cannot verify: no allow decides it, a person does.
     expect(allowed.answers).toEqual([ACCEPT]);
-    expect(askPermission).not.toHaveBeenCalled();
+    expect(askPermission).toHaveBeenCalledTimes(1);
     await allow.close();
   });
 
@@ -3766,6 +4129,863 @@ describe("Codex's own code review (#1176)", () => {
   });
 });
 
+describe("live controls and diagnostics (#1181)", () => {
+  const SERVERS = [{ name: "m", command: "/usr/bin/mcp-m" }];
+  const STATUS = (rows: Record<string, unknown>[]) => ({ data: rows, nextCursor: null });
+  const ROW = (name: string, runtimeStatus: string) => ({
+    name,
+    runtimeStatus,
+    tools: { touch: { name: "touch", inputSchema: { type: "object" } }, look: { name: "look", inputSchema: {} } },
+    toolsError: "server text that is never kept",
+  });
+  /** Policy keys no request after the open may carry. */
+  const POLICY_KEYS = ["approvalPolicy", "approvalsReviewer", "sandbox", "sandboxPolicy", "permissions"];
+  /** A Codex whose turns end when `finish` is called. */
+  const held = (more: Record<string, Responder> = {}) => {
+    let n = 0;
+    const finish: Array<() => void> = [];
+    const table: Record<string, Responder> = {
+      ...BASE,
+      ...more,
+      "turn/start": (_msg, peer) => {
+        const turnId = `turn_${++n}`;
+        finish.push(() =>
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: turnId, status: "completed", error: null } }),
+        );
+        return { turn: { id: turnId, status: "inProgress" } };
+      },
+    };
+    return { table, finish };
+  };
+
+  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers only the model and effort switches", async () => {
+    const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
+    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
+    const live = session.liveControls!;
+    expect(live.kinds).toEqual(["model", "effort"]);
+    const d = await live.diagnostics();
+    expect(d).toEqual({
+      model: "gpt-5.5",
+      effort: "low",
+      permissionModes: [],
+      turnRunning: false,
+      models: [
+        { value: "gpt-5.5", name: "GPT-5.5", description: "d" },
+        { value: "gpt-5", name: "GPT-5" },
+      ],
+      commands: [],
+      mcpServers: [{ name: "m", status: "connected", tools: 2 }],
+      tasks: [],
+      efforts: ["low", "high"],
+      hooks: [],
+      settingsApply: "next-turn",
+      unavailable: [],
+    });
+    expect(JSON.stringify(d)).not.toContain("never kept");
+    expect(s.peer.received.findLast((m) => m.method === "mcpServerStatus/list")?.params).toEqual({
+      threadId: "thr_1",
+      detail: "toolsAndAuthOnly",
+    });
+    await session.close();
+  });
+
+  it("names a part Codex does not answer in time, and still reports the rest", async () => {
+    let quiet = false;
+    const s = scriptedHost({ ...BASE, "hooks/list": () => (quiet ? NO_ANSWER : NO_HOOKS) });
+    const session = await open(s.host);
+    quiet = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = session.liveControls!.diagnostics();
+      await vi.advanceTimersByTimeAsync(6_000);
+      const d = await pending;
+      expect(d.unavailable).toEqual(["hooks"]);
+      expect(d.hooks).toBeUndefined();
+      expect(d.models).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    await session.close();
+  });
+
+  it("switches the model from the next turn, mid-turn too, and puts an effort the new model does not take back to its default", async () => {
+    const models = {
+      ...MODELS,
+      data: [
+        ...MODELS.data,
+        {
+          model: "gpt-5.5-mini",
+          displayName: "Mini",
+          description: "",
+          hidden: false,
+          supportedReasoningEfforts: [
+            { reasoningEffort: "medium", description: "" },
+            { reasoningEffort: "high", description: "" },
+          ],
+          defaultReasoningEffort: "medium",
+        },
+      ],
+    };
+    const { table, finish } = held({ "model/list": () => models });
+    const s = scriptedHost(table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const first = session.prompt("one");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect((await live.diagnostics()).turnRunning).toBe(true);
+    await expect(live.apply({ kind: "model", model: "gpt-5.5-mini" })).resolves.toEqual({
+      record: "model switched to gpt-5.5-mini from the next turn; reasoning effort set to its default, medium",
+    });
+    finish.shift()!();
+    await first;
+    await expect(live.apply({ kind: "effort", effort: "high" })).resolves.toEqual({
+      record: "reasoning effort switched to high from the next turn",
+    });
+    const second = session.prompt("two");
+    await vi.waitFor(() => expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(2));
+    const starts = s.peer.received.filter((m) => m.method === "turn/start");
+    expect(starts[0]!.params).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(starts[1]!.params).toMatchObject({ model: "gpt-5.5-mini", effort: "high" });
+    expect(session.configOptions.find((o) => o.id === "model")?.currentValue).toBe("gpt-5.5-mini");
+    finish.shift()!();
+    await second;
+    // a model without efforts leaves the effort to Codex
+    await live.apply({ kind: "model", model: "gpt-5" });
+    expect((await live.diagnostics()).effort).toBeUndefined();
+    await session.close();
+  });
+
+  it("refuses a model Codex hides or does not list, an effort the model does not take, and every other control, quoting none of them", async () => {
+    const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
+    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
+    const live = session.liveControls!;
+    const sent = s.peer.received.length;
+    const refused = async (control: unknown, pattern: RegExp) => {
+      const error = (await live.apply(control as never).catch((e: unknown) => e)) as OrcaError;
+      expect(error).toBeInstanceOf(OrcaErrorClass);
+      expect(error.message).toMatch(pattern);
+      expect(error.message).not.toMatch(/secret|nope|ultra-x|approval|on-failure|danger/);
+    };
+    await refused({ kind: "model", model: "secret" }, /does not offer that model/);
+    await refused({ kind: "model", model: "nope" }, /does not offer that model/);
+    await refused({ kind: "effort", effort: "ultra-x" }, /does not take that reasoning effort/);
+    for (const control of [
+      { kind: "permission-mode", mode: "plan" },
+      { kind: "stop-task", taskId: "t1" },
+      { kind: "mcp-reconnect", server: "m" },
+      { kind: "mcp-enabled", server: "m", enabled: false },
+      { kind: "mcp-reload" },
+      { kind: "approvalPolicy", approvalPolicy: "never" },
+      { kind: "sandbox", sandbox: "danger-full-access" },
+      { kind: "reviewer", approvalsReviewer: "auto_review" },
+    ])
+      await refused(control, /do not take that control/);
+    // nothing but reads went to Codex, and the session still runs on what it opened with
+    const after = s.peer.received.slice(sent).filter((m) => m.method);
+    expect(new Set(after.map((m) => m.method))).toEqual(new Set(["model/list"]));
+    const d = await live.diagnostics();
+    expect(d).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    await session.close();
+  });
+
+  it("no control sends an approval policy, a reviewer or a sandbox, and the next turn carries none", async () => {
+    const { table, finish } = held({ "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
+    const s = scriptedHost(table);
+    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
+    const live = session.liveControls!;
+    const sent = s.peer.received.length;
+    await live.apply({ kind: "model", model: "gpt-5" });
+    await live.apply({ kind: "model", model: "gpt-5.5" });
+    await live.apply({ kind: "effort", effort: "high" });
+    // a reload is not offered (Cal on PR 1639), and nothing reaches Codex for it
+    await expect(live.apply({ kind: "mcp-reload" } as never)).rejects.toThrow(/do not take that control/);
+    await live.diagnostics();
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    finish.shift()!();
+    await turn;
+    const after = s.peer.received.slice(sent).filter((m) => m.method);
+    expect(new Set(after.map((m) => m.method))).toEqual(
+      new Set(["model/list", "hooks/list", "mcpServerStatus/list", "turn/start"]),
+    );
+    for (const m of after) for (const key of POLICY_KEYS) expect(m.params ?? {}).not.toHaveProperty(key);
+    await session.close();
+  });
+
+  it("cleans what Codex lists: hooks by event and source, model labels cut, rows with bad ids left out", () => {
+    expect(codexLiveHooks(ORCA_HOOK_LISTED)).toEqual([{ event: "preToolUse", source: "sessionFlags", enabled: true }]);
+    expect(codexLiveHooks({ data: [{ hooks: [{ eventName: "x y", source: "s", enabled: true }, "junk"] }] })).toEqual(
+      [],
+    );
+    const listed = codexListedModels({
+      data: [
+        { model: "ok-1", displayName: "A\u202eB\n" + "x".repeat(200), description: 3, supportedReasoningEfforts: [] },
+        { model: "bad id", displayName: "B" },
+        { model: "ok-1", displayName: "dup" },
+      ],
+    });
+    expect(listed).toHaveLength(1);
+    expect(listed[0]!.displayName).toHaveLength(80);
+    expect(listed[0]!.displayName).not.toMatch(/[\u202e\n]/);
+    expect(
+      codexLiveMcpServers(STATUS([ROW("m", "authenticationRequired"), ROW("x", "connected")]), new Set(["m"])),
+    ).toEqual([{ name: "m", status: "needs-auth" }]);
+  });
+
+  it("changes nothing when the session closes while a switch waits on Codex's model list", async () => {
+    let pause = false;
+    const waiting: Msg[] = [];
+    const s = scriptedHost({
+      ...BASE,
+      "model/list": (msg) => {
+        if (!pause) return MODELS;
+        waiting.push(msg);
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    pause = true;
+    const switched = session.liveControls!.apply({ kind: "model", model: "gpt-5" });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    const closing = session.close();
+    // Codex answers the list only after the session began to close.
+    s.peer.say({ id: waiting[0]!.id, result: MODELS });
+    await expect(switched).rejects.toBeInstanceOf(OrcaErrorClass);
+    await closing;
+    expect(session.configOptions.find((o) => o.id === "model")?.currentValue).toBe("gpt-5.5");
+  });
+
+  it("keeps a step's switches to that step: refused once it let go, put back for the next step's first turn", async () => {
+    let pause = false;
+    const waiting: Msg[] = [];
+    const { table, finish } = held({
+      "model/list": (msg) => {
+        if (!pause) return MODELS;
+        waiting.push(msg);
+        return NO_ANSWER;
+      },
+    });
+    const s = scriptedHost(table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const turn = async () => {
+      const n = s.peer.received.filter((m) => m.method === "turn/start").length;
+      const p = session.prompt("go");
+      await vi.waitFor(() => expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(n + 1));
+      finish.shift()!();
+      await p;
+      return s.peer.received.filter((m) => m.method === "turn/start").at(-1)!.params;
+    };
+
+    // Step A switches model and effort; its own next turn runs on them.
+    let heldA = true;
+    const checkpointA = live.checkpoint!();
+    await live.apply({ kind: "model", model: "gpt-5.5" }, { held: () => heldA });
+    await live.apply({ kind: "effort", effort: "high" }, { held: () => heldA });
+    expect(await turn()).toMatchObject({ model: "gpt-5.5", effort: "high" });
+    // A begins to let go while a switch is still reading the model list: it changes nothing.
+    pause = true;
+    const late = live.apply({ kind: "model", model: "gpt-5" }, { held: () => heldA });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    heldA = false;
+    s.peer.say({ id: waiting[0]!.id, result: MODELS });
+    await expect(late).rejects.toMatchObject({ code: "RUN_STATE" });
+    pause = false;
+    // A's switches are put back, and said so; step B's first turn runs on the session's own settings.
+    expect(checkpointA.restore()).toEqual([
+      { kind: "effort", record: "reasoning effort put back to low for the next step" },
+    ]);
+    expect(await turn()).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(checkpointA.restore()).toEqual([]);
+    await session.close();
+  });
+
+  it("puts a model switch back too, with the effort the new model forced", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const checkpoint = live.checkpoint!();
+    await live.apply({ kind: "model", model: "gpt-5" });
+    expect((await live.diagnostics()).effort).toBeUndefined();
+    expect(checkpoint.restore()).toEqual([
+      { kind: "model", record: "model put back to gpt-5.5 for the next step" },
+      { kind: "effort", record: "reasoning effort put back to low for the next step" },
+    ]);
+    expect(await live.diagnostics()).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(session.configOptions.find((o) => o.id === "reasoning_effort")?.currentValue).toBe("low");
+    await session.close();
+  });
+
+  it("refuses the controls of a closed session", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host);
+    await session.close();
+    await expect(session.liveControls!.diagnostics()).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(session.liveControls!.apply({ kind: "model", model: "gpt-5" })).rejects.toMatchObject({
+      code: "RUN_STATE",
+    });
+  });
+});
+
+describe("a person's guidance into a running turn (#1174)", () => {
+  const GUIDE = (text: string) => `A person sent you this guidance while you work: ${text}`;
+  /** A turn that runs until `finish()`, answering turn/start at once or only on `answerStart()`. */
+  const longTurn = (opts: { steer?: "accept" | "refuse"; holdStart?: boolean } = {}) => {
+    let finish!: () => void;
+    let answerStart!: () => void;
+    const table: Record<string, Responder> = {
+      ...BASE,
+      ...(opts.steer === "accept" ? { "turn/steer": () => ({ turnId: "turn_1" }) } : {}),
+      "turn/start": (msg, peer) => {
+        finish = () =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        answerStart = () => peer.say({ id: msg.id, result: { turn: { id: "turn_1", status: "inProgress" } } });
+        if (opts.holdStart) return NO_ANSWER;
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    };
+    return { table, finish: () => finish(), answerStart: () => answerStart() };
+  };
+  const texts = (peer: Peer, method: string) =>
+    peer.received
+      .filter((m) => m.method === method)
+      .map((m) => (m.params as { input: { text: string }[] }).input.map((i) => i.text));
+
+  it("steers the running turn with the person's words, bound to that turn", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(session.steer!("  look at the failing test first ")).resolves.toEqual({ outcome: "steered" });
+    const steer = s.peer.received.find((m) => m.method === "turn/steer")!;
+    expect(steer.params).toEqual({
+      threadId: "thr_1",
+      expectedTurnId: "turn_1",
+      input: [{ type: "text", text: GUIDE("look at the failing test first"), text_elements: [] }],
+    });
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("waits for turn/start's answer to bind the steer to the turn's id", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    const steered = session.steer!("smaller diff please");
+    await settle();
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    t.answerStart();
+    await expect(steered).resolves.toEqual({ outcome: "steered" });
+    expect(s.peer.received.find((m) => m.method === "turn/steer")!.params).toMatchObject({
+      expectedTurnId: "turn_1",
+    });
+    t.finish();
+    await turn;
+    await session.close();
+  });
+
+  it("holds the words for the next prompt when Codex will not steer the turn", async () => {
+    const t = longTurn({ steer: "refuse" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("first");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(session.steer!("use the fixture")).resolves.toMatchObject({ outcome: "next-prompt" });
+    t.finish();
+    await turn;
+    const next = session.prompt("second");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")[1]).toEqual([GUIDE("use the fixture"), "second"]);
+    await session.close();
+  });
+
+  it("holds the words for the next prompt when no turn is running", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    await expect(session.steer!("then add a test")).resolves.toEqual({
+      outcome: "next-prompt",
+      reason: "no turn is running",
+    });
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    t.finish();
+    await turn;
+    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("then add a test"), "go"]);
+    await session.close();
+  });
+
+  it("sends and holds nothing for a call cancelled before it starts, idle or with a turn running", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const cancelled = AbortSignal.abort("the person closed the box");
+    // Idle: nothing is held for the next prompt.
+    await expect(session.steer!("then add a test", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    // A turn running: nothing reaches it.
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")).toEqual([["go"], ["again"]]);
+    await session.close();
+  });
+
+  it("sends nothing once cancelled while it waits for the turn's id", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    const ac = new AbortController();
+    const steered = session.steer!("smaller diff please", { signal: ac.signal });
+    await settle();
+    ac.abort();
+    await expect(steered).rejects.toMatchObject({ code: "CANCELLED" });
+    t.answerStart();
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    await session.close();
+  });
+
+  it("holds no second copy when Codex's answer does not confirm the turn, or a refusal comes after the cancel", async () => {
+    for (const answer of [{ turnId: "turn_other" }, {}, null]) {
+      const t = longTurn();
+      const s = scriptedHost({ ...t.table, "turn/steer": () => answer });
+      const session = await open(s.host);
+      const turn = session.prompt("go");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+      await settle();
+      await expect(session.steer!("look here")).resolves.toMatchObject({ outcome: "unknown" });
+      t.finish();
+      await turn;
+      const next = session.prompt("again");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+      t.finish();
+      await next;
+      // The unconfirmed words may have reached the turn: they are not sent again.
+      expect(texts(s.peer, "turn/start")[1], JSON.stringify(answer)).toEqual(["again"]);
+      await session.close();
+    }
+    // Refused, but only after the caller cancelled: the call ends cancelled and holds nothing.
+    const ac = new AbortController();
+    const t = longTurn();
+    const s = scriptedHost({
+      ...t.table,
+      "turn/steer": (msg, peer) => {
+        ac.abort();
+        setImmediate(() => peer.say({ id: msg.id, error: { code: -32600, message: "not steerable" } }));
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: ac.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")[1]).toEqual(["again"]);
+    await session.close();
+  });
+
+  it("refuses empty words and a closed session", async () => {
+    const s = scriptedHost(longTurn().table);
+    const session = await open(s.host);
+    await expect(session.steer!("   ")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await session.close();
+    await expect(session.steer!("anything")).rejects.toMatchObject({ code: "RUN_STATE" });
+  });
+});
+
+describe("Codex's questions and MCP servers' forms (#1170)", () => {
+  type Sent = { method: string; params: Record<string, unknown> } | { notify: string; params: Record<string, unknown> };
+  /** A Codex whose turn sends each request in turn, collects its answer, then completes. */
+  const sending = (requests: Sent[], more: Record<string, Responder> = {}) => {
+    const answers: unknown[] = [];
+    const table: Record<string, Responder> = {
+      ...BASE,
+      ...more,
+      "turn/start": (_msg, peer) => {
+        void (async () => {
+          for (const [i, r] of requests.entries()) {
+            if ("notify" in r) {
+              peer.notify(r.notify, r.params);
+              continue;
+            }
+            const id = `q_${i}`;
+            peer.say({ id, method: r.method, params: r.params });
+            await vi.waitFor(() => expect(peer.received.find((m) => m.id === id && !m.method)).toBeDefined(), {
+              timeout: 5_000,
+            });
+            answers.push((peer.received.find((m) => m.id === id && !m.method) as { result: unknown }).result);
+          }
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        })();
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    };
+    return { table, answers };
+  };
+  const question = (params: Record<string, unknown> = QUESTION()): Sent => ({
+    method: "item/tool/requestUserInput",
+    params,
+  });
+  const FORM = (over: Record<string, unknown> = {}) => ({
+    threadId: "thr_1",
+    turnId: "turn_1",
+    serverName: "m",
+    environmentId: null,
+    mode: "form",
+    message: "Pick a colour",
+    requestedSchema: {
+      type: "object",
+      properties: { colour: { type: "string", enum: ["red", "blue"] } },
+      required: ["colour"],
+    },
+    _meta: null,
+    ...over,
+  });
+  const form = (params: Record<string, unknown> = FORM()): Sent => ({
+    method: "mcpServer/elicitation/request",
+    params,
+  });
+  const MCP_CALL = {
+    type: "mcpToolCall",
+    id: "call_m",
+    server: "m",
+    tool: "pick",
+    status: "inProgress",
+    arguments: {},
+  };
+  /** Codex starts a call of server `m` in the turn: what its form is about. */
+  const callStarted: Sent = { notify: "item/started", params: { threadId: "thr_1", turnId: "turn_1", item: MCP_CALL } };
+  const callEnded: Sent = {
+    notify: "item/completed",
+    params: { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, status: "completed" } },
+  };
+  const withServer = (permissions?: Record<string, unknown>) =>
+    agent({
+      mcpServers: [{ name: "m", command: "/usr/bin/mcp-m", args: [] }],
+      ...(permissions ? { permissions } : {}),
+    });
+  const FLAG = "features.default_mode_request_user_input=true";
+  const argsOf = (s: ReturnType<typeof scriptedHost>) => (s.spawnAgent.mock.calls[0]![0] as { args: string[] }).args;
+
+  it("puts a question to a person and answers in Codex's shape: the pick, and typed text as a note", async () => {
+    const askElicitation = vi.fn(async () => ({
+      action: "accept" as const,
+      content: { question_0: "Blue", question_0_note: "  navy please " },
+    }));
+    const c = sending([question()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(c.answers).toEqual([{ answers: { colour: { answers: ["Blue", "user_note: navy please"] } } }]);
+    const [shown, invocation, about] = askElicitation.mock.calls[0] as unknown as [
+      { message: string; fields: { key: string; kind: string; required: boolean }[] },
+      PermissionInvocation,
+      { toolCallId?: string },
+    ];
+    expect(shown.message).toBe("Which colour?");
+    expect(shown.fields.map((f) => [f.key, f.kind, f.required])).toEqual([
+      ["question_0", "choice", false],
+      ["question_0_note", "text", false],
+    ]);
+    expect(about).toEqual({ toolCallId: "call_q" });
+    expect(invocation.turnId).toBe("turn_1");
+    // the question tool is turned on only because somebody can be asked
+    expect(argsOf(s)).toContain(FLAG);
+    await session.close();
+  });
+
+  it("answers nothing for a declined or unanswered question", async () => {
+    for (const answer of [{ action: "decline" as const }, undefined]) {
+      const c = sending([question()]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, { askElicitation: async () => answer });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ answers: {} }]);
+      await session.close();
+    }
+  });
+
+  it("never asks for a secret, a malformed question, or one about another turn: each is answered with nothing", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { question_0: "Red" } }));
+    const c = sending([
+      question(QUESTION({}, { isSecret: true })),
+      question(QUESTION({ questions: "nope" })),
+      question(QUESTION({ turnId: "turn_old" })),
+      question(QUESTION({ threadId: "thr_other" })),
+    ]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ answers: {} }, { answers: {} }, { answers: {} }, { answers: {} }]);
+    expect(askElicitation).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("answers a non-blocking question with nothing once its time runs out, withdrawing it from the person", async () => {
+    let signal: AbortSignal | undefined;
+    const askElicitation = vi.fn(
+      (_f: unknown, invocation: PermissionInvocation) =>
+        new Promise<undefined>(() => {
+          signal = invocation.signal;
+        }),
+    );
+    const c = sending([question(QUESTION({ isBlocking: false, autoResolutionMs: 30 }))]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ answers: {} }]);
+    expect(signal?.aborted).toBe(true);
+    await session.close();
+  });
+
+  it("with nobody to ask, leaves Codex's question tool off and answers any question with nothing", async () => {
+    const askPermission = vi.fn(async () => "accept");
+    const c = sending([question()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askPermission, agent: agent({ permissions: { default: "allow" } }) });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ answers: {} }]);
+    expect(argsOf(s)).not.toContain(FLAG);
+    expect(askPermission).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("puts a configured MCP server's form to a person, and gives the server the person's answer", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ action: "accept", content: { colour: "blue" }, _meta: null }]);
+    const [shown] = askElicitation.mock.calls[0] as unknown as [{ message: string; fields: { key: string }[] }];
+    expect(shown.message).toBe("m asks: Pick a colour");
+    expect(shown.fields.map((f) => f.key)).toEqual(["colour"]);
+    await session.close();
+  });
+
+  it("declines, unasked, a URL, another server's form, a form outside a turn, or one ORCA cannot show", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+    const c = sending([
+      // a form while no call of the server runs
+      form(),
+      callStarted,
+      form(FORM({ mode: "url", url: "https://example.com/login", elicitationId: "e1" })),
+      form(FORM({ serverName: "other" })),
+      form(FORM({ turnId: null })),
+      form(FORM({ mode: "openai/form" })),
+      form(FORM({ requestedSchema: { type: "object", properties: { pw: { type: "string", format: "password" } } } })),
+    ]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    await session.prompt("go");
+    const DECLINE = { action: "decline", content: null, _meta: null };
+    expect(c.answers).toEqual([DECLINE, DECLINE, DECLINE, DECLINE, DECLINE, DECLINE]);
+    expect(askElicitation).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("answers no MCP form without a person, whatever ORCA's policy allows", async () => {
+    const askPermission = vi.fn(async () => "accept");
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer({ default: "allow" }), askPermission });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    expect(askPermission).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("cancels a form still open when the turn is cancelled", async () => {
+    let asked!: () => void;
+    const pending = new Promise<void>((r) => (asked = r));
+    const askElicitation = vi.fn(() => {
+      asked();
+      return new Promise<undefined>(() => undefined);
+    });
+    const c = sending([callStarted, form()], {
+      "turn/interrupt": (_msg, peer) => {
+        setImmediate(() =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "interrupted", error: null },
+          }),
+        );
+        return {};
+      },
+    });
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await pending;
+    await session.cancel();
+    await expect(turn).resolves.toMatchObject({ stopReason: "cancelled" });
+    await vi.waitFor(() => expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]));
+    await session.close();
+  });
+
+  const interrupting: Record<string, Responder> = {
+    "turn/interrupt": (_msg, peer) => {
+      setImmediate(() =>
+        peer.notify("turn/completed", {
+          threadId: "thr_1",
+          turn: { id: "turn_1", status: "interrupted", error: null },
+        }),
+      );
+      return {};
+    },
+  };
+
+  it("sends no person's answer for a question or form retired after the person answered, before it is written", async () => {
+    const cases: [Sent[], unknown, ElicitationAnswer][] = [
+      [[question()], { answers: {} }, { action: "accept", content: { question_0: "Blue" } }],
+      [
+        [callStarted, form()],
+        { action: "cancel", content: null, _meta: null },
+        { action: "accept", content: { colour: "blue" } },
+      ],
+    ];
+    for (const [requests, nothing, answer] of cases) {
+      const c = sending(requests, interrupting);
+      const s = scriptedHost(c.table);
+      const handedOver: string[] = [];
+      let retire = () => {};
+      const session = await open(s.host, {
+        agent: withServer(),
+        askElicitation: async () => answer,
+        // the turn is stopped once the answer is handed to the transport, before it is written
+        beforeAnswerWrite: (method) => {
+          handedOver.push(method);
+          retire();
+        },
+      });
+      retire = () => void session.cancel();
+      await session.prompt("go");
+      await vi.waitFor(() => expect(c.answers).toHaveLength(1));
+      expect(handedOver).toHaveLength(1);
+      expect(c.answers).toEqual([nothing]);
+      expect(JSON.stringify(c.answers)).not.toMatch(/Blue|blue/);
+      await session.close();
+    }
+  });
+
+  it("withdraws the card and answers nothing when Codex resolves the request itself", async () => {
+    let signal: AbortSignal | undefined;
+    const askElicitation = vi.fn(
+      (_f: unknown, invocation: PermissionInvocation) =>
+        new Promise<undefined>(() => {
+          signal = invocation.signal;
+        }),
+    );
+    const c = sending([question()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    s.peer.notify("serverRequest/resolved", { threadId: "thr_1", requestId: "q_0" });
+    await turn;
+    expect(signal?.aborted).toBe(true);
+    expect(c.answers).toEqual([{ answers: {} }]);
+    await session.close();
+  });
+
+  it("cancels a form whose call ended before the person's answer came back", async () => {
+    let ended!: () => void;
+    const callDone = new Promise<void>((r) => (ended = r));
+    const askElicitation = vi.fn(async () => {
+      await callDone;
+      return { action: "accept" as const, content: { colour: "blue" } };
+    });
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    s.peer.notify("item/completed", callEnded.params);
+    await settle();
+    ended();
+    await turn;
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    await session.close();
+  });
+
+  it("closes the connection on a resolved-request notification it cannot read", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host, { askElicitation: async () => undefined });
+    s.peer.notify("serverRequest/resolved", { threadId: "thr_1", requestId: { nope: 1 } });
+    await expect(session.prompt("go")).rejects.toMatchObject({ code: expect.stringMatching(/^AGENT_/) });
+    await session.close().catch(() => undefined);
+  });
+
+  it("declines, unasked, a form while several calls of its server run: which one asks is unknown", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+    const second: Sent = {
+      notify: "item/started",
+      params: { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, id: "call_m2" } },
+    };
+    const c = sending([callStarted, second, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ action: "decline", content: null, _meta: null }]);
+    expect(askElicitation).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("cancels a form whose own call ended though another call of its server now runs", async () => {
+    let answered!: () => void;
+    const release = new Promise<void>((r) => (answered = r));
+    const askElicitation = vi.fn(async () => {
+      await release;
+      return { action: "accept" as const, content: { colour: "blue" } };
+    });
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    // the form's own call ends, and another call of the same server starts
+    s.peer.notify("item/completed", callEnded.params);
+    s.peer.notify("item/started", { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, id: "call_m2" } });
+    await settle();
+    answered();
+    await turn;
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    await session.close();
+  });
+});
+
 describe("Codex thread goals stay off, and no turn runs outside a step (#1178)", () => {
   /** A Codex whose each turn ends right after it starts. */
   const turns = (more: Record<string, Responder> = {}) => {
@@ -4090,200 +5310,5 @@ describe("Codex works on the step's task as its goal, inside the step (#1178)", 
     );
     await expect(session.closed).resolves.toBeUndefined();
     await expect(session.prompt("again", { turn: TURN() })).rejects.toThrow(/Codex started a turn outside any step/);
-  });
-});
-
-describe("a person's guidance into a running turn (#1174)", () => {
-  const GUIDE = (text: string) => `A person sent you this guidance while you work: ${text}`;
-  /** A turn that runs until `finish()`, answering turn/start at once or only on `answerStart()`. */
-  const longTurn = (opts: { steer?: "accept" | "refuse"; holdStart?: boolean } = {}) => {
-    let finish!: () => void;
-    let answerStart!: () => void;
-    const table: Record<string, Responder> = {
-      ...BASE,
-      ...(opts.steer === "accept" ? { "turn/steer": () => ({ turnId: "turn_1" }) } : {}),
-      "turn/start": (msg, peer) => {
-        finish = () =>
-          peer.notify("turn/completed", {
-            threadId: "thr_1",
-            turn: { id: "turn_1", status: "completed", error: null },
-          });
-        answerStart = () => peer.say({ id: msg.id, result: { turn: { id: "turn_1", status: "inProgress" } } });
-        if (opts.holdStart) return NO_ANSWER;
-        return { turn: { id: "turn_1", status: "inProgress" } };
-      },
-    };
-    return { table, finish: () => finish(), answerStart: () => answerStart() };
-  };
-  const texts = (peer: Peer, method: string) =>
-    peer.received
-      .filter((m) => m.method === method)
-      .map((m) => (m.params as { input: { text: string }[] }).input.map((i) => i.text));
-
-  it("steers the running turn with the person's words, bound to that turn", async () => {
-    const t = longTurn({ steer: "accept" });
-    const s = scriptedHost(t.table);
-    const session = await open(s.host);
-    const turn = session.prompt("go");
-    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
-    await settle();
-    await expect(session.steer!("  look at the failing test first ")).resolves.toEqual({ outcome: "steered" });
-    const steer = s.peer.received.find((m) => m.method === "turn/steer")!;
-    expect(steer.params).toEqual({
-      threadId: "thr_1",
-      expectedTurnId: "turn_1",
-      input: [{ type: "text", text: GUIDE("look at the failing test first"), text_elements: [] }],
-    });
-    t.finish();
-    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
-    await session.close();
-  });
-
-  it("waits for turn/start's answer to bind the steer to the turn's id", async () => {
-    const t = longTurn({ steer: "accept", holdStart: true });
-    const s = scriptedHost(t.table);
-    const session = await open(s.host);
-    const turn = session.prompt("go");
-    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
-    const steered = session.steer!("smaller diff please");
-    await settle();
-    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
-    t.answerStart();
-    await expect(steered).resolves.toEqual({ outcome: "steered" });
-    expect(s.peer.received.find((m) => m.method === "turn/steer")!.params).toMatchObject({
-      expectedTurnId: "turn_1",
-    });
-    t.finish();
-    await turn;
-    await session.close();
-  });
-
-  it("holds the words for the next prompt when Codex will not steer the turn", async () => {
-    const t = longTurn({ steer: "refuse" });
-    const s = scriptedHost(t.table);
-    const session = await open(s.host);
-    const turn = session.prompt("first");
-    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
-    await settle();
-    await expect(session.steer!("use the fixture")).resolves.toMatchObject({ outcome: "next-prompt" });
-    t.finish();
-    await turn;
-    const next = session.prompt("second");
-    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
-    t.finish();
-    await next;
-    expect(texts(s.peer, "turn/start")[1]).toEqual([GUIDE("use the fixture"), "second"]);
-    await session.close();
-  });
-
-  it("holds the words for the next prompt when no turn is running", async () => {
-    const t = longTurn({ steer: "accept" });
-    const s = scriptedHost(t.table);
-    const session = await open(s.host);
-    await expect(session.steer!("then add a test")).resolves.toEqual({
-      outcome: "next-prompt",
-      reason: "no turn is running",
-    });
-    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
-    const turn = session.prompt("go");
-    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
-    t.finish();
-    await turn;
-    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("then add a test"), "go"]);
-    await session.close();
-  });
-
-  it("sends and holds nothing for a call cancelled before it starts, idle or with a turn running", async () => {
-    const t = longTurn({ steer: "accept" });
-    const s = scriptedHost(t.table);
-    const session = await open(s.host);
-    const cancelled = AbortSignal.abort("the person closed the box");
-    // Idle: nothing is held for the next prompt.
-    await expect(session.steer!("then add a test", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
-    // A turn running: nothing reaches it.
-    const turn = session.prompt("go");
-    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
-    await settle();
-    await expect(session.steer!("look here", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
-    t.finish();
-    await turn;
-    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
-    const next = session.prompt("again");
-    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
-    t.finish();
-    await next;
-    expect(texts(s.peer, "turn/start")).toEqual([["go"], ["again"]]);
-    await session.close();
-  });
-
-  it("sends nothing once cancelled while it waits for the turn's id", async () => {
-    const t = longTurn({ steer: "accept", holdStart: true });
-    const s = scriptedHost(t.table);
-    const session = await open(s.host);
-    const turn = session.prompt("go");
-    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
-    const ac = new AbortController();
-    const steered = session.steer!("smaller diff please", { signal: ac.signal });
-    await settle();
-    ac.abort();
-    await expect(steered).rejects.toMatchObject({ code: "CANCELLED" });
-    t.answerStart();
-    t.finish();
-    await turn;
-    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
-    await session.close();
-  });
-
-  it("holds no second copy when Codex's answer does not confirm the turn, or a refusal comes after the cancel", async () => {
-    for (const answer of [{ turnId: "turn_other" }, {}, null]) {
-      const t = longTurn();
-      const s = scriptedHost({ ...t.table, "turn/steer": () => answer });
-      const session = await open(s.host);
-      const turn = session.prompt("go");
-      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
-      await settle();
-      await expect(session.steer!("look here")).resolves.toMatchObject({ outcome: "unknown" });
-      t.finish();
-      await turn;
-      const next = session.prompt("again");
-      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
-      t.finish();
-      await next;
-      // The unconfirmed words may have reached the turn: they are not sent again.
-      expect(texts(s.peer, "turn/start")[1], JSON.stringify(answer)).toEqual(["again"]);
-      await session.close();
-    }
-    // Refused, but only after the caller cancelled: the call ends cancelled and holds nothing.
-    const ac = new AbortController();
-    const t = longTurn();
-    const s = scriptedHost({
-      ...t.table,
-      "turn/steer": (msg, peer) => {
-        ac.abort();
-        setImmediate(() => peer.say({ id: msg.id, error: { code: -32600, message: "not steerable" } }));
-        return NO_ANSWER;
-      },
-    });
-    const session = await open(s.host);
-    const turn = session.prompt("go");
-    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
-    await settle();
-    await expect(session.steer!("look here", { signal: ac.signal })).rejects.toMatchObject({ code: "CANCELLED" });
-    t.finish();
-    await turn;
-    const next = session.prompt("again");
-    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
-    t.finish();
-    await next;
-    expect(texts(s.peer, "turn/start")[1]).toEqual(["again"]);
-    await session.close();
-  });
-
-  it("refuses empty words and a closed session", async () => {
-    const s = scriptedHost(longTurn().table);
-    const session = await open(s.host);
-    await expect(session.steer!("   ")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
-    await session.close();
-    await expect(session.steer!("anything")).rejects.toMatchObject({ code: "RUN_STATE" });
   });
 });
