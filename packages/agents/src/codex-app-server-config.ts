@@ -350,6 +350,10 @@ export function codexConfigCheck(
  * `..` segment (which a link before it would change), or an ancestor that cannot be resolved for
  * any reason but not existing.
  */
+export function codexResolvedPath(p: string): string | undefined {
+  return resolvedPath(p);
+}
+
 function resolvedPath(p: string): string | undefined {
   if (!isAbsolute(p) || p.split(/[\\/]/).includes("..")) return undefined;
   const missing: string[] = [];

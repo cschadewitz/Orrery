@@ -97,6 +97,9 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
       }),
       cwd: workspace,
       thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
+      // As the factory gives them: this "host" shares ORCA's view of its files, so the roots
+      // there are checked against them as on ORCA's own machine.
+      protectedPaths: [join(root, "orca-config")],
       logger: silentLogger,
     });
     try {

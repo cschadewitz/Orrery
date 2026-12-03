@@ -54,6 +54,7 @@
  * the host's own heartbeat stop is what remains.
  */
 import { spawn } from "node:child_process";
+import { readFileSync, readlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { posix } from "node:path";
 import { Writable, type Readable } from "node:stream";
@@ -340,6 +341,13 @@ function checkFunctions(packagePaths: readonly string[]): string[] {
     `  fi`,
     `  printf '${R} bwrap %s\\n' "$orca_bw"`,
     `  if [ -n "\${TMPDIR+x}" ]; then printf '${R} tmpdir %s\\n' "$(orca_b64 "$TMPDIR")"; else printf '${R} tmpdir -\\n'; fi`,
+    // Where the thread's writable roots really are, and on what: what ORCA needs to tell them
+    // apart from its own protected files (the kernel, the mount namespace, the mounts).
+    `  for orca_t in /tmp \${TMPDIR+"$TMPDIR"}; do`,
+    `    printf '${R} real %s %s\\n' "$(orca_b64 "$orca_t")" "$(orca_b64 "$(readlink -m -- "$orca_t")")"`,
+    `  done`,
+    `  printf '${R} host %s %s\\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo -)" "$(orca_b64 "$(readlink /proc/self/ns/mnt 2>/dev/null)")"`,
+    `  printf '${R} mounts %s\\n' "$(base64 -w0 < /proc/self/mountinfo 2>/dev/null)"`,
     `  printf '${R} cwd %s\\n' "$(orca_b64 "$(pwd -P)")"`,
     `  printf '${R} end\\n'`,
     `}`,
@@ -611,6 +619,17 @@ export interface CodexSshReport {
   bwrap?: { state: "ok" } | { state: "entry" | "unsafe" | "unchecked"; path: string };
   tmpdir?: string | null;
   cwd?: string;
+  /** Each of `/tmp` and `$TMPDIR` as given, to where it really is. */
+  real: Map<string, string>;
+  /** The host's kernel (`boot_id`) and mount namespace, and its `/proc/self/mountinfo`. */
+  view?: CodexSshView;
+}
+
+/** A machine's view of its files: its kernel, its mount namespace and its mounts. */
+export interface CodexSshView {
+  bootId: string;
+  mntNs: string;
+  mountinfo: string;
 }
 
 const decode = (b64: string | undefined): string | undefined => {
@@ -681,6 +700,25 @@ export function codexSshReportLine(line: string, report: CodexSshReport): boolea
       report.cwd = path;
       return true;
     }
+    case "real": {
+      const [given, real] = rest.map(decode);
+      if (rest.length !== 2 || !given || !real?.startsWith("/") || report.real.has(given)) return false;
+      report.real.set(given, real);
+      return true;
+    }
+    case "host": {
+      const [bootId, b64] = rest;
+      const mntNs = decode(b64);
+      if (rest.length !== 2 || report.view !== undefined || !bootId || mntNs === undefined) return false;
+      report.view = { bootId, mntNs, mountinfo: "" };
+      return true;
+    }
+    case "mounts": {
+      const mountinfo = decode(rest[0] ?? "");
+      if (rest.length > 1 || !report.view || report.view.mountinfo !== "" || mountinfo === undefined) return false;
+      report.view.mountinfo = mountinfo;
+      return true;
+    }
     case "end":
       return rest.length === 0 ? "end" : false;
     default:
@@ -696,6 +734,10 @@ export interface CodexSshAccepted {
   tmpdir?: string;
   /** The working directory there, links resolved. */
   cwd: string;
+  /** Each of `/tmp` and `$TMPDIR` as given there, to where it really is. */
+  real: Record<string, string>;
+  /** The host's kernel, mount namespace and mounts. */
+  view: CodexSshView;
 }
 
 /**
@@ -721,7 +763,8 @@ export function codexSshVerdict(
     report.entry === undefined ||
     report.cwd === undefined ||
     report.bwrap === undefined ||
-    report.tmpdir === undefined
+    report.tmpdir === undefined ||
+    report.view === undefined
   )
     return refuse(`host ${hostId} did not report every check ORCA asked for`);
   if (report.entry === "unreadable")
@@ -765,7 +808,14 @@ export function codexSshVerdict(
     return refuse(`ORCA could not check the bubblewrap at ${bw.path} on Codex's PATH on host ${hostId} (namei)`, {
       check: "codex-package",
     });
-  return { version, target, cwd: report.cwd, ...(report.tmpdir ? { tmpdir: report.tmpdir } : {}) };
+  return {
+    version,
+    target,
+    cwd: report.cwd,
+    ...(report.tmpdir ? { tmpdir: report.tmpdir } : {}),
+    real: Object.fromEntries(report.real),
+    view: report.view,
+  };
 }
 
 /** Why a launch ended before Codex started, from the remote shell's exit. */
@@ -972,7 +1022,7 @@ export function codexSshLaunch(o: CodexSshLaunchOptions): CodexSshLaunch {
 
   let stdin: Writable | undefined;
   const ready = new Promise<CodexSshAccepted>((resolve, reject) => {
-    const report: CodexSshReport = { files: new Map() };
+    const report: CodexSshReport = { files: new Map(), real: new Map() };
     let accepted: CodexSshAccepted | undefined;
     let buffered = Buffer.alloc(0);
     let done = false;
@@ -1080,4 +1130,101 @@ export function codexSshLaunch(o: CodexSshLaunchOptions): CodexSshLaunch {
     settle();
   };
   return { handle, ready, cleanup };
+}
+
+/** File systems that keep their files on the machine's own storage: no other machine writes them. */
+const LOCAL_FS = new Set(["ext2", "ext3", "ext4", "xfs", "btrfs", "tmpfs", "zfs", "f2fs", "overlay", "ramfs"]);
+
+/** `/proc/self/mountinfo` as (mount point, file system type) pairs, in mount order. */
+export function codexSshMounts(mountinfo: string): { at: string; fs: string }[] {
+  const mounts: { at: string; fs: string }[] = [];
+  for (const line of mountinfo.split("\n")) {
+    if (!line.trim()) continue;
+    const fields = line.split(" ");
+    const dash = fields.indexOf("-");
+    const at = fields[4];
+    const fs = fields[dash + 1];
+    if (dash < 6 || at === undefined || fs === undefined) throw new Error("a mountinfo line ORCA cannot read");
+    mounts.push({ at: at.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8))), fs });
+  }
+  return mounts;
+}
+
+const under = (p: string, dir: string) => dir === "/" || p === dir || p.startsWith(`${dir}/`);
+
+/**
+ * Why files at `path` (links resolved) might be another machine's, from `view`'s mounts: the
+ * mount it is on, or one below it, is not a local file system. `undefined` when all are.
+ */
+function notLocal(path: string, mounts: { at: string; fs: string }[]): string | undefined {
+  let on: { at: string; fs: string } | undefined;
+  for (const m of mounts) if (under(path, m.at) && (!on || m.at.length >= on.at.length)) on = m;
+  if (!on) return `nothing is mounted at ${path}`;
+  if (!LOCAL_FS.has(on.fs)) return `${path} is on ${on.fs}`;
+  const below = mounts.find((m) => m.at !== path && under(m.at, path) && !LOCAL_FS.has(m.fs));
+  return below ? `${below.at}, below ${path}, is on ${below.fs}` : undefined;
+}
+
+/** This machine's view, read from `/proc`; `undefined` where there is none to read. */
+export function codexLocalView(): CodexSshView | undefined {
+  try {
+    return {
+      bootId: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(),
+      mntNs: readlinkSync("/proc/self/ns/mnt"),
+      mountinfo: readFileSync("/proc/self/mountinfo", "utf8"),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a thread's writable roots on an SSH host are known to be apart from ORCA's protected
+ * files on its own machine:
+ *
+ * - `same-view`: the host is this kernel in this mount namespace, so paths mean the same files
+ *   on both ends, and the caller checks the roots against the protected paths as on ORCA's own
+ *   machine;
+ * - `separate`: another kernel, every root (and every mount below it) on a local file system
+ *   there, and every protected path (and every mount below it) on a local file system here, so
+ *   neither machine's writes can reach the other's files;
+ * - otherwise why that is unknown, and the session is refused.
+ *
+ * `protectedReal` are the protected paths with links resolved here; `roots` the thread's roots as
+ * Codex reports them, mapped through `realOf` to where they are there (undefined: not one the host
+ * reported on).
+ */
+export function codexSshSeparation(
+  hostId: string,
+  remote: CodexSshView,
+  local: CodexSshView | undefined,
+  roots: readonly string[],
+  realOf: (root: string) => string | undefined,
+  protectedReal: readonly string[],
+): "same-view" | "separate" | { problem: string } {
+  const problem = (why: string) => ({ problem: why });
+  if (!local) return problem(`ORCA cannot read its own machine's kernel and mounts to compare with host ${hostId}`);
+  if (remote.bootId === local.bootId)
+    return remote.mntNs !== "" && remote.mntNs === local.mntNs
+      ? "same-view"
+      : problem(`host ${hostId} runs on ORCA's own kernel in another mount namespace (a container, say)`);
+  let remoteMounts: { at: string; fs: string }[];
+  let localMounts: { at: string; fs: string }[];
+  try {
+    remoteMounts = codexSshMounts(remote.mountinfo);
+    localMounts = codexSshMounts(local.mountinfo);
+  } catch {
+    return problem(`ORCA could not read the mounts of host ${hostId} or of its own machine`);
+  }
+  for (const root of roots) {
+    const real = realOf(root);
+    if (real === undefined) return problem(`the writable root ${root} is not one host ${hostId} reported on`);
+    const why = notLocal(real, remoteMounts);
+    if (why) return problem(`on host ${hostId}, ${why}`);
+  }
+  for (const p of protectedReal) {
+    const why = notLocal(p, localMounts);
+    if (why) return problem(`on ORCA's own machine, ${why}`);
+  }
+  return "separate";
 }

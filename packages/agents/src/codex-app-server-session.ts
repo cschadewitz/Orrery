@@ -57,7 +57,10 @@ import {
 import type { AgentHost, AgentProcessHandle, ProcessExit, SpawnAgentOptions } from "./host.js";
 import { SshHost } from "./hosts/ssh-host.js";
 import {
+  codexLocalView,
   codexSshLaunch,
+  codexSshSeparation,
+  type CodexSshView,
   type CodexSshAccepted,
   type CodexSshHeartbeat,
   type CodexSshPins,
@@ -139,6 +142,7 @@ import {
   codexConfigCheck,
   codexSessionFlags,
   codexWritableRoots,
+  codexResolvedPath,
   codexWritableRootsProblem,
   type CodexThreadPolicy,
   type CodexVerifiedConfig,
@@ -277,6 +281,8 @@ export interface OpenCodexAppServerSessionOptions {
   remotePins?: CodexSshPins;
   /** For tests: the host-side stop's heartbeat on an SSH host (#1166). */
   remoteHeartbeat?: CodexSshHeartbeat;
+  /** For tests: this machine's kernel, mount namespace and mounts, compared with an SSH host's (#1166). */
+  remoteLocalView?: () => CodexSshView | undefined;
 }
 
 /** As `SessionContinuity` on the ACP route: the thread was resumed, or a new one started. */
@@ -2033,7 +2039,28 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     try {
       started = await launch.ready;
     } catch (error) {
-      await launch.cleanup().catch(() => undefined);
+      // The launch's `exited` settles only once the host confirmed nothing of it runs there, not
+      // when ssh here ends: it is what the failure carries, so a caller holding the session's
+      // slot keeps it until then. A stop the host cannot confirm is the failure itself, and on a
+      // restart it ends the session: no replacement starts beside what may still run there.
+      const unconfirmed = await launch.cleanup().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      if (unconfirmed !== undefined) {
+        const failure =
+          unconfirmed instanceof OrcaError
+            ? unconfirmed
+            : new OrcaError(
+                "AGENT_TRANSPORT",
+                `agent ${agent.id}: ORCA could not confirm the launch on host ${host.id} stopped`,
+                {
+                  reason: "remote-cleanup-unconfirmed",
+                },
+              );
+        if (replacement) breakSession(failure);
+        throw withStartupTermination(failure, launch.handle.exited);
+      }
       const why = stopped();
       const failure = why ?? redactError(error instanceof Error ? error : new Error(String(error)), values);
       if (replacement && !why && failure instanceof OrcaError && failure.code === "NOT_SUPPORTED")
@@ -2334,9 +2361,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const roots = codexWritableRoots(t.sandbox, opts.cwd, remote ? remoteStart?.tmpdir : tmpdir);
     if (roots === undefined || sandbox !== SANDBOX_TYPES[opts.thread.sandbox])
       throw configRefusal(refuse("sandbox", sandbox));
-    // ORCA's protected paths are files on ORCA's own machine, which a sandbox on another
-    // machine cannot reach: on an SSH host there is nothing of them to overlap.
-    const overlap = remote ? undefined : codexWritableRootsProblem(roots, opts.protectedPaths ?? []);
+    // On an SSH host ORCA's protected files are this machine's: the roots there are checked
+    // against them as here when the host shares this machine's view of its files, and otherwise
+    // only once they are known to be apart (`codexSshSeparation`); unknown is refused.
+    const overlap = remote ? remoteOverlap(roots) : codexWritableRootsProblem(roots, opts.protectedPaths ?? []);
     if (overlap)
       throw configRefusal(
         new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: ${overlap}. ORCA refuses the session.`, {
@@ -2348,6 +2376,32 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       model: typeof t.model === "string" ? t.model : undefined,
       effort: typeof t.reasoningEffort === "string" ? t.reasoningEffort : null,
     };
+  };
+  /** On an SSH host: why the thread's writable roots may reach ORCA's protected files, or undefined. */
+  const remoteOverlap = (roots: readonly string[]): string | undefined => {
+    const guarded = opts.protectedPaths ?? [];
+    if (guarded.length === 0) return undefined;
+    const start = remoteStart;
+    if (!start) return `ORCA has no report from host ${opts.host.id} to check the thread's writable roots against`;
+    const protectedReal: string[] = [];
+    for (const p of guarded) {
+      const real = codexResolvedPath(p);
+      if (real === undefined) return `ORCA could not resolve where its protected ${p} is`;
+      protectedReal.push(real);
+    }
+    const realOf = (root: string) =>
+      root === opts.cwd || root === start.cwd ? start.cwd : (start.real[root] ?? undefined);
+    const separation = codexSshSeparation(
+      opts.host.id,
+      start.view,
+      (opts.remoteLocalView ?? codexLocalView)(),
+      roots,
+      realOf,
+      protectedReal,
+    );
+    if (separation === "same-view") return codexWritableRootsProblem(roots, guarded);
+    if (separation === "separate") return undefined;
+    return `ORCA cannot establish that the thread's writable roots on host ${opts.host.id} are apart from its protected files (${separation.problem})`;
   };
   /**
    * Refusals of what Codex would run with: its config, or the sandbox a thread came back with.

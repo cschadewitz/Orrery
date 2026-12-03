@@ -23,6 +23,8 @@ if (process.env.ORCA_STAND_IN_CHILD) {
   });
   log({ child: child.pid });
 }
+// ORCA_STAND_IN_LINGER: runs on after its input ends, as an app-server stuck in work would.
+if (process.env.ORCA_STAND_IN_LINGER) setInterval(() => undefined, 1_000);
 const say = (m) => process.stdout.write(JSON.stringify(m) + "\n");
 let turns = 0;
 createInterface({ input: process.stdin }).on("line", (line) => {

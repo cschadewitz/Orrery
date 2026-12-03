@@ -24,6 +24,7 @@ import {
   codexSshLaunch,
   codexSshRemoteScript,
   codexSshReportLine,
+  codexSshSeparation,
   codexSshVerdict,
   openCodexAppServerSession,
   type AgentSession,
@@ -97,14 +98,26 @@ beforeEach(async () => {
   };
   await writeFile(join(dir, "answers.json"), JSON.stringify(answers));
   const ssh = join(dir, "ssh");
+  // Like ssh, it holds the only ends of ORCA's pipes: when it dies the connection is gone,
+  // while what it started there runs on.
   await writeFile(
     ssh,
-    `#!/bin/sh
-printf '%s' "$*" | tr '\\n' ' ' >> "${sshLog}"; echo >> "${sshLog}"
-case "$*" in *orca_relay*) ;; *orca_stop*) [ -e "${dir}/no-stop" ] && exit 255 ;; esac
-while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
-shift
-exec env -i PATH="${join(dir, "remote-bin")}:/usr/bin:/bin" HOME="${dir}" bash -c "$*"
+    `#!${process.execPath}
+const { appendFileSync, existsSync } = require("node:fs");
+const { spawn } = require("node:child_process");
+const args = process.argv.slice(2);
+const line = args.join(" ");
+appendFileSync(${JSON.stringify(sshLog)}, line.replace(/\\n/g, " ") + "\\n");
+if (!line.includes("orca_relay") && line.includes("orca_stop") && existsSync(${JSON.stringify(join(dir, "no-stop"))})) process.exit(255);
+const remote = args.slice(args.indexOf("--") + 1).join(" ");
+const child = spawn("bash", ["-c", remote], {
+  env: { PATH: ${JSON.stringify(`${join(dir, "remote-bin")}:/usr/bin:/bin`)}, HOME: ${JSON.stringify(dir)} },
+  stdio: ["pipe", "pipe", "inherit"],
+});
+process.stdin.pipe(child.stdin);
+child.stdin.on("error", () => {});
+child.stdout.pipe(process.stdout);
+child.on("close", (code) => process.exit(code ?? 255));
 `,
   );
   await chmod(ssh, 0o755);
@@ -119,7 +132,15 @@ exec env -i PATH="${join(dir, "remote-bin")}:/usr/bin:/bin" HOME="${dir}" bash -
   );
 });
 afterEach(async () => {
+  await rm(join(dir, "no-stop"), { force: true });
   await Promise.all(sessions.splice(0).map((s) => s.close().catch(() => undefined)));
+  // A failed case must not leave a stand-in behind for the next one to find.
+  for (const pid of marked())
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      /* gone */
+    }
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -255,6 +276,85 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     await launch.handle.exited;
   });
 
+  it("checks the roots against ORCA's protected paths where the host shares this machine's view of its files", async () => {
+    const error = await errorOf(open({ protectedPaths: [join(ws, ".orca")] }));
+    expect(error.message).toContain(
+      `the thread could write ${ws}, which overlaps ORCA's protected ${join(ws, ".orca")}`,
+    );
+    // apart from the roots: the session opens
+    // apart from the roots (this test's directory is under /tmp, itself a root): the session opens
+    await (await open({ protectedPaths: ["/orca-1166-nowhere/config"] })).close();
+  });
+
+  it("refuses when it cannot tell the roots apart from ORCA's protected paths", async () => {
+    const local = () => ({
+      bootId: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(),
+      mntNs: "mnt:[0]",
+      mountinfo: "",
+    });
+    const error = await errorOf(open({ protectedPaths: ["/orca-1166-nowhere/config"], remoteLocalView: local }));
+    expect(error.message).toContain(
+      "ORCA cannot establish that the thread's writable roots on host build-box are apart from its protected files (host build-box runs on ORCA's own kernel in another mount namespace",
+    );
+    expect(marked()).toEqual([]);
+  });
+
+  it("keeps a launch fenced while ssh is gone and the host cannot confirm the stop", async () => {
+    const launch = codexSshLaunch({
+      host,
+      agentId: "codex",
+      command: codexBin,
+      args: [join(dir, "remote-codex", "stand-in.sh")],
+      cwd: ws,
+      env: agent().env as Record<string, string>,
+      imageRefusal: (_t, why) => new OrcaError("NOT_SUPPORTED", why),
+      pins,
+    });
+    await launch.ready;
+    await writeFile(join(dir, "no-stop"), "");
+    launch.handle.kill("SIGKILL");
+    let settled = false;
+    void launch.handle.exited.then(() => (settled = true));
+    await expect(launch.cleanup()).rejects.toMatchObject({ details: { reason: "remote-cleanup-unconfirmed" } });
+    await new Promise((r) => setTimeout(r, 300));
+    // ssh here is gone, yet the launch is not counted ended
+    expect(settled).toBe(false);
+    await rm(join(dir, "no-stop"));
+    await launch.cleanup();
+    await launch.handle.exited;
+    expect(marked()).toEqual([]);
+  });
+
+  it("starts no replacement while the lost app-server's stop is unconfirmed, and ends the session", async () => {
+    const session = await open({
+      agent: agent({ env: { ...agent().env, ORCA_STAND_IN_LINGER: "1" } }),
+      remoteHeartbeat: { intervalMs: 500, timeoutS: 2, graceS: 1 },
+    });
+    // The connection is lost as a dropped network would lose it: ssh here dies, Codex there runs on.
+    const sshPid = readdirSync("/proc")
+      .filter((e) => /^\d+$/.test(e))
+      .find((e) => {
+        try {
+          const cmd = readFileSync(`/proc/${e}/cmdline`, "utf8");
+          return cmd.includes(join(dir, "ssh")) && cmd.includes("orca_relay");
+        } catch {
+          return false;
+        }
+      });
+    await writeFile(join(dir, "no-stop"), "");
+    process.kill(Number(sshPid), "SIGKILL");
+    // A prompt in flight as the connection drops fails with it; the next one would restart Codex.
+    await errorOf(session.prompt("again"));
+    const error = await errorOf(session.prompt("and again"));
+    expect(error).toBeInstanceOf(OrcaError);
+    expect(error.message).toContain("could not be confirmed gone, so ORCA does not start another on its thread");
+    expect((await standInEntries()).filter((e) => "argv" in e)).toHaveLength(1);
+    expect(marked().length).toBeGreaterThan(0);
+    await rm(join(dir, "no-stop"));
+    // What ORCA could not stop, the host's own watchdog does once the input ended.
+    await expect.poll(() => marked(), { timeout: 15_000 }).toEqual([]);
+  });
+
   describe("refuses before Codex starts", () => {
     it("a Codex there that is not a pinned build", async () => {
       const error = await errorOf(
@@ -335,7 +435,7 @@ describe("the host's report (#1166)", () => {
   };
   const b64 = (s: string) => Buffer.from(s).toString("base64");
   const read = (lines: string[]): CodexSshReport => {
-    const report: CodexSshReport = { files: new Map() };
+    const report: CodexSshReport = { files: new Map(), real: new Map() };
     for (const l of lines) expect(codexSshReportLine(`ORCA-CODEX-SSH ${l}`, report)).not.toBe(false);
     return report;
   };
@@ -346,6 +446,9 @@ describe("the host's report (#1166)", () => {
     "bwrap ok",
     "tmpdir -",
     `cwd ${b64("/work")}`,
+    `real ${b64("/tmp")} ${b64("/tmp")}`,
+    `host 0f0e-boot ${b64("mnt:[4026531841]")}`,
+    `mounts ${b64("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n")}`,
   ];
 
   it("accepts a pinned build and package, and names the version", () => {
@@ -353,6 +456,8 @@ describe("the host's report (#1166)", () => {
       version: "0.171.0",
       target: "linux-x64",
       cwd: "/work",
+      real: { "/tmp": "/tmp" },
+      view: { bootId: "0f0e-boot", mntNs: "mnt:[4026531841]", mountinfo: "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n" },
     });
   });
 
@@ -380,7 +485,7 @@ describe("the host's report (#1166)", () => {
   });
 
   it("refuses a line it does not know, a repeated one, and text that is not base64", () => {
-    const report: CodexSshReport = { files: new Map() };
+    const report: CodexSshReport = { files: new Map(), real: new Map() };
     expect(codexSshReportLine("hello", report)).toBe(false);
     expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(true);
     expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(false);
@@ -417,5 +522,51 @@ describe("the host's report (#1166)", () => {
         packagePaths: paths,
       }),
     ).toThrow(/cannot be set on host 'h'/);
+  });
+});
+
+describe("telling an SSH host's writable roots apart from ORCA's protected files (#1166)", () => {
+  const mounts = (...m: [string, string][]) =>
+    m.map(([at, fs], i) => `${20 + i} 1 0:${i} / ${at.replace(/ /g, "\\040")} rw - ${fs} src rw`).join("\n") + "\n";
+  const here = { bootId: "here", mntNs: "mnt:[1]", mountinfo: mounts(["/", "ext4"], ["/home/me/net", "nfs4"]) };
+  const there = (mountinfo: string, bootId = "there", mntNs = "mnt:[9]") => ({ bootId, mntNs, mountinfo });
+  const realOf = (root: string) => ({ "/work": "/work", "/tmp": "/tmp" })[root];
+  const sep = (remote: ReturnType<typeof there>, roots = ["/work", "/tmp"], prot = ["/home/me/.orca"]) =>
+    codexSshSeparation("h", remote, here, roots, realOf, prot);
+
+  it("is the same view on this kernel in this mount namespace: the local check applies", () => {
+    expect(sep(there("", "here", "mnt:[1]"))).toBe("same-view");
+  });
+
+  it("is unknown on this kernel in another mount namespace, such as a container", () => {
+    expect(sep(there("", "here", "mnt:[2]"))).toEqual({
+      problem: expect.stringContaining("another mount namespace") as unknown,
+    });
+  });
+
+  it("is separate on another kernel when every root there and every protected path here is on local storage", () => {
+    expect(sep(there(mounts(["/", "ext4"], ["/tmp", "tmpfs"])))).toBe("separate");
+  });
+
+  it("is unknown when a root there, or a mount below it, is a network file system", () => {
+    expect(sep(there(mounts(["/", "ext4"], ["/work", "nfs4"])))).toEqual({ problem: "on host h, /work is on nfs4" });
+    expect(sep(there(mounts(["/", "ext4"], ["/work/share dir", "cifs"])))).toEqual({
+      problem: "on host h, /work/share dir, below /work, is on cifs",
+    });
+  });
+
+  it("is unknown for a root the host did not report on, or a protected path here on a network file system", () => {
+    expect(sep(there(mounts(["/", "ext4"])), ["/work", "/opt/extra"])).toEqual({
+      problem: "the writable root /opt/extra is not one host h reported on",
+    });
+    expect(sep(there(mounts(["/", "ext4"])), ["/work"], ["/home/me/net/.orca"])).toEqual({
+      problem: "on ORCA's own machine, /home/me/net/.orca is on nfs4",
+    });
+  });
+
+  it("is unknown when ORCA cannot read its own machine's view", () => {
+    expect(codexSshSeparation("h", there(""), undefined, ["/work"], realOf, ["/p"])).toMatchObject({
+      problem: expect.stringContaining("cannot read its own machine") as unknown,
+    });
   });
 });
