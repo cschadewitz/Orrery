@@ -88,11 +88,18 @@ Set `review.plainRules.enabled: false`, or remove it. New runs get no judge and 
 
 ## Experimental kinds
 
-Three more kinds of call can be shown to the judge. Each is off by default and needs its own grant (`--judge-disclosure-kind edits|mcp-calls|commands`):
+Four more kinds of call can be shown to the judge. Each is off by default and needs its own grant (`--judge-disclosure-kind edits|mcp-calls|commands|network-hosts`):
 
 - `edits` and `commands`: the judge's view is shown with the ask as advice. You still answer.
 - `mcpCalls`: a rule naming an MCP server and tool that ORCA runs and relays can allow that one relayed call, once.
+- `networkHosts`: a rule with `network` can allow one network access an agent asks for, once. The judge sees only the host and the protocol, never the path or the command the access is for. A rule can list `hosts` to name the only hosts it may be asked about; a host outside the list goes to you without contacting the judge. ORCA answers with a one-time allow, never a standing host grant, so the next access asks again. Which routes reach this kind is in the route's own page.
 
-All three also need `enabled: true`.
+  ```yaml
+  - match: { kind: fetch }
+    network: { hosts: [registry.npmjs.org] }
+    judge: { criterion: "May fetch packages from the npm registry." }
+  ```
+
+All four also need `enabled: true`.
 
 See [experimental-kinds.md](preparation/review-judge-701/experimental-kinds.md) for the details, and [plain-language-rules.md](preparation/review-judge-701/plain-language-rules.md) for the design.
