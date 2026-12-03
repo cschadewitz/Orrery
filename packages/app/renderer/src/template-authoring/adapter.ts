@@ -8,9 +8,13 @@ import {
   TemplateCreateResultSchema,
   TemplateHistoryResultSchema,
   TemplateDeleteResultSchema,
+  TemplateRenameResultSchema,
   ConfigApplyResultSchema,
+  type ConfigApplyResult,
   type TemplateDeleteParams,
   type TemplateDeleteResult,
+  type TemplateRenameParams,
+  type TemplateRenameResult,
   type TemplateCatalog,
   type TemplateSourceCandidate,
   type TemplatePublicationParams,
@@ -41,6 +45,8 @@ export class TemplateAdapter implements AuthoringPorts {
    * template that finishes later, or out of order, cannot stand in for this one.
    */
   private readonly removals = new Map<string, Omit<TemplateDeleteParams, "validateOnly">>();
+  /** Renames reviewed (#1606), held the same way: by an opaque single-use handle per review, with its token. */
+  private readonly renames = new Map<string, Omit<TemplateRenameParams, "validateOnly">>();
   constructor(
     readonly target: AuthoringSnapshot["target"],
     private readonly bridge: OrcaBridge,
@@ -314,6 +320,80 @@ export class TemplateAdapter implements AuthoringPorts {
     const result = TemplateDeleteResultSchema.parse(response.result);
     if (!result.written) throw new Error("The delete was not written. Review it again.");
     return this.snapshot(result.snapshot);
+  }
+  /**
+   * Review renaming a saved template's id (#1606): the daemon names where its file goes and every
+   * step, template and workflow text it rewrites. The review's guards and token are kept here,
+   * and `renameReviewed` sends exactly them.
+   */
+  async reviewRename(
+    key: string,
+    newId: string,
+  ): Promise<{ review: TemplateRenameResult; handle: string | undefined }> {
+    this.assert("templates.rename");
+    const catalog = this.catalog!;
+    const asset = catalog.assets.find((item) => item.key === key);
+    if (!asset) throw new Error("The template is no longer in the catalog.");
+    const command = {
+      target: catalog.target,
+      expectedCatalogRevision: catalog.catalogRevision,
+      expectedConfigGeneration: catalog.generation,
+      key,
+      expectedSourceRevision: asset.revision,
+      newId,
+    };
+    const response = await this.transport.call("templates.rename", { ...command, validateOnly: true });
+    this.assert("templates.rename");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(response.error.message || "The rename review was refused.");
+    }
+    const review = TemplateRenameResultSchema.parse(response.result);
+    if (
+      review.newId !== newId ||
+      this.catalog?.catalogRevision !== catalog.catalogRevision ||
+      this.catalog.generation !== catalog.generation
+    )
+      return { review, handle: undefined };
+    const handle = crypto.randomUUID();
+    this.renames.set(handle, { ...command, reviewToken: review.reviewToken });
+    while (this.renames.size > 8) this.renames.delete(this.renames.keys().next().value!);
+    return { review, handle };
+  }
+  /**
+   * Rename exactly the review `handle` names, once, and only if it is the review of `key` to
+   * `newId`. The daemon applies the generation itself; the acknowledged catalog is returned
+   * with that activation's outcome.
+   */
+  async renameReviewed(
+    handle: string,
+    key: string,
+    newId: string,
+  ): Promise<{ snapshot: AuthoringSnapshot; apply: ConfigApplyResult | undefined }> {
+    this.assert("templates.rename");
+    const command = this.renames.get(handle);
+    this.renames.delete(handle);
+    if (
+      !command ||
+      command.key !== key ||
+      command.newId !== newId ||
+      command.expectedCatalogRevision !== this.catalog?.catalogRevision ||
+      command.expectedConfigGeneration !== this.catalog?.generation
+    )
+      throw new Error("The prompt templates changed since this review. Review the rename again.");
+    const response = await this.transport.call("templates.rename", command);
+    this.assert("templates.rename");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(
+        response.error.code === "CONFIG_STALE"
+          ? "The prompt templates changed since this review. Review the rename again."
+          : response.error.message || "The rename was refused.",
+      );
+    }
+    const result = TemplateRenameResultSchema.parse(response.result);
+    if (!result.renamed) throw new Error("The rename was not written. Review it again.");
+    return { snapshot: this.snapshot(result.snapshot), apply: result.apply };
   }
   /**
    * Validate the saved catalog for Apply. With `receipt` - the snapshot a save acknowledged - it

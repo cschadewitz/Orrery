@@ -275,6 +275,29 @@ export function checkTemplate(body: string): string | undefined {
   }
 }
 
+/**
+ * `src` with every `{{> from }}` partial tag naming exactly `from` changed to name `to`, and
+ * nothing else changed: the tag's spacing, every other tag, comments and text keep their bytes
+ * (#1606). It scans tags as the parser does, so a partial inside a `{{!-- … --}}` comment is
+ * left alone. `count` is how many tags it changed.
+ */
+export function renamePartial(src: string, from: string, to: string): { text: string; count: number } {
+  let out = "";
+  let last = 0;
+  let count = 0;
+  for (const m of scanTags(src)) {
+    const lead = m.inner.length - m.inner.trimStart().length;
+    if (m.inner[lead] !== ">" || m.inner.slice(lead + 1).trim() !== from) continue;
+    // The name sits between `>` plus its spaces and the tag's trailing spaces.
+    const rest = m.inner.slice(lead + 1);
+    const start = m.index + 2 + lead + 1 + (rest.length - rest.trimStart().length);
+    out += src.slice(last, start) + to;
+    last = start + from.length;
+    count++;
+  }
+  return { text: out + src.slice(last), count };
+}
+
 /** Parse every branch for authoring diagnostics and exact-ID partial references without rendering. */
 export function templateReferences(body: string): string[] {
   const partials = new Set<string>();

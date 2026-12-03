@@ -305,7 +305,7 @@ The conditions use these words:
 | `inputs.revisionPending` | `runs.read` | writable, token, identity, the revision services |
 | `inputs.revise`, `inputs.replaceRevision` | `inputs.answer` and `runs.control` | writable, token, identity, the revision services |
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
-| `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish` | `config.write` and `config.read` | writable, generations, identity |
+| `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
 | `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow`, `workflowDrafts.renameWorkflow` | `config.write` and `config.read` | writable, generations, identity |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
@@ -1536,6 +1536,10 @@ templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration;
 templates.publish   { target; expectedCatalogRevision; expectedConfigRevision;
                       expectedConfigGeneration; validateOnly? }
                                                           → ConfigApplyResult
+templates.rename    { target; expectedCatalogRevision; expectedConfigGeneration; key;
+                      expectedSourceRevision; newId; reviewToken?; validateOnly? }
+                                                          → { renamed; id; newId; path; newPath; updates; unchecked;
+                                                              drafts; reviewToken; apply?; snapshot }  // 2.41
 
 TemplateCandidate: { target; key; expectedSourceRevision; expectedCatalogRevision;
                      expectedConfigGeneration; draftSequence; text }  // text at most 256 KiB
@@ -1566,6 +1570,23 @@ exclusively; the saved source must keep the id, and the pending key lapses when 
 generation moves. `create` is `CONFIG_INVALID` when the id is in the catalog, a file is at the
 path, its folder does not exist (no folder is made) or is a symlink, or no configured
 `templates` pattern takes the path, naming which and, for the last, the pattern to add. The catalog's `createTarget` says where a new template goes before asking.
+
+**Renaming a template (protocol 2.41, #1606).** `rename` with `validateOnly` reviews changing
+a saved template's id to `newId`: where its file is (`path`) and goes (`newPath`: `<newId>.md`
+in the same templates folder when the file is named for its id, that folder already exists and
+a configured `templates` pattern takes the path, else the same file; no folder is made), every
+use it rewrites (`updates`: `workflow:step` for a step or decision-agent source that selects it,
+`template:id` for a template that includes it, `text:workflow:step` for an include in a
+workflow's own text), what could not be checked (`unchecked`, as for a delete), the workflows
+whose unpublished `drafts` name it or cannot be read (named, never rewritten), and a
+`reviewToken`. The rename names that token and is `CONFIG_STALE` when the catalog, generation or
+any finding moved, and `CONFIG_INVALID` while anything is unchecked, the id is taken or the
+same, a pack variant would be stranded or adopted, a file is at the new path, or a use cannot be
+rewritten exactly (one shared through a YAML alias with other text). Under the configuration
+writer lock it rewrites each workflow (comments kept, at its next version), each including
+template (only the include changes) and the template's own `id`, moves the file and its
+history, and applies one generation, putting every file back if activation is refused. Runs
+already admitted keep the instructions their generation captured.
 
 ## Workflow drafts — `workflowDrafts.*`
 
