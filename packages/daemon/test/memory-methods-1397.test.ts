@@ -143,7 +143,7 @@ describe("memory methods", () => {
     expect(mine.place).toEqual({ kind: "repo", repo: repoIdentity(REPO) });
 
     const listed = await call(tokens.owner, "memory.list");
-    expect((listed.result!.entries as MemoryEntry[]).map((e) => e.id)).toEqual([shared.id, mine.id]);
+    expect((listed.result!.entries as MemoryEntry[]).map((e) => e.id).sort()).toEqual([shared.id, mine.id].sort());
     expect(entry(await call(tokens.owner, "memory.get", { id: mine.id })).text).toBe("Short PRs.");
 
     expect(entry(await call(tokens.owner, "memory.pin", { id: shared.id, reason: "always" })).level).toBe("L3");
@@ -155,7 +155,7 @@ describe("memory methods", () => {
     expect(next.supersedes).toEqual([shared.id]);
     expect(entry(await call(tokens.owner, "memory.get", { id: shared.id })).status).toBe("superseded");
     const active = await call(tokens.owner, "memory.list", { status: ["active"] });
-    expect((active.result!.entries as MemoryEntry[]).map((e) => e.id)).toEqual([mine.id, next.id]);
+    expect((active.result!.entries as MemoryEntry[]).map((e) => e.id).sort()).toEqual([mine.id, next.id].sort());
 
     const forgot = await call(tokens.owner, "memory.forget", { id: mine.id });
     expect(forgot.result).toMatchObject({ forgotten: true });
@@ -176,7 +176,8 @@ describe("memory methods", () => {
     const proposed = entry(await call(tokens.reader, "memory.add", { kind: "lesson", text: "A proposal." }));
     expect(proposed).toMatchObject({ status: "proposed", owner: { kind: "shared" } });
     const seen = (await call(tokens.reader, "memory.list")).result!.entries as MemoryEntry[];
-    expect(seen.map((e) => e.id)).toEqual([shared.id, proposed.id]);
+    // Oldest first, ties by id: two adds in one millisecond may come back in either order.
+    expect(seen.map((e) => e.id).sort()).toEqual([shared.id, proposed.id].sort());
     expect(await call(tokens.reader, "memory.get", { id: mine.id })).toMatchObject({
       error: { details: { reason: "not-found" } },
     });
