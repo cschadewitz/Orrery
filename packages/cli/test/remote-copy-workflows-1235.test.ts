@@ -247,13 +247,15 @@ describe("orca remote copy-workflows", () => {
     out: () => {},
     err: () => {},
   });
-  const ON = { features: { env: { ORCA_INCUBATING: "tailnet-hosts" } } };
+  const ON = { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } };
   const tunnel = () => {
     throw new Error("no connection should be opened");
   };
 
   it("is not available with the flag off, needs a --workflow, and needs a workspace to copy from", async () => {
-    await expect(remoteCommand(ctx({ workflow: "parent" }), { tunnel })).rejects.toThrow(/not available in this build/);
+    await expect(remoteCommand(ctx({ workflow: "parent" }), { tunnel })).rejects.toThrow(
+      /needs? the tailnet-hosts feature/,
+    );
     await expect(remoteCommand(ctx(), { tunnel, tailnet: ON })).rejects.toThrow(/usage: orca remote copy-workflows/);
     await expect(remoteCommand(ctx({ workflow: ["parent"] }), { tunnel, tailnet: ON })).rejects.toThrow(
       /no orca.config.yaml here to copy workflows from/,
