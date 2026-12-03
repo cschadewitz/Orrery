@@ -3864,6 +3864,92 @@ describe("a person's guidance into a running turn (#1174)", () => {
     await session.close();
   });
 
+  it("sends and holds nothing for a call cancelled before it starts, idle or with a turn running", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const cancelled = AbortSignal.abort("the person closed the box");
+    // Idle: nothing is held for the next prompt.
+    await expect(session.steer!("then add a test", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    // A turn running: nothing reaches it.
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")).toEqual([["go"], ["again"]]);
+    await session.close();
+  });
+
+  it("sends nothing once cancelled while it waits for the turn's id", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    const ac = new AbortController();
+    const steered = session.steer!("smaller diff please", { signal: ac.signal });
+    await settle();
+    ac.abort();
+    await expect(steered).rejects.toMatchObject({ code: "CANCELLED" });
+    t.answerStart();
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    await session.close();
+  });
+
+  it("holds no second copy when Codex's answer does not confirm the turn, or a refusal comes after the cancel", async () => {
+    for (const answer of [{ turnId: "turn_other" }, {}, null]) {
+      const t = longTurn();
+      const s = scriptedHost({ ...t.table, "turn/steer": () => answer });
+      const session = await open(s.host);
+      const turn = session.prompt("go");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+      await settle();
+      await expect(session.steer!("look here")).resolves.toMatchObject({ outcome: "unknown" });
+      t.finish();
+      await turn;
+      const next = session.prompt("again");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+      t.finish();
+      await next;
+      // The unconfirmed words may have reached the turn: they are not sent again.
+      expect(texts(s.peer, "turn/start")[1], JSON.stringify(answer)).toEqual(["again"]);
+      await session.close();
+    }
+    // Refused, but only after the caller cancelled: the call ends cancelled and holds nothing.
+    const ac = new AbortController();
+    const t = longTurn();
+    const s = scriptedHost({
+      ...t.table,
+      "turn/steer": (msg, peer) => {
+        ac.abort();
+        setImmediate(() => peer.say({ id: msg.id, error: { code: -32600, message: "not steerable" } }));
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: ac.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")[1]).toEqual(["again"]);
+    await session.close();
+  });
+
   it("refuses empty words and a closed session", async () => {
     const s = scriptedHost(longTurn().table);
     const session = await open(s.host);
