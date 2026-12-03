@@ -150,3 +150,22 @@ it("replaces an open picker's selection with a newer request, and clears it when
   expect(picked()).toBe("");
   expect(studio.edits).toEqual([]);
 });
+
+it("fills from the profile the request was checked against, not another one bound to the same node", async () => {
+  // Inert: another saved profile on the same node, listed first, with another account and port.
+  const first = {
+    ...LAB,
+    id: "lab-admin",
+    name: "lab-admin",
+    destination: "admin@lab.example-tailnet.ts.net",
+    sshPort: 2200,
+  };
+  ask(LAB);
+  show({ profiles: [first, LAB, OTHER] });
+  await waitFor(() => expect(picked()).toBe("nLab"));
+  expect(within(form()).getByLabelText<HTMLInputElement>(/^Serverremotes\.destination$/).value).toBe(
+    "casey@lab.example-tailnet.ts.net",
+  );
+  expect(within(form()).queryByDisplayValue("2200")).toBeNull();
+  expect(studio.edits).toEqual([]);
+});

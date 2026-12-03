@@ -109,17 +109,19 @@ export function AddRemoteFromTailnet({
       );
       return;
     }
-    pick(request.node);
+    // Filled from the profile that just passed the check, never another bound to the same node.
+    pick(request.node, profile);
   });
   if (!studio || !read) return null;
 
   const machines = tailnet?.state === "running" ? tailnet.machines : [];
-  const pick = (node: string) => {
+  /** `from`: the exact profile to fill from (a checked shortcut); otherwise the first bound to the node. */
+  const pick = (node: string, from?: RemoteProfileView) => {
     setError(undefined);
     const machine = machines.find((m) => m.node === node);
     if (!machine) return setDraft(undefined);
     // A profile bound to this node knows the account and the server command set up there.
-    const profile = saved.find((p) => p.tailnet?.node === node);
+    const profile = from ?? saved.find((p) => p.tailnet?.node === node);
     setDraft({
       node,
       id: remoteIdFor(machine.name, new Set(draftIds(studio.value, "remotes"))),
