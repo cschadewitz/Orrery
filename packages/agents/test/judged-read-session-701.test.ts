@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type JudgedDecision } from "@orca/core";
+import { AgentSpecSchema, composeBrief, type JudgedDecision, type MemoryEntry } from "@orca/core";
 import { LocalHost, openAcpSession, type PermissionRuleRecord } from "@orca/agents";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
@@ -90,6 +90,8 @@ async function turn(opts: {
   swapWhileJudging?: boolean;
   /** After the decision, before the I/O (while it is recorded): change the file, or the policy, the judge relied on. */
   beforeIo?: (dir: string, sidecar: string) => Promise<void>;
+  /** The turn's prompt; "go" by default. */
+  prompt?: string;
 }) {
   const dir = await temp("orca-judged-read-");
   await mkdir(join(dir, "docs"));
@@ -158,7 +160,7 @@ async function turn(opts: {
     },
   });
   try {
-    await session.prompt("go");
+    await session.prompt(opts.prompt ?? "go");
   } finally {
     await session.close();
   }
@@ -179,6 +181,35 @@ describe("a plain-language rule allows a read ORCA performs itself (#701)", () =
       locations: ["docs/a.md"],
       targetsVerified: true,
     });
+  });
+
+  it("builds the judge's request without the step's project memory brief (#1396)", async () => {
+    const note = "MEMORY-NOTE-1396 the team reads docs before editing";
+    const entry: MemoryEntry = {
+      id: "mem_1",
+      kind: "convention",
+      owner: { kind: "shared" },
+      place: { kind: "everywhere" },
+      text: note,
+      sources: [{ kind: "statement", ref: "local-owner" }],
+      trust: "stated",
+      level: "L1",
+      status: "active",
+      visibility: "shareable",
+      validFrom: "2026-12-01T00:00:00.000Z",
+      supersedes: [],
+      copies: [],
+      origin: { kind: "person", actor: "local-owner" },
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const brief = composeBrief([entry], { now: "2026-12-02T00:00:00.000Z" })!;
+    const judge = fakeJudge();
+    const out = await turn({ judge, reads: ["docs/a.md"], prompt: `go\n\n${brief.text}` });
+    expect(out.decisions).toEqual(["fs:judged"]);
+    const request = JSON.stringify(judge.mock.calls[0]![0]);
+    expect(request).not.toContain("MEMORY-NOTE-1396");
+    expect(request).not.toContain("What ORCA remembers");
   });
 
   it("asks the person, with the judge's reason, when the judge does not allow it", async () => {

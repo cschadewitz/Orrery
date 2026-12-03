@@ -1,0 +1,247 @@
+/**
+ * `orca memory ...` - tell ORCA to remember something, see what it holds, remove it (#1397).
+ * Incubating: behind the `project-memory` flag (ADR 0012).
+ *
+ *   memory list [--status s,...] [--json]     the entries you may see: shared ones and your own
+ *   memory show <id> [--json]                 one entry: sources, scope, trust, level, status
+ *   memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place p] [--shareable]
+ *   memory supersede <id> <text> --kind <kind> [...the same options]
+ *   memory pin <id> [--reason text]           move an entry into the pinned core
+ *   memory unpin <id> [--reason text]
+ *   memory forget <id> [--yes]                forget it and purge its text from ORCA's store
+ *
+ * Every command goes through the running daemon (`orca serve`), the one writer of project
+ * memory, which decides who you are from the credential this CLI presents (the workspace's local
+ * token, or `ORCA_DAEMON_TOKEN`). Nothing here writes the store itself, so a CLI beside a daemon
+ * never makes a second writer.
+ */
+import readline from "node:readline/promises";
+import { featureEnabled, MemoryStatusSchema, OrcaError, type MemoryEntry } from "@orca/core";
+import {
+  HELLO_METHOD,
+  helloOffer,
+  MEMORY_ADD_METHOD,
+  MEMORY_FORGET_METHOD,
+  MEMORY_GET_METHOD,
+  MEMORY_LIST_METHOD,
+  MEMORY_PIN_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_UNPIN_METHOD,
+  MemoryEntryResultSchema,
+  MemoryForgetResultSchema,
+  MemoryListResultSchema,
+  type MemoryAddParams,
+} from "@orca/protocol";
+import { daemonCall } from "../daemon-client.js";
+import { ORCA_VERSION, type CommandContext } from "./index.js";
+
+export const MEMORY_HELP =
+  "memory <list|show|add|supersede|pin|unpin|forget> ...  Project memory (incubating, flag project-memory): what ORCA remembers for agent sessions here. Through the running daemon.";
+
+export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory here and on the daemon.
+
+  memory list [--status proposed,active,...] [--json]
+  memory show <id> [--json]
+  memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place everywhere|project|repo] [--shareable]
+  memory supersede <id> <text> --kind <kind> [same options as add]
+  memory pin <id> [--reason text]
+  memory unpin <id> [--reason text]
+  memory forget <id> [--yes]
+
+Kinds: preference, convention, lesson, person, rationale, context.
+--mine makes it your own entry (only the daemon owner has one); otherwise it is shared.
+--place defaults to project (this workspace); repo needs memory.repo in the workspace config.
+Entries are private (never written outside ORCA) unless --shareable.
+Without the daemon owner's credential an add is a proposal, and nothing else may change.
+--host/--port or ORCA_DAEMON_URL choose the daemon (default 127.0.0.1:6722).`;
+
+type Call = (method: string, params: unknown) => Promise<unknown>;
+
+/** The daemon at `url`, checked once to offer project memory. */
+async function connect(ctx: CommandContext, url: string): Promise<Call> {
+  const hello = (await daemonCall(ctx, url, HELLO_METHOD, {
+    client: `orca-cli/${ORCA_VERSION}`,
+    ...helloOffer(),
+  })) as { methods?: string[] } | undefined;
+  if (!hello) throw new OrcaError("NOT_SUPPORTED", `no daemon answers at ${url}: start one with 'orca serve'`, { url });
+  if (!hello.methods?.includes(MEMORY_LIST_METHOD))
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `the daemon at ${url} keeps no project memory: start it with ORCA_INCUBATING=project-memory (needs a release with protocol 2.15)`,
+      { url },
+    );
+  const methods = new Set(hello.methods);
+  return async (method, params) => {
+    if (!methods.has(method))
+      throw new OrcaError("NOT_SUPPORTED", `the daemon at ${url} does not offer '${method}' (is it --read-only?)`, {
+        url,
+      });
+    const result = await daemonCall(ctx, url, method, params);
+    if (result === undefined) throw new OrcaError("NOT_SUPPORTED", `the daemon at ${url} stopped answering`, { url });
+    return result;
+  };
+}
+
+const str = (ctx: CommandContext, flag: string): string | undefined =>
+  typeof ctx.flags[flag] === "string" ? ctx.flags[flag] : undefined;
+
+function need(value: string | undefined, what: string): string {
+  if (!value) throw new OrcaError("CONFIG_INVALID", `memory needs ${what}`);
+  return value;
+}
+
+function writeParams(ctx: CommandContext, text: string | undefined): MemoryAddParams {
+  const place = str(ctx, "place");
+  return {
+    kind: need(str(ctx, "kind"), "--kind") as MemoryAddParams["kind"],
+    text: need(text, "the text to remember"),
+    ...(str(ctx, "why") ? { why: str(ctx, "why")! } : {}),
+    ...(str(ctx, "topic") ? { topic: str(ctx, "topic")! } : {}),
+    ...(ctx.flags.mine ? { owner: "user" as const } : {}),
+    ...(place ? { place: place as NonNullable<MemoryAddParams["place"]> } : {}),
+    ...(ctx.flags.shareable ? { visibility: "shareable" as const } : {}),
+  };
+}
+
+/** One entry on one line: id, status, level, kind, trust, owner and place, then its text. */
+export function entryLine(entry: MemoryEntry): string {
+  const owner = entry.owner.kind === "shared" ? "shared" : "yours";
+  const text = entry.text.replace(/\s+/g, " ").trim();
+  return `${entry.id}  ${entry.status} ${entry.level} ${entry.kind} ${entry.trust} ${owner} ${entry.place.kind}${entry.visibility === "shareable" ? " shareable" : ""}  ${text}`;
+}
+
+function entryDetail(entry: MemoryEntry): string[] {
+  const place =
+    entry.place.kind === "everywhere"
+      ? "everywhere"
+      : entry.place.kind === "project"
+        ? `project ${entry.place.workspace}`
+        : `repo ${entry.place.repo}`;
+  return [
+    `${entry.id}`,
+    `  text:       ${entry.text}`,
+    ...(entry.why ? [`  why:        ${entry.why}`] : []),
+    `  kind:       ${entry.kind}${entry.topic ? ` (topic ${entry.topic})` : ""}`,
+    `  owner:      ${entry.owner.kind === "shared" ? "shared" : `yours (${entry.owner.principal})`}`,
+    `  place:      ${place}`,
+    `  trust:      ${entry.trust}`,
+    `  level:      ${entry.level}${entry.level === "L3" ? " (pinned)" : ""}`,
+    `  status:     ${entry.status}${entry.supersededBy ? ` by ${entry.supersededBy}` : ""}`,
+    `  visibility: ${entry.visibility}`,
+    `  valid from: ${entry.validFrom}${entry.lastConfirmed ? `, confirmed ${entry.lastConfirmed}` : ""}`,
+    ...(entry.supersedes.length ? [`  replaces:   ${entry.supersedes.join(", ")}`] : []),
+    ...(entry.replaces ? [`  would replace: ${entry.replaces}`] : []),
+    ...(entry.copyOf ? [`  copy of:    ${entry.copyOf}`] : []),
+    ...(entry.copies.length ? [`  copies:     ${entry.copies.join(", ")}`] : []),
+    `  sources:`,
+    ...entry.sources.map(
+      (source) =>
+        `    - ${source.kind} ${source.ref}${source.at ? ` at ${source.at}` : ""}${source.quote ? `: "${source.quote}"` : ""}`,
+    ),
+  ];
+}
+
+async function confirmForget(ctx: CommandContext, id: string): Promise<boolean> {
+  if (ctx.flags.yes) return true;
+  if (!process.stdin.isTTY)
+    throw new OrcaError("CONFIG_INVALID", "memory forget asks first: pass --yes to forget without asking");
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(
+      `Forget ${id} and purge its text from ORCA's store? This cannot be undone. [y/N] `,
+    );
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
+}
+
+export async function memoryCommand(ctx: CommandContext, url: string): Promise<number> {
+  if (!featureEnabled("project-memory"))
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      "project memory is off: it is incubating; set ORCA_INCUBATING=project-memory to try it",
+    );
+  const [sub, ...args] = ctx.positionals;
+  const json = ctx.flags.json === true;
+  const show = (entry: MemoryEntry, verb: string) => {
+    if (json) ctx.out(JSON.stringify(entry, null, 2));
+    else ctx.out(`${verb} ${entryLine(entry)}`);
+  };
+  switch (sub) {
+    case undefined:
+    case "list": {
+      const status = str(ctx, "status")
+        ?.split(",")
+        .map((s) => MemoryStatusSchema.parse(s.trim()));
+      const call = await connect(ctx, url);
+      const { entries } = MemoryListResultSchema.parse(await call(MEMORY_LIST_METHOD, status ? { status } : {}));
+      if (json) ctx.out(JSON.stringify(entries, null, 2));
+      else if (!entries.length) ctx.out("no memory entries you may see");
+      else for (const entry of entries) ctx.out(entryLine(entry));
+      return 0;
+    }
+    case "show": {
+      const id = need(args[0], "an entry id");
+      const { entry } = MemoryEntryResultSchema.parse(await (await connect(ctx, url))(MEMORY_GET_METHOD, { id }));
+      if (json) ctx.out(JSON.stringify(entry, null, 2));
+      else for (const line of entryDetail(entry)) ctx.out(line);
+      return 0;
+    }
+    case "add": {
+      const params = writeParams(ctx, args.join(" ").trim() || undefined);
+      const { entry } = MemoryEntryResultSchema.parse(await (await connect(ctx, url))(MEMORY_ADD_METHOD, params));
+      show(entry, entry.status === "proposed" ? "proposed" : "remembered");
+      if (!json && entry.visibility === "private")
+        ctx.out(
+          "private: agent sessions are told it only where the workspace sets memory.privateEntries; --shareable lets every session here see it",
+        );
+      return 0;
+    }
+    case "supersede": {
+      const id = need(args[0], "the id of the entry it replaces");
+      const params = { id, ...writeParams(ctx, args.slice(1).join(" ").trim() || undefined) };
+      const { entry } = MemoryEntryResultSchema.parse(await (await connect(ctx, url))(MEMORY_SUPERSEDE_METHOD, params));
+      show(entry, `replaced ${id} with`);
+      return 0;
+    }
+    case "pin":
+    case "unpin": {
+      const id = need(args[0], "an entry id");
+      const reason = str(ctx, "reason");
+      const { entry } = MemoryEntryResultSchema.parse(
+        await (
+          await connect(ctx, url)
+        )(sub === "pin" ? MEMORY_PIN_METHOD : MEMORY_UNPIN_METHOD, { id, ...(reason ? { reason } : {}) }),
+      );
+      show(entry, sub === "pin" ? "pinned" : "unpinned");
+      return 0;
+    }
+    case "forget": {
+      const id = need(args[0], "an entry id");
+      // Connect first, so a refused or absent daemon is said before the question is asked.
+      const call = await connect(ctx, url);
+      if (!(await confirmForget(ctx, id))) {
+        ctx.out("nothing forgotten");
+        return 1;
+      }
+      const result = MemoryForgetResultSchema.parse(await call(MEMORY_FORGET_METHOD, { id }));
+      if (json) {
+        ctx.out(JSON.stringify(result, null, 2));
+        return 0;
+      }
+      ctx.out(
+        result.forgotten
+          ? `forgot ${id}; purged its text from ${result.purged} journal event${result.purged === 1 ? "" : "s"}`
+          : `${id} was already forgotten; purged ${result.purged} remaining copy${result.purged === 1 ? "" : "ies"} of its text`,
+      );
+      if (result.remains.length) {
+        ctx.out("It may remain where ORCA cannot reach:");
+        for (const line of result.remains) ctx.out(`  - ${line}`);
+      }
+      return 0;
+    }
+    default:
+      throw new OrcaError("CONFIG_INVALID", `unknown memory command '${sub}'; see orca memory --help`);
+  }
+}

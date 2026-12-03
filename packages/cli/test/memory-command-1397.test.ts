@@ -1,0 +1,123 @@
+/**
+ * `orca memory` (#1397): every command goes through the running daemon, and an entry stated from
+ * the CLI reaches the next session's brief in scope until it is forgotten.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { memorySessionPlace } from "@orca/core";
+import { MemoryService } from "@orca/engine";
+import { memoryStores } from "@orca/store";
+import { ControlModel, memoryPeople, ReadModel, startDaemon } from "@orca/daemon";
+import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
+import { emptyFixture } from "../../daemon/test/fixture.js";
+import { memoryCommand } from "../src/commands/memory.js";
+import type { CommandContext } from "../src/commands/index.js";
+
+const WORKSPACE = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+
+const closers: (() => Promise<void> | void)[] = [];
+beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+  vi.unstubAllEnvs();
+});
+
+function context(positionals: string[], flags: CommandContext["flags"] = {}) {
+  const out: string[] = [];
+  const ctx: CommandContext = {
+    cwd: process.cwd(),
+    flags,
+    positionals,
+    out: (line) => out.push(line),
+    err: (line) => out.push(line),
+  };
+  return { ctx, out };
+}
+
+async function daemon() {
+  const { orchestrator: orc } = emptyFixture();
+  const reads = new ReadModel({ orchestrator: orc });
+  const credentials = new CredentialStore();
+  const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
+  const stores = memoryStores();
+  const service = new MemoryService({
+    journal: stores.memory!,
+    events: stores.events,
+    execution: stores.execution,
+    workspace: WORKSPACE,
+    people: memoryPeople(credentials),
+  });
+  closers.push(() => service.close());
+  const handle = await startDaemon({
+    capabilities: ["runs.read", "runs.control"],
+    orcaVersion: "test",
+    reads,
+    source: orc,
+    control: new ControlModel({ orchestrator: orc, reads }),
+    memorySource: { service, workspace: WORKSPACE, repo: () => undefined },
+    auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
+  });
+  closers.push(() => handle.close());
+  vi.stubEnv("ORCA_DAEMON_TOKEN", owner.token);
+  return { url: handle.url, service, stores };
+}
+
+describe("orca memory", () => {
+  it("says the feature is off with the flag off", async () => {
+    vi.stubEnv("ORCA_INCUBATING", "");
+    const { ctx } = context(["list"]);
+    await expect(memoryCommand(ctx, "http://127.0.0.1:1")).rejects.toThrow(/project memory is off/);
+  });
+
+  it("says when no daemon answers, and writes nothing itself", async () => {
+    const { ctx } = context(["add", "x"], { kind: "lesson" });
+    await expect(memoryCommand(ctx, "http://127.0.0.1:1")).rejects.toThrow(/no daemon answers/);
+  });
+
+  it("an entry stated from the CLI reaches the next brief in scope, and after forget it does not", async () => {
+    const { url, service, stores } = await daemon();
+    const add = context(["add", "Run", "pnpm", "lint", "before", "committing."], { kind: "convention" });
+    expect(await memoryCommand(add.ctx, url)).toBe(0);
+    expect(add.out[0]).toMatch(/^remembered mem_\S+ +active L1 convention stated shared project/);
+    expect(add.out[1]).toMatch(/^private: /);
+    const id = /mem_\S+/.exec(add.out[0]!)![0];
+
+    const list = context(["list"]);
+    expect(await memoryCommand(list.ctx, url)).toBe(0);
+    expect(list.out).toHaveLength(1);
+    const show = context(["show", id]);
+    expect(await memoryCommand(show.ctx, url)).toBe(0);
+    expect(show.out.join("\n")).toContain("sources:");
+
+    // The next session in this workspace.
+    await stores.events.append({
+      type: "run.created",
+      runId: "run_next",
+      payload: { workflowId: "wf", workflowVersion: "1", workspace: { hostId: "local", cwd: "/w" }, vars: {} },
+    });
+    const brief = async () =>
+      (await service.briefForRun("run_next", memorySessionPlace(WORKSPACE), { allowPrivate: true }))?.text ?? "";
+    expect(await brief()).toContain("Run pnpm lint before committing.");
+
+    const pin = context(["pin", id]);
+    expect(await memoryCommand(pin.ctx, url)).toBe(0);
+    expect(pin.out[0]).toMatch(/^pinned .* L3 /);
+
+    const forget = context(["forget", id], { yes: true });
+    expect(await memoryCommand(forget.ctx, url)).toBe(0);
+    expect(forget.out[0]).toMatch(new RegExp(`^forgot ${id}; purged`));
+    expect(forget.out).toContain("It may remain where ORCA cannot reach:");
+    expect(await brief()).not.toContain("Run pnpm lint");
+  });
+
+  it("forget asks first, and without a terminal needs --yes", async () => {
+    const { url } = await daemon();
+    const { ctx } = context(["forget", "mem_x"]);
+    const tty = process.stdin.isTTY;
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+    try {
+      await expect(memoryCommand(ctx, url)).rejects.toThrow(/--yes/);
+    } finally {
+      Object.defineProperty(process.stdin, "isTTY", { value: tty, configurable: true });
+    }
+  });
+});

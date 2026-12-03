@@ -88,6 +88,7 @@ import {
   loadWorkflows,
   OrcaError,
   repoIdentity,
+  MEMORY_BRIEF_BUDGET_TOKENS,
   type OrcaConfig,
   type RunState,
   consoleLogger,
@@ -97,7 +98,14 @@ import { stringify as stringifyYaml } from "yaml";
 import {
   PausingHumanInput,
   PlanService,
+  bindMemoryConsolidation,
+  consolidationPlace,
+  consolidationSettings,
   createMemoryService,
+  MemoryConsolidator,
+  briefScope,
+  type MemorySearchRun,
+  configuredGenerationSecrets,
   autoHumanInput,
   builtinExecutors,
   createRevisionRuntime,
@@ -123,6 +131,7 @@ import { recoveryCommand } from "./recovery.js";
 import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
+import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrcaVersion } from "../version.js";
@@ -593,6 +602,12 @@ export const commands: Record<string, Command> = {
         detach();
       }
     },
+  },
+
+  memory: {
+    help: MEMORY_HELP,
+    usage: MEMORY_USAGE,
+    run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
   },
 
   plan: {
@@ -1135,6 +1150,61 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: () => openUserMemoryHome(memoryHome, DAEMON_OWNER_PERSON) } : {}),
   });
+  // Each agent step's brief (#1396): the workspace identity, and the repo only as the owner
+  // configured it, never the checkout's remote; scoped by the run's admitted settings and the
+  // live ones together.
+  const memoryService = app.memory;
+  app.orchestrator.memoryBrief = memoryService
+    ? (step) => {
+        // Never wider than the run was admitted with, nor than the workspace allows now.
+        const scope = briefScope(
+          workspaceId,
+          step.run,
+          app.generations.effectiveConfig().memory,
+          MEMORY_BRIEF_BUDGET_TOKENS,
+        );
+        return memoryService.briefForRun(step.runId, scope.place, {
+          allowPrivate: scope.allowPrivate,
+          budgetTokens: scope.budgetTokens,
+        });
+      }
+    : undefined;
+  // A step's `memory_search` (#1398): over exactly what its brief could draw on, scoped the same way.
+  const memoryScope = (run: MemorySearchRun) =>
+    briefScope(workspaceId, run, app.generations.effectiveConfig().memory, MEMORY_BRIEF_BUDGET_TOKENS);
+  // A step's project memory tools (#1398, #1401): each opted in by both the run's admitted settings
+  // and the live ones, or not at all; checked at the session's open and at every call.
+  app.orchestrator.memoryTools = memoryService
+    ? {
+        offered: (run) => {
+          const scope = memoryScope(run);
+          return { search: scope.search, marks: scope.marks };
+        },
+        search: (call) => {
+          const scope = memoryScope(call.run);
+          if (!scope.search) return Promise.resolve(undefined);
+          return memoryService.searchForRun(call.runId, scope.place, {
+            query: call.query,
+            allowPrivate: scope.allowPrivate,
+            ...(call.limit !== undefined ? { limit: call.limit } : {}),
+          });
+        },
+        propose: async (call) => {
+          const scope = memoryScope(call.run);
+          if (!scope.marks) return undefined;
+          try {
+            const entry = await memoryService.proposeFromRun(call.runId, call.agentId, scope.place, call.note, {
+              guard: call.guard,
+            });
+            return { id: entry.id };
+          } catch (error) {
+            if (error instanceof OrcaError && error.details?.["reason"] === "not-a-person")
+              return { refused: "only a run working for a person may propose a note" };
+            throw error;
+          }
+        },
+      }
+    : undefined;
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
@@ -1256,6 +1326,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             admitted: () => app.firstRunWriter?.check() ?? true,
           },
         }),
+    // Project memory's methods (#1397), only when the flag constructed its service. The repo is
+    // the one the owner's configuration names; writes are redacted with the configured secrets.
+    ...(app.memory
+      ? {
+          memorySource: {
+            service: app.memory,
+            workspace: workspaceId,
+            repo: () => repoIdentity(app.generations.effectiveConfig().memory?.repo),
+            secrets: () => configuredGenerationSecrets(app.generations.current),
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {
@@ -1379,6 +1461,44 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   const continuationTimer =
     daemon.recoverContinuations && !explicitRecovery ? setInterval(recoverContinuations, 5_000) : undefined;
   continuationTimer?.unref();
+  // Consolidation (#1402): after each request ends, and at start for those that ended while this
+  // daemon was down or whose consolidation did not finish. Only a daemon that may write its store
+  // and keeps project memory; only while the owner has opted in (`memory.consolidate.enabled`).
+  const consolidator =
+    memoryService && !readOnly
+      ? new MemoryConsolidator({
+          memory: memoryService,
+          stores: app.orchestrator.stores,
+          logger: app.logger,
+          // The live configuration, and for a running consolidation the one it was admitted under too.
+          place: (admitted) => consolidationPlace(workspaceId, app.generations.effectiveConfig().memory, admitted),
+          settings: (admitted) => consolidationSettings(app.generations.effectiveConfig().memory, admitted),
+          // A run nobody started by hand, admitted under the active configuration like `runs.start`.
+          launch: async ({ workflowId, vars, overrides }) => {
+            const release = app.orchestrator.runtimeActivity?.enter("dispatch", true);
+            try {
+              const captured = await app.orchestrator.generations?.captureLaunch({ purpose: "workflow", workflowId });
+              const start = captured
+                ? captured.startRun.bind(captured)
+                : app.orchestrator.startRun.bind(app.orchestrator);
+              const runId = await start({ workflowId, vars, ...(overrides ? { overrides } : {}) });
+              const state = await app.orchestrator.run(runId);
+              return { runId, status: state.run.status };
+            } finally {
+              release?.();
+            }
+          },
+        })
+      : undefined;
+  if (consolidator) {
+    bindMemoryConsolidation(app.orchestrator.executors, consolidator.source, app.logger);
+    app.program.onSettled = (request) => consolidator.settled(request);
+    void consolidator.catchUp().catch((error: unknown) =>
+      app.logger.warn("memory consolidation could not catch up", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  }
   ctx.out(
     `orca daemon ${ORCA_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
@@ -1414,6 +1534,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGTERM", stop);
   });
   if (continuationTimer) clearInterval(continuationTimer);
+  consolidator?.close();
   await recoveringContinuations;
   liveRuntime?.close();
   await daemon.close();

@@ -55,6 +55,12 @@ const tempDir = async () => {
   dirs.push(dir);
   return dir;
 };
+/** A directory under a world-writable one, as under /tmp, whatever mode the temp directory has. */
+const sharedTempDir = async () => {
+  const shared = await tempDir();
+  await chmod(shared, 0o1777);
+  return mkdtemp(join(shared, "orca-capabilities-"));
+};
 
 describe("skillDigest", () => {
   it("hashes a directory by relative path, size and content, independent of where it lives", async () => {
@@ -647,7 +653,7 @@ edges: [{ from: s, to: a }, { from: a, to: e }]
 describe("delivering catalog MCP servers (#337)", () => {
   /** A catalog whose servers' commands are real executables in a temp dir (or not, for `missing`). */
   async function deliverable(opts: { missing?: boolean; bare?: boolean; sessionMode?: "per-run" | "per-step" } = {}) {
-    const dir = await tempDir();
+    const dir = await sharedTempDir();
     const bin = join(dir, "gh-mcp");
     if (!opts.missing) {
       await writeFile(bin, "#!/bin/sh\nexit 0\n");

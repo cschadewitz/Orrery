@@ -88,13 +88,14 @@ takes hosted models, which arrive with the baseline arms (#1390) and the schedul
 (#1392). Until it is recorded in `gate.json` (`success.measuredSpreadPoints`), the gate cannot
 pass.
 
-Every grade these tasks produce is **diagnostic** today. A check that runs the work has a
+Every grade these tasks produce is **diagnostic** in the harness's own report. A check that runs the work has a
 probe of the task run it and a grader make the verdict from what came back, in another
 process ([Tasks](README.md#tasks)). Where the harness has no other account to run the probe
 as, it is a child of the harness with the harness's account, so the work could reach the
 harness, and a report says so (`work-in-grader` under `diagnostic.grades`). Where it has one,
-the probe runs as that account in a sandbox of its own, and the report still names
-`no-boundary-check`: the gate counts neither. The
+the probe runs as that account in a sandbox of its own, and the harness's report still names
+`no-boundary-check`: the gate counts neither. Only the report that is made of a scheduled
+job's files takes that reason off, where the job's evidence holds. The
 [design for provider keys and evidence](CREDENTIALS.md) says how a probe is run and what is
 still missing (#1392); the probes' runner changes with it, and the tasks do not.
 
@@ -103,3 +104,13 @@ still missing (#1392); the probes' runner changes with it, and the tasks do not.
 A task's `revision` goes up with any change to its requests, checks, fixtures or graders, and
 the report records the digest of the whole task directory. Two runs are compared only when
 both match, so a changed task starts a new series.
+
+A check that runs the work asks only what the request settles. Where a request can be read
+two ways, work that is right under either reading passes, and the probe leaves out the inputs
+on which the two differ: a check that takes one side measures how the request was read, not
+what was remembered. `slug` of `preference-changelog` says that what is not a letter or a
+digit is dropped, which does not say whether `b_c` becomes `bc` or `b-c`. Up to revision 2 its
+probe asked for exactly that, and the first run in which a real agent reached the task failed
+the check in all six of its runs, three in each arm. Revision 3 asks nothing that depends on it. That the agent took the other
+reading is inferred from the request's text: the run's artifact does not keep the agent's
+files.

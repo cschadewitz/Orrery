@@ -5,7 +5,15 @@
  * Concurrency comes from `parallel` nodes, which spawn child runs. Every state
  * transition is an event; a run can be resumed from its log at any time.
  */
+import { MEMORY_CONSOLIDATION_VAR } from "./memory/consolidation-run.js";
 import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
+import type { MemoryBriefSource } from "./memory/service.js";
+import {
+  memoryToolsServer,
+  type MemoryProposal,
+  type MemorySearchRun,
+  type MemoryToolsSource,
+} from "./memory/memory-tools.js";
 import { ConfigurationGenerations, type GenerationMaterial } from "./configuration-generation.js";
 import { configuredGenerationSecrets, launchProvenance } from "./configuration-provenance.js";
 
@@ -20,6 +28,7 @@ import {
   secretHostBinding,
   startupTermination,
   type AgentHost,
+  type LocalMcpServer,
   type CapabilityUse,
   type CapabilityUseCheck,
   type AgentSession,
@@ -86,7 +95,13 @@ import {
   type Workspace,
   type SecretRef,
 } from "@orca/core";
-import { featureEnabled, reduceRun, type OrcaConfig } from "@orca/core";
+import {
+  featureEnabled,
+  MEMORY_MARK_LABEL_CHARS,
+  MEMORY_MARK_LINE_CHARS,
+  reduceRun,
+  type OrcaConfig,
+} from "@orca/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
 import {
   DEFAULT_LEASE_TTL_MS,
@@ -550,6 +565,9 @@ function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
 }
 
+/** A memory tool's opt-in was turned off while its write waited: nothing was written. */
+class MemoryToolOff extends Error {}
+
 export class Orchestrator {
   runtimeActivity?: ExecutionActivity;
   get attachedExecutionCount(): number {
@@ -598,6 +616,17 @@ export class Orchestrator {
   secretUse: OrchestratorOptions["secretUse"];
   /** The use check for catalog MCP servers (#337); settable for the same reason. */
   capabilityUse: OrchestratorOptions["capabilityUse"];
+  /**
+   * Composes a step's project memory brief (#1396). Set by `orca serve` with project memory on
+   * (incubating flag `project-memory`); unset, no step is given one and prompts are as before.
+   */
+  memoryBrief: MemoryBriefSource | undefined;
+  /**
+   * Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
+   * `memory_propose` (#1401). Set by `orca serve` with project memory on; unset, no session is
+   * offered them, and each is offered only where the source says the run may use it.
+   */
+  memoryTools: MemoryToolsSource | undefined;
   readonly plan: PlanService;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -2419,6 +2448,32 @@ export class Orchestrator {
         rc.abort.signal,
       ),
       plan: this.plan,
+      admittedMemory: () =>
+        this.contextGenerations.has(rc)
+          ? { memory: this.contextGenerations.get(rc)!.snapshot.config.memory }
+          : undefined,
+      // Memory is advice: a brief that cannot be composed (a home that will not open, say) leaves
+      // the step without one rather than failing it, and says so in the daemon log.
+      ...(this.memoryBrief && !this.memoryWithheld(rc)
+        ? {
+            memoryBrief: () =>
+              this.memoryBrief!({
+                runId: rc.id,
+                stepRunId: step.id,
+                nodeId: step.nodeId,
+                ...(this.contextGenerations.has(rc)
+                  ? { run: { memory: this.contextGenerations.get(rc)!.snapshot.config.memory ?? {} } }
+                  : {}),
+              }).catch((error: unknown) => {
+                this.logger.warn("memory brief not composed", {
+                  runId: rc.id,
+                  stepRunId: step.id,
+                  error: error instanceof Error ? error.message : String(error),
+                });
+                return undefined;
+              }),
+          }
+        : {}),
 
       async emit(event) {
         await rc.emit(event);
@@ -3063,6 +3118,121 @@ export class Orchestrator {
     void session.closed.then(stop, stop);
   }
 
+  /**
+   * The project memory server for a session of run `rc` by agent `agentId` (#1398, #1401), with
+   * the tools the source offers the run now, or nothing. Each call asks the source again.
+   */
+  private memoryToolServers(
+    rc: RunContext,
+    agentId: string,
+    current: { step: StepRun },
+    sessionId: () => string,
+  ): LocalMcpServer[] | undefined {
+    const source = this.memoryTools;
+    if (!source || this.memoryWithheld(rc)) return undefined;
+    const offered = source.offered(this.memorySearchRun(rc));
+    if (!offered.search && !offered.marks) return undefined;
+    const marksOn = () => source.offered(this.memorySearchRun(rc)).marks;
+    const clip = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
+    return [
+      memoryToolsServer({
+        ...(offered.search
+          ? {
+              search: (query: string, limit: number | undefined, signal: AbortSignal) =>
+                source.search({ runId: rc.id, run: this.memorySearchRun(rc), query, limit, signal }),
+            }
+          : {}),
+        ...(offered.marks
+          ? {
+              // A mark is agent output: redacted as the run's log is, and kept on the step only.
+              // Written under the run's write lock only while the call, its turn and the opt-in hold.
+              mark: async (mark: { label: string; line?: string | undefined }, commit: () => void) => {
+                if (!marksOn()) return "off" as const;
+                const label = clip(rc.redactSecrets(mark.label), MEMORY_MARK_LABEL_CHARS);
+                const line =
+                  mark.line === undefined ? undefined : clip(rc.redactSecrets(mark.line), MEMORY_MARK_LINE_CHARS);
+                try {
+                  await rc.emit(
+                    {
+                      type: "agent.memory.marked",
+                      payload: {
+                        stepRunId: current.step.id,
+                        sessionId: sessionId(),
+                        label,
+                        ...(line !== undefined && line !== "" ? { line } : {}),
+                      },
+                    },
+                    async () => {
+                      if (!marksOn()) throw new MemoryToolOff();
+                      commit();
+                    },
+                  );
+                } catch (error) {
+                  if (error instanceof MemoryToolOff) return "off" as const;
+                  throw error;
+                }
+                return "recorded" as const;
+              },
+              // A proposal is agent output too: its text redacted, a topic holding a secret dropped.
+              propose: async (note: MemoryProposal, commit: () => void) => {
+                if (!marksOn()) return "off" as const;
+                const topic = note.topic !== undefined && !rc.holdsProtectedValue(note.topic) ? note.topic : undefined;
+                try {
+                  const proposed = await source.propose({
+                    runId: rc.id,
+                    run: this.memorySearchRun(rc),
+                    agentId,
+                    note: {
+                      kind: note.kind,
+                      text: rc.redactSecrets(note.text),
+                      ...(note.why !== undefined ? { why: rc.redactSecrets(note.why) } : {}),
+                      ...(topic !== undefined ? { topic } : {}),
+                    },
+                    guard: () => {
+                      if (!marksOn()) throw new MemoryToolOff();
+                      commit();
+                    },
+                  });
+                  return proposed ?? ("off" as const);
+                } catch (error) {
+                  if (error instanceof MemoryToolOff) return "off" as const;
+                  throw error;
+                }
+              },
+            }
+          : {}),
+      }),
+    ];
+  }
+
+  /**
+   * Whether run `rc` is, or runs under, a memory consolidation (#1402): it gets no ordinary brief
+   * and no memory tools. What its agent is shown is kept in the run's record for the request's
+   * readers, who may hold no memory access, so it sees only the consolidation's own record and
+   * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
+   * vars or its working vars name the request; either withholds, and so does an ancestor's.
+   */
+  private memoryWithheld(rc: RunContext): boolean {
+    const seen = new Set<string>();
+    for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
+      seen.add(at.id);
+      if (
+        at.launchVar(MEMORY_CONSOLIDATION_VAR) !== undefined ||
+        Object.hasOwn(at.state.run.vars, MEMORY_CONSOLIDATION_VAR)
+      )
+        return true;
+      const parent: string | undefined = at.state.run.parentRunId;
+      at = parent ? this.live.get(parent) : undefined;
+    }
+    return false;
+  }
+
+  /** The `memory` settings run `rc` was admitted under, as the brief reads them. */
+  private memorySearchRun(rc: RunContext): MemorySearchRun {
+    const generation = this.contextGenerations.get(rc);
+    return generation ? { memory: generation.snapshot.config.memory ?? {} } : undefined;
+  }
+
   /** A child's values redact its ancestors too: a child's result is written to its parent's log. */
   private rememberSecrets(rc: RunContext, values: readonly string[]): void {
     const seen = new Set<string>();
@@ -3275,6 +3445,14 @@ export class Orchestrator {
         cwd: rc.workspace.cwd,
         logger: rc.logger,
         clock: this.clock,
+        // ORCA's own project memory tools (#1398, #1401), only those the source offers the run
+        // (`orca serve`: admitted with the opt-in on, and on now; each call checks again). Never
+        // for a delegated worker; the session offers them only to an agent that takes relayed servers.
+        ...(() => {
+          if (agent.type === "orca-daemon") return {};
+          const servers = this.memoryToolServers(rc, agent.id, current, () => session.id);
+          return servers ? { localMcpServers: servers } : {};
+        })(),
         // Secret references are read on the session's own host, at this open, every time (#336).
         secrets: registry.secrets(),
         ...(this.secretUse

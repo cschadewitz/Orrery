@@ -209,15 +209,53 @@ export const OrcaConfigSchema = z
     humanInput: HumanInputConfigSchema.default({ mode: "pause" }),
     /** Plugin module specifiers (ESM) loaded at startup; see docs/EXTENSIBILITY.md. */
     plugins: z.array(z.string()).default([]),
-    /** Project memory (#1395, incubating flag `project-memory`): read only with the flag on. */
+    /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
     memory: z
       .object({
+        /**
+         * Whether entries marked `private` may be given to agent sessions in this workspace. ORCA
+         * does not know whether a repository is public, so the default is that they may not.
+         */
+        privateEntries: z.boolean().default(false),
         /**
          * The remote that names this workspace's repository, for entries placed in a repo. Set
          * here by the owner, never read from the checkout, which an agent can change. Absent:
          * no entry is placed in a repo here, and repo entries reach no session here.
          */
         repo: z.string().optional(),
+        /** A step's brief, pinned core included, in tokens (estimated at four characters each). */
+        briefTokens: z.number().int().positive().max(8000).default(1500),
+        /**
+         * Whether agent steps may search project memory mid-turn with ORCA's `memory_search` tool
+         * (#1398). A separate disclosure path from the brief, so off unless the owner opts in.
+         */
+        search: z.boolean().default(false),
+        /**
+         * Whether agent steps may leave marks on the record and propose notes, with ORCA's
+         * `memory_mark` and `memory_propose` tools (#1401). Off unless the owner opts in.
+         */
+        marks: z.boolean().default(false),
+        /**
+         * Consolidation (#1402): after a request ends, a built-in workflow reads its record and
+         * proposes notes for the person it worked for. It spends an agent turn per request, so it
+         * is off unless the owner opts in. It runs only in the daemon that owns the workspace.
+         */
+        consolidate: z
+          .object({
+            enabled: z.boolean().default(false),
+            /** The workflow that consolidates; the shipped one is `memory-consolidate`. */
+            workflow: z.string().min(1).default("memory-consolidate"),
+            /** The agent that fills the workflow's `reviewer` role in this run only; absent: the config's reviewer. */
+            agent: z.string().min(1).optional(),
+            /** The model it runs, for that agent. */
+            model: z.string().min(1).optional(),
+            /**
+             * An evidence-size limit: the most of a request's record the agent is shown, in
+             * characters. It bounds the input, not what the agent turn costs; there is no spend cap.
+             */
+            evidenceChars: z.number().int().positive().max(100_000).default(24_000),
+          })
+          .default({ enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 }),
       })
       .optional(),
   })
