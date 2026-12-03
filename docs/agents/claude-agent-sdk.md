@@ -357,8 +357,9 @@ is the session's side; the app and daemon surface follow in later changes.
   model choice still applies to its next step: a pooled session is put back on it.
 - **Permission mode.** `default` or `plan` only. `acceptEdits`, `bypassPermissions`, `dontAsk`
   and `auto` are never offered, because Claude Code would let some calls through without ORCA.
-  If Claude Code answers with a mode ORCA does not offer, ORCA puts it back to `default`, and
-  stops the session if it cannot.
+  If Claude Code answers with a mode ORCA does not offer, ORCA interrupts a running turn, starts
+  no new one, and asks for `default` again. The session goes on only when Claude Code's answer
+  names `default`; an answer with no mode or another mode, or none at all, stops the session.
 - **Stop a background task.** Only a task Claude Code reported as running in the background
   (not its ambient watchers).
 - **MCP servers.** Reconnect, turn off or turn back on one of the servers ORCA gave the

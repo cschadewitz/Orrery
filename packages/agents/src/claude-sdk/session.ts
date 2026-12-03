@@ -798,6 +798,8 @@ async function openClaudeSdkProcess(
   /** Claude Code's background tasks, and the permission mode it last reported (#1144). */
   const tasks = new LiveTaskSet();
   let permissionMode: string | undefined = "default";
+  /** Set while ORCA waits for Claude Code to confirm it left a mode ORCA does not offer: no turn starts. */
+  let modeFenced = false;
   let rateLimit: SDKRateLimitInfo | undefined;
   let ended: Error | undefined;
 
@@ -986,19 +988,39 @@ async function openClaudeSdkProcess(
         }
         const now = answered ?? control.mode;
         if (!(LIVE_PERMISSION_MODES as readonly string[]).includes(now)) {
-          // Claude Code says it runs in a mode ORCA never offers: back to `default`, or stop.
+          // Claude Code says it runs in a mode ORCA never offers. Until Claude Code itself
+          // confirms `default` again, nothing more runs: no turn starts, and a running one is
+          // interrupted. Only an answer naming `default` is that confirmation; an answer with no
+          // mode, another mode, or a failure is none, and the session is stopped (#1144 review).
+          modeFenced = true;
+          permissionMode = undefined;
+          if (activeTurn) requestCancel("Claude Code reported a permission mode ORCA does not offer");
+          let confirmed: string | undefined;
           try {
-            await q.setPermissionMode("default");
-            permissionMode = "default";
+            confirmed = (await q.setPermissionMode("default"))?.mode;
           } catch {
-            void terminate();
-            throw new OrcaError(
-              "AGENT_TRANSPORT",
-              `agent ${options.agent.id}: Claude Code took a permission mode ORCA does not offer and refused to leave it; the session was stopped`,
-            );
+            confirmed = undefined;
           }
+          if (confirmed !== "default") {
+            const stopped = new OrcaError(
+              "AGENT_TRANSPORT",
+              `agent ${options.agent.id}: Claude Code took a permission mode ORCA does not offer and did not confirm it left it; the session was stopped`,
+            );
+            logger.warn(
+              "Claude Code did not confirm leaving a permission mode ORCA does not offer; stopping the session",
+              {
+                agentId: options.agent.id,
+              },
+            );
+            ended ??= stopped;
+            if (activeTurn) settle(activeTurn, stopped);
+            void terminate();
+            throw stopped;
+          }
+          permissionMode = "default";
+          modeFenced = false;
           throw liveRefusal(
-            `Claude Code answered permission mode ${control.mode} with another mode; it was put back to default`,
+            `Claude Code answered permission mode ${control.mode} with another mode; it confirmed it is back to default`,
           );
         }
         permissionMode = now;
@@ -1129,6 +1151,11 @@ async function openClaudeSdkProcess(
       if (activeTurn) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
       if (configPending > 0)
         throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: a model or effort change is being applied`);
+      if (modeFenced)
+        throw new OrcaError(
+          "RUN_STATE",
+          `agent ${options.agent.id}: Claude Code's permission mode is being put back to default`,
+        );
       if (promptOptions.signal?.aborted)
         throw new OrcaError("CANCELLED", String(promptOptions.signal.reason ?? "cancelled"));
       const content = claudeContent(promptInput);

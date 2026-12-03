@@ -162,11 +162,32 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
     expect((await said(session, "live")).mode).toBe("plan");
   });
 
-  it("puts the mode back to default when Claude Code answers with one ORCA does not offer", async () => {
-    const session = await open({ STAND_IN_MODE_ANSWER: "bypassPermissions" });
+  it("goes on only once Claude Code confirms default after answering a mode ORCA does not offer", async () => {
+    const session = await open({ STAND_IN_MODE_ANSWER: "bypassPermissions", STAND_IN_MODE_RECOVERY: "confirm" });
     const live = controls(session);
-    await refusal(live.apply({ kind: "permission-mode", mode: "plan" }));
+    expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_PROTOCOL");
     expect((await live.diagnostics()).permissionMode).toBe("default");
+    expect((await said(session, "live")).mode).toBe("default");
+  });
+
+  for (const recovery of ["none", "acceptEdits"])
+    it(`stops the session when Claude Code's answer to default is ${recovery === "none" ? "no mode" : "another mode"}`, async () => {
+      const session = await open({ STAND_IN_MODE_ANSWER: "bypassPermissions", STAND_IN_MODE_RECOVERY: recovery });
+      const live = controls(session);
+      expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_TRANSPORT");
+      // No later turn reaches Claude Code.
+      expect((await refusal(session.prompt("hello there"))).code).toBe("AGENT_TRANSPORT");
+      await session.closed;
+      expect((await refusal(live.diagnostics())).code).toBe("AGENT_TRANSPORT");
+    });
+
+  it("interrupts a running turn while it puts a disallowed mode back", async () => {
+    const session = await open({ STAND_IN_MODE_ANSWER: "bypassPermissions", STAND_IN_MODE_RECOVERY: "confirm" });
+    const live = controls(session);
+    const turn = session.prompt("slow");
+    await new Promise((r) => setTimeout(r, 200));
+    await refusal(live.apply({ kind: "permission-mode", mode: "plan" }));
+    expect((await turn).stopReason).toBe("cancelled");
     expect((await said(session, "live")).mode).toBe("default");
   });
 

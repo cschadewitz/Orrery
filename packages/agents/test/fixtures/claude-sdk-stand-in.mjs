@@ -99,6 +99,7 @@ const state = { model: null, effort: null };
 const live = { mode: null, stopped: [], toggled: {}, reconnected: [] };
 let sdkServers = [];
 let bgTasks = [];
+let modeAnswers = 0;
 const COMMANDS = [
   { name: "review", description: "Review\u0007 a change", argumentHint: "<pr>" },
   { name: "bad name!", description: "not offered" },
@@ -604,8 +605,14 @@ lines.on("line", (line) => {
         ],
       });
     if (req.subtype === "set_permission_mode") {
-      live.mode = req.mode;
-      return answer({ mode: process.env.STAND_IN_MODE_ANSWER ?? req.mode });
+      // The first answer is STAND_IN_MODE_ANSWER when set; later ones (ORCA putting the mode
+      // back) follow STAND_IN_MODE_RECOVERY: `confirm` names the mode asked for, `none` names
+      // no mode, any other value is answered as that mode.
+      const recovery = modeAnswers++ > 0 ? process.env.STAND_IN_MODE_RECOVERY : undefined;
+      const said = recovery === undefined ? (process.env.STAND_IN_MODE_ANSWER ?? req.mode) : recovery;
+      live.mode = said === "none" ? live.mode : said === "confirm" ? req.mode : said;
+      if (said === "none") return answer({});
+      return answer({ mode: said === "confirm" ? req.mode : said });
     }
     if (req.subtype === "stop_task") {
       live.stopped.push(req.task_id);
