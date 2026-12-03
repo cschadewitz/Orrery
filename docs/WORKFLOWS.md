@@ -1265,6 +1265,9 @@ nodes:
   `NOT_SUPPORTED`, before anything starts, if any step whose turns would be copied had secret
   inputs (`secretEnv`), ran with other MCP servers or skills than the fork step gets, or had a
   protected prompt. Forking at the start of a step copies none of that step's own turns.
+  A source session that was itself a fork, or that loaded an earlier conversation, carries
+  history this run's log cannot attribute to steps, so forking it is refused the same way
+  (unless it began with no history).
 - **Checked when the workflow is validated.** `fork.from` must name another agent node of the
   same graph.
 

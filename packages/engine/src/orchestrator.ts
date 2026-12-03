@@ -3196,7 +3196,20 @@ export class Orchestrator {
       at = completed.at(-1)?.payload.forkPoint;
       if (at === undefined) throw refuse("RUN_STATE", "its session did not report where its last turn ended");
     }
-    if (!empty) this.checkForkAuthority(rc, step, sessionId, opened.payload.agentId, events, sourceStep.id, fork.at);
+    if (!empty) {
+      // A source that was itself forked or loaded an earlier conversation carries turns this run
+      // log does not stamp with its id, so its whole history cannot be checked: held (#1140).
+      const inherited =
+        (opened.payload.fork && !opened.payload.fork.empty) ||
+        (opened.payload.continuity !== undefined && opened.payload.continuity.mode !== "fresh");
+      if (inherited)
+        throw new OrcaError(
+          "NOT_SUPPORTED",
+          `step ${step.nodeId} cannot fork that session: it holds history inherited from another session, which cannot be checked for what this step may see`,
+          { stepRunId: step.id, sourceStepRunId: sourceStep.id },
+        );
+      this.checkForkAuthority(rc, step, sessionId, opened.payload.agentId, events, sourceStep.id, fork.at);
+    }
     const generation = this.contextGenerations.get(rc);
     const provider =
       generation && this.generationWorkspaceProvider

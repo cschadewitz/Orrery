@@ -247,6 +247,32 @@ describe("forking a step's Claude session through a run (#1140)", () => {
     expect(JSON.stringify(events)).not.toContain("dummy-not-a-real-secret");
   });
 
+  it("holds a fork of a session that was itself forked, whose inherited history it cannot check", async () => {
+    const nested = forking
+      .replace(
+        "  e: { type: end }",
+        '  again: { type: agent, agent: { role: coder }, prompt: "history", fork: { from: reviewEnd, at: end } }\n  e: { type: end }',
+      )
+      .replace("  - { from: reviewEnd, to: e }", "  - { from: reviewEnd, to: again }\n  - { from: again, to: e }");
+    const { o, opened } = orchestrator(
+      new GitWorktreeProvider({
+        host: new LocalHost({ id: "local", type: "local" }),
+        repo,
+        worktreeRoot: join(dir, "worktrees"),
+      }),
+      nested,
+    );
+    const state = await o.startAndRun({ workflowId: "forking" });
+    expect(state.run.status).toBe("failed");
+    const again = Object.values(state.steps).find((s) => s.nodeId === "again")!;
+    expect(again.error).toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(again.error?.message).toMatch(/inherited from another session/);
+    // reviewStart and reviewEnd forked impl; the nested fork was never opened.
+    expect(opened.filter((x) => x.fork)).toHaveLength(2);
+    const forkLaunches = (await readFile(log, "utf8")).split("\n").filter((l) => l.includes("--fork-session"));
+    expect(forkLaunches).toHaveLength(2);
+  });
+
   it("checks fork.from when the workflow is validated", () => {
     const def = (from: string) =>
       parseWorkflow(`
