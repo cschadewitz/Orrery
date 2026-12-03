@@ -70,6 +70,25 @@ seconds.
   neither is a delegated worker (`orca-daemon`). A configured MCP server named `orca-memory`
   keeps its name; ORCA's tool is then left out.
 
+### Marks and proposals
+
+With `memory.marks: true` (off by default, admitted and live like the other settings), the same
+server also offers two tools for leaving something behind without stopping work:
+
+- `memory_mark` takes a `label` (up to 80 characters) and an optional `line` (up to 300). It
+  records an `agent.memory.marked` event on the step (protocol 2.16) and nothing else: a mark is
+  L0, never an entry, never in a brief or a search, and is there for consolidation to read
+  (#1402). At most 10 per turn.
+- `memory_propose` takes a `kind`, `text` (up to 1,000 characters), and optionally `why` and a
+  kebab-case `topic`. It always lands as a proposal: shared, private, inferred, placed in the
+  run's repo when its scope names one and otherwise in the project, sourced to the run, with the
+  agent as its origin. A person accepts it before any agent is told it. At most 3 per turn.
+
+What an agent writes here is untrusted output: bounded, and redacted of the run's secrets before
+it is kept (a topic that holds one is dropped). Past a per-turn bound, a call answers a tool
+error and the turn goes on. Both tools share the search tool's exception to the agent-tool
+policy, for exactly these names, and an explicit deny rule refuses either.
+
 Searching the run event log as well is left for later. It needs all of these first: a run-read
 check per event for the step's reader (a step must not find another run's events it could not
 read); redaction of event payloads as the public log redacts them; an index, so a search stays
@@ -84,6 +103,7 @@ memory:
   privateEntries: false                   # whether private entries reach agent sessions
   briefTokens: 1500                       # a step's brief, pinned core included
   search: false                           # whether steps may call memory_search mid-turn
+  marks: false                            # whether steps may leave marks and propose notes
 ```
 
 ## Protocol

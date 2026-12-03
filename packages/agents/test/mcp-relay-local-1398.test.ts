@@ -240,6 +240,28 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
     ]);
   });
 
+  it("gives the exception to memory_mark too, and tells the tool its turn (#1401)", async () => {
+    const seen: unknown[] = [];
+    const recorded: string[] = [];
+    const server: LocalMcpServer = {
+      ...localServer(),
+      tools: [{ name: "memory_mark", description: "Mark.", inputSchema: { type: "object" } }],
+      async call(tool, _args, _signal, context) {
+        seen.push({ tool, turnId: context?.turnId });
+        return { content: [{ type: "text", text: "marked" }] };
+      },
+    };
+    const t = await setup({
+      local: [server],
+      permissions: { default: "deny", rules: [] },
+      onPermission: (info) => recorded.push(info.decision),
+    });
+    const [answer] = await t.turn([call("memory_mark", { label: "x" })]);
+    expect(answer).toEqual({ content: [{ type: "text", text: "marked" }] });
+    expect(seen).toEqual([{ tool: "memory_mark", turnId: expect.any(String) }]);
+    expect(recorded).toEqual(["mcp:orca"]);
+  });
+
   it("refuses a call outside the turn, and records it", async () => {
     const calls: unknown[] = [];
     const recorded: string[] = [];

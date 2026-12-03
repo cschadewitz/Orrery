@@ -38,7 +38,8 @@
  *
  * A session may also be given ORCA's own tools as local servers (`local`, #1398): answered in
  * ORCA's process, with nothing started. They pass the same admission and the same `authorize`
- * (the call says `local: true`; only `ORCA_MEMORY_SEARCH` is allowed without a policy allow),
+ * (the call says `local: true`; only the exact `ORCA_MEMORY_TOOLS` are allowed without a policy
+ * allow, each because the owner opted in to it), and a call names a tool its server offers,
  * and each request has its server's own deadline. A local tool that fails or runs out of time
  * answers a tool error, never a protocol failure, so the agent's turn goes on without it.
  */
@@ -56,12 +57,22 @@ export interface RelayedMcpServer {
   env: Record<string, string>;
 }
 
+/** ORCA's project memory server, as agents see it. */
+export const ORCA_MEMORY_SERVER = "orca-memory";
+
 /**
- * The one local tool ORCA itself allows by default (#1398): project memory search, which the
- * owner opts in to separately (`memory.search`). Exactly this server and tool: any other local
- * tool is decided by ORCA's policy like a configured server's.
+ * The local tools ORCA itself allows by default, each offered only once the owner opted in to it:
+ * project memory search (#1398, `memory.search`), and marks and proposals (#1401,
+ * `memory.marks`). Exactly these tools on exactly this server: any other local tool is decided by
+ * ORCA's policy like a configured server's, and an explicit deny still refuses these.
  */
-export const ORCA_MEMORY_SEARCH = { server: "orca-memory", tool: "memory_search" } as const;
+export const ORCA_MEMORY_TOOLS = ["memory_search", "memory_mark", "memory_propose"] as const;
+export const ORCA_MEMORY_SEARCH = { server: ORCA_MEMORY_SERVER, tool: "memory_search" } as const;
+
+/** Whether `server`/`tool` is one of `ORCA_MEMORY_TOOLS`. */
+export function isOrcaMemoryTool(server: string, tool: string): boolean {
+  return server === ORCA_MEMORY_SERVER && (ORCA_MEMORY_TOOLS as readonly string[]).includes(tool);
+}
 
 /** One tool a local server offers, as `tools/list` describes it. */
 export interface LocalMcpTool {
@@ -84,8 +95,11 @@ export interface LocalMcpServer {
   tools: readonly LocalMcpTool[];
   /** How long one request may take, from its arrival. Default: `requestTimeoutMs`. */
   timeoutMs?: number;
-  /** Answers one call of one of `tools`. `signal` aborts when the request ends for any reason. */
-  call(tool: string, args: unknown, signal: AbortSignal): Promise<LocalMcpToolResult>;
+  /**
+   * Answers one call of one of `tools`. `signal` aborts when the request ends for any reason;
+   * `turnId` names the session's turn the call belongs to, when the session said.
+   */
+  call(tool: string, args: unknown, signal: AbortSignal, context?: { turnId?: string }): Promise<LocalMcpToolResult>;
 }
 
 export interface McpRelayOptions {
@@ -139,6 +153,8 @@ export interface McpRelayDispatch {
   recheck(): Promise<void>;
   /** Aborts when the turn or session the request belongs to ends. */
   signal: AbortSignal;
+  /** The session's turn a `tools/call` belongs to, for a local tool's per-turn bounds. */
+  turnId?: string;
 }
 
 /** Requests that only describe the server and act on nothing: allowed in a live session. */
@@ -266,7 +282,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
     name: string,
     op: Parameters<acpUnstable.McpRequestHandler>[0],
     deadline: AbortSignal,
-    local: boolean,
+    local: LocalMcpServer | undefined,
   ): Promise<{ call: McpRelayCall; gate: McpRelayDispatch }> => {
     const early = AbortSignal.any([op.signal, stopping.signal, deadline]);
     let admitted: boolean;
@@ -280,11 +296,14 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       throw new acpUnstable.McpProtocolError(NOT_ADMITTED, "the session was not admitted");
     }
     if (closing) throw failure(new RelayFailure("session-closed"));
-    const call = relayCall(name, op.method, op.params, local);
+    const call = relayCall(name, op.method, op.params, local !== undefined);
     if (!call) {
       opts.logger.warn("MCP request refused: ORCA does not relay this method", { server: name, method: op.method });
       throw new acpUnstable.McpProtocolError(METHOD_NOT_FOUND, `${op.method} is not relayed by ORCA`);
     }
+    // A local server answers only for the tools it offers: nothing is decided for any other.
+    if (local && call.method === "tools/call" && !local.tools.some((tool) => tool.name === call.tool))
+      throw new acpUnstable.McpProtocolError(INVALID_PARAMS, `no tool "${bounded(call.tool, 100)}" on ${local.name}`);
     // A request that has already ended is not decided at all: no ask is started for it.
     if (early.aborted) throw failure(new RelayFailure(abortFailure(early)));
     try {
@@ -322,7 +341,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
     (server: LocalMcpServer): acpUnstable.McpRequestHandler =>
     async (op) => {
       const deadline = AbortSignal.timeout(server.timeoutMs ?? opts.requestTimeoutMs ?? MCP_RELAY_REQUEST_TIMEOUT_MS);
-      const { call, gate } = await admit(server.name, op, deadline, true);
+      const { call, gate } = await admit(server.name, op, deadline, server);
       const signal = AbortSignal.any([op.signal, gate.signal, stopping.signal, deadline]);
       if (closing) throw failure(new RelayFailure("session-closed"));
       if (signal.aborted) throw failure(new RelayFailure(abortFailure(signal)));
@@ -339,13 +358,11 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       if (call.method === "tools/list") return { result: { tools: server.tools.map((tool) => ({ ...tool })) } };
       // `ping`.
       if (call.method !== "tools/call") return { result: {} };
-      if (!server.tools.some((tool) => tool.name === call.tool))
-        throw new acpUnstable.McpProtocolError(
-          INVALID_PARAMS,
-          `no tool "${bounded(call.tool, 100)}" on ${server.name}`,
-        );
       try {
-        const answer = await untilAborted(server.call(call.tool, call.arguments, signal), signal);
+        const answer = await untilAborted(
+          server.call(call.tool, call.arguments, signal, gate.turnId !== undefined ? { turnId: gate.turnId } : {}),
+          signal,
+        );
         return { result: { content: answer.content, ...(answer.isError ? { isError: true } : {}) } };
       } catch (error) {
         // ORCA's own tool is advice: its failure is the agent's to work around, not the turn's end.
@@ -372,7 +389,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       // the request makes: admission, deciding it (and retiring any ask), starting its server
       // and the server's answer.
       const deadline = AbortSignal.timeout(opts.requestTimeoutMs ?? MCP_RELAY_REQUEST_TIMEOUT_MS);
-      const { gate } = await admit(server.name, op, deadline, false);
+      const { gate } = await admit(server.name, op, deadline, undefined);
       const signal = AbortSignal.any([op.signal, gate.signal, stopping.signal, deadline]);
       // Nothing is started for a request that has already ended.
       if (closing) throw failure(new RelayFailure("session-closed"));

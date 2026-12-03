@@ -540,4 +540,12 @@ describe("briefScope (#1396)", () => {
     expect(scope({ memory: { search: true } }, undefined).search).toBe(false);
     expect(scope(undefined, { search: true }).search).toBe(false);
   });
+
+  it("allows marks and proposals only when both opt in, apart from search (#1401)", () => {
+    expect(scope({ memory: { marks: true } }, { marks: true }).marks).toBe(true);
+    expect(scope({ memory: { marks: true } }, { marks: true }).search).toBe(false);
+    expect(scope({ memory: {} }, { marks: true }).marks).toBe(false);
+    expect(scope({ memory: { marks: true } }, { marks: false }).marks).toBe(false);
+    expect(scope(undefined, { marks: true }).marks).toBe(false);
+  });
 });
