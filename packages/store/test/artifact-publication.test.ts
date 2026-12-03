@@ -293,7 +293,9 @@ it("syncs staged bytes before linking and all POSIX ancestors before indexing", 
     const sync = handle.sync.bind(handle);
     vi.spyOn(handle, "sync").mockImplementation(async () => {
       await sync();
-      events.push(String(path).endsWith(".tmp") ? "bytes" : String(path));
+      // The staged file sits in the blob directory; an ancestor may also end in ".tmp".
+      const staged = dirname(resolve(String(path))) === resolve(blobs) && String(path).endsWith(".tmp");
+      events.push(staged ? "bytes" : String(path));
     });
     return handle;
   });
