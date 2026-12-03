@@ -28,9 +28,9 @@
 # What a verdict is, and is not: it is made from what GitHub lists and serves, and from this
 # checkout's code, gate file and files of `jq`. It is GitHub's word for which run made an
 # artifact. It is not independent of the scheduled workflow's own account, which wrote and
-# uploaded every file of a run. And no report counts for the gate today, because nothing
-# judges whether each run cost what the proxies measured for that run's calls
-# (`no-cost-by-run`): the gate does not pass.
+# uploaded every file of a run. And the gate does not pass today, whatever the history
+# holds: the spread from run to run is not recorded (#1389) and ORCA's own arms are not built
+# (#1400) (docs/performance/memory-benchmark/GATE.md).
 #
 # tools/test/memory-benchmark-gate-job.test.js holds this file to what is said here.
 name: Memory benchmark gate

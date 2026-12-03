@@ -1310,7 +1310,8 @@ workflow has completed and by hand, and by no pull request.
 
 What a verdict of this job is worth is what the program's is: it is GitHub's word for which
 run made an artifact, and it is not independent of the scheduled workflow's own account. And
-the gate does not pass today whatever the history holds, because no report counts for it.
+the gate does not pass today whatever the history holds, because the spread from run to run
+is not recorded (#1389) and ORCA's own arms are not built (#1400) ([GATE.md](GATE.md)).
 
 A run is in the history only where GitHub lists it as a completed run of the scheduled
 workflow's file, in this repository and from it, on `main`, whose event is `schedule`. A run a
