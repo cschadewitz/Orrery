@@ -5,7 +5,7 @@
 // default; set it to a positive integer or "auto" (for example in a runner's container
 // environment). Extra arguments go to ESLint after the ".". ESLint rejects a bad value.
 //
-// Each thread builds its own typed-lint TypeScript program, about 3 GiB of memory here, so
+// Each thread builds its own typed-lint TypeScript program, about 5 GiB of memory here, so
 // the thread count is bounded by the memory the process may use (its own OS limit, or the
 // machine's). A runner that needs a lower count than this computes (for example one whose
 // effective limit is set on an ancestor the process cannot see) sets ESLINT_CONCURRENCY to
@@ -17,8 +17,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const GIB = 1024 ** 3;
-/** Measured peak per ESLint thread on this repository (single thread about 4 GiB in all). */
-export const THREAD_BYTES = 3 * GIB;
+/**
+ * Peak per ESLint thread on this repository: past 4 GiB once the Claude Agent SDK and Codex
+ * app-server routes are in (#1132), where three 3 GiB threads in a 12 GiB runner were killed.
+ */
+export const THREAD_BYTES = 5 * GIB;
 /** Left for the main thread, the shell and the runner itself. */
 export const RESERVE_BYTES = 1 * GIB;
 
