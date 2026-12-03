@@ -88,6 +88,7 @@ import {
   loadWorkflows,
   OrcaError,
   repoIdentity,
+  memorySessionPlace,
   MEMORY_BRIEF_BUDGET_TOKENS,
   type OrcaConfig,
   type RunState,
@@ -98,7 +99,9 @@ import { stringify as stringifyYaml } from "yaml";
 import {
   PausingHumanInput,
   PlanService,
+  bindMemoryConsolidation,
   createMemoryService,
+  MemoryConsolidator,
   briefScope,
   type MemorySearchRun,
   configuredGenerationSecrets,
@@ -1457,6 +1460,54 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   const continuationTimer =
     daemon.recoverContinuations && !explicitRecovery ? setInterval(recoverContinuations, 5_000) : undefined;
   continuationTimer?.unref();
+  // Consolidation (#1402): after each request ends, and at start for those that ended while this
+  // daemon was down or whose consolidation did not finish. Only a daemon that may write its store
+  // and keeps project memory; only while the owner has opted in (`memory.consolidate.enabled`).
+  const consolidator =
+    memoryService && !readOnly
+      ? new MemoryConsolidator({
+          memory: memoryService,
+          stores: app.orchestrator.stores,
+          logger: app.logger,
+          place: () => memorySessionPlace(workspaceId, app.generations.effectiveConfig().memory?.repo),
+          settings: () => {
+            const memory = app.generations.effectiveConfig().memory;
+            const consolidate = memory?.consolidate;
+            if (!consolidate?.enabled) return undefined;
+            return {
+              workflow: consolidate.workflow,
+              agent: consolidate.agent,
+              model: consolidate.model,
+              evidenceChars: consolidate.evidenceChars,
+              allowPrivate: memory?.privateEntries === true,
+            };
+          },
+          // A run nobody started by hand, admitted under the active configuration like `runs.start`.
+          launch: async ({ workflowId, vars, overrides }) => {
+            const release = app.orchestrator.runtimeActivity?.enter("dispatch", true);
+            try {
+              const captured = await app.orchestrator.generations?.captureLaunch({ purpose: "workflow", workflowId });
+              const start = captured
+                ? captured.startRun.bind(captured)
+                : app.orchestrator.startRun.bind(app.orchestrator);
+              const runId = await start({ workflowId, vars, ...(overrides ? { overrides } : {}) });
+              const state = await app.orchestrator.run(runId);
+              return { runId, status: state.run.status };
+            } finally {
+              release?.();
+            }
+          },
+        })
+      : undefined;
+  if (consolidator) {
+    bindMemoryConsolidation(app.orchestrator.executors, consolidator.source, app.logger);
+    app.program.onSettled = (request) => consolidator.settled(request);
+    void consolidator.catchUp().catch((error: unknown) =>
+      app.logger.warn("memory consolidation could not catch up", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  }
   ctx.out(
     `orca daemon ${ORCA_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
@@ -1492,6 +1543,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGTERM", stop);
   });
   if (continuationTimer) clearInterval(continuationTimer);
+  consolidator?.close();
   await recoveringContinuations;
   liveRuntime?.close();
   await daemon.close();

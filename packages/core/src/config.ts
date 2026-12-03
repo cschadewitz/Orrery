@@ -235,6 +235,24 @@ export const OrcaConfigSchema = z
          * `memory_mark` and `memory_propose` tools (#1401). Off unless the owner opts in.
          */
         marks: z.boolean().default(false),
+        /**
+         * Consolidation (#1402): after a request ends, a built-in workflow reads its record and
+         * proposes notes for the person it worked for. It spends an agent turn per request, so it
+         * is off unless the owner opts in. It runs only in the daemon that owns the workspace.
+         */
+        consolidate: z
+          .object({
+            enabled: z.boolean().default(false),
+            /** The workflow that consolidates; the shipped one is `memory-consolidate`. */
+            workflow: z.string().min(1).default("memory-consolidate"),
+            /** The agent that fills the workflow's `reviewer` role in this run only; absent: the config's reviewer. */
+            agent: z.string().min(1).optional(),
+            /** The model it runs, for that agent. */
+            model: z.string().min(1).optional(),
+            /** The most of a request's record it is shown, in characters: the spend bound per request. */
+            evidenceChars: z.number().int().positive().max(100_000).default(24_000),
+          })
+          .default({ enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 }),
       })
       .optional(),
   })
