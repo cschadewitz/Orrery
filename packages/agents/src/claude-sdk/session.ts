@@ -200,7 +200,7 @@ export interface ClaudeSdkSessionOptions {
   orcaRead?: boolean | undefined;
   /**
    * The engine's durable record of ORCA's own file executor (#703), as on the ACP route: each
-   * read ORCA performs is recorded before its I/O and its outcome after. Omitted, nothing is.
+   * read ORCA performs is recorded before its I/O and its outcome after. Required with `orcaRead`.
    */
   recordFsOperation?: ((record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>) | undefined;
   /** Variables of ORCA's environment kept from Claude, and so from its MCP servers. */
@@ -371,6 +371,7 @@ async function openClaudeSdkProcess(
       remoteHostId: remote?.hostId,
       host: options.host,
       mcpServers: options.mcpServers ?? [],
+      recorded: options.recordFsOperation !== undefined,
     });
     if (refused) throw refused;
   }

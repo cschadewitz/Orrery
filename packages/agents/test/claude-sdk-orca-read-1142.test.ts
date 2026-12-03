@@ -77,6 +77,8 @@ async function setup(opts: {
   answer?: string;
   turn?: boolean;
   admitted?: boolean;
+  /** No recorder at all: the read must not start. */
+  unrecorded?: boolean;
   record?: (r: FsAuthorizationRecord) => Promise<(o: string) => Promise<void>>;
   /** Wraps the bound read of the host (a delayed read). */
   wrapRead?: (read: () => Promise<string>) => Promise<string>;
@@ -115,7 +117,9 @@ async function setup(opts: {
       liveTurn,
       authorize: bridge.authorizeRead,
       currentPolicy: bridge.currentPolicy,
-      ...(opts.record ? { recordFsOperation: opts.record } : {}),
+      recordFsOperation: opts.unrecorded
+        ? undefined
+        : (opts.record ?? (() => Promise.resolve(() => Promise.resolve()))),
       onRefused: (info) => decisions.push(info.decision),
       logger: silentLogger,
     },
@@ -305,6 +309,23 @@ describe("ORCA's read tool on the Claude Agent SDK route (#1142)", () => {
     expect(records).toEqual(["not-dispatched"]);
   });
 
+  it("reads nothing without a recorder, before any I/O", async () => {
+    let policyReads = 0;
+    const s = await setup({
+      policy: () => {
+        policyReads++;
+        return allowAll;
+      },
+      unrecorded: true,
+    });
+    expect(await s.read({ file_path: join(dir, "notes.txt") })).toEqual({
+      text: ORCA_READ_REFUSALS.unrecorded,
+      isError: true,
+    });
+    expect(s.decisions).toContain("fs:unrecorded");
+    expect(policyReads).toBeGreaterThan(0);
+  });
+
   it("refuses the read when its authorization cannot be recorded", async () => {
     const s = await setup({ policy: () => allowAll, record: () => Promise.reject(new Error("store down")) });
     expect((await s.read({ file_path: join(dir, "notes.txt") })).text).toBe(ORCA_READ_REFUSALS.unrecorded);
@@ -436,12 +457,19 @@ describe("where ORCA's read cannot run (#1142)", () => {
 
   it("refuses a remote Claude, a host without bound reads, and a server named orca", () => {
     const local = new LocalHost({ id: "local", type: "local" });
-    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [] })).toBeUndefined();
-    expect(claudeSdkOrcaReadRefusal("a", { remoteHostId: "box", host: local, mcpServers: [] })).toBeInstanceOf(
-      OrcaError,
+    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [], recorded: true })).toBeUndefined();
+    expect(
+      claudeSdkOrcaReadRefusal("a", { remoteHostId: "box", host: local, mcpServers: [], recorded: true }),
+    ).toBeInstanceOf(OrcaError);
+    expect(claudeSdkOrcaReadRefusal("a", { host: { fs: {} as never }, mcpServers: [], recorded: true })?.code).toBe(
+      "NOT_SUPPORTED",
     );
-    expect(claudeSdkOrcaReadRefusal("a", { host: { fs: {} as never }, mcpServers: [] })?.code).toBe("NOT_SUPPORTED");
-    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [{ name: "orca" }] })?.code).toBe("CONFIG_INVALID");
+    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [{ name: "orca" }], recorded: true })?.code).toBe(
+      "CONFIG_INVALID",
+    );
+    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [], recorded: false })?.message).toMatch(
+      /no record of ORCA's file reads/,
+    );
   });
 });
 
@@ -458,6 +486,7 @@ describe.runIf(process.platform !== "win32")("a Claude Agent SDK session with re
       cwd: dir,
       host: new LocalHost({ id: "local", type: "local" }),
       orcaRead,
+      recordFsOperation: () => Promise.resolve(() => Promise.resolve()),
       preflight: {
         executable: claude,
         env: {

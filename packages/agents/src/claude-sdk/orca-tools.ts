@@ -124,8 +124,11 @@ export interface OrcaReadOptions {
   ) => Promise<OrcaReadAuthorization>;
   /** The policy as it is now, for the check in the step that starts the I/O. */
   currentPolicy: () => Promise<PermissionPolicy>;
-  /** The engine's durable record of ORCA's own file executor (#703); omitted, nothing is recorded. */
-  recordFsOperation?: ((record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>) | undefined;
+  /**
+   * The engine's durable record of ORCA's own file executor (#703). Required: no read starts
+   * without its authorization recorded first, so a session without a recorder reads nothing.
+   */
+  recordFsOperation: ((record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>) | undefined;
   /** A refusal before the policy was read, for the run log (`fs:` decisions, as on the ACP route). */
   onRefused?: ((info: { toolCallId?: string; title: string; decision: string }) => void) | undefined;
   logger: Logger;
@@ -195,6 +198,8 @@ export function claudeSdkOrcaReadRefusal(
     remoteHostId?: string | undefined;
     host?: Pick<AgentHost, "fs"> | undefined;
     mcpServers: readonly { name: string }[];
+    /** Whether the session records each read before its I/O (`recordFsOperation`). */
+    recorded: boolean;
   },
 ): OrcaError | undefined {
   if (o.remoteHostId !== undefined)
@@ -208,6 +213,13 @@ export function claudeSdkOrcaReadRefusal(
     return new OrcaError(
       "NOT_SUPPORTED",
       `agent ${agentId} has claudeCode.read: orca, and this host cannot bind a read to the file it decided.`,
+      { agentId },
+    );
+  if (!o.recorded)
+    return new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agentId} has claudeCode.read: orca, and this session has no record of ORCA's file reads; ` +
+        `ORCA reads nothing it has not first recorded.`,
       { agentId },
     );
   if (o.mcpServers.some((s) => s.name === ORCA_SDK_SERVER))
@@ -268,8 +280,10 @@ function orcaRead(o: OrcaReadOptions) {
       o.logger.warn("ORCA could not decide Claude's read; refusing it", { error: describeError(error) });
       return refused("failed", ORCA_READ_REFUSALS.failed);
     }
+    // No recorder, no read: every read ORCA performs is recorded before its I/O.
+    if (!o.recordFsOperation) return refused("unrecorded", ORCA_READ_REFUSALS.unrecorded);
     let recordOutcome: FsOutcomeRecorder | undefined;
-    if (o.recordFsOperation) {
+    {
       try {
         recordOutcome = await o.recordFsOperation({
           operationId: randomUUID(),

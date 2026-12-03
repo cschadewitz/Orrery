@@ -553,7 +553,8 @@ agents:
   allow it. Otherwise the read stays recorded as done and Claude gets nothing.
 - Each read is recorded on the step before it starts and its outcome after
   (`agent.fs.authorized`, `agent.fs.completed`), as on the ACP route. A read whose record cannot
-  be written does not start.
+  be written does not start, and a session with no record of its reads at all is refused when it
+  opens.
 - Claude's use of the tool itself is not asked about (the read is). Outside a live turn it is
   refused.
 - A file larger than 4 MiB is not read: ORCA never takes more of a file into memory than that
