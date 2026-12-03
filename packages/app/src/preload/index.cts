@@ -403,6 +403,12 @@ const bridge: OrcaBridge = {
     list: (params = {}) => call("orca:inputs.list", params),
     answer: (params) => call("orca:inputs.answer", params),
   },
+  memory: {
+    digest: (params = {}) => call("orca:memory.digest", params),
+    accept: (params) => call("orca:memory.accept", params),
+    reject: (params) => call("orca:memory.reject", params),
+    undo: (params) => call("orca:memory.undo", params),
+  },
   claims: {
     list: (params = {}) => call("orca:claims.list", params),
     release: (params) => call("orca:claims.release", params),
