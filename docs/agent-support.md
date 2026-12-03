@@ -65,8 +65,8 @@ Code: `packages/agents/src/agent-profiles/own-memory.ts`.
 | Every other agent (Gemini CLI, Copilot CLI, OpenCode, Cline, pi, …) | Not established | None: the session starts as before and the record says `effect: assumed-on` | unknown |
 | `orca-daemon` agents | The remote daemon's own agents | Refused in config: set `ownMemory` on the remote daemon's agents | by design |
 
-The drivers on the held branches (Claude Agent SDK, #1153; Codex app-server, #1189) take the
-same agent option and are to set the same switches when they land.
+The experimental drivers (Claude Agent SDK, #1153; Codex app-server, #1189) take the same agent
+option and are to set the same switches.
 
 ## GitHub Copilot CLI
 

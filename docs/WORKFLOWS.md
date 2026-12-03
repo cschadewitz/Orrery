@@ -505,7 +505,8 @@ The route claims no support tier.
 
 #### Codex through its app-server (`driver: codex-app-server`, experimental)
 
-A second way to talk to Codex (#1154, tracking #1189): instead of starting the `codex-acp`
+A second way to talk to Codex (#1154, tracking #1189), off unless the owner sets
+`experimental: { codex-app-server: true }`, and then on ORCA's own machine only: instead of starting the `codex-acp`
 adapter, ORCA is to start the user's installed Codex CLI as `codex app-server` and speak its
 protocol directly. `command` then names the Codex native binary of a pinned version (an npm
 install's `codex` command is a Node script, which ORCA does not start; see below); ORCA appends
@@ -833,7 +834,7 @@ verdict:
 
 - An answer that is not JSON, or JSON of another shape, fails the step with `ARTIFACT_INVALID`.
   It is not asked for again: `maxFollowUps` covers `produces` files only.
-- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) can ask for a
+- Only the Codex app-server driver (`driver: codex-app-server`, experimental, #1189) can ask for a
   shape. On any other agent the step fails with `NOT_SUPPORTED` before a prompt is sent.
 - `output` needs `completion.mode: turn-end`: an `artifact-present` step is cancelled before its
   final answer.
@@ -869,7 +870,7 @@ fix:
   `title`.
 - A review step sets no `prompt` or `template`, `inputs`, `produces` or `output`, and needs
   `completion.mode: turn-end`.
-- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one. On any
+- Only the Codex app-server driver (`driver: codex-app-server`, experimental, #1189) runs one. On any
   other agent the step fails with `NOT_SUPPORTED` before anything runs.
 - Codex's sandbox for the review is read-only for the workspace: a command that writes there
   fails, and any ask to go beyond the sandbox is declined without asking anyone, whatever the
