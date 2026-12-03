@@ -402,6 +402,24 @@ export interface OrcaBridge {
     recovery?: (params: RunsRecoveryParams) => Promise<BridgeResult<RunsRecoveryResult>>;
     reviewEffect?: (params: RunsReviewEffectParams) => Promise<BridgeResult<RunsReviewEffectResult>>;
   };
+  /**
+   * Project memory's review (#1403, incubating flag `project-memory`): present in an app that
+   * knows the methods, and offered only while `hello.methods` lists each.
+   */
+  memory?: {
+    digest: (
+      params?: import("@orca/protocol").MemoryDigestParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryDigestResult>>;
+    accept: (
+      params: import("@orca/protocol").MemoryAcceptParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryEntryResult>>;
+    reject: (
+      params: import("@orca/protocol").MemoryRejectParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryForgetResult>>;
+    undo: (
+      params: import("@orca/protocol").MemoryUndoParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryForgetResult>>;
+  };
   inputs: {
     revise?: (
       params: import("@orca/protocol").InputsReviseParams,

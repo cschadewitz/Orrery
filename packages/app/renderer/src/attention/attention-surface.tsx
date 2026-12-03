@@ -65,6 +65,8 @@ import { tierOf } from "./items.js";
 import type { AttentionFeed } from "./use-attention.js";
 import { useControls, type Controls } from "./use-controls.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
+import { MemorySection } from "./memory-section.js";
+import { useMemoryReview } from "./use-memory-review.js";
 import "./attention.css";
 
 export interface AttentionSurfaceProps {
@@ -92,6 +94,7 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
   const { state, reload, answered } = feed;
   const controls = useControls({ onAnswered: answered, withAnswer: feed.revisions?.withAnswer });
   const writability = useWritability();
+  const memory = useMemoryReview();
   const live = connection === "live";
 
   const waits = state.phase === "ready" ? state.waits : EMPTY_WAITS;
@@ -279,6 +282,8 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
           ))}
         </section>
       )}
+
+      <MemorySection review={memory} />
 
       {failures.length > 0 && (
         <section className="orca-attn__section orca-attn__failures" aria-label="Failed runs">

@@ -226,6 +226,12 @@ name and the consolidation run that made it.
 - **The digest.** `orca memory digest` lists what the policy made active in the period, and the
   proposals waiting for you. You see shared notes and your own only. ORCA has no schedule of its
   own for it yet: the digest is made when you ask for it.
+- **In the app.** Attention has a Memory section, below the waits and out of the count (a note
+  blocks no run). Each waiting note has Accept, Edit (accept in your own words) and Reject; each
+  note the policy made active in the last seven days has Undo while it still applies. Reject and
+  undo ask you to confirm first, with Keep focused and `Esc` keeping the note. The app reads the
+  digest when Attention opens and again when memory changes, and says so. A daemon that serves
+  the digest but not the answers shows it with the controls disabled.
 - **Undo.** `orca memory undo <id>` forgets a note the policy admitted, while it is still active
   as the policy admitted it (not since replaced or forgotten). Once undone, the digest still
   lists it, without its text, to whoever it was shown to before. A note a person made active
