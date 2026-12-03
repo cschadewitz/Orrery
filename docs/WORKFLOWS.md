@@ -619,6 +619,47 @@ an agent with `driver: claude-agent-sdk` takes them; a step with `limits` for an
 refused before it starts. A cap hit fails the step with `AGENT_CAP_REACHED` and the usage so far.
 See [Turn and budget caps](agents/claude-agent-sdk.md#turn-and-budget-caps).
 
+## Typed step results (`output`)
+
+An agent step can ask for its result as JSON of a given shape instead of a file (#1172). Give
+`output.schema` a JSON Schema whose root is `type: object`; the agent's final answer must match
+it. ORCA asks the agent for that shape, checks the answer, and records it as an artifact with
+media type `application/json`, of `output.kind` (default `generic`) and named `output.name`
+(default: the node id). Its fields are the artifact's data, so the next step reads them as
+`inputs.<name>.data.<field>`.
+
+```yaml
+verdict:
+  type: agent
+  agent: { role: reviewer }
+  prompt: "Review the change."
+  output:
+    kind: decision
+    schema:
+      type: object
+      properties: { approve: { type: boolean }, reason: { type: string } }
+      required: [approve, reason]
+      additionalProperties: false
+```
+
+- An answer that is not JSON, or JSON of another shape, fails the step with `ARTIFACT_INVALID`.
+  It is not asked for again: `maxFollowUps` covers `produces` files only.
+- Only the Claude Agent SDK driver (`driver: claude-agent-sdk`, held, #1153) can ask for a
+  shape (#1137). On any other agent the step fails with `NOT_SUPPORTED` before a prompt is sent.
+- Claude Code takes the schema only when it starts, so a step with `output` always gets a
+  Claude session of its own, opened with that schema and closed with the step, even when the
+  agent has `sessionMode: per-run`. As for a step with `secretEnv`, the run's idle shared
+  session is closed first, so the next step starts a new one. Claude Code checks the answer too and asks Claude again a
+  few times; when it gives up, the step fails with `ARTIFACT_INVALID`.
+- `output` needs `completion.mode: turn-end`: an `artifact-present` step is cancelled before its
+  final answer.
+- A secret value the run's sessions read is redacted before the answer is stored, as in any
+  artifact. If the redacted answer no longer matches the schema, the step fails and nothing is
+  recorded.
+- A step can declare both `output` and `produces`; the files are collected first.
+- Give every property in `required` and set `additionalProperties: false`, as above, so the
+  answer has no fields the next step does not expect.
+
 ## Agent session caps
 
 Nothing limits how many agent sessions a daemon opens unless you say so: `parallel`

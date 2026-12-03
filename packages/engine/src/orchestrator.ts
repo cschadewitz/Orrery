@@ -2620,14 +2620,28 @@ export class Orchestrator {
     step: StepRun,
     spec: ArtifactSpec,
     content: string,
-    extra: { path?: string; parents?: string[]; agentSessionId?: string; agentId?: string },
+    extra: {
+      path?: string;
+      parents?: string[];
+      agentSessionId?: string;
+      agentId?: string;
+      check?: (stored: string) => string | undefined;
+      json?: unknown;
+    },
   ): Promise<Artifact> {
     const { extractStructuredData } = await import("@orca/core");
+    // Structured data is redacted as data, keys included, before it becomes text (#1137): its
+    // JSON form can spell a secret differently from the value the run knows.
+    if (extra.json !== undefined) content = JSON.stringify(rc.redactRuntimeSecrets(extra.json, true), null, 2);
     // A secret value a session of this run read (#336) is replaced before anything is derived
     // or written: the stored body, its digest and byte count, its structured data, and what
     // planning takes from it all describe the redacted text. The agent's own file in the
     // workspace is the agent's, and is left as it wrote it.
     content = rc.redactRuntimeSecrets(content);
+    // A caller's check sees exactly these bytes, which are what is stored and what data comes from.
+    const refused = extra.check?.(content);
+    if (refused !== undefined)
+      throw new OrcaError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
     const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
     const artifact: Artifact = {
@@ -2675,6 +2689,12 @@ export class Orchestrator {
    * the launch recorded, is refused before any process starts: a run is pinned to its config
    * generation, so only skill files on disk can change under it.
    */
+  /** The output schema of a step that asks for a typed result (#1137), if it does. */
+  private stepOutputSchema(rc: RunContext, step: StepRun): Record<string, unknown> | undefined {
+    const node = rc.definition.nodes[step.nodeId];
+    return node?.type === "agent" ? node.output?.schema : undefined;
+  }
+
   /**
    * The environment a step's `secretEnv` adds (#363): each variable as a reference to the
    * secret its `secret` launch input names, sorted by variable. Never a value: the reference is
@@ -3131,13 +3151,16 @@ export class Orchestrator {
     // The step's own caps (#1138), folded into the agent's: refused before anything starts
     // for an agent that cannot enforce them.
     const cappedClaudeCode = this.stepCaps(step, rc.definition.nodes[step.nodeId], agent);
+    // A typed result (#1137): a driver that takes the schema only when the agent starts (the
+    // Claude Agent SDK route) is opened with it, so the step gets a session of its own.
+    const outputSchema = this.stepOutputSchema(rc, step);
     // A pooled session carries the servers it was opened with.
     const sessionShape = capabilities.key;
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
     // takes a pooled session nor leaves its own in the pool for the next step. A capped step
     // does too (#1138), so that its budget counts from its own start and ends with it.
-    const pooling = agent.sessionMode === "per-run" && !secretEnv && !cappedClaudeCode;
+    const pooling = agent.sessionMode === "per-run" && !secretEnv && !outputSchema && !cappedClaudeCode;
     // Asked at every open, pooled or not: a revoked grant stops the next step (#337).
     const delivered = await this.deliverCatalog(rc, step, agent, host, capabilities);
     const { mcpServers, authorize } = delivered;
@@ -3261,6 +3284,7 @@ export class Orchestrator {
           ...(secretEnv ? { env: { ...agent.env, ...secretEnv } } : {}),
           ...(cappedClaudeCode ? { claudeCode: cappedClaudeCode } : {}),
         },
+        ...(outputSchema ? { outputSchema } : {}),
         // An agent that cannot take the step's skills is refused right after `initialize`,
         // before `session/new` configures its servers (#337).
         ...(delivered.skills.length

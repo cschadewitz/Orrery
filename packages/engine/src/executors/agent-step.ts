@@ -11,6 +11,7 @@
 import { isAbsolute } from "node:path";
 import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
 import {
+  checkStepOutput,
   coerceWorkflowString,
   describeError,
   evaluateVars,
@@ -25,6 +26,7 @@ import {
   type ArtifactSpec,
   type CompletionPolicy,
   type Deliverable,
+  type StepOutput,
 } from "@orca/core";
 import {
   completed,
@@ -45,11 +47,18 @@ export interface AgentTurnSpec {
   completion: CompletionPolicy;
   /** Already-evaluated template vars: callers resolve "="-prefixed expressions with evaluateVars first. */
   vars: Record<string, unknown>;
+  /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
+  output?: StepOutput;
 }
 
 export type AgentTurnOutcome =
   | { kind: "completed"; artifacts: Artifact[]; stopReason: string }
-  | { kind: "failed"; error: { code: string; message: string; details?: Record<string, unknown> } };
+  | {
+      kind: "failed";
+      error: { code: string; message: string; details?: Record<string, unknown> };
+      /** False: the step is not tried again whatever its retry budget (a refused typed turn, #1137). */
+      retryable?: boolean;
+    };
 
 interface PlannedDeliverable extends Deliverable {
   spec: ArtifactSpec;
@@ -332,6 +341,18 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
 
   try {
+    // A typed result needs a session that can ask the agent for one (#1172): refused before any turn.
+    if (spec.output && session.structuredOutput !== true)
+      return {
+        kind: "failed",
+        error: {
+          code: "NOT_SUPPORTED",
+          message:
+            `step ${ctx.nodeId} asks for a typed result (output), but agent ${agent.id}'s session cannot ` +
+            `ask for one; only the claude-agent-sdk driver can`,
+          details: { nodeId: ctx.nodeId, agentId: agent.id },
+        },
+      };
     let prompt = basePrompt;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
@@ -360,6 +381,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             )
           : undefined;
       let stopReason: string;
+      let finalAnswer: string | undefined;
       try {
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.beforeSend(revisionHandoff);
         const task = revisionHandoff ? prompt : await renderTask();
@@ -384,13 +406,19 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           })),
         };
         const turn = await session
-          .prompt(prompt, { signal: ctx.signal, timeoutMs, turn: turnContext })
+          .prompt(prompt, {
+            signal: ctx.signal,
+            timeoutMs,
+            turn: turnContext,
+            ...(spec.output ? { outputSchema: spec.output.schema } : {}),
+          })
           .catch(async (error: unknown) => {
             if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
             throw error;
           });
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
+        finalAnswer = turn.finalAnswer;
         await recorder.flush();
         await ctx.emit({
           type: "agent.turn.completed",
@@ -417,8 +445,72 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       }
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
 
+      // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
+      // step before anything is collected or asked again, whatever answer came with it; a
+      // refusal is the model's answer about the content, so the step is not tried again either.
+      if (spec.output && stopReason !== "end_turn")
+        return {
+          kind: "failed",
+          error: {
+            code: "ARTIFACT_INVALID",
+            message: `step ${ctx.nodeId}: the agent's turn ended with ${stopReason}, so its answer is not taken as the step's typed result`,
+            details: { nodeId: ctx.nodeId, stopReason },
+          },
+          ...(stopReason === "refusal" ? { retryable: false } : {}),
+        };
+
       const { artifacts, problems } = await collect(ctx, deliverables, inputs, session);
-      if (problems.length === 0) return { kind: "completed", artifacts, stopReason };
+      if (problems.length === 0) {
+        if (!spec.output) return { kind: "completed", artifacts, stopReason };
+        // The typed result (#1172). The driver asked for the shape; this checks what came back,
+        // and an answer of another shape fails the step rather than being asked for again.
+        const checked = checkStepOutput(spec.output.schema, finalAnswer);
+        if ("problem" in checked)
+          return {
+            kind: "failed",
+            error: {
+              code: "ARTIFACT_INVALID",
+              message: `step ${ctx.nodeId}: ${checked.problem}`,
+              details: { nodeId: ctx.nodeId, stopReason },
+            },
+          };
+        // What is stored is the run's redacted form (#336): a secret value the agent read is
+        // replaced in the parsed answer, keys included, before it is serialized (`json`, #1137).
+        // The check runs there, on exactly the bytes stored, so an answer that no longer matches
+        // once redacted fails the step unrecorded.
+        const output = spec.output;
+        let recorded: Artifact;
+        try {
+          recorded = await ctx.recordArtifact(
+            {
+              kind: output.kind,
+              name: output.name ?? ctx.nodeId,
+              path: "",
+              mediaType: "application/json",
+              required: true,
+            },
+            JSON.stringify(checked.value, null, 2),
+            {
+              parents: inputs.map((i) => i.id),
+              agentSessionId: session.id,
+              agentId: session.agentId,
+              json: checked.value,
+              check: (stored) =>
+                "problem" in checkStepOutput(output.schema, stored)
+                  ? `step ${ctx.nodeId}: the agent's final answer holds a secret value of this run, and once ` +
+                    `ORCA redacts it the answer no longer matches the output schema, so it is not recorded`
+                  : undefined,
+            },
+          );
+        } catch (error) {
+          if (!(error instanceof OrcaError) || error.code !== "ARTIFACT_INVALID") throw error;
+          return {
+            kind: "failed",
+            error: { code: "ARTIFACT_INVALID", message: error.message, details: { nodeId: ctx.nodeId, stopReason } },
+          };
+        }
+        return { kind: "completed", artifacts: [...artifacts, recorded], stopReason };
+      }
       if (followUp === spec.completion.maxFollowUps) {
         return {
           kind: "failed",
@@ -450,8 +542,10 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
       produces: n.produces,
       completion: n.completion,
       vars: await evaluateVars(n.vars, (expr) => ctx.evaluate(expr)),
+      ...(n.output ? { output: n.output } : {}),
     });
-    if (turn.kind === "failed") return failed(turn.error.code, turn.error.message, turn.error.details, true);
+    if (turn.kind === "failed")
+      return failed(turn.error.code, turn.error.message, turn.error.details, turn.retryable !== false);
     return completed({ artifactIds: turn.artifacts.map((a) => a.id), data: { stopReason: turn.stopReason } });
   },
 };
