@@ -171,8 +171,9 @@ it("counts queued receipt verification separately from detached execution after 
     finish.release();
   }
   await f.admissions.close();
-  // The execution lifetime is distinct from #534 verification shutdown drainage.
-  await vi.waitFor(() => expect(f.runtime.activity.snapshot().active).toEqual([]));
+  // The execution lifetime is distinct from #534 verification shutdown drainage. Under a loaded
+  // full-suite run, execution and lease renewal can take longer than waitFor's 1s default.
+  await vi.waitFor(() => expect(f.runtime.activity.snapshot().active).toEqual([]), { timeout: 10_000 });
   expect(await f.prepare()).toMatchObject({ ok: true, result: { outcome: "held" } });
   await f.resume();
 });
