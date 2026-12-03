@@ -7,7 +7,7 @@
  * takes a canary and no key, and the tests look for the canary everywhere it must not be.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
@@ -208,6 +208,23 @@ const refusedAs = (response) => [response.status, response.json().error.type];
 const until = async (holds) => {
   for (let i = 0; i < 200 && !holds(); i++) await delay(10);
   expect(holds()).toBe(true);
+};
+/**
+ * Waits until a proxy that was started as a program takes calls on `socketPath`. The socket
+ * file is there from the moment the proxy binds it, which is before it listens, before it has
+ * written its first state and before it takes a signal as being told to end. It has its mode
+ * once the proxy listens, so that is what is waited for, and not the file.
+ */
+const listens = async (socketPath) => {
+  let ready = false;
+  for (let i = 0; i < 200 && !ready; i++) {
+    await delay(10);
+    ready = await stat(socketPath).then(
+      (found) => found.isSocket() && (found.mode & 0o777) === 0o600,
+      () => false,
+    );
+  }
+  expect(ready).toBe(true);
 };
 
 describe("memory benchmark: the provider proxy", () => {
@@ -1600,8 +1617,9 @@ describe("memory benchmark: the provider proxy", () => {
 
   it("runs from the command line as the provider's own where it is given no stand-in's address, and its state says which it is", async () => {
     // What the scheduled job's step starts: the provider, a key in the environment, and nothing
-    // that names a host. The key here is a made-up string, and the proxy is asked nothing, so
-    // nothing leaves this machine: it is started, its state is read, and it is told to end.
+    // that names a host. The key here is a made-up string, and the proxy is asked for nothing
+    // it forwards, so nothing leaves this machine: it is started, it refuses one call by
+    // itself, its state is read, and it is told to end.
     const dir = await mkdtemp(join(scratch, "cli-own-"));
     const files = { prices: join(dir, "prices.json"), state: join(dir, "state.json"), job: join(dir, "job.json") };
     const socketPath = join(dir, "cli.sock");
@@ -1624,13 +1642,20 @@ describe("memory benchmark: the provider proxy", () => {
     child.stderr.on("data", (chunk) => (said += chunk));
     const exited = once(child, "exit");
     try {
-      await until(() => existsSync(socketPath));
+      await listens(socketPath);
+      // A proxy that listens has not yet written its first state, and does not yet take a
+      // signal as being told to end: both come before it answers its first call, and neither
+      // has a sign of its own. So it is asked for something it does not forward. It writes
+      // its state before it answers, and writes nothing more until it is told to end.
+      const refused = await call({ socketPath }, { method: "GET" });
+      expect(refusedAs(refused)).toEqual([404, "not-forwarded"]);
       expect(JSON.parse(await readFile(files.state, "utf8"))).toMatchObject({
         provider: "anthropic",
         standIn: false,
         job: JOB,
         closed: false,
         forwarded: 0,
+        refused: { "not-forwarded": 1 },
       });
     } finally {
       child.kill("SIGTERM");
@@ -1643,6 +1668,7 @@ describe("memory benchmark: the provider proxy", () => {
       job: JOB,
       closed: true,
       forwarded: 0,
+      refused: { "not-forwarded": 1 },
     });
     expect(`${said}${written}`).not.toContain("a-key-in-a-test");
   });
@@ -1674,7 +1700,7 @@ describe("memory benchmark: the provider proxy", () => {
     child.stderr.on("data", (chunk) => (said += chunk));
     const exited = once(child, "exit");
     try {
-      await until(() => existsSync(socketPath));
+      await listens(socketPath);
       const inFlight = call({ socketPath }).catch(() => "its connection was ended");
       await until(() => upstream.seen.length === 1);
       // Told to end while the provider has not answered: it waits its 50 ms and no longer.
