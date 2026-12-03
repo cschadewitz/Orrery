@@ -27,6 +27,7 @@ import {
   sha256,
   templateReferences,
 } from "@orca/core";
+import type { HostWorkflowsView, HostWorkflowTemplateView } from "./host-config-plans.js";
 import { CourierRefused, dropCourier, pushCourier, type CourierTransport } from "./server-courier.js";
 import { SERVER_ROOT_FROM_HOME } from "./server-repository.js";
 
@@ -187,6 +188,66 @@ export function copiedTemplatePath(root: string, id: string, digest: string): st
   if (!ROOT.test(root) || root.split("/").includes("..")) throw new WorkflowCopyRefused("Unusable server root");
   if (!id || !SHA256.test(digest)) throw new WorkflowCopyRefused("Unusable template");
   return `${root}/${COPIED_TEMPLATES}/${fileWord(id)}.${digest.slice(0, 16)}.md`;
+}
+
+/**
+ * The server's templates as `templates.get` lists them: id to the sha256 of its text, or null
+ * when it withholds the text or has two under that id.
+ */
+export function serverTemplateDigests(
+  assets: readonly { id: string; source: { state: "available"; text: string } | { state: "withheld" } }[],
+): Map<string, string | null> {
+  const found = new Map<string, string | null>();
+  for (const asset of assets)
+    found.set(
+      asset.id,
+      found.has(asset.id) || asset.source.state !== "available" ? null : sha256(Buffer.from(asset.source.text, "utf8")),
+    );
+  return found;
+}
+
+/**
+ * This computer's workflows (`catalog`) as offered to a server whose daemon registers
+ * `serverWorkflows` and lists `serverTemplates` (see `serverTemplateDigests`; undefined when it
+ * would not list them), with copies under `root`. Changes nothing.
+ */
+export function workflowOffers(
+  catalog: WorkflowCatalog,
+  serverWorkflows: ReadonlySet<string>,
+  serverTemplates: ReadonlyMap<string, string | null> | undefined,
+  root: string,
+): HostWorkflowsView {
+  const templates = new Map(catalog.templates.map((template) => [template.id, template]));
+  const workflows = new Map(catalog.workflows.map((workflow) => [workflow.id, workflow]));
+  return {
+    root,
+    workflows: catalog.workflows.map((workflow) => ({
+      id: workflow.id,
+      name: workflow.name,
+      version: workflow.version,
+      sha256: workflow.sha256,
+      path: copiedWorkflowPath(root, workflow.id, workflow.sha256),
+      onServer: serverWorkflows.has(workflow.id),
+      templates: workflow.templates.map((id): HostWorkflowTemplateView => {
+        const here = templates.get(id);
+        if (serverTemplates === undefined) return { id, state: "unreadable" };
+        const there = serverTemplates.get(id);
+        if (there === null) return { id, state: "unreadable" };
+        if (there !== undefined) return { id, state: !here ? "server" : here.sha256 === there ? "same" : "different" };
+        if (!here) return { id, state: "missing" };
+        if (!here.idInFile) return { id, state: "unnamed" };
+        return { id, state: "copy", path: copiedTemplatePath(root, id, here.sha256) };
+      }),
+      workflows: workflow.workflows.map((id) => {
+        const here = workflows.get(id);
+        return {
+          id,
+          onServer: serverWorkflows.has(id),
+          ...(here ? { path: copiedWorkflowPath(root, id, here.sha256) } : {}),
+        };
+      }),
+    })),
+  };
 }
 
 /** The server root this setup made, or a refusal. Changes nothing. */

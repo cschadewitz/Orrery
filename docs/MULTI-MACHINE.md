@@ -262,12 +262,13 @@ to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in pla
 kept, no YAML to copy), and enrolls it as a delegation worker with the host keys you just
 confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` installs that agent and
 signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
-own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config and
-applies them on its daemon, with the same plans as the app's Config surface: over the pinned ssh,
-the server's CLI issues a credential for this one change (`config.read` and `config.write` only,
-expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
-confirmed, the command says so with the expiry and exits 1. A workspace or agent entry you wrote
-yourself is left as it is, with the reason, and the command exits 2. When the server's saved
+own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config, adds
+each workflow `--workflow ID` names, copied from this workspace (see "Copying your workflows
+there"), and applies them on its daemon, with the same plans as the app's Config surface: over
+the pinned ssh, the server's CLI issues a credential for this one change (`config.read` and
+`config.write` only, plus `workflows.read` when it copies workflows, expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
+confirmed, the command says so with the expiry and exits 1. A workspace, agent or workflow entry
+you wrote yourself is left as it is, with the reason, and the command exits 2. When the server's saved
 configuration is not the one its daemon runs (a change saved and not applied, or one that waits
 for a restart), nothing is written and the command says which: it never applies other saved
 changes along with its own.
@@ -365,7 +366,22 @@ never copies over it), a template the server has with other text or does not sho
 side has, another copy of the same id already in the draft, a workflow it runs that the server
 does not have yet (copy that one first), and a configuration that leaves `workflows:` or
 `templates:` to their defaults. A template pack (`<pack>/<id>`) chosen at run time is not
-copied. There is no command-line equivalent yet (#1235).
+copied (#1235).
+
+From a terminal, in your workspace:
+
+```sh
+orca-cli remote copy-workflows you@build-1 --tailnet --workflow review --workflow release
+```
+
+This copies the same way, then writes the server's own configuration and applies it on its
+daemon, as `remote add` does for its workspace and agents: a credential the server's ORCA CLI
+issues for this one change (reading and saving its configuration and listing its workflows,
+15 minutes) is used through the tunnel and revoked afterwards. A workflow one of them runs that
+the server does not have yet is copied too, before it. If any file did not arrive intact, none of
+the workflows is listed. When the server's saved configuration is not the one its daemon runs,
+nothing is copied or written. `orca-cli remote add … --tailnet --workflow ID` does the same as
+part of the setup, and running either again changes nothing that is already there.
 
 ### Installing and signing in agents
 
