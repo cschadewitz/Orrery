@@ -43,6 +43,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary: "Remember what was learned across requests and give each agent session a short, scoped brief of it.",
   },
   {
+    name: "role-subagents",
+    stage: "incubating",
+    issue: 1141,
+    summary:
+      "Let an agent step give its Claude Agent SDK agent ORCA roles as subagents, each held to its role's rules (held until verified against the real Claude Code).",
+  },
+  {
     name: "session-fork",
     stage: "incubating",
     issue: 1140,

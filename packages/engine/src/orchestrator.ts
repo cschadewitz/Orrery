@@ -24,6 +24,7 @@ import {
   type CapabilityUseCheck,
   type AgentSession,
   type OpenSessionOptions,
+  type OpenSessionSubagent,
   type SecretUse,
 } from "@orca/agents";
 import { applyModel, currentModel, selectedModel } from "./session-model.js";
@@ -60,6 +61,7 @@ import {
   capabilityManifestKey,
   redactCapabilityManifest,
   type AgentSelector,
+  type AgentNode,
   type AgentSpec,
   type CapabilityScope,
   type DryRun,
@@ -2623,6 +2625,7 @@ export class Orchestrator {
       },
       openSession: (selector, options) => self.openSession(rc, step, selector, options),
       prepareFork: (fork) => self.prepareFork(rc, step, fork),
+      resolveSubagents: (defs) => self.resolveSubagents(rc, step, defs),
     };
     return ctx;
   }
@@ -3364,13 +3367,58 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * The roles a step hands its agent as subagents (#1141), each with the rules of the agent that
+   * fills it in this run (its overrides included). A role no agent fills refuses the step.
+   */
+  private resolveSubagents(
+    rc: RunContext,
+    step: StepRun,
+    defs: NonNullable<AgentNode["subagents"]>,
+  ): OpenSessionSubagent[] {
+    // Dark until role subagents are verified against the real Claude Code (#1141).
+    if (!featureEnabled("role-subagents"))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `step ${step.nodeId} gives its agent roles as subagents, which is incubating (ORCA_INCUBATING=role-subagents)`,
+        { stepRunId: step.id },
+      );
+    const registry = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
+    return defs.map((d) => {
+      let filled: AgentSpec;
+      try {
+        filled = registry.resolve({ role: d.role }).agent;
+      } catch {
+        throw new OrcaError(
+          "CONFIG_INVALID",
+          `step ${step.nodeId} gives role '${d.role}' as a subagent, but no agent fills that role`,
+          {
+            stepRunId: step.id,
+            role: d.role,
+          },
+        );
+      }
+      return {
+        role: d.role,
+        agentId: filled.id,
+        permissions: filled.permissions,
+        description: d.description,
+        prompt: d.prompt,
+        ...(d.tools ? { tools: d.tools } : {}),
+        ...(d.model ? { model: d.model } : {}),
+        ...(d.background ? { background: true } : {}),
+      };
+    });
+  }
+
   private async openSession(
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
-    options: { workspace?: Workspace; fork?: StepFork } = {},
+    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[] } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const fork = options.fork;
+    const subagents = options.subagents?.length ? options.subagents : undefined;
     const cwd = fork?.workspace.cwd ?? options.workspace?.cwd ?? rc.workspace.cwd;
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
@@ -3397,7 +3445,9 @@ export class Orchestrator {
     // takes a pooled session nor leaves its own in the pool for the next step. A capped step
     // does too (#1138), so that its budget counts from its own start and ends with it.
     // A fork (#1140) is a session of its own too, in its own checkout, never left in the pool.
-    const pooling = agent.sessionMode === "per-run" && !secretEnv && !fork && !outputSchema && !cappedClaudeCode;
+    // So is a step whose agent runs roles as subagents (#1141): the roles are the step's own.
+    const pooling =
+      agent.sessionMode === "per-run" && !secretEnv && !fork && !outputSchema && !cappedClaudeCode && !subagents;
     // The transcript a fork branches is kept by the agent that ran it, where it ran.
     if (fork && (fork.agentId !== agent.id || fork.hostId !== host.id))
       throw new OrcaError(
@@ -3552,6 +3602,7 @@ export class Orchestrator {
         origin: this.sessionOrigin(rc),
         cwd,
         ...(fork?.open ? { fork: fork.open } : {}),
+        ...(subagents ? { subagents } : {}),
         logger: rc.logger,
         clock: this.clock,
         // Secret references are read on the session's own host, at this open, every time (#336).
@@ -3672,6 +3723,7 @@ export class Orchestrator {
                 title: info.title,
                 decision: info.decision,
                 ...(info.toolCallId ? { toolCallId: info.toolCallId } : {}),
+                ...(info.subagent ? { subagent: info.subagent } : {}),
                 // Which rule decided it (#702), when the session knows: the basis and the rule's
                 // place, field by field, so nothing else (a file digest) reaches the public log.
                 ...(info.rule

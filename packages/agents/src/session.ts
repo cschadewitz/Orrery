@@ -225,6 +225,23 @@ export interface AgentSession {
   readonly forkPoint?: string | undefined;
   /** The session this one branched (#1140), and the point it branched at; absent for any other. */
   readonly forkedFrom?: { readonly sessionId: string; readonly at?: string };
+  /**
+   * The role subagents the agent started in this session (#1141), running and recently ended:
+   * only a session that defines ORCA roles as subagents (the Claude Agent SDK route) has them.
+   */
+  readonly subagentTasks?: readonly {
+    readonly taskId: string;
+    readonly role: string;
+    readonly toolUseId?: string | undefined;
+    readonly background: boolean;
+    readonly status: "running" | "completed" | "failed" | "stopped";
+  }[];
+  /**
+   * Stops one running role subagent (#1141), leaving the turn that started it running. Only a
+   * session that defines ORCA roles as subagents has it; a task that is not one of its running
+   * role subagents is refused with `RUN_STATE`.
+   */
+  stopSubagent?(taskId: string): Promise<void>;
   readonly closed: Promise<void>;
   /**
    * Resolves once the agent process this session owns is confirmed gone, which can be later

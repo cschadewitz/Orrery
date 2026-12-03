@@ -173,6 +173,7 @@ describe("spare keys and eligibility (#1143)", () => {
     expect(claudeSdkSpareIneligible({ ...ok, remote: true })).toMatch(/another machine/);
     expect(claudeSdkSpareIneligible({ ...ok, typedResult: true })).toMatch(/typed result/);
     expect(claudeSdkSpareIneligible({ ...ok, orcaTools: true })).toMatch(/ORCA's own tools/);
+    expect(claudeSdkSpareIneligible({ ...ok, subagents: true })).toMatch(/roles as subagents/);
     expect(claudeSdkSpareIneligible({ ...ok, fileCheckpoints: true })).toMatch(/file checkpoints/);
     expect(claudeSdkSpareIneligible({ ...ok, caps: true })).toMatch(/turn or budget caps/);
     expect(claudeSdkSpareIneligible({ ...ok, mcpServers: 1 })).toMatch(/MCP/);

@@ -368,6 +368,8 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       toolCallId: z.string().optional(),
       title: z.string(),
       decision: z.string(),
+      /** The role subagent that made the call (#1141), when one of the step's roles did. */
+      subagent: z.string().optional(),
       /**
        * What decided it (#702): the basis, and for a rule its layer and its index in that
        * layer. Absent on events written before this existed and where the policy was not

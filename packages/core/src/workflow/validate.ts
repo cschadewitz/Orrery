@@ -258,6 +258,14 @@ function validateNode(
         if (n.completion.mode === "artifact-present")
           err("a step with a typed result (output) needs completion.mode 'turn-end'", ".output");
       }
+      // Role subagents (#1141): one definition per role.
+      if (n.subagents) {
+        const roles = new Set<string>();
+        n.subagents.forEach((s, i) => {
+          if (roles.has(s.role)) err(`role '${s.role}' is defined as a subagent twice`, `.subagents[${i}].role`);
+          roles.add(s.role);
+        });
+      }
       // artifact-present only ever waits for *required* deliverables; with none there is nothing to
       // watch and the step silently behaves like turn-end.
       if (n.completion.mode === "artifact-present" && !n.produces.some((s) => s.required)) {

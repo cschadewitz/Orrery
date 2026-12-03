@@ -26,6 +26,7 @@ import {
   type ElicitationForm,
   type JudgedDecision,
   type Logger,
+  type ConfiguredPermissionPolicy,
   type PermissionPolicy,
   type SecretsConfig,
   type SessionConfigOption,
@@ -83,6 +84,19 @@ import {
   type SessionUpdateEvent,
   type TurnResult,
 } from "./session.js";
+
+/** An ORCA role given to a session's agent as a subagent (#1141). */
+export interface OpenSessionSubagent {
+  role: string;
+  /** The agent that fills the role, whose rules hold the subagent's calls. */
+  agentId: string;
+  permissions: ConfiguredPermissionPolicy;
+  description: string;
+  prompt: string;
+  tools?: readonly string[] | undefined;
+  model?: string | undefined;
+  background?: boolean | undefined;
+}
 
 export interface OpenSessionOptions {
   /**
@@ -223,6 +237,12 @@ export interface OpenSessionOptions {
       }
     | undefined;
   /**
+   * ORCA roles the session's agent may hand work to as its own subagents (#1141), each with the
+   * rules of the agent that fills it. Only a route that runs subagents takes them; every other
+   * one refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
+  /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
    * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after
    * it. Omitted — an in-memory or test wiring with no config directory — evaluates the
@@ -270,7 +290,13 @@ export interface OpenSessionOptions {
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is
    * known, its layer, index and sidecar revision. `rule` is absent where no policy was read.
    */
-  onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
+  onPermission?: (info: {
+    toolCallId?: string;
+    title: string;
+    decision: string;
+    rule?: PermissionRuleRecord;
+    subagent?: string;
+  }) => void;
   /**
    * The durable record of ORCA's own file executor (#703): called with each `fs/*`
    * operation's authorization, and awaited before its I/O can start (a rejection refuses the
