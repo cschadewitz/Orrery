@@ -2833,6 +2833,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           // Codex took the turn and with it the held notes.
           if (held.length) undelivered = undelivered.filter((n) => !held.includes(n));
           turn.turnId = turnId;
+          // A subagent turn taken while this turn's id was unknown is reconciled now: one whose
+          // work is for another turn is stopped before anything of it is answered (#1183).
+          for (const sub of subagents.values())
+            if (sub.turnId && sub.rootTurnId !== turnId && !cancelledTurns.has(sub.turnId)) {
+              logger.warn("Codex started a subagent turn for another turn than the step's; ORCA stops it", {
+                agentId: agent.id,
+                path: sub.path,
+              });
+              stopSubagentTurn(c, sub);
+            }
           const early = turn.earlyAnswers.get(turnId);
           if (early !== undefined) turn.finalAnswer = early;
           turn.earlyAnswers.clear();
