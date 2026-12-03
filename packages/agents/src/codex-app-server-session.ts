@@ -2473,6 +2473,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * turn a call names (bound to that connection), the policy as every ask reads it, and the
    * person who answers. Undefined without `orcaTools`.
    */
+  const judgeRead =
+    opts.judgePermission && opts.orcaTools?.read && opts.recordFsOperation && opts.host.spec.type === "local"
+      ? judgedLane({
+          judge: opts.judgePermission,
+          reload: policyForAsk,
+          localHost: true,
+          redact: (text) => redactSecretValues(text, values),
+        })
+      : undefined;
   const orcaTools = opts.orcaTools
     ? (c: Connection): CodexOrcaToolsOptions => ({
         sessionId: id,
@@ -2494,10 +2503,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         scope: evalScope,
         ...(opts.askPermission
           ? {
-              askPermission: (req: acp.RequestPermissionRequest, inv?: PermissionInvocation) =>
-                opts.askPermission!(req, inv),
+              askPermission: (
+                req: acp.RequestPermissionRequest,
+                inv?: PermissionInvocation,
+                judged?: JudgedDecision,
+              ) => (judged ? opts.askPermission!(req, inv, judged) : opts.askPermission!(req, inv)),
             }
           : {}),
+        // The judged read lane (#1186): only with ORCA's read admitted, a judge given, and on this machine, whose
+        // file system the targets are verified on.
+        ...(judgeRead ? { judgeRead } : {}),
         onAskFailed: (turnId, error) => {
           const turn = active;
           if (!turn || turn.turnId !== turnId || turn.asks.signal.aborted) return;
