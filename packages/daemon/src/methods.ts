@@ -915,11 +915,31 @@ export const claimsRelease: Method<ClaimsReleaseParams, ClaimsReleaseResult> = {
 
 // ---------------------------------------------------------------- the agents
 
-/** `agents.list`: every configured agent's handshake health, and what is claimed right now. */
+/**
+ * `agents.list`: every configured agent's handshake health, and what is claimed right now.
+ *
+ * Its pool fields (#1237) are configuration and this daemon's load on each remote, which
+ * `agents.read` alone does not cover: they are built only for a caller that also holds
+ * `config.read`, checked against its current credential through the guard's
+ * `configurationAuthority`. A context without that authority sees none (fails closed).
+ */
 export const agentsList: Method<AgentsListParams, AgentsListResult> = {
   params: AgentsListParamsSchema,
-  handle: (_params, ctx) => agents(ctx).agentsList(),
+  handle: async (_params, ctx) => agents(ctx).agentsList({ pools: await mayReadConfiguration(ctx) }),
 };
+
+/** Whether the caller may read configuration now: false on a refusal, or with no guard to ask. */
+async function mayReadConfiguration(ctx: MethodContext): Promise<boolean> {
+  if (!ctx.configurationAuthority) return false;
+  try {
+    await ctx.configurationAuthority(false, true);
+    return true;
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (code === "AUTH_FORBIDDEN" || code === "AUTH_REQUIRED" || code === "AUTH_INVALID") return false;
+    throw e;
+  }
+}
 
 /** `agents.ping`: handshake with one agent from this process, record it, push `agent.changed`. */
 export const agentsPing: Method<AgentsPingParams, AgentsPingResult> = {

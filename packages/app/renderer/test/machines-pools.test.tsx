@@ -17,6 +17,7 @@ import type {
 } from "../../src/daemon-connection.js";
 import { MachinesSurface } from "../src/machines/machines-surface.js";
 import {
+  USE_NOTE,
   memberRows,
   memberUseText,
   membershipText,
@@ -142,7 +143,9 @@ describe("pool words (#1237)", () => {
   });
 
   it("sums a pool's sessions on its members, and never invents use the daemon did not report", () => {
-    expect(plain(poolSummary(POOLS[0]!, report.inUse))).toBe("2 members · 1 draining · 1 agent session on its members");
+    expect(plain(poolSummary(POOLS[0]!, report.inUse))).toBe(
+      "2 members · 1 draining · 1 agent session from this daemon",
+    );
     expect(plain(poolSummary(POOLS[0]!, undefined))).toBe("2 members · 1 draining");
     expect(memberUseText(memberRows({ ...report, inUse: undefined })[0]!)).toBe("Use not reported");
     const drained = { ...POOLS[0]!, members: POOLS[0]!.members.map((m) => ({ ...m, draining: true })) };
@@ -161,8 +164,8 @@ describe("pools on the Machines surface (#1237)", () => {
         .getAllByRole("listitem")
         .map((li) => plain(li.textContent ?? "")),
     ).toEqual([
-      "Builders2 members · 1 draining · 1 agent session on its members",
-      "testers2 members · 0 agent sessions on its members",
+      "Builders2 members · 1 draining · 1 agent session from this daemon",
+      "testers2 members · 0 agent sessions from this daemon",
     ]);
     const members = within(focused).getByRole("list", { name: "Pool members" });
     expect(
@@ -175,6 +178,10 @@ describe("pools on the Machines surface (#1237)", () => {
       "box-cIn testers0 agent sessions · no cap",
     ]);
     expect(within(section("Alpha")).queryByText("Pools")).toBeNull();
+    // The counts are this daemon's view, and the panel never calls a remote idle.
+    expect(within(focused).getByText(/^Seen from this daemon/)).toBeTruthy();
+    expect(within(focused).getByText(USE_NOTE)).toBeTruthy();
+    expect(within(focused).queryByText(/idle/i)).toBeNull();
   });
 
   it("reads again on Check again", async () => {

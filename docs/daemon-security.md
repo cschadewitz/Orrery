@@ -332,7 +332,7 @@ that the two match. A method that is missing from the table is refused with
 | `decisions.decide` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
 | `decisions.reopen` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
 | `risks.update` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
-| `agents.list` | `agents.read` | workspace-wide; with the `tailnet-hosts` flag on, also each remote pool's member ids and names, whether each is draining, the session cap learned from it and the slots held on each remote (#1237), never a destination or credential | — |
+| `agents.list` | `agents.read` | workspace-wide; with the `tailnet-hosts` flag on and only for a caller that also holds `config.read` (rechecked against its current credential), also each remote pool's member ids and names, whether each is draining, the session cap learned from it and the slots held on each remote (`pools`, `sessionSlots.inUse.remotes`, #1237), never a destination or credential; without `config.read` the result has neither field | — |
 | `agents.ping` | `agents.ping` | workspace-wide | mutation |
 | `secrets.list` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `secrets.check` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |

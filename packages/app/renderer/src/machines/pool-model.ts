@@ -68,7 +68,7 @@ export function memberUseText(row: PoolMemberRow): string {
 }
 
 /**
- * "2 members · 1 draining · 1 agent session on its members", and "takes no new steps" when every
+ * "2 members · 1 draining · 1 agent session from this daemon", and "takes no new steps" when every
  * member drains. Use is held per remote, not per pool, so a remote in two pools counts in both:
  * the words say where the sessions are, not which pool's steps they serve.
  */
@@ -78,10 +78,17 @@ export function poolSummary(pool: RemotePoolView, inUse: PoolsReport["inUse"]): 
   if (draining > 0) parts.push(unit(draining, "draining"));
   if (inUse !== undefined) {
     const used = pool.members.reduce((sum, m) => sum + (inUse[m.id] ?? 0), 0);
-    parts.push(`${counted(used, "agent session")} on its members`);
+    parts.push(`${counted(used, "agent session")} from this daemon`);
   }
   if (pool.members.length > 0 && draining === pool.members.length) parts.push("takes no new steps");
   return parts.join(" · ");
 }
 
 export const poolLabel = label;
+
+/**
+ * What the counts are, under them: this daemon's own sessions on each remote, as it last said.
+ * Another daemon, or someone at the machine, may be using a remote this one counts at none.
+ */
+export const USE_NOTE =
+  "Sessions are the ones this daemon holds on each remote. A remote at none may still be busy with other work.";

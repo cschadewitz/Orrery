@@ -1,8 +1,11 @@
 /**
  * Pool membership and use on `agents.list` (#1237, protocol 2.19, incubating flag
  * `tailnet-hosts`): each pool's members, which of them are draining, the cap this daemon has
- * learned for each (and none before it has learned one), and the slots held per remote. With
- * the flag off the result is the 2.18 one, and a 2.18 client parses either.
+ * learned for each (and none before it has learned one), and the slots held per remote.
+ *
+ * They are configuration and this daemon's load, so they need `config.read` beside
+ * `agents.read`: a caller with only `agents.read` gets the 2.18 result, as does any caller with
+ * the flag off. Every call here goes through the guard, as it does in `orca serve`.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentRegistry, LocalHost } from "@orca/agents";
@@ -10,7 +13,15 @@ import { FakeClock, OrcaConfigSchema, TemplateRegistry, WorkflowRegistry, silent
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
 import { AgentsListResultSchema, HelloResultSchema, PROTOCOL_VERSION } from "@orca/protocol";
 import { memoryStores } from "@orca/store";
-import { AgentModel, RemoteCapacity, dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+import { AgentModel, RemoteCapacity, dispatch, methods, methodsFor, type MethodContext } from "@orca/daemon";
+import {
+  Authorizer,
+  MemoryAuditSink,
+  OwnershipStore,
+  bindPrincipal,
+  type Principal,
+  type ResourceResolver,
+} from "../src/auth/index.js";
 
 const CONFIG = OrcaConfigSchema.parse({
   remotes: [
@@ -46,15 +57,48 @@ function harness(options: { pools?: boolean } = {}) {
   return { orchestrator, capacity, ctx };
 }
 
-async function list(ctx: MethodContext): Promise<Record<string, unknown>> {
-  const res = await dispatch(
-    JSON.stringify({ kind: "request", id: 1, method: "agents.list", params: {} }),
-    methodsFor(ctx),
-    ctx,
-  );
-  if (!res.ok) throw new Error(res.error.message);
-  return res.result as Record<string, unknown>;
+const resolver: ResourceResolver = {
+  run: async () => undefined,
+  inputRun: async () => undefined,
+  artifactRun: async () => undefined,
+  claimRun: async () => undefined,
+  workflowExists: () => false,
+};
+const who = (permissions: readonly string[]): Principal => ({
+  id: "operator",
+  kind: "credential",
+  credentialId: "cred-operator",
+  permissions: new Set(permissions) as never,
+  scope: { workflows: "*", runs: "all" },
+});
+/** Only `agents.read`: the Agents surface, and nothing of the configuration. */
+const AGENTS_ONLY = who(["agents.read"]);
+/** `agents.read` and `config.read`: entitled to the pool fields. */
+const WITH_CONFIG = who(["agents.read", "config.read"]);
+
+/**
+ * `agents.list` through the guard, as `principal`. `current` is the principal's credential as
+ * it is when the guard rechecks it, which may have lost a permission since the call was bound.
+ */
+async function list(
+  ctx: MethodContext,
+  principal: Principal = WITH_CONFIG,
+  current: Principal = principal,
+): Promise<Record<string, unknown>> {
+  const guarded = new Authorizer({
+    resolver,
+    ownership: new OwnershipStore(),
+    audit: new MemoryAuditSink(),
+    currentPrincipal: () => current,
+  }).guard({ "agents.list": methods["agents.list"]! });
+  const bound = bindPrincipal(ctx, principal, { transport: "http" });
+  return (await guarded["agents.list"]!.handle({}, bound)) as Record<string, unknown>;
 }
+
+/** The 2.18 `inUse` while box-a holds one slot. */
+const OLD_IN_USE = { total: 1, agents: { worker: 1 }, hosts: { local: 1 } };
+const hold = (h: ReturnType<typeof harness>) =>
+  h.orchestrator.sessionSlots.acquire({ agentId: "worker", hostId: "local", remoteId: "box-a", caps: () => ({}) });
 
 const saved = process.env.ORCA_INCUBATING;
 afterEach(() => {
@@ -105,6 +149,42 @@ describe("agents.list with tailnet-hosts on", () => {
     expect(after.sessionSlots?.inUse.remotes).toEqual({});
   });
 
+  it("gives a caller with only agents.read the 2.18 result, with neither field", async () => {
+    const h = harness();
+    await hold(h);
+    const raw = await list(h.ctx, AGENTS_ONLY);
+    expect(raw).not.toHaveProperty("pools");
+    expect((raw.sessionSlots as { inUse: object }).inUse).toEqual(OLD_IN_USE);
+    expect(AgentsListResultSchema.parse(raw).agents).toEqual([]);
+  });
+
+  it("gives a caller with agents.read and config.read both fields", async () => {
+    const h = harness();
+    await hold(h);
+    const raw = await list(h.ctx, WITH_CONFIG);
+    expect(raw).toHaveProperty("pools");
+    expect((raw.sessionSlots as { inUse: object }).inUse).toEqual({ ...OLD_IN_USE, remotes: { "box-a": 1 } });
+  });
+
+  it("rechecks config.read against the credential as it is now, not as the call was bound", async () => {
+    const h = harness();
+    await hold(h);
+    const raw = await list(h.ctx, WITH_CONFIG, AGENTS_ONLY);
+    expect(raw).not.toHaveProperty("pools");
+    expect((raw.sessionSlots as { inUse: object }).inUse).toEqual(OLD_IN_USE);
+  });
+
+  it("sends no pool fields to a context with no guard to ask (fails closed)", async () => {
+    const h = harness();
+    const res = await dispatch(
+      JSON.stringify({ kind: "request", id: 1, method: "agents.list", params: {} }),
+      methodsFor(h.ctx),
+      h.ctx,
+    );
+    if (!res.ok) throw new Error(res.error.message);
+    expect(res.result).not.toHaveProperty("pools");
+  });
+
   it("sends no pools when it was given no configuration to read them from", async () => {
     const result = AgentsListResultSchema.parse(await list(harness({ pools: false }).ctx));
     expect(result.pools).toBeUndefined();
@@ -130,18 +210,10 @@ describe("agents.list with tailnet-hosts off", () => {
 
   it("sends neither pools nor per-remote use, even while a remote holds a slot", async () => {
     const h = harness();
-    await h.orchestrator.sessionSlots.acquire({
-      agentId: "worker",
-      hostId: "local",
-      remoteId: "box-a",
-      caps: () => ({}),
-    });
-    const raw = await list(h.ctx);
+    await hold(h);
+    // Even for a caller entitled to the fields.
+    const raw = await list(h.ctx, WITH_CONFIG);
     expect(raw).not.toHaveProperty("pools");
-    expect((raw.sessionSlots as { inUse: object }).inUse).toEqual({
-      total: 1,
-      agents: { worker: 1 },
-      hosts: { local: 1 },
-    });
+    expect((raw.sessionSlots as { inUse: object }).inUse).toEqual(OLD_IN_USE);
   });
 });

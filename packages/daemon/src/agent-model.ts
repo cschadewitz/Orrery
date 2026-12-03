@@ -16,10 +16,10 @@
  * "and what is it working on", and a claim is the only record of that which outlives a step.
  * They are projected by `ReadModel` so there is one `ClaimView` in the daemon and not two.
  *
- * With the incubating flag `tailnet-hosts` on, the list also carries the active configuration's
- * remote pools (#1237): each member, whether it is draining and the cap this daemon has learned
- * for it, beside `sessionSlots.inUse.remotes`, the slots held on each remote. With the flag off
- * neither is sent and the result is what it was before 2.19.
+ * With the incubating flag `tailnet-hosts` on, and for a caller that also holds `config.read`,
+ * the list also carries the active configuration's remote pools (#1237): each member, whether it is draining and the cap this daemon has learned
+ * for it, beside `sessionSlots.inUse.remotes`, the slots held on each remote. Otherwise neither
+ * is sent and the result is what it was before 2.19.
  */
 import { statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
@@ -100,13 +100,14 @@ export class AgentModel {
    * render instead of a fabricated default, and a freshly restarted daemon says `unknown`
    * for all of them because health does not survive a restart and must not pretend to.
    */
-  async agentsList(): Promise<AgentsListResult> {
+  async agentsList(options: { pools?: boolean } = {}): Promise<AgentsListResult> {
     const registry = this.registry;
     const agents = registry.listHealth().map((h) => agentView(h, registry));
     const claims = this.reads ? (await this.reads.claimsList({})).claims : [];
     const { inUse, ...slots } = this.orc.sessionSlots.view();
-    // Pools and per-remote use (#1237) only with the flag on: off, the result is the 2.18 one.
-    const pools = featureEnabled("tailnet-hosts") ? this.poolViews() : undefined;
+    // Pools and per-remote use (#1237) only with the flag on and for a caller entitled to them
+    // (`options.pools`: `config.read` as well, decided by the method). Otherwise, the 2.18 result.
+    const pools = options.pools === true && featureEnabled("tailnet-hosts") ? this.poolViews() : undefined;
     const { remotes: perRemote, ...wireInUse } = inUse;
     return {
       agents,

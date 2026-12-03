@@ -269,7 +269,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.19 (#1237) adds remote pools to `agents.list`, behind the incubating flag `tailnet-hosts`:
  * an optional `pools` (each pool's members, whether each is draining, and the session cap this
  * daemon has learned for it) and an optional `sessionSlots.inUse.remotes` (slots held per
- * remote). Optional fields on non-strict objects, sent only with the flag on: a 2.18 client
+ * remote). Optional fields on non-strict objects, sent only with the flag on and only to a caller
+ * that also holds `config.read` (they are configuration and this daemon's load): a 2.18 client
  * strips them, and the app shows pools only from a daemon that sends them.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 19 };

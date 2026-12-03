@@ -2,11 +2,12 @@
  * The focused machine's remote pools on the Machines surface (#1237, flag `tailnet-hosts`):
  * a line per pool (its members, how many drain, the sessions on them), then a line per remote
  * (the pools it is in, where it drains, its sessions against its cap). What the daemon said
- * and when, from `use-pools.ts`; the words are `pool-model.ts`'s.
+ * and when, from `use-pools.ts`; the words are `pool-model.ts`'s. The counts are this daemon's
+ * own sessions as it last said, and the panel says so: never that a remote is idle.
  */
 import type { JSX } from "react";
 import { Button, Text, Time, textClass } from "../ui/index.js";
-import { memberRows, memberUseText, membershipText, poolLabel, poolSummary } from "./pool-model.js";
+import { USE_NOTE, memberRows, memberUseText, membershipText, poolLabel, poolSummary } from "./pool-model.js";
 import type { PoolsRead } from "./use-pools.js";
 
 /** A name a person gave reads as prose; a bare config id is machine text (rule 8). */
@@ -50,9 +51,12 @@ export function MachinePools({ pools }: { pools: PoolsRead }): JSX.Element | nul
           </li>
         ))}
       </ul>
+      <Text style="caption" as="p" className="orca-machine__hint">
+        {USE_NOTE}
+      </Text>
       <div className="orca-machine__facts">
         <Text style="caption">
-          As of <Time at={new Date(report.asOf)} show="relative" />
+          Seen from this daemon <Time at={new Date(report.asOf)} show="relative" />
         </Text>
         <Button
           size="sm"
