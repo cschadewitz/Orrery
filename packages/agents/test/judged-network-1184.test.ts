@@ -59,7 +59,8 @@ const rule = (network: Record<string, unknown> = {}, match: Record<string, unkno
 });
 
 /** A network access as a route maps it: kind `fetch`, a URL of protocol and host, no command. */
-const access = (host: string, protocol = "https"): JudgedNetworkCall => ({
+// A network access as an ACP ask: the lane takes the neutral call or an ACP ask (#1155).
+const access = (host: string, protocol = "https"): JudgedNetworkCall & { request: acp.RequestPermissionRequest } => ({
   host,
   protocol,
   request: {
