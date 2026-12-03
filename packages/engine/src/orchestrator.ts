@@ -3936,7 +3936,7 @@ function poolMemberFailure(
 function markPoolMember(error: unknown, member: string | undefined): unknown {
   if (!(error instanceof OrcaError) || member === undefined) return error;
   if (error.code !== "DELEGATION_REFUSED" && error.code !== "AGENT_TRANSPORT") return error;
-  const details = (error.details ?? {});
+  const details = error.details ?? {};
   if (details.profile !== member) return error;
   return new OrcaError(error.code, error.message, { ...details, poolMember: true });
 }
