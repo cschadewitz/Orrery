@@ -9,6 +9,7 @@ export * from "./strict-permission-source.js";
 export * from "./session.js";
 export * from "./config-options.js";
 export * from "./acp-session.js";
+export { ORCA_MEMORY_SEARCH } from "./mcp-relay.js";
 export type { LocalMcpServer, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
 export * from "./owned-fs-gate.js";
 export * from "./secrets.js";

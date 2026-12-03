@@ -95,12 +95,12 @@ edges: [{ from: work, to: done }]
 describe("memory_search in an agent step", () => {
   it("is offered to a local agent's session while a source is set, scoped to its run, and never to a delegated worker", async () => {
     const { orchestrator, opened } = fixture();
-    const source = vi.fn<MemorySearchSource>(async (call) => ({
+    const search = vi.fn<MemorySearchSource["search"]>(async (call) => ({
       text: `found for ${call.query}`,
       entries: [],
       omitted: 0,
     }));
-    orchestrator.memorySearch = source;
+    orchestrator.memorySearch = { offered: () => true, search };
     const local = await orchestrator.startAndRun({ workflowId: "to-local-a" });
     expect(local.run.status, JSON.stringify(local.run.error)).toBe("completed");
     await orchestrator.startAndRun({ workflowId: "to-remote-a" });
@@ -113,13 +113,27 @@ describe("memory_search in an agent step", () => {
     expect(server!.tools.map((tool) => tool.name)).toEqual([MEMORY_SEARCH_TOOL]);
     const answer = await server!.call(MEMORY_SEARCH_TOOL, { query: "lint", limit: 3 }, new AbortController().signal);
     expect(answer).toEqual({ content: [{ type: "text", text: "found for lint" }] });
-    expect(source).toHaveBeenCalledWith(expect.objectContaining({ runId: local.run.id, query: "lint", limit: 3 }));
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ runId: local.run.id, query: "lint", limit: 3 }));
   });
 
-  it("is not offered with no source", async () => {
+  it("is not offered with no source, nor where the source does not offer it", async () => {
     const { orchestrator, opened } = fixture();
     await orchestrator.startAndRun({ workflowId: "to-local-a" });
     expect(opened[0]!.localMcpServers).toBeUndefined();
+    const offered = vi.fn(() => false);
+    orchestrator.memorySearch = { offered, search: async () => undefined };
+    await orchestrator.startAndRun({ workflowId: "to-local-a" });
+    expect(opened[1]!.localMcpServers).toBeUndefined();
+    // A run admitted under no configuration generation has no admitted settings.
+    expect(offered).toHaveBeenCalledWith(undefined);
+  });
+
+  it("answers that search is off when the source no longer allows it", async () => {
+    const server = memorySearchServer(async () => undefined);
+    expect(await server.call(MEMORY_SEARCH_TOOL, { query: "x" }, new AbortController().signal)).toEqual({
+      content: [{ type: "text", text: "memory search is turned off for this run" }],
+      isError: true,
+    });
   });
 
   it("answers a tool error for arguments it does not take, without searching", async () => {

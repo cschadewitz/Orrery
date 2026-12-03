@@ -225,6 +225,11 @@ export const OrcaConfigSchema = z
         repo: z.string().optional(),
         /** A step's brief, pinned core included, in tokens (estimated at four characters each). */
         briefTokens: z.number().int().positive().max(8000).default(1500),
+        /**
+         * Whether agent steps may search project memory mid-turn with ORCA's `memory_search` tool
+         * (#1398). A separate disclosure path from the brief, so off unless the owner opts in.
+         */
+        search: z.boolean().default(false),
       })
       .optional(),
   })

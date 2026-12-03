@@ -75,7 +75,18 @@ describe("searchMemory", () => {
     );
     const capped = searchMemory(many, { query: "deploy", now: NOW, limit: 20 });
     expect(capped.entries.length).toBeLessThan(20);
-    expect(capped.text.length).toBeLessThanOrEqual(MEMORY_SEARCH_MAX_CHARS + 60);
+    expect(capped.text.length).toBeLessThanOrEqual(MEMORY_SEARCH_MAX_CHARS);
+  });
+
+  it("keeps the whole answer, footer included, within its cap near the limit", () => {
+    // Lines sized so that the lines alone just fit and the footer would not.
+    for (let width = 300; width < 420; width += 3) {
+      const many = Array.from({ length: 30 }, (_, i) => entry({ id: `w${i}`, text: `deploy ${"y".repeat(width)}` }));
+      const found = searchMemory(many, { query: "deploy", now: NOW, limit: 20 });
+      expect(found.text.length).toBeLessThanOrEqual(MEMORY_SEARCH_MAX_CHARS);
+      expect(found.omitted).toBe(30 - found.entries.length);
+      expect(found.text).toContain(`(${found.omitted} more matching notes left out.)`);
+    }
   });
 
   it("answers plainly when nothing matches, and for a query with no words", () => {

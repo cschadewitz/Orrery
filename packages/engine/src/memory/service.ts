@@ -85,6 +85,8 @@ export interface MemoryBriefConfig {
   readonly repo?: string | undefined;
   readonly privateEntries?: boolean | undefined;
   readonly briefTokens?: number | undefined;
+  /** Whether steps may call `memory_search` (#1398). */
+  readonly search?: boolean | undefined;
 }
 
 /** Composes the project memory brief for one agent step (#1396). */
@@ -102,15 +104,15 @@ export type MemoryBriefSource = (step: {
 /**
  * What a step's brief may cover, from the run's admitted settings and the live ones: never wider
  * than either. A repo only when both name the same repository; private entries only when both
- * allow them; the smaller budget. A run with no admitted settings gets no repo and no private
- * entries, so a configuration changed after admission narrows a brief and never widens it.
+ * allow them; the smaller budget; `memory_search` (#1398) only when both opt in. A run with no
+ * admitted settings gets no repo, no private entries and no search, so a configuration changed after admission narrows a brief and never widens it.
  */
 export function briefScope(
   workspace: string,
   run: { memory?: MemoryBriefConfig | undefined } | undefined,
   live: MemoryBriefConfig | undefined,
   defaultBudget: number,
-): { place: MemorySessionPlace; allowPrivate: boolean; budgetTokens: number } {
+): { place: MemorySessionPlace; allowPrivate: boolean; budgetTokens: number; search: boolean } {
   const admitted = run?.memory;
   const runRepo = repoIdentity(admitted?.repo);
   const liveRepo = repoIdentity(live?.repo);
@@ -119,6 +121,7 @@ export function briefScope(
     place: repo === undefined ? { workspace } : { workspace, repo },
     allowPrivate: admitted?.privateEntries === true && live?.privateEntries === true,
     budgetTokens: Math.min(admitted?.briefTokens ?? defaultBudget, live?.briefTokens ?? defaultBudget),
+    search: admitted?.search === true && live?.search === true,
   };
 }
 

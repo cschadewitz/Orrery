@@ -198,6 +198,48 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
     expect(recorded).toEqual([{ title: "orca-memory: memory_search", decision: "mcp:orca" }]);
   });
 
+  it("lets an explicit deny rule refuse memory_search, now and at the handoff", async () => {
+    const calls: unknown[] = [];
+    const recorded: string[] = [];
+    const t = await setup({
+      local: [localServer(calls)],
+      permissions: {
+        default: "allow",
+        rules: [{ match: { kind: "other", titlePattern: "^orca-memory: memory_search$" }, decision: "deny" }],
+      },
+      onPermission: (info) => recorded.push(info.decision),
+    });
+    const [answer] = await t.turn([call("memory_search")]);
+    expect(answer).toEqual({ acpError: expect.objectContaining({ message: expect.stringMatching(/denies it/) }) });
+    expect(calls).toEqual([]);
+    expect(recorded).toEqual(["mcp:orca:denied"]);
+  });
+
+  it("gives no other local tool, on any server, the exception: the policy decides it", async () => {
+    const calls: unknown[] = [];
+    const recorded: { title: string; decision: string }[] = [];
+    const other: LocalMcpServer = { ...localServer(calls), name: "orca-other" };
+    const t = await setup({
+      // Default deny: memory_search on orca-memory is allowed; nothing else is.
+      local: [localServer(calls), other],
+      permissions: { default: "deny", rules: [] },
+      onPermission: (info) => recorded.push({ title: info.title, decision: info.decision }),
+    });
+    const [search, boom, otherSearch, otherBoom] = await t.turn([call("memory_search"), call("boom")]);
+    expect(search).toEqual({ content: [{ type: "text", text: 'found {"query":"lint"}' }] });
+    for (const refused of [boom, otherSearch, otherBoom])
+      expect(refused).toEqual({
+        acpError: expect.objectContaining({ message: expect.stringMatching(/policy says deny/) }),
+      });
+    expect(calls).toEqual([{ tool: "memory_search", args: { query: "lint" } }]);
+    expect(recorded).toEqual([
+      { title: "orca-memory: memory_search", decision: "mcp:orca" },
+      { title: "orca-memory: boom", decision: "mcp:deny" },
+      { title: "orca-other: memory_search", decision: "mcp:deny" },
+      { title: "orca-other: boom", decision: "mcp:deny" },
+    ]);
+  });
+
   it("refuses a call outside the turn, and records it", async () => {
     const calls: unknown[] = [];
     const recorded: string[] = [];

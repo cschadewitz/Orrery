@@ -9,7 +9,7 @@
  * Ranking is lexical: an entry scores for each distinct query term found in its text, why or
  * topic (a topic match counts double), and ties are broken as the brief breaks them (place, kind,
  * trust, recency). Entries matching no term are not returned. Bounded: at most `limit` results,
- * and at most `maxChars` characters of text.
+ * and at most `maxChars` characters of text, footer included.
  */
 import type { MemoryEntry, MemoryKind, MemoryTrust } from "../model/memory.js";
 import { MEMORY_PLACE_PRECEDENCE } from "../model/memory.js";
@@ -87,10 +87,21 @@ export function searchMemory(entries: readonly MemoryEntry[], options: MemorySea
     lines.push(line);
     shown.push(entry);
   }
-  const omitted = scored.length - shown.length;
-  const footer = omitted ? `\n(${omitted} more matching note${omitted === 1 ? "" : "s"} left out.)` : "";
+  // The cap holds for the whole answer, footer included: drop the last line kept until it fits.
+  const render = () => {
+    const omitted = scored.length - shown.length;
+    const footer = omitted ? `\n(${omitted} more matching note${omitted === 1 ? "" : "s"} left out.)` : "";
+    return { text: [header, ...lines].join("\n") + footer, omitted };
+  };
+  let rendered = render();
+  while (shown.length && rendered.text.length > maxChars) {
+    shown.pop();
+    lines.pop();
+    rendered = render();
+  }
+  const { text, omitted } = rendered;
   return {
-    text: [header, ...lines].join("\n") + footer,
+    text,
     entries: shown.map((entry) => ({ id: entry.id, revision: entry.updatedAt })),
     omitted,
   };

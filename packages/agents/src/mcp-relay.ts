@@ -38,7 +38,7 @@
  *
  * A session may also be given ORCA's own tools as local servers (`local`, #1398): answered in
  * ORCA's process, with nothing started. They pass the same admission and the same `authorize`
- * (the call says `local: true`, so the session can decide ORCA's own tools on their own terms),
+ * (the call says `local: true`; only `ORCA_MEMORY_SEARCH` is allowed without a policy allow),
  * and each request has its server's own deadline. A local tool that fails or runs out of time
  * answers a tool error, never a protocol failure, so the agent's turn goes on without it.
  */
@@ -55,6 +55,13 @@ export interface RelayedMcpServer {
   args: string[];
   env: Record<string, string>;
 }
+
+/**
+ * The one local tool ORCA itself allows by default (#1398): project memory search, which the
+ * owner opts in to separately (`memory.search`). Exactly this server and tool: any other local
+ * tool is decided by ORCA's policy like a configured server's.
+ */
+export const ORCA_MEMORY_SEARCH = { server: "orca-memory", tool: "memory_search" } as const;
 
 /** One tool a local server offers, as `tools/list` describes it. */
 export interface LocalMcpTool {

@@ -61,6 +61,7 @@ import { processCleanup } from "./process-cleanup.js";
 import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import {
   createMcpRelay,
+  ORCA_MEMORY_SEARCH,
   type LocalMcpServer,
   type McpRelay,
   type McpRelayCall,
@@ -852,8 +853,15 @@ async function openPlanned(
       logger.debug("mcp permission", { server: call.server, method: call.method, decision });
     };
     if (sessionLive.signal.aborted) throw new Error("the session has ended");
-    if (call.local && call.method === "tools/call") {
-      // ORCA's own tool (#1398): only in the live turn, recorded on the step like any other.
+    if (
+      call.local &&
+      call.method === "tools/call" &&
+      call.server === ORCA_MEMORY_SEARCH.server &&
+      call.tool === ORCA_MEMORY_SEARCH.tool
+    ) {
+      // Project memory search (#1398), and only it: the owner opted in to it (`memory.search`), so
+      // ORCA allows it by default. An explicit deny rule (or a protected location) still refuses it,
+      // read now and again at the handoff. Only in the live turn, recorded on the step.
       const title = `${call.server}: ${call.tool}`;
       const turn = activeTurn;
       if (!turn || turn.abort.signal.aborted) {
@@ -861,11 +869,41 @@ async function openPlanned(
         throw new Error("no live turn: ORCA answers tool calls only in one");
       }
       const live = () => activeTurn === turn && !turn.abort.signal.aborted && !sessionLive.signal.aborted;
+      const denied = async () => {
+        const explained = explainPermission(
+          await policyForAsk(),
+          {
+            sessionId: acpSessionId,
+            toolCall: { toolCallId: "", title, kind: "other", locations: [], rawInput: call.arguments },
+            options: [],
+          },
+          evalScope,
+        );
+        return explained.decision === "deny" && explained.basis !== "default";
+      };
+      if (await denied()) {
+        record(title, "orca:denied");
+        throw new Error("ORCA's policy denies it");
+      }
+      if (!live()) {
+        record(title, "orca:turn-ended");
+        throw new Error("the turn ended before the tool call was decided");
+      }
       const check = () => {
         if (!live()) throw new Error("the turn ended before the tool call was answered");
       };
       record(title, "orca");
-      return { signal: turn.abort.signal, dispatch: check, recheck: async () => check() };
+      return {
+        signal: turn.abort.signal,
+        dispatch: check,
+        recheck: async () => {
+          if (await denied()) {
+            record(title, "orca:recheck:denied-since");
+            throw new Error("ORCA's policy denies it now");
+          }
+          check();
+        },
+      };
     }
     if (call.method !== "tools/call") {
       const check = () => {

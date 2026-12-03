@@ -7,7 +7,7 @@
  */
 import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import type { MemoryBriefSource } from "./memory/service.js";
-import { memorySearchServer, type MemorySearchSource } from "./memory/search-tool.js";
+import { memorySearchServer, type MemorySearchRun, type MemorySearchSource } from "./memory/search-tool.js";
 import { ConfigurationGenerations, type GenerationMaterial } from "./configuration-generation.js";
 import { configuredGenerationSecrets, launchProvenance } from "./configuration-provenance.js";
 
@@ -3092,17 +3092,16 @@ export class Orchestrator {
   }
 
   /** The `memory_search` server for a session of run `rc`, scoped like the run's brief (#1398). */
-  private memorySearchServerFor(rc: RunContext, search: MemorySearchSource) {
-    return memorySearchServer((query, limit, signal) => {
-      const generation = this.contextGenerations.get(rc);
-      return search({
-        runId: rc.id,
-        ...(generation ? { run: { memory: generation.snapshot.config.memory ?? {} } } : {}),
-        query,
-        limit,
-        signal,
-      });
-    });
+  private memorySearchServerFor(rc: RunContext, source: MemorySearchSource) {
+    return memorySearchServer((query, limit, signal) =>
+      source.search({ runId: rc.id, run: this.memorySearchRun(rc), query, limit, signal }),
+    );
+  }
+
+  /** The `memory` settings run `rc` was admitted under, as the brief reads them. */
+  private memorySearchRun(rc: RunContext): MemorySearchRun {
+    const generation = this.contextGenerations.get(rc);
+    return generation ? { memory: generation.snapshot.config.memory ?? {} } : undefined;
   }
 
   /** A child's values redact its ancestors too: a child's result is written to its parent's log. */
@@ -3287,7 +3286,9 @@ export class Orchestrator {
         clock: this.clock,
         // ORCA's own `memory_search` (#1398): scoped to this run like its brief; a delegated
         // worker gets neither. The session offers it only to an agent that takes relayed servers.
-        ...(this.memorySearch && agent.type !== "orca-daemon"
+        // Only where the source offers it (`orca serve`: the run was admitted with `memory.search`
+        // on and it is on now); each call is checked again.
+        ...(this.memorySearch && agent.type !== "orca-daemon" && this.memorySearch.offered(this.memorySearchRun(rc))
           ? { localMcpServers: [this.memorySearchServerFor(rc, this.memorySearch)] }
           : {}),
         // Secret references are read on the session's own host, at this open, every time (#336).

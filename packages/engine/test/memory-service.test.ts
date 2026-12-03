@@ -532,4 +532,12 @@ describe("briefScope (#1396)", () => {
     expect(scope({ memory: { briefTokens: 4000 } }, { briefTokens: 600 }).budgetTokens).toBe(600);
     expect(scope(undefined, undefined).budgetTokens).toBe(1500);
   });
+
+  it("allows memory_search only when both opt in (#1398)", () => {
+    expect(scope({ memory: { search: true } }, { search: true }).search).toBe(true);
+    expect(scope({ memory: {} }, { search: true }).search).toBe(false);
+    expect(scope({ memory: { search: true } }, { search: false }).search).toBe(false);
+    expect(scope({ memory: { search: true } }, undefined).search).toBe(false);
+    expect(scope(undefined, { search: true }).search).toBe(false);
+  });
 });

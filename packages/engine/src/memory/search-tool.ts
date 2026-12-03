@@ -4,12 +4,16 @@
  * only to an agent that takes relayed servers; the session gives it only in the live turn and
  * records each call on the step (`agent.permission`, `orca-memory: memory_search`).
  *
+ * Off unless the owner opts in (`memory.search`, read from both the run's admitted settings and
+ * the live ones). The agent-tool policy still applies: an explicit deny rule for
+ * `orca-memory: memory_search` refuses it (acp-session.ts).
+ *
  * What it searches is what the step's brief could draw on (`MemorySearchSource`, which `orca
  * serve` scopes like the brief). Bounded: a result limit, a size cap and a deadline per call. A
  * search that fails or runs out of time answers a tool error, and the turn goes on.
  */
 import { z } from "zod";
-import type { LocalMcpServer } from "@orca/agents";
+import { ORCA_MEMORY_SEARCH, type LocalMcpServer } from "@orca/agents";
 import {
   MEMORY_SEARCH_LIMIT,
   MEMORY_SEARCH_MAX_LIMIT,
@@ -19,20 +23,27 @@ import {
 import type { MemoryBriefConfig } from "./service.js";
 
 /** The server's name, as the agent sees it. */
-export const MEMORY_SEARCH_SERVER = "orca-memory";
-export const MEMORY_SEARCH_TOOL = "memory_search";
+export const MEMORY_SEARCH_SERVER = ORCA_MEMORY_SEARCH.server;
+export const MEMORY_SEARCH_TOOL = ORCA_MEMORY_SEARCH.tool;
 /** One search's deadline, from the request's arrival. */
 export const MEMORY_SEARCH_TIMEOUT_MS = 5_000;
 
+/** A run's admitted `memory` settings, when it was admitted under some. */
+export type MemorySearchRun = { memory?: MemoryBriefConfig | undefined } | undefined;
+
 /** Searches what one run's step may be told. Set by `orca serve` with project memory on. */
-export type MemorySearchSource = (call: {
-  runId: string;
-  /** As for the brief: the run's admitted `memory` settings, when it was admitted under some. */
-  run?: { memory?: MemoryBriefConfig | undefined } | undefined;
-  query: string;
-  limit?: number | undefined;
-  signal: AbortSignal;
-}) => Promise<MemorySearchResult>;
+export interface MemorySearchSource {
+  /** Whether a session of a run admitted with `run` is offered the tool at all, as of now. */
+  offered(run: MemorySearchRun): boolean;
+  /** One search; `undefined` when search is no longer allowed for the run. */
+  search(call: {
+    runId: string;
+    run: MemorySearchRun;
+    query: string;
+    limit?: number | undefined;
+    signal: AbortSignal;
+  }): Promise<MemorySearchResult | undefined>;
+}
 
 const ArgsSchema = z
   .object({
@@ -43,12 +54,13 @@ const ArgsSchema = z
 
 /** The local server for one session of run `runId`. */
 export function memorySearchServer(
-  search: (query: string, limit: number | undefined, signal: AbortSignal) => Promise<MemorySearchResult>,
+  /** `undefined`: search is not allowed for this run now (`memory.search` off since). */
+  search: (query: string, limit: number | undefined, signal: AbortSignal) => Promise<MemorySearchResult | undefined>,
   options: { timeoutMs?: number } = {},
 ): LocalMcpServer {
   return {
     name: MEMORY_SEARCH_SERVER,
-    serverInfo: { name: "orca-memory", version: "1" },
+    serverInfo: { name: MEMORY_SEARCH_SERVER, version: "1" },
     instructions:
       "ORCA's project memory: notes people and earlier work left for this project. Search it when a " +
       "convention, preference or earlier decision may bear on what you are doing.",
@@ -88,6 +100,8 @@ export function memorySearchServer(
           isError: true,
         };
       const found = await search(parsed.data.query, parsed.data.limit, signal);
+      if (!found)
+        return { content: [{ type: "text", text: "memory search is turned off for this run" }], isError: true };
       return { content: [{ type: "text", text: found.text }] };
     },
   };
