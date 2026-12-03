@@ -17,16 +17,19 @@
  * A store write that fails drops the batch; telemetry never fails a step or a session.
  */
 import {
+  AGENT_REPORT_BUFFER,
+  AGENT_REPORT_LIMITS,
   TOOL_TELEMETRY_LIMITS,
   telemetryText,
   toolCallBody,
   type Clock,
+  type AgentReportTelemetry,
   type HookTelemetryLine,
   type Logger,
   type TelemetryText,
   type ToolCallTelemetry,
 } from "@orca/core";
-import type { HookTelemetrySource } from "@orca/agents";
+import type { AgentReportInput, AgentSession, HookTelemetrySource } from "@orca/agents";
 import type { ToolTelemetryStore } from "@orca/store";
 
 /** How often a running session's spool is drained. */
@@ -144,4 +147,153 @@ export function attachHookTelemetry(options: AttachHookTelemetryOptions): () => 
   const timer = setInterval(() => void spool.drain(), options.intervalMs ?? HOOK_TELEMETRY_DRAIN_MS);
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+/**
+ * Build the stored records for what an agent reported itself (#1182): hook runs and applied
+ * file diffs. As with tool calls, where a record belongs comes from ORCA, and it is marked
+ * `agent-reported`. Every text the agent supplied, its turn id included, is redacted of the
+ * run's secret values and then cut to its bound, so the stored text never exceeds the bound.
+ */
+export function agentReportRecords(
+  reports: readonly AgentReportInput[],
+  scope: Omit<HookTelemetryScope, "stepRunId"> & { stepRunId: string | undefined },
+  options: { firstSeq: number; now: Date; redact: <T>(value: T) => T },
+): AgentReportTelemetry[] {
+  const { now, redact } = options;
+  const receivedAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + scope.retainDays * DAY_MS).toISOString();
+  // Redacted whole, then cut: every occurrence of a secret value is replaced before the cut, so
+  // the cut cannot leave one behind, and nothing after it can grow the text past its bound.
+  const text = (value: string, max: number): TelemetryText => telemetryText(redact(value), max);
+  return reports.map((r, index) => {
+    const seq = options.firstSeq + index;
+    const turn = r.turnId !== undefined ? { turnId: text(r.turnId, AGENT_REPORT_LIMITS.turnId) } : {};
+    const report: AgentReportTelemetry["report"] =
+      r.kind === "hook-run"
+        ? {
+            kind: "hook-run",
+            ...turn,
+            event: text(r.event, AGENT_REPORT_LIMITS.event),
+            status: r.status,
+            ...(r.statusMessage !== undefined
+              ? { statusMessage: text(r.statusMessage, AGENT_REPORT_LIMITS.statusMessage) }
+              : {}),
+            ...(r.handler !== undefined ? { handler: text(r.handler, AGENT_REPORT_LIMITS.handler) } : {}),
+            ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
+            possibleFailOpen: r.possibleFailOpen,
+          }
+        : {
+            kind: "file-diff",
+            ...turn,
+            itemId: text(r.itemId, AGENT_REPORT_LIMITS.itemId),
+            path: text(r.path, AGENT_REPORT_LIMITS.path),
+            change: r.change,
+            diff: text(r.diff, AGENT_REPORT_LIMITS.diff),
+          };
+    const record: AgentReportTelemetry = {
+      v: 1,
+      id: `${scope.sessionId}:report:${seq}`,
+      runId: scope.runId,
+      sessionId: scope.sessionId,
+      agentId: scope.agentId,
+      seq,
+      source: "agent-reported",
+      receivedAt,
+      expiresAt,
+      report,
+    };
+    if (scope.stepRunId !== undefined) record.stepRunId = scope.stepRunId;
+    return record;
+  });
+}
+
+/** The characters of text a record keeps: what its place in the buffer is counted by. */
+function reportChars(record: AgentReportTelemetry): number {
+  let n = 0;
+  for (const value of Object.values(record.report))
+    if (typeof value === "object" && value !== null && "text" in value) n += (value as TelemetryText).text.length;
+  return n;
+}
+
+export interface AttachAgentReportsOptions {
+  session: Pick<AgentSession, "onReport">;
+  store: ToolTelemetryStore;
+  scope: HookTelemetryScope;
+  redact: <T>(value: T) => T;
+  clock: Clock;
+  logger: Logger;
+  intervalMs?: number | undefined;
+  /** Test seam: the buffer's bounds (default `AGENT_REPORT_BUFFER`). */
+  buffer?: { records: number; chars: number } | undefined;
+}
+
+/**
+ * Keep what the session's agent reports itself (#1182). Each report is bounded and redacted as
+ * it arrives, so nothing raw is held. Records wait in a bounded buffer and go to the store in
+ * batches every few seconds, one write at a time: while a write is pending no other starts, and
+ * a report that would take the buffer past its bounds is dropped and counted. Diagnostics never
+ * hold up the run. Returns a stop function that waits for the pending write, then stores what is
+ * still buffered; a write that fails drops its batch.
+ */
+export function attachAgentReports(options: AttachAgentReportsOptions): () => Promise<void> {
+  const { session, store, scope, redact, clock, logger } = options;
+  const bounds = options.buffer ?? AGENT_REPORT_BUFFER;
+  let seq = 0;
+  let buffered: AgentReportTelemetry[] = [];
+  let bufferedChars = 0;
+  let dropped = 0;
+  let pending: Promise<void> | undefined;
+  const unsubscribe = session.onReport?.((report) => {
+    const [record] = agentReportRecords(
+      [report],
+      { ...scope, stepRunId: scope.stepRunId() },
+      { firstSeq: seq, now: new Date(clock.now()), redact },
+    );
+    const chars = reportChars(record!);
+    if (buffered.length >= bounds.records || bufferedChars + chars > bounds.chars) {
+      dropped++;
+      return;
+    }
+    seq++;
+    buffered.push(record!);
+    bufferedChars += chars;
+  });
+  const flush = (): Promise<void> => {
+    if (pending) return pending;
+    if (dropped) {
+      logger.warn("agent-reported diagnostics came faster than they could be stored; some were dropped", {
+        sessionId: scope.sessionId,
+        dropped,
+      });
+      dropped = 0;
+    }
+    if (!buffered.length) return Promise.resolve();
+    const records = buffered;
+    buffered = [];
+    bufferedChars = 0;
+    pending = store
+      .append(records)
+      .then(
+        () => undefined,
+        (error: unknown) =>
+          logger.warn("agent-reported diagnostics could not be stored; the records are dropped", {
+            sessionId: scope.sessionId,
+            records: records.length,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      )
+      .finally(() => {
+        pending = undefined;
+      });
+    return pending;
+  };
+  const timer = setInterval(() => void flush(), options.intervalMs ?? HOOK_TELEMETRY_DRAIN_MS);
+  timer.unref?.();
+  return async () => {
+    clearInterval(timer);
+    unsubscribe?.();
+    await pending;
+    await flush();
+  };
 }

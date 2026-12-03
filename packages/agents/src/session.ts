@@ -77,6 +77,34 @@ export interface TurnDeliverable {
   required: boolean;
 }
 
+/**
+ * Something the agent itself reported beside its tool calls (#1182), as the session saw it:
+ * unbounded and unredacted. The engine bounds, redacts and stores it as diagnostics.
+ */
+export type AgentReportInput =
+  | {
+      kind: "hook-run";
+      turnId?: string;
+      event: string;
+      status: "completed" | "failed" | "blocked" | "stopped";
+      statusMessage?: string;
+      handler?: string;
+      durationMs?: number;
+      /**
+       * A deciding hook Codex reports failed or stopped: it supplied no decision. Whether the
+       * call then ran is not shown here.
+       */
+      possibleFailOpen: boolean;
+    }
+  | {
+      kind: "file-diff";
+      turnId?: string;
+      itemId: string;
+      path: string;
+      change: "add" | "delete" | "update";
+      diff: string;
+    };
+
 export interface AgentSession {
   readonly id: string;
   readonly agentId: string;
@@ -112,6 +140,11 @@ export interface AgentSession {
    * memory is on; the engine records it on `agent.session.opened`.
    */
   readonly ownMemory?: AgentOwnMemoryRecord;
+  /**
+   * Subscribes to what the agent reports beside its tool calls (#1182): hook runs and applied
+   * file diffs. Only a session whose agent announces them has it (the Codex app-server driver).
+   */
+  onReport?(listener: (report: AgentReportInput) => void): () => void;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
