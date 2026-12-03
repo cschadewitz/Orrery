@@ -289,7 +289,35 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     expect(changed.decisions).toEqual(["ask:host-session:changed-since"]);
   });
 
-  it("is on only with the sandbox, a local Claude Code, and a network judge or a person to ask", () => {
+  it("offers no host grant in a session with role subagents, whoever would answer (#1141)", async () => {
+    // A grant is the whole Claude Code process's, and a role held to stricter rules would share it.
+    answer = async () => "allow-session";
+    const network = fakeJudge();
+    const reviewer = {
+      role: "reviewer",
+      agentId: "review-agent",
+      permissions: { default: "deny" as const, rules: [] },
+      description: "Reviews a change",
+      prompt: "You review changes.",
+    };
+    const roles = await open({ subagents: [reviewer], judgePermission: fakeJudge(), judgeKinds: { network } });
+    expect(await hostAsk(roles.session, "pkg.example.com")).toMatchObject({
+      behavior: "deny",
+      message: CLAUDE_SDK_DENIALS.sandboxNetwork,
+    });
+    expect(await hostAsk(roles.session, "other.example.com")).toMatchObject({ behavior: "deny" });
+    expect(network).not.toHaveBeenCalled();
+    expect(roles.asked).toEqual([]);
+    expect(roles.decisions).toEqual(["deny:sandbox-network", "deny:sandbox-network"]);
+
+    // The same session without roles: the judge grants the covered host, the person the other.
+    const plain = await open({ judgePermission: fakeJudge(), judgeKinds: { network } });
+    expect((await hostAsk(plain.session, "pkg.example.com")).behavior).toBe("allow");
+    expect((await hostAsk(plain.session, "other.example.com")).behavior).toBe("allow");
+    expect(plain.decisions).toEqual(["judged:host-session", "ask:host-session"]);
+  });
+
+  it("is on only with the sandbox, a local Claude Code, no role subagents, and a network judge or a person to ask", () => {
     const agent = (sandbox: "on" | "off") => ({ id: "c", claudeCode: { settingSources: [], sandbox } });
     const judge = fakeJudge();
     const on = { agent: agent("on"), judgePermission: judge, judgeKinds: { network: judge } };
@@ -302,6 +330,9 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     expect(claudeSdkHostGrantsOn(person as never)).toBe(true);
     expect(claudeSdkHostGrantsOn({ ...person, agent: agent("off") } as never)).toBe(false);
     expect(claudeSdkHostGrantsOn({ ...person, remote: {} } as never)).toBe(false);
+    expect(claudeSdkHostGrantsOn({ ...person, subagents: [{ role: "r" }] } as never)).toBe(false);
+    expect(claudeSdkHostGrantsOn({ ...on, subagents: [{ role: "r" }] } as never)).toBe(false);
+    expect(claudeSdkHostGrantsOn({ ...on, subagents: [] } as never)).toBe(true);
   });
 
   for (const [why, change] of [

@@ -5,7 +5,9 @@
  * Claude Code keeps a host it was allowed (`SandboxNetworkAccess`) for the rest of its session,
  * whatever ORCA decides later, so ORCA cannot take a grant back by answering differently: it can
  * only end the Claude Code that holds it. With the agent's sandbox on, Claude Code on ORCA's own
- * machine, and a judge (its `networkHosts` class on) or a person to ask (`claudeSdkHostGrantsOn`):
+ * machine, no role subagents (#1141: a grant is the whole process's, so a role held to stricter
+ * rules would share it), and a judge (its `networkHosts` class on) or a person to ask
+ * (`claudeSdkHostGrantsOn`):
  *
  * - a host no rule covers may be allowed for the rest of one Claude Code process (the bridge's
  *   `hostGrants`): by the judge where a judged rule covers it, otherwise by a person on a card
@@ -94,15 +96,22 @@ export async function confirmClaudeSdkStopped(o: {
 
 /**
  * Whether this session may grant sandbox hosts (#1150): the judge (its `networkHosts` class on)
- * or a person (an answerer is wired) can be asked; see the module comment.
+ * or a person (an answerer is wired) can be asked, and no role subagent shares the process; see
+ * the module comment.
  */
 export function claudeSdkHostGrantsOn(
-  options: Pick<ClaudeSdkSessionOptions, "agent" | "remote" | "judgePermission" | "judgeKinds" | "askPermission">,
+  options: Pick<
+    ClaudeSdkSessionOptions,
+    "agent" | "remote" | "judgePermission" | "judgeKinds" | "askPermission" | "subagents"
+  >,
 ): boolean {
   const judge = options.judgePermission !== undefined && options.judgeKinds?.network !== undefined;
   return (
     claudeSandboxRequested(options.agent.claudeCode) &&
     options.remote === undefined &&
+    // A grant is Claude Code's whole process's, and a command's later connections are no new
+    // asks: a role subagent (#1141) held to stricter rules would share it unasked. None then.
+    (options.subagents?.length ?? 0) === 0 &&
     (judge || options.askPermission !== undefined)
   );
 }

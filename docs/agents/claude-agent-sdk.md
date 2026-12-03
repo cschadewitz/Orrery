@@ -365,9 +365,10 @@ ORCA starts Claude with a fixed setup:
     allowed for the rest of its session, past any later change to ORCA's policy, so a yes to a
     host is never "once": it lasts for that Claude Code process, and ORCA takes it back by
     restarting Claude Code (below).
-  - **Hosts allowed for the Claude session** (#1150): with Claude Code on ORCA's own machine and
-    a judge (its `networkHosts` kind on) or a person to ask, ORCA leaves the allowlist open to
-    asks. A host off it that a judged rule with `network.hosts` covers is allowed by the judge;
+  - **Hosts allowed for the Claude session** (#1150): with Claude Code on ORCA's own machine, no
+    role subagents (#1141), and a judge (its `networkHosts` kind on) or a person to ask, ORCA
+    leaves the allowlist open to asks. A session with role subagents keeps the strict allowlist:
+    a grant is the whole Claude Code process's, so a role held to stricter rules would share it. A host off it that a judged rule with `network.hosts` covers is allowed by the judge;
     any other host is put to a person on a card that says what a yes grants, "Let sandboxed
     commands reach `host` for the rest of this Claude session", with the options "Allow for
     this Claude session" and "Reject" (and the judge's view, if it gave one). A typed `deny`

@@ -925,7 +925,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     },
   ): Promise<Awaited<ReturnType<CanUseTool>>> => {
     const host = sandboxAskHost(toolInput);
-    if (!o.sandboxHostGrants || !localHost || host === undefined)
+    // Never with role subagents (#1141): a grant is Claude Code's whole process's, so a role held
+    // to stricter rules would reach the host through it unasked (`claudeSdkHostGrantsOn`).
+    if (!o.sandboxHostGrants || o.subagents !== undefined || !localHost || host === undefined)
       return refuse("deny:sandbox-network", CLAUDE_SDK_DENIALS.sandboxNetwork);
     const turn = o.liveTurn();
     if (!turn || signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
@@ -1135,7 +1137,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (!(await checkHostGrants()))
       return refuse("ask:deny:host-grant-revoked", CLAUDE_SDK_DENIALS.hostGrantRevoked, true);
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
-    // Never a person's to allow (#1136 review); only the judge's session grant (#1150).
+    // A grant for the whole Claude session, the judge's or a person's (#1150); see `sandboxHostAsk`.
     if (toolName === CLAUDE_SANDBOX_NETWORK_ASK) return sandboxHostAsk(call, toolInput, toolUseId, ctx.signal, refuse);
     const turn = o.liveTurn();
     if (!turn || ctx.signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
