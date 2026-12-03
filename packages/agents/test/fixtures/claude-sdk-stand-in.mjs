@@ -557,7 +557,8 @@ async function turn(text) {
       const capped = (subtype, turns) =>
         result({ subtype, is_error: true, num_turns: turns, total_cost_usd: spent, errors: [CAP_TEXT] });
       for (let turns = 1; turns <= Number(n); turns++) {
-        if (turns > maxTurns) return capped("error_max_turns", turns - 1);
+        // Claude Code counts the turn it refuses to start.
+        if (turns > maxTurns) return capped("error_max_turns", turns);
         assistant([{ type: "text", text: `turn ${turns}` }]);
         spent = Math.round((spent + cost) * 1e6) / 1e6;
         if (spent > budget) return capped("error_max_budget_usd", turns);

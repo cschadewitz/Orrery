@@ -177,7 +177,12 @@ const dollars = (n: number): string => `$${n.toFixed(n < 1 ? 4 : 2)}`;
  * for a cap ORCA did not set.
  */
 export function capFailure(agentId: string, m: ResultMessage, caps: ClaudeSdkCaps): OrcaError | undefined {
-  const turns = count(m.num_turns);
+  // On `error_max_turns` the pinned Claude Code counts the turn it refused to start (2.1.332
+  // reports 3 for a cap of 2 after two model calls), so the turns taken are the cap.
+  const turns =
+    m.subtype === "error_max_turns" && caps.maxTurns !== undefined
+      ? Math.min(count(m.num_turns), caps.maxTurns)
+      : count(m.num_turns);
   const spent = typeof m.total_cost_usd === "number" && Number.isFinite(m.total_cost_usd) && m.total_cost_usd >= 0;
   const usage = { turns, ...(spent ? { costUsd: m.total_cost_usd } : {}) };
   if (m.subtype === "error_max_turns" && caps.maxTurns !== undefined)
