@@ -107,6 +107,19 @@ Four more kinds of call can be shown to the judge. Each is off by default and ne
     judge: { criterion: "May fetch packages from the npm registry." }
   ```
 
-All four also need `enabled: true`.
+Four advice kinds give the judge's recommendation on an ask that is not a tool call it could allow, and never allow, answer or block anything. Each is off by default, needs its own grant (`--judge-disclosure-kind outside-paths|plans|elicitations|incoming-prompts`), and reads only rules with `advice` naming it and an empty `match`:
+
+- `outsidePaths`: an agent's ask to reach a path outside the workspace. The recommendation is shown on the ask card.
+- `plans`: a plan an agent asks you to approve. The judge sees the plan with the step's task and its required deliverables.
+- `elicitations`: a form or sign-in page an MCP server asks you for. The recommendation is shown on the form; you still fill it in.
+- `incomingPrompts`: a prompt a run received from elsewhere (another daemon). The recommendation is recorded in the run; the prompt goes ahead.
+
+  ```yaml
+  - match: {}
+    advice: elicitations
+    judge: { criterion: "Flag a form that asks for a password, token or other credential." }
+  ```
+
+Which routes reach these kinds is in the route's own page. All of them also need `enabled: true`.
 
 See [experimental-kinds.md](preparation/review-judge-701/experimental-kinds.md) for the details, and [plain-language-rules.md](preparation/review-judge-701/plain-language-rules.md) for the design.

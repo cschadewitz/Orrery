@@ -232,12 +232,18 @@ export interface OpenSessionOptions {
    * - `command`: advisory only; the verdict is recorded with the ask, and a person answers.
    * - `network`: network access an agent asks for (#1184, #1150), judged from host and protocol and allowed once.
    *   Not read on this route: ACP asks carry no host ORCA can read as its own fact.
+   * - `outsidePath`, `plan`, `elicitation`, `prompt`: the advice kinds (#1151, #1152); a route that
+   *   reads one shows or records a recommendation and nothing else.
    */
   judgeKinds?: {
     edit?: JudgePermission | undefined;
     mcp?: JudgePermission | undefined;
     command?: JudgePermission | undefined;
     network?: JudgePermission | undefined;
+    outsidePath?: JudgePermission | undefined;
+    plan?: JudgePermission | undefined;
+    elicitation?: JudgePermission | undefined;
+    prompt?: JudgePermission | undefined;
   };
   /**
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is

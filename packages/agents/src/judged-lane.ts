@@ -30,7 +30,14 @@
  *
  * The lane is off unless a session is given a judge. Turning it on is a setting (#701).
  */
-import type { JudgedDecision, JudgedPolicyRule, PermissionExplanation, PermissionPolicy } from "@orca/core";
+import {
+  JUDGED_ADVICE_CLASSES,
+  type JudgedAdviceKind,
+  type JudgedDecision,
+  type JudgedPolicyRule,
+  type PermissionExplanation,
+  type PermissionPolicy,
+} from "@orca/core";
 import { callFacts, explainPermission, type PermissionEvalContext } from "./permissions.js";
 import { asPolicyCall, type PolicyCall, type PolicyCallInput } from "./policy-call.js";
 import {
@@ -264,7 +271,8 @@ function gate(
   // A rule about one relayed MCP tool is the MCP lane's alone (#701): its match is deliberately empty.
   // So is a network rule the network lane's alone (#1184).
   const candidates = (policy.judged ?? []).filter(
-    (rule) => rule.mcp === undefined && rule.network === undefined && matches(rule.match, "allow"),
+    (rule) =>
+      rule.mcp === undefined && rule.network === undefined && rule.advice === undefined && matches(rule.match, "allow"),
   );
   if (candidates.length === 0) return { state: "closed" };
   // Any typed deny or ask that holds for the call, wherever it sits, closes the lane. A
@@ -344,6 +352,7 @@ async function adviseCommand(
     (rule) =>
       rule.mcp === undefined &&
       rule.network === undefined &&
+      rule.advice === undefined &&
       rule.match.kind === "execute" &&
       facts.matches(rule.match, "allow"),
   );
@@ -424,6 +433,7 @@ export function judgedEditAdvice(options: {
       (rule) =>
         rule.mcp === undefined &&
         rule.network === undefined &&
+        rule.advice === undefined &&
         rule.match.kind === "edit" &&
         facts.matches(rule.match, "allow"),
     );
@@ -763,5 +773,61 @@ export function askJudgeNote(judged: JudgedDecision): Record<string, unknown> {
     ...(judged.advisory ? { advisory: true } : {}),
     ...(reasonFits ? { reasonCode: judged.reasonCode } : {}),
     ...(judged.verdict === "covered" && judged.ruleId ? { ruleId: judged.ruleId } : {}),
+  };
+}
+
+/**
+ * The advice kinds (#1151, #1152): a recommendation on one ask ORCA describes itself, by the judged rules whose
+ * `advice` names that kind. Advice only: it allows, answers and blocks nothing, so no typed rule closes it, and the
+ * caller only shows or records it. `evidence` is ORCA's own description of the ask, built by the caller from its
+ * facts; parts of it may be agent- or server-controlled text, which the judge screens and bounds. Undefined when no
+ * rule names the kind; otherwise the verdict, marked advisory. Nothing holding a session secret is sent.
+ */
+export function judgedAdvice(options: {
+  judge: JudgePermission;
+  /** Replaces the session's secret values in a text; a change means the text held one. */
+  redact: (text: string) => string;
+}): (
+  policy: PermissionPolicy,
+  ask: { about: JudgedAdviceKind; title: string; evidence: Record<string, unknown> },
+  signal: AbortSignal,
+) => Promise<JudgedDecision | undefined> {
+  return async (policy, ask, signal) => {
+    const actionClass = JUDGED_ADVICE_CLASSES[ask.about];
+    const base = { kind: actionClass, advisory: true };
+    const candidates = (policy.judged ?? []).filter((rule) => rule.advice === ask.about);
+    if (candidates.length === 0) return undefined;
+    let evidence: string;
+    try {
+      evidence = JSON.stringify(ask.evidence);
+    } catch {
+      return { ...base, verdict: "outside-envelope" };
+    }
+    const input: PlainRuleJudgeInput = {
+      rules: candidates.map((r) => ({ ruleId: r.ruleId, ruleRevision: r.ruleRevision, criterion: r.criterion })),
+      restrictions: { deny: false, ask: false },
+      action: {
+        kind: actionClass,
+        title: ask.title,
+        locations: [],
+        inWorkspace: false,
+        targetsVerified: false,
+        advice: { about: actionClass, evidence },
+      },
+    };
+    if (!disclosable(input, options.redact)) return { ...base, verdict: "outside-envelope" };
+    let outcome: PlainRuleJudgeOutcome;
+    try {
+      outcome = await options.judge(input, signal);
+    } catch {
+      return { ...base, verdict: "unavailable" };
+    }
+    return {
+      ...base,
+      verdict: outcome.verdict,
+      ...(outcome.outcome === "advise" && outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
+      ...(outcome.reasonCode ? { reasonCode: outcome.reasonCode } : {}),
+      judgeConfigRef: outcome.judgeConfigRef,
+    };
   };
 }
