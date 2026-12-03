@@ -117,6 +117,13 @@ export function declinedWith(note: string | undefined): string {
  * the policy as it is now at every call, every ask and before every prompt; once it no longer
  * holds, the session stops Claude Code. Without that judge ORCA sets a strict allowlist, so
  * Claude Code never asks, and an ask that comes anyway is denied unasked.
+ *
+ * This is the one place on this route where a judge's yes allows anything; its fetch and MCP
+ * verdicts are advice to a person (#1146, #1149). The difference is the bound: what the judge
+ * allows here is exactly what the sandbox's proxy then enforces, connections to that one host,
+ * which the rule's `network.hosts` names; any other host, a redirect's included, is a new ask,
+ * judged again. What a command sends to the host is not bounded, as with any host on the
+ * agent's own allowlist: a judged host rule says that host may be reached, nothing more.
  */
 export const CLAUDE_SANDBOX_NETWORK_ASK = "SandboxNetworkAccess";
 
@@ -1193,6 +1200,11 @@ function bounded<T>(p: Promise<T>, ms: number): Promise<T> {
 
 function errorName(e: unknown): string {
   return e instanceof Error ? e.name : typeof e;
+}
+
+/** What a judge's allow records: the sandbox host session grant (#1150) is its only use here. */
+function judgedRecord(judged: JudgedDecision): PermissionRuleRecord {
+  return permissionRuleRecord({ decision: "allow", basis: "judged", judged });
 }
 
 function ruleOf(explained: ReturnType<typeof explainPermission>): PermissionRuleRecord {

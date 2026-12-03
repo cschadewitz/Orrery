@@ -315,10 +315,21 @@ ORCA starts Claude with a fixed setup:
     `*.example.com` for every host under it; no scheme, port or path). Every other host is
     refused and nobody is asked (Claude Code's strict allowlist), with these rules and with
     `sandbox: on` alone, on this route (the ACP route's `sandbox: on` keeps Claude Code's own
-    network behaviour, unchanged). Interactive host grants are held: Claude Code keeps a
-    host a person allowed for the rest of its session, past any later change to ORCA's policy,
-    so a `SandboxNetworkAccess` ask that still reaches ORCA is denied unasked until the grant's
-    lifecycle and revocation are decided (#1150).
+    network behaviour, unchanged). Nobody is asked about a host: Claude Code keeps a host it
+    was allowed for the rest of its session, past any later change to ORCA's policy, so a
+    `SandboxNetworkAccess` ask that reaches ORCA is denied unasked, unless the judge allows it
+    (below).
+  - **Hosts the judge allows** (#1150): with the judge's `networkHosts` kind on and Claude Code
+    on ORCA's own machine, ORCA leaves the allowlist open to asks, and a host off it that a
+    judged rule with `network.hosts` covers is allowed for the rest of that Claude Code
+    process. The sandbox's proxy then lets commands reach that one host; another host, a
+    redirect's included, is a new ask. Every such grant is checked against your rules as they
+    are now at every tool call, every ask, before every prompt and every 2 seconds while a turn
+    runs. Once one no longer holds (the rule is gone or changed, a typed `deny` or `ask` now
+    covers the host, or the rules cannot be read), ORCA kills Claude Code and every command it
+    started, and the running turn fails saying why. The session goes on: its next prompt starts
+    a new Claude Code that resumes the same transcript with no grants, and the same model and
+    effort. If that restart fails, the session ends. A person is still never asked about a host.
   - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
     Linux's sandbox cannot tell sockets apart by path and keeps them all closed.
   - Commands are still asked about (`autoAllowBashIfSandboxed` stays off), none may leave the
@@ -492,7 +503,10 @@ grant, or tells Claude to remember anything, and it is not asked about a call a 
   workspace (by its path alone) or of a command.
 
 A judge's allow on this route waits for ORCA to bound the operation itself (for a fetch, what is
-sent and where it may redirect; for an MCP tool, what the tool may do).
+sent and where it may redirect; for an MCP tool, what the tool may do). The one exception is a
+sandboxed command's host (#1150, see the sandbox's rules above): what the judge allows there is
+exactly what Claude Code's sandbox then enforces, connections to that one host, for that Claude
+Code process only, and ORCA restarts Claude Code once the grant stops holding.
 
 Reads Claude makes itself are not judged here: Claude, not ORCA, opens the file.
 No judge is asked for a session whose Claude runs on an SSH host.
