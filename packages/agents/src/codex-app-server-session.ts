@@ -105,7 +105,8 @@ import {
   codexMcpStartupProblem,
   type CodexMcpServerStatus,
 } from "./codex-app-server-mcp.js";
-import type { PermissionInvocation } from "./acp-session.js";
+import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
+import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
 import { judgedLane } from "./judged-lane.js";
 import {
   loadEffectivePermissionPolicy,
@@ -152,6 +153,7 @@ import {
   type CodeReviewTarget,
   type PromptOptions,
   type SessionUpdateEvent,
+  type TurnDeliverable,
   type TurnResult,
 } from "./session.js";
 
@@ -187,6 +189,20 @@ export interface OpenCodexAppServerSessionOptions {
   judgeKinds?: { command?: JudgePermission | undefined };
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
+  /**
+   * ORCA's own tools (#1173): `read_file`, `update_plan` and `report_deliverable` in the
+   * namespace `orca`, declared on `thread/start` as app-server dynamic tools (so the handshake
+   * asks for Codex's experimental API) and run by ORCA itself when Codex calls them
+   * (`codex-app-server-orca-tools.ts`). Codex keeps a thread's dynamic tools, so a resumed
+   * thread has the ones the session that started it declared: without this option every call
+   * is refused, and a resumed thread gets no new ones.
+   */
+  orcaTools?: boolean;
+  /**
+   * The engine's durable record of ORCA's own file executor (#703), for ORCA's read: the
+   * authorization before the I/O and the outcome after. Omitted, nothing is recorded.
+   */
+  recordFsOperation?: (record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>;
   /** Called with what ORCA verified of Codex's config, on open and after each restart. */
   onVerifiedConfig?: (config: CodexVerifiedConfig) => void;
   /**
@@ -555,6 +571,20 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
         };
       return undefined;
     }
+    case "dynamicToolCall": {
+      // One of ORCA's own tools (#1173), shown by its name; what it returned stays out of the
+      // record (a read's contents are the file's).
+      const name = item.namespace ? `${item.namespace}.${item.tool}` : item.tool;
+      return start
+        ? {
+            sessionUpdate: "tool_call",
+            ...head,
+            title: name,
+            kind: item.namespace === "orca" && item.tool === "read_file" ? "read" : "other",
+            status: "in_progress",
+          }
+        : { sessionUpdate: "tool_call_update", ...head, status: toolStatus(item.status) };
+    }
     case "webSearch":
       return start
         ? { sessionUpdate: "tool_call", ...head, title: "Web search", kind: "fetch", status: "in_progress" }
@@ -794,6 +824,10 @@ export function codexItemProblem(item: unknown): string | undefined {
       return isString(item.server) && isString(item.tool) && status
         ? undefined
         : "an mcpToolCall item without its server, tool or status";
+    case "dynamicToolCall":
+      return isString(item.tool) && optionalString(item.namespace) && status
+        ? undefined
+        : "a dynamicToolCall item without its tool or status";
     case "subAgentActivity":
       return isString(item.agentThreadId) && item.agentThreadId && isString(item.agentPath) && isString(item.kind)
         ? undefined
@@ -862,6 +896,8 @@ interface ActiveTurn {
   fileChanges: Map<string, FileUpdateChange[]>;
   /** The MCP tool calls Codex started in this turn and has not finished, by turn and item id (#1163). */
   mcpCalls: Map<string, CodexMcpCall>;
+  /** The step's deliverables for this turn (`PromptOptions.turn`), for `report_deliverable` (#1173). */
+  deliverables: readonly TurnDeliverable[];
   /**
    * The command items in flight when this turn's cancel was asked for, or started after it, by
    * turn and item id (#1299): the work the cancel has to be shown to have ended.
@@ -1661,6 +1697,54 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
   };
 
+  /**
+   * What ORCA's own tools (#1173) see of the session on connection `c`: its thread, the live
+   * turn a call names (bound to that connection), the policy as every ask reads it, and the
+   * person who answers. Undefined without `orcaTools`.
+   */
+  const orcaTools = opts.orcaTools
+    ? (c: Connection): CodexOrcaToolsOptions => ({
+        sessionId: id,
+        threadId: () => threadId,
+        liveTurn: async (turnId) => {
+          const turn = active;
+          if (conn !== c || !turn || turn.review) return undefined;
+          // A call can come before turn/start has answered with the turn's id.
+          if (!turn.turnId) await turn.turnIdKnown;
+          const live = () =>
+            conn === c && active === turn && !turn.cancelReason && !turn.asks.signal.aborted && !closing && !isBroken();
+          if (!live() || turn.turnId !== turnId) return undefined;
+          return { id: turnId, signal: turn.asks.signal, live, deliverables: turn.deliverables };
+        },
+        roots: [opts.cwd],
+        protectedPaths: opts.policyProtectedPaths,
+        host: opts.host,
+        policy: policyForAsk,
+        scope: evalScope,
+        ...(opts.askPermission
+          ? {
+              askPermission: (req: acp.RequestPermissionRequest, inv?: PermissionInvocation) =>
+                opts.askPermission!(req, inv),
+            }
+          : {}),
+        onAskFailed: (turnId, error) => {
+          const turn = active;
+          if (!turn || turn.turnId !== turnId || turn.asks.signal.aborted) return;
+          // A host that cannot hold or record the ask fails the turn, as on the ACP route.
+          turn.fail(
+            error instanceof Error
+              ? error
+              : new OrcaError("INTERNAL", "permission callback failed", {}, { cause: error }),
+          );
+          requestCancel("permission callback failed");
+        },
+        recordFsOperation: opts.recordFsOperation,
+        onPermission: opts.onPermission,
+        emit,
+        logger,
+      })
+    : undefined;
+
   const onNotification = (method: string, params: unknown) => {
     if (!isObject(params)) {
       if (HANDLED_NOTIFICATIONS.has(method)) throw new PayloadProblem("params that are not an object");
@@ -2119,6 +2203,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       // v1 approvals are declined; anything else is refused.
       onServerRequest: async (method, params) => {
         if (isCodexPolicyAsk(method)) return answerAsk(c, method, params);
+        // ORCA's own tools (#1173): run by ORCA, each call decided as its tool says.
+        if (method === "item/tool/call") return answerCodexOrcaTool(orcaTools?.(c), params);
         const answer = APPROVAL_ASKS[method];
         if (answer !== undefined) {
           logger.warn("Codex sent a legacy approval ask; ORCA declines it", { method });
@@ -2138,6 +2224,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         agentId: agent.id,
         orcaVersion: opts.orcaVersion ?? "0.0.0",
         requiredMethods: CODEX_SESSION_METHODS,
+        // Dynamic tools are experimental in 0.171.0: thread/start refuses them without it (#1173).
+        ...(opts.orcaTools ? { experimentalApi: true } : {}),
       });
       if (version !== imageVersion)
         throw codexImageRefusal(
@@ -2377,6 +2465,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         ...(conn.mcpServers
           ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
           : {}),
+        // Experimental, so not in the stable types ORCA pins (#1173).
+        ...(opts.orcaTools ? ({ dynamicTools: codexOrcaToolSpecs() } as Partial<ThreadStartParams>) : {}),
       };
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
       opened = acceptThread("thread/start", await conn.client.request("thread/start", params));
@@ -2800,6 +2890,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             knowTurnId,
             fileChanges: new Map(),
             mcpCalls: new Map(),
+            deliverables: options.turn?.deliverables ?? [],
             cancelOwned: new Set(),
             cancelEnded: new Map(),
           };

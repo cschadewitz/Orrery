@@ -80,6 +80,23 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
+- **ORCA's own tools inside Codex** (#1173). Every step's session (not a review's) gives Codex
+  three tools under the name `orca`, the same ones the Claude Agent SDK route offers (#1142):
+  - `orca.read_file` reads a file the way an ACP agent's file read goes through ORCA: inside
+    the workspace only, never ORCA's own files, links followed and decided both as written and
+    where they lead, decided by the agent's `permissions` as `Read <path>` (an ask goes to a
+    person with one-time options only), bound to the very file decided, recorded on the step
+    before and after, and at most 4 MiB. A refused read does no I/O, and Codex gets an error
+    with the reason (a person's note beside a decline included).
+  - `orca.update_plan` replaces the plan the step shows.
+  - `orca.report_deliverable` says on the step that one of its deliverables is written, once
+    the file is there. ORCA still checks every deliverable when the turn ends.
+
+  These are app-server dynamic tools, which Codex 0.171.0 offers only through its experimental
+  API, so ORCA asks for that API in the handshake of such a session. Codex keeps a thread's
+  tools with the thread: a resumed thread has the ones its first session declared, and a
+  session without them refuses each call. Codex's own shell reads still run in its sandbox,
+  unasked.
 
 ## What it does not fix
 

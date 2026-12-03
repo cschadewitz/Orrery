@@ -73,7 +73,7 @@ describe("the factory's Codex app-server options", () => {
       requireContextRecovery: true,
       onSessionContinuity: fns.onSessionContinuity,
       onSecretValues: fns.onSecretValues,
-      // every run supplies it; this route has no ORCA file executor to invoke it
+      // every run supplies it; it records ORCA's read (#1173)
       recordFsOperation: fns.recordFsOperation,
       exitGraceMs: 5,
       cancelGraceMs: 6,
@@ -97,6 +97,8 @@ describe("the factory's Codex app-server options", () => {
       judgePermission: fns.judgePermission,
       judgeKinds: { command: fns.command },
       onPermission: fns.onPermission,
+      orcaTools: true,
+      recordFsOperation: fns.recordFsOperation,
       onSecretValues: fns.onSecretValues,
       resumeThreadId: "thr_old",
       requireContextRecovery: true,
@@ -145,6 +147,10 @@ describe("the factory's Codex app-server options", () => {
     expect(codexAppServerSessionOptions(base({ agent: withServers }), "1.2.3").agent.mcpServers).toEqual(servers);
     // The shared policy is not changed by a read-only session.
     expect(CODEX_FACTORY_THREAD.sandbox).toBe("workspace-write");
+    // A review session gets none of ORCA's own tools, nor their record (#1173).
+    const review = codexAppServerSessionOptions(base({ readOnly: true, recordFsOperation: vi.fn() }), "1.2.3");
+    expect(review).not.toHaveProperty("orcaTools");
+    expect(review).not.toHaveProperty("recordFsOperation");
   });
 
   it("carries the agent's own MCP servers to the session (#1163)", () => {
@@ -202,9 +208,10 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     expect(state.run.status).toBe("completed");
     expect(mapped).toBeDefined();
     // the orchestrator gives every ordinary session ORCA's file-executor record, which this
-    // route accepts and does not carry
+    // route carries for ORCA's read, with ORCA's tools on (#1173)
     expect(given!.recordFsOperation).toEqual(expect.any(Function));
-    expect(mapped).not.toHaveProperty("recordFsOperation");
+    expect(mapped!.recordFsOperation).toBe(given!.recordFsOperation);
+    expect(mapped!.orcaTools).toBe(true);
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));
