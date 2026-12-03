@@ -396,6 +396,36 @@ export function codexWritableRoots(sandbox: unknown, cwd: string, tmpdir: string
 }
 
 /**
+ * The workspace a thread works in (#1175): its cwd and the extra `writableRoots` its sandbox
+ * reported, without the shared `/tmp` and `$TMPDIR` every thread on the machine may write.
+ * `undefined` for a sandbox ORCA does not know.
+ */
+export function codexWorkspaceRoots(sandbox: unknown, cwd: string): string[] | undefined {
+  if (!isObject(sandbox)) return undefined;
+  if (sandbox.type === "readOnly") return [cwd];
+  if (sandbox.type !== "workspaceWrite") return undefined;
+  const roots = sandbox.writableRoots;
+  if (!Array.isArray(roots) || !roots.every((r) => typeof r === "string")) return undefined;
+  return [cwd, ...roots];
+}
+
+/**
+ * Where two sets of workspace roots meet (#1175), described; `undefined` when no root of one is
+ * the other's, inside it or around it. Fails closed: a root whose real location cannot be
+ * resolved is a problem too, and so is an empty set.
+ */
+export function codexWorkspaceOverlap(ours: readonly string[], theirs: readonly string[]): string | undefined {
+  if (ours.length === 0 || theirs.length === 0) return "a workspace with no roots ORCA knows";
+  const real = (roots: readonly string[]) => roots.map((r) => [r, resolvedPath(r)] as const);
+  const a = real(ours);
+  const b = real(theirs);
+  for (const [root, at] of [...a, ...b]) if (at === undefined) return `ORCA could not resolve where ${root} is`;
+  for (const [root, at] of a)
+    for (const [other, there] of b) if (within(at!, there!) || within(there!, at!)) return `${root} overlaps ${other}`;
+  return undefined;
+}
+
+/**
  * A writable root that overlaps a protected path, described; `undefined` when none does. Fails
  * closed: a root or protected path whose real location cannot be resolved is a problem too.
  */

@@ -25,6 +25,7 @@ import type { Readable, Writable } from "node:stream";
 import { OrcaError } from "@orca/core";
 import type { InitializeParams } from "./codex-protocol/0.171.0/InitializeParams.js";
 import type { InitializeResponse } from "./codex-protocol/0.171.0/InitializeResponse.js";
+import { EXPERIMENTAL_CLIENT_REQUEST_METHODS as v0_171_0_experimental } from "./codex-protocol/0.171.0/experimental.js";
 import * as v0_171_0 from "./codex-protocol/0.171.0/manifest.js";
 
 /** The protocol of each Codex version ORCA is pinned to, by version. */
@@ -33,6 +34,8 @@ export const CODEX_APP_SERVER_PINNED: Readonly<
     string,
     {
       clientRequests: readonly string[];
+      /** Requests only the experimental API has (#1171): required only with `experimentalApi`. */
+      experimentalClientRequests: readonly string[];
       clientNotifications: readonly string[];
       serverRequests: readonly string[];
       serverNotifications: readonly string[];
@@ -41,6 +44,7 @@ export const CODEX_APP_SERVER_PINNED: Readonly<
 > = Object.freeze({
   [v0_171_0.CODEX_PROTOCOL_VERSION]: {
     clientRequests: v0_171_0.CLIENT_REQUEST_METHODS,
+    experimentalClientRequests: v0_171_0_experimental,
     clientNotifications: v0_171_0.CLIENT_NOTIFICATION_METHODS,
     serverRequests: v0_171_0.SERVER_REQUEST_METHODS,
     serverNotifications: v0_171_0.SERVER_NOTIFICATION_METHODS,
@@ -137,6 +141,19 @@ export function stdioLineTransport(
   };
 }
 
+/**
+ * A result whose authority lasts only while `valid()` holds: the client settles it at the moment
+ * it writes the answer, sending `value` if `valid()` still holds and `fallback` otherwise, so
+ * nothing that retires the ask between the handler's return and the write can let `value` out.
+ */
+export class CodexGuardedResult {
+  constructor(
+    readonly value: unknown,
+    readonly fallback: unknown,
+    readonly valid: () => boolean,
+  ) {}
+}
+
 export interface CodexAppServerClientOptions {
   /** Per-request limit, unless the call gives its own. Default 30 s. */
   requestTimeoutMs?: number;
@@ -154,7 +171,12 @@ export interface CodexAppServerClientOptions {
    * Asks from Codex. Return the result, or throw `CodexRpcError` for an error answer (any other
    * throw is answered as an internal error). Absent: every ask is answered "not handled".
    */
-  onServerRequest?: (method: string, params: unknown) => Promise<unknown>;
+  onServerRequest?: (method: string, params: unknown, request: { id: string | number }) => Promise<unknown>;
+  /**
+   * For tests: called with a handled ask's method once its handler returned, before a guarded
+   * result (`CodexGuardedResult`) is settled and written.
+   */
+  beforeAnswerWrite?: (method: string) => void;
   /** Notifications from Codex. */
   onNotification?: (method: string, params: unknown) => void;
   /** Called once when the connection ends, with the reason. */
@@ -342,7 +364,7 @@ export class CodexAppServerClient {
       reply = { id, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `ORCA does not handle ${method}` } };
     } else {
       try {
-        reply = { id, result: await handler(method, params) };
+        reply = { id, result: await handler(method, params, { id }) };
       } catch (error) {
         reply =
           error instanceof CodexRpcError
@@ -358,6 +380,19 @@ export class CodexAppServerClient {
       }
     }
     if (this.closedWith) return;
+    if (reply.result instanceof CodexGuardedResult) {
+      const guarded = reply.result;
+      this.options.beforeAnswerWrite?.(method);
+      if (this.closedWith) return;
+      // Settled here, synchronously with the write: nothing runs between the check and the send.
+      let valid: boolean;
+      try {
+        valid = guarded.valid();
+      } catch {
+        valid = false;
+      }
+      reply = { id, result: valid ? guarded.value : guarded.fallback };
+    }
     try {
       this.write(reply);
     } catch (error) {
@@ -464,7 +499,12 @@ export async function initializeCodexAppServer(
         `and ORCA runs this driver only with Codex ${Object.keys(CODEX_APP_SERVER_PINNED).join(", ")}. Install a supported Codex.`,
       { version: version ?? null, supported: Object.keys(CODEX_APP_SERVER_PINNED) },
     );
-  const missing = (options.requiredMethods ?? []).filter((m) => !pinned.clientRequests.includes(m));
+  // An experimental method counts only when the session asked for the experimental API.
+  const offered =
+    options.experimentalApi === true
+      ? [...pinned.clientRequests, ...pinned.experimentalClientRequests]
+      : pinned.clientRequests;
+  const missing = (options.requiredMethods ?? []).filter((m) => !offered.includes(m));
   if (missing.length > 0)
     throw refuse(
       "NOT_SUPPORTED",

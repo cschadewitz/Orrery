@@ -1198,3 +1198,72 @@ describe("resuming a thread", () => {
     ).toEqual(["tool_call", "tool_call_update"]);
   });
 });
+
+describe("a restart on the exec gate route (#1171)", () => {
+  const EXECUTOR = { url: "ws://127.0.0.1:41000/", bearerToken: "T".repeat(43) };
+  const GATE = [{ environmentId: "orca-gate", cwd: CWD, runtimeWorkspaceRoots: [CWD] }];
+  const gated = (i: number, over: Record<string, Responder> = {}): Record<string, Responder> => ({
+    ...BASE,
+    "environment/add": () => ({}),
+    "environment/status": () => ({ status: "ready" }),
+    "thread/start": () => thread("thr_1", { thread: { id: "thr_1", environments: GATE } }),
+    "thread/resume": (msg) => {
+      const id = msg.params!["threadId"] as string;
+      return thread(id, { thread: { id, environments: GATE } });
+    },
+    ...(i === 0
+      ? {
+          "turn/start": (_m, proc) => (setImmediate(() => proc.crash()), { turn: { id: "t0", status: "inProgress" } }),
+        }
+      : {}),
+    ...over,
+  });
+
+  it("attaches the gate to the replacement before it resumes the thread on the gate alone", async () => {
+    const s = scriptedHost((i) => gated(i));
+    const session = await open(s.host, { executor: EXECUTOR, executorReadyMs: 200 });
+    await expect(session.prompt("one")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(session.prompt("two")).resolves.toMatchObject({ stopReason: "end_turn" });
+    const m = methods(s.procs[1]!);
+    expect(m.indexOf("environment/add")).toBeGreaterThan(m.indexOf("account/read"));
+    expect(m.indexOf("environment/status")).toBeLessThan(m.indexOf("thread/resume"));
+    expect(s.procs[1]!.received.find((x) => x.method === "thread/resume")?.params).toMatchObject({
+      environments: [{ environmentId: "orca-gate", cwd: CWD }],
+    });
+    await session.close();
+  });
+
+  it("ends the session when the replacement cannot attach the gate, resuming nothing", async () => {
+    const s = scriptedHost((i) =>
+      gated(i, i === 1 ? { "environment/status": () => ({ status: "disconnected" }) } : {}),
+    );
+    const session = await open(s.host, { executor: EXECUTOR, executorReadyMs: 50 });
+    await expect(session.prompt("one")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(session.prompt("two")).rejects.toThrow(/not ready in time/);
+    expect(methods(s.procs[1]!)).not.toContain("thread/resume");
+    await expect(session.prompt("three")).rejects.toThrow(/not ready in time/);
+    expect(s.spawnAgent).toHaveBeenCalledTimes(2);
+    await session.close();
+  });
+
+  it("ends the session when the replacement resumes the thread on another environment", async () => {
+    const s = scriptedHost((i) =>
+      gated(
+        i,
+        i === 1
+          ? {
+              "thread/resume": (msg) => {
+                const id = msg.params!["threadId"] as string;
+                return thread(id, { thread: { id, environments: [{ ...GATE[0], environmentId: "local" }] } });
+              },
+            }
+          : {},
+      ),
+    );
+    const session = await open(s.host, { executor: EXECUTOR, executorReadyMs: 200 });
+    await expect(session.prompt("one")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(session.prompt("two")).rejects.toThrow(/not the gate's/);
+    expect(methods(s.procs[1]!)).not.toContain("turn/start");
+    await session.close();
+  });
+});

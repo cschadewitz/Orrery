@@ -301,5 +301,53 @@ describe("the live session section (#1144, #1181)", () => {
         },
       ]);
     });
+
+    it("sends a person's guidance (#1174), shows where it went, and empties the box", async () => {
+      mount();
+      fake.script({
+        ...answering({
+          ...CODEX,
+          kinds: ["model", "effort", "steer"],
+          diagnostics: { ...CODEX.diagnostics, turnRunning: true },
+        }),
+        "runs.controlSession": () => ({
+          ok: true as const,
+          result: { record: "guidance sent into the running turn", asOf: AS_OF },
+        }),
+      });
+      const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Guidance" });
+      const send = within(section()).getByRole("button", { name: "Send guidance" });
+      expect(send.getAttribute("aria-disabled")).toBe("true");
+      expect(within(section()).getByText("Goes into the running turn.")).toBeTruthy();
+      fireEvent.change(box, { target: { value: "  check the failing test first " } });
+      fireEvent.click(send);
+      await within(section()).findByText("Guidance sent into the running turn.");
+      expect(calls("runs.controlSession").map((c) => c.params)).toEqual([
+        {
+          runId: "run-parent",
+          stepRunId: "s-live",
+          sessionId: "sess_codex",
+          control: { kind: "steer", text: "check the failing test first" },
+        },
+      ]);
+      await waitFor(() => expect(box.value).toBe(""));
+    });
+
+    it("offers no guidance box when the session does not take guidance, and refuses guidance too long to send", async () => {
+      mount();
+      fake.script(answering({ ...CODEX, kinds: ["model", "effort", "steer"] }));
+      const box = await screen.findByRole("textbox", { name: "Guidance" });
+      expect(within(section()).getByText("Goes first in the step's next prompt.")).toBeTruthy();
+      fireEvent.change(box, { target: { value: "é".repeat(8193) } });
+      expect(await within(section()).findByText(/Too long: guidance is at most 16,384 bytes/)).toBeTruthy();
+      expect(within(section()).getByRole("button", { name: "Send guidance" }).getAttribute("aria-disabled")).toBe(
+        "true",
+      );
+      cleanup();
+      mount();
+      fake.script(answering(CODEX));
+      await screen.findByRole("combobox", { name: "Model" });
+      expect(screen.queryByRole("textbox", { name: "Guidance" })).toBeNull();
+    });
   });
 });

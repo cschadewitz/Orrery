@@ -49,6 +49,8 @@ import {
   systemClock,
   type AgentSpec,
   type Clock,
+  type ElicitationAnswer,
+  type ElicitationForm,
   type JudgedDecision,
   type Logger,
   type PermissionExplanation,
@@ -76,6 +78,7 @@ import {
 } from "./codex-app-server.js";
 import {
   CodexAppServerClient,
+  CodexGuardedResult,
   CodexRpcError,
   initializeCodexAppServer,
   stdioLineTransport,
@@ -112,6 +115,16 @@ import {
   type CodexPolicyAsk,
 } from "./codex-app-server-asks.js";
 import {
+  CODEX_QUESTION_FLAGS,
+  CODEX_QUESTION_METHOD,
+  codexMcpForm,
+  codexMcpFormResponse,
+  codexQuestionCall,
+  codexQuestionForm,
+  codexQuestionResponse,
+  isCodexMcpToolCallAsk,
+} from "./codex-app-server-questions.js";
+import {
   codexForeignMcpServer,
   codexForeignMcpServers,
   codexMcpServersConfig,
@@ -134,6 +147,15 @@ import type {
   LiveSessionControls,
   LiveSessionDiagnostics,
 } from "./live-controls.js";
+import {
+  attachCodexGateEnvironment,
+  CODEX_GATE_ENVIRONMENT,
+  CODEX_GATE_METHODS,
+  codexGateEnvironments,
+  codexGateThreadProblem,
+  isCodexGateEnvironment,
+  type CodexAppServerExecutor,
+} from "./codex-app-server-exec-gate.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
 import { judgedLane, judgedMcpLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
@@ -162,6 +184,8 @@ import {
 import {
   codexConfigCheck,
   codexSessionFlags,
+  codexWorkspaceOverlap,
+  codexWorkspaceRoots,
   codexWritableRoots,
   codexWritableRootsProblem,
   type CodexThreadPolicy,
@@ -212,6 +236,17 @@ export interface OpenCodexAppServerSessionOptions {
     invocation?: PermissionInvocation,
     judged?: JudgedDecision,
   ) => Promise<string | undefined>;
+  /**
+   * Puts Codex's questions and an MCP server's own form to a person (#1170), as `askElicitation`
+   * does on the ACP route (#1133): ORCA's checked form, undefined for no answer. Given, Codex is
+   * offered its question tool outside Plan mode; absent, every question is answered with nothing
+   * and every form declined. ORCA's policy, its rules and the judge never answer one.
+   */
+  askElicitation?: (
+    form: ElicitationForm,
+    invocation: PermissionInvocation,
+    about: { toolCallId?: string },
+  ) => Promise<ElicitationAnswer | undefined>;
   /** Permission sidecars layered under the agent's configured rules, as on the ACP route. */
   permissionFiles?: readonly string[];
   /** ORCA's own files, which no ask Codex makes may reach whatever the policy says (C4-01). */
@@ -295,10 +330,22 @@ export interface OpenCodexAppServerSessionOptions {
   resumeThreadId?: string;
   /** Fail the open when the thread cannot be resumed, instead of starting a new one. */
   requireContextRecovery?: boolean;
+  /**
+   * Branch an earlier thread instead of starting one (#1175, `thread/fork`): the new thread keeps
+   * the source's turns up to and including `fork.at` (all of them when absent) and goes on
+   * independently of it. Not with `resumeThreadId`. A fork never works in the source's
+   * workspace, and one Codex cannot open is refused, never turned into a fresh thread.
+   */
+  fork?: CodexFork;
   /** Whether the session resumed the thread or started a new one, and why. */
   onSessionContinuity?: (state: CodexSessionContinuity) => void;
   /** Overrides the crash-loop budget for restarting an app-server that exited. */
   recovery?: Partial<CodexRecoveryLimits>;
+  /**
+   * For tests: called once a person's answer to a question or form has been handed to the
+   * transport, just before it is checked a last time and written (#1170).
+   */
+  beforeAnswerWrite?: (method: string) => void;
   /** For tests: how the restart backoff waits. */
   sleep?: (ms: number) => Promise<void>;
   /** For tests: how long each stop signal waits for the process to exit (default 2 s). */
@@ -315,6 +362,15 @@ export interface OpenCodexAppServerSessionOptions {
    * starts or resumes on it. The context file's environment must reach Codex through `env`.
    */
   nativeToolHook?: CodexAppServerHook;
+  /**
+   * ORCA's exec gate as the thread's only executor (#1171): attached with `environment/add` to
+   * each app-server ORCA starts, and ready, before a thread starts or resumes on it; every
+   * thread names it alone in `environments`. Codex's experimental API is asked for. The
+   * caller owns the gate and its executor, and closes them after the session.
+   */
+  executor?: CodexAppServerExecutor;
+  /** For tests: how long Codex has to report the gate's environment ready. */
+  executorReadyMs?: number;
   /** For tests: how the Codex executable is checked before ORCA starts it (#1162). */
   imageFile?: (path: string) => Promise<ImageIdentity | { error: string }>;
   /** For tests: how the image of the app-server ORCA started is attested (#1162). */
@@ -339,6 +395,79 @@ export interface OpenCodexAppServerSessionOptions {
   remoteHeartbeat?: CodexSshHeartbeat;
   /** For tests: this machine's kernel, mount namespace and mounts, compared with an SSH host's (#1166). */
   remoteLocalView?: () => CodexSshView | undefined;
+}
+
+/** What a fork branches (#1175): an earlier thread, at one of its turns. */
+export interface CodexFork {
+  /** The `acpSessionId` (Codex thread id) of the session to branch. */
+  sessionId: string;
+  /**
+   * The turn the fork keeps history up to, inclusive: a `forkPoint` the source reported.
+   * Required: it is the fixed boundary of what the fork inherits and of what `authorize` approves.
+   */
+  at: string;
+  /** The workspace the source session worked in. The fork must work somewhere else. */
+  sourceCwd: string;
+  /**
+   * Every root the source could write beside its cwd: its `workspaceRoots`. No fork is opened
+   * without them, and none whose own workspace meets one of them.
+   */
+  sourceRoots: readonly string[];
+  /**
+   * The caller's check, against current authority, that the session being opened may read
+   * everything in the source's history up to `boundary.at` (what the source was given, its
+   * secrets included). Called before the app-server starts, again right before Codex is asked
+   * to copy the history, and again before any of it is published. Throwing refuses the fork.
+   */
+  authorize: (boundary: { sessionId: string; at: string }) => Promise<void>;
+}
+
+/**
+ * Refuses a fork ORCA cannot open as asked (#1175), before anything starts: a resume asked for
+ * as well, an empty source or fork point, source roots ORCA was not given, or a workspace that
+ * cannot be resolved or that meets the source's (two sessions must never write the same files).
+ */
+export function codexForkRefusal(
+  agentId: string,
+  opts: { cwd: string; resumeThreadId?: string | undefined; fork: CodexFork },
+): OrcaError | undefined {
+  const refuse = (why: string, forkRefusal: string) =>
+    new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Codex thread: ${why}`, { agentId, forkRefusal });
+  const fork = opts.fork;
+  if (opts.resumeThreadId?.trim()) return refuse("a session is either resumed or forked, not both", "resume-and-fork");
+  if (!fork.sessionId.trim()) return refuse("the source has no thread id", "source-id");
+  if (typeof fork.at !== "string" || !fork.at.trim())
+    return refuse("a fork needs the fixed turn it keeps history up to", "fork-point");
+  if (!fork.sourceRoots.length)
+    return refuse("ORCA does not know where the source could write", "unknown-source-roots");
+  return codexForkWorkspaceRefusal(agentId, [opts.cwd], fork);
+}
+
+/** The caller's history authority for a fork (#1175), asked for the fork's fixed boundary; a refusal is the fork's. */
+async function authorizeFork(agentId: string, fork: CodexFork): Promise<void> {
+  try {
+    await fork.authorize({ sessionId: fork.sessionId, at: fork.at });
+  } catch (error) {
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `agent ${agentId}: cannot fork a Codex thread: the session is not allowed everything in the source's history`,
+      { agentId, forkRefusal: "history-authority", ...(error instanceof OrcaError ? { cause: error.code } : {}) },
+    );
+  }
+}
+
+/** The fork's workspace against the source's, as `codexForkRefusal` checks it. */
+function codexForkWorkspaceRefusal(agentId: string, ours: readonly string[], fork: CodexFork): OrcaError | undefined {
+  const problem = codexWorkspaceOverlap(ours, [fork.sourceCwd, ...fork.sourceRoots]);
+  if (problem === undefined) return undefined;
+  const unverified = problem.startsWith("ORCA could not resolve");
+  return new OrcaError(
+    "CONFIG_INVALID",
+    `agent ${agentId}: cannot fork a Codex thread: ${
+      unverified ? problem : "a fork works in its own workspace, never in or around the one it branched from"
+    }`,
+    { agentId, forkRefusal: unverified ? "unverified-workspace" : "shared-workspace" },
+  );
 }
 
 /** As `SessionContinuity` on the ACP route: the thread was resumed, or a new one started. */
@@ -388,6 +517,8 @@ interface Connection {
   accountUpdated?: boolean;
   /** Codex reported a thread on this connection connected to an environment other than `local`. */
   foreignEnvironment?: boolean;
+  /** Codex reported ORCA's gate, the thread's only executor, disconnected (#1171). */
+  executorLost?: boolean;
   /** The verified Codex version whose image ORCA attested for this process (#1162). */
   imageVersion?: string;
   /** The agent's MCP servers as this process's threads are given them, secrets filled (#1163). */
@@ -425,6 +556,8 @@ export async function codexThreadHistory(
   client: CodexAppServerClient,
   threadId: string,
   agentId: string,
+  /** Filled with the thread's turn ids, oldest first (#1175). */
+  turnIds?: string[],
 ): Promise<acp.SessionUpdate[]> {
   const updates: acp.SessionUpdate[] = [];
   const malformed = (what: string) =>
@@ -442,6 +575,10 @@ export async function codexThreadHistory(
     if (!isObject(answer) || !Array.isArray(answer.data)) throw malformed("no list of turns");
     for (const turn of answer.data as unknown[]) {
       if (!isObject(turn) || !Array.isArray(turn.items)) throw malformed("a turn without its items");
+      if (turnIds) {
+        if (typeof turn.id !== "string" || !turn.id) throw malformed("a turn without its id");
+        turnIds.push(turn.id);
+      }
       for (const item of turn.items as unknown[]) {
         const problem = codexItemProblem(item);
         if (problem) throw malformed(problem);
@@ -1128,6 +1265,15 @@ function codexImageRefusal(
 }
 
 /**
+ * Whether an environment name would give Codex an executor of its own choosing (#1171 review):
+ * `CODEX_EXEC_SERVER_URL` and the `CODEX_EXEC_SERVER_NOISE_*` relay settings Codex 0.171.0 reads,
+ * matched as a prefix and case-insensitively so a later setting of the same family counts too.
+ */
+export function isCodexExecutorOverride(name: string): boolean {
+  return name.toUpperCase().startsWith("CODEX_EXEC_SERVER_");
+}
+
+/**
  * Open a Codex app-server session. Refused unless the spec asks for the driver and the host is
  * ORCA's own or an SSH host (#1166); every failure after the process starts stops it, with its
  * exit attached.
@@ -1151,6 +1297,23 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         `ORCA admits the hook against a process on its own machine and cannot attest it on another. Run the agent on ORCA's own machine, or without the hook.`,
       { agentId: agent.id, host: remote.id, reason: "codex-remote-hook" },
     );
+  // Codex's executor is chosen by ORCA alone (#1171 review): its own on this route, or ORCA's gate
+  // on the exec gate route. Codex reads another one from its environment (CODEX_EXEC_SERVER_URL,
+  // and the CODEX_EXEC_SERVER_NOISE_* relay settings in 0.171.0), so any CODEX_EXEC_SERVER_*
+  // name in what Codex would be started with (a secret reference's name included) refuses the
+  // session first, before a secret is read or anything is checked or started. On this machine
+  // Codex inherits ORCA's own environment, so that counts too.
+  const executorOverride = Object.keys({
+    ...(remote ? {} : process.env),
+    ...agent.env,
+    ...(opts.env ?? {}),
+  }).find(isCodexExecutorOverride);
+  if (executorOverride)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: ${executorOverride} is set for Codex, which would give it an executor ORCA did not choose; unset it`,
+      { agentId: agent.id, name: executorOverride, reason: "codex-exec-server-override" },
+    );
   const policy = opts.thread as Partial<CodexThreadPolicy> | undefined;
   // Codex 0.171.0 refuses approval_policy="untrusted" at startup, so on-request is the only
   // policy under which Codex asks before it acts outside its sandbox (#1269).
@@ -1164,13 +1327,28 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       `agent ${agent.id}: a Codex app-server session needs the approval policy on-request (Codex no longer supports untrusted) and a sandbox (read-only or workspace-write)`,
       { agentId: agent.id },
     );
-  if (opts.requireContextRecovery && !opts.resumeThreadId?.trim()) throw codexRecoveryFailure("missing-thread-id");
+  // Codex 0.171.0's thread/fork takes no `environments`, so a fork could not be bound to ORCA's
+  // gate (#1171): on the exec gate route a fork is refused before anything starts.
+  if (opts.fork && opts.executor)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: a fork is not supported on the exec gate route, since Codex cannot be told to fork onto ORCA's gate`,
+      { agentId: agent.id, reason: "codex-gate-fork" },
+    );
+  if (opts.fork) {
+    const refusal = codexForkRefusal(agent.id, { cwd: opts.cwd, resumeThreadId: opts.resumeThreadId, fork: opts.fork });
+    if (refusal) throw refusal;
+    // Before anything starts: may this session read the source's history up to the boundary?
+    await authorizeFork(agent.id, opts.fork);
+  } else if (opts.requireContextRecovery && !opts.resumeThreadId?.trim())
+    throw codexRecoveryFailure("missing-thread-id");
   /**
    * Whether the handshake asks for Codex's experimental API: the one session-level switch for
    * every feature that needs it. ORCA's own tools do (#1173): thread/start refuses dynamic
-   * tools without it in 0.171.0.
+   * tools without it in 0.171.0. So does the exec gate (#1171): environment/add, environment/status
+   * and thread/start `environments` are experimental.
    */
-  const experimentalApi = opts.orcaTools !== undefined;
+  const experimentalApi = opts.orcaTools !== undefined || opts.executor !== undefined;
   // ORCA's read runs on ORCA's host, outside Codex's sandbox (#1173): only explicitly admitted,
   // and never without its durable record.
   if (opts.orcaTools?.read && !opts.recordFsOperation)
@@ -1196,6 +1374,24 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       `agent ${agent.id}: a read-only Codex app-server session starts no MCP server, and this one names ${agent.mcpServers.length}`,
       { agentId: agent.id, reason: "codex-read-only-mcp" },
     );
+  // On the exec gate route (#1171) the gate is the only executor, attached per thread. MCP
+  // servers run beside Codex, not through the gate, so none is started on this route. Refused
+  // here, before a secret is read or anything starts.
+  if (opts.executor) {
+    // The gate listens on this machine's loopback: a Codex on an SSH host (#1166) cannot reach it.
+    if (remote)
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${agent.id}: the exec gate route runs only on ORCA's own machine, and this session is on SSH host ${remote.id}`,
+        { agentId: agent.id, host: remote.id, reason: "codex-gate-remote" },
+      );
+    if (agent.mcpServers.length > 0)
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${agent.id}: on the exec gate route Codex starts no MCP server, since its calls would not pass ORCA's gate, and this agent names ${agent.mcpServers.length}`,
+        { agentId: agent.id, reason: "codex-gate-mcp" },
+      );
+  }
   const secretPlan = planSessionSecrets(opts.host, agent, opts.secrets);
   // Secrets are read where the agent runs, and reported back for redaction, on the ACP route's
   // SSH launch only; this route does not carry them to another machine yet.
@@ -1205,6 +1401,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       `agent ${agent.id}: with driver: codex-app-server, secret references are not carried to SSH host ${remote.id}. ` +
         `Set the values in the Codex login's own environment there, or run the agent on ORCA's own machine.`,
       { agentId: agent.id, host: remote.id, reason: "codex-remote-secret" },
+    );
+  // Nor may a secret deliver one (already refused above by its name; kept for a plan that adds names).
+  const secretOverride = secretPlan.deliveries.flatMap((d) => d.env).find(isCodexExecutorOverride);
+  if (secretOverride)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: ${secretOverride} cannot come from a secret, since it would give Codex an executor ORCA did not choose`,
+      { agentId: agent.id, name: secretOverride, reason: "codex-exec-server-override" },
     );
   // Codex's PATH decides which bubblewrap it runs (#1286): ORCA checks the PATH it starts
   // Codex with, so no secret may set it. Refused before any value is read.
@@ -1225,7 +1429,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       throw redactError(error, values);
     });
 
-  const sessionFlags = [...codexSessionFlags(opts.thread), ...(opts.nativeToolHook?.sessionFlags ?? [])];
+  const sessionFlags = [
+    ...codexSessionFlags(opts.thread),
+    // Codex's question tool is offered only where somebody can be asked (#1170).
+    ...(opts.askElicitation ? CODEX_QUESTION_FLAGS : []),
+    ...(opts.nativeToolHook?.sessionFlags ?? []),
+  ];
   // On an SSH host the command is found, resolved and checked by the host itself, at each start.
   const launch = remote
     ? { command: agent.command, args: [...agent.args, ...sessionFlags, CODEX_APP_SERVER_SUBCOMMAND] }
@@ -1329,8 +1538,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * A person's reasons for declining that are known not to have reached the turn they were
    * about (#1174): it ended first, or Codex answered the steer with an error. Each goes to the
    * model ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
+   * Guidance a step sent as a live control carries that step's `scope`: it is the step's own, and
+   * is dropped unsent when the step lets go of the session (`checkpoint().restore`).
    */
-  let undelivered: { text: string }[] = [];
+  let undelivered: { text: string; scope?: LiveControlScope }[] = [];
+  /**
+   * The session thread's turns, oldest first, as far as this session knows them (#1175): a
+   * resumed or forked thread's history, then each turn Codex took. A fork or a rewind names one.
+   */
+  let turnIds: string[] = [];
+  /** Set while a rewind is under way: no prompt starts meanwhile (#1175). */
+  let rewinding = false;
   /** Set once the session cannot take another prompt: Codex may still be running a turn. */
   let broken: OrcaError | undefined;
   /** The account the session started on, which every later answer is compared to. */
@@ -1677,6 +1895,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       changes: itemId ? turn.fileChanges.get(`${askTurn}\0${itemId}`) : undefined,
       mcpCalls: turn.mcpCalls.values(),
       mcpServers: mcpNames,
+      ...(opts.executor ? { environment: CODEX_GATE_ENVIRONMENT } : {}),
     });
     if (mapping.target && (mapping.target.threadId !== from || mapping.target.turnId !== askTurn))
       return respond("decline", "not-the-live-turn");
@@ -1937,6 +2156,220 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
+   * Puts a form to a person for the live turn on `c` (#1170): Codex's question or an MCP
+   * server's own form, from the thread `from` and its turn `askTurn`, which must be this
+   * session's live turn or a subagent turn running for it (#1183). Undefined is no answer: nobody
+   * to ask, the turn moved on, Codex withdrew the request (`withdrawn`), the originating call
+   * ended (`bound`), or `waitMs` ran out. Only `opts.askElicitation` answers; ORCA's policy, its
+   * rules and the judge are never consulted.
+   *
+   * A person's answer keeps its authority only while all of that still holds: `valid` says so,
+   * and the client checks it again in the same tick it writes the answer (`CodexGuardedResult`),
+   * so a request retired after the person answered gets the no-answer result instead.
+   */
+  const askForm = async (
+    c: Connection,
+    from: string,
+    askTurn: string,
+    form: ElicitationForm,
+    about: { toolCallId?: string },
+    withdrawn: AbortSignal,
+    bound: () => boolean = () => true,
+    waitMs?: number,
+  ): Promise<{ answer: ElicitationAnswer | undefined; why: string; valid: () => boolean }> => {
+    const none = (why: string) => ({ answer: undefined, why, valid: () => false });
+    const turn = active;
+    if (conn !== c || !turn || turn.cancelReason || turn.asks.signal.aborted || closing || isBroken())
+      return none("no-live-turn");
+    if (!turn.turnId) await turn.turnIdKnown;
+    const live = () =>
+      conn === c && active === turn && !turn.cancelReason && !turn.asks.signal.aborted && !closing && !isBroken();
+    if (!live() || !turn.turnId) return none("no-live-turn");
+    // A code review is unattended and read-only (#1176): nobody is asked anything during one.
+    if (turn.review) return none("review");
+    const sub = from !== threadId ? subagents.get(from) : undefined;
+    if (
+      from === threadId
+        ? askTurn !== turn.turnId
+        : !sub?.turnId || sub.rootTurnId !== turn.turnId || sub.turnId !== askTurn
+    )
+      return none("not-the-live-turn");
+    const childLive = sub?.turnLive?.signal;
+    if (childLive?.aborted || cancelledTurns.has(askTurn)) return none("not-the-live-turn");
+    if (withdrawn.aborted) return none("withdrawn");
+    if (!bound()) return none("call-ended");
+    if (!opts.askElicitation) return none("no-answerer");
+    // A non-blocking question is answered with nothing once its time runs out, as Codex's own
+    // terminal UI does; the person's open question is withdrawn with it.
+    const expired = new AbortController();
+    const timer = waitMs !== undefined ? setTimeout(() => expired.abort(), waitMs) : undefined;
+    const signals = [turn.asks.signal, expired.signal, withdrawn, ...(childLive ? [childLive] : [])];
+    const invocation: PermissionInvocation = {
+      sessionId: id,
+      turnId: turn.turnId,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any(signals),
+    };
+    const valid = () =>
+      live() &&
+      !invocation.signal.aborted &&
+      !cancelledTurns.has(askTurn) &&
+      (!sub || (sub.turnId === askTurn && sub.rootTurnId === turn.turnId)) &&
+      bound();
+    try {
+      const answer = await new Promise<ElicitationAnswer | undefined>((resolve, reject) => {
+        const signal = invocation.signal;
+        if (signal.aborted) return resolve(undefined);
+        const abort = () => resolve(undefined);
+        signal.addEventListener("abort", abort, { once: true });
+        opts.askElicitation!(form, invocation, about).then(
+          (a) => {
+            signal.removeEventListener("abort", abort);
+            resolve(a);
+          },
+          (error: unknown) => {
+            signal.removeEventListener("abort", abort);
+            reject(error instanceof Error ? error : new Error("question callback failed", { cause: error }));
+          },
+        );
+      });
+      if (expired.signal.aborted) return none("timed-out");
+      if (withdrawn.aborted) return none("withdrawn");
+      if (!answer || !valid()) return none(answer ? "turn-ended" : "unanswered");
+      return { answer, why: answer.action, valid };
+    } catch (error) {
+      // As for a permission ask: a host that cannot hold or record the question fails the turn;
+      // a late rejection of a retired one fails nothing.
+      if (valid()) {
+        turn.fail(error as Error);
+        requestCancel("question callback failed");
+      }
+      return none("ask-failed");
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  /**
+   * Codex's `request_user_input` call (#1170): its questions as one form for a person, answered
+   * in Codex's own shape. Anything but a person's answer (a decline, no answer, a question ORCA
+   * does not show, a turn that ended) answers nothing, which Codex tells the model. The answer
+   * is bound to this request and its turn up to the moment it is written.
+   */
+  const answerQuestion = async (c: Connection, params: unknown, withdrawn: AbortSignal): Promise<unknown> => {
+    const call = codexQuestionCall(params);
+    const done = (why: string, title = "Codex asks") => {
+      opts.onPermission?.({ title, decision: `codex-question:${why}` });
+      logger.debug("Codex question answered", { why });
+    };
+    if ("problem" in call) {
+      done("refused");
+      logger.warn("Codex asked a question ORCA cannot read; it is answered with nothing", { why: call.problem });
+      return codexQuestionResponse([], undefined);
+    }
+    const nothing = codexQuestionResponse(call.questions, undefined);
+    const checked = codexQuestionForm(call.questions);
+    if ("refused" in checked) {
+      done("refused");
+      logger.warn("Codex asked a question ORCA does not show; it is answered with nothing", { why: checked.refused });
+      return nothing;
+    }
+    const { answer, why, valid } = await askForm(
+      c,
+      call.threadId,
+      call.turnId,
+      checked.form,
+      { toolCallId: call.itemId },
+      withdrawn,
+      undefined,
+      call.waitMs,
+    );
+    done(why);
+    if (!answer) return nothing;
+    return new CodexGuardedResult(codexQuestionResponse(call.questions, answer), nothing, valid);
+  };
+
+  /**
+   * An MCP server's own form (#1170), from a server ORCA configured, put to a person in the
+   * live turn. The form names no call, so it is bound to the one call of that server Codex
+   * started in that turn and has not finished: with none, or several (which one asks is
+   * unknown), it is declined unasked, and the answer is given only while that very call runs.
+   * One ORCA does not show is declined, nobody asked; no answer is a cancel.
+   */
+  const answerMcpForm = async (c: Connection, params: unknown, withdrawn: AbortSignal): Promise<unknown> => {
+    const call = codexMcpForm(params, mcpNames);
+    const done = (why: string, title: string) => {
+      opts.onPermission?.({ title, decision: `mcp-question:${why}` });
+      logger.debug("MCP server's form answered", { why });
+    };
+    if ("refused" in call) {
+      done("refused", "MCP server form");
+      logger.warn("an MCP server asked for a form ORCA does not show; it is declined", { why: call.refused });
+      return codexMcpFormResponse("decline");
+    }
+    const title = `${call.serverName}: form`;
+    const turn = active;
+    const calls = turn
+      ? [...turn.mcpCalls.entries()].filter(([, m]) => m.turnId === call.turnId && m.server === call.serverName)
+      : [];
+    if (calls.length !== 1) {
+      done("refused", title);
+      logger.warn(
+        calls.length === 0
+          ? "an MCP server asked for a form outside any call of its own; it is declined"
+          : "an MCP server asked for a form while several of its calls run; which one asks is unknown, so it is declined",
+        { server: call.serverName },
+      );
+      return codexMcpFormResponse("decline");
+    }
+    const [key, source] = calls[0]!;
+    const bound = () => active === turn && turn!.mcpCalls.get(key) === source;
+    const { answer, why, valid } = await askForm(c, call.threadId, call.turnId, call.form, {}, withdrawn, bound);
+    done(why, title);
+    const cancel = codexMcpFormResponse(undefined);
+    if (!answer) return cancel;
+    return new CodexGuardedResult(codexMcpFormResponse(answer), cancel, valid);
+  };
+
+  /** Codex's requests to a person still open on each connection, by request id: Codex can withdraw one. */
+  const openForms = new WeakMap<Connection, Map<string | number, AbortController>>();
+  const formRequest = (
+    c: Connection,
+    requestId: string | number,
+    handle: (withdrawn: AbortSignal) => Promise<unknown>,
+  ): Promise<unknown> => {
+    let open = openForms.get(c);
+    if (!open) openForms.set(c, (open = new Map()));
+    const withdrawn = new AbortController();
+    open.set(requestId, withdrawn);
+    const forget = () => {
+      if (open.get(requestId) === withdrawn) open.delete(requestId);
+    };
+    return handle(withdrawn.signal).then(
+      (result) =>
+        result instanceof CodexGuardedResult
+          ? new CodexGuardedResult(result.value, result.fallback, () => {
+              forget();
+              return !withdrawn.signal.aborted && result.valid();
+            })
+          : (forget(), result),
+      (error: unknown) => {
+        forget();
+        throw error;
+      },
+    );
+  };
+  /** Codex says it resolved a request itself (`serverRequest/resolved`): a person's answer to it no longer counts. */
+  const formWithdrawn = (c: Connection, params: unknown) => {
+    if (!isObject(params) || typeof params.threadId !== "string")
+      throw new PayloadProblem("a resolved request without its thread");
+    const requestId = params.requestId;
+    if (typeof requestId !== "string" && !(typeof requestId === "number" && Number.isSafeInteger(requestId)))
+      throw new PayloadProblem("a resolved request without its id");
+    openForms.get(c)?.get(requestId)?.abort();
+  };
+
+  /**
    * Hands the turn a person's words with `turn/steer`, bound to that turn's id (#1174). A turn
    * that ended, or that Codex will not steer (a review or a compaction: Codex answers with an
    * error), gets them with the next prompt instead. A steer whose outcome is unknown (no answer
@@ -1947,11 +2380,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * Holds a person's words for the next prompt (#1174), unless `stopped` (the caller's own check
    * of its cancel and of the session) says the call ended first: then nothing is held.
    */
-  const holdForNext = (text: string, why: string, stopped?: () => OrcaError | undefined): SteerResult => {
+  const holdForNext = (
+    text: string,
+    why: string,
+    stopped?: () => OrcaError | undefined,
+    scope?: LiveControlScope,
+  ): SteerResult => {
     const stop = stopped?.();
     if (stop) throw stop;
     logger.info("a person's words go with the next prompt", { agentId: agent.id, why });
-    undelivered.push({ text });
+    undelivered.push(scope ? { text, scope } : { text });
     return { outcome: "next-prompt", reason: why };
   };
   const steerTurn = async (
@@ -1960,9 +2398,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     turnId: string,
     text: string,
     stopped?: () => OrcaError | undefined,
+    scope?: LiveControlScope,
   ): Promise<SteerResult> => {
     if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken())
-      return holdForNext(text, "the turn ended", stopped);
+      return holdForNext(text, "the turn ended", stopped, scope);
     // The last check before the words go out: a call cancelled by now sends nothing.
     const stop = stopped?.();
     if (stop) throw stop;
@@ -1975,7 +2414,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       });
     } catch (error) {
       // Codex refused: the words did not reach the turn.
-      if (error instanceof CodexRpcError) return holdForNext(text, error.message, stopped);
+      if (error instanceof CodexRpcError) return holdForNext(text, error.message, stopped, scope);
       const why = error instanceof Error ? error.message : "steer failed";
       logger.warn("whether a person's words reached the turn is unknown; they are not sent again", {
         agentId: agent.id,
@@ -2546,16 +2985,33 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const lifetime = new AbortController();
     const client: CodexAppServerClient = new CodexAppServerClient(stdioLineTransport(proc.stdio()), {
       requestTimeoutMs: opts.requestTimeoutMs ?? 30_000,
+      ...(opts.beforeAnswerWrite ? { beforeAnswerWrite: opts.beforeAnswerWrite } : {}),
       onNotification: (method, params) => {
         // Noted for a connection not yet live too: it is not published until it is re-read.
         if (method === "account/updated") c.accountUpdated = true;
         // ORCA's checks read this machine's filesystem: a thread Codex connects anywhere else
         // (or a connection report ORCA cannot read) fences this connection, whether it is live,
         // opening or a replacement being resumed (#1154).
-        if (method === "thread/environment/connected" && codexEnvironmentForeign(params)) {
+        if (
+          method === "thread/environment/connected" &&
+          (opts.executor
+            ? codexEnvironmentProblem(params) !== undefined || !isCodexGateEnvironment(params)
+            : codexEnvironmentForeign(params))
+        ) {
           c.foreignEnvironment = true;
           if (conn === c && open) {
             const error = foreignEnvironmentRefusal();
+            active?.fail(error);
+            breakSession(error);
+          }
+        }
+        // The gate's environment disconnecting leaves the thread with no executor (#1171): the
+        // turn in progress fails and the session ends, and nothing is tried elsewhere. Any
+        // other disconnect report is about an environment no thread of ORCA's runs on.
+        if (opts.executor && method === "thread/environment/disconnected" && isCodexGateEnvironment(params)) {
+          c.executorLost = true;
+          if (conn === c && open) {
+            const error = executorLostRefusal();
             active?.fail(error);
             breakSession(error);
           }
@@ -2584,6 +3040,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           else logger.debug("MCP server status", { ...status });
           opts.onMcpServerStatus?.(status);
         }
+        // Codex retired one of its requests itself: a person's answer to it is not sent (#1170).
+        if (method === "serverRequest/resolved")
+          try {
+            formWithdrawn(c, params);
+          } catch (error) {
+            if (!(error instanceof PayloadProblem)) throw error;
+            client.closeOnProtocolError(`a ${method} notification with ${error.message}`);
+            return;
+          }
         if (conn !== c) return;
         try {
           onNotification(method, params);
@@ -2594,7 +3059,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       },
       // Command, file change and permission asks go through ORCA's policy (#1159). The legacy
       // v1 approvals are declined; anything else is refused.
-      onServerRequest: async (method, params) => {
+      onServerRequest: async (method, params, request) => {
+        // Codex's questions and an MCP server's own form go to a person, never the policy (#1170).
+        if (method === CODEX_QUESTION_METHOD)
+          return formRequest(c, request.id, (withdrawn) => answerQuestion(c, params, withdrawn));
+        if (method === "mcpServer/elicitation/request" && !isCodexMcpToolCallAsk(params))
+          return formRequest(c, request.id, (withdrawn) => answerMcpForm(c, params, withdrawn));
         if (isCodexPolicyAsk(method)) return answerAsk(c, method, params);
         // ORCA's own tools (#1173): run by ORCA, each call decided as its tool says.
         if (method === "item/tool/call") return answerCodexOrcaTool(orcaTools?.(c), params);
@@ -2616,7 +3086,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       const { version } = await initializeCodexAppServer(client, {
         agentId: agent.id,
         orcaVersion: opts.orcaVersion ?? "0.0.0",
-        requiredMethods: CODEX_SESSION_METHODS,
+        requiredMethods: opts.executor ? [...CODEX_SESSION_METHODS, ...CODEX_GATE_METHODS] : CODEX_SESSION_METHODS,
         ...(experimentalApi ? { experimentalApi: true } : {}),
       });
       if (version !== imageVersion)
@@ -2660,6 +3130,28 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         const late = stopped();
         if (late) throw late;
       }
+      // ORCA's gate, the only executor the thread will have (#1171), is attached to this very
+      // process and reported ready before any thread starts or resumes on it. A restart whose
+      // gate cannot be attached ends the session: nothing falls back to Codex's own.
+      if (opts.executor) {
+        const before = stopped();
+        if (before) throw before;
+        try {
+          await attachCodexGateEnvironment(client, opts.executor, {
+            agentId: agent.id,
+            signal: lifetime.signal,
+            readyMs: opts.executorReadyMs,
+          });
+        } catch (error) {
+          const why = stopped();
+          if (why) throw why;
+          if (lifetime.signal.aborted) throw client.closed ?? error;
+          if (replacement && error instanceof OrcaError && error.code === "NOT_SUPPORTED") breakSession(error);
+          throw error;
+        }
+        const late = stopped();
+        if (late) throw late;
+      }
       return c;
     } catch (error) {
       // Codex stopped answering before the handshake finished. Its stderr may hold the user's
@@ -2691,7 +3183,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const refuse = (what: string, got: unknown) =>
       new OrcaError(
         "NOT_SUPPORTED",
-        `agent ${agent.id}: Codex ${method === "thread/start" ? "started" : "resumed"} the thread with ${what} ${JSON.stringify(got)}, not what ORCA asked for. ORCA refuses the session.`,
+        `agent ${agent.id}: Codex ${method === "thread/start" ? "started" : method === "thread/fork" ? "forked" : "resumed"} the thread with ${what} ${JSON.stringify(got)}, not what ORCA asked for. ORCA refuses the session.`,
         { agentId: agent.id, [what.replace(/ /g, "_")]: got ?? null },
       );
     if (want !== undefined && thread.id !== want) throw refuse("thread id", thread.id);
@@ -2706,6 +3198,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const roots = codexWritableRoots(t.sandbox, opts.cwd, remote ? remoteStart?.tmpdir : tmpdir);
     if (roots === undefined || sandbox !== SANDBOX_TYPES[opts.thread.sandbox])
       throw configRefusal(refuse("sandbox", sandbox));
+    if (opts.executor) {
+      const problem = codexGateThreadProblem(thread, opts.cwd, roots);
+      if (problem)
+        throw configRefusal(
+          new OrcaError(
+            "NOT_SUPPORTED",
+            `agent ${agent.id}: ${problem}. On the exec gate route ORCA's gate is the thread's only executor; ORCA refuses the session.`,
+            { agentId: agent.id, reason: "codex-gate-environment" },
+          ),
+        );
+    }
     // On an SSH host ORCA's protected files are this machine's: the roots there are checked
     // against them as here when the host shares this machine's view of its files; anything else
     // that can write is refused (`codexSshSeparation`).
@@ -2718,6 +3221,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
     return {
       id: thread.id,
+      workspace: codexWorkspaceRoots(t.sandbox, opts.cwd) ?? [opts.cwd],
       model: typeof t.model === "string" ? t.model : undefined,
       effort: typeof t.reasoningEffort === "string" ? t.reasoningEffort : null,
     };
@@ -2744,8 +3248,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   function foreignEnvironmentRefusal() {
     return new OrcaError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: Codex connected a thread to an environment other than this machine, whose filesystem ORCA's checks do not read; ORCA stops the session`,
+      opts.executor
+        ? `agent ${agent.id}: Codex connected a thread to an environment other than ORCA's gate, the only executor on this route; ORCA stops the session`
+        : `agent ${agent.id}: Codex connected a thread to an environment other than this machine, whose filesystem ORCA's checks do not read; ORCA stops the session`,
       { agentId: agent.id, reason: "codex-foreign-environment" },
+    );
+  }
+  function executorLostRefusal() {
+    return new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: Codex lost its connection to ORCA's gate, the thread's only executor; ORCA stops the session rather than run anything elsewhere`,
+      { agentId: agent.id, reason: "codex-executor-lost" },
     );
   }
   const configRefusals = new WeakSet<object>();
@@ -2809,6 +3322,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       await c.client.request("thread/resume", {
         threadId: want,
         ...policyParams(),
+        // The gate alone, again: a resumed thread is not trusted to keep what it had (#1171).
+        ...(opts.executor ? { environments: codexGateEnvironments(opts.cwd) } : {}),
         // Servers run per thread: a resumed thread is given ORCA's again (#1163).
         ...(c.mcpServers ? { config: { mcp_servers: c.mcpServers } } : {}),
         ...(model ? { model } : {}),
@@ -2818,6 +3333,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     );
 
   let configOptions: SessionConfigOption[] = [];
+  /** The workspace roots Codex reported for the thread at the open, checked (#1175). */
+  let workspaceRoots: readonly string[] = [opts.cwd];
   let model: string | undefined;
   let effort: string | null = null;
   let continuity: CodexSessionContinuity = { mode: "fresh", reason: "new" };
@@ -2844,11 +3361,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       // The environment fence, synchronously before the thread is resumed (and below, before
       // it is started, and before the session is published).
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
+      if (conn.executorLost) throw executorLostRefusal();
       try {
         opened = await resumeOn(conn, opts.resumeThreadId);
         threadId = opened.id;
         // History is part of the resume: a thread whose history cannot be read is not resumed.
-        for (const update of await codexThreadHistory(conn.client, threadId, agent.id)) emit(update);
+        const ids: string[] = [];
+        for (const update of await codexThreadHistory(conn.client, threadId, agent.id, ids)) emit(update);
+        turnIds = ids;
         continuity = { mode: "loaded", reason: "load-supported" };
       } catch (error) {
         // A closed connection is the open's own failure, never a failed resume to fall back from.
@@ -2863,6 +3383,56 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         continuity = { mode: "fresh", reason: "load-failed" };
       }
     }
+    if (opts.fork) {
+      const fork = opts.fork;
+      // Authority again, as it is now, right before Codex copies the history up to the boundary.
+      await authorizeFork(agent.id, fork);
+      if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
+      try {
+        // The fork's own cwd is named: without it the new thread would work in the source's.
+        opened = acceptThread(
+          "thread/fork",
+          await conn.client.request("thread/fork", {
+            threadId: fork.sessionId,
+            lastTurnId: fork.at,
+            ...policyParams(),
+            ...(conn.mcpServers
+              ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
+              : {}),
+            ...(agent.defaultModel ? { model: agent.defaultModel } : {}),
+            excludeTurns: true,
+          }),
+        );
+        threadId = opened.id;
+        // The roots Codex reports the fork can write stay out of the source's, too.
+        const shared = codexForkWorkspaceRefusal(agent.id, opened.workspace, fork);
+        if (shared) throw shared;
+        // The shared history is the fork: one whose history cannot be read, or that does not end
+        // at the turn asked for, is not opened. Nothing of it is published until it is checked.
+        const ids: string[] = [];
+        const history = await codexThreadHistory(conn.client, threadId, agent.id, ids);
+        if (ids.at(-1) !== fork.at)
+          throw new OrcaError(
+            "AGENT_PROTOCOL",
+            `agent ${agent.id}: the fork does not end at the turn it was asked for`,
+          );
+        // And once more, as it is now, before anything of it is published.
+        await authorizeFork(agent.id, fork);
+        for (const update of history) emit(update);
+        turnIds = ids;
+        continuity = { mode: "loaded", reason: "load-supported" };
+      } catch (error) {
+        if (conn.client.closed) throw conn.client.closed;
+        // A thread that is not what ORCA asked for, or that meets the source's workspace, is refused as such.
+        if (error instanceof OrcaError && (error.code === "NOT_SUPPORTED" || error.code === "CONFIG_INVALID"))
+          throw error;
+        // Never a fresh thread instead: without the shared history it is not a fork.
+        logger.warn("Codex could not fork the thread", {
+          code: error instanceof OrcaError ? error.code : error instanceof CodexRpcError ? error.code : "unknown",
+        });
+        throw codexRecoveryFailure("load-failed");
+      }
+    }
     if (!opened) {
       // No `cwd`: the app-server already runs in it. A `thread/start` that names a cwd Codex
       // has no trust recorded for, with a sandbox that can write it, has Codex write that
@@ -2871,8 +3441,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       // profile that also puts the project's config, hooks and exec policies in force. The
       // thread's cwd is still checked against ORCA's in the answer.
       const { cwd: _cwd, ...startPolicy } = policyParams();
-      const params: ThreadStartParams = {
+      const params: ThreadStartParams & { environments?: { environmentId: string; cwd: string }[] } = {
         ...startPolicy,
+        // ORCA's gate as the only executor (#1171), an experimental parameter.
+        ...(opts.executor ? { environments: codexGateEnvironments(opts.cwd) } : {}),
         ...(agent.defaultModel ? { model: agent.defaultModel } : {}),
         // ORCA's MCP servers, in the request and never on the command line: their environment
         // can carry secrets (#1163).
@@ -2885,12 +3457,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           : {}),
       };
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
+      if (conn.executorLost) throw executorLostRefusal();
       opened = acceptThread("thread/start", await conn.client.request("thread/start", params));
       threadId = opened.id;
     }
     verified = await verifyConfig(conn, threadId);
     model = opened.model;
     effort = opened.effort;
+    workspaceRoots = opened.workspace;
     configOptions = await readConfigOptions(conn.client, model, effort, logger);
   } catch (error) {
     return refuseOpen(error);
@@ -2912,6 +3486,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   // From here to the session's publication nothing is awaited: this is the last fence for an
   // environment connection Codex reported during the open, the account re-reads included.
   if (conn.foreignEnvironment) return refuseOpen(foreignEnvironmentRefusal());
+  if (conn.executorLost) return refuseOpen(executorLostRefusal());
   if (conn.foreignMcp) return refuseOpen(codexForeignMcpServer(agent.id, conn.foreignMcp));
   opts.onSessionContinuity?.(continuity);
   recordConfig(verified);
@@ -2930,6 +3505,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const terminate = () =>
     (terminating ??= (async () => {
       closing = true;
+      stopWatchingExecutor();
       // Stopping the app-server is no evidence that a command it started has ended (#1299).
       if (unsettled.size)
         logger.warn("the session closes with commands from a cancelled turn that Codex never reported ended", {
@@ -2971,6 +3547,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   open = true;
   // Codex may have exited between its last answer and here.
   if (conn.client.closed) connectionClosed(conn, conn.client.closed);
+  // The caller's word that its gate or the gate's executor is gone (#1171). Codex learns it only
+  // when it next connects, and then waits on its own retries with the turn unanswered; ORCA ends
+  // the session at once instead, and takes no further prompt.
+  // (Function declarations: `terminate` may stop watching before the open got this far.)
+  function onExecutorLost() {
+    const error = executorLostRefusal();
+    active?.fail(error);
+    breakSession(error);
+  }
+  function stopWatchingExecutor() {
+    opts.executor?.lost?.removeEventListener("abort", onExecutorLost);
+  }
+  if (opts.executor?.lost?.aborted) onExecutorLost();
+  else opts.executor?.lost?.addEventListener("abort", onExecutorLost, { once: true });
 
   /**
    * A new app-server for the same thread after the last one exited: after the backoff its crash
@@ -3045,11 +3635,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       // And the same synchronous fence for an environment connection, before the resume and
       // right before the replacement is published.
       if (c.foreignEnvironment) refused(configRefusal(foreignEnvironmentRefusal()));
+      if (c.executorLost) refused(configRefusal(executorLostRefusal()));
       const resumed = await resumeOn(c, threadId).catch(refused);
       const reverified = await verifyConfig(c, threadId).catch(refused);
       await checkAccount(c);
       while (c.accountUpdated) await checkAccount(c);
       if (c.foreignEnvironment) refused(configRefusal(foreignEnvironmentRefusal()));
+      if (c.executorLost) refused(configRefusal(executorLostRefusal()));
       if (c.foreignMcp) refused(codexForeignMcpServer(agent.id, c.foreignMcp));
       const late = stopped();
       if (late) throw late;
@@ -3226,6 +3818,72 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }, cancelGraceMs);
   };
 
+  /** Takes the session thread back to `at` with `thread/revert` (#1175); see `rewindConversation`. */
+  const rewindThread = async (at: string | undefined): Promise<{ removedTurns: number }> => {
+    const c = conn;
+    if (!c)
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: Codex is not running for this session; it is not rewound`, {
+        agentId: agent.id,
+      });
+    // The thread's turns as Codex has them now, so no turn ORCA did not start survives the rewind.
+    const ids: string[] = [];
+    await codexThreadHistory(c.client, threadId, agent.id, ids);
+    const keep = at === undefined ? 0 : ids.indexOf(at) + 1;
+    if (keep === 0 && at !== undefined)
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the thread has no turn ${at} to rewind to`, {
+        agentId: agent.id,
+      });
+    const removed = ids.length - keep;
+    if (removed === 0) {
+      turnIds = ids;
+      return { removedTurns: 0 };
+    }
+    if (active || conn !== c || closing || broken)
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the session changed while it was being rewound`, {
+        agentId: agent.id,
+      });
+    /** The revert's outcome is unknown: the thread's history is unknown, so the session stops. */
+    const unknown = (what: string) => {
+      const stop = new OrcaError(
+        "AGENT_TRANSPORT",
+        `agent ${agent.id}: thread/revert got ${what}, so the thread's history is unknown; ` +
+          `ORCA stops the session and takes no further prompt on it`,
+        { agentId: agent.id },
+      );
+      breakSession(stop);
+      return stop;
+    };
+    let answer: unknown;
+    try {
+      answer = await c.client.request("thread/revert", { threadId, beforeTurnId: ids[keep]! });
+    } catch (error) {
+      // Codex refused: the history is as it was.
+      if (error instanceof CodexRpcError)
+        throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused thread/revert: ${error.message}`, {
+          agentId: agent.id,
+          code: error.code,
+        });
+      throw unknown("no usable answer");
+    }
+    // Success is what Codex then holds: this thread, ending right before the dropped turn.
+    if (!isObject(answer) || !isObject(answer.thread) || answer.thread.id !== threadId)
+      throw unknown("an answer for another thread");
+    const after: string[] = [];
+    try {
+      await codexThreadHistory(c.client, threadId, agent.id, after);
+    } catch {
+      throw unknown("a history ORCA could not read back");
+    }
+    const kept = ids.slice(0, keep);
+    if (after.length !== kept.length || after.some((id, n) => id !== kept[n]))
+      throw unknown("a history that does not end where it was asked to");
+    turnIds = kept;
+    // What was held for the next prompt was about turns that are gone.
+    undelivered = [];
+    logger.info("rewound the Codex thread; files are not restored", { agentId: agent.id, removedTurns: removed });
+    return { removedTurns: removed };
+  };
+
   /**
    * Live controls and diagnostics (#1181). On Codex's stable protocol a model or effort switch
    * applies from the next turn (`turn/start` carries it). No control here reaches the approval
@@ -3291,8 +3949,69 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }
     return servers;
   };
+  /**
+   * A person's guidance (#1174): into the running turn with `turn/steer`, or first in the next
+   * prompt when no turn can take it. Rechecks the caller's cancel, the step's hold on the session
+   * (a live control), and the session before each thing it changes.
+   */
+  const giveGuidance = (text: string, signal?: AbortSignal, scope?: LiveControlScope): Promise<SteerResult> =>
+    redacted(async (): Promise<SteerResult> => {
+      const words = text.trim();
+      if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+      /** The caller's cancel and the session, checked again before each thing the call changes. */
+      const stopped = (): OrcaError | undefined => {
+        if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
+        if (scope && !scope.held())
+          return new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was sent`, {
+            agentId: agent.id,
+          });
+        if (broken) return broken;
+        if (closing) return new OrcaError("RUN_STATE", "the session is closed");
+        if (cancelNotCarriedOut || unsettled.size)
+          return new OrcaError(
+            "RUN_STATE",
+            `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
+            { agentId: agent.id },
+          );
+        return undefined;
+      };
+      const stop = stopped();
+      if (stop) throw stop;
+      const guidance = personGuidance(words);
+      const turn = active;
+      // No turn is running: the words go first in the next one.
+      if (!turn || turn.cancelReason || turn.review)
+        return holdForNext(
+          guidance,
+          !turn
+            ? "no turn is running"
+            : turn.review
+              ? "a code review turn takes no guidance"
+              : "the turn was cancelled",
+          stopped,
+          scope,
+        );
+      // Before turn/start answers there is no turn id to bind the steer to: wait for it.
+      if (!turn.turnId) {
+        let onAbort: (() => void) | undefined;
+        const aborted = new Promise<never>((_, reject) => {
+          onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
+        aborted.catch(() => undefined);
+        try {
+          await Promise.race([turn.turnIdKnown, aborted]);
+        } finally {
+          if (onAbort) signal?.removeEventListener("abort", onAbort);
+        }
+      }
+      const c = conn;
+      if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped, scope);
+      return steerTurn(c, turn, turn.turnId, guidance, stopped, scope);
+    });
+
   const liveControls: LiveSessionControls = {
-    kinds: ["model", "effort"],
+    kinds: ["model", "effort", "steer"],
     diagnostics: () =>
       redacted(async (): Promise<LiveSessionDiagnostics> => {
         const c = liveConnection();
@@ -3345,6 +4064,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             configOptions = before.configOptions;
             logger.info("Codex model and effort put back for the next step", { model, effort });
           }
+          // Guidance the step queued and never sent is its own: the next step does not get it.
+          const unsent = undelivered.filter((n) => n.scope && !n.scope.held());
+          if (unsent.length) {
+            undelivered = undelivered.filter((n) => !unsent.includes(n));
+            restored.push({
+              kind: "steer",
+              record: `guidance the step held for its next prompt dropped unsent (${unsent.length})`,
+            });
+            logger.info("a step's unsent guidance dropped as it let go of the session", { agentId: agent.id });
+          }
           return restored;
         },
       };
@@ -3384,6 +4113,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             logger.info("Codex reasoning effort switched", { effort });
             return { record: `reasoning effort switched to ${effort} from the next turn` };
           }
+          case "steer": {
+            stillOn(c, scope);
+            // The record never repeats the person's words: the run's log keeps only what happened.
+            const sent = await giveGuidance(control.text, undefined, scope);
+            return {
+              record:
+                sent.outcome === "steered"
+                  ? "guidance sent into the running turn"
+                  : sent.outcome === "next-prompt"
+                    ? "guidance held for the next prompt"
+                    : "guidance sent, but Codex did not confirm the running turn took it",
+            };
+          }
           default:
             throw refuse("Codex sessions do not take that control", { control: "unsupported" });
         }
@@ -3402,12 +4144,45 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     promptCapabilities: { embeddedContext: false },
     structuredOutput: true,
     codeReview: true,
+    get workspaceRoots() {
+      return workspaceRoots;
+    },
+    // The last turn of the thread that is not running: Codex forks through no turn in progress.
+    get forkPoint() {
+      const last = turnIds.at(-1);
+      return last !== undefined && active?.turnId === last ? turnIds.at(-2) : last;
+    },
+    ...(opts.fork ? { forkedFrom: { sessionId: opts.fork.sessionId, at: opts.fork.at } } : {}),
+
+    rewindConversation: (at) =>
+      redacted(async () => {
+        if (broken) throw broken;
+        if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+        // Codex would take a running turn's history away under it (0.171.0 accepts the revert).
+        if (active) throw new OrcaError("RUN_STATE", "a prompt turn is active on this session; rewind once it ends");
+        if (rewinding) throw new OrcaError("RUN_STATE", "the session's thread is already being rewound");
+        if (cancelNotCarriedOut || unsettled.size)
+          throw new OrcaError(
+            "RUN_STATE",
+            `agent ${agent.id}: the session takes no further prompt, so it is not rewound`,
+            {
+              agentId: agent.id,
+            },
+          );
+        rewinding = true;
+        try {
+          return await rewindThread(at);
+        } finally {
+          rewinding = false;
+        }
+      }),
 
     prompt: (input, options: PromptOptions = {}) =>
       redacted(async (): Promise<TurnResult> => {
         if (broken) throw broken;
         if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
         if (active) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
+        if (rewinding) throw new OrcaError("RUN_STATE", "the session's thread is being rewound");
         if (cancelNotCarriedOut)
           throw new OrcaError(
             "RUN_STATE",
@@ -3569,6 +4344,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           // Codex took the turn and with it the held notes.
           if (held.length) undelivered = undelivered.filter((n) => !held.includes(n));
           turn.turnId = turnId;
+          turnIds.push(turnId);
           // A subagent turn taken while this turn's id was unknown is reconciled now: one whose
           // work is for another turn is stopped before anything of it is answered (#1183).
           for (const sub of subagents.values())
@@ -3597,12 +4373,18 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             return {
               stopReason,
               durationMs: clock.now() - started,
+              forkPoint: turnId,
               ...(options.outputSchema && turn.finalAnswer !== undefined ? { finalAnswer: turn.finalAnswer } : {}),
               ...(review && turn.reviews.has(turnId) ? { finalAnswer: turn.reviews.get(turnId)! } : {}),
             };
           // The turn ended: its cancel grace is over, and what remains is whether its commands did.
           if (turn.grace) clearTimeout(turn.grace);
-          return { stopReason, durationMs: clock.now() - started, cancel: await cancelOutcome(turn) };
+          return {
+            stopReason,
+            durationMs: clock.now() - started,
+            forkPoint: turnId,
+            cancel: await cancelOutcome(turn),
+          };
         } finally {
           if (timer) clearTimeout(timer);
           if (turn.grace) clearTimeout(turn.grace);
@@ -3652,57 +4434,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return configOptions;
       }),
 
-    steer: (text, options = {}) =>
-      redacted(async (): Promise<SteerResult> => {
-        const words = text.trim();
-        if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
-        const signal = options.signal;
-        /** The caller's cancel and the session, checked again before each thing the call changes. */
-        const stopped = (): OrcaError | undefined => {
-          if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
-          if (broken) return broken;
-          if (closing) return new OrcaError("RUN_STATE", "the session is closed");
-          if (cancelNotCarriedOut || unsettled.size)
-            return new OrcaError(
-              "RUN_STATE",
-              `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
-              { agentId: agent.id },
-            );
-          return undefined;
-        };
-        const stop = stopped();
-        if (stop) throw stop;
-        const guidance = personGuidance(words);
-        const turn = active;
-        // No turn is running: the words go first in the next one.
-        if (!turn || turn.cancelReason || turn.review)
-          return holdForNext(
-            guidance,
-            !turn
-              ? "no turn is running"
-              : turn.review
-                ? "a code review turn takes no guidance"
-                : "the turn was cancelled",
-            stopped,
-          );
-        // Before turn/start answers there is no turn id to bind the steer to: wait for it.
-        if (!turn.turnId) {
-          let onAbort: (() => void) | undefined;
-          const aborted = new Promise<never>((_, reject) => {
-            onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
-            signal?.addEventListener("abort", onAbort, { once: true });
-          });
-          aborted.catch(() => undefined);
-          try {
-            await Promise.race([turn.turnIdKnown, aborted]);
-          } finally {
-            if (onAbort) signal?.removeEventListener("abort", onAbort);
-          }
-        }
-        const c = conn;
-        if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped);
-        return steerTurn(c, turn, turn.turnId, guidance, stopped);
-      }),
+    steer: (text, options = {}) => giveGuidance(text, options.signal),
     cancel: async () => requestCancel("cancel requested"),
 
     close: () => redacted(terminate),

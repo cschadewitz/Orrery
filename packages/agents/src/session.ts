@@ -30,6 +30,12 @@ export interface TurnResult {
    */
   cancel?: "confirmed" | "unconfirmed" | "not-carried-out";
   /**
+   * The last entry of the session's transcript once the turn ended, which a fork that keeps this
+   * turn names (#1140, #1175). Only a session that can be forked reports it (the Claude Agent SDK
+   * route; the Codex app-server driver, where it is the turn's id).
+   */
+  forkPoint?: string;
+  /**
    * The agent's final answer for a turn that asked for a shape (`PromptOptions.outputSchema`,
    * #1172): the text of its last message, unparsed. For a review (`PromptOptions.review`,
    * #1176), the review's findings as the agent wrote them up. Absent when the turn gave none.
@@ -158,6 +164,30 @@ export interface AgentSession {
   readonly hostId: string;
   readonly cwd: string;
   readonly acpSessionId: string;
+  /**
+   * Where a fork of this session taken now would branch (#1140, #1175): the last entry of its
+   * transcript so far. Read before a step's first turn, it is the context the step began with. Only
+   * a session that can be forked has it (the Claude Agent SDK route; the Codex app-server driver,
+   * where it is the thread's last turn that is not running), and it is absent until the
+   * transcript has an entry the session saw.
+   */
+  readonly forkPoint?: string | undefined;
+  /**
+   * Every root the session's agent can write as part of its workspace, its cwd first, as the
+   * agent reported and ORCA checked it at the open (#1175); without the machine's shared temporary
+   * directories. A fork of this session must stay out of all of them. Only the Codex app-server
+   * driver reports it.
+   */
+  readonly workspaceRoots?: readonly string[];
+  /** The session this one branched (#1140, #1175), and the point it branched at; absent for any other. */
+  readonly forkedFrom?: { readonly sessionId: string; readonly at?: string };
+  /**
+   * Take the conversation back to `at`, a `forkPoint` this session reported, dropping every
+   * turn after it; absent, back to before the first turn (#1175, Codex `thread/revert`). Only
+   * the conversation: files the dropped turns changed stay as they are. Refused while a turn
+   * runs. Only a session whose agent can do it has it (the Codex app-server driver).
+   */
+  rewindConversation?(at?: string): Promise<{ removedTurns: number }>;
   readonly closed: Promise<void>;
   /**
    * Resolves once the agent process this session owns is confirmed gone, which can be later

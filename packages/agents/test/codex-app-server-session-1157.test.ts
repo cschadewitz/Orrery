@@ -6,11 +6,17 @@
  */
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, OrcaError as OrcaErrorClass, silentLogger, type OrcaError } from "@orca/core";
+import {
+  AgentSpecSchema,
+  OrcaError as OrcaErrorClass,
+  silentLogger,
+  type ElicitationAnswer,
+  type OrcaError,
+} from "@orca/core";
 import {
   codexItemUpdate,
   codexListedModels,
@@ -146,6 +152,30 @@ const BASE: Record<string, Responder> = {
   "model/list": () => MODELS,
   "thread/unsubscribe": () => ({ status: "unsubscribed" }),
 };
+
+/** Codex's `request_user_input` call (#1170). */
+const QUESTION = (over: Record<string, unknown> = {}, question: Record<string, unknown> = {}) => ({
+  threadId: "thr_1",
+  turnId: "turn_1",
+  itemId: "call_q",
+  questions: [
+    {
+      id: "colour",
+      header: "Colour",
+      question: "Which colour?",
+      isOther: true,
+      isSecret: false,
+      options: [
+        { label: "Red", description: "warm" },
+        { label: "Blue", description: "cool" },
+      ],
+      ...question,
+    },
+  ],
+  isBlocking: true,
+  autoResolutionMs: null,
+  ...over,
+});
 
 const agent = (more: Record<string, unknown> = {}) =>
   AgentSpecSchema.parse({ id: "codex", command: process.execPath, driver: "codex-app-server", ...more });
@@ -1774,16 +1804,19 @@ describe("asks through ORCA's policy (#1159)", () => {
     s.peer.say({ id: "a1", method: "item/commandExecution/requestApproval", params: COMMAND() });
     s.peer.say({ id: "a2", method: "item/fileChange/requestApproval", params: FILE_CHANGE() });
     s.peer.say({ id: "a3", method: "item/permissions/requestApproval", params: PERMISSIONS() });
-    s.peer.say({ id: "a4", method: "item/tool/requestUserInput", params: { threadId: "thr_1" } });
-    await vi.waitFor(() => expect(s.peer.received.length).toBe(before + 4));
+    s.peer.say({ id: "a4", method: "attestation/generate", params: { threadId: "thr_1" } });
+    // a question outside a live turn is answered with nothing (#1170)
+    s.peer.say({ id: "a5", method: "item/tool/requestUserInput", params: QUESTION() });
+    await vi.waitFor(() => expect(s.peer.received.length).toBe(before + 5));
     const byId = (id: string) => s.peer.received.find((m) => m.id === id);
     expect(byId("a1")).toEqual({ id: "a1", result: { decision: "decline" } });
     expect(byId("a2")).toEqual({ id: "a2", result: { decision: "decline" } });
     expect(byId("a3")).toEqual({ id: "a3", result: { permissions: {}, scope: "turn" } });
     expect(byId("a4")).toEqual({
       id: "a4",
-      error: { code: -32601, message: "ORCA does not answer item/tool/requestUserInput yet" },
+      error: { code: -32601, message: "ORCA does not answer attestation/generate yet" },
     });
+    expect(byId("a5")).toEqual({ id: "a5", result: { answers: {} } });
     await session.close();
   });
 
@@ -4285,11 +4318,11 @@ describe("live controls and diagnostics (#1181)", () => {
     return { table, finish };
   };
 
-  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers only the model and effort switches", async () => {
+  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers the model and effort switches and guidance", async () => {
     const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
     const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
     const live = session.liveControls!;
-    expect(live.kinds).toEqual(["model", "effort"]);
+    expect(live.kinds).toEqual(["model", "effort", "steer"]);
     const d = await live.diagnostics();
     expect(d).toEqual({
       model: "gpt-5.5",
@@ -4600,6 +4633,92 @@ describe("a person's guidance into a running turn (#1174)", () => {
     await session.close();
   });
 
+  it("takes guidance as a live control, and its record never repeats the words", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    // No turn yet: the words wait for the next prompt.
+    await expect(live.apply({ kind: "steer", text: "use the small fixture" })).resolves.toEqual({
+      record: "guidance held for the next prompt",
+    });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("use the small fixture"), "go"]);
+    await settle();
+    await expect(live.apply({ kind: "steer", text: "secret plan B" })).resolves.toEqual({
+      record: "guidance sent into the running turn",
+    });
+    expect(texts(s.peer, "turn/steer")).toEqual([[GUIDE("secret plan B")]]);
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("drops a step's unsent guidance when it lets go of a pooled session: the next step's first prompt does not carry it", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    // Step A holds the session (as the engine's registry does), queues guidance with no turn running, and ends.
+    let aHeld = true;
+    const a = live.checkpoint!();
+    await expect(live.apply({ kind: "steer", text: "only for step A" }, { held: () => aHeld })).resolves.toEqual({
+      record: "guidance held for the next prompt",
+    });
+    // A decline note queued outside any step's controls is not the step's and stays.
+    await session.steer!("a decline note");
+    aHeld = false;
+    expect(a.restore()).toEqual([
+      { kind: "steer", record: "guidance the step held for its next prompt dropped unsent (1)" },
+    ]);
+    // Step B takes the session: its first prompt carries none of A's guidance.
+    const b = live.checkpoint!();
+    const turn = session.prompt("step B");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect(texts(s.peer, "turn/start")).toEqual([[GUIDE("a decline note"), "step B"]]);
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(b.restore()).toEqual([]);
+    await session.close();
+  });
+
+  it("delivers guidance a step queued with that step's own next prompt, and has nothing to drop after", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    let held = true;
+    const hold = live.checkpoint!();
+    await live.apply({ kind: "steer", text: "use the small fixture" }, { held: () => held });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("use the small fixture"), "go"]);
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    held = false;
+    expect(hold.restore()).toEqual([]);
+    await session.close();
+  });
+
+  it("sends no guidance once the step let go of the session", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    let held = true;
+    const sent = session.liveControls!.apply({ kind: "steer", text: "too late" }, { held: () => held });
+    await settle();
+    held = false;
+    t.answerStart();
+    await expect(sent).rejects.toMatchObject({ code: "RUN_STATE" });
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
   it("waits for turn/start's answer to bind the steer to the turn's id", async () => {
     const t = longTurn({ steer: "accept", holdStart: true });
     const s = scriptedHost(t.table);
@@ -4746,5 +4865,668 @@ describe("a person's guidance into a running turn (#1174)", () => {
     await expect(session.steer!("   ")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
     await session.close();
     await expect(session.steer!("anything")).rejects.toMatchObject({ code: "RUN_STATE" });
+  });
+});
+
+describe("Codex's questions and MCP servers' forms (#1170)", () => {
+  type Sent = { method: string; params: Record<string, unknown> } | { notify: string; params: Record<string, unknown> };
+  /** A Codex whose turn sends each request in turn, collects its answer, then completes. */
+  const sending = (requests: Sent[], more: Record<string, Responder> = {}) => {
+    const answers: unknown[] = [];
+    const table: Record<string, Responder> = {
+      ...BASE,
+      ...more,
+      "turn/start": (_msg, peer) => {
+        void (async () => {
+          for (const [i, r] of requests.entries()) {
+            if ("notify" in r) {
+              peer.notify(r.notify, r.params);
+              continue;
+            }
+            const id = `q_${i}`;
+            peer.say({ id, method: r.method, params: r.params });
+            await vi.waitFor(() => expect(peer.received.find((m) => m.id === id && !m.method)).toBeDefined(), {
+              timeout: 5_000,
+            });
+            answers.push((peer.received.find((m) => m.id === id && !m.method) as { result: unknown }).result);
+          }
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        })();
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    };
+    return { table, answers };
+  };
+  const question = (params: Record<string, unknown> = QUESTION()): Sent => ({
+    method: "item/tool/requestUserInput",
+    params,
+  });
+  const FORM = (over: Record<string, unknown> = {}) => ({
+    threadId: "thr_1",
+    turnId: "turn_1",
+    serverName: "m",
+    environmentId: null,
+    mode: "form",
+    message: "Pick a colour",
+    requestedSchema: {
+      type: "object",
+      properties: { colour: { type: "string", enum: ["red", "blue"] } },
+      required: ["colour"],
+    },
+    _meta: null,
+    ...over,
+  });
+  const form = (params: Record<string, unknown> = FORM()): Sent => ({
+    method: "mcpServer/elicitation/request",
+    params,
+  });
+  const MCP_CALL = {
+    type: "mcpToolCall",
+    id: "call_m",
+    server: "m",
+    tool: "pick",
+    status: "inProgress",
+    arguments: {},
+  };
+  /** Codex starts a call of server `m` in the turn: what its form is about. */
+  const callStarted: Sent = { notify: "item/started", params: { threadId: "thr_1", turnId: "turn_1", item: MCP_CALL } };
+  const callEnded: Sent = {
+    notify: "item/completed",
+    params: { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, status: "completed" } },
+  };
+  const withServer = (permissions?: Record<string, unknown>) =>
+    agent({
+      mcpServers: [{ name: "m", command: "/usr/bin/mcp-m", args: [] }],
+      ...(permissions ? { permissions } : {}),
+    });
+  const FLAG = "features.default_mode_request_user_input=true";
+  const argsOf = (s: ReturnType<typeof scriptedHost>) => (s.spawnAgent.mock.calls[0]![0] as { args: string[] }).args;
+
+  it("puts a question to a person and answers in Codex's shape: the pick, and typed text as a note", async () => {
+    const askElicitation = vi.fn(async () => ({
+      action: "accept" as const,
+      content: { question_0: "Blue", question_0_note: "  navy please " },
+    }));
+    const c = sending([question()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(c.answers).toEqual([{ answers: { colour: { answers: ["Blue", "user_note: navy please"] } } }]);
+    const [shown, invocation, about] = askElicitation.mock.calls[0] as unknown as [
+      { message: string; fields: { key: string; kind: string; required: boolean }[] },
+      PermissionInvocation,
+      { toolCallId?: string },
+    ];
+    expect(shown.message).toBe("Which colour?");
+    expect(shown.fields.map((f) => [f.key, f.kind, f.required])).toEqual([
+      ["question_0", "choice", false],
+      ["question_0_note", "text", false],
+    ]);
+    expect(about).toEqual({ toolCallId: "call_q" });
+    expect(invocation.turnId).toBe("turn_1");
+    // the question tool is turned on only because somebody can be asked
+    expect(argsOf(s)).toContain(FLAG);
+    await session.close();
+  });
+
+  it("answers nothing for a declined or unanswered question", async () => {
+    for (const answer of [{ action: "decline" as const }, undefined]) {
+      const c = sending([question()]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, { askElicitation: async () => answer });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ answers: {} }]);
+      await session.close();
+    }
+  });
+
+  it("never asks for a secret, a malformed question, or one about another turn: each is answered with nothing", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { question_0: "Red" } }));
+    const c = sending([
+      question(QUESTION({}, { isSecret: true })),
+      question(QUESTION({ questions: "nope" })),
+      question(QUESTION({ turnId: "turn_old" })),
+      question(QUESTION({ threadId: "thr_other" })),
+    ]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ answers: {} }, { answers: {} }, { answers: {} }, { answers: {} }]);
+    expect(askElicitation).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("answers a non-blocking question with nothing once its time runs out, withdrawing it from the person", async () => {
+    let signal: AbortSignal | undefined;
+    const askElicitation = vi.fn(
+      (_f: unknown, invocation: PermissionInvocation) =>
+        new Promise<undefined>(() => {
+          signal = invocation.signal;
+        }),
+    );
+    const c = sending([question(QUESTION({ isBlocking: false, autoResolutionMs: 30 }))]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ answers: {} }]);
+    expect(signal?.aborted).toBe(true);
+    await session.close();
+  });
+
+  it("with nobody to ask, leaves Codex's question tool off and answers any question with nothing", async () => {
+    const askPermission = vi.fn(async () => "accept");
+    const c = sending([question()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askPermission, agent: agent({ permissions: { default: "allow" } }) });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ answers: {} }]);
+    expect(argsOf(s)).not.toContain(FLAG);
+    expect(askPermission).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("puts a configured MCP server's form to a person, and gives the server the person's answer", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ action: "accept", content: { colour: "blue" }, _meta: null }]);
+    const [shown] = askElicitation.mock.calls[0] as unknown as [{ message: string; fields: { key: string }[] }];
+    expect(shown.message).toBe("m asks: Pick a colour");
+    expect(shown.fields.map((f) => f.key)).toEqual(["colour"]);
+    await session.close();
+  });
+
+  it("declines, unasked, a URL, another server's form, a form outside a turn, or one ORCA cannot show", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+    const c = sending([
+      // a form while no call of the server runs
+      form(),
+      callStarted,
+      form(FORM({ mode: "url", url: "https://example.com/login", elicitationId: "e1" })),
+      form(FORM({ serverName: "other" })),
+      form(FORM({ turnId: null })),
+      form(FORM({ mode: "openai/form" })),
+      form(FORM({ requestedSchema: { type: "object", properties: { pw: { type: "string", format: "password" } } } })),
+    ]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    await session.prompt("go");
+    const DECLINE = { action: "decline", content: null, _meta: null };
+    expect(c.answers).toEqual([DECLINE, DECLINE, DECLINE, DECLINE, DECLINE, DECLINE]);
+    expect(askElicitation).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("answers no MCP form without a person, whatever ORCA's policy allows", async () => {
+    const askPermission = vi.fn(async () => "accept");
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer({ default: "allow" }), askPermission });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    expect(askPermission).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("cancels a form still open when the turn is cancelled", async () => {
+    let asked!: () => void;
+    const pending = new Promise<void>((r) => (asked = r));
+    const askElicitation = vi.fn(() => {
+      asked();
+      return new Promise<undefined>(() => undefined);
+    });
+    const c = sending([callStarted, form()], {
+      "turn/interrupt": (_msg, peer) => {
+        setImmediate(() =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "interrupted", error: null },
+          }),
+        );
+        return {};
+      },
+    });
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await pending;
+    await session.cancel();
+    await expect(turn).resolves.toMatchObject({ stopReason: "cancelled" });
+    await vi.waitFor(() => expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]));
+    await session.close();
+  });
+
+  const interrupting: Record<string, Responder> = {
+    "turn/interrupt": (_msg, peer) => {
+      setImmediate(() =>
+        peer.notify("turn/completed", {
+          threadId: "thr_1",
+          turn: { id: "turn_1", status: "interrupted", error: null },
+        }),
+      );
+      return {};
+    },
+  };
+
+  it("sends no person's answer for a question or form retired after the person answered, before it is written", async () => {
+    const cases: [Sent[], unknown, ElicitationAnswer][] = [
+      [[question()], { answers: {} }, { action: "accept", content: { question_0: "Blue" } }],
+      [
+        [callStarted, form()],
+        { action: "cancel", content: null, _meta: null },
+        { action: "accept", content: { colour: "blue" } },
+      ],
+    ];
+    for (const [requests, nothing, answer] of cases) {
+      const c = sending(requests, interrupting);
+      const s = scriptedHost(c.table);
+      const handedOver: string[] = [];
+      let retire = () => {};
+      const session = await open(s.host, {
+        agent: withServer(),
+        askElicitation: async () => answer,
+        // the turn is stopped once the answer is handed to the transport, before it is written
+        beforeAnswerWrite: (method) => {
+          handedOver.push(method);
+          retire();
+        },
+      });
+      retire = () => void session.cancel();
+      await session.prompt("go");
+      await vi.waitFor(() => expect(c.answers).toHaveLength(1));
+      expect(handedOver).toHaveLength(1);
+      expect(c.answers).toEqual([nothing]);
+      expect(JSON.stringify(c.answers)).not.toMatch(/Blue|blue/);
+      await session.close();
+    }
+  });
+
+  it("withdraws the card and answers nothing when Codex resolves the request itself", async () => {
+    let signal: AbortSignal | undefined;
+    const askElicitation = vi.fn(
+      (_f: unknown, invocation: PermissionInvocation) =>
+        new Promise<undefined>(() => {
+          signal = invocation.signal;
+        }),
+    );
+    const c = sending([question()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    s.peer.notify("serverRequest/resolved", { threadId: "thr_1", requestId: "q_0" });
+    await turn;
+    expect(signal?.aborted).toBe(true);
+    expect(c.answers).toEqual([{ answers: {} }]);
+    await session.close();
+  });
+
+  it("cancels a form whose call ended before the person's answer came back", async () => {
+    let ended!: () => void;
+    const callDone = new Promise<void>((r) => (ended = r));
+    const askElicitation = vi.fn(async () => {
+      await callDone;
+      return { action: "accept" as const, content: { colour: "blue" } };
+    });
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    s.peer.notify("item/completed", callEnded.params);
+    await settle();
+    ended();
+    await turn;
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    await session.close();
+  });
+
+  it("closes the connection on a resolved-request notification it cannot read", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host, { askElicitation: async () => undefined });
+    s.peer.notify("serverRequest/resolved", { threadId: "thr_1", requestId: { nope: 1 } });
+    await expect(session.prompt("go")).rejects.toMatchObject({ code: expect.stringMatching(/^AGENT_/) });
+    await session.close().catch(() => undefined);
+  });
+
+  it("declines, unasked, a form while several calls of its server run: which one asks is unknown", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+    const second: Sent = {
+      notify: "item/started",
+      params: { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, id: "call_m2" } },
+    };
+    const c = sending([callStarted, second, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ action: "decline", content: null, _meta: null }]);
+    expect(askElicitation).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("cancels a form whose own call ended though another call of its server now runs", async () => {
+    let answered!: () => void;
+    const release = new Promise<void>((r) => (answered = r));
+    const askElicitation = vi.fn(async () => {
+      await release;
+      return { action: "accept" as const, content: { colour: "blue" } };
+    });
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    // the form's own call ends, and another call of the same server starts
+    s.peer.notify("item/completed", callEnded.params);
+    s.peer.notify("item/started", { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, id: "call_m2" } });
+    await settle();
+    answered();
+    await turn;
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    await session.close();
+  });
+});
+
+describe("forking a thread and rewinding it (#1175)", () => {
+  /** A Codex that keeps the thread's turns: each turn ends at once, and revert and fork act on them. */
+  const threads = (opts: { revert?: "refuse" | "silent" | "other-thread" | "kept-all"; fork?: "refuse" } = {}) => {
+    const turns: Record<string, string[]> = { thr_1: [], thr_src: ["t_a", "t_b", "t_c"] };
+    let n = 0;
+    const table: Record<string, Responder> = {
+      ...BASE,
+      "turn/start": (msg, peer) => {
+        const tid = (msg.params as { threadId: string }).threadId;
+        const id = `turn_${++n}`;
+        turns[tid]!.push(id);
+        setImmediate(() =>
+          peer.notify("turn/completed", { threadId: tid, turn: { id, status: "completed", error: null } }),
+        );
+        return { turn: { id, status: "inProgress" } };
+      },
+      "thread/turns/list": (msg) => ({
+        data: turns[(msg.params as { threadId: string }).threadId]!.map((id) => ({
+          id,
+          items: [{ type: "agentMessage", id: `m_${id}`, text: `said in ${id}` }],
+        })),
+        nextCursor: null,
+      }),
+      "thread/revert": (msg, peer) => {
+        if (opts.revert === "refuse") {
+          peer.say({ id: msg.id, error: { code: -32600, message: "turn not found" } });
+          return NO_ANSWER;
+        }
+        if (opts.revert === "silent") return NO_ANSWER;
+        const { threadId, beforeTurnId } = msg.params as { threadId: string; beforeTurnId: string };
+        if (opts.revert === "other-thread") return { thread: { id: "thr_other" } };
+        // Answers as if it reverted, and keeps every turn.
+        if (opts.revert === "kept-all") return { thread: { id: threadId } };
+        turns[threadId] = turns[threadId]!.slice(0, turns[threadId]!.indexOf(beforeTurnId));
+        return { thread: { id: threadId }, turnsBackwardsCursor: null, itemsBackwardsCursor: null };
+      },
+      "thread/fork": (msg, peer) => {
+        if (opts.fork === "refuse") {
+          peer.say({ id: msg.id, error: { code: -32600, message: "thread not found" } });
+          return NO_ANSWER;
+        }
+        const { threadId, lastTurnId } = msg.params as { threadId: string; lastTurnId?: string };
+        const src = turns[threadId]!;
+        turns.thr_fork = lastTurnId ? src.slice(0, src.indexOf(lastTurnId) + 1) : [...src];
+        return THREAD({ thread: { id: "thr_fork" } });
+      },
+    };
+    return { table, turns };
+  };
+  const ELSEWHERE = "/somewhere/else";
+
+  it("reports the fork point: none before a turn, then each turn's id", async () => {
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    expect(session.forkPoint).toBeUndefined();
+    expect(session.forkedFrom).toBeUndefined();
+    await expect(session.prompt("one")).resolves.toMatchObject({ forkPoint: "turn_1" });
+    await expect(session.prompt("two")).resolves.toMatchObject({ forkPoint: "turn_2" });
+    expect(session.forkPoint).toBe("turn_2");
+    await session.close();
+  });
+
+  it("rewinds the thread to a fork point with thread/revert, and back to the start", async () => {
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    await session.prompt("one");
+    const start = session.forkPoint;
+    await session.prompt("two");
+    await session.prompt("three");
+    await expect(session.rewindConversation!(start)).resolves.toEqual({ removedTurns: 2 });
+    expect(s.peer.received.find((m) => m.method === "thread/revert")!.params).toEqual({
+      threadId: "thr_1",
+      beforeTurnId: "turn_2",
+    });
+    expect(t.turns.thr_1).toEqual(["turn_1"]);
+    expect(session.forkPoint).toBe("turn_1");
+    // Nothing after the point: nothing is sent.
+    await expect(session.rewindConversation!(start)).resolves.toEqual({ removedTurns: 0 });
+    expect(s.peer.received.filter((m) => m.method === "thread/revert")).toHaveLength(1);
+    await expect(session.rewindConversation!()).resolves.toEqual({ removedTurns: 1 });
+    expect(t.turns.thr_1).toEqual([]);
+    expect(session.forkPoint).toBeUndefined();
+    await expect(session.rewindConversation!("turn_9")).rejects.toMatchObject({ code: "RUN_STATE" });
+    await session.close();
+  });
+
+  it("refuses to rewind while a turn runs, and takes no prompt while it rewinds", async () => {
+    let finish!: () => void;
+    const t = threads();
+    const s = scriptedHost({
+      ...t.table,
+      "turn/start": (_msg, peer) => {
+        t.turns.thr_1!.push("turn_1");
+        finish = () =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host);
+    const running = session.prompt("one");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await expect(session.rewindConversation!()).rejects.toMatchObject({ code: "RUN_STATE" });
+    // A running turn is no fork point.
+    expect(session.forkPoint).toBeUndefined();
+    finish();
+    await running;
+    const rewinding = session.rewindConversation!();
+    await expect(session.prompt("two")).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(rewinding).resolves.toEqual({ removedTurns: 1 });
+    expect(s.peer.received.filter((m) => m.method === "thread/revert")).toHaveLength(1);
+    await session.close();
+  });
+
+  it("keeps the history when Codex refuses the revert, and stops the session when it does not answer", async () => {
+    const refused = threads({ revert: "refuse" });
+    const s = scriptedHost(refused.table);
+    const session = await open(s.host);
+    await session.prompt("one");
+    await expect(session.rewindConversation!()).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
+    expect(session.forkPoint).toBe("turn_1");
+    await expect(session.prompt("two")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+
+    const silent = threads({ revert: "silent" });
+    const t = scriptedHost(silent.table);
+    const quiet = await open(t.host, { requestTimeoutMs: 200 });
+    await quiet.prompt("one");
+    await expect(quiet.rewindConversation!()).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(quiet.prompt("two")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await quiet.close();
+  });
+
+  it("stops the session when Codex's answer or the history read back does not show the rewind", async () => {
+    for (const revert of ["other-thread", "kept-all"] as const) {
+      const s = scriptedHost(threads({ revert }).table);
+      const session = await open(s.host);
+      await session.prompt("one");
+      await expect(session.rewindConversation!(), revert).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+      await expect(session.prompt("two"), revert).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+      await session.close();
+    }
+  });
+
+  const SOURCE = {
+    sessionId: "thr_src",
+    at: "t_b",
+    sourceCwd: ELSEWHERE,
+    sourceRoots: [ELSEWHERE],
+    authorize: async () => {},
+  };
+
+  it("forks a thread through a turn, in the fork's own workspace, and reports where it came from", async () => {
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const authorize = vi.fn(async () => {});
+    const seen: string[] = [];
+    const session = await open(s.host, {
+      fork: { ...SOURCE, authorize },
+      onUpdate: (e) => seen.push(e.raw.sessionUpdate),
+    });
+    // Asked for the fixed boundary before the start, before the copy and before publishing.
+    expect(authorize.mock.calls).toEqual([
+      [{ sessionId: "thr_src", at: "t_b" }],
+      [{ sessionId: "thr_src", at: "t_b" }],
+      [{ sessionId: "thr_src", at: "t_b" }],
+    ]);
+    const sent = s.peer.received.find((m) => m.method === "thread/fork")!;
+    expect(sent.params).toMatchObject({
+      threadId: "thr_src",
+      lastTurnId: "t_b",
+      cwd: CWD,
+      approvalPolicy: "on-request",
+      approvalsReviewer: "user",
+      sandbox: "workspace-write",
+      excludeTurns: true,
+    });
+    expect(s.peer.received.map((m) => m.method)).not.toContain("thread/start");
+    // The shared history is replayed, once checked.
+    expect(seen).toEqual(["agent_message_chunk", "agent_message_chunk"]);
+    expect(session.acpSessionId).toBe("thr_fork");
+    expect(session.forkedFrom).toEqual({ sessionId: "thr_src", at: "t_b" });
+    expect(session.forkPoint).toBe("t_b");
+    expect(session.workspaceRoots).toEqual([CWD]);
+    await session.prompt("go on");
+    // The fork goes on alone: the source keeps its own turns.
+    expect(t.turns.thr_fork).toEqual(["t_a", "t_b", "turn_1"]);
+    expect(t.turns.thr_src).toEqual(["t_a", "t_b", "t_c"]);
+    await session.close();
+  });
+
+  it("refuses a fork before anything starts: shared or unverified workspace, unknown roots, resume, no authority", async () => {
+    const s = scriptedHost(threads().table);
+    const denied = vi.fn(async () => {
+      throw new OrcaErrorClass("NOT_SUPPORTED", "the step has no grant for the source's secret");
+    });
+    for (const [more, forkRefusal] of [
+      [{ fork: { ...SOURCE, sourceCwd: CWD } }, "shared-workspace"],
+      [{ fork: { ...SOURCE, sourceCwd: join(CWD, "packages") } }, "shared-workspace"],
+      // A root the source could write beside its cwd counts as its workspace too.
+      [{ fork: { ...SOURCE, sourceRoots: [ELSEWHERE, `${CWD}/../x`] } }, "unverified-workspace"],
+      [{ fork: { ...SOURCE, sourceRoots: [ELSEWHERE, dirname(CWD)] } }, "shared-workspace"],
+      [{ fork: { ...SOURCE, sourceCwd: "relative/dir" } }, "unverified-workspace"],
+      [{ fork: { ...SOURCE, sourceRoots: [] } }, "unknown-source-roots"],
+      [{ fork: SOURCE, resumeThreadId: "thr_src" }, "resume-and-fork"],
+      [{ fork: { ...SOURCE, sessionId: " " } }, "source-id"],
+      [{ fork: { ...SOURCE, at: " " } }, "fork-point"],
+      [{ fork: { ...SOURCE, at: undefined as unknown as string } }, "fork-point"],
+      [{ fork: { ...SOURCE, authorize: denied } }, "history-authority"],
+    ] as const)
+      await expect(open(s.host, more), forkRefusal).rejects.toMatchObject({
+        code: "CONFIG_INVALID",
+        details: { forkRefusal },
+      });
+    expect(s.spawnAgent).not.toHaveBeenCalled();
+  });
+
+  it("holds the fork when authority is withdrawn while it opens, and copies only up to the boundary as the source goes on", async () => {
+    // Withdrawn right before the copy: Codex is never asked to fork.
+    for (const [refuseAt, forkSent] of [
+      [2, false],
+      [3, true],
+    ] as const) {
+      const t = threads();
+      const s = scriptedHost(t.table);
+      let calls = 0;
+      const authorize = vi.fn(async () => {
+        if (++calls === refuseAt) throw new OrcaErrorClass("NOT_SUPPORTED", "grant revoked");
+      });
+      const seen: unknown[] = [];
+      await expect(
+        open(s.host, { fork: { ...SOURCE, authorize }, onUpdate: (e) => seen.push(e.raw) }),
+        `refused at call ${refuseAt}`,
+      ).rejects.toMatchObject({ code: "CONFIG_INVALID", details: { forkRefusal: "history-authority" } });
+      expect(s.peer.received.some((m) => m.method === "thread/fork")).toBe(forkSent);
+      expect(seen).toEqual([]);
+    }
+    // The source takes another turn after the first check: the fork still ends at the boundary.
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const authorize = vi.fn(async () => {
+      if (authorize.mock.calls.length === 1) t.turns.thr_src!.push("t_d");
+    });
+    const seen: string[] = [];
+    const session = await open(s.host, {
+      fork: { ...SOURCE, authorize },
+      onUpdate: (e) => seen.push(JSON.stringify(e.raw)),
+    });
+    expect(t.turns.thr_fork).toEqual(["t_a", "t_b"]);
+    expect(seen.join()).not.toMatch(/t_c|t_d/);
+    await session.close();
+  });
+
+  it("publishes none of the copied history when the fork is refused after Codex made it", async () => {
+    const cases: [string, Record<string, Responder>, Record<string, unknown>][] = [];
+    // Codex cannot fork.
+    cases.push(["refused", threads({ fork: "refuse" }).table, { contextRecoveryReason: "load-failed" }]);
+    // The fork does not end at the turn asked for.
+    const short = threads();
+    cases.push([
+      "wrong end",
+      {
+        ...short.table,
+        "thread/fork": () => ((short.turns.thr_fork = ["t_a"]), THREAD({ thread: { id: "thr_fork" } })),
+      },
+      { contextRecoveryReason: "load-failed" },
+    ]);
+    // Codex reports the fork can write a root of the source's.
+    const wide = threads();
+    cases.push([
+      "shared root",
+      {
+        ...wide.table,
+        "thread/fork": () => (
+          (wide.turns.thr_fork = ["t_a", "t_b"]),
+          THREAD({ thread: { id: "thr_fork" }, sandbox: { ...WRITE_SANDBOX, writableRoots: [ELSEWHERE] } })
+        ),
+      },
+      { forkRefusal: "shared-workspace" },
+    ]);
+    for (const [label, table, details] of cases) {
+      const s = scriptedHost(table);
+      const seen: unknown[] = [];
+      await expect(open(s.host, { fork: SOURCE, onUpdate: (e) => seen.push(e.raw) }), label).rejects.toMatchObject({
+        details,
+      });
+      expect(seen, label).toEqual([]);
+      expect(
+        s.peer.received.map((m) => m.method),
+        label,
+      ).not.toContain("thread/start");
+    }
   });
 });

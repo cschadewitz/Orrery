@@ -1,15 +1,15 @@
-# Codex through its app-server (experimental, not yet available)
+# Codex through its app-server (experimental)
 
 `driver: codex-app-server` is a second way for ORCA to talk to Codex (#1154, tracking #1189).
 Instead of starting the `codex-acp` adapter, ORCA starts your installed Codex CLI as
 `codex app-server` and speaks its protocol directly. This page says what it needs and what it
 does not fix. The full description is in
-[WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental-refused-for-now),
+[WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental),
 and the evidence is in the [hook coverage page](../agent-hook-coverage.md#evidence-for-the-codex-app-server-drivers-asks-1165).
 
-**It is experimental, and not available yet.** ORCA refuses every session that asks for it until
-the route is qualified, and it is never the default. It claims no support tier and is not a
-guard. To use Codex today, use the ACP adapter (`codex-acp`) with no `driver`.
+**It is experimental.** ORCA opens it on its own machine only, never by default, and logs for
+every session that it is experimental and not qualified (#1165). It claims no support tier and
+is not a guard. The ACP adapter (`codex-acp`) with no `driver` stays the default way to run Codex.
 
 ## What it needs
 
@@ -64,7 +64,12 @@ signed in.
 - **A person's reason for a decline reaches the model** (#1174). The note written beside a
   declined ask is sent into the running turn with `turn/steer`, or with the next prompt.
 - **Guidance into a running turn** (#1174). A person's words reach the turn that is running
-  with `turn/steer`, or go ahead of the next prompt when no turn can take them.
+  with `turn/steer`, or go ahead of the next prompt when no turn can take them. In the app, a
+  running step's Live session section has a Guidance box for this (the `steer` live control).
+- **Fork or rewind a thread** (#1175). A session can open as a fork of another thread
+  (`thread/fork`), in its own workspace, and can take its own thread back to an earlier turn
+  (`thread/revert`). A rewind changes only the conversation: files stay as the dropped turns
+  left them.
 - **Codex subagents under the step** (#1183). When your own Codex config lets Codex start
   subagents (`[features] multi_agent_v2 = true` with `[agents] enabled = true`), each subagent
   shows under the step as `Codex subagent /root/<name>`, with its calls named after it. Its asks
@@ -83,6 +88,13 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
+- **Codex's questions and MCP servers' forms reach a person** (#1170). Codex's
+  `request_user_input` and a form one of the agent's MCP servers asks for during a call are shown
+  as a question card, as on the ACP route ([agent questions](../agent-questions.md)). Where
+  somebody can be asked, ORCA turns Codex's question tool on outside Plan mode
+  (`features.default_mode_request_user_input`). A question that asks for a secret is never
+  shown, and a non-blocking question that is not answered in time (Codex's `autoResolutionMs`,
+  or two minutes) is answered with nothing. ORCA's rules and the judge never answer either.
 - **ORCA's own tools inside Codex** (#1173). Every step's session (not a review's) gives Codex
   two tools under the name `orca`, the same ones the Claude Agent SDK route offers (#1142):
   `orca.update_plan` replaces the plan the step shows, and `orca.report_deliverable` says on the
@@ -193,6 +205,13 @@ agents:
     driver: codex-app-server
     hostId: build-box
 ```
+
+- **Your plan's usage limits on the agent's card, and a usage hold** (#1179). For a ChatGPT
+  login, the usage windows Codex reports (`account/rateLimits/read` at open, then
+  `account/rateLimits/updated`) become the agent's: the Agents surface shows each window's used
+  share and reset time, and a workflow with `usageLimits.holdBelowPercentLeft` holds a step while
+  a window is below it, until the person says to start
+  ([WORKFLOWS.md](../WORKFLOWS.md#usage-holds-usagelimits)).
 
 ## What it does not fix
 

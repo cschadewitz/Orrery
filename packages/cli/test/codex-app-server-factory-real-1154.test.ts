@@ -1,7 +1,7 @@
 /**
- * The factory's Codex app-server options (#1154) against the real pinned `codex app-server` and
- * the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise):
- * with ORCA's files bound as the factory binds them, a session runs a turn whose command Codex
+ * ORCA's session factory opening the Codex app-server driver (#1154) against the real pinned
+ * `codex app-server` and the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex
+ * (skipped otherwise): with ORCA's files bound by the factory, a session runs a turn whose command Codex
  * asks about and ORCA's answerer accepts, and a workspace that holds ORCA's own files is refused,
  * since Codex's sandbox could write them.
  */
@@ -10,9 +10,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AgentSpecSchema, silentLogger, type OrcaError } from "@orca/core";
-import { LocalHost, openCodexAppServerSession, permissionPolicyPath, type OpenSessionOptions } from "@orca/agents";
-import { orcaProtectedPaths } from "../src/bootstrap.js";
-import { codexAppServerSessionOptions } from "../src/codex-app-server-factory.js";
+import { LocalHost, type OpenSessionOptions } from "@orca/agents";
+import { makeSessionFactory } from "../src/bootstrap.js";
 import { modelStandIn, script, type ModelStandIn } from "./codex-model-stand-in.js";
 
 type AskRequest = Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[0];
@@ -47,34 +46,26 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
     return () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
-  const open = (configDir: string, workspace: string, asked: AskRequest[]) => {
-    const layout = { configDir, storeDir: ".orca" };
-    return openCodexAppServerSession(
-      codexAppServerSessionOptions(
-        {
-          host: new LocalHost({ id: "local", type: "local" }),
-          agent: AgentSpecSchema.parse({
-            id: "codex",
-            command: CODEX,
-            driver: "codex-app-server",
-            env: {
-              CODEX_HOME: codexHome,
-              ORCA_1154_KEY: "sk-orca-1154-test",
-              NO_PROXY: "127.0.0.1",
-              no_proxy: "127.0.0.1",
-            },
-            permissions: { default: "ask" },
-          }),
-          cwd: workspace,
-          logger: silentLogger,
-          permissionFiles: [permissionPolicyPath(configDir)],
-          protectedPaths: orcaProtectedPaths(layout),
-          askPermission: async (req) => (asked.push(req), "accept"),
+  /** A session opened by ORCA's own session factory, which binds ORCA's files itself. */
+  const open = (configDir: string, workspace: string, asked: AskRequest[]) =>
+    makeSessionFactory({ configDir, storeDir: ".orca" })({
+      host: new LocalHost({ id: "local", type: "local" }),
+      agent: AgentSpecSchema.parse({
+        id: "codex",
+        command: CODEX,
+        driver: "codex-app-server",
+        env: {
+          CODEX_HOME: codexHome,
+          ORCA_1154_KEY: "sk-orca-1154-test",
+          NO_PROXY: "127.0.0.1",
+          no_proxy: "127.0.0.1",
         },
-        "0.0.0-test",
-      ),
-    );
-  };
+        permissions: { default: "ask" },
+      }),
+      cwd: workspace,
+      logger: silentLogger,
+      askPermission: async (req) => (asked.push(req), "accept"),
+    });
 
   it("runs a turn whose command ORCA's answerer accepts", async () => {
     const configDir = join(root, "config");

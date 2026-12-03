@@ -503,7 +503,7 @@ remove `codexExecGate` to run the agent without it. The reasons, in order:
 
 The route claims no support tier.
 
-#### Codex through its app-server (`driver: codex-app-server`, experimental, refused for now)
+#### Codex through its app-server (`driver: codex-app-server`, experimental)
 
 A second way to talk to Codex (#1154, tracking #1189): instead of starting the `codex-acp`
 adapter, ORCA is to start the user's installed Codex CLI as `codex app-server` and speak its
@@ -523,11 +523,16 @@ configured, sets no Codex variable of its own (so Codex reads the usual `CODEX_H
 signs in, never asks Codex to refresh a token and never reads Codex's credential files. A
 Codex that needs a login and reports none is to be refused with "run `codex login`".
 
-**Every session that asks for it is refused today**, before anything starts: the session driver
-exists and answers Codex's asks through ORCA's policy, but the route is not qualified yet
-(#1165), it runs only on ORCA's own machine or an SSH host (#1166), and config rejects it on an
-`orca-daemon` agent and together with `nativeToolHook` or `codexExecGate`. The factory's
-options for it are mapped and tested: a session gets ORCA's permission files and protected
+**It is experimental and not qualified as a guard (#1165).** The session factory opens it on
+ORCA's own machine, logging for every session that the driver is experimental and not
+qualified; on an SSH host (#1166) the factory still refuses it until the route is qualified, and
+config rejects it on an `orca-daemon` agent and together with `nativeToolHook`. Together with
+`codexExecGate: experimental` it is the exec gate route (#1171), where ORCA's gate is each
+thread's only executor; that route is refused at the gate's admission, with every reason, as on
+the ACP route, and runs only on ORCA's own machine. On every session of this driver, a `CODEX_EXEC_SERVER_*` variable
+(such as `CODEX_EXEC_SERVER_URL`) in Codex's environment, ORCA's own included, or as a secret
+reference refuses the session before anything starts, since Codex would take its executor from
+it. The factory's options for it: a session gets ORCA's permission files and protected
 paths, its answerer, judge advice on commands, resume and the run's secrets (each
 app-server's secret values reach the run's redaction before ORCA sends it anything), with
 `on-request` and a `workspace-write` sandbox, and is refused, rather than run without, when
@@ -671,6 +676,14 @@ the words go ahead of the next prompt the same way a decline note does, and a st
 usable answer is not sent again. Empty guidance, and guidance to a closed or stopped session, is
 refused.
 
+In the app, a running Codex step's Live session section has a Guidance box: its words are the
+`steer` live control (`runs.controlSession`, at most 16,384 bytes). The daemon answers where the
+words went (into the running turn, held for the next prompt, or sent without Codex confirming the
+turn took them), and the run's log keeps that line, never the words. Guidance to a step that has
+let go of its session is refused and nothing is sent. Guidance held for the next prompt is the
+step's own: if the step ends without another prompt, it is dropped unsent (the log says so), so
+another step handed the same pooled session never receives it.
+
 When the app-server exits under a session, the running turn fails, an ask it raised is never
 answered, and the next prompt starts a new app-server on the same thread (`thread/resume`, held
 to the same checks of the thread and of Codex's config as the open; a config that no longer
@@ -680,6 +693,30 @@ session stops. A protocol error, a turn that outlives the cancel grace, or a `tu
 outcome is unknown stops the session at once. A session can also resume a thread by id: its
 history is replayed as session updates, and a thread that cannot be resumed starts a new one
 unless recovery is required.
+
+A session can also branch a thread or take it back (#1175). Opened with `fork` (the source's
+thread id, the fixed turn the fork keeps history up to, the source's workspace and every root it
+could write, and the caller's check of authority for that history), it starts from `thread/fork`:
+the new thread keeps the source's turns up to and including that turn, whatever the source did
+since, and goes on independently; the source never sees the fork's turns. The caller's check is
+asked for that fixed boundary three times, against authority as it is each time: before the
+app-server starts, right before Codex copies the history, and before any of it is published. A
+fork is refused before Codex is asked to copy anything when it names no boundary, when its
+workspace is in or around any of the source's roots, when a root on either side cannot be
+resolved, when the source's roots are not given, or when the check refuses; and after, with none
+of the copied history published, when the roots Codex reports for the fork meet the source's, the
+fork does not end at the boundary, or the last check refuses. This keeps the two workspaces
+apart and nothing more: the machine's shared `/tmp` and `$TMPDIR`, which any thread may write,
+are left out of the comparison and are **not** isolated between a fork and its source. A fork is
+never turned into a fresh thread. A session's `workspaceRoots` are the roots
+it reported at the open, and its `forkPoint` is its thread's last turn that is not running, so
+read before a step's first turn it names the context the step began with. `rewindConversation`
+takes the session's thread back to such a point with `thread/revert`, dropping every later turn
+from what the model sees next, and counts only when Codex then answers for this thread and its
+history, read back, ends right before the dropped turn; anything else stops the session. **It does
+not restore files**: Codex 0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is
+a conversation rewind only. It is refused while a turn runs (Codex itself would accept it), no
+prompt starts while it runs, and words held for the next prompt are dropped with the turns.
 
 An `ask` is routed to the `humanInput` channel above, or upstream when ORCA runs as an ACP
 agent. **An `ask` nobody can answer is refused, never parked**: a permission cannot outlive
@@ -841,6 +878,33 @@ fix:
   they use. An ordinary step of the same agent still gets them.
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
+
+## Usage holds (`usageLimits`)
+
+A workflow can hold an agent step before it starts while its agent's login is low on usage
+(#1179). With `usageLimits.holdBelowPercentLeft`, each agent step (a code review step too) first
+checks the usage windows its agent last reported. When a window has less than that share left,
+the step is held and the person is asked, as at a gate:
+
+```yaml
+id: refactor
+name: Refactor
+usageLimits:
+  holdBelowPercentLeft: 20   # hold while any window of the agent's login has under 20% left
+```
+
+- The question names the window, how much is left and when it resets. **Start the step now**
+  (`start`) starts it; **Stop the step** (`stop`) fails it with `CANCELLED`, and it is not retried.
+  A run in pause mode parks on the question and asks once: the resumed attempt takes the answer,
+  before it looks at the usage again (a stop holds even when the window has reset meanwhile). The
+  answer serves only the next attempt of that step, for the same agent and threshold.
+  An unattended run (`humanInput: auto`) answers `start`, as it passes a gate.
+- The limits are the last ones the agent's sessions reported, kept for the agent (the Agents
+  surface shows them on its card). Only the Codex app-server driver reports them today, and only
+  for a ChatGPT login (an API key has no usage windows). An agent that has reported none, or a
+  window whose reset time has passed, holds nothing; the first step after the daemon starts is
+  never held, since no session has reported yet.
+- The hold reads; it never changes the account, buys credits or picks another agent.
 
 ## Agent session caps
 
