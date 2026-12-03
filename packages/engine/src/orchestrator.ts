@@ -159,6 +159,12 @@ export interface SessionOrigin {
   generationId?: string;
   remotes?: readonly RemoteDaemonSpec[];
   /**
+   * The pool a pool agent's session was chosen from (#1237). The delegating session then also
+   * checks, before it returns, that the member has the agent's workflow, so the step can go
+   * to another member instead of being refused there at admission.
+   */
+  pool?: string;
+  /**
    * The `review` settings of the generation the run is bound to (#701), present exactly when
    * `generationId` is. A session's plain-rule judge is prepared from these, never from boot config.
    */
@@ -3068,10 +3074,39 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * Open the step's session. A pool agent's step (#1237) whose open fails on its member before
+   * anything was sent there (the member cannot be reached, refuses the credential or protocol,
+   * or does not have the workflow) tries the pool's next member with room instead; the error
+   * names each member it tried once none is left. A retried step bound to the member it went
+   * to never moves, and every other agent opens once, as before.
+   */
   private async openSession(
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
+  ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
+    const tried = new Map<string, OrcaError>();
+    for (;;) {
+      try {
+        return await this.openSessionOnce(rc, step, selector, tried);
+      } catch (error) {
+        const member = poolMemberFailure(error, tried);
+        if (member === undefined) throw error;
+        tried.set(member.id, member.error);
+        rc.logger.warn("pool member could not take the step; trying another", {
+          member: member.id,
+          error: describeError(error),
+        });
+      }
+    }
+  }
+
+  private async openSessionOnce(
+    rc: RunContext,
+    step: StepRun,
+    selector: AgentSelector,
+    tried: ReadonlyMap<string, OrcaError>,
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
@@ -3156,7 +3191,7 @@ export class Orchestrator {
           .catch(() => undefined);
       }
     }
-    const slot = await this.takeSessionSlot(rc, step, agent, host, pooling);
+    const slot = await this.takeSessionSlot(rc, step, agent, host, pooling, tried);
     // The slot wait can be long: ask again now that the session is about to open.
     if (authorize)
       try {
@@ -3233,7 +3268,10 @@ export class Orchestrator {
                 }),
             }
           : {}),
-        origin: this.sessionOrigin(rc),
+        origin: {
+          ...this.sessionOrigin(rc),
+          ...(isPoolAgent(agent) ? { pool: (agent as { pool: string }).pool } : {}),
+        },
         cwd: rc.workspace.cwd,
         logger: rc.logger,
         clock: this.clock,
@@ -3456,7 +3494,7 @@ export class Orchestrator {
           (error: unknown) => this.unconfirmedTeardown(rc, slot, agent.id, undefined, error),
         );
       else slot.release();
-      throw e;
+      throw isPoolAgent(agent) ? markPoolMember(e, slot.remoteId) : e;
     }
     // The cap bounds live agent processes, not connections. However the session ends -
     // closed by its step, by the run, or by the agent's connection dropping - it is closed
@@ -3576,8 +3614,10 @@ export class Orchestrator {
     host: AgentHost,
     /** The session will be pooled for the run: its slot is held until the run ends. */
     pinned: boolean,
+    /** Pool members this step already found unusable (#1237), and why. */
+    tried: ReadonlyMap<string, OrcaError> = new Map(),
   ): Promise<SessionSlot> {
-    const target = this.delegatedPool(rc, step, agent);
+    const target = this.delegatedPool(rc, step, agent, tried);
     // A retried pool step bound to its member is an ordinary request for that one remote.
     const pool = target && "remotes" in target ? target : undefined;
     const remoteId = target && "member" in target ? target.member : this.delegatedRemote(agent);
@@ -3658,6 +3698,7 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     agent: { id: string },
+    tried: ReadonlyMap<string, OrcaError> = new Map(),
   ): { id: string; remotes: readonly string[] } | { member: string } | undefined {
     const spec = agent as { type?: string; pool?: string };
     if (spec.type !== "orca-daemon" || spec.pool === undefined) return undefined;
@@ -3677,7 +3718,25 @@ export class Orchestrator {
         profile: id,
       });
     const bound = this.delegatedMember?.(rc.id, firstAttemptOf(rc.state, step));
-    return bound !== undefined ? { member: bound } : { id, remotes: pool.remotes };
+    if (bound !== undefined) {
+      // A bound step never moves: its member's failure is the step's.
+      const failed = tried.get(bound);
+      if (failed) throw failed;
+      return { member: bound };
+    }
+    const left = pool.remotes.filter((member) => !tried.has(member));
+    if (left.length === 0)
+      throw new OrcaError(
+        "DELEGATION_REFUSED",
+        `No member of pool ${id} could take this step. Nothing was sent to run. ` +
+          [...tried].map(([member, error]) => `${member}: ${error.message}`).join(" "),
+        {
+          reason: "pool-exhausted",
+          profile: id,
+          members: Object.fromEntries([...tried].map(([m, e]) => [m, e.details?.reason ?? e.code])),
+        },
+      );
+    return { id, remotes: left };
   }
 
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */
@@ -3846,4 +3905,38 @@ function poolMemberAgent<T extends { type?: string; pool?: string | undefined }>
   const chosen: T = { ...agent, profile: member };
   delete chosen.pool;
   return chosen;
+}
+
+function isPoolAgent(agent: { type?: string; pool?: string | undefined }): boolean {
+  return agent.type === "orca-daemon" && agent.pool !== undefined;
+}
+
+/**
+ * The pool member whose session open failed before anything was sent there, so the step may
+ * try another one (#1237): a delegation refusal or transport failure that names a member
+ * not tried yet. A refusal of the pool itself, a cancel or anything else ends the step.
+ */
+function poolMemberFailure(
+  error: unknown,
+  tried: ReadonlyMap<string, OrcaError>,
+): { id: string; error: OrcaError } | undefined {
+  if (!(error instanceof OrcaError)) return undefined;
+  if (error.code !== "DELEGATION_REFUSED" && error.code !== "AGENT_TRANSPORT") return undefined;
+  const details = error.details as { profile?: unknown; reason?: unknown; poolMember?: unknown } | undefined;
+  if (details?.poolMember !== true || typeof details.profile !== "string") return undefined;
+  if (tried.has(details.profile)) return undefined;
+  return { id: details.profile, error };
+}
+
+/**
+ * A pool agent's open that failed on the member its slot was granted on, with nothing sent:
+ * marked so `openSession` may try another member. Only a refusal or transport failure that
+ * names that member is marked; anything else is returned as it is.
+ */
+function markPoolMember(error: unknown, member: string | undefined): unknown {
+  if (!(error instanceof OrcaError) || member === undefined) return error;
+  if (error.code !== "DELEGATION_REFUSED" && error.code !== "AGENT_TRANSPORT") return error;
+  const details = (error.details ?? {});
+  if (details.profile !== member) return error;
+  return new OrcaError(error.code, error.message, { ...details, poolMember: true });
 }

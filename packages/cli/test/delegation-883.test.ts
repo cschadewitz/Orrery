@@ -1293,6 +1293,23 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await proxy.close();
   }, 60_000);
 
+  it("asks a pool member for the agent's workflow at open, and refuses one without it before admitting anything (#1237)", async () => {
+    const proxy = await proxied();
+    const receipts = new DelegationReceipts(join(work, "receipts-pool-workflow"));
+    const before = (await runsOf("no-such-workflow")).length;
+    await expect(
+      open(proxy.transport(), receipts, { agent: agentFor("no-such-workflow"), requireWorkflow: true }),
+    ).rejects.toMatchObject({ code: "DELEGATION_REFUSED", details: { profile: "direct", reason: "workflow" } });
+    expect((await runsOf("no-such-workflow")).length).toBe(before);
+    // The workflow it has: the session opens.
+    const session = await open(proxy.transport(), receipts, { requireWorkflow: true });
+    await session.close();
+    // Without the check (a profile: agent), the open does not ask; admission decides later.
+    const unchecked = await open(proxy.transport(), receipts, { agent: agentFor("no-such-workflow") });
+    await unchecked.close();
+    await proxy.close();
+  }, 60_000);
+
   it("reattaches to the same remote run after the connection drops, without a second submission", async () => {
     const proxy = await proxied();
     const receipts = new DelegationReceipts(join(work, "receipts-reattach"));

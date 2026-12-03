@@ -164,6 +164,11 @@ export interface DelegationTransport {
 }
 
 export interface OpenDaemonSessionOptions {
+  /**
+   * Check, before the session is returned, that the remote has the agent's workflow: set for a
+   * pool member (#1237), so a member without it is refused while another can take the step.
+   */
+  requireWorkflow?: boolean;
   agent: AgentSpec;
   /** The host the step's deliverables are collected on; artifacts are written there. */
   host: AgentHost;
@@ -373,6 +378,13 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
         `The credential for ${options.remoteName} may not start runs there. Issue one with the client preset.`,
         { principal: discovery.principalId },
       );
+    // A pool member (#1237) is asked for the agent's workflow now, while the step can still go
+    // to another member; a profile: remote is refused at admission as ever. A credential that
+    // may not read workflows there leaves it to admission.
+    if (options.requireWorkflow && options.agent.workflow && discovery.operations.includes("workflows.get"))
+      await client.call("workflows.get", { id: options.agent.workflow }).catch((e: unknown) => {
+        throw fault(e);
+      });
     const session = new DaemonSession(
       options,
       client,

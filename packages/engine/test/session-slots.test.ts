@@ -190,6 +190,8 @@ interface Fake {
   opened: string[];
   /** The agent spec each session was opened with, in order. */
   specs: OpenSessionOptions["agent"][];
+  /** Every open the factory was asked for, failed ones included: its profile and origin pool. */
+  attempts: { profile: string | undefined; pool: string | undefined }[];
 }
 
 /** One single-step workflow per agent, `one-<agent>`, plus any extra workflow a test brings. */
@@ -223,6 +225,8 @@ function fake(opts: {
   /** Held open until this resolves; defaults to a short timer so sessions overlap. */
   turn?: (agentId: string) => Promise<void>;
   openFails?: (n: number) => Error | boolean;
+  /** Fail an open by what it was opened for (a pool member, #1237), before anything starts. */
+  openFailsFor?: (agent: OpenSessionOptions["agent"]) => Error | undefined;
   /**
    * How the fake's agent process ends. `cleanupMs`: the process outlives the connection by
    * this long after close (the real session reports `closed` before owned-process cleanup
@@ -247,6 +251,7 @@ function fake(opts: {
   const peak = { total: 0, byAgent: {} as Record<string, number>, byHost: {} as Record<string, number> };
   const opened: string[] = [];
   const specs: OpenSessionOptions["agent"][] = [];
+  const attempts: { profile: string | undefined; pool: string | undefined }[] = [];
   let n = 0;
   const bump = (agentId: string, hostId: string, d: number) => {
     live.total += d;
@@ -271,8 +276,11 @@ function fake(opts: {
     ),
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
-    sessionFactory: async (o: OpenSessionOptions) => {
+    sessionFactory: async (o: OpenSessionOptions & { origin?: { pool?: string } }) => {
       n++;
+      attempts.push({ profile: o.agent.profile, pool: o.origin?.pool });
+      const refused = opts.openFailsFor?.(o.agent);
+      if (refused) throw refused;
       const fails = opts.openFails?.(n);
       if (fails instanceof Error) throw fails;
       if (fails) throw new OrcaError("AGENT_TRANSPORT", "spawn refused");
@@ -329,7 +337,7 @@ function fake(opts: {
       return session;
     },
   });
-  return { orchestrator, peak, opened, specs, stores, bump };
+  return { orchestrator, peak, opened, specs, attempts, stores, bump };
 }
 
 const waits = (events: OrcaEvent[]) =>
@@ -1088,6 +1096,89 @@ describe("pools of remote daemons (#1237)", () => {
         expect(waits(await orchestrator.events(second.run.id))).toEqual([
           "waiting for an agent slot: 1 of 1 in use on remote box-b (its limits.maxAgentSessions)",
         ]);
+      } finally {
+        restore();
+      }
+    });
+
+    const refusedBy = (member: string, reason = "tunnel") =>
+      new OrcaError("DELEGATION_REFUSED", `SSH to remote ${member} was refused`, { reason, profile: member });
+
+    it("tries the next member when one cannot take the step at open, and says which pool it came from", async () => {
+      flag(true);
+      try {
+        const { orchestrator, attempts, specs } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => pools },
+          openFailsFor: (agent) => (agent.profile === "box-a" ? refusedBy("box-a", "workflow") : undefined),
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("completed");
+        expect(attempts).toEqual([
+          { profile: "box-a", pool: "builders" },
+          { profile: "box-b", pool: "builders" },
+        ]);
+        expect(specs.map((s) => s.profile)).toEqual(["box-b"]);
+        // The failed member's slot went back.
+        expect(orchestrator.sessionSlots.view().inUse.total).toBe(0);
+      } finally {
+        restore();
+      }
+    });
+
+    it("fails the step naming every member once none can take it, trying each once", async () => {
+      flag(true);
+      try {
+        const { orchestrator, attempts } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => pools },
+          openFailsFor: (agent) =>
+            agent.profile === "box-a"
+              ? refusedBy("box-a")
+              : new OrcaError("AGENT_TRANSPORT", "No answer from the remote daemon (hello).", { profile: "box-b" }),
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("failed");
+        expect(attempts.map((a) => a.profile)).toEqual(["box-a", "box-b"]);
+        expect(JSON.stringify(run)).toMatch(/No member of pool builders could take this step/);
+      } finally {
+        restore();
+      }
+    });
+
+    it("never moves a bound retry, and does not move on for a failure that is not the member's", async () => {
+      flag(true);
+      try {
+        const bound = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => pools, delegatedMember: () => "box-a" },
+          openFailsFor: (agent) => (agent.profile === "box-a" ? refusedBy("box-a") : undefined),
+        });
+        expect((await bound.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("failed");
+        expect(bound.attempts.map((a) => a.profile)).toEqual(["box-a"]);
+        const other = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => pools },
+          openFailsFor: (agent) =>
+            agent.profile === "box-a"
+              ? new OrcaError("AGENT_PROTOCOL", "remote refused", { profile: "box-a" })
+              : undefined,
+        });
+        expect((await other.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("failed");
+        expect(other.attempts.map((a) => a.profile)).toEqual(["box-a"]);
+      } finally {
+        restore();
+      }
+    });
+
+    it("tells only a pool agent's open which pool it came from", async () => {
+      flag(true);
+      try {
+        const { orchestrator, attempts } = fake({
+          agents: [{ id: "to-a", type: "orca-daemon", command: "", workflow: "remote-task", profile: "box-a" }],
+        });
+        expect((await orchestrator.startAndRun({ workflowId: "one-to-a" })).run.status).toBe("completed");
+        expect(attempts).toEqual([{ profile: "box-a", pool: undefined }]);
       } finally {
         restore();
       }
