@@ -166,6 +166,8 @@ export function claudeSdkSpareIneligible(s: {
   typedResult: boolean;
   /** File checkpoints (#1139): a start-time option, with edit observers kept per session. */
   fileCheckpoints: boolean;
+  /** Turn or budget caps (#1138): start-only options, and a step's own caps differ per step. */
+  caps: boolean;
   /** ORCA's own tools (#1142): Claude Code's `Read` is taken away and its server added at start. */
   orcaTools?: boolean | undefined;
   mcpServers: number;
@@ -176,6 +178,7 @@ export function claudeSdkSpareIneligible(s: {
   if (s.remote) return "its Claude Code runs on another machine";
   if (s.typedResult) return "it asks for a typed result, which Claude Code takes only at start";
   if (s.fileCheckpoints) return "it keeps file checkpoints, which Claude Code takes only at start";
+  if (s.caps) return "it has turn or budget caps, which Claude Code takes only at start";
   if (s.orcaTools) return "it uses ORCA's own tools, which Claude Code takes only at start";
   if (s.mcpServers > 0) return "it has MCP servers, which ORCA relays per session";
   if (s.secretValues > 0) return "it was delivered secrets";

@@ -66,6 +66,18 @@ export const CompletionPolicySchema = z.object({
 });
 export type CompletionPolicy = z.infer<typeof CompletionPolicySchema>;
 
+/** A step's hard caps (#1138); see `AgentNodeSchema.limits`. */
+export const StepLimitsSchema = z
+  .object({
+    maxTurns: z.number().int().positive().optional(),
+    maxBudgetUsd: z.number().positive().finite().optional(),
+  })
+  .strict()
+  .refine((l) => l.maxTurns !== undefined || l.maxBudgetUsd !== undefined, {
+    message: "limits needs maxTurns, maxBudgetUsd or both",
+  });
+export type StepLimits = z.infer<typeof StepLimitsSchema>;
+
 export const AgentNodeSchema = NodeBaseSchema.extend({
   type: z.literal("agent"),
   agent: AgentSelectorSchema,
@@ -82,6 +94,15 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
   secretEnv: z
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "an environment variable name"), z.string().min(1))
     .optional(),
+  /**
+   * Caps for this step (#1138), enforced by Claude Code itself: `maxTurns` per prompt, and
+   * `maxBudgetUsd`, which stops the step once its estimated spend has passed it (the call that
+   * crosses it is spent, so the spend ends above it; an estimate, not an invoice limit). Only for an agent with
+   * `driver: claude-agent-sdk`; any other agent refuses the step before it starts. Where the
+   * agent's `claudeCode` sets the same cap, the lower one holds. A capped step gets a Claude
+   * Code session of its own, closed with the step, so its budget counts this step alone.
+   */
+  limits: StepLimitsSchema.optional(),
   /** Prompt template id (from the template registry) ... */
   template: z.string().optional(),
   /** ... or an inline template body. One of the two is required. */

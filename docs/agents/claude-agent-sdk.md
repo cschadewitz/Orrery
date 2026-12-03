@@ -78,6 +78,52 @@ no credentials):
   (HTTP 429), once Claude Code stops retrying, ends the step with its own message. ORCA does not
   retry either itself, and never switches to another account.
 
+### Turn and budget caps
+
+An agent, or one step, can set caps that Claude Code enforces itself, inside the session
+(#1138), so a runaway step stops near where you said rather than when the turn timeout comes:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      maxTurns: 40        # model turns per prompt
+      maxBudgetUsd: 5     # stop once the session's estimated spend passes this (US dollars)
+```
+
+```yaml
+nodes:
+  triage:
+    type: agent
+    agent: { role: claude }
+    limits: { maxTurns: 2, maxBudgetUsd: 0.5 }
+```
+
+- **`maxTurns`** is the most model turns (one response from Claude and the tool calls in it)
+  one prompt may take: the step's first prompt, and again each follow-up ORCA sends for a
+  missing deliverable.
+- **`maxBudgetUsd`** ends the turn once Claude Code's own running estimate of its spend
+  has passed it. It is a stop, not a ceiling: nothing reserves a call's cost before the call is
+  sent, so the call that crosses the setting is spent in full, and the reported spend ends
+  above it by up to that call (more when several calls were already running, such as
+  subagents). It is an estimate at API list prices, the same as the cost the run shows: not
+  an invoice limit, and on a subscription not what you pay. Only a spend limit on your
+  Anthropic account is a hard ceiling. It counts the session's spend across all its prompts
+  since the session started (a follow-up does not start from zero): one step with
+  `sessionMode: per-step`, the steps that share it with `per-run`. A resumed session counts
+  from when it was reopened, not from its transcript's total.
+- **A step's `limits`** lower the agent's for that step; where both set a cap, the lower one
+  holds. A capped step gets a Claude Code session of its own, opened for the step and closed
+  with it, even for a `per-run` agent, so its budget counts that step alone.
+- **A cap hit ends the step** with `AGENT_CAP_REACHED`, `reason` `turn-cap` or `budget-cap`,
+  the cap, and the usage so far (`turns`, `costUsd`), for example "Claude reached the turn cap
+  (2 turns), so the step ended; estimated spend so far $0.0312." ORCA does not retry it.
+- **Only this driver enforces caps.** The config refuses `claudeCode.maxTurns` or
+  `maxBudgetUsd` on any other agent, and a step with `limits` whose agent is not on this driver
+  is refused before anything starts, never run uncapped. Budgets across agents and runs (#346)
+  are separate work.
+
 ## 3. Add the agent
 
 ```yaml
@@ -397,7 +443,8 @@ Code executable and version, environment, settings sources, sandbox and ORCA set
 agent's setup changes, its old spares are closed. A session never takes a spare, and starts its
 own Claude Code as before, when it resumes an earlier session, runs on an SSH host, is a
 typed step (`output`, whose schema Claude Code takes only at start), keeps file checkpoints
-(`fileCheckpoints: on`, also start-only), has MCP
+(`fileCheckpoints: on`, also start-only), has turn or budget caps (`maxTurns`,
+`maxBudgetUsd` or a step's `limits`, also start-only), has MCP
 servers, was delivered secrets, or loads the `project` or `local` settings sources (the
 workspace's own Claude settings).
 
