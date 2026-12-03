@@ -29,7 +29,8 @@
 # checkout's code, gate file and files of `jq`. It is GitHub's word for which run made an
 # artifact. It is not independent of the scheduled workflow's own account, which wrote and
 # uploaded every file of a run. And no report counts for the gate today, because nothing
-# judges whether a proxy was a provider's own (`no-provider-proxy`): the gate does not pass.
+# judges whether each run cost what the proxies measured for that run's calls
+# (`no-cost-by-run`): the gate does not pass.
 #
 # tools/test/memory-benchmark-gate-job.test.js holds this file to what is said here.
 name: Memory benchmark gate
