@@ -38,6 +38,10 @@
       "types": "./dist/server-repository.d.ts",
       "import": "./dist/server-repository.js"
     },
+    "./server-workflows": {
+      "types": "./dist/server-workflows.d.ts",
+      "import": "./dist/server-workflows.js"
+    },
     "./server-agents": {
       "types": "./dist/server-agents.d.ts",
       "import": "./dist/server-agents.js"

@@ -248,6 +248,12 @@ orca-cli remote add you@build-1 --tailnet --push-bundle --confirm CODE   # host 
 orca-cli remote enroll build-1 --tailnet                  # a remotes[] entry whose host is build-1 (setup 4)
 ```
 
+**In the app (#1233).** Machines' **Add a machine** opens the same setup in the connection
+dialog. When the machine is set up and this computer is signed in, the dialog lists what is left
+and offers each step: **Agents** installs and signs in agents there, **Connect** lets the
+Configuration surface give the server's own config its pushed repositories and installed agents,
+and Configuration's Remote daemons adds it to your workspace and enrolls it.
+
 **All of it in one command (#1233).** In your workspace, the same `remote add` carries on after
 the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) adds the machine
 to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in place (comments
@@ -338,6 +344,27 @@ checkout and fetches from `origin`,
 **Allow pushed branches** only adds the pushed branches it does not allow yet; any other workspace
 is left alone and Config says why. Review, save and apply the draft as with any other change.
 
+### Copying your workflows there
+
+While the app is connected to the machine's profile and
+its own workspace's daemon is running on this computer, Config lists that workspace's workflows.
+**Copy to configuration** copies the workflow's file, and the prompt templates it uses (with the
+partials they include) that the server does not have, over the pinned host key into
+`~/.local/share/orca-server/copied/`, each named by its id and the start of its sha256. Each file
+is read once on this computer and checked against what was offered; if any of them changed,
+nothing is sent. What is sent is exactly the checked bytes. A file already on the server is used
+only if it is a regular file (not a link, directory or anything else) with exactly the same bytes;
+nothing there is overwritten. If some files are installed and others are not, Config says which,
+and changes nothing in the draft. Otherwise it adds those files to the draft's `workflows:` and
+`templates:` lists. They do nothing on the
+server until you review, save and apply the draft. Config refuses, and says why, before anything
+is copied: a workflow id the server already has (ORCA cannot tell whether it is the same, and
+never copies over it), a template the server has with other text or does not show, one neither
+side has, another copy of the same id already in the draft, a workflow it runs that the server
+does not have yet (copy that one first), and a configuration that leaves `workflows:` or
+`templates:` to their defaults. A template pack (`<pack>/<id>`) chosen at run time is not
+copied. There is no command-line equivalent yet (#1235).
+
 ### Installing and signing in agents
 
 The host needs no npm, no access to the npm registry and no terminal (#1236):
@@ -397,9 +424,6 @@ signed in. It reads it once while the surface is open, over the same pinned conn
 **Agents**, and again on **Check again**; nothing is read in the background. A status that could
 not be read (the machine is busy with another agent action, say) says unknown and why, and a
 reading is dropped as soon as the app connects elsewhere or the profile is edited.
-
-> **Coming.** Copying workflow files from this workspace to the host (#1235). Until then, add
-> workflows to the server's `orca.config.yaml` yourself.
 
 ### Delegating to it, and pools
 
