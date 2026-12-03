@@ -23,6 +23,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { OrcaError, type AgentSpec, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
+import { tailnetEnabled } from "@orca/protocol/tailnet";
 import { codexExecGateRefused, nativeToolHookRefused, type AgentSession, type OpenSessionOptions } from "@orca/agents";
 import {
   ConnectionProfileSchema,
@@ -39,6 +40,7 @@ import {
   readEnrollment,
   routeOf,
   sameRoute,
+  tailnetDial,
   type Enrollment,
 } from "./enrollment.js";
 import { DelegationReceipts, type DelegationBinding } from "./receipts.js";
@@ -91,6 +93,14 @@ const PERMANENT_TUNNEL: ReadonlySet<TunnelRefusalCode> = new Set([
 
 /** The shared connection profile for a configured remote, or why it is not one. */
 export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
+  // A tailnet binding (#1229) is only dialled with the incubating flag on: never ignored, so a
+  // build without it refuses the remote instead of dialling the typed host.
+  if (remote.tailnet && !tailnetEnabled())
+    throw delegationRefusal(
+      remote.id,
+      "profile-invalid",
+      `remotes[${remote.id}]: tailnet: binding a remote to a tailnet node is not available in this build`,
+    );
   const parsed = ConnectionProfileSchema.safeParse({
     id: remote.id,
     name: remote.name ?? remote.id,
@@ -101,6 +111,16 @@ export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
     ...(remote.remotePort !== undefined ? { remotePort: remote.remotePort } : {}),
     ...(remote.serverCommand !== undefined ? { serverCommand: remote.serverCommand } : {}),
     ...(remote.serverConfig !== undefined ? { serverConfig: remote.serverConfig } : {}),
+    ...(remote.tailnet
+      ? {
+          tailnet: {
+            node: remote.tailnet.node,
+            name: (
+              remote.tailnet.name ?? remote.destination.slice(remote.destination.lastIndexOf("@") + 1)
+            ).toLowerCase(),
+          },
+        }
+      : {}),
   });
   if (!parsed.success)
     throw delegationRefusal(
@@ -205,6 +225,8 @@ export function delegationBinding(
       remotePort: profile.remotePort ?? null,
       serverCommand: profile.serverCommand ?? null,
       serverConfig: profile.serverConfig ?? null,
+      // Only when bound (#1229), so every other binding keeps its digest.
+      ...(profile.tailnet ? { tailnet: profile.tailnet.node } : {}),
       promptVar: agent.promptVar ?? "prompt",
       // Only when set, so a binding made before refs existed keeps its digest.
       ...(agent.gitRef !== undefined ? { gitRef: agent.gitRef } : {}),
@@ -362,6 +384,7 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
         knownHostsFile: files.knownHostsFile,
         pinnedOnly: true,
         expectKeys: enrollment.keys,
+        ...tailnetDial(profile),
       });
     try {
       await tunnel.open();

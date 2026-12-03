@@ -438,6 +438,7 @@ To spread steps over several hosts, group them in a pool (#1237):
 remotes:
   - id: build-1
     destination: you@build-1          # its MagicDNS name on your tailnet
+    tailnet: { node: nAbC123CNTRL }   # optional: bind to the machine's stable node ID
     serverCommand: /home/you/.local/share/orca-server/orca   # the server command `remote add` printed
   - id: build-2
     destination: you@build-2
@@ -454,10 +455,22 @@ orca-cli remote enroll build-1 --tailnet
 orca-cli remote enroll build-2 --tailnet
 ```
 
-`--tailnet` pins exactly the keys your tailnet advertises for the machine `destination` names,
-and the enrollment connection then refuses any other key. It refuses a name that matches no
+`--tailnet` pins exactly the keys your tailnet advertises for the machine `destination` names
+(or, for an entry bound with `tailnet:`, for that node), and the enrollment connection then
+refuses any other key. It refuses a name that matches no
 single machine, and a machine that advertises no keys (it does not run Tailscale SSH) or is
 shared in from another tailnet: those enroll with `--host-key` as before.
+
+**Binding an entry to its machine.** With `tailnet: { node: <stable node ID> }`, delegation and
+enrollment dial that node's current Tailscale address, looked up at each connect, instead of
+`destination`'s host (its `you@` is still the account). A machine renamed or given a new address
+on your tailnet keeps working; one that left the tailnet, is offline, or whose name now belongs
+to another machine is refused, never dialled under the name. `tailnet.name` (optional) is the
+name it had when bound, used only to explain a refusal. Not with `jump:`. Binding an entry, or
+binding it to another node, changes its route, so enroll it again. The zero-touch setup
+(`remote add … --tailnet --join`) and the app's **Add from your tailnet** write the binding for
+you; `tailscale status --json` shows a machine's node ID as `ID`. Without the `tailnet-hosts`
+flag a bound entry is refused rather than dialled at its typed host.
 
 A `type: orca-daemon` agent names either one remote (`profile:`) or a pool (`pool:`), not both.
 Each of a pool agent's steps goes to a member with a free slot under that worker's own session

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { remoteIdFor, withRemote, workflowsDelegatedTo, type RemoteDaemonSpec } from "../src/index.js";
+import {
+  OrcaConfigSchema,
+  remoteIdFor,
+  withRemote,
+  workflowsDelegatedTo,
+  type RemoteDaemonSpec,
+} from "../src/index.js";
 
 const remote: RemoteDaemonSpec = {
   id: "build-1",
@@ -113,5 +119,44 @@ describe("workflowsDelegatedTo (#1237)", () => {
     expect(workflowsDelegatedTo(config, "build-1")).toEqual(["a", "b"]);
     expect(workflowsDelegatedTo(config, "old")).toEqual(["a", "z"]);
     expect(workflowsDelegatedTo({ agents: config.agents }, "build-1")).toEqual(["b"]);
+  });
+});
+
+describe("remotes bound to a tailnet node (#1229)", () => {
+  const bound: RemoteDaemonSpec = { ...remote, tailnet: { node: "nBuild1", name: "build-1.example.ts.net" } };
+
+  it("writes the binding with the entry", () => {
+    const plan = withRemote(undefined, bound);
+    expect(plan).toEqual({ kind: "edits", edits: [{ kind: "set", path: ["remotes"], value: [bound] }] });
+    expect(withRemote(apply(undefined, plan), bound)).toEqual({ kind: "current" });
+  });
+
+  it("binds the same entry written before it was bound, and nothing else", () => {
+    const document = { remotes: [{ id: "other", destination: "me@other" }, { ...remote }] };
+    const plan = withRemote(document, bound);
+    expect(plan).toEqual({
+      kind: "edits",
+      edits: [{ kind: "set", path: ["remotes", 1, "tailnet"], value: bound.tailnet }],
+    });
+    expect(withRemote(apply(document, plan), bound)).toEqual({ kind: "current" });
+  });
+
+  it("refuses an id bound to another node, and a node already configured under another id", () => {
+    const elsewhere = { remotes: [{ ...remote, tailnet: { node: "nOther" } }] };
+    expect(withRemote(elsewhere, bound)).toMatchObject({ kind: "conflict", reason: /already points somewhere else/ });
+    const renamed = { remotes: [{ id: "first", destination: "ci@old-name", tailnet: { node: "nBuild1" } }] };
+    expect(withRemote(renamed, bound)).toMatchObject({ kind: "conflict", reason: /is already the remote first/ });
+  });
+
+  it("is a config field: never with a jump host, and only a node ID", () => {
+    const parse = (entry: Record<string, unknown>) =>
+      OrcaConfigSchema.safeParse({ agents: [], remotes: [{ id: "b", destination: "ci@b", ...entry }] });
+    expect(parse({ tailnet: { node: "nBuild1" } }).success).toBe(true);
+    expect(parse({ tailnet: { node: "nBuild1", name: "b.example.ts.net" } }).success).toBe(true);
+    expect(parse({ tailnet: { node: "n Build" } }).success).toBe(false);
+    expect(parse({ tailnet: { node: "nBuild1", extra: 1 } }).success).toBe(false);
+    const jumped = parse({ tailnet: { node: "nBuild1" }, jump: { destination: "me@bastion" } });
+    expect(jumped.success).toBe(false);
+    expect(jumped.error?.issues.map((i) => i.message).join()).toMatch(/remove jump/);
   });
 });

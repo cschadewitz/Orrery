@@ -54,7 +54,9 @@ export async function enrollConfiguredRemote(
   const remote = config.remotes.find((r) => r.id === id);
   if (!remote) throw new OrcaError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
   const profile = remoteProfile(remote);
-  const hostKeys = confirmedKeys ? [...confirmedKeys] : await enrollmentHostKeys(ctx, profile.destination);
+  const hostKeys = confirmedKeys
+    ? [...confirmedKeys]
+    : await enrollmentHostKeys(ctx, profile.destination, profile.tailnet?.node);
   const files = remoteFiles(configDir, remote);
   // A saved credential is used as given. Without one the remote issues it: the credential an
   // earlier enrollment issued is reused while it is still bound to this route and host, and
@@ -95,7 +97,7 @@ export async function enrollConfiguredRemote(
 }
 
 /** `--host-key` as given, or with `--tailnet`, the fingerprints the tailnet advertises (#1229). */
-async function enrollmentHostKeys(ctx: CommandContext, destination: string): Promise<string[]> {
+async function enrollmentHostKeys(ctx: CommandContext, destination: string, node?: string): Promise<string[]> {
   const given = (ctx.flags["host-key"] as string[] | undefined) ?? [];
   if (!ctx.flags.tailnet) return given;
   if (!tailnetEnabled()) throw new OrcaError("CONFIG_INVALID", "--tailnet is not available in this build.");
@@ -103,7 +105,7 @@ async function enrollmentHostKeys(ctx: CommandContext, destination: string): Pro
   const read = await readTailnet();
   if (read.state !== "running")
     throw new OrcaError("CONFIG_INVALID", "Tailscale is not installed, running and signed in on this computer.");
-  const found = advertisedEnrollmentKeys(read.snapshot, destination);
+  const found = advertisedEnrollmentKeys(read.snapshot, destination, node);
   if (!found.ok) throw new OrcaError("CONFIG_INVALID", found.message);
   ctx.err(
     `Using the host keys your tailnet's coordination server advertises for ${found.peer.dnsName}: ${found.fingerprints.join(", ")}`,
