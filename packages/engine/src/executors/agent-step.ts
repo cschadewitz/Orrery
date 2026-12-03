@@ -53,7 +53,12 @@ export interface AgentTurnSpec {
 
 export type AgentTurnOutcome =
   | { kind: "completed"; artifacts: Artifact[]; stopReason: string }
-  | { kind: "failed"; error: { code: string; message: string; details?: Record<string, unknown> } };
+  | {
+      kind: "failed";
+      error: { code: string; message: string; details?: Record<string, unknown> };
+      /** False: the step is not tried again whatever its retry budget (a refused typed turn, #1137). */
+      retryable?: boolean;
+    };
 
 interface PlannedDeliverable extends Deliverable {
   spec: ArtifactSpec;
@@ -440,20 +445,23 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       }
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
 
+      // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
+      // step before anything is collected or asked again, whatever answer came with it; a
+      // refusal is the model's answer about the content, so the step is not tried again either.
+      if (spec.output && stopReason !== "end_turn")
+        return {
+          kind: "failed",
+          error: {
+            code: "ARTIFACT_INVALID",
+            message: `step ${ctx.nodeId}: the agent's turn ended with ${stopReason}, so its answer is not taken as the step's typed result`,
+            details: { nodeId: ctx.nodeId, stopReason },
+          },
+          ...(stopReason === "refusal" ? { retryable: false } : {}),
+        };
+
       const { artifacts, problems } = await collect(ctx, deliverables, inputs, session);
       if (problems.length === 0) {
         if (!spec.output) return { kind: "completed", artifacts, stopReason };
-        // Only a turn that ended normally hands in a typed result (#1137): an answer that came
-        // with a refusal, a token limit or any other stop is not taken, whatever it holds.
-        if (stopReason !== "end_turn")
-          return {
-            kind: "failed",
-            error: {
-              code: "ARTIFACT_INVALID",
-              message: `step ${ctx.nodeId}: the agent's turn ended with ${stopReason}, so its answer is not taken as the step's typed result`,
-              details: { nodeId: ctx.nodeId, stopReason },
-            },
-          };
         // The typed result (#1172). The driver asked for the shape; this checks what came back,
         // and an answer of another shape fails the step rather than being asked for again.
         const checked = checkStepOutput(spec.output.schema, finalAnswer);
@@ -536,7 +544,8 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
       vars: await evaluateVars(n.vars, (expr) => ctx.evaluate(expr)),
       ...(n.output ? { output: n.output } : {}),
     });
-    if (turn.kind === "failed") return failed(turn.error.code, turn.error.message, turn.error.details, true);
+    if (turn.kind === "failed")
+      return failed(turn.error.code, turn.error.message, turn.error.details, turn.retryable !== false);
     return completed({ artifactIds: turn.artifacts.map((a) => a.id), data: { stopReason: turn.stopReason } });
   },
 };

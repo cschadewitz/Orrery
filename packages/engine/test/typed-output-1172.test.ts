@@ -159,6 +159,28 @@ describe("a typed step result (#1172)", () => {
     },
   );
 
+  it("stops at a refused typed turn: no collection, no follow-up prompt, no retry", async () => {
+    // An ordinary deliverable the agent did not write, with room for follow-ups and retries:
+    // a refusal must reach none of them.
+    const withFile = typed.replace(
+      '    prompt: "judge it"\n',
+      '    prompt: "judge it"\n    produces: [{ kind: generic, name: notes, path: "never-written-1137.md" }]\n' +
+        "    completion: { mode: turn-end, maxFollowUps: 2, maxAttempts: 3 }\n",
+    );
+    expect(withFile).not.toEqual(typed);
+    const { orchestrator, stores, prompts } = setup('{"approve":true,"reason":"fine"}', true, withFile, "refusal");
+    const state = await orchestrator.startAndRun({ workflowId: "typed" });
+    const run = state.run;
+    expect(run.status).toBe("failed");
+    expect(run.error?.code).toBe("ARTIFACT_INVALID");
+    expect(run.error?.message).toMatch(/ended with refusal/);
+    // One prompt only: no follow-up about the missing file, and no second attempt.
+    expect(prompts).toHaveLength(1);
+    expect(await stores.artifacts.list({ runId: run.id })).toEqual([]);
+    const steps = Object.values(state.steps).filter((st) => st.nodeId === "verdict");
+    expect(steps).toHaveLength(1);
+  });
+
   it("redacts the parsed answer, keys and nested fields included, before it becomes JSON", async () => {
     const open = typed.replace(
       "properties: { approve: { type: boolean }, reason: { type: string } }",
