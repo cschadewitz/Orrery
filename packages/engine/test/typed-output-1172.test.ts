@@ -45,8 +45,15 @@ edges: [{ from: s, to: verdict }, { from: verdict, to: next }, { from: next, to:
 
 // A synthetic secret value, standing in for one a session of the run read (#336).
 const SECRET = "ghp_typed-output-synthetic-secret-1172";
+// One whose JSON form differs from the value: a quote and a backslash are escaped (#1137 review).
+const QUOTED_SECRET = 'dummy"secret\\1137';
 
-function setup(answer: string | undefined, structuredOutput = true, workflow = typed) {
+function setup(
+  answer: string | undefined,
+  structuredOutput = true,
+  workflow = typed,
+  stopReason: "end_turn" | "refusal" | "max_tokens" = "end_turn",
+) {
   const config = parseOrcaConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(workflow));
@@ -61,7 +68,7 @@ function setup(answer: string | undefined, structuredOutput = true, workflow = t
     secretUse: async () => {},
     clock: new FakeClock(Date.parse("2026-12-02T10:00:00.000Z")),
     sessionFactory: async (o: OpenSessionOptions) => {
-      o.onSecretValues?.([SECRET]);
+      o.onSecretValues?.([SECRET, QUOTED_SECRET]);
       let close!: () => void;
       const closed = new Promise<void>((r) => (close = r));
       const session: AgentSession = {
@@ -78,7 +85,7 @@ function setup(answer: string | undefined, structuredOutput = true, workflow = t
         prompt: async (input, options) => {
           prompts.push({ text: typeof input === "string" ? input : JSON.stringify(input), options });
           return {
-            stopReason: "end_turn" as const,
+            stopReason: prompts.length === 1 ? stopReason : ("end_turn" as const),
             durationMs: 1,
             ...(options?.outputSchema && answer !== undefined ? { finalAnswer: answer } : {}),
           };
@@ -136,6 +143,73 @@ describe("a typed step result (#1172)", () => {
     expect(body).not.toContain(SECRET);
     // The stored bytes are JSON that still matches the schema.
     expect(JSON.parse(body)).toEqual(artifact!.data);
+  });
+
+  it.each(["refusal", "max_tokens"] as const)(
+    "takes no answer from a turn that ended with %s, even one that matches",
+    async (stop) => {
+      const { orchestrator, stores, prompts } = setup('{"approve":true,"reason":"fine"}', true, typed, stop);
+      const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
+      expect(run.status).toBe("failed");
+      expect(run.error?.code).toBe("ARTIFACT_INVALID");
+      expect(run.error?.message).toMatch(new RegExp(`ended with ${stop}`));
+      // No typed artifact, and the step that reads it never ran.
+      expect((await stores.artifacts.list({ runId: run.id })).some((a) => a.name === "verdict")).toBe(false);
+      expect(prompts).toHaveLength(1);
+    },
+  );
+
+  it("stops at a refused typed turn: no collection, no follow-up prompt, no retry", async () => {
+    // An ordinary deliverable the agent did not write, with room for follow-ups and retries:
+    // a refusal must reach none of them.
+    const withFile = typed.replace(
+      '    prompt: "judge it"\n',
+      '    prompt: "judge it"\n    produces: [{ kind: generic, name: notes, path: "never-written-1137.md" }]\n' +
+        "    completion: { mode: turn-end, maxFollowUps: 2, maxAttempts: 3 }\n",
+    );
+    expect(withFile).not.toEqual(typed);
+    const { orchestrator, stores, prompts } = setup('{"approve":true,"reason":"fine"}', true, withFile, "refusal");
+    const state = await orchestrator.startAndRun({ workflowId: "typed" });
+    const run = state.run;
+    expect(run.status).toBe("failed");
+    expect(run.error?.code).toBe("ARTIFACT_INVALID");
+    expect(run.error?.message).toMatch(/ended with refusal/);
+    // One prompt only: no follow-up about the missing file, and no second attempt.
+    expect(prompts).toHaveLength(1);
+    expect(await stores.artifacts.list({ runId: run.id })).toEqual([]);
+    const steps = Object.values(state.steps).filter((st) => st.nodeId === "verdict");
+    expect(steps).toHaveLength(1);
+  });
+
+  it("redacts the parsed answer, keys and nested fields included, before it becomes JSON", async () => {
+    const open = typed.replace(
+      "properties: { approve: { type: boolean }, reason: { type: string } }",
+      "properties: { approve: { type: boolean }, reason: { type: string }, notes: { type: object, additionalProperties: { type: object, additionalProperties: { type: string } } } }",
+    );
+    const answer = JSON.stringify({
+      approve: true,
+      reason: `quoted ${QUOTED_SECRET} here`,
+      notes: { [`key ${QUOTED_SECRET}`]: { deeper: `and ${QUOTED_SECRET} again`, plain: SECRET } },
+    });
+    // The JSON text spells the secret escaped, so redacting the text alone would miss it.
+    expect(answer).not.toContain(QUOTED_SECRET);
+    const { orchestrator, stores } = setup(answer, true, open);
+    const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
+    expect(run.status, JSON.stringify(run.error)).toBe("completed");
+    const [artifact] = (await stores.artifacts.list({ runId: run.id })).filter((a) => a.name === "verdict");
+    const body = await stores.artifacts.content(artifact!.id);
+    const stored = JSON.parse(body) as Record<string, unknown>;
+    for (const text of [body, JSON.stringify(stored), JSON.stringify(artifact!.data)]) {
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain(JSON.stringify(QUOTED_SECRET).slice(1, -1));
+    }
+    expect(JSON.stringify(stored)).not.toContain("secret");
+    expect(stored).toEqual({
+      approve: true,
+      reason: "quoted [REDACTED] here",
+      notes: { "key [REDACTED]": { deeper: "and [REDACTED] again", plain: "[REDACTED]" } },
+    });
+    expect(artifact!.data).toEqual(stored);
   });
 
   it("fails the step, recording nothing, when the redacted answer no longer matches", async () => {
