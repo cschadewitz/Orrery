@@ -94,10 +94,12 @@ signed in.
   and waits for Codex to confirm both. Goal changes show in the step's output. Coordinating
   agents' steps, and any step with `goal: false`, run with goals off
   ([WORKFLOWS.md](../WORKFLOWS.md#codex-goals-goal)). ORCA starts Codex with `features.goals`
-  set to the step's choice and refuses a session whose Codex reports otherwise. No Codex turn
-  runs outside a step: a turn Codex starts that is not the running step's is interrupted and its
-  asks declined, and with goals on, a turn after the step ended, or a goal not confirmed cleared,
-  stops the session. With goals off, the model is offered no goal tools, and a goal Codex reports
+  set to the step's choice and refuses a session whose Codex reports otherwise. A turn Codex
+  starts that is not the running step's is interrupted and its asks declined, and with goals on,
+  a turn after the step ended, or a goal not confirmed cleared, stops the session. This reacts
+  to a turn Codex has already started: it does not stop Codex starting one, so work the model
+  begins in it before the interrupt (a command inside the sandbox that needs no ask) can still
+  run. With goals off, the model is offered no goal tools, and a goal Codex reports
   anyway ends the session.
 
 ## What it does not fix

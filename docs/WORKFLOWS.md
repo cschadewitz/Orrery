@@ -858,7 +858,12 @@ build:
   budget limit), when a turn fails or is interrupted, or when Codex takes no next turn within
   10 seconds. ORCA then pauses the goal and clears it, and Codex confirms each. A session where
   either is not confirmed, or where Codex starts a turn after the step ended, is stopped and
-  takes no further step: no Codex work runs outside a step.
+  takes no further step.
+- What this does not guarantee: ORCA learns of a turn Codex starts only once it has started. A
+  turn outside the step (after it ended, or beside its running turn) is interrupted and its asks
+  declined, but the model may already have begun it, and any command that runs without asking
+  (inside Codex's sandbox) may run before the interrupt lands. ORCA cannot stop Codex from
+  starting such a turn; set `goal: false` where that matters.
 - A task that holds a value the run protects (a sensitive launch input or a secret, #363) is not
   set as a goal; the step still clears any goal the model made.
 - Goals are a session setting (`features.goals`), so a step whose setting differs from the
