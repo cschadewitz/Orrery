@@ -418,6 +418,34 @@ it("shows the warning of an experimental flag a change turns on and saves only o
   await screen.findByRole("button", { name: "Apply saved configuration" });
   expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
 });
+it("binds an accepted warning to the exact review: a new review of the same draft needs a fresh choice", async () => {
+  const f = setup({
+    candidate: {
+      agents: [{ id: "claude", driver: "claude-agent-sdk", roles: ["developer"] }],
+      experimental: { "claude-agent-sdk": true },
+    },
+  });
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  const accept = () =>
+    screen.getByRole<HTMLInputElement>("checkbox", { name: "I understand, and turn it on at my own risk" });
+  fireEvent.click(accept());
+  expect(accept().checked).toBe(true);
+  const reviews = f.writes.length;
+  // The same draft sequence, reviewed again: the daemon answers with a new review.
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await waitFor(() => expect(f.writes.length).toBeGreaterThan(reviews));
+  await screen.findByText("Review configuration changes");
+  await waitFor(() => expect(accept().checked).toBe(false));
+  const save = screen.getByRole("button", { name: "Save reviewed changes" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  // The keyboard path is refused the same way.
+  fireEvent.keyDown(window, { key: "s", ctrlKey: true, metaKey: true });
+  fireEvent.click(save);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+});
 it("asks for no acceptance when the change turns on no warned flag", async () => {
   setup();
   await screen.findByRole("group", { name: "Configuration" });
