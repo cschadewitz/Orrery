@@ -29,6 +29,8 @@ afterEach(() => {
 });
 
 const ON = { features: { env: { ORCA_INCUBATING: "tailnet-hosts" } } };
+/** The flag off whatever this process's environment says (the incubating CI job turns every flag on). */
+const OFF = { features: { env: {} } };
 
 function ctx(positionals: string[], flags: CommandContext["flags"] = {}) {
   const lines: string[] = [];
@@ -83,9 +85,9 @@ describe("orca remote agent", () => {
 
   it("is not available with the flag off, and needs one named agent to install or sign in", async () => {
     const { tunnel, opened } = setup();
-    await expect(remoteCommand(ctx(["agent", "status", "casey@lab"]).context, { tunnel })).rejects.toThrow(
-      /not available in this build/,
-    );
+    await expect(
+      remoteCommand(ctx(["agent", "status", "casey@lab"]).context, { tunnel, tailnet: OFF }),
+    ).rejects.toThrow(/not available in this build/);
     await expect(remoteCommand(ctx(["agent", "login", "casey@lab"]).context, { tunnel, tailnet: ON })).rejects.toThrow(
       /--agent names the agent/,
     );
