@@ -240,12 +240,34 @@ export const JudgedNetworkSchema = z.strictObject({
 });
 export type JudgedNetwork = z.infer<typeof JudgedNetworkSchema>;
 
+/**
+ * What an advice-only judged rule is about (#1151, #1152, experimental advice kinds): the judge is
+ * asked for a recommendation on that kind of ask, shown to the person or recorded in the run, and
+ * never allows, answers or blocks anything. Its `match` is empty.
+ *
+ * - `outsidePaths`: an agent's ask to reach a path outside the workspace;
+ * - `plans`: an agent's plan, put to a person for approval, beside the step's task;
+ * - `elicitations`: a form or sign-in page an MCP server asks a person for;
+ * - `incomingPrompts`: a prompt a run received from elsewhere (delegation, ORCA's ACP facade).
+ */
+export const JUDGED_ADVICE_KINDS = ["outsidePaths", "plans", "elicitations", "incomingPrompts"] as const;
+export type JudgedAdviceKind = (typeof JUDGED_ADVICE_KINDS)[number];
+/** The judge class (and so wire format and disclosure grant) for each advice kind. */
+export const JUDGED_ADVICE_CLASSES = Object.freeze({
+  outsidePaths: "outsidePath",
+  plans: "plan",
+  elicitations: "elicitation",
+  incomingPrompts: "prompt",
+} as const) satisfies Readonly<Record<JudgedAdviceKind, string>>;
+export type JudgedAdviceClass = (typeof JUDGED_ADVICE_CLASSES)[JudgedAdviceKind];
+
 export const JudgedPermissionRuleSchema = z
   .strictObject({
     match: PermissionRuleSchema.shape.match,
     judge: JudgeCriterionSchema,
     mcp: JudgedMcpToolSchema.optional(),
     network: JudgedNetworkSchema.optional(),
+    advice: z.enum(JUDGED_ADVICE_KINDS).optional(),
   })
   .refine((rule) => rule.match.command === undefined, {
     // Commands need verified effect evidence before a judge may allow one (#703).
@@ -262,6 +284,15 @@ export const JudgedPermissionRuleSchema = z
       path: ["match"],
     },
   )
+  .refine((rule) => rule.advice === undefined || (rule.mcp === undefined && rule.network === undefined), {
+    message: "an advice rule is about one kind of ask, not an MCP tool or network access",
+    path: ["advice"],
+  })
+  .refine((rule) => rule.advice === undefined || Object.values(rule.match).every((v) => v === undefined), {
+    // The ask is described by ORCA, not matched by the agent's title or path.
+    message: "an advice rule's match is empty: what it is about is `advice`",
+    path: ["match"],
+  })
   .refine((rule) => rule.network === undefined || rule.mcp === undefined, {
     message: "a judged rule is about an MCP tool or network access, not both",
     path: ["network"],
@@ -479,6 +510,8 @@ export type JudgedPolicyRule = {
   mcp?: JudgedMcpTool | undefined;
   /** A rule about network access (#1184): only the network lane considers it. */
   network?: JudgedNetwork | undefined;
+  /** An advice-only rule (#1151, #1152): only the advice lane for that kind considers it. */
+  advice?: JudgedAdviceKind | undefined;
 };
 
 /**
@@ -530,7 +563,7 @@ export type JudgedDecision = {
    * The experimental class the judge was asked about (#701 per-kind switches); absent for a read
    * or search. `edit` and `mcp` allows rest on ORCA's own facts about the operation.
    */
-  kind?: "edit" | "mcp" | "command" | "network" | undefined;
+  kind?: "edit" | "mcp" | "command" | "network" | JudgedAdviceClass | undefined;
   /** True when the verdict is a recommendation shown to the person, never an allow (`command`). */
   advisory?: boolean | undefined;
 };
@@ -611,6 +644,7 @@ export const SidecarJudgedPermissionRuleSchema = z
     // A saved rule is for reads and searches only; an MCP tool rule is written in the config.
     mcp: z.undefined({ error: "a saved judged rule cannot name an MCP tool" }).optional(),
     network: z.undefined({ error: "a saved judged rule cannot be about network access" }).optional(),
+    advice: z.undefined({ error: "a saved judged rule cannot be an advice rule" }).optional(),
     /** ISO-8601 instant the rule was saved. */
     addedAt: z.string().optional(),
     /** As on a typed rule: when it stops deciding. Absent: until removed. */

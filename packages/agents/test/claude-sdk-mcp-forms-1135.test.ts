@@ -12,19 +12,28 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
+  AgentSpecSchema,
   ELICITATION_LIMITS,
   silentLogger,
   type ElicitationAnswer,
   type ElicitationForm,
+  type JudgedDecision,
   type PermissionPolicy,
 } from "@orca/core";
-import { LocalHost, claudeSdkMcpServers, claudeSdkPermissionBridge, type PermissionInvocation } from "../src/index.js";
+import {
+  LocalHost,
+  claudeSdkMcpServers,
+  claudeSdkPermissionBridge,
+  loadEffectivePermissionPolicy,
+  type PermissionInvocation,
+} from "../src/index.js";
 import type { AgentProcessHandle } from "../src/host.js";
 import { createMcpRelay, type McpRelay } from "../src/mcp-relay.js";
+import type { JudgePermission } from "../src/review-judge/plain-rule.js";
 
 /**
  * On `tools/call`, the server asks for the form in FORM (a JSON file) and answers the call with
@@ -92,7 +101,11 @@ afterEach(async () => {
 
 const allowAll: PermissionPolicy = { default: "allow", rules: [] };
 
-type Asked = { form: ElicitationForm; invocation: PermissionInvocation; about: { toolCallId?: string } };
+type Asked = {
+  form: ElicitationForm;
+  invocation: PermissionInvocation;
+  about: { toolCallId?: string; judged?: JudgedDecision };
+};
 
 async function setup(opts: {
   form: unknown;
@@ -104,6 +117,8 @@ async function setup(opts: {
   completeFirst?: boolean;
   /** Holds the writer on the `tools/call` write (already passed to the server) until released. */
   slowWriter?: Promise<void>;
+  /** The judge's `elicitations` kind (#1152), with the policy holding its advice rule. */
+  judge?: { elicitation: JudgePermission; policy: PermissionPolicy };
 }) {
   await writeFile(join(dir, "form.json"), JSON.stringify(opts.form));
   const asked: Asked[] = [];
@@ -115,7 +130,14 @@ async function setup(opts: {
     cwd: dir,
     liveTurn: () => ({ id: "turn-1", signal: turn.signal }),
     parentOf: () => undefined,
-    loadPolicy: () => Promise.resolve(allowAll),
+    loadPolicy: () => Promise.resolve(opts.judge?.policy ?? allowAll),
+    ...(opts.judge
+      ? {
+          judgePermission: opts.judge.elicitation,
+          judgeKinds: { elicitation: opts.judge.elicitation },
+          redact: (t: string) => t,
+        }
+      : {}),
     sessionSignal: new AbortController().signal,
     onPermission: (info) => decisions.push(info.decision),
     ...(opts.answer
@@ -123,7 +145,7 @@ async function setup(opts: {
           askElicitation: async (
             form: ElicitationForm,
             invocation: PermissionInvocation,
-            about: { toolCallId?: string },
+            about: { toolCallId?: string; judged?: JudgedDecision },
           ) => {
             asked.push({ form, invocation, about });
             return opts.answer!(form, invocation);
@@ -235,6 +257,43 @@ describe("an MCP server's form on the Claude Agent SDK route (#1135)", () => {
     });
     expect(asked[0]!.about).toEqual({ toolCallId: "toolu_1" });
     expect(asked[0]!.invocation.turnId).toBe("turn-1");
+    expect(decisions).toContain("mcp-question:accept");
+  });
+
+  it("shows the judge's advice on the form with it, and gives the server only the person's answer (#1152)", async () => {
+    const agent = AgentSpecSchema.parse({
+      id: "claude-sdk",
+      command: "x",
+      permissions: {
+        default: "allow",
+        rules: [{ match: {}, advice: "elicitations", judge: { criterion: "Forms that pick a deploy target." } }],
+      },
+    });
+    const elicitation = vi.fn<JudgePermission>(async (input) => ({
+      outcome: "advise",
+      verdict: "covered",
+      ruleId: input.rules[0]!.ruleId,
+      ruleRevision: input.rules[0]!.ruleRevision,
+      reasonCode: "matches-criterion",
+      verdicts: [],
+      judgeConfigRef: "ref",
+    }));
+    const { asked, decisions, callTool } = await setup({
+      form: deployForm,
+      answer: () => ({ action: "accept", content: { env: "staging" } }),
+      judge: { elicitation, policy: await loadEffectivePermissionPolicy(agent, []) },
+    });
+    expect(await callTool()).toEqual({ action: "accept", content: { env: "staging" } });
+    expect(asked[0]!.about.judged).toMatchObject({ kind: "elicitation", advisory: true, verdict: "covered" });
+    // The judge is shown ORCA's checked form: the server, its message and the fields.
+    const advice = (elicitation.mock.calls[0]![0].action as { advice: { about: string; evidence: string } }).advice;
+    expect(advice.about).toBe("elicitation");
+    expect(JSON.parse(advice.evidence)).toEqual({
+      server: "deploy",
+      message: "Which environment?",
+      fields: [{ key: "env", kind: "choice" }],
+    });
+    expect(decisions).toContain("mcp-question:judged:advisory");
     expect(decisions).toContain("mcp-question:accept");
   });
 

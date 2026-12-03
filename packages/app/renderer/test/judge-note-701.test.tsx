@@ -72,6 +72,13 @@ describe("judgeNoteText", () => {
     });
   });
 
+  it("says a form's advice is about the form, and that the person answers (#1152)", () => {
+    const at = (verdict: "covered" | "not-covered") =>
+      judgeNoteText({ verdict, kind: "elicitation", advisory: true }).headline;
+    expect(at("covered")).toBe("The judge says your rule covers this form. It's advice only: you answer.");
+    expect(at("not-covered")).toBe("The judge says your rule doesn't cover this form. It's advice only: you answer.");
+  });
+
   it("names a rule only when the judge found one that covers the call", () => {
     expect(
       judgeNoteText({ verdict: "not-covered", reasonCode: "outside-criterion", ruleId: "config:1" }).ruleId,
