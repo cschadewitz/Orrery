@@ -184,7 +184,7 @@ describe("enrollFromTailnet (#1229)", () => {
       "the flag is off",
       { enabled: false },
       tailnet([peer({ sshHostKeys: [buildKey] })]),
-      /not available in this build/,
+      /turned off\. Turn on Tailnet hosts/,
     ],
     ["Tailscale is not running here", {}, { state: "stopped" as const }, /Tailscale is not installed, running/],
     [

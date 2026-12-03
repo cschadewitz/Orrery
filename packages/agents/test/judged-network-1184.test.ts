@@ -59,7 +59,8 @@ const rule = (network: Record<string, unknown> = {}, match: Record<string, unkno
 });
 
 /** A network access as a route maps it: kind `fetch`, a URL of protocol and host, no command. */
-const access = (host: string, protocol = "https"): JudgedNetworkCall => ({
+// A network access as an ACP ask: the lane takes the neutral call or an ACP ask (#1155).
+const access = (host: string, protocol = "https"): JudgedNetworkCall & { request: acp.RequestPermissionRequest } => ({
   host,
   protocol,
   request: {
@@ -182,9 +183,7 @@ describe("the network lane", () => {
     const policy = await policyOf([rule()]);
     const judge = fakeJudge();
     const commandLike = access("registry.npmjs.org");
-    (commandLike.request as { toolCall: { rawInput?: unknown } }).toolCall.rawInput = {
-      command: "curl https://registry.npmjs.org",
-    };
+    commandLike.request.toolCall.rawInput = { command: "curl https://registry.npmjs.org" };
     expect(await laneFor(judge, async () => policy, commandLike)(policy, commandLike, signal())).toMatchObject({
       allowed: false,
       judged: { verdict: "outside-envelope" },

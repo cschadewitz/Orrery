@@ -90,12 +90,14 @@ import type {
 } from "@orca/core";
 
 export interface PermissionContext {
-  /** The ask as ACP describes it: what the person is shown, and the options the answer picks from. */
+  /** The ask as a person is shown it, and the options an answer is picked from. */
   request: acp.RequestPermissionRequest;
   /**
-   * The call the policy decides, when the route has its own mapping (#1122): the Claude Agent
-   * SDK's `claudeToolPolicyCall`, with its title forms and `approximate` mark. Without it the
-   * policy decides `request`, as on the ACP route.
+   * The call the policy decides, when the route mapped its own into the neutral shape: the
+   * Claude Agent SDK's `claudeToolPolicyCall`, with its title forms and `approximate` mark
+   * (#1122), or the Codex app-server's asks, which keep context ACP cannot carry (#1155).
+   * Without it, `request` is mapped (`policyCallFromAcp`), as before. A route that passes both
+   * builds `request` from this call, so a person is shown the call that is decided.
    */
   call?: PolicyCall | undefined;
   /**
@@ -479,6 +481,7 @@ export async function resolvePermission(
   ctx: PermissionContext,
 ): Promise<{ response: acp.RequestPermissionResponse; decision: string; rule?: PermissionRuleRecord }> {
   if (ctx.signal?.aborted) return { response: { outcome: { outcome: "cancelled" } }, decision: "ask:expired" };
+  // The neutral call when the route mapped one (#1155); the ACP ask, mapped the same way, otherwise.
   const decided = ctx.call ?? ctx.request;
   const explained = ctx.judged
     ? await ctx.judged(policy, decided, ctx.scope, ctx.signal ?? new AbortController().signal)

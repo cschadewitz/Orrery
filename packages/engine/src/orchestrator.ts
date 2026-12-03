@@ -167,6 +167,8 @@ import {
 } from "./capabilities.js";
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
+import { LiveSessions } from "./live-sessions.js";
+import { poolDrainingMembers } from "./pool-draining.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -256,7 +258,7 @@ export interface OrchestratorOptions {
    */
   remoteSessionCap?: (remoteId: string) => number | undefined;
   /**
-   * Pools (#1237, incubating flag `tailnet-hosts`): the `remotes[]` id an earlier attempt of
+   * Pools (#1237, experimental flag `tailnet-hosts`): the `remotes[]` id an earlier attempt of
    * this delegation went to, from the delegating daemon's own record (its receipt), or
    * undefined when it has none. A pool step that has one goes back there, never to another
    * member, so reattach, gates, cancellation and artifacts stay with the worker that has them.
@@ -679,6 +681,8 @@ export class Orchestrator {
   /** Set only on a dry-run orchestrator (#183); see `OrchestratorOptions.dryRun`. */
   readonly dryRun: DryRun | undefined;
   private readonly live = new Map<string, RunContext>();
+  /** Sessions a person can steer while their step runs (#1144). */
+  readonly liveSessions = new LiveSessions();
   private readonly running = new Map<string, Promise<RunState>>();
   /**
    * Reduced states of runs that have reached a terminal status. A terminal run's log does not grow
@@ -2696,7 +2700,25 @@ export class Orchestrator {
           own?.removeEventListener("abort", onOwnAbort);
         }
       },
-      openSession: (selector, options) => self.openSession(rc, step, selector, options),
+      openSession: async (selector, options) => {
+        const opened = await self.openSession(rc, step, selector, options);
+        // Steerable while this step holds it (#1144); a pooled session is held by one step at a time.
+        const letGo = self.liveSessions.hold({
+          runId: rc.id,
+          stepRunId: step.id,
+          session: opened.session,
+          emit: (event) => rc.emit(event),
+        });
+        return {
+          ...opened,
+          release: async () => {
+            // A live control begun under this step finishes before the session can reach
+            // another step (#1181): it is bound to this step's hold through its mutation.
+            await letGo();
+            await opened.release();
+          },
+        };
+      },
       prepareFork: (fork) => self.prepareFork(rc, step, fork),
       resolveSubagents: (defs) => self.resolveSubagents(rc, step, defs),
     };
@@ -3611,7 +3633,7 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
-    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[] } = {},
+    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[]; readOnly?: boolean } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const tried = new Map<string, OrcaError>();
     for (;;) {
@@ -3634,7 +3656,7 @@ export class Orchestrator {
     step: StepRun,
     selector: AgentSelector,
     tried: ReadonlyMap<string, OrcaError>,
-    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[] },
+    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[]; readOnly?: boolean },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const fork = options.fork;
     const subagents = options.subagents?.length ? options.subagents : undefined;
@@ -3665,8 +3687,17 @@ export class Orchestrator {
     // does too (#1138), so that its budget counts from its own start and ends with it.
     // A fork (#1140) is a session of its own too, in its own checkout, never left in the pool.
     // So is a step whose agent runs roles as subagents (#1141): the roles are the step's own.
+    // A code review step's session cannot write (#1176): it is opened for the step alone, so
+    // no pooled writable session runs the review, and the read-only one serves no later step.
+    const readOnly = options.readOnly === true;
     const pooling =
-      agent.sessionMode === "per-run" && !secretEnv && !fork && !outputSchema && !cappedClaudeCode && !subagents;
+      agent.sessionMode === "per-run" &&
+      !secretEnv &&
+      !fork &&
+      !outputSchema &&
+      !cappedClaudeCode &&
+      !subagents &&
+      !readOnly;
     // The transcript a fork branches is kept by the agent that ran it, where it ran.
     if (fork && (fork.agentId !== agent.id || fork.hostId !== host.id))
       throw new OrcaError(
@@ -3818,6 +3849,7 @@ export class Orchestrator {
                 }),
             }
           : {}),
+        ...(readOnly ? { readOnly: true } : {}),
         origin: {
           ...this.sessionOrigin(rc),
           // Only a member picked from the pool for this open is asked for the workflow: a bound
@@ -3845,6 +3877,9 @@ export class Orchestrator {
           ? { authorizeSecretUse: (uses: SecretUse[]) => this.secretUse!({ runId: rc.id, uses }) }
           : {}),
         onSecretValues: (values) => this.rememberSecrets(rc, values),
+        // The login's usage limits are the agent's (#1179): its card shows them, and a
+        // workflow's usage hold reads them before the agent's next step.
+        onUsageLimits: (limits) => this.agents.health.recordUsageLimits(agent.id, limits),
         onSessionContinuity: (state) => {
           continuity = state;
         },
@@ -3894,6 +3929,7 @@ export class Orchestrator {
             context: { toolCall: req.toolCall, ...(judged ? { judge: askJudgeNote(judged) } : {}) },
             // A session that carries a person's note to the agent (#1122) is told it with the answer.
             ...(invocation?.onAnswerNote ? { onAnswerNote: invocation.onAnswerNote } : {}),
+            ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
             onRequested: () => {
               pendingAsks++;
             },
@@ -4286,7 +4322,7 @@ export class Orchestrator {
   }
 
   /**
-   * The pool a pool agent's session goes to (#1237, incubating flag `tailnet-hosts`), with the
+   * The pool a pool agent's session goes to (#1237, experimental flag `tailnet-hosts`), with the
    * members it may take, else undefined. The members are those of the configuration generation
    * the run is bound to. A delegation an earlier attempt already sent goes back to the member
    * it went to, and only there: that is `{ member }`, waited for like a `profile:` remote.
@@ -4307,7 +4343,7 @@ export class Orchestrator {
     if (!featureEnabled("tailnet-hosts"))
       throw new OrcaError(
         "DELEGATION_REFUSED",
-        `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (incubating flag tailnet-hosts, #1237). Nothing was sent. Point the agent at one remote with profile: instead.`,
+        `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (#1237). Nothing was sent. Turn on the experimental tailnet-hosts feature (experimental: { tailnet-hosts: true }, then restart the daemon), or point the agent at one remote with profile: instead.`,
         { reason: "pool-not-dispatched", profile: id },
       );
     const generation = this.contextGenerations.get(rc) ?? this.generations?.current;
@@ -4372,14 +4408,15 @@ export class Orchestrator {
    * generations). The current configuration counts so an operator draining a host reaches
    * runs bound to an older generation too; either one saying so is enough. Read again on
    * every pass of the slot queue, so a step already waiting does not go to a member that
-   * started draining meanwhile.
+   * started draining meanwhile. A member the run's generation has but the current one no longer
+   * lists in that pool has left it, and counts as draining too (`poolDrainingMembers`).
    */
   private poolDraining(rc: RunContext, id: string): readonly string[] {
-    const own = this.contextGenerations.get(rc);
-    const current = this.generations?.current;
-    const sources = [own, current].flatMap((g) => (g ? [g.snapshot.config.pools] : []));
-    if (sources.length === 0) sources.push(this.remotePools?.() ?? []);
-    return [...new Set(sources.flatMap((pools) => pools.find((p) => p.id === id)?.draining ?? []))];
+    const own = this.contextGenerations.get(rc)?.snapshot.config.pools;
+    const current = this.generations?.current.snapshot.config.pools;
+    if (own === undefined && current === undefined)
+      return poolDrainingMembers(id, this.remotePools?.() ?? [], undefined);
+    return poolDrainingMembers(id, own, current);
   }
 
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */

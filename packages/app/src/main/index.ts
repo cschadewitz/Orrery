@@ -92,7 +92,7 @@ import {
   type ProfileResult,
   type TailnetMachinesView,
 } from "../daemon-connection.js";
-import { tailnetEnabled } from "@orca/protocol/tailnet";
+import { setProcessOptIns, tailnetEnabled } from "@orca/protocol/tailnet";
 import { windowsSshBootstrap } from "@orca/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
@@ -108,7 +108,8 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
-import { HostWorkflows, textSha256 } from "./host-workflows.js";
+import { serverTemplateDigests } from "@orca/protocol/server-workflows";
+import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
@@ -221,6 +222,9 @@ async function offerUpdateProtectionReset(startup: NonNullable<typeof macReplace
 }
 
 const preferences = new PreferencesFile(join(app.getPath("userData"), "preferences.json"));
+// The app's experimental features (#1225), read once: a change in App preferences takes effect at
+// the next start, so every window and handler in this process sees the same answer.
+setProcessOptIns(preferences.read().experimental ?? {});
 {
   // Before the app is ready, while GTK can still take it: the menu bar's theme (#1109).
   const gtkTheme = gtkThemeFor(process.platform, preferences.read().theme, process.env);
@@ -674,6 +678,13 @@ handle("orca:runs.reviewEffect", (params: Parameters<DaemonClient["runsReviewEff
 // Restoring an interrupted step's files (#1139) finishes existing work the same way.
 handle("orca:runs.restoreFiles", (params: Parameters<DaemonClient["runsRestoreFiles"]>[0]) =>
   client().runsRestoreFiles(params),
+);
+// Live session controls (#1144): a read of a running step's agent session, and one control.
+handle("orca:runs.liveSession", (params: Parameters<DaemonClient["runsLiveSession"]>[0]) =>
+  client().runsLiveSession(params),
+);
+handle("orca:runs.controlSession", (params: Parameters<DaemonClient["runsControlSession"]>[0]) =>
+  client().runsControlSession(params),
 );
 // The fourth (#174, #266). It writes a file rather than a run, so no lease is involved, but
 // it is still absent from a `--read-only` daemon and `useWritability()` still governs it.
@@ -1698,14 +1709,7 @@ const hostWorkflows = new HostWorkflows({
     (await workspace.client.call("workflows.list", {}, WorkflowsListResultSchema)).workflows.map((item) => item.id),
   serverTemplates: async () => {
     try {
-      const catalog = await workspace.client.call("templates.get", {}, TemplateCatalogSchema);
-      const found = new Map<string, string | null>();
-      for (const asset of catalog.assets)
-        found.set(
-          asset.id,
-          found.has(asset.id) || asset.source.state !== "available" ? null : textSha256(asset.source.text),
-        );
-      return found;
+      return serverTemplateDigests((await workspace.client.call("templates.get", {}, TemplateCatalogSchema)).assets);
     } catch {
       return undefined;
     }

@@ -259,7 +259,7 @@ describe("a typed step result (#1172)", () => {
     const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
     expect(run.status).toBe("failed");
     expect(run.error?.code).toBe("NOT_SUPPORTED");
-    expect(run.error?.message).toMatch(/only the claude-agent-sdk driver can/);
+    expect(run.error?.message).toMatch(/only the claude-agent-sdk and codex-app-server drivers can/);
     expect(prompts).toHaveLength(0);
   });
 

@@ -183,3 +183,145 @@ export function withHostConfigEdits(document: unknown, edits: readonly HostConfi
   }
   return next;
 }
+
+/** One prompt template a workflow on offer uses, and where the server stands on it (#1235). */
+export interface HostWorkflowTemplateView {
+  id: string;
+  state: "copy" | "same" | "server" | "different" | "missing" | "unreadable" | "unnamed";
+  /** For `copy`: where the copy goes on the server. */
+  path?: string;
+}
+
+/** A workflow in this computer's workspace, offered to a managed server's config (#1235). */
+export interface HostWorkflowOfferView {
+  id: string;
+  name: string;
+  version: string;
+  /** Of its file here; the copy on the server is named by it. */
+  sha256: string;
+  /** Where its copy goes on the server: `copied/workflows/<id>.<sha256 start>.yaml` under the server root. */
+  path: string;
+  /** The connected server's daemon already has a workflow with this id. */
+  onServer: boolean;
+  templates: HostWorkflowTemplateView[];
+  /** The other workflows it runs: whether the server has each, and where a copy of this computer's goes. */
+  workflows: { id: string; onServer: boolean; path?: string }[];
+}
+
+/** This computer's workflows, as offered to a managed server (#1235). */
+export interface HostWorkflowsView {
+  /** The server root, under which copies go (`copied/`). */
+  root: string;
+  workflows: HostWorkflowOfferView[];
+}
+
+/** What copying a workflow on offer does: the files it puts on the server, and the edits that list them. */
+export type WorkflowCopyPlan =
+  | { kind: "copy"; paths: string[]; edits: HostConfigEdit[] }
+  | { kind: "current" }
+  | { kind: "conflict"; reason: string };
+
+/** As `copiedTemplatePath` names a template's copy (`./server-workflows`). */
+const fileWord = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 96);
+
+const TEMPLATE_PROBLEMS: Partial<Record<HostWorkflowTemplateView["state"], string>> = {
+  different: "but the server has a different template with that id",
+  missing: "which neither this computer's workspace nor the server has",
+  unreadable: "and the server did not show its own templates to compare",
+  unnamed: "whose file here has no id: of its own, so a copy would get another id",
+};
+
+/** Why a workflow on offer cannot be copied to the server, from what the server has; undefined when it can. */
+export function workflowServerRefusal(offer: HostWorkflowOfferView): string | undefined {
+  if (offer.onServer)
+    return `The server already has a workflow called ${offer.id}. ORCA does not copy over it, whatever it holds.`;
+  for (const template of offer.templates) {
+    const problem = TEMPLATE_PROBLEMS[template.state];
+    if (problem) return `${offer.id} uses the template ${template.id}, ${problem}.`;
+  }
+  return undefined;
+}
+
+/**
+ * The plan for copying `offer` into the server's configuration `draft`. A workflow already listed
+ * from this copy is current. Anything the server or the draft already has under the same id,
+ * other than this copy, is left alone with the reason; so is a workflow that runs one the server
+ * does not have (copy that one first, or in the same change before it).
+ */
+export function workflowCopyPlan(
+  draft: unknown,
+  view: HostWorkflowsView,
+  offer: HostWorkflowOfferView,
+): WorkflowCopyPlan {
+  const conflict = (reason: string): WorkflowCopyPlan => ({ kind: "conflict", reason });
+  const config = isRecord(draft) ? draft : {};
+  const workflows = config.workflows;
+  const templates = config.templates;
+  if (workflows !== undefined && !Array.isArray(workflows))
+    return conflict("This configuration's workflows: is not a list.");
+  if (templates !== undefined && !Array.isArray(templates))
+    return conflict("This configuration's templates: is not a list.");
+  const listed = (list: unknown[] | undefined, path: string) => !!list?.includes(path);
+  const other = (list: unknown[] | undefined, prefix: string, path: string) =>
+    list?.find((entry) => typeof entry === "string" && entry.startsWith(prefix) && entry !== path) as
+      string | undefined;
+
+  const workflowListed = listed(workflows, offer.path);
+  // The server has this id from somewhere other than this copy: never copied over.
+  if (offer.onServer && !workflowListed)
+    return conflict(
+      `The server already has a workflow called ${offer.id}. ORCA does not copy over it, whatever it holds.`,
+    );
+  const otherCopy = other(workflows, `${view.root}/copied/workflows/${offer.id}.`, offer.path);
+  if (otherCopy)
+    return conflict(
+      `This configuration already lists another copy of ${offer.id} (${otherCopy}). Remove it to copy this one.`,
+    );
+  for (const template of offer.templates) {
+    const problem = TEMPLATE_PROBLEMS[template.state];
+    if (problem) return conflict(`${offer.id} uses the template ${template.id}, ${problem}.`);
+    if (template.state !== "copy" || !template.path) continue;
+    const otherTemplate = other(templates, `${view.root}/copied/templates/${fileWord(template.id)}.`, template.path);
+    if (otherTemplate)
+      return conflict(
+        `This configuration already lists another copy of the template ${template.id} (${otherTemplate}). Remove it to copy this one.`,
+      );
+  }
+  for (const used of offer.workflows)
+    if (!used.onServer && !(used.path && listed(workflows, used.path)))
+      return conflict(
+        used.path
+          ? `${offer.id} runs ${used.id}, which the server does not have. Copy ${used.id} first.`
+          : `${offer.id} runs ${used.id}, which neither this computer's workspace nor the server has.`,
+      );
+
+  const edits: HostConfigEdit[] = [];
+  if (!workflowListed) {
+    if (!workflows)
+      return conflict(
+        "This configuration does not list its workflows: yet, so adding one would change which others it loads. List them in the form first.",
+      );
+    edits.push({ kind: "insert", path: ["workflows"], index: workflows.length, value: offer.path });
+  }
+  const newTemplates = offer.templates.flatMap((template) =>
+    template.state === "copy" && template.path && !listed(templates, template.path) ? [template.path] : [],
+  );
+  if (newTemplates.length) {
+    if (!templates)
+      return conflict(
+        "This configuration does not list its templates: yet, so adding one would change which others it loads. List them in the form first.",
+      );
+    newTemplates.forEach((path, i) =>
+      edits.push({ kind: "insert", path: ["templates"], index: templates.length + i, value: path }),
+    );
+  }
+  if (!edits.length) return { kind: "current" };
+  return {
+    kind: "copy",
+    paths: [
+      offer.path,
+      ...offer.templates.flatMap((template) => (template.state === "copy" && template.path ? [template.path] : [])),
+    ],
+    edits,
+  };
+}

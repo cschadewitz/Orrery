@@ -1103,13 +1103,13 @@ describe("pools of remote daemons (#1237)", () => {
     const pools = [{ id: "builders", remotes: ["box-a", "box-b"] }];
     let saved: string | undefined;
     const flag = (on: boolean) => {
-      saved = process.env.ORCA_INCUBATING;
-      if (on) process.env.ORCA_INCUBATING = "tailnet-hosts";
-      else delete process.env.ORCA_INCUBATING;
+      saved = process.env.ORCA_EXPERIMENTAL;
+      if (on) process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
+      else delete process.env.ORCA_EXPERIMENTAL;
     };
     const restore = () => {
-      if (saved === undefined) delete process.env.ORCA_INCUBATING;
-      else process.env.ORCA_INCUBATING = saved;
+      if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
+      else process.env.ORCA_EXPERIMENTAL = saved;
     };
 
     it("spreads a pool agent's steps over the members with room and opens each on its member", async () => {

@@ -20,6 +20,8 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "agent.file.observed": { major: 2, minor: 63 },
   "step.files.restore.started": { major: 2, minor: 63 },
   "step.files.restored": { major: 2, minor: 63 },
+  // A person's live control of a running agent session (#1144, #1181; held Codex branch block).
+  "agent.session.controlled": { major: 2, minor: 70 },
   // A mark an agent left on the record (#1401; incubating flag `project-memory`).
   "agent.memory.marked": { major: 2, minor: 16 },
 };

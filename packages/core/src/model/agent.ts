@@ -100,7 +100,7 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
    */
   credentialFile: z.string().min(1).optional(),
   /**
-   * Bound to a node on this computer's tailnet (#1229, incubating flag `tailnet-hosts`): ssh
+   * Bound to a node on this computer's tailnet (#1229, experimental flag `tailnet-hosts`): ssh
    * dials that node's current Tailscale address, looked up from its stable node ID at each
    * connect, instead of `destination`'s host (whose user is still used). A node that is gone,
    * replaced or offline fails closed; it never falls back to the typed host. `name` is the
@@ -120,7 +120,7 @@ export type RemoteDaemonSpec = z.infer<typeof RemoteDaemonSpecSchema>;
 
 /**
  * A named group of `remotes[]` that `type: orca-daemon` agents can target with `pool:` instead
- * of one `profile:` (#1237, incubating flag `tailnet-hosts`), so adding a daemon host adds
+ * of one `profile:` (#1237, experimental flag `tailnet-hosts`), so adding a daemon host adds
  * capacity without rewiring agents. Each member is a `remotes[].id`, enrolled as usual.
  */
 export const RemotePoolSpecSchema = z
@@ -1247,9 +1247,11 @@ export type AgentType = z.infer<typeof AgentTypeSchema>;
  * out) speaks ACP to `command`. `claude-agent-sdk` runs Claude through the Claude Agent SDK
  * instead, against the person's own installed, unmodified `claude` (`command`, `claude` on PATH
  * when left out) and the login they made with `claude auth login`: ORCA offers no login and
- * never reads Claude's credentials. Work in progress on `feature/claude-agent-sdk` (#1153).
+ * never reads Claude's credentials (#1153). `codex-app-server` starts the person's installed Codex
+ * CLI as `codex app-server` and speaks its protocol (#1154). Both are experimental and off by
+ * default: each needs its `experimental:` opt-in.
  */
-export const AgentDriverSchema = z.enum(["acp", "claude-agent-sdk"]);
+export const AgentDriverSchema = z.enum(["acp", "claude-agent-sdk", "codex-app-server"]);
 export type AgentDriver = z.infer<typeof AgentDriverSchema>;
 
 /** The executable a `driver: claude-agent-sdk` agent runs when its `command` is left out. */
@@ -1320,7 +1322,7 @@ export const AgentSpecSchema = z
     profile: z.string().min(1).optional(),
     /**
      * `orca-daemon` only, instead of `profile`: the `pools[].id` whose members run this agent's
-     * steps (#1237, incubating flag `tailnet-hosts`).
+     * steps (#1237, experimental flag `tailnet-hosts`).
      */
     pool: z.string().min(1).optional(),
     /** `orca-daemon` only: the workflow the remote daemon runs for each step. */
@@ -1365,13 +1367,21 @@ export const AgentSpecSchema = z
     /**
      * How ORCA drives this agent's process (#1118): `acp` when left out. See `AgentDriverSchema`.
      * Only for `type: acp`.
+     *
+     * `codex-app-server` (#1154, experimental and off by default): `command` then names the
+     * user's installed Codex CLI (`codex`, or a path to it), which ORCA starts as
+     * `codex app-server` on the user's own `codex login` and `CODEX_HOME`, with no sign-in of
+     * ORCA's own. Refused on any host but ORCA's own (#1166) and together with `nativeToolHook`
+     * (#1161). Together with `codexExecGate: experimental` it is the exec gate route (#1171),
+     * refused at the session factory.
      */
     driver: AgentDriverSchema.optional().describe(
       "How ORCA runs this agent. acp (the default) talks to an ACP adapter such as claude-agent-acp. " +
         "claude-agent-sdk (experimental) runs your own signed-in claude through the Claude Agent SDK, " +
         "on the daemon's own computer only, and not on Windows (refused there and on SSH hosts before anything starts): " +
         "bring your own Claude subscription or API key, one subscription per person; ORCA never signs you in, " +
-        "and SDK work draws from your plan's usage limits. Leave command empty to use claude from PATH, or set its path.",
+        "and SDK work draws from your plan's usage limits. Leave command empty to use claude from PATH, or set its path. " +
+        "codex-app-server (experimental) runs your installed Codex CLI as codex app-server, on the daemon's own computer only.",
     ),
     /**
      * Whether ORCA installs its pre-tool hook in this agent (#704, #705), so that
@@ -1598,9 +1608,31 @@ export const AgentSpecSchema = z
             "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
         });
     }
+    if (agent.driver === "codex-app-server") {
+      if (agent.nativeToolHook === "on" || agent.nativeToolHook === "experimental")
+        ctx.addIssue({
+          code: "custom",
+          path: ["driver"],
+          message: "driver: codex-app-server does not take nativeToolHook yet (#1161); an agent takes one of them",
+        });
+      // Claude Code's settings reach only the Claude ACP adapter; this route would drop them.
+      if (agent.claudeCode !== undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode"],
+          message: "claudeCode applies only to the Claude ACP adapter, not to driver: codex-app-server",
+        });
+    }
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
-        ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
+        ctx.addIssue({
+          code: "custom",
+          path: ["command"],
+          message:
+            agent.driver === "codex-app-server"
+              ? "driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)"
+              : "an ACP agent needs the command that starts it",
+        });
       for (const key of ["profile", "pool", "workflow", "promptVar", "gitRef"] as const)
         if (agent[key] !== undefined)
           ctx.addIssue({ code: "custom", path: [key], message: `${key} applies only to type: orca-daemon` });
@@ -1642,6 +1674,13 @@ export const AgentSpecSchema = z
         code: "custom",
         path: ["codexExecGate"],
         message: "an orca-daemon agent runs the remote daemon's own agents; ORCA's Codex gate does not apply to it",
+      });
+    if (agent.driver === "codex-app-server")
+      ctx.addIssue({
+        code: "custom",
+        path: ["driver"],
+        message:
+          "an orca-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
       });
     if (agent.mcpServers.length > 0 || agent.capabilities !== undefined)
       ctx.addIssue({

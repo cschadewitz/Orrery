@@ -156,12 +156,15 @@ export interface StepContext {
   /**
    * Obtain an ACP session for an agent (honours sessionMode). With `fork` (#1140), a session of
    * the step's own that branches the earlier step's session, in the fork's own checkout.
+   * `readOnly` (#1176): a session of the step's own that cannot write, for a code review step;
+   * refused by a factory that has none.
    */
   openSession(
     selector: import("@orca/core").AgentSelector,
     options?: {
       fork?: import("../orchestrator.js").StepFork;
       subagents?: readonly import("@orca/agents").OpenSessionSubagent[];
+      readOnly?: boolean;
     },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }>;
   /**

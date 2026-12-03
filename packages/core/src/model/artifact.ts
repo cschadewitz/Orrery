@@ -122,6 +122,57 @@ export const StepOutputSchema = z.object({
 });
 export type StepOutput = z.infer<typeof StepOutputSchema>;
 
+const StepReviewBase = {
+  kind: ArtifactKindSchema.default("review"),
+  name: z.string().min(1).optional(),
+};
+
+/**
+ * A code review step (#1176): the agent runs its own code review of `target` in a session that
+ * cannot write, instead of a prompt, and the engine records the findings as an artifact of
+ * `kind` (default `review`), named `name` (default: the node id), with media type
+ * `text/markdown`. Only drivers that run a review read-only take it (`codex-app-server`).
+ */
+export const StepReviewSchema = z.discriminatedUnion("target", [
+  /** The workspace's staged, unstaged and untracked changes. */
+  z.object({ target: z.literal("uncommitted-changes"), ...StepReviewBase }),
+  /** The changes against `branch` (its merge base with HEAD). */
+  z.object({
+    target: z.literal("base-branch"),
+    branch: z
+      .string()
+      .min(1)
+      .regex(/^[^-\s][^\s]*$/, "a branch name, not an option"),
+    ...StepReviewBase,
+  }),
+  /** The changes one commit introduced. */
+  z.object({
+    target: z.literal("commit"),
+    sha: z.string().regex(/^[0-9a-fA-F]{4,64}$/, "a commit sha"),
+    title: z.string().min(1).optional(),
+    ...StepReviewBase,
+  }),
+]);
+export type StepReview = z.infer<typeof StepReviewSchema>;
+
+/**
+ * A command step (#1180): the agent's own sandbox runs `run` (an argv vector, no shell unless
+ * it names one) without a model turn, once ORCA's policy allows it as it would the agent's
+ * command. The engine records `{ exitCode, stdout, stderr }` as an artifact of `kind` (default
+ * `command`), named `name` (default: the node id), with media type `application/json`; a
+ * command that exits non-zero fails the step after that. Only drivers that run one take it
+ * (`codex-app-server`).
+ */
+export const StepCommandSchema = z.object({
+  run: z
+    .array(z.string())
+    .min(1)
+    .refine((argv) => argv[0] !== "", "the command's first word is the program to run"),
+  kind: ArtifactKindSchema.default("command"),
+  name: z.string().min(1).optional(),
+});
+export type StepCommand = z.infer<typeof StepCommandSchema>;
+
 /** Why `schema` cannot be a step's output schema, or undefined when it can. */
 export function stepOutputSchemaProblem(schema: Record<string, unknown>): string | undefined {
   if (schema.type !== "object") return "the output schema's root must be 'type: object'";

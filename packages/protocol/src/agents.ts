@@ -82,6 +82,26 @@ export const AgentViewSchema = z.object({
    * handshake can tell, and from a daemon that predates it.
    */
   commandMissing: z.literal(true).optional(),
+  /**
+   * The usage limits of the login the agent runs on, as its last session reported them (#1179,
+   * protocol 2.73): each window's used share and reset time. Absent until a session reports some
+   * (only the Codex app-server driver does, for a ChatGPT login), and once what was reported no
+   * longer holds. A snapshot, not a live meter: `observedAt` says when.
+   */
+  usageLimits: z
+    .object({
+      observedAt: z.string(),
+      plan: z.string().optional(),
+      windows: z.array(
+        z.object({
+          name: z.string(),
+          usedPercent: z.number(),
+          windowDurationMins: z.number().nullable(),
+          resetsAt: z.string().nullable(),
+        }),
+      ),
+    })
+    .optional(),
 });
 export type AgentView = z.infer<typeof AgentViewSchema>;
 
@@ -110,7 +130,7 @@ export const SessionSlotsViewSchema = z.object({
     hosts: z.record(z.string(), z.number().int().nonnegative()),
     /**
      * Remote id (`remotes[].id`) -> slots this daemon holds for sessions delegated there;
-     * remotes with none are left out (#1237, protocol 2.19). Sent only with the incubating flag
+     * remotes with none are left out (#1237, protocol 2.19). Sent only with the experimental flag
      * `tailnet-hosts` on, and only to a caller that also holds `config.read`; absent otherwise and
      * from an older daemon, which says nothing rather than zero.
      */
@@ -181,7 +201,7 @@ export const AgentsListResultSchema = z.object({
   sessionSlots: SessionSlotsViewSchema.optional(),
   /**
    * The active configuration's remote pools (#1237, protocol 2.19), in config order. Sent only
-   * with the incubating flag `tailnet-hosts` on (empty when none is configured); absent from
+   * with the experimental flag `tailnet-hosts` on (empty when none is configured); absent from
    * an older daemon, with the flag off, or for a caller without `config.read` (they are
    * configuration). Each member's use is `sessionSlots.inUse.remotes`.
    */

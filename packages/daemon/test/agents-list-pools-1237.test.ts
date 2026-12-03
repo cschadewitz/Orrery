@@ -100,15 +100,15 @@ const OLD_IN_USE = { total: 1, agents: { worker: 1 }, hosts: { local: 1 } };
 const hold = (h: ReturnType<typeof harness>) =>
   h.orchestrator.sessionSlots.acquire({ agentId: "worker", hostId: "local", remoteId: "box-a", caps: () => ({}) });
 
-const saved = process.env.ORCA_INCUBATING;
+const saved = process.env.ORCA_EXPERIMENTAL;
 afterEach(() => {
-  if (saved === undefined) delete process.env.ORCA_INCUBATING;
-  else process.env.ORCA_INCUBATING = saved;
+  if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
+  else process.env.ORCA_EXPERIMENTAL = saved;
 });
 
 describe("agents.list with tailnet-hosts on", () => {
   beforeEach(() => {
-    process.env.ORCA_INCUBATING = "tailnet-hosts";
+    process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
   });
 
   it("lists each pool's members, the draining ones, the caps learned and the slots held per remote", async () => {
@@ -199,13 +199,13 @@ describe("agents.list with tailnet-hosts on", () => {
       h.ctx,
     );
     if (!res.ok) throw new Error(res.error.message);
-    expect(HelloResultSchema.parse(res.result).protocol).toEqual({ major: 2, minor: 66 });
+    expect(HelloResultSchema.parse(res.result).protocol).toEqual({ major: 2, minor: 74 });
   });
 });
 
 describe("agents.list with tailnet-hosts off", () => {
   beforeEach(() => {
-    delete process.env.ORCA_INCUBATING;
+    delete process.env.ORCA_EXPERIMENTAL;
   });
 
   it("sends neither pools nor per-remote use, even while a remote holds a slot", async () => {

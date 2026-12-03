@@ -8,6 +8,7 @@
  * permission sidecars say at that moment, then the defaults (ADR 0009, #271).
  * ORCA's own files are refused to both, ahead of any rule (`protectedPaths`, C4-01).
  */
+import type { AgentUsageLimits } from "./hosts/registry.js";
 import { isAbsolute, relative } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
@@ -71,6 +72,7 @@ import {
 import { nativeToolHookRefused } from "./native-tool-hook-session.js";
 import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
 import { codexExecGateRefused } from "./codex-exec-gate-session.js";
+import { codexAppServerRefused } from "./codex-app-server.js";
 import { normalizeConfigOption, normalizeSessionConfig } from "./config-options.js";
 import { isHostFileMissing, type AgentHost, type AgentProcessHandle } from "./host.js";
 import {
@@ -112,6 +114,19 @@ export interface OpenSessionOptions {
    * a shape does not report `structuredOutput`, and the engine refuses the step.
    */
   outputSchema?: Record<string, unknown> | undefined;
+  /**
+   * Called with the usage limits of the login the agent runs on whenever the session learns them
+   * (#1179), or `null` once what it reported no longer holds. Only a session that can read them
+   * calls it (the Codex app-server driver, for a ChatGPT login); the engine keeps them as the
+   * agent's, for its card and for a workflow's usage hold.
+   */
+  onUsageLimits?: ((limits: AgentUsageLimits | null) => void) | undefined;
+  /**
+   * The session may not change the workspace (#1176): the step runs the agent's own code review.
+   * A session factory opens such a session read-only or refuses it; an ACP session has no
+   * read-only mode and is not opened for one.
+   */
+  readOnly?: boolean | undefined;
   /**
    * Where each `{ secret: <id> }` in the agent's env, or its MCP servers' env, is read (#336).
    * Every reference is resolved on `host` before the agent is spawned; a missing, unreadable
@@ -346,6 +361,11 @@ export interface PermissionInvocation {
    * ACP's permission response has no place for one, so the ACP route leaves it unset.
    */
   onAnswerNote?: (note: string) => void;
+  /**
+   * Given by a session that can hand a person's reason to the agent (#1174): called, before the
+   * ask settles, with the note the person wrote beside a live answer. Only some answers carry one.
+   */
+  onNote?: (note: string) => void;
 }
 
 export interface SessionContinuity {
@@ -467,6 +487,17 @@ export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSes
   // A `driver: claude-agent-sdk` agent (#1118) is never spoken to over ACP: its `command` is
   // the person's own `claude`, which is not an ACP agent.
   if (claudeSdkRequested(opts.agent)) throw claudeSdkNotAcp(opts.agent.id);
+  // ACP has no read-only session (#1176): a code review step never runs on it.
+  if (opts.readOnly)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${opts.agent.id}: an ACP session cannot be opened read-only; only the codex-app-server driver runs a code review step`,
+      { agentId: opts.agent.id },
+    );
+  // The Codex app-server driver (#1154) is not ACP: this launch would start the Codex CLI as an
+  // ACP agent, so it starts none, whatever the session metadata.
+  const driverRefused = codexAppServerRefused(opts.agent, "launch");
+  if (driverRefused) throw driverRefused;
   // An agent that asked for ORCA's tool hook is opened only by the session factory that
   // installs it (`sessionMeta`); any other caller (a probe, a tool) would run it unguarded.
   if (opts.sessionMeta === undefined) {

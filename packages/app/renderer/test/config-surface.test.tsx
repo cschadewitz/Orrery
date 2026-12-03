@@ -620,6 +620,20 @@ describe("app preferences are a short list (#1359)", () => {
     expect(setsOf()).toEqual([]);
   });
 
+  it("switches the experimental tailnet hosts, off by default, and says a restart takes it effect (#1225)", async () => {
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    await act(async () => {});
+    const toggle = (): HTMLElement => within(section).getByRole("button", { name: /^Tailnet hosts \(experimental\)/ });
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    expect(within(section).queryByText(/Restart the app for this to take effect/)).toBeNull();
+    fireEvent.click(toggle());
+    await waitFor(() => expect(window.orca.preferences.read().experimental?.["tailnet-hosts"]).toBe(true));
+    expect(toggle().textContent).toBe("On");
+    expect(within(section).getByText("Restart the app for this to take effect.")).toBeTruthy();
+    expect(setsOf()).toEqual([]);
+  });
+
   it("switches automatic updates through the updater's own state, as the palette row does", async () => {
     let state: UpdateSnapshot = { phase: "idle", current: "0.8.2", automatic: true };
     const listeners = new Set<(next: UpdateSnapshot) => void>();
