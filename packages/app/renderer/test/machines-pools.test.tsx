@@ -235,4 +235,37 @@ describe("pools on the Machines surface (#1237)", () => {
     });
     expect(within(section("This computer")).getByRole("list", { name: "Pools" })).toBeTruthy();
   });
+
+  it("hides the report the moment the credential changes on the same daemon, and drops the old reply", async () => {
+    // Same daemon and epoch throughout; only the app's grant on it moves.
+    fake.connect({ ...fake.connection, generation: 1, authority: 1 });
+    const answers: AgentsListResult[] = [
+      WITH_POOLS, // the first read, under grant 1
+      WITH_POOLS, // Check again, still under grant 1, answered late
+      AGENTS_LIST, // the read under grant 2: the new credential has no config.read, so no pools
+    ];
+    let call = 0;
+    fake.script({ "agents.list": () => ({ ok: true, result: answers[call++]! }) });
+    await renderSurface();
+    const focused = () => section("This computer");
+    expect(within(focused()).getByRole("list", { name: "Pools" })).toBeTruthy();
+
+    const release = fake.hold("agents.list");
+    await act(async () => {
+      fireEvent.click(within(focused()).getByRole("button", { name: "Check again" }));
+    });
+    // A new credential on the same daemon: a new grant and a new subscription.
+    act(() => fake.connect({ ...fake.connection, generation: 2, authority: 2 }));
+    // Gone in the same render, before either held reply has answered.
+    expect(within(focused()).queryByRole("list", { name: "Pools" })).toBeNull();
+    expect(call).toBe(1);
+
+    await act(async () => {
+      release();
+    });
+    // The late reply under grant 1 carried pools, and is not shown; the reply under grant 2 has none.
+    expect(call).toBe(3);
+    expect(within(focused()).queryByRole("list", { name: "Pools" })).toBeNull();
+    expect(screen.queryByText("Pools")).toBeNull();
+  });
 });
