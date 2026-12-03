@@ -45,6 +45,10 @@ import {
   type InputsAnswerParams,
   type InputsAnswerResult,
   type RunsCancelParams,
+  type RunsControlSessionParams,
+  type RunsControlSessionResult,
+  type RunsLiveSessionParams,
+  type RunsLiveSessionResult,
   type RunsCancelResult,
   type RunsReviewEffectParams,
   type RunsReviewEffectResult,
@@ -461,6 +465,32 @@ export class ControlModel {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
     await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor));
     return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
+  }
+
+  /**
+   * `runs.liveSession` (#1144): the live session a running step holds in this process, with
+   * its controls and what it reports now; `null` when it holds none here.
+   */
+  async liveSession(params: RunsLiveSessionParams): Promise<RunsLiveSessionResult> {
+    // Refuses a run that does not exist, as every run read does.
+    await this.orc.getState(params.runId);
+    const session = await this.orc.liveSessions.view(params.runId, params.stepRunId);
+    return { session: session ?? null, asOf: this.clock.isoNow() };
+  }
+
+  /**
+   * `runs.controlSession` (#1144): apply a live control to the step's session in this process.
+   * The engine records it in the run's log with the verified actor.
+   */
+  async controlSession(params: RunsControlSessionParams, actor?: MutationActor): Promise<RunsControlSessionResult> {
+    const { record } = await this.orc.liveSessions.control(
+      params.runId,
+      params.stepRunId,
+      params.sessionId,
+      params.control,
+      actor,
+    );
+    return { record, asOf: this.clock.isoNow() };
   }
 
   /**

@@ -4,6 +4,7 @@
  * where its store lives and which capabilities it offers, so a client can degrade
  * (read-only, no subscriptions, …) instead of failing on the first real call.
  */
+import { RUNS_CONTROL_SESSION_METHOD, RUNS_LIVE_SESSION_METHOD } from "./live-sessions.js";
 import { z } from "zod";
 import { OPERATOR_METHODS } from "./operator-reads.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -137,6 +138,9 @@ export const CONTROL_METHODS = [
   RUNS_REVIEW_EFFECT_METHOD,
   // Protocol 2.63 (#1139): restores a step's files to its checkpoint under the run's lease.
   RUNS_RESTORE_FILES_METHOD,
+  // Protocol 2.67 (#1144): a running step's live agent session; the read needs the engine too.
+  RUNS_LIVE_SESSION_METHOD,
+  RUNS_CONTROL_SESSION_METHOD,
   CONFIG_SET_METHOD,
   // Protocol 2.12 (#701): saves a plain-language rule to the permission sidecar.
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,

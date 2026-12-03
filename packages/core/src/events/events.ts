@@ -22,6 +22,7 @@ import {
   RunOutcomeSchema,
   RunCheckpointSchema,
   RunOriginSchema,
+  RunActorSchema,
   RunOverridesSchema,
   RunStatusSchema,
   StepResultSchema,
@@ -389,6 +390,21 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       sessionId: z.string(),
       label: z.string().max(MEMORY_MARK_LABEL_CHARS),
       line: z.string().max(MEMORY_MARK_LINE_CHARS).optional(),
+    }),
+  ),
+  /**
+   * A person steered a running agent session (#1144): a live control on a Claude Agent SDK
+   * session. `record` is ORCA's own line for what changed; nothing in it is the agent's text.
+   * `actor` is the verified principal, never a credential.
+   */
+  base(
+    "agent.session.controlled",
+    z.object({
+      stepRunId: z.string(),
+      sessionId: z.string(),
+      control: z.enum(["model", "effort", "permission-mode", "stop-task", "mcp-reconnect", "mcp-enabled"]),
+      record: z.string().max(400),
+      actor: RunActorSchema.optional(),
     }),
   ),
   base(

@@ -336,7 +336,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * session this attempt's session forked, and which end of it. An optional field an older client
  * strips; the app that reads it ships with the daemon (ADR 0008).
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 66 };
+/**
+ * 2.67 (#1144, held feature/claude-agent-sdk, protocol block 2.60+; it had 2.65, which #1140's
+ * 2.66 passed) adds `runs.liveSession` (a read) and `runs.controlSession` (a mutation): live
+ * controls and diagnostics of a running Claude Agent SDK session (`live-sessions.ts`). New method names in
+ * `hello.methods`. It also adds the `agent.session.controlled` event, withheld from a client
+ * reading events in 2.66 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 67 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

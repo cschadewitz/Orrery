@@ -167,6 +167,7 @@ import {
 } from "./capabilities.js";
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
+import { LiveSessions } from "./live-sessions.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -679,6 +680,8 @@ export class Orchestrator {
   /** Set only on a dry-run orchestrator (#183); see `OrchestratorOptions.dryRun`. */
   readonly dryRun: DryRun | undefined;
   private readonly live = new Map<string, RunContext>();
+  /** Sessions a person can steer while their step runs (#1144). */
+  readonly liveSessions = new LiveSessions();
   private readonly running = new Map<string, Promise<RunState>>();
   /**
    * Reduced states of runs that have reached a terminal status. A terminal run's log does not grow
@@ -2696,7 +2699,25 @@ export class Orchestrator {
           own?.removeEventListener("abort", onOwnAbort);
         }
       },
-      openSession: (selector, options) => self.openSession(rc, step, selector, options),
+      openSession: async (selector, options) => {
+        const opened = await self.openSession(rc, step, selector, options);
+        // Steerable while this step holds it (#1144); a pooled session is held by one step at a time.
+        const letGo = self.liveSessions.hold({
+          runId: rc.id,
+          stepRunId: step.id,
+          session: opened.session,
+          emit: (event) => rc.emit(event),
+        });
+        return {
+          ...opened,
+          release: async () => {
+            // A live control begun under this step, and the put-back of what it changed, finish before
+            // the session can reach another step (Cal on PR 1639).
+            await letGo();
+            await opened.release();
+          },
+        };
+      },
       prepareFork: (fork) => self.prepareFork(rc, step, fork),
       resolveSubagents: (defs) => self.resolveSubagents(rc, step, defs),
     };

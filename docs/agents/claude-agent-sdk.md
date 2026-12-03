@@ -591,8 +591,13 @@ that does not take the chosen level goes back to `default`. A session starts on 
 
 ### Live controls and diagnostics (#1144)
 
-A running SDK session can be steered while it runs. ACP sessions do not offer this. This part
-is the session's side; the app and daemon surface follow in later changes.
+A running SDK session can be steered while it runs. ACP sessions do not offer this. The daemon
+offers it as `runs.liveSession` (the step's session, its controls and diagnostics; `runs.read`)
+and `runs.controlSession` (one control; `runs.control`, audited), protocol 2.67. Only the daemon
+driving the run holds its sessions: for a step that has finished, waits, or runs in another
+process, there is no live session. Each control that took effect is written to the run's log as
+`agent.session.controlled`, with ORCA's line for it and the principal who asked (never a
+credential). The app's panel follows in a later change.
 
 - **Switch model.** Claude Code runs on the new model from its next model call, in a running
   turn too. Only a model Claude Code lists is taken; an effort level the new model does not
