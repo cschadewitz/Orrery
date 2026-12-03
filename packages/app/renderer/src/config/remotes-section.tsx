@@ -9,13 +9,21 @@
  * may write there. The renderer never sees a token: it sends the fingerprint the person typed,
  * and a credential only when the person pastes one (where the daemon cannot have the remote
  * issue it, on Windows). Offered only when the daemon lists `remotes.list` and `remotes.enroll`.
+ *
+ * With the incubating `tailnet-hosts` flag (#1229), a remote is added from this computer's
+ * tailnet into the configuration draft (`AddRemoteFromTailnet`), and enrolled with the host keys
+ * the tailnet advertises for it in place of a typed fingerprint: main reads them at the moment
+ * of the request and refuses when there are none, and the daemon refuses a server that presents
+ * any other key.
  */
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import { REMOTES_ENROLL_METHOD, REMOTES_LIST_METHOD, type RemotesListResult, type RemoteView } from "@orca/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
 import { currentEditorTarget, sameEditorTarget } from "./configuration-adapter.js";
+import { useConfigurationStudio } from "./configuration-studio-context.js";
+import { AddRemoteFromTailnet } from "./remote-add-from-tailnet.js";
 
 const sameTarget = (a: ReturnType<typeof currentEditorTarget>, b: ReturnType<typeof currentEditorTarget>) =>
   (a === undefined && b === undefined) || sameEditorTarget(a, b);
@@ -43,12 +51,14 @@ function stateLine(remote: RemoteView): string {
 }
 
 interface Draft {
+  /** Where the server's host key comes from: typed, or advertised by this computer's tailnet. */
+  source: "typed" | "tailnet";
   hostKey: string;
   jumpHostKey: string;
   credential: string;
   rotate: boolean;
 }
-const EMPTY: Draft = { hostKey: "", jumpHostKey: "", credential: "", rotate: false };
+const EMPTY: Draft = { source: "typed", hostKey: "", jumpHostKey: "", credential: "", rotate: false };
 
 function EnrollForm({
   remote,
@@ -66,7 +76,9 @@ function EnrollForm({
   const [error, setError] = useState<string | undefined>();
   const writable = useWritability();
   const announce = useAnnounce();
-  const needsKey = remote.pinned.length === 0;
+  const fromTailnet = window.orca.remotes?.enrollFromTailnet;
+  const tailnet = fromTailnet !== undefined && draft.source === "tailnet";
+  const needsKey = remote.pinned.length === 0 && !tailnet;
   const needsJumpKey = remote.jump !== undefined && remote.jumpPinned.length === 0;
   const needsCredential = !canIssue && !remote.credentialSaved;
   const missing =
@@ -85,13 +97,31 @@ function EnrollForm({
     if (!enroll || reason !== undefined) return;
     setBusy(true);
     setError(undefined);
-    void enroll({
+    const rest = {
       id: remote.id,
-      hostKeys: draft.hostKey.trim() ? [draft.hostKey.trim()] : [],
       jumpHostKeys: draft.jumpHostKey.trim() ? [draft.jumpHostKey.trim()] : [],
       ...(draft.credential.trim() ? { credential: draft.credential } : {}),
       ...(draft.rotate && !draft.credential.trim() ? { rotate: true } : {}),
-    }).then((result) => {
+    };
+    // From the tailnet, main reads the advertised keys itself: the renderer sends none.
+    const sent =
+      tailnet && fromTailnet
+        ? fromTailnet(rest).then((result) =>
+            result.ok
+              ? {
+                  ok: true as const,
+                  result: {
+                    remote: result.result.remote,
+                    warnings: [
+                      `Pinned from the host keys your tailnet advertises for ${result.result.advertised.machine}: ${result.result.advertised.fingerprints.join(", ")}.`,
+                      ...result.result.warnings,
+                    ],
+                  },
+                }
+              : result,
+          )
+        : enroll({ ...rest, hostKeys: draft.hostKey.trim() ? [draft.hostKey.trim()] : [] });
+    void sent.then((result) => {
       setBusy(false);
       if (!result.ok) {
         setError(result.error.message);
@@ -114,32 +144,67 @@ function EnrollForm({
         submit();
       }}
     >
-      <Text style="caption">
-        Get the fingerprint from a source you already trust, such as the remote&apos;s console or its administrator, not
-        over the connection you are about to trust. On the remote: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-      </Text>
-      <ConfigField
-        label="Host key fingerprint"
-        path={keyFile}
-        help={
-          needsKey
-            ? "As ssh-keygen -l prints it: SHA256: and 43 characters. Enrollment pins exactly this key."
-            : `Already pinned: ${remote.pinned.join(", ")}. Give it again only to check it.`
-        }
-      >
-        {(control) => (
-          <input
-            {...control}
-            className={`orca-input ${textClass("mono-body")}`}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="SHA256:…"
-            value={draft.hostKey}
-            disabled={busy}
-            onChange={(event) => setDraft({ ...draft, hostKey: event.target.value })}
-          />
-        )}
-      </ConfigField>
+      {fromTailnet && (
+        <fieldset className="orca-config__remote-source" disabled={busy}>
+          <legend className={textClass("label")}>Host key</legend>
+          <label className={`orca-config__remote-check ${textClass("body")}`}>
+            <input
+              type="radio"
+              name={`remote-${remote.id}-source`}
+              checked={draft.source === "typed"}
+              onChange={() => setDraft({ ...draft, source: "typed" })}
+            />
+            Enter its fingerprint
+          </label>
+          <label className={`orca-config__remote-check ${textClass("body")}`}>
+            <input
+              type="radio"
+              name={`remote-${remote.id}-source`}
+              checked={draft.source === "tailnet"}
+              onChange={() => setDraft({ ...draft, source: "tailnet", hostKey: "" })}
+            />
+            Use the keys your tailnet advertises
+          </label>
+        </fieldset>
+      )}
+      {tailnet ? (
+        <Text style="caption" data-remote-tailnet="">
+          Your tailnet&apos;s coordination server advertises the host keys of {remote.destination}, as this
+          computer&apos;s Tailscale reads them when you enroll. Enrollment pins them only if the server presents one of
+          them, and refuses a machine shared in from another tailnet or one without Tailscale SSH. Tailnet Lock does not
+          sign them.
+        </Text>
+      ) : (
+        <Text style="caption">
+          Get the fingerprint from a source you already trust, such as the remote&apos;s console or its administrator,
+          not over the connection you are about to trust. On the remote: ssh-keygen -lf
+          /etc/ssh/ssh_host_ed25519_key.pub
+        </Text>
+      )}
+      {!tailnet && (
+        <ConfigField
+          label="Host key fingerprint"
+          path={keyFile}
+          help={
+            needsKey
+              ? "As ssh-keygen -l prints it: SHA256: and 43 characters. Enrollment pins exactly this key."
+              : `Already pinned: ${remote.pinned.join(", ")}. Give it again only to check it.`
+          }
+        >
+          {(control) => (
+            <input
+              {...control}
+              className={`orca-input ${textClass("mono-body")}`}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="SHA256:…"
+              value={draft.hostKey}
+              disabled={busy}
+              onChange={(event) => setDraft({ ...draft, hostKey: event.target.value })}
+            />
+          )}
+        </ConfigField>
+      )}
       {remote.jump !== undefined && (
         <ConfigField
           label="Jump host key fingerprint"
@@ -229,6 +294,19 @@ export function RemotesSection(): JSX.Element | null {
   const [open, setOpen] = useState<string | undefined>();
   const [warnings, setWarnings] = useState<{ id: string; lines: readonly string[] } | undefined>();
   const [reload, setReload] = useState(0);
+  const studio = useConfigurationStudio();
+  const [adding, setAdding] = useState(false);
+  const addRow = useRef<HTMLDivElement>(null);
+  // Adding from the tailnet needs the flag (the bridge's tailnet enrollment) and a draft to edit.
+  const canAdd =
+    studio !== undefined &&
+    window.orca.remotes?.enrollFromTailnet !== undefined &&
+    window.orca.daemonConnection?.profiles?.tailnetMachines !== undefined;
+  const closeAdd = useCallback(() => {
+    setAdding(false);
+    // The form leaves: focus goes back to the button that opened it, once it is drawn again.
+    setTimeout(() => addRow.current?.querySelector("button")?.focus());
+  }, []);
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   useEffect(() => {
     const read = window.orca.remotes?.list;
@@ -254,6 +332,7 @@ export function RemotesSection(): JSX.Element | null {
       setShown({ failed: false });
       setOpen(undefined);
       setWarnings(undefined);
+      setAdding(false);
       load();
     });
     return () => {
@@ -277,14 +356,25 @@ export function RemotesSection(): JSX.Element | null {
         Daemons on other machines this workspace delegates steps to, from remotes: in the active configuration. Each one
         is enrolled once: its host key is pinned and its credential checked, and after that delegation needs nobody.
       </Text>
+      {canAdd &&
+        (adding ? (
+          <AddRemoteFromTailnet onClose={closeAdd} />
+        ) : (
+          <div className="orca-config__remote-actions" ref={addRow}>
+            <Button tone="ghost" size="sm" onClick={() => setAdding(true)}>
+              Add from your tailnet
+            </Button>
+          </div>
+        ))}
       {list === undefined ? (
         <Text style="caption" className="orca-config__none">
           {shown.failed ? "The remotes could not be read." : "Reading the remotes…"}
         </Text>
       ) : list.remotes.length === 0 ? (
         <Text style="caption" className="orca-config__none">
-          No remotes are configured. Add one under remotes: and an agent with type: orca-daemon in Raw, save and apply,
-          then enroll it here.
+          {canAdd
+            ? "No remotes are configured. Add one from your tailnet, save and apply, then enroll it here. An agent with type: orca-daemon delegates to it."
+            : "No remotes are configured. Add one under remotes: and an agent with type: orca-daemon in Raw, save and apply, then enroll it here."}
         </Text>
       ) : (
         <ul className="orca-config__remotes" aria-label="Configured remotes">

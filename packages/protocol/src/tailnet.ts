@@ -480,6 +480,13 @@ export function findTailnetPeer(snapshot: TailnetSnapshot, name: string): Tailne
 }
 
 /**
+ * Why the tailnet gives no keys to enroll with: no single machine by that name, one shared in
+ * from another tailnet, or one that advertises none. `message` words it for the CLI; another
+ * front end (the app's Remote daemons, #1229) words it from `reason`.
+ */
+export type AdvertisedEnrollmentRefusal = "unknown" | "shared-in" | "none-advertised";
+
+/**
  * The host-key fingerprints to enroll a delegation remote with (#1229), from what the tailnet
  * advertises for the machine its `destination` names: in place of fingerprints read off the
  * worker's console. Refuses a machine that is unknown, shared in from another tailnet, or
@@ -488,19 +495,25 @@ export function findTailnetPeer(snapshot: TailnetSnapshot, name: string): Tailne
 export function advertisedEnrollmentKeys(
   snapshot: TailnetSnapshot,
   destination: string,
-): { ok: true; peer: TailnetPeer; fingerprints: string[] } | { ok: false; message: string } {
+):
+  | { ok: true; peer: TailnetPeer; fingerprints: string[] }
+  | { ok: false; reason: AdvertisedEnrollmentRefusal; host: string; message: string } {
   const host = destination.slice(destination.lastIndexOf("@") + 1);
   const peer = findTailnetPeer(snapshot, host);
-  if (!peer) return { ok: false, message: `No single machine named ${host} on your tailnet.` };
+  if (!peer) return { ok: false, reason: "unknown", host, message: `No single machine named ${host} on your tailnet.` };
   if (peer.sharedIn)
     return {
       ok: false,
+      reason: "shared-in",
+      host: peer.dnsName,
       message: `${peer.dnsName} is shared from another tailnet; pass its fingerprint with --host-key instead.`,
     };
   const keys = peer.sshHostKeys.filter((key) => parseAdvertisedHostKey(key) === key);
   if (!keys.length)
     return {
       ok: false,
+      reason: "none-advertised",
+      host: peer.dnsName,
       message: `${peer.dnsName} advertises no SSH host keys (it does not run Tailscale SSH); pass its fingerprint with --host-key instead.`,
     };
   return { ok: true, peer, fingerprints: keys.map(hostKeyFingerprint) };

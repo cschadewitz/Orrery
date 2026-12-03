@@ -120,3 +120,10 @@ export const RemotesEnrollResultSchema = z
   })
   .strict();
 export type RemotesEnrollResult = z.infer<typeof RemotesEnrollResultSchema>;
+
+/**
+ * The field edits that put a remote, and its pool membership, into a config document (#1233,
+ * #1229): `@orca/core`'s planner, re-exported here for the app's renderer, which may not import
+ * core (ADR 0008). The same edits the CLI and the daemon plan.
+ */
+export { withRemote, remoteIdFor, type RemoteConfigEdit, type RemoteConfigPlan } from "@orca/core/schemas";

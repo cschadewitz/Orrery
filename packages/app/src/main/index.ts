@@ -102,6 +102,7 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
 // Mount synchronously before producers. Selected workspace/configuration roots are
@@ -663,6 +664,19 @@ handle("orca:judge.status", () => client().judgeStatus());
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
 handle("orca:remotes.list", () => client().remotesList());
 handle("orca:remotes.enroll", (params: Parameters<DaemonClient["remotesEnroll"]>[0]) => client().remotesEnroll(params));
+// With the `tailnet-hosts` flag (#1229): the same enrollment, with the host keys this computer's
+// tailnet advertises for the remote, read here at the moment of the request.
+handle("orca:remotes.enrollFromTailnet", (params: unknown) => {
+  const captured = client();
+  const target = workspace.connectionTarget;
+  return enrollFromTailnet(params, {
+    enabled: tailnetEnabled(),
+    read: () => remoteProfiles.tailnetMachines(),
+    list: () => captured.remotesList(),
+    enroll: (enroll) => captured.remotesEnroll(enroll),
+    assertCurrent: () => workspace.assertEpoch(target.epoch),
+  });
+});
 
 // The plan writes and `claims.release` (#169, #88). `--read-only` omits them exactly as it
 // omits the three above, so the same `useWritability()` answer covers all of them.
