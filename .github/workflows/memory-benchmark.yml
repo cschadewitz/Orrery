@@ -35,8 +35,8 @@
 #
 # What the job does not do: it requires nothing of what its report qualifies for. The qualified
 # report says that itself, row by row (qualify.js), and whoever counts a run reads it from the
-# artifact and makes it again. Today no report's cost qualifies, because nothing judges
-# whether a proxy was a provider's own (`no-provider-proxy`).
+# artifact and makes it again. A report's cost qualifies only where every row of the job's
+# evidence holds (docs/performance/memory-benchmark/CREDENTIALS.md, "The job's evidence").
 #
 # The environment has to be there, with its rule, before this file is on `main`: GitHub makes
 # an environment that a job names and that is not there, and makes it with no rule
@@ -49,9 +49,16 @@
 # to that, and this file to what is said here.
 name: Memory benchmark
 
+# The schedule is one day of every month, a day every month has. The agents are pinned, so
+# between two changes of the pins a baseline moves little, and each run is paid for. A shorter
+# interval belongs with ORCA's own arms (#1400), which are what the gate asks about. No day of
+# the week is set beside the day of the month: in POSIX cron, whose syntax a schedule's is, a
+# day then matches when either field does, so "the first Monday" cannot be said that way.
+# Three runs in a row, which the gate reads from their artifacts, are then 62 days apart at
+# most, inside the days this job asks for its artifact to be kept.
 on:
   schedule:
-    - cron: "17 9 * * 1"
+    - cron: "17 9 1 * *"
   workflow_dispatch:
 
 permissions:

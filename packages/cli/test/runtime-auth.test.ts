@@ -177,6 +177,29 @@ describe("CLI auth lifecycle", () => {
     expect(rotate.lines).toEqual([]);
   });
 
+  it("issues a credential scoped to named plans with the plan grants it needs (#366)", async () => {
+    const dir = await fixture();
+    const issue = ctx(dir, ["issue", "plan-bot"], { json: true, "plan-scope": ["sso", "sso"] });
+    expect(await commands.auth!.run(issue)).toBe(0);
+    const created = JSON.parse(issue.lines[0]!) as { token: string };
+    const result = openAuthDirectory(join(dir, "auth")).credentials.authenticate(created.token);
+    expect(result).toMatchObject({ ok: true, principal: { scope: { workflows: "*", runs: "owned", plans: ["sso"] } } });
+    const permissions = result.ok ? [...result.principal.permissions] : [];
+    expect(permissions).toEqual(expect.arrayContaining(["plan.read", "plan.write", "runs.start"]));
+
+    const viewer = ctx(dir, ["issue", "plan-watcher"], {
+      json: true,
+      preset: "viewer",
+      "runs-scope": "owned",
+      "plan-scope": ["sso"],
+    });
+    // The viewer preset carries agents.read, a workspace grant a restricted scope cannot hold.
+    await expect(commands.auth!.run(viewer)).rejects.toThrow(/agents\.read/);
+    const list = ctx(dir, ["list"], {});
+    await commands.auth!.run(list);
+    expect(list.lines.join("\n")).toContain("plans=sso");
+  });
+
   it("rejects invalid administration options without disclosing credential-like arguments", async () => {
     const dir = await fixture();
     for (const [positionals, flags] of [
@@ -184,6 +207,7 @@ describe("CLI auth lifecycle", () => {
       [["issue", "bot"], { preset: "admin" }],
       [["issue", "bot"], { "runs-scope": "some" }],
       [["issue", "bot"], { "workflow-scope": ["*"] }],
+      [["issue", "bot"], { "plan-scope": ["*"] }],
       [["issue", "bot"], { "expires-at": "yesterday" }],
       [["rotate", "sensitive-token-value"], {}],
       [["unknown"], {}],

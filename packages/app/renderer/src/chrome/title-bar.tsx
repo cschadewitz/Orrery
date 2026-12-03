@@ -53,7 +53,8 @@ export function TitleBar({ platform, waitingCount, onOpenAttention, onOpenPalett
         aria-keyshortcuts={platform === "darwin" ? "Meta+K" : "Control+K"}
         onClick={onOpenPalette}
       >
-        Commands
+        {/* The word gives way in a narrow bar, the shortcut chip stays (#1559, components.css). */}
+        <span className="orca-titlebar__palette-word">Commands</span>
         <kbd className={`orca-kbd ${textClass("mono-id")}`}>{shortcutLabel(OPEN_PALETTE_KEY, platform)}</kbd>
       </Button>
     </div>

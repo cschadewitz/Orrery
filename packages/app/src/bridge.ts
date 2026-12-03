@@ -63,6 +63,8 @@ import type {
   PermissionsSaveJudgedRuleParams,
   PermissionsSaveJudgedRuleResult,
   JudgeStatusResult,
+  RemotesBindingParams,
+  RemotesBindingResult,
   RemotesEnrollParams,
   RemotesEnrollResult,
   RemotesListResult,
@@ -450,6 +452,31 @@ export interface OrcaBridge {
     recovery?: (params: RunsRecoveryParams) => Promise<BridgeResult<RunsRecoveryResult>>;
     reviewEffect?: (params: RunsReviewEffectParams) => Promise<BridgeResult<RunsReviewEffectResult>>;
   };
+  /**
+   * Project memory's review (#1403, incubating flag `project-memory`): present in an app that
+   * knows the methods, and offered only while `hello.methods` lists each.
+   */
+  memory?: {
+    digest: (
+      params?: import("@orca/protocol").MemoryDigestParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryDigestResult>>;
+    accept: (
+      params: import("@orca/protocol").MemoryAcceptParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryEntryResult>>;
+    reject: (
+      params: import("@orca/protocol").MemoryRejectParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryForgetResult>>;
+    undo: (
+      params: import("@orca/protocol").MemoryUndoParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryForgetResult>>;
+    /** A pin suggestion's answers (#1404): pin the note, or decline the suggestion. */
+    pin: (
+      params: import("@orca/protocol").MemoryPinParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryEntryResult>>;
+    declinePin: (
+      params: import("@orca/protocol").MemoryDeclinePinParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryDeclinePinResult>>;
+  };
   inputs: {
     revise?: (
       params: import("@orca/protocol").InputsReviseParams,
@@ -633,7 +660,20 @@ export interface OrcaBridge {
    */
   remotes?: {
     list: () => Promise<BridgeResult<RemotesListResult>>;
+    /**
+     * One remote with the binding an enrollment of it is checked against (#1229): the form shows
+     * this remote and sends the binding as `expect`. Only on a daemon that lists `remotes.binding`.
+     */
+    binding: (params: RemotesBindingParams) => Promise<BridgeResult<RemotesBindingResult>>;
     enroll: (params: RemotesEnrollParams) => Promise<BridgeResult<RemotesEnrollResult>>;
+    /**
+     * The same enrollment with the host keys this computer's tailnet advertises for the remote's
+     * host (#1229), read by main at the moment of the request; refused when there are none.
+     * Absent unless the incubating `tailnet-hosts` flag is on.
+     */
+    enrollFromTailnet?: (
+      params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },
+    ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;

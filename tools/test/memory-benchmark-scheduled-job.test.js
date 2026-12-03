@@ -28,10 +28,11 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { SCHEDULED_ARTIFACT } from "../benchmarks/memory/history.js";
-import { PROVIDERS } from "../benchmarks/memory/provider-proxy.js";
+import { PROVIDERS, STAND_IN_CANARY_ENV } from "../benchmarks/memory/provider-proxy.js";
 import { ARTIFACT, SCHEDULED_EVENTS, SCHEDULED_REF, SCHEDULED_WORKFLOW } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, PROXY_FILES } from "../benchmarks/memory/report.js";
 import { commands, jobSteps, runner } from "./memory-benchmark-job-steps.js";
+import { hasEnded } from "./memory-benchmark-processes.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -93,7 +94,13 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     const text = commands(workflow);
     const on = text.match(/^on:\n((?: {2}.*\n)+)/m)?.[1] ?? "";
     expect([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1])).toEqual(SCHEDULED_EVENTS);
-    expect(on).toMatch(/^ {2}schedule:\n {4}- cron: "[0-9]+ [0-9]+ \* \* [0-6]"\n {2}workflow_dispatch:\n$/);
+    // One time on one day of every month, a day that every month has: no day of the week, which
+    // beside a day of the month would add days and not narrow them.
+    const cron = on.match(/^ {2}schedule:\n {4}- cron: "([^"\n]*)"\n {2}workflow_dispatch:\n$/)?.[1];
+    expect(cron).toMatch(/^([0-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) ([1-9]|1[0-9]|2[0-8]) \* \*$/);
+    // The gate reads three runs in a row from their artifacts. From the first of three monthly
+    // runs to the third is 62 days at most (two months of 31), and all three have to be there.
+    expect(Number(text.match(/^ {10}retention-days: ([0-9]+)$/m)?.[1])).toBeGreaterThan(62);
     expect(text).not.toMatch(/pull_request|workflow_run|workflow_call|repository_dispatch|\bpush:/);
     // One job, which is the file qualify.js takes for the scheduled workflow's, on the branch it names.
     expect(SCHEDULED_WORKFLOW).toBe(".github/workflows/memory-benchmark.yml");
@@ -436,6 +443,12 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       '      [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }',
       '      [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }',
     ]);
+    // And no proxy of this job is a stand-in. The option that makes a proxy one, and the variable
+    // a stand-in takes its canary from, are nowhere in the workflow: the arguments above have no
+    // such option, and the proxy's program refuses the variable without it. The job that runs on
+    // pull requests has both, so these are the words as a workflow spells them.
+    for (const word of ["--stand-in-host", STAND_IN_CANARY_ENV])
+      expect([word, workflow.includes(word), standIn.includes(word)]).toEqual([word, false, true]);
   });
 
   it("starts no proxy for a provider that has no key, could run nothing, or has no ceiling", () => {
@@ -512,7 +525,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     }
   });
 
-  it("ends where a proxy does not start, and stops a proxy that does not end when told to", () => {
+  it("ends where a proxy does not start, and stops a proxy that does not end when told to", async () => {
     // One that ends at once and leaves no socket: the step waits, then ends, and nothing is listed as started.
     const at = start(
       "anthropic,openai",
@@ -541,8 +554,13 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       0,
       "anthropic: its proxy did not end when it was told to, and was killed\nopenai: no proxy was started for it\n",
     ]);
-    // It is no longer running: it is gone, or is left only as a process that has ended.
-    expect(!existsSync(`/proc/${pid}`) || /^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"))).toBe(true);
+    // It is no longer running: it is gone, or is left only as a process that has ended. The
+    // step signals it and does not wait, and a signal that cannot be caught is still acted on
+    // only when the kernel next gets to the process, which can be after `kill` has returned.
+    // So it is given a moment here, and one that is still running after that fails the test,
+    // as does one that could not be looked at.
+    for (let tries = 0; tries < 100 && !hasEnded(pid); tries++) await new Promise((done) => setTimeout(done, 100));
+    expect(hasEnded(pid)).toBe(true);
     expect(job.script(STOP)).toContain("for _ in $(seq 400); do kill -0");
     // What is no number is not signalled, and nothing is said of it. The values tried here are
     // ones `kill` takes for no process at all: a test of this line must not name one with a

@@ -10,12 +10,14 @@ import {
   parseOrcaConfig,
   parsePromptTemplate,
   parseWorkflow,
+  releaseAssets,
   renamePartial,
   renderTemplate,
   sha256,
   templateReferences,
   TemplateRegistry,
   validateWorkflow,
+  type OrcaConfig,
   type PromptTemplate,
   type WorkflowDefinition,
   type WorkflowGraph,
@@ -221,12 +223,24 @@ export class TemplateAuthoringService {
       invalid("Configured asset must be a bounded regular file without symlink traversal.");
     return readFile(path, "utf8");
   }
-  private async loaded(target: TemplateSourceCandidate["target"]): Promise<Loaded> {
+  /**
+   * The catalog as configured. `read` (only `templates.get`, #1235) also reads a managed server's
+   * shipped assets: `${ORCA_RELEASE}` resolved exactly as the daemon resolved it when it loaded
+   * them (`releaseAssets`). Any other `${…}`, and every command that writes, still refuses.
+   */
+  private async loaded(target: TemplateSourceCandidate["target"], mode: "read" | "write" = "write"): Promise<Loaded> {
     const view = await this.options.readConfig();
     if (!view.generation) throw new OrcaError("NOT_SUPPORTED", "Template authoring needs configuration generations.");
-    const config = parseOrcaConfig(view.config.parsed);
-    if ([...config.templates, ...config.workflows].some((pattern) => pattern.includes("${")))
+    let config: Pick<OrcaConfig, "templates" | "workflows"> = parseOrcaConfig(view.config.parsed);
+    const patterns = [...config.templates, ...config.workflows];
+    const unresolved = (pattern: string) =>
+      (mode === "read" ? pattern.replaceAll("${ORCA_RELEASE}", "") : pattern).includes("${");
+    if (patterns.some(unresolved))
       throw new OrcaError("NOT_SUPPORTED", "Managed release assets require concrete configured paths.");
+    if (mode === "read" && patterns.some((pattern) => pattern.includes("${ORCA_RELEASE}")))
+      config = await releaseAssets(config).catch(() => {
+        throw new OrcaError("NOT_SUPPORTED", "Managed release assets require a concrete managed release.");
+      });
     const sources: Source[] = [],
       workflows: WorkflowSource[] = [];
     const workflowDigests = new Map<string, string>();
@@ -341,7 +355,7 @@ export class TemplateAuthoringService {
   }
   async read(target: TemplateSourceCandidate["target"], authorize: () => Promise<void>): Promise<TemplateCatalog> {
     await authorize();
-    const loaded = await this.loaded(target);
+    const loaded = await this.loaded(target, "read");
     await authorize();
     return loaded.snapshot;
   }

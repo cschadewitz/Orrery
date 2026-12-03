@@ -33,6 +33,43 @@ session, such as Claude and Codex. The agents below are not offered them and ref
 | OpenCode 1.19.4 (`opencode acp`), the npm builds for Linux x64 and macOS arm64 only (pinned by SHA-256), on the daemon's own computer, with an isolated profile ORCA has inspected | **Yes** (installed) | **Yes, with the limits listed** (installed) | No, after #706 | None: no supported hook, refused |
 | Cline CLI 3.0.75, the npm build for Linux x64 (pinned by SHA-256 per platform), on the daemon's own computer, with a config directory ORCA has inspected | **Yes** (installed) | **Yes, for the routes marked installed below** | No, after #706 | None: no Cline hook adapter |
 
+## Each agent's own memory under project memory (#1399)
+
+With project memory on (incubating flag `project-memory`, #1387), ORCA is the source of
+truth for what is remembered across requests, so it switches off the memory an agent product
+keeps for itself between sessions, wherever it knows the agent's switch. An agent's
+`ownMemory: on` switches it on instead, for running both side by side. With the flag off,
+nothing here applies and every agent starts as before. Instruction files in the workspace
+(`CLAUDE.md`, `AGENTS.md`) are read either way, as far as the agent's own settings let them:
+`claudeCode.settingSources` without `project` leaves CLAUDE.md out, as before.
+
+Each session's `agent.session.opened` event records what ORCA did (`ownMemory`), and only
+that; it is not evidence of what reached the model:
+
+- `asked`: what project memory asked for (`ownMemory`, `off` when unset);
+- `switch` and `sent`: the agent's switch ORCA set and the value it sent, or `switch: none`
+  with no `sent` when it set none;
+- `effect`: `assumed-on` when ORCA set no switch, and `unknown` when it sent one. ORCA does not
+  observe the agent's own memory during a session, and something it does not read (Claude
+  Code's managed policy settings) can overrule a switch it sent, so a sent `off` is never
+  recorded as off;
+- `acceptanceCoveredAdapter`: historical evidence, kept apart: whether the adapter name and
+  version reported at `initialize` are a pair the acceptance probes below ran the switch on.
+  It is what the adapter says of itself; the runtime behind it and its version are not checked.
+
+Code: `packages/agents/src/agent-profiles/own-memory.ts`.
+
+| Agent (pinned) | Its own memory, as it ships | ORCA's switch | Known by |
+| --- | --- | --- | --- |
+| Claude Code 2.1.330 through claude-agent-acp 0.109.1 | Auto memory **on**: kept per project under its config directory, with that project's `MEMORY.md` put in the first message of every new session | `autoMemoryEnabled` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` in the settings layer ORCA passes in `session/new`, which outranks the user, project and local settings files and the agent's own environment. **Limits:** managed (administrator) settings outrank it, and ORCA does not read them | installed: a remembered note reaches the model as shipped and does not with the switch off, even with every settings file and the agent's environment switching memory on; CLAUDE.md still does (`claude-own-memory-acceptance-1399.test.ts`, run by `claude-hook-acceptance.yml`) |
+| Codex 0.171.0 through codex-acp 2.9.0 | Memories feature **off**; on, the memory summary under its home (`memories_v2/memory_summary.md`) goes into every session's instructions, and new memories are written only after a session has been idle for hours | `features.memories` in the adapter's `CODEX_CONFIG`, which outranks `config.toml`. The adapter reads it once, at start, before it says who it is, so ORCA sets it on every agent it starts; no other agent reads it. **Limits:** not set when the agent's `CODEX_CONFIG` is a secret reference or not a JSON object, or when the agent runs on another host and does not set the variable itself; the record then says `none` | installed: a memory summary reaches the model with memories on in `config.toml` and does not with the switch off; AGENTS.md still does (`codex-own-memory-acceptance-1399.test.ts`, run by `codex-hook-acceptance.yml`) |
+| Other versions of the two above | As above, unconfirmed | The same switch, recorded with `acceptanceCoveredAdapter: false` | unknown |
+| Every other agent (Gemini CLI, Copilot CLI, OpenCode, Cline, pi, …) | Not established | None: the session starts as before and the record says `effect: assumed-on` | unknown |
+| `orca-daemon` agents | The remote daemon's own agents | Refused in config: set `ownMemory` on the remote daemon's agents | by design |
+
+The drivers on the held branches (Claude Agent SDK, #1153; Codex app-server, #1189) take the
+same agent option and are to set the same switches when they land.
+
 ## GitHub Copilot CLI
 
 Setup: [agents/copilot-cli.md](agents/copilot-cli.md). Acceptance:

@@ -58,6 +58,7 @@ import {
   type Route,
 } from "./route-table.js";
 import { Button, ObjectHeader, ObjectId, StateView, Text, textClass, type Crumb } from "./ui/index.js";
+import { onSurfaceRequest } from "./surface-requests.js";
 
 // Attention is always first: the app's default landing surface (docs/design/10-information-architecture.md).
 // The data-driven half of the landing rule — Attention showing running runs when nothing is
@@ -245,6 +246,8 @@ export function App(): JSX.Element {
   const openRun = useCallback((runId: string) => navigate(runUrl(runId)), [navigate]);
 
   useDeepLinks(navigate);
+  // The connection dialog's next steps (#1233) open a surface from outside this tree.
+  useEffect(() => onSurfaceRequest(selectSurface), [selectSurface]);
   const togglePanel = useCallback(() => setPanelOpen((open) => !open), []);
 
   useChromeShortcuts({ onSurface: selectSurface, onTogglePanel: togglePanel });

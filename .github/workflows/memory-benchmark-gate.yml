@@ -1,0 +1,157 @@
+# The memory benchmark's gate, asked of the history (#1392, step 5: "The job's evidence" in
+# docs/performance/memory-benchmark/CREDENTIALS.md). One program asks GitHub for the latest
+# completed runs of the scheduled workflow (memory-benchmark.yml) that the schedule started on
+# `main`, makes each run's qualified report again from the artifact GitHub serves for it, and
+# says the gate's verdict over them (tools/benchmarks/memory/collect-history.js). This job runs
+# that program, prints what it says and keeps the verdict it writes.
+#
+# No secret is named in this file and it has no environment. The job is given a read of the
+# repository's contents and of its runs and artifacts, and nothing else. The token goes to one
+# step, which hands it to that program, and the program sends it to GitHub's API and nowhere
+# else.
+#
+# The code that is handed the token is `main`'s, always. No pull request starts this workflow:
+# a step's own environment does not hold back a program that is handed the token, so the
+# program a pull request brings is never handed one. It is started when a run of the scheduled
+# workflow has completed and by hand, and its job runs only in this repository and on `main`:
+# after a run of the scheduled workflow only where that run was of this repository's `main`,
+# and by hand only where it was started on `main`. What a pull request changes of the program
+# is tried with no token, on answers that are made up, by another workflow
+# (memory-benchmark-gate-checks.yml), which is given a read of the contents and nothing else.
+#
+# What the job requires is that something was found out. The program ends with 0 where the
+# gate passes, with 1 where it does not and with 2 where nothing was found out (GitHub did not
+# answer, or not in time, or no verdict could be made). A 0 and a 1 are each a finding and the
+# job ends well on either. Anything else ends the job. So a job that went well says nothing
+# of the gate by going well: the verdict is in its summary and in `verdict.json`.
+#
+# What a verdict is, and is not: it is made from what GitHub lists and serves, and from this
+# checkout's code, gate file and files of `jq`. It is GitHub's word for which run made an
+# artifact. It is not independent of the scheduled workflow's own account, which wrote and
+# uploaded every file of a run. And the gate does not pass today, whatever the history
+# holds: the spread from run to run is not recorded (#1389) and ORCA's own arms are not built
+# (#1400) (docs/performance/memory-benchmark/GATE.md).
+#
+# tools/test/memory-benchmark-gate-job.test.js holds this file to what is said here.
+name: Memory benchmark gate
+
+on:
+  workflow_run:
+    workflows: ["Memory benchmark"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  gate:
+    name: memory benchmark, the gate over the history
+    # This repository's `main` only, whichever way it was started: the checkout is then
+    # `main`'s, and so is the program that is handed the token. A run that was started by hand
+    # on another branch, and one that follows a run of the scheduled workflow that was not of
+    # this repository's `main` (a workflow of that name can be run from a branch or a fork),
+    # is not started at all.
+    if: >-
+      github.repository == 'cschadewitz/Project_Orca' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    # The program gives each thing it asks of GitHub a time of its own. This is the job's.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The program and everything it is made of need Node and `jq`, which the runner has, and
+      # no package: nothing is installed.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # What this run is, as the runner says it. The verdict is given this file and names it.
+      - name: Write down which job this is
+        shell: bash
+        run: node tools/benchmarks/memory/job.js --out "$RUNNER_TEMP/job.json"
+
+      # A control of the next step's question. Asked with a file that holds no job, the program
+      # has to find nothing out, for exactly that reason, and write nothing: it ends with 2,
+      # prints no history, and says that it stopped at the job. It asks GitHub nothing then,
+      # and is given no token here. A job that passes has seen the program say that nothing was
+      # found out on this runner, and not only say a verdict.
+      - name: Control, asked with a file that holds no job the program finds nothing out
+        shell: bash
+        run: |
+          set -euo pipefail
+          c="$RUNNER_TEMP/gate-control"
+          mkdir "$c"
+          echo "{}" > "$c/no-job.json"
+          said=0
+          node tools/benchmarks/memory/collect-history.js --job "$c/no-job.json" --out "$c/verdict.json" \
+            > "$c/history.txt" 2> "$c/said.txt" || said=$?
+          [[ "$said" -eq 2 ]] || { echo "the control ended with $said: a file that holds no job was not refused"; exit 1; }
+          [[ ! -s "$c/history.txt" ]] || { echo "the control printed a history"; exit 1; }
+          [[ ! -e "$c/verdict.json" ]] || { echo "the control wrote a verdict"; exit 1; }
+          [[ "$(< "$c/said.txt")" == 'Nothing was found out of the history: it stopped at "job" (OTHER).' ]] \
+            || { echo "the control found nothing out for another reason than that the file holds no job"; exit 1; }
+          echo "control: asked with a file that holds no job, the program finds nothing out and asks nothing"
+
+      # The only step with the token. The program prints the history and the verdict in its own
+      # words: a run's id, which is a number, and one of its own sentences. Where it was
+      # stopped it says a stage and a code, each of a fixed list. Nothing GitHub answered and
+      # nothing of an artifact is printed.
+      - name: Ask GitHub for the history, and the gate for its verdict over it
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          said=0
+          node tools/benchmarks/memory/collect-history.js --job "$RUNNER_TEMP/job.json" \
+            --out "$RUNNER_TEMP/verdict.json" > "$RUNNER_TEMP/verdict.txt" 2> "$RUNNER_TEMP/verdict-stopped.txt" || said=$?
+          cat "$RUNNER_TEMP/verdict.txt"
+          case "$said" in
+            0) echo "found out: the gate passes" ;;
+            1) echo "found out: the gate does not pass" ;;
+            2) cat "$RUNNER_TEMP/verdict-stopped.txt"; exit 1 ;;
+            *) echo "the program ended with $said, which is none of its own"; exit 1 ;;
+          esac
+
+      # The verdict is a file this job keeps that a program of this repository wrote of it, so
+      # it is asked whether it names this job, as every such file of the benchmark's jobs is.
+      - name: The verdict names this job
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/benchmarks/memory/job.js --job "$RUNNER_TEMP/job.json" --names "$RUNNER_TEMP/verdict.json" \
+            > /dev/null 2>&1 || { echo "verdict.json does not name this job"; exit 1; }
+          echo "one file names this job"
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        run: |
+          if [[ -s "$RUNNER_TEMP/verdict.txt" ]]; then
+            {
+              echo "### The gate over the history"
+              echo '```'
+              cat "$RUNNER_TEMP/verdict.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # What is kept is for a person: the verdict, the lines the program printed, and the job's
+      # file. No artifact of a run is kept here, and nothing here is read by a job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: memory-benchmark-gate
+          path: |
+            ${{ runner.temp }}/job.json
+            ${{ runner.temp }}/verdict.json
+            ${{ runner.temp }}/verdict.txt
+          if-no-files-found: ignore
+          retention-days: 90

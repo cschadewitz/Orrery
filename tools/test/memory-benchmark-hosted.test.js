@@ -3,7 +3,9 @@
  * stand-in provider on loopback: what of an agent's call is sent on and what stays behind,
  * how an answer comes back and is metered, what the proxy's own refusals look like to an
  * agent, what a call does that is not answered, not answered whole or cancelled, and how the
- * backend's counts are held against the proxy's. The last test runs a whole
+ * backend's counts are held against the proxy's. One group holds a call that is priced after
+ * its request was read, from the proxy's record to the report qualified from it (qualify.js,
+ * with every verdict given as holding, so it asks no jq). The last test runs a whole
  * benchmark run through the chain an agent's call will take: gateway, backend, proxy, provider.
  *
  * No test here has a real key or calls a real provider. Every proxy is a stand-in proxy, which
@@ -21,11 +23,32 @@ import { childBundle } from "@orca/testing/child-bundle";
 
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
-import { runBenchmark } from "../benchmarks/memory/harness.js";
+import { ceilingReached, refusedForCeiling, runBenchmark } from "../benchmarks/memory/harness.js";
 import { countProblems, eventsOf, hostedBackend } from "../benchmarks/memory/hosted-backend.js";
-import { startStandInProxy } from "../benchmarks/memory/provider-proxy.js";
+import { markOf } from "../benchmarks/memory/mark.js";
+import {
+  MARK_HEADER,
+  SPEND_CEILING,
+  isMark,
+  startStandInProxy,
+  worstCaseMicroUsd,
+} from "../benchmarks/memory/provider-proxy.js";
+import { qualify } from "../benchmarks/memory/qualify.js";
 import { stable, validateReport } from "../benchmarks/memory/report.js";
 import { STAND_IN_MODEL, standInModel } from "../benchmarks/memory/stand-in/model.js";
+
+import {
+  ALL_HOLD,
+  JOB,
+  content,
+  filesOf,
+  gate,
+  keyOf,
+  lockSha256,
+  markAt,
+  requestThatCost,
+  withRequests,
+} from "./memory-benchmark-qualify-files.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CANARY = "orca-canary-0b6e2d91a4c85f37e1d09a6c4b7f2e58";
@@ -103,7 +126,10 @@ async function provider(answer) {
 
 let sockets = 0;
 /** A stand-in proxy for `upstream`, on a socket file in a directory of its own. */
-async function proxyFor(upstream, { name = "anthropic", prices = PRICES, ceilingMicroUsd = 50_000_000 } = {}) {
+async function proxyFor(
+  upstream,
+  { name = "anthropic", prices = PRICES, ceilingMicroUsd = 50_000_000, job = null } = {},
+) {
   const dir = join(scratch, `proxy-${sockets++}`);
   await mkdir(dir, { recursive: true });
   await chmod(dir, 0o700);
@@ -115,6 +141,7 @@ async function proxyFor(upstream, { name = "anthropic", prices = PRICES, ceiling
     stateFile: join(dir, "state.json"),
     canary: CANARY,
     standInHost: upstream.host,
+    job,
   });
   open.push(proxy);
   return Object.assign(proxy, { stateFile: join(dir, "state.json") });
@@ -177,6 +204,42 @@ const message = (model, usage = USAGE) => ({
   usage,
 });
 const CALL = { model: "model-a", max_tokens: 1000, messages: [{ role: "user", content: "hello" }] };
+
+/**
+ * A call to the agent `worker` of `gateway` (`gatewayFor`) whose body comes later than its
+ * headers. `arrived` resolves once the gateway has taken the call up, which it says itself
+ * with the `100 Continue` a server answers `Expect: 100-continue` with as it hands a call to
+ * its handler. `begin()` sends the first of the body, and `finish()` the rest of it, and
+ * resolves to the answer's status.
+ */
+const slow = (gateway, token) => {
+  const body = JSON.stringify(CALL);
+  const call = request(`${gateway.urlFor("worker")}/v1/messages`, {
+    method: "POST",
+    headers: {
+      "x-api-key": token,
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(body),
+      expect: "100-continue",
+    },
+  });
+  const arrived = once(call, "continue");
+  const answered = once(call, "response").then(async ([response]) => {
+    response.resume();
+    await once(response, "end");
+    return response.statusCode;
+  });
+  call.flushHeaders();
+  let sent = 0;
+  return {
+    arrived,
+    begin: () => call.write(body.slice(sent, (sent = 10))),
+    finish: () => {
+      call.end(body.slice(sent));
+      return answered;
+    },
+  };
+};
 
 describe("the gateway's backend for a hosted model", () => {
   it("sends on the call and the provider's headers, and keeps the agent's gateway token", async () => {
@@ -543,6 +606,128 @@ describe("the gateway's backend for a hosted model", () => {
     expect(second.counts()).toEqual({ sent: 1, started: 1, complete: 0 });
   });
 
+  it("marks every call with its run and the request the gateway says is running, and takes no mark from an agent", async () => {
+    const upstream = await provider(() => ({ body: message("model-a") }));
+    const proxy = await proxyFor(upstream);
+    const key = { task: "smoke", configuration: "hosted", arm: "no-memory", seed: 3 };
+    const backend = hostedBackend({
+      provider: "anthropic",
+      socketPath: proxy.socketPath,
+      run: { key, requests: ["r1", "r2"] },
+    });
+    const { gateway, ask } = await gatewayFor(backend);
+    // What an agent says of its own call is not what the call is marked as, here or anywhere.
+    const own = { headers: { [MARK_HEADER]: "another/run/altogether/0/r1" } };
+    // The first request, the second twice, no request, and the index of a request the run has not.
+    for (const index of [0, 1, 1, -1, 2]) {
+      gateway.setRequest(index);
+      expect((await ask(CALL, own)).status).toBe(200);
+    }
+    /** What one answer with `USAGE` costs at `PRICES`: 4000 + 2000 + 40 + 150 + 320. */
+    const COST = 6510;
+    const state = proxy.state();
+    expect(state.marks).toEqual({
+      "smoke/hosted/no-memory/3/r1": { calls: 1, costMicroUsd: COST },
+      "smoke/hosted/no-memory/3/r2": { calls: 2, costMicroUsd: 2 * COST },
+      // A call in no request of the run is the run's, and no request's.
+      "smoke/hosted/no-memory/3": { calls: 2, costMicroUsd: 2 * COST },
+    });
+    expect(state.unmarked).toEqual({ calls: 0, costMicroUsd: 0 });
+    expect(state.spentMicroUsd).toBe(5 * COST);
+    // The marks are the proxy's to read: the provider gets none, the agent's own included.
+    expect(upstream.seen).toHaveLength(5);
+    for (const got of upstream.seen) expect(got.headers[MARK_HEADER]).toBeUndefined();
+    expect(JSON.stringify(upstream.seen)).not.toContain("altogether");
+
+    // A backend that is given no run names nothing, whatever the agent says.
+    const bare = await proxyFor(upstream);
+    const unmarked = await gatewayFor(hostedBackend({ provider: "anthropic", socketPath: bare.socketPath }));
+    expect((await unmarked.ask(CALL, own)).status).toBe(200);
+    expect(bare.state()).toMatchObject({ marks: {}, unmarked: { calls: 1, costMicroUsd: COST } });
+  });
+
+  it("marks a call with the request it arrived in, and not with the one that runs when its body has arrived", async () => {
+    const upstream = await provider(() => ({ body: message("model-a") }));
+    const proxy = await proxyFor(upstream);
+    const key = { task: "smoke", configuration: "hosted", arm: "no-memory", seed: 3 };
+    const backend = hostedBackend({
+      provider: "anthropic",
+      socketPath: proxy.socketPath,
+      run: { key, requests: ["r1", "r2"] },
+    });
+    const { gateway, token } = await gatewayFor(backend);
+    /** What one answer with `USAGE` costs at `PRICES`. */
+    const COST = 6510;
+
+    // A call that arrives in the first request, with part of its body. The rest of the body
+    // comes when the second request is running, and so does the provider's answer.
+    gateway.setRequest(0);
+    const late = slow(gateway, token);
+    await late.arrived;
+    late.begin();
+    gateway.setRequest(1);
+    expect(await late.finish()).toBe(200);
+    // It did not acquire the second request's mark: the proxy counted it for the first.
+    expect(proxy.state().marks).toEqual({ "smoke/hosted/no-memory/3/r1": { calls: 1, costMicroUsd: COST } });
+    expect([gateway.usage(0).modelCalls, gateway.usage(1).modelCalls]).toEqual([1, 0]);
+
+    // A call that arrives in the second request and ends after it is the second's.
+    const last = slow(gateway, token);
+    await last.arrived;
+    gateway.setRequest(-1);
+    expect(await last.finish()).toBe(200);
+    // One that arrives between requests is no request's, whichever request its body arrives in.
+    const between = slow(gateway, token);
+    await between.arrived;
+    gateway.setRequest(1);
+    expect(await between.finish()).toBe(200);
+    expect(proxy.state().marks).toEqual({
+      "smoke/hosted/no-memory/3/r1": { calls: 1, costMicroUsd: COST },
+      "smoke/hosted/no-memory/3/r2": { calls: 1, costMicroUsd: COST },
+      "smoke/hosted/no-memory/3": { calls: 1, costMicroUsd: COST },
+    });
+    expect(proxy.state().unmarked).toEqual({ calls: 0, costMicroUsd: 0 });
+  });
+
+  it("makes a mark of a run's key and a request's id, and is no backend for a run that makes none", () => {
+    const key = { task: "preference-changelog", configuration: "claude-single", arm: "agent-memory", seed: 0 };
+    expect(markOf(key)).toBe("preference-changelog/claude-single/agent-memory/0");
+    expect(markOf(key, "r2")).toBe("preference-changelog/claude-single/agent-memory/0/r2");
+    expect(markOf({ ...key, seed: 12 }, "r10")).toBe("preference-changelog/claude-single/agent-memory/12/r10");
+    for (const mark of [markOf(key), markOf(key, "r2")]) expect(isMark(mark)).toBe(true);
+    // Two runs, or two requests of one, never make the same mark: every part is a whole id.
+    const marks = [
+      markOf(key),
+      markOf(key, "r1"),
+      markOf({ ...key, seed: 1 }),
+      markOf({ ...key, arm: "no-memory" }),
+      markOf({ ...key, task: "preference", configuration: "changelog-claude-single" }),
+    ];
+    expect(new Set(marks).size).toBe(marks.length);
+
+    const made = (run) => () => hostedBackend({ provider: "anthropic", socketPath: "/tmp/s", run });
+    expect(made({ key, requests: ["r1", "r2"] })).not.toThrow();
+    expect(made({ key, requests: [] })).not.toThrow();
+    for (const run of [
+      { key: { ...key, task: "Preference" }, requests: ["r1"] },
+      { key: { ...key, arm: "agent/memory" }, requests: ["r1"] },
+      { key: { ...key, configuration: "" }, requests: ["r1"] },
+      { key: { ...key, seed: -1 }, requests: ["r1"] },
+      { key: { ...key, seed: 1.5 }, requests: ["r1"] },
+      { key: { ...key, seed: "0" }, requests: ["r1"] },
+      { key: { ...key, seed: 2 ** 53 }, requests: ["r1"] },
+      { key: { ...key, task: 7 }, requests: ["r1"] },
+      { key, requests: ["r1", "R2"] },
+      { key, requests: ["r1", "r/2"] },
+      { key, requests: [""] },
+      { key: { ...key, task: "a".repeat(600) }, requests: [] },
+      // Each part a name, and the whole of them longer than a mark is.
+      { key: { ...key, task: "a".repeat(300), configuration: "b".repeat(300) }, requests: [] },
+      { key: { ...key, task: "a".repeat(480) }, requests: ["r1", "r".repeat(40)] },
+    ])
+      expect(made(run)).toThrow("the run's key and requests do not make a mark each");
+  });
+
   it("is made only for a known provider, an absolute socket path and limits that are whole milliseconds", () => {
     expect(() => hostedBackend({ provider: "elsewhere", socketPath: "/tmp/s" })).toThrow('no provider "elsewhere"');
     expect(() => hostedBackend({ provider: "constructor", socketPath: "/tmp/s" })).toThrow(/no provider/);
@@ -556,6 +741,187 @@ describe("the gateway's backend for a hosted model", () => {
         "bodyTimeoutMs needs a positive whole number of milliseconds that a timer can hold",
       );
     }
+  });
+});
+
+describe("a call that is priced after its request was read, in the proxy's record and in a qualified report", () => {
+  /** What one answer with `USAGE` costs at `PRICES`. */
+  const COST = 6510;
+  /** The marks of the two requests of the run here, as `qualify.js` makes them of the report. */
+  const [FIRST, SECOND] = [markAt(0, 0), markAt(0, 1)];
+
+  /**
+   * One run of two requests through a gateway, its backend, a stand-in proxy that is started
+   * in the job `JOB`, and a stand-in provider that holds its answer to the first call it gets
+   * until `letGo()` and resolves `held` when it has that call.
+   *
+   * `read()` is a reading of the proxy's running total as a request ends, and gives what the
+   * request cost by it: what was spent since the reading before. That is how a report comes
+   * by a request's cost (harness.js), but for one thing: the harness reads once the proxy has
+   * nothing reserved and nothing waiting, and `read()` reads at once, so that a test says
+   * when. `ended()` closes the proxy and gives its last state from the file it leaves.
+   * `qualified(state, costs)` is the report qualified from the files of a job whose report
+   * says the two requests cost `costs` and whose proxy left `state`.
+   */
+  const chain = async () => {
+    let has, letGo;
+    const held = new Promise((resolve) => (has = resolve));
+    const free = new Promise((resolve) => (letGo = resolve));
+    let calls = 0;
+    const upstream = await provider(async () => {
+      if (calls++ === 0) {
+        has();
+        await free;
+      }
+      return { body: message("model-a") };
+    });
+    const proxy = await proxyFor(upstream, { job: JOB });
+    const backend = hostedBackend({
+      provider: "anthropic",
+      socketPath: proxy.socketPath,
+      run: { key: keyOf(0), requests: ["r0", "r1"] },
+    });
+    const { gateway, token, ask } = await gatewayFor(backend);
+    let before = 0;
+    const read = () => {
+      const now = proxy.state().spentMicroUsd;
+      const cost = now - before;
+      before = now;
+      return cost;
+    };
+    const ended = async () => {
+      gateway.setRequest(-1);
+      expect(await proxy.close()).toBe(true);
+      return JSON.parse(await readFile(proxy.stateFile, "utf8"));
+    };
+    const qualified = (state, costs) => {
+      const made = content(JOB);
+      const run = withRequests(costs.map(requestThatCost), { anthropic: 2 }, 0);
+      run.calls.anthropic = backend.counts();
+      made.report.runs = [run];
+      made.proxies = { anthropic: state };
+      return qualify({ files: filesOf(made), gate, lockSha256, verdict: () => true });
+    };
+    return { proxy, gateway, token, ask, held, letGo, read, ended, qualified };
+  };
+  /** The proxies' four rows of a qualified report, and what it names against its cost. */
+  const rows = (report) => [
+    Object.fromEntries(["counts", "spend", "split", "provider"].map((row) => [row, report.evidence.holds[row]])),
+    report.diagnostic.cost,
+  ];
+  /** What a proxy that was the provider's own would have left in place of `state`: said here, and by no stand-in. */
+  const asTheProvidersOwn = (state) => ({ ...state, standIn: false });
+
+  it("keeps a late answer's cost under the mark of the request the call arrived in, and a report that has it in the next request's cost does not qualify though the job's total is the same", async () => {
+    const { proxy, gateway, ask, held, letGo, read, ended, qualified } = await chain();
+    // The first request's call reaches the provider, which holds its answer.
+    gateway.setRequest(0);
+    const late = ask(CALL);
+    await held;
+    // The proxy has counted the call for the first request, and has no cost of it yet.
+    expect(proxy.state()).toMatchObject({
+      spentMicroUsd: 0,
+      marks: { [FIRST]: { calls: 1, costMicroUsd: 0 } },
+    });
+    expect(proxy.state().reservedMicroUsd).toBeGreaterThan(0);
+    // The first request is read now, before its answer. The second makes its own call, the
+    // first one's answer comes while it runs, and then it is read.
+    const costs = [read()];
+    gateway.setRequest(1);
+    expect((await ask(CALL)).status).toBe(200);
+    letGo();
+    expect((await late).status).toBe(200);
+    costs.push(read());
+    expect(costs).toEqual([0, 2 * COST]);
+
+    // The mark that was made when the call arrived keeps what the call cost, whenever that was known.
+    const state = await ended();
+    expect(state).toMatchObject({
+      closed: true,
+      reservedMicroUsd: 0,
+      spentMicroUsd: 2 * COST,
+      marks: { [FIRST]: { calls: 1, costMicroUsd: COST }, [SECOND]: { calls: 1, costMicroUsd: COST } },
+      unmarked: { calls: 0, costMicroUsd: 0 },
+    });
+    expect(Object.keys(state.marks)).toEqual([FIRST, SECOND]);
+
+    // The report by those readings has the job's total right and each request wrong. The sums
+    // agree and the row of the spend holds; the row of the spend run by run does not.
+    const early = qualified(state, costs);
+    expect(early.evidence.holds).toEqual({ ...ALL_HOLD, counts: true, spend: true, split: false, provider: false });
+    expect(rows(early)[1]).toEqual(["no-cost-by-run", "no-provider-proxy"]);
+    // The report that has each call in its own request's cost holds both, of the same state.
+    expect(rows(qualified(state, [COST, COST]))).toEqual([
+      { counts: true, spend: true, split: true, provider: false },
+      ["no-provider-proxy"],
+    ]);
+    // And it is that row alone that keeps the first report's cost from qualifying: of a state
+    // that says it is the provider's own, the second report's cost qualifies and the first's
+    // does not.
+    const own = asTheProvidersOwn(state);
+    expect([qualified(own, [COST, COST]).qualifies.cost, qualified(own, costs).qualifies.cost]).toEqual([true, false]);
+    expect(rows(qualified(own, costs))).toEqual([
+      { counts: true, spend: true, split: false, provider: true },
+      ["no-cost-by-run"],
+    ]);
+  });
+
+  it("does the same of a call that had not reached the proxy when its request was read, which a reader that waits for the proxy reads no later", async () => {
+    const { proxy, gateway, token, ask, letGo, read, ended, qualified } = await chain();
+    letGo();
+    // The first request's call has arrived at the gateway and its body has not. The proxy has
+    // not heard of it: it has nothing reserved and nothing waiting, which is all the harness
+    // waits for before it reads.
+    gateway.setRequest(0);
+    const late = slow(gateway, token);
+    await late.arrived;
+    late.begin();
+    expect(proxy.state()).toMatchObject({ forwarded: 0, reservedMicroUsd: 0, waiting: 0, marks: {} });
+    const costs = [read()];
+    gateway.setRequest(1);
+    expect((await ask(CALL)).status).toBe(200);
+    expect(await late.finish()).toBe(200);
+    costs.push(read());
+    expect(costs).toEqual([0, 2 * COST]);
+
+    const state = await ended();
+    expect(state.marks).toEqual({
+      [SECOND]: { calls: 1, costMicroUsd: COST },
+      [FIRST]: { calls: 1, costMicroUsd: COST },
+    });
+    expect(rows(qualified(state, costs))).toEqual([
+      { counts: true, spend: true, split: false, provider: false },
+      ["no-cost-by-run", "no-provider-proxy"],
+    ]);
+    const own = asTheProvidersOwn(state);
+    expect([qualified(own, [COST, COST]).qualifies.cost, qualified(own, costs).qualifies.cost]).toEqual([true, false]);
+  });
+
+  it("holds neither row where the late answer comes after the run's last reading: the cost is in no request", async () => {
+    const { gateway, ask, held, letGo, read, ended, qualified } = await chain();
+    // The provider holds the first call it gets, which here is the run's first too. The
+    // second request's call is answered and both requests are read before it is let go.
+    gateway.setRequest(0);
+    const late = ask(CALL);
+    await held;
+    const costs = [read()];
+    gateway.setRequest(1);
+    expect((await ask(CALL)).status).toBe(200);
+    costs.push(read());
+    expect(costs).toEqual([0, COST]);
+    letGo();
+    expect((await late).status).toBe(200);
+
+    const state = await ended();
+    expect(state).toMatchObject({
+      spentMicroUsd: 2 * COST,
+      marks: { [FIRST]: { calls: 1, costMicroUsd: COST }, [SECOND]: { calls: 1, costMicroUsd: COST } },
+    });
+    expect(rows(qualified(state, costs))).toEqual([
+      { counts: true, spend: false, split: false, provider: false },
+      ["no-cost-comparison", "no-cost-by-run", "no-provider-proxy"],
+    ]);
+    expect(qualified(asTheProvidersOwn(state), costs).qualifies.cost).toBe(false);
   });
 });
 
@@ -693,9 +1059,10 @@ describe("a run that is given a proxy", () => {
   /**
    * A stand-in provider that answers as the run's own stand-in model would, a stand-in proxy
    * in front of it, and the options of a run that is given that proxy. `answer(n, usual)`
-   * may answer the provider's n-th call with something else.
+   * may answer the provider's n-th call with something else, and `ceilingMicroUsd` is the
+   * proxy's spend ceiling where the usual one, which no run here reaches, is not wanted.
    */
-  async function hostedRun(name, { seed = 3, answer = (n, usual) => usual() } = {}) {
+  async function hostedRun(name, { seed = 3, answer = (n, usual) => usual(), ceilingMicroUsd } = {}) {
     const task = loadDefinitions(definitionDirs).tasks.get("smoke");
     let model = null;
     let requestIndex = 0;
@@ -706,7 +1073,7 @@ describe("a run that is given a proxy", () => {
       };
       return answer(upstream.seen.length, usual);
     });
-    const proxy = await proxyFor(upstream, { prices: { [STAND_IN_MODEL]: PLAIN } });
+    const proxy = await proxyFor(upstream, { prices: { [STAND_IN_MODEL]: PLAIN }, ceilingMicroUsd });
     const options = {
       definitionDirs,
       tasks: ["smoke"],
@@ -750,6 +1117,19 @@ describe("a run that is given a proxy", () => {
       expect(costs.every((cost) => Number.isInteger(cost) && cost > 0)).toBe(true);
       expect(costs.reduce((sum, cost) => sum + cost, 0)).toBe(state.spentMicroUsd);
       expect(run.totals.costMicroUsd).toBe(state.spentMicroUsd);
+      // The proxy's own account of what each request's calls cost, under the mark of the run
+      // and the request, is the cost the report gives the request: every call of the run was
+      // made in one of its requests, and each cost what the proxy measured for it.
+      const marks = Object.fromEntries(
+        run.requests.map((request) => [
+          markOf(run.key, request.id),
+          { calls: request.modelCalls, costMicroUsd: request.costMicroUsd },
+        ]),
+      );
+      expect(Object.keys(marks)).toHaveLength(run.requests.length);
+      expect(Object.keys(marks)[0]).toBe(`smoke/hosted/no-memory/3/${run.requests[0].id}`);
+      expect(state.marks).toEqual(marks);
+      expect(state.unmarked).toEqual({ calls: 0, costMicroUsd: 0 });
       // At $1 and $2 a million tokens the cost is bounded by the tokens the gateway counted,
       // and differs from it only by the rounding up of each call.
       const { input, output } = run.totals.tokens;
@@ -767,6 +1147,12 @@ describe("a run that is given a proxy", () => {
       expect(again.runs[0].calls).toEqual(run.calls);
       expect(proxy.state().forwarded).toBe(2 * sent);
       expect(proxy.state().spentMicroUsd).toBe(2 * run.totals.costMicroUsd);
+      // A run of the same key is marked the same, so the proxy has counted both under its marks.
+      expect(proxy.state().marks).toEqual(
+        Object.fromEntries(
+          Object.entries(marks).map(([mark, of]) => [mark, { calls: 2 * of.calls, costMicroUsd: 2 * of.costMicroUsd }]),
+        ),
+      );
     },
     2 * RUN_TIMEOUT,
   );
@@ -825,6 +1211,137 @@ describe("a run that is given a proxy", () => {
     2 * RUN_TIMEOUT,
   );
 
+  /**
+   * What a run of the smoke task costs, request by request, and the worst case of one of its
+   * calls: read from a run under a ceiling it does not reach. The stand-in answers the same
+   * way every time, so a second run costs what this one did.
+   */
+  async function usualRun(name) {
+    const { upstream, options } = await hostedRun(name);
+    const report = await runBenchmark(options);
+    const [run] = report.runs;
+    expect([run.status, run.failure]).toEqual(["complete", null]);
+    const caps = [...new Set(upstream.seen.map((got) => JSON.parse(got.body).max_tokens))];
+    expect(caps).toHaveLength(1);
+    return {
+      costs: run.requests.map((request) => request.costMicroUsd),
+      calls: run.requests.map((request) => request.modelCalls),
+      cap: caps[0],
+      worst: worstCaseMicroUsd(PLAIN, caps[0]),
+    };
+  }
+
+  it(
+    "fails for accounting when the proxy refuses a call for its spend ceiling, keeps what was spent, and starts no agent after it",
+    async () => {
+      const { costs, calls, worst } = await usualRun("ceiling-usual");
+      expect(costs).toHaveLength(2);
+      // Room for every call of the first request and for none of the second: the first call
+      // of the second request comes when the first request's cost is spent, and with it the
+      // call's worst case is one millionth of a dollar over.
+      const { upstream, proxy, options } = await hostedRun("ceiling", { ceilingMicroUsd: costs[0] + worst - 1 });
+      const report = await runBenchmark({ ...options, seeds: [3, 4] });
+      expect(validateReport(report)).toEqual([]);
+      const [run, next] = report.runs;
+      const refused = proxy.state().refused[SPEND_CEILING];
+      expect(refused).toBeGreaterThan(0);
+      expect(proxy.state()).toMatchObject({ stopped: null, refused: { [SPEND_CEILING]: refused } });
+      expect(run.status).toBe("incomplete");
+      // Whatever the agent made of the refusal, the run says what it was.
+      expect(run.failure).toEqual({
+        request: "farewell",
+        reason: "accounting",
+        message: `the anthropic proxy refused ${refused} call${refused === 1 ? "" : "s"} of this request for its spend ceiling`,
+      });
+      expect(run.failure.message).toBe(refusedForCeiling("anthropic", refused));
+      // The first request ran as it does under any ceiling, and what both cost is known: the
+      // second was forwarded nothing.
+      expect(run.requests.map((each) => [each.id, each.status, each.costMicroUsd])).toEqual([
+        ["greeting", "ran", costs[0]],
+        ["farewell", "error", 0],
+      ]);
+      expect(upstream.seen).toHaveLength(calls[0]);
+      expect(proxy.state().spentMicroUsd).toBe(costs[0]);
+      // What the run handed over is the calls that were forwarded and the ones that were refused,
+      // each answered whole: a refusal is an answer too.
+      const sent = calls[0] + refused;
+      expect(run.calls.anthropic).toEqual({ sent, started: sent, complete: sent });
+
+      // The run after it, in the same benchmark, is not started on that proxy: no agent, no call.
+      expect([next.key.seed, next.status]).toEqual([4, "incomplete"]);
+      expect(next.failure).toEqual({ request: null, reason: "accounting", message: ceilingReached("anthropic") });
+      expect(next.failure.message).toBe(
+        "the anthropic proxy has refused a call for its spend ceiling, and no run is started on it after that",
+      );
+      expect(next.requests.every((request) => request.status === "not-run")).toBe(true);
+      expect(next.calls).toEqual({});
+      // Nor is one in a benchmark started later: the proxy's own count says it.
+      const later = await runBenchmark({ ...options, scratch: join(scratch, "ceiling-later") });
+      expect(later.runs.map((made) => made.failure)).toEqual([
+        { request: null, reason: "accounting", message: ceilingReached("anthropic") },
+      ]);
+      expect(upstream.seen).toHaveLength(calls[0]);
+      expect(proxy.state()).toMatchObject({ spentMicroUsd: costs[0], refused: { [SPEND_CEILING]: refused } });
+    },
+    4 * RUN_TIMEOUT,
+  );
+
+  it(
+    "fails a request for accounting that came to its own end while a call was refused for the spend ceiling",
+    async () => {
+      const { costs, calls, cap, worst } = await usualRun("ceiling-foreign-usual");
+      // Room for every call of the first request, as above. Two calls like the run's own, made
+      // on the socket itself when the first request has run, are the ones that find none.
+      const { upstream, proxy, options } = await hostedRun("ceiling-foreign", {
+        ceilingMicroUsd: costs[0] + worst - 1,
+      });
+      let made = false;
+      const report = await runBenchmark({
+        ...options,
+        hooks: {
+          ...options.hooks,
+          requestRan: async () => {
+            if (made) return;
+            made = true;
+            for (let n = 0; n < 2; n++) {
+              const direct = request({
+                socketPath: proxy.socketPath,
+                path: "/v1/messages",
+                method: "POST",
+                agent: false,
+              });
+              direct.end(JSON.stringify({ model: STAND_IN_MODEL, max_tokens: cap, messages: [] }));
+              const [answered] = await once(direct, "response");
+              answered.resume();
+              await once(answered, "end");
+              expect(answered.statusCode).toBe(403);
+            }
+          },
+        },
+      });
+      expect(validateReport(report)).toEqual([]);
+      const [run] = report.runs;
+      expect(proxy.state().refused).toEqual({ [SPEND_CEILING]: 2 });
+      // The first request had come to its end, with nothing of its own refused, and is the one
+      // that failed: calls were refused for the ceiling while it ran, and it says how many.
+      expect(run.status).toBe("incomplete");
+      expect(run.failure).toEqual({
+        request: "greeting",
+        reason: "accounting",
+        message: "the anthropic proxy refused 2 calls of this request for its spend ceiling",
+      });
+      expect(run.requests.map((each) => [each.id, each.status, each.success])).toEqual([
+        ["greeting", "error", null],
+        ["farewell", "not-run", null],
+      ]);
+      // Every call the request made was forwarded and answered: it was no call of the request's
+      // own that was refused, and the run had not failed before the proxy's count was read.
+      expect(upstream.seen).toHaveLength(calls[0]);
+      expect(run.calls.anthropic).toEqual({ sent: calls[0], started: calls[0], complete: calls[0] });
+    },
+    3 * RUN_TIMEOUT,
+  );
+
   it(
     "fails for accounting when the proxy counted a call the run did not make",
     async () => {
@@ -875,7 +1392,7 @@ describe("a run that is given a proxy", () => {
   );
 
   it(
-    "fails at setup when a proxy's state cannot be read, or is another proxy's",
+    "fails at setup when a proxy's state cannot be read, is another proxy's, or does not say what it refused",
     async () => {
       const { upstream, proxy, options } = await hostedRun("no-state");
       const failureWith = async (stateFile, name) => {
@@ -897,6 +1414,25 @@ describe("a run that is given a proxy", () => {
         request: null,
         reason: "setup",
         message: "the state file given for anthropic is another proxy's",
+      });
+      // A state that does not say what the proxy refused is not one that says it refused nothing.
+      const { refused: _counts, ...silent } = proxy.state();
+      const said = [undefined, null, [], "none", 0, { [SPEND_CEILING]: -1 }, { [SPEND_CEILING]: 0.5 }, { other: "1" }];
+      for (const [n, refused] of said.entries()) {
+        const state = join(scratch, `refused-state-${n}.json`);
+        await writeFile(state, JSON.stringify(refused === undefined ? silent : { ...silent, refused }));
+        expect([n, await failureWith(state, `no-state-c${n}`)]).toEqual([
+          n,
+          { request: null, reason: "setup", message: "the anthropic proxy's state has no counts of what it refused" },
+        ]);
+      }
+      // One that says it refused a call for its spend ceiling is believed, whoever wrote it.
+      const spent = join(scratch, "spent-state.json");
+      await writeFile(spent, JSON.stringify({ ...silent, refused: { [SPEND_CEILING]: 1 } }));
+      expect(await failureWith(spent, "no-state-d")).toEqual({
+        request: null,
+        reason: "accounting",
+        message: ceilingReached("anthropic"),
       });
       expect(upstream.seen).toEqual([]);
     },

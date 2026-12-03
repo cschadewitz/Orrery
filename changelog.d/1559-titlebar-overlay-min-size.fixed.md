@@ -1,0 +1,1 @@
+- **app:** On Windows the title bar keeps its content clear of the minimize, maximize and close buttons at any scaling, and the window has a minimum size (560×380) at which every surface still lays out.

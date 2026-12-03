@@ -470,6 +470,13 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
       "Values are withheld",
     );
   });
+  it("keeps a withheld field's name and note apart (#1560)", () => {
+    const form = renderForm(object({ version: { ...scalar(), visibility: "withheld" } }), { version: 3 });
+    const field = within(form.container).getByRole("group", { name: "version" });
+    expect(field.classList.contains("orca-config__section")).toBe(true);
+    const lines = [...field.children].map((child) => child.textContent);
+    expect(lines).toEqual(["version", "Value withheld. Authorized raw editing is separate."]);
+  });
   it("explains missing permission on focusable controls and swallows edits", () => {
     const form = renderForm({ ...meta, kind: "array", item: scalar() }, ["value"], {
       access: () => ({ allowed: false, reason: "Current daemon is read-only." }),
