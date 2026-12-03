@@ -57,7 +57,7 @@ describe("the checked-in protocol", () => {
     // Only what the stable surface does not already have.
     expect(experimental).not.toContain('"thread/start"');
     for (const f of ["v2/EnvironmentAddParams.ts", "v2/ThreadStartParams.ts", "v2/TurnEnvironmentParams.ts"])
-      expect(experimental).toMatch(new RegExp(`"${f.replace(/[./]/g, "\\$&")}": "[0-9a-f]{64}"`));
+      expect(experimental).toMatch(new RegExp(`"${f.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}": "[0-9a-f]{64}"`));
   });
 });
 
