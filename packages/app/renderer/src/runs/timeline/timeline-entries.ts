@@ -254,6 +254,15 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return `${subject} cancelled`;
     case "step.skipped":
       return `${subject} skipped, ${event.payload.reason}`;
+    case "step.files.rewound": {
+      // Claude's edits in an interrupted step, wound back before its review (#1139).
+      const others = event.payload.notRestored.length;
+      const rest = others > 0 ? `; ${others} other call${others === 1 ? "" : "s"} not restored` : "";
+      if (event.payload.outcome === "failed") return `${subject} files not wound back${rest}`;
+      if (event.payload.outcome === "unchanged") return `${subject} had no edits to wind back${rest}`;
+      const n = event.payload.files.length;
+      return `${subject} wound back ${n} edited file${n === 1 ? "" : "s"}${rest}`;
+    }
     case "step.effect.reviewed":
       return event.payload.decision === "run-again"
         ? `${subject} reviewed, may run again`

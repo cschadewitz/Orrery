@@ -27,6 +27,7 @@ import {
   type RecoveryCheckpoint,
   type RecoveryOption,
   type RecoveryStep,
+  type StepRun,
 } from "@orca/core";
 import { resolve } from "node:path";
 import { INLINE_SEP, previewRecovery, type CheckpointAdmissionAuthority } from "@orca/engine";
@@ -141,18 +142,54 @@ async function reviewCommand(ctx: CommandContext): Promise<number> {
   const state = await app.orchestrator.reviewEffect(runId, stepRunId, runAgain ? "run-again" : "abandon", {
     ...(note ? { note } : {}),
   });
+  const rewound = state.steps[stepRunId]?.filesRewound;
   if (ctx.flags.json) {
     ctx.out(
-      JSON.stringify({ runId, stepRunId, review: state.steps[stepRunId]?.effectReview, status: state.run.status }),
+      JSON.stringify({
+        runId,
+        stepRunId,
+        review: state.steps[stepRunId]?.effectReview,
+        ...(rewound ? { filesRewound: rewound } : {}),
+        status: state.run.status,
+      }),
     );
     return 0;
   }
+  for (const line of rewound ? filesRewoundLines(rewound) : []) ctx.out(line);
+  const kept =
+    rewound?.outcome === "restored" || rewound?.outcome === "unchanged"
+      ? "its other changes stay"
+      : "its earlier changes stay";
   ctx.out(
     runAgain
-      ? `Reviewed ${stepRunId}: it may run again. 'orca resume ${runId}' attempts it again; its earlier changes stay.`
+      ? `Reviewed ${stepRunId}: it may run again. 'orca resume ${runId}' attempts it again; ${kept}.`
       : `Reviewed ${stepRunId}: abandoned. Run ${runId} is ${state.run.status}; nothing runs that step again.`,
   );
   return 0;
+}
+
+/** What winding the step's files back did (#1139), in the words an operator acts on. */
+export function filesRewoundLines(rewound: NonNullable<StepRun["filesRewound"]>): string[] {
+  const out: string[] = [];
+  if (rewound.outcome === "restored") {
+    const counts =
+      rewound.insertions !== undefined || rewound.deletions !== undefined
+        ? ` (+${rewound.insertions ?? 0} -${rewound.deletions ?? 0})`
+        : "";
+    out.push(`Claude's edits in this step were wound back: ${rewound.files.length} file(s) restored${counts}.`);
+    for (const f of rewound.files) out.push(`  restored ${f}`);
+    if (rewound.skippedLinks) out.push(`  ${rewound.skippedLinks} file(s) left alone: a link stood at the path.`);
+  } else if (rewound.outcome === "unchanged")
+    out.push("Claude's edit tools changed no file in this step: nothing to wind back.");
+  else
+    out.push(
+      `Claude's edits in this step were NOT wound back: ${(rewound.reason ?? "the rewind failed").replace(/\.$/, "")}.`,
+    );
+  if (rewound.notRestored.length > 0) {
+    out.push(`Not restored: ${rewound.notRestored.length} call(s) no checkpoint covers; check what they changed:`);
+    for (const call of rewound.notRestored) out.push(`  ${call.title}${call.command ? `: ${call.command}` : ""}`);
+  }
+  return out;
 }
 
 /**
@@ -213,7 +250,18 @@ function step(s: RecoveryStep): string {
       ? "; continues with the answer this run already recorded"
       : "";
   const missing = s.missingArtifactIds.length ? `; missing artifacts: ${s.missingArtifactIds.join(", ")}` : "";
-  return `${s.nodeId} attempt ${s.attempt}${who}: ${EFFECT_LABEL[s.effect]}${asks}${missing}`;
+  return `${s.nodeId} attempt ${s.attempt}${who}: ${EFFECT_LABEL[s.effect]}${asks}${missing}${files(s)}`;
+}
+
+/** Claude's file checkpoint for the step (#1139): what a review winds back, or wound back. */
+function files(s: RecoveryStep): string {
+  if (s.filesRewound)
+    return s.filesRewound.outcome === "failed"
+      ? "; Claude's edits were not wound back"
+      : `; Claude's edits were wound back (${s.filesRewound.files} file(s))${
+          s.filesRewound.notRestored ? `, ${s.filesRewound.notRestored} other call(s) not restored` : ""
+        }`;
+  return s.fileCheckpoint ? "; a review winds Claude's edits back first (shell commands' changes stay)" : "";
 }
 
 export function formatRecovery(a: RecoveryAssessment, selected = false): string[] {

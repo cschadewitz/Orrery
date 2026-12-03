@@ -24,11 +24,15 @@
  * Observe-only hooks the SDK registers beside `PreToolUse` (#1145) are called as Claude Code
  * would: `UserPromptSubmit` at each prompt, `PostToolUse` / `PostToolUseFailure` after each tool,
  * and the rest from the `audit` script; a tool whose input has `fail` fails with that text.
+ * File checkpoints (#1139), with `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true` as the SDK sets
+ * it: the `edit` script copies the file before writing it, kept by the message's `uuid`, and the
+ * `rewind_files` control request puts back every copy taken since that message, as Claude Code
+ * does; `shell` writes a file the way a Bash command would, with no copy.
  * `STAND_IN_CLAIM=<path>` makes it claim to be that program: its process title (so its
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -137,6 +141,11 @@ const pending = new Map();
 let interrupted;
 /** The last `can_use_tool` answer, with the hook's decision, for the `call` script. */
 let lastAnswer;
+/** File checkpoints (#1139): message uuids in order, and each one's copies (path -> content or null). */
+const checkpointing = process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING === "true";
+const messages = [];
+const backups = new Map();
+let currentMessage;
 
 /** List an in-process MCP server's tools through the SDK, and log what came back. */
 const mcpList = (server) =>
@@ -247,6 +256,22 @@ async function tool(id, name, input, asks = false, extra = {}, parent = null, cw
   return "ran";
 }
 
+function rewindFiles(id, dryRun) {
+  if (!checkpointing) return { canRewind: false, error: "File checkpointing is not enabled for this session." };
+  const at = messages.indexOf(id);
+  if (at < 0) return { canRewind: false, error: "No file checkpoint found for this message." };
+  // The earliest copy of each file since that message is what it was then.
+  const original = new Map();
+  for (const m of messages.slice(at))
+    for (const [path, content] of backups.get(m) ?? []) if (!original.has(path)) original.set(path, content);
+  const filesChanged = [...original.keys()];
+  if (dryRun) return { canRewind: true, filesChanged, insertions: filesChanged.length, deletions: filesChanged.length };
+  for (const [path, content] of original)
+    if (content === null) rmSync(path, { force: true });
+    else writeFileSync(path, content);
+  return { canRewind: true, skippedLinks: 0 };
+}
+
 async function turn(text) {
   const word = text.split(/\s+/)[0];
   interrupted = undefined;
@@ -278,6 +303,24 @@ async function turn(text) {
         c.cwd ?? process.cwd(),
       );
       assistant([{ type: "text", text: JSON.stringify({ ran, answer: lastAnswer ?? null }) }]);
+      return result();
+    }
+    case "edit":
+    case "shell": {
+      // `edit {"path":…,"content":…}`: Claude's Write, copied first; `shell` the same by Bash.
+      const c = JSON.parse(text.slice(word.length + 1));
+      const name = word === "edit" ? "Write" : "Bash";
+      const input = word === "edit" ? { file_path: c.path, content: c.content } : { command: `printf … > ${c.path}` };
+      const ran = await tool(`c${nextRequest++}`, name, input);
+      if (ran === "ran") {
+        if (word === "edit" && checkpointing && currentMessage) {
+          const copies = backups.get(currentMessage) ?? new Map();
+          if (!copies.has(c.path)) copies.set(c.path, existsSync(c.path) ? readFileSync(c.path) : null);
+          backups.set(currentMessage, copies);
+        }
+        writeFileSync(c.path, c.content);
+      }
+      assistant([{ type: "text", text: ran }]);
       return result();
     }
     case "audit": {
@@ -607,6 +650,17 @@ lines.on("line", (line) => {
       });
     }
     if (req.subtype === "interrupt") interrupted?.();
+    if (req.subtype === "rewind_files") {
+      log({ rewind: req });
+      return out({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: m.request_id,
+          response: rewindFiles(req.user_message_id, req.dry_run === true),
+        },
+      });
+    }
     if (req.subtype === "set_model" || req.subtype === "apply_flag_settings") {
       const refuse =
         process.env.STAND_IN_REFUSE_CONFIG ||
@@ -642,6 +696,11 @@ lines.on("line", (line) => {
         ? content
         : content.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(" ");
     if (sessionFile) appendFileSync(sessionFile, JSON.stringify(text) + "\n");
-    queue = queue.then(() => turn(text));
+    const uuid = typeof m.uuid === "string" ? m.uuid : undefined;
+    queue = queue.then(() => {
+      if (uuid) messages.push(uuid);
+      currentMessage = uuid;
+      return turn(text);
+    });
   }
 });

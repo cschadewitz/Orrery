@@ -37,6 +37,7 @@ import {
   type RecoveryOption,
   type RecoveryStep,
   type RunsGetResult,
+  type RunsReviewEffectResult,
 } from "@orca/protocol";
 import type { BridgeResult, RecoveryIntentOutcome, RecoveryIntentView } from "../../../src/bridge.js";
 import { useAnnounce } from "../a11y/announce-context.js";
@@ -160,12 +161,13 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
             say({ message: `${result.error.code}: ${result.error.message}`, failed: true });
             return;
           }
+          const rewound = filesRewoundSentence(result.result.filesRewound);
           say({
             message:
-              decision === "run-again"
+              (decision === "run-again"
                 ? `${step.nodeId} is marked to run again.`
-                : `${step.nodeId} is abandoned; the run ends there.`,
-            failed: false,
+                : `${step.nodeId} is abandoned; the run ends there.`) + (rewound ? ` ${rewound}` : ""),
+            failed: result.result.filesRewound?.outcome === "failed",
           });
           refresh();
         })
@@ -302,6 +304,12 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
                   return (
                     <li key={step.stepRunId} className="orca-recovery__item">
                       <Text style="mono-id" as="div">{`${step.nodeId} · attempt ${step.attempt}`}</Text>
+                      {step.fileCheckpoint && step.review === undefined && (
+                        <Text style="caption" className="orca-faint" as="div">
+                          Either choice first puts back the files Claude edited in this step. Changes made by shell
+                          commands or other tools stay.
+                        </Text>
+                      )}
                       {step.review !== undefined ? (
                         <Text style="caption" className="orca-faint" as="div">
                           {step.review === "run-again" ? "Marked to run again." : "Abandoned."}
@@ -494,4 +502,17 @@ function driftSentence(assessment: RecoveryAssessment): string {
   return parts.length
     ? `Since this run: ${parts.join("; ")}. Resume and checkpoint attempts keep what the run used; a new run uses what is current.`
     : "The current workflow or configuration differs from what this run used.";
+}
+
+/** What winding a reviewed step's files back did (#1139), as one sentence; none without a checkpoint. */
+export function filesRewoundSentence(rewound: RunsReviewEffectResult["filesRewound"]): string | undefined {
+  if (!rewound) return undefined;
+  const others =
+    rewound.notRestored > 0
+      ? ` ${rewound.notRestored} other tool call${rewound.notRestored === 1 ? "" : "s"} (shell commands and the like) may have changed files that were not put back.`
+      : "";
+  if (rewound.outcome === "failed")
+    return `Claude's edits were not put back${rewound.reason ? `: ${rewound.reason.replace(/\.$/, "")}` : ""}.${others}`;
+  if (rewound.outcome === "unchanged") return `Claude's edit tools changed no file in this step.${others}`;
+  return `${rewound.files} file${rewound.files === 1 ? "" : "s"} Claude edited ${rewound.files === 1 ? "was" : "were"} put back.${others}`;
 }

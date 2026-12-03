@@ -88,6 +88,7 @@ import {
 } from "@orca/core";
 import { featureEnabled, reduceRun, type OrcaConfig } from "@orca/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
+import { rewindStepFiles } from "./file-rewind.js";
 import {
   DEFAULT_LEASE_TTL_MS,
   executionEvents,
@@ -1477,7 +1478,8 @@ export class Orchestrator {
     let children: string[] = [];
     try {
       await this.stores.leases.withOwnership(lease, async () => {
-        const state = reduceRun(await this.stores.events.read(runId));
+        const events = await this.stores.events.read(runId);
+        const state = reduceRun(events);
         const step = state.steps[stepRunId];
         if (!step) throw new OrcaError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
         const recorded = step.effectReview?.decision;
@@ -1496,6 +1498,21 @@ export class Orchestrator {
             );
           if (decision === "abandon" && isTerminal(state))
             throw new OrcaError("RUN_STATE", `run ${runId} has already ended; there is nothing to abandon`, { runId });
+          // Claude's edits in this step go back first (#1139), once, whatever the decision: run
+          // again starts from the files the step started from, and an abandoned run leaves none
+          // of the step's edits behind. What could not be wound back is recorded, not hidden.
+          if (step.fileCheckpoint && !step.filesRewound) {
+            const rewind = await rewindStepFiles({
+              events,
+              step,
+              agents: this.agents,
+              sessionFactory: this.sessionFactory,
+              ...(this.secretUse ? { authorizeSecretUse: (uses) => this.secretUse!({ runId, uses }) } : {}),
+              logger: this.logger.child({ runId, stepRunId }),
+              clock: this.clock,
+            });
+            await this.stores.events.append({ type: "step.files.rewound", runId, payload: { stepRunId, ...rewind } });
+          }
           // From this append on, the abandon decision alone refuses every execution entry
           // (assertLastStepReviewed), even if the cancellation below never lands.
           await this.stores.events.append({

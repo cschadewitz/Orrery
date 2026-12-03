@@ -19,7 +19,7 @@
  */
 import { z } from "zod";
 import { OrcaError } from "../errors.js";
-import type { RunState, StepRun, StepStatus } from "./run.js";
+import { FileRewindOutcomeSchema, type RunState, type StepRun, type StepStatus } from "./run.js";
 
 export const RecoveryKindSchema = z.enum(["resume", "new-run", "checkpoint-attempt"]);
 export type RecoveryKind = z.infer<typeof RecoveryKindSchema>;
@@ -130,6 +130,19 @@ export const RecoveryStepSchema = z.object({
   missingArtifactIds: z.array(z.string()),
   /** The operator's recorded review of this attempt, when there is one. */
   review: z.enum(["run-again", "abandon"]).optional(),
+  /**
+   * Claude Code kept a file checkpoint at this attempt's first turn (#1139): a review winds the
+   * files its edit tools changed back first. Shell commands' changes are never wound back.
+   */
+  fileCheckpoint: z.literal(true).optional(),
+  /** What winding this attempt's files back did, once a review has (#1139). */
+  filesRewound: z
+    .object({
+      outcome: FileRewindOutcomeSchema,
+      files: z.number().int().nonnegative(),
+      notRestored: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type RecoveryStep = z.infer<typeof RecoveryStepSchema>;
 
@@ -345,6 +358,16 @@ export function assessRecovery(facts: RecoveryFacts): RecoveryAssessment {
         artifactIds,
         missingArtifactIds: artifactIds.filter((id) => !facts.artifactPresent(id)),
         ...(step.effectReview ? { review: step.effectReview.decision } : {}),
+        ...(step.fileCheckpoint ? { fileCheckpoint: true as const } : {}),
+        ...(step.filesRewound
+          ? {
+              filesRewound: {
+                outcome: step.filesRewound.outcome,
+                files: step.filesRewound.files.length,
+                notRestored: step.filesRewound.notRestored.length,
+              },
+            }
+          : {}),
       };
     };
   };

@@ -1276,6 +1276,12 @@ export const AgentSpecSchema = z
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
      *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
      *   remembers that answer in its store, and setting it here overrides the answer.
+     * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
+     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, so that
+     *   reviewing an interrupted step (`run again` or `abandon`) first puts those files back as
+     *   they were when the step started. Files a shell command or another tool changed are not
+     *   copied and are not put back; the review says which calls those were. Off by default:
+     *   the copies cost disk and time on every edit.
      */
     claudeCode: z
       .object({
@@ -1286,6 +1292,7 @@ export const AgentSpecSchema = z
           .optional(),
         sandbox: z.enum(["off", "on"]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
+        fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
       .strict()
       .refine((c) => c.sandbox !== "on" || (c.settingSources !== undefined && c.settingSources.length === 0), {
@@ -1379,7 +1386,13 @@ export const AgentSpecSchema = z
           path: ["codexExecGate"],
           message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
         });
-    }
+    } else if (agent.claudeCode?.fileCheckpoints === "on")
+      // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
+      ctx.addIssue({
+        code: "custom",
+        path: ["claudeCode", "fileCheckpoints"],
+        message: "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
+      });
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });

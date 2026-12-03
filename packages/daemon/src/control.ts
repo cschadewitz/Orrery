@@ -469,13 +469,28 @@ export class ControlModel {
    */
   async reviewEffect(params: RunsReviewEffectParams, actor?: MutationActor): Promise<RunsReviewEffectResult> {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
-    await leased(params.runId, () =>
+    const state = await leased(params.runId, () =>
       this.orc.reviewEffect(params.runId, params.stepRunId, params.decision, {
         ...(actor ? { actor } : {}),
         ...(params.note ? { note: params.note } : {}),
       }),
     );
-    return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
+    // Claude's edits wound back first (#1139), counted: the run log names the files.
+    const rewound = state.steps[params.stepRunId]?.filesRewound;
+    return {
+      run: await this.runView(params.runId),
+      asOf: this.clock.isoNow(),
+      ...(rewound
+        ? {
+            filesRewound: {
+              outcome: rewound.outcome,
+              files: rewound.files.length,
+              notRestored: rewound.notRestored.length,
+              ...(rewound.reason !== undefined ? { reason: rewound.reason } : {}),
+            },
+          }
+        : {}),
+    };
   }
 
   /**

@@ -112,6 +112,45 @@ export type SkippedBranch = z.infer<typeof SkippedBranchSchema>;
 export const EffectReviewDecisionSchema = z.enum(["run-again", "abandon"]);
 export type EffectReviewDecision = z.infer<typeof EffectReviewDecisionSchema>;
 
+/**
+ * Where a step's agent turns can be wound back to (#1139): Claude Code's file checkpoint at the
+ * step's first turn, named by the user message ORCA sent (`id`) in Claude Code's session
+ * (`session`). Recorded on `agent.turn.started`, before the prompt is sent.
+ */
+export const FileCheckpointSchema = z.object({ id: z.string().uuid(), session: z.string().uuid() });
+export type FileCheckpoint = z.infer<typeof FileCheckpointSchema>;
+
+/**
+ * What winding a step's files back did (#1139), before its effect review was recorded:
+ * - `restored`: Claude Code put back every file its edit tools changed since the checkpoint
+ *   (`files`, with the line counts it reported);
+ * - `unchanged`: there was nothing to put back;
+ * - `failed`: nothing is known to have been put back, for `reason`.
+ * `notRestored` lists the step's calls of other tools (a shell command, an MCP tool), whose
+ * file changes no checkpoint holds: they stay as they are, whatever the outcome.
+ */
+export const FileRewindOutcomeSchema = z.enum(["restored", "unchanged", "failed"]);
+export type FileRewindOutcome = z.infer<typeof FileRewindOutcomeSchema>;
+export const NotRestoredCallSchema = z.object({
+  toolCallId: z.string().optional(),
+  title: z.string(),
+  /** The command, for a shell call that recorded one, cut to 200 characters. */
+  command: z.string().optional(),
+});
+export type NotRestoredCall = z.infer<typeof NotRestoredCallSchema>;
+export const FileRewindSchema = z.object({
+  outcome: FileRewindOutcomeSchema,
+  checkpoint: FileCheckpointSchema,
+  files: z.array(z.string()).default([]),
+  insertions: z.number().int().nonnegative().optional(),
+  deletions: z.number().int().nonnegative().optional(),
+  /** Files Claude Code left alone because a link or other non-regular file stood at the path. */
+  skippedLinks: z.number().int().nonnegative().optional(),
+  notRestored: z.array(NotRestoredCallSchema).default([]),
+  reason: z.string().max(500).optional(),
+});
+export type FileRewind = z.infer<typeof FileRewindSchema>;
+
 /** The step attempt of another run a reused step stands for (#357). */
 export const StepOriginSchema = z.object({ runId: z.string(), stepRunId: z.string() });
 export type StepOrigin = z.infer<typeof StepOriginSchema>;
@@ -273,6 +312,10 @@ export const StepRunSchema = z.object({
   reusedFrom: StepOriginSchema.optional(),
   /** The executor reported this failed attempt did nothing outside ORCA (`step.failed.effect`). */
   noEffect: z.literal(true).optional(),
+  /** Claude Code's file checkpoint at this attempt's first turn (#1139), when it kept one. */
+  fileCheckpoint: FileCheckpointSchema.optional(),
+  /** What winding this attempt's files back did, before its effect review (#1139). */
+  filesRewound: FileRewindSchema.extend({ at: z.string() }).optional(),
   /** An operator's side-effect review of this attempt (#357): `step.effect.reviewed`. */
   effectReview: z
     .object({

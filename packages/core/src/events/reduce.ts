@@ -229,7 +229,14 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
       // Recorded before the prompt is sent, on whichever step the (possibly pooled) session
       // serves: durable evidence this attempt dispatched work to an agent (#357).
       step(e.payload.stepRunId).dispatched = true;
+      // The step's first checkpoint is where its files go back to.
+      if (e.payload.fileCheckpoint) step(e.payload.stepRunId).fileCheckpoint ??= e.payload.fileCheckpoint;
       break;
+    case "step.files.rewound": {
+      const { stepRunId, ...rewind } = e.payload;
+      step(stepRunId).filesRewound = { ...rewind, at: e.at };
+      break;
+    }
     case "agent.update":
     case "agent.permission":
     case "agent.fs.authorized":

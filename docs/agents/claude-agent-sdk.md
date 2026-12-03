@@ -334,6 +334,40 @@ or a turn timeout, interrupts Claude; a turn that has not ended within the agent
 and results, and its to-do list (as a plan) show in the run like any other agent's. Errors name
 what happened, never text Claude printed.
 
+### Winding a step's edits back
+
+With `claudeCode.fileCheckpoints: on` Claude Code keeps a copy of each file before its edit
+tools (Edit, Write, NotebookEdit) change it. Every turn's message goes to Claude Code under an
+id ORCA picks and records on `agent.turn.started` before the prompt is sent, so the run log
+knows where each step started even if ORCA stops mid-turn.
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      fileCheckpoints: on
+```
+
+When a step is interrupted and needs a side-effect review (`orca recovery review <run> <step>
+--run-again|--abandon`, or **Mark to run again** / **Abandon the run** in the app), ORCA first
+opens that Claude Code session again (resumed, required, with no MCP servers and no turn) and
+winds the files back to the step's first turn. Both decisions do this: running again starts
+from the files the step started from, and abandoning leaves none of its edits behind. The
+outcome is recorded once, as `step.files.rewound`, just before the review:
+
+- `restored`: the files Claude Code put back, with the line counts it reported;
+- `unchanged`: the edit tools changed nothing;
+- `failed`: nothing is known to have been put back, with the reason (the session could not be
+  resumed, the agent no longer keeps checkpoints, Claude Code had no checkpoint for it). The
+  review is still recorded.
+
+What no checkpoint holds is said, not hidden: files a shell command (Bash) or an MCP tool
+changed are never put back, and the review lists those calls of the step (`notRestored`, with
+the command when the log kept it) whatever the outcome, so you know what to check. Git-level
+rollback is not done. Off by default, since the copies cost disk and time on every edit; an
+agent over ACP refuses the setting, since nothing there could wind back.
+
 ### Model and effort
 
 The session offers the models your Claude Code lists itself (its own aliases such as

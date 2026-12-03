@@ -356,6 +356,14 @@ export class ProtectedEventStore implements EventStore {
       for (const key of ["kind", "toolCallId", "status", "toolKind"] as const)
         if (Object.hasOwn(input.payload.update, key)) update[key] = input.payload.update[key];
     }
+    // A file checkpoint names Claude Code's own records (#1139): two UUIDs, and counters.
+    if (input.type === "agent.turn.started" && input.payload.fileCheckpoint)
+      publicPayload.fileCheckpoint = { ...input.payload.fileCheckpoint };
+    if (input.type === "step.files.rewound") {
+      publicPayload.checkpoint = { ...input.payload.checkpoint };
+      for (const key of ["insertions", "deletions", "skippedLinks"] as const)
+        if (input.payload[key] !== undefined) publicPayload[key] = input.payload[key];
+    }
     if (input.type === "agent.turn.started" && inputs.sensitiveNames.length)
       // A rendered prompt can hold a sensitive value transformed (a YAML-formatted object,
       // function output) or cut by the preview bound, which literal scrubbing cannot see.

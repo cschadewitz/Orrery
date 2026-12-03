@@ -204,6 +204,59 @@ describe("what a row says, per event type", () => {
       event: { type: "step.effect.reviewed", payload: { stepRunId: STEP, decision: "abandon" } },
       reads: "build reviewed, abandoned",
     },
+    {
+      event: {
+        type: "step.files.rewound",
+        payload: {
+          stepRunId: STEP,
+          outcome: "restored",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: ["/w/a.ts", "/w/b.ts"],
+          notRestored: [{ title: "Bash", command: "make" }],
+        },
+      },
+      reads: "build wound back 2 edited files; 1 other call not restored",
+    },
+    {
+      event: {
+        type: "step.files.rewound",
+        payload: {
+          stepRunId: STEP,
+          outcome: "restored",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: ["/w/a.ts"],
+          notRestored: [],
+        },
+      },
+      reads: "build wound back 1 edited file",
+    },
+    {
+      event: {
+        type: "step.files.rewound",
+        payload: {
+          stepRunId: STEP,
+          outcome: "unchanged",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [],
+          notRestored: [],
+        },
+      },
+      reads: "build had no edits to wind back",
+    },
+    {
+      event: {
+        type: "step.files.rewound",
+        payload: {
+          stepRunId: STEP,
+          outcome: "failed",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [],
+          notRestored: [{ title: "Bash" }, { title: "mcp__db__migrate" }],
+          reason: "x",
+        },
+      },
+      reads: "build files not wound back; 2 other calls not restored",
+    },
 
     {
       event: {

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { RecoveryAssessment, RecoveryCheckpoint, RecoveryStep, RunsGetResult } from "@orca/protocol";
 import { StepDetail } from "../src/step/step-detail.js";
+import { filesRewoundSentence } from "../src/step/run-recovery.js";
 import { AS_OF, HELLO, RUN_DETAILS } from "./fixtures.js";
 import { harness } from "./harness.js";
 import { fakeBridge, type FakeBridge } from "./fake-bridge.js";
@@ -148,6 +149,51 @@ describe("the recovery section", () => {
       stepRunId: "s-deploy-1",
       decision: "run-again",
     });
+  });
+
+  it("says a review puts Claude's edits back first, and what it put back (#1139)", async () => {
+    mount();
+    fake.script({
+      "runs.recovery": () => ({
+        ok: true,
+        result: { assessment: assessment({ uncertain: [step({ fileCheckpoint: true })] }), asOf: AS_OF },
+      }),
+      "runs.reviewEffect": () => ({
+        ok: true,
+        result: {
+          run: FAILED.run,
+          asOf: AS_OF,
+          filesRewound: { outcome: "restored", files: 2, notRestored: 1 },
+        },
+      }),
+    });
+    await screen.findByText(/Either choice first puts back the files Claude edited in this step/);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark to run again" }));
+    await screen.findByText(
+      "deploy is marked to run again. 2 files Claude edited were put back. 1 other tool call (shell commands and the like) may have changed files that were not put back.",
+    );
+  });
+
+  it("says plainly when Claude's edits were not put back (#1139)", async () => {
+    mount();
+    fake.script({
+      "runs.recovery": () => ({
+        ok: true,
+        result: { assessment: assessment({ uncertain: [step({ fileCheckpoint: true })] }), asOf: AS_OF },
+      }),
+      "runs.reviewEffect": () => ({
+        ok: true,
+        result: {
+          run: FAILED.run,
+          asOf: AS_OF,
+          filesRewound: { outcome: "failed", files: 0, notRestored: 0, reason: "the session could not be loaded" },
+        },
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Mark to run again" }));
+    await screen.findByText(
+      "deploy is marked to run again. Claude's edits were not put back: the session could not be loaded.",
+    );
   });
 
   it("arms abandoning before it sends it", async () => {
@@ -355,5 +401,20 @@ describe("the recovery section", () => {
       });
       expect(screen.getByText("Effect reviewed: marked to run again.")).toBeTruthy();
     }
+  });
+});
+
+describe("filesRewoundSentence (#1139)", () => {
+  it("words each outcome, with the calls no checkpoint covers", () => {
+    expect(filesRewoundSentence(undefined)).toBeUndefined();
+    expect(filesRewoundSentence({ outcome: "restored", files: 1, notRestored: 0 })).toBe(
+      "1 file Claude edited was put back.",
+    );
+    expect(filesRewoundSentence({ outcome: "unchanged", files: 0, notRestored: 2 })).toBe(
+      "Claude's edit tools changed no file in this step. 2 other tool calls (shell commands and the like) may have changed files that were not put back.",
+    );
+    expect(filesRewoundSentence({ outcome: "failed", files: 0, notRestored: 0 })).toBe(
+      "Claude's edits were not put back.",
+    );
   });
 });

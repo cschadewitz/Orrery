@@ -14,6 +14,8 @@ import {
   DryRunSchema,
   EffectReviewDecisionSchema,
   ErrorInfoSchema,
+  FileCheckpointSchema,
+  FileRewindSchema,
   GateOptionSchema,
   HumanInputLiveIdentitySchema,
   RunOutcomeSchema,
@@ -244,6 +246,12 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
    * An operator reviewed a step attempt that started, never reported an outcome and may have
    * acted outside ORCA (#357). Until one is recorded, nothing runs that step again on its own.
    */
+  /**
+   * The files Claude's edit tools changed in an interrupted step, wound back to the step's
+   * file checkpoint before its effect review is recorded (#1139). Appended once per attempt,
+   * whatever the outcome; the review follows it.
+   */
+  base("step.files.rewound", FileRewindSchema.extend({ stepRunId: z.string() })),
   base(
     "step.effect.reviewed",
     z.object({
@@ -290,6 +298,11 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       promptHash: z.string(),
       promptPreview: z.string(),
       followUp: z.number().int().nonnegative(),
+      /**
+       * Claude Code's file checkpoint this turn's message names (#1139): sent only to a session
+       * that keeps them (`claudeCode.fileCheckpoints: on`), and recorded before the prompt is.
+       */
+      fileCheckpoint: FileCheckpointSchema.optional(),
     }),
   ),
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),

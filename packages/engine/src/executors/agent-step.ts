@@ -9,6 +9,7 @@
  *  5. if something is missing, send a follow-up prompt (bounded)
  */
 import { isAbsolute } from "node:path";
+import { randomUUID } from "node:crypto";
 import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
 import {
   coerceWorkflowString,
@@ -335,6 +336,11 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     let prompt = basePrompt;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+      // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
+      // the prompt is sent, so a review can wind the step's edits back even after a crash.
+      const fileCheckpoint = session.fileCheckpoints
+        ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
+        : undefined;
       await ctx.emit({
         type: "agent.turn.started",
         payload: {
@@ -343,6 +349,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           promptHash: sha256(prompt),
           promptPreview: revisionHandoff ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          ...(fileCheckpoint ? { fileCheckpoint } : {}),
         },
       });
 
@@ -384,7 +391,12 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           })),
         };
         const turn = await session
-          .prompt(prompt, { signal: ctx.signal, timeoutMs, turn: turnContext })
+          .prompt(prompt, {
+            signal: ctx.signal,
+            timeoutMs,
+            turn: turnContext,
+            ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
+          })
           .catch(async (error: unknown) => {
             if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
             throw error;

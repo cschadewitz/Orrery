@@ -76,6 +76,8 @@ import {
   withStartupTermination,
   type AgentReportInput,
   type AgentSession,
+  type FileCheckpoints,
+  type FileRewindResult,
   type PromptOptions,
   type SessionUpdateEvent,
   type TurnResult,
@@ -164,6 +166,12 @@ export interface ClaudeSdkSessionOptions {
   /** Each permission decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
+  /**
+   * Claude Code's file checkpoints (#1139, `claudeCode.fileCheckpoints: on`): Claude Code copies
+   * each file before its edit tools change it, a turn's message carries the id its caller chose
+   * (`PromptOptions.fileCheckpoint`), and the session offers `fileCheckpoints` to wind back to it.
+   */
+  fileCheckpoints?: boolean | undefined;
   /** The `acpSessionId` of an earlier session to continue (#1121). Explicit opt-in only. */
   resumeSessionId?: string | undefined;
   /** Refuse to open at all unless `resumeSessionId` is resumed; never fall back to a fresh session. */
@@ -267,7 +275,20 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
     const original = session[method].bind(session) as (...args: unknown[]) => Promise<unknown>;
     (session as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => redacted(() => original(...args));
   }
-  return session;
+  const checkpoints = session.fileCheckpoints;
+  if (!checkpoints) return session;
+  // A path Claude Code reports can hold a secret value too.
+  return Object.assign(session, {
+    fileCheckpoints: {
+      sessionId: checkpoints.sessionId,
+      rewind: (checkpoint: string, rewindOptions?: { dryRun?: boolean }) =>
+        redacted(() => checkpoints.rewind(checkpoint, rewindOptions)).then((result) => ({
+          ...result,
+          files: result.files.map((f) => redactSecretValues(f, values)),
+          ...(result.error !== undefined ? { error: redactSecretValues(result.error, values) } : {}),
+        })),
+    } satisfies FileCheckpoints,
+  });
 }
 
 async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promise<AgentSession> {
@@ -560,6 +581,8 @@ async function openClaudeSdkProcess(
       },
       // Kept, so that a later session can continue it (#1121), as Claude Code does over ACP.
       persistSession: true,
+      // Copies of the files Claude's edit tools change, kept by each turn's message (#1139).
+      ...(options.fileCheckpoints ? { enableFileCheckpointing: true } : {}),
       ...(resume ? { resume } : { sessionId: acpSessionId }),
       // Only ORCA's relayed servers; `strictMcpConfig` keeps every other MCP config out.
       mcpServers: relay
@@ -938,6 +961,50 @@ async function openClaudeSdkProcess(
     void terminate();
   };
 
+  /**
+   * Wind the files Claude's edit tools changed back to `checkpoint` (#1139): Claude Code is asked
+   * which files that would change first, since its answer to the rewind itself names none. Never
+   * during a turn, when Claude could be changing them still.
+   */
+  const rewindFiles = async (
+    checkpoint: string,
+    rewindOptions: { dryRun?: boolean } = {},
+  ): Promise<FileRewindResult> => {
+    if (ended || terminating)
+      throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+    if (activeTurn || configPending > 0)
+      throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: a turn is running; wind files back after it ends`);
+    if (!CLAUDE_SESSION_ID.test(checkpoint))
+      throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: a file checkpoint is a message UUID`);
+    const ask = async (dryRun: boolean) => {
+      try {
+        return await q.rewindFiles(checkpoint, dryRun ? { dryRun: true } : undefined);
+      } catch (e) {
+        throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: Claude Code did not answer the file rewind`, {
+          sdkError: errorName(e),
+        });
+      }
+    };
+    const preview = await ask(true);
+    const files = Array.isArray(preview.filesChanged)
+      ? preview.filesChanged.filter((f): f is string => typeof f === "string")
+      : [];
+    const counts = {
+      ...(typeof preview.insertions === "number" ? { insertions: preview.insertions } : {}),
+      ...(typeof preview.deletions === "number" ? { deletions: preview.deletions } : {}),
+    };
+    if (!preview.canRewind) return { canRewind: false, error: rewindError(preview.error), files: [] };
+    if (rewindOptions.dryRun || files.length === 0) return { canRewind: true, files, ...counts };
+    const done = await ask(false);
+    if (!done.canRewind) return { canRewind: false, error: rewindError(done.error), files: [] };
+    return {
+      canRewind: true,
+      files,
+      ...counts,
+      ...(typeof done.skippedLinks === "number" ? { skippedLinks: done.skippedLinks } : {}),
+    };
+  };
+
   return {
     id,
     agentId: options.agent.id,
@@ -969,6 +1036,7 @@ async function openClaudeSdkProcess(
     get configOptions() {
       return configOptions;
     },
+    ...(options.fileCheckpoints ? { fileCheckpoints: { sessionId: acpSessionId, rewind: rewindFiles } } : {}),
 
     async prompt(promptInput, promptOptions: PromptOptions = {}): Promise<TurnResult> {
       if (ended || terminating)
@@ -989,11 +1057,17 @@ async function openClaudeSdkProcess(
       const timer = promptOptions.timeoutMs
         ? setTimeout(() => requestCancel(`turn timed out after ${promptOptions.timeoutMs}ms`), promptOptions.timeoutMs)
         : undefined;
+      // The caller's id for this message, which Claude Code keeps its file checkpoint by (#1139).
+      const checkpoint =
+        options.fileCheckpoints && promptOptions.fileCheckpoint && CLAUDE_SESSION_ID.test(promptOptions.fileCheckpoint)
+          ? promptOptions.fileCheckpoint
+          : undefined;
       input.push({
         type: "user",
         message: { role: "user", content },
         parent_tool_use_id: null,
         session_id: "",
+        ...(checkpoint ? { uuid: checkpoint } : {}),
       } as SDKUserMessage);
       try {
         return await done;
@@ -1043,6 +1117,16 @@ async function within(p: Promise<unknown>, ms: number): Promise<boolean> {
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * Claude Code's reason a rewind could not run, bounded: its own fixed sentences ("No file
+ * checkpoint found for this message.") name nothing from the workspace.
+ */
+function rewindError(error: unknown): string {
+  return typeof error === "string" && error.length > 0
+    ? error.slice(0, 300)
+    : "Claude Code could not wind the files back";
 }
 
 /** The error's class name only: an SDK message may quote what the CLI printed. */

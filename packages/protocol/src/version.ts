@@ -252,7 +252,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * The log's `human.answered.actor` (seen through `runs.events`) likewise names who answered;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
+/**
+ * 2.61 (#1139, held branch feature/claude-agent-sdk, whose block starts at 2.60) adds the
+ * `step.files.rewound` event: the files Claude's edit tools changed in an interrupted step,
+ * wound back before its effect review. A 2.60 or older reader is not sent it
+ * (`EVENT_TYPES_SINCE`). It also adds an optional `fileCheckpoint` on `agent.turn.started` and
+ * optional `fileCheckpoint` and `filesRewound` on a recovery step, which an older client strips.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 61 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

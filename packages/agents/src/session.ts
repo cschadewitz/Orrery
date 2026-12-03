@@ -39,6 +39,37 @@ export interface PromptOptions {
    * same turn never starts a second remote run, and records it as the remote run's origin.
    */
   turn?: TurnContext;
+  /**
+   * The id of the message this turn sends, as Claude Code's file checkpoint names it (#1139): a
+   * UUID the caller chose and recorded before the prompt. Only a session with
+   * `fileCheckpoints` takes it; any other session ignores it.
+   */
+  fileCheckpoint?: string;
+}
+
+/** What winding files back to a checkpoint did, as Claude Code reported it (#1139). */
+export interface FileRewindResult {
+  /** False when Claude Code could not wind back to that checkpoint; `error` says why. */
+  canRewind: boolean;
+  error?: string;
+  /** The files put back: those Claude Code's edit tools changed since the checkpoint. */
+  files: string[];
+  insertions?: number;
+  deletions?: number;
+  /** Files left alone because a link or other non-regular file stood at the path. */
+  skippedLinks?: number;
+}
+
+/**
+ * Claude Code's file checkpoints in this session (#1139): a copy of each file before its edit
+ * tools change it, kept by the message a turn started with (`PromptOptions.fileCheckpoint`).
+ * Files changed any other way, a shell command among them, are not copied.
+ */
+export interface FileCheckpoints {
+  /** Claude Code's own id for this session, which a later session resumes to wind back. */
+  readonly sessionId: string;
+  /** Put back every file the edit tools changed since `checkpoint`; `dryRun` only says which. */
+  rewind(checkpoint: string, options?: { dryRun?: boolean }): Promise<FileRewindResult>;
 }
 
 /** What a step tells its session about the turn (see `PromptOptions.turn`). */
@@ -179,6 +210,8 @@ export interface AgentSession {
    * announces them has it.
    */
   onReport?(listener: (report: AgentReportInput) => void): () => void;
+  /** Claude Code's file checkpoints (#1139), on a Claude Agent SDK session that keeps them. */
+  readonly fileCheckpoints?: FileCheckpoints;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
