@@ -1331,11 +1331,13 @@ export const AgentSpecSchema = z
      *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
      *   remembers that answer in its store, and setting it here overrides the answer.
      * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
-     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, so that
-     *   reviewing an interrupted step (`run again` or `abandon`) first puts those files back as
-     *   they were when the step started. Files a shell command or another tool changed are not
-     *   copied and are not put back; the review says which calls those were. Off by default:
-     *   the copies cost disk and time on every edit.
+     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
+     *   record a digest of each such file before and after the edit, so that an operator can
+     *   restore an interrupted step's files (`runs.restoreFiles`) to what they held when the
+     *   step started, but only while every one still holds what Claude's last edit left.
+     *   Reviewing the step never touches a file. Files a shell command or another tool changed
+     *   are not copied and are not put back; the restore says which calls those were. Off by
+     *   default: the copies cost disk and time on every edit.
      */
     claudeCode: z
       .object({

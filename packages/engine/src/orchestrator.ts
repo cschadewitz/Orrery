@@ -39,6 +39,8 @@ import {
   evaluateExpression,
   mayHaveActed,
   needsEffectReview,
+  fileRestoreRefusal,
+  type FileRestore,
   newId,
   OrcaError,
   outgoing,
@@ -88,7 +90,7 @@ import {
 } from "@orca/core";
 import { featureEnabled, reduceRun, type OrcaConfig } from "@orca/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
-import { rewindStepFiles } from "./file-rewind.js";
+import { restoreStepFiles } from "./file-restore.js";
 import {
   DEFAULT_LEASE_TTL_MS,
   executionEvents,
@@ -1478,8 +1480,7 @@ export class Orchestrator {
     let children: string[] = [];
     try {
       await this.stores.leases.withOwnership(lease, async () => {
-        const events = await this.stores.events.read(runId);
-        const state = reduceRun(events);
+        const state = reduceRun(await this.stores.events.read(runId));
         const step = state.steps[stepRunId];
         if (!step) throw new OrcaError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
         const recorded = step.effectReview?.decision;
@@ -1498,21 +1499,6 @@ export class Orchestrator {
             );
           if (decision === "abandon" && isTerminal(state))
             throw new OrcaError("RUN_STATE", `run ${runId} has already ended; there is nothing to abandon`, { runId });
-          // Claude's edits in this step go back first (#1139), once, whatever the decision: run
-          // again starts from the files the step started from, and an abandoned run leaves none
-          // of the step's edits behind. What could not be wound back is recorded, not hidden.
-          if (step.fileCheckpoint && !step.filesRewound) {
-            const rewind = await rewindStepFiles({
-              events,
-              step,
-              agents: this.agents,
-              sessionFactory: this.sessionFactory,
-              ...(this.secretUse ? { authorizeSecretUse: (uses) => this.secretUse!({ runId, uses }) } : {}),
-              logger: this.logger.child({ runId, stepRunId }),
-              clock: this.clock,
-            });
-            await this.stores.events.append({ type: "step.files.rewound", runId, payload: { stepRunId, ...rewind } });
-          }
           // From this append on, the abandon decision alone refuses every execution entry
           // (assertLastStepReviewed), even if the cancellation below never lands.
           await this.stores.events.append({
@@ -1547,6 +1533,67 @@ export class Orchestrator {
     // leaves them for the same review again, or an ordinary cancel, to close.
     for (const child of children) await this.cancel(child, reason, options.actor);
     return this.getState(runId);
+  }
+
+  /**
+   * Restore the files Claude's edit tools changed in an interrupted step to the step's file
+   * checkpoint (#1139): an operator's explicit action, separate from the effect review, under
+   * the run's lease. Refused (`RUN_STATE`) unless `fileRestoreRefusal` allows it; a restore that
+   * finds a file changed since Claude's last edit of it restores nothing and records nothing.
+   * See `file-restore.ts`.
+   */
+  async restoreFiles(
+    runId: string,
+    stepRunId: string,
+    options: { actor?: MutationActor } = {},
+  ): Promise<{ state: RunState; restore: FileRestore }> {
+    if (this.running.has(runId) || this.live.has(runId))
+      throw new OrcaError("RUN_LEASED", `run ${runId} is being driven in this process; restore files once it stops`, {
+        runId,
+      });
+    const holder = newId("orc", this.clock.now());
+    const lease = await this.stores.leases.acquire({
+      resource: runLeaseResource(runId),
+      holder,
+      ttlMs: this.leaseTtlMs,
+      note: "file restore",
+    });
+    if (!ownsLease(lease, holder))
+      throw new OrcaError(
+        "RUN_LEASED",
+        `run ${runId} is being interpreted by pid ${lease.pid} on ${lease.host}: restore files once that stops`,
+        { runId, ...describeLease(lease) },
+      );
+    let restore!: FileRestore;
+    try {
+      await this.stores.leases.withOwnership(lease, async () => {
+        const events = await this.stores.events.read(runId);
+        const state = reduceRun(events);
+        const step = state.steps[stepRunId];
+        if (!step) throw new OrcaError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
+        const refusal = fileRestoreRefusal(state, step);
+        if (refusal)
+          throw new OrcaError("RUN_STATE", `step run ${stepRunId}: ${refusal}`, {
+            runId,
+            stepRunId,
+            ...(step.filesRestore ? { filesRestore: step.filesRestore.state } : {}),
+          });
+        restore = await restoreStepFiles({
+          events,
+          step,
+          agents: this.agents,
+          sessionFactory: this.sessionFactory,
+          ...(this.secretUse ? { authorizeSecretUse: (uses) => this.secretUse!({ runId, uses }) } : {}),
+          ...(options.actor ? { actor: options.actor } : {}),
+          append: (event) => this.stores.events.append({ ...event, runId } as OrcaEventInput),
+          logger: this.logger.child({ runId, stepRunId }),
+          clock: this.clock,
+        });
+      });
+    } finally {
+      await this.stores.leases.release(lease);
+    }
+    return { state: await this.getState(runId), restore };
   }
 
   /**

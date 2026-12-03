@@ -77,7 +77,6 @@ import {
   type AgentReportInput,
   type AgentSession,
   type FileCheckpoints,
-  type FileRewindResult,
   type PromptOptions,
   type SessionUpdateEvent,
   type TurnResult,
@@ -95,6 +94,7 @@ import type { ClaudeSdkPreflight } from "./launch.js";
 import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
 import { inProcessHookTelemetry } from "./tool-telemetry.js";
 import { claudeSdkAuditHooks } from "./audit-hooks.js";
+import { fileEditObserver } from "./file-checkpoints.js";
 import {
   CLAUDE_REFUSAL_FALLBACK_DIALOG,
   CLAUDE_REFUSAL_SETTINGS,
@@ -278,14 +278,21 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
   const checkpoints = session.fileCheckpoints;
   if (!checkpoints) return session;
   // A path Claude Code reports can hold a secret value too.
+  const clean = (text: string) => redactSecretValues(text, values);
   return Object.assign(session, {
     fileCheckpoints: {
       sessionId: checkpoints.sessionId,
-      rewind: (checkpoint: string, rewindOptions?: { dryRun?: boolean }) =>
-        redacted(() => checkpoints.rewind(checkpoint, rewindOptions)).then((result) => ({
-          ...result,
-          files: result.files.map((f) => redactSecretValues(f, values)),
-          ...(result.error !== undefined ? { error: redactSecretValues(result.error, values) } : {}),
+      observe: (listener) => checkpoints.observe(listener),
+      preview: (checkpoint) =>
+        redacted(() => checkpoints.preview(checkpoint)).then((r) => ({
+          ...r,
+          files: r.files.map(clean),
+          ...(r.error !== undefined ? { error: clean(r.error) } : {}),
+        })),
+      rewind: (checkpoint) =>
+        redacted(() => checkpoints.rewind(checkpoint)).then((r) => ({
+          ...r,
+          ...(r.error !== undefined ? { error: clean(r.error) } : {}),
         })),
     } satisfies FileCheckpoints,
   });
@@ -364,6 +371,13 @@ async function openClaudeSdkProcess(
     throw new OrcaError(
       "NOT_SUPPORTED",
       `agent ${options.agent.id} has nativeToolHook: experimental, but its Claude Code runs on host ${remote.hostId}, where ORCA cannot attest it.`,
+      { agentId: options.agent.id, host: remote.hostId },
+    );
+  // ORCA reads the files Claude edits to know a restore is safe (#1139): only on its own machine.
+  if (remote && options.fileCheckpoints)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${options.agent.id} has claudeCode.fileCheckpoints: on, but its Claude Code runs on host ${remote.hostId}, where ORCA cannot read the files it edits; leave fileCheckpoints off there.`,
       { agentId: options.agent.id, host: remote.hostId },
     );
   checkClaudeSdkMcpServers(options.agent.id, options.mcpServers ?? []);
@@ -489,6 +503,8 @@ async function openClaudeSdkProcess(
    * subagents, prompts and compactions. Kept with the tool calls, so observed only when they are.
    */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
+  /** The files Claude's edit tools change, read before and after each edit (#1139). */
+  const edits = options.fileCheckpoints ? fileEditObserver({ cwd, logger }) : undefined;
   const audit = telemetry
     ? claudeSdkAuditHooks({
         report: (r) => {
@@ -610,7 +626,20 @@ async function openClaudeSdkProcess(
         ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
         : {}),
       // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145).
-      hooks: { ...audit?.hooks, PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
+      // The edit observers (#1139) run after it, and decide nothing either.
+      hooks: {
+        ...audit?.hooks,
+        PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }, ...(edits?.hooks.PreToolUse ?? [])],
+        ...(edits
+          ? {
+              PostToolUse: [...(audit?.hooks.PostToolUse ?? []), ...(edits.hooks.PostToolUse ?? [])],
+              PostToolUseFailure: [
+                ...(audit?.hooks.PostToolUseFailure ?? []),
+                ...(edits.hooks.PostToolUseFailure ?? []),
+              ],
+            }
+          : {}),
+      },
       spawnClaudeCodeProcess: spawnClaude,
     },
   });
@@ -974,48 +1003,48 @@ async function openClaudeSdkProcess(
   };
 
   /**
-   * Wind the files Claude's edit tools changed back to `checkpoint` (#1139): Claude Code is asked
-   * which files that would change first, since its answer to the rewind itself names none. Never
-   * during a turn, when Claude could be changing them still.
+   * Claude Code's rewind of the files its edit tools changed since `checkpoint` (#1139), as a
+   * preview (`dryRun`, which names the files) or for real (which names none). Never during a
+   * turn, when Claude could be changing them still.
    */
-  const rewindFiles = async (
-    checkpoint: string,
-    rewindOptions: { dryRun?: boolean } = {},
-  ): Promise<FileRewindResult> => {
+  const askRewind = async (checkpoint: string, dryRun: boolean) => {
     if (ended || terminating)
       throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
     if (activeTurn || configPending > 0)
       throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: a turn is running; wind files back after it ends`);
     if (!CLAUDE_SESSION_ID.test(checkpoint))
       throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: a file checkpoint is a message UUID`);
-    const ask = async (dryRun: boolean) => {
-      try {
-        return await q.rewindFiles(checkpoint, dryRun ? { dryRun: true } : undefined);
-      } catch (e) {
-        throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: Claude Code did not answer the file rewind`, {
-          sdkError: errorName(e),
-        });
-      }
-    };
-    const preview = await ask(true);
-    const files = Array.isArray(preview.filesChanged)
-      ? preview.filesChanged.filter((f): f is string => typeof f === "string")
-      : [];
-    const counts = {
-      ...(typeof preview.insertions === "number" ? { insertions: preview.insertions } : {}),
-      ...(typeof preview.deletions === "number" ? { deletions: preview.deletions } : {}),
-    };
-    if (!preview.canRewind) return { canRewind: false, error: rewindError(preview.error), files: [] };
-    if (rewindOptions.dryRun || files.length === 0) return { canRewind: true, files, ...counts };
-    const done = await ask(false);
-    if (!done.canRewind) return { canRewind: false, error: rewindError(done.error), files: [] };
-    return {
-      canRewind: true,
-      files,
-      ...counts,
-      ...(typeof done.skippedLinks === "number" ? { skippedLinks: done.skippedLinks } : {}),
-    };
+    try {
+      return await q.rewindFiles(checkpoint, dryRun ? { dryRun: true } : undefined);
+    } catch (e) {
+      throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: Claude Code did not answer the file rewind`, {
+        sdkError: errorName(e),
+      });
+    }
   };
+  const fileCheckpoints: FileCheckpoints | undefined = edits
+    ? {
+        sessionId: acpSessionId,
+        observe: (listener) => edits.observe(listener),
+        async preview(checkpoint) {
+          const r = await askRewind(checkpoint, true);
+          if (!r.canRewind) return { canRewind: false, error: rewindError(r.error), files: [] };
+          return {
+            canRewind: true,
+            files: Array.isArray(r.filesChanged)
+              ? r.filesChanged.filter((f): f is string => typeof f === "string")
+              : [],
+            ...(typeof r.insertions === "number" ? { insertions: r.insertions } : {}),
+            ...(typeof r.deletions === "number" ? { deletions: r.deletions } : {}),
+          };
+        },
+        async rewind(checkpoint) {
+          const r = await askRewind(checkpoint, false);
+          if (!r.canRewind) return { canRewind: false, error: rewindError(r.error) };
+          return { canRewind: true, ...(typeof r.skippedLinks === "number" ? { skippedLinks: r.skippedLinks } : {}) };
+        },
+      }
+    : undefined;
 
   return {
     id,
@@ -1048,7 +1077,7 @@ async function openClaudeSdkProcess(
     get configOptions() {
       return configOptions;
     },
-    ...(options.fileCheckpoints ? { fileCheckpoints: { sessionId: acpSessionId, rewind: rewindFiles } } : {}),
+    ...(fileCheckpoints ? { fileCheckpoints } : {}),
 
     async prompt(promptInput, promptOptions: PromptOptions = {}): Promise<TurnResult> {
       if (ended || terminating)

@@ -206,56 +206,86 @@ describe("what a row says, per event type", () => {
     },
     {
       event: {
-        type: "step.files.rewound",
+        type: "step.files.restore.started",
+        payload: {
+          stepRunId: STEP,
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: ["/w/a.ts", "/w/b.ts"],
+        },
+      },
+      reads: "build restoring 2\u00a0files Claude edited",
+    },
+    {
+      event: {
+        type: "step.files.restored",
         payload: {
           stepRunId: STEP,
           outcome: "restored",
           checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
-          files: ["/w/a.ts", "/w/b.ts"],
+          files: [
+            { path: "/w/a.ts", status: "restored" },
+            { path: "/w/b.ts", status: "restored" },
+          ],
           notRestored: [{ title: "Bash", command: "make" }],
         },
       },
-      reads: "build wound back 2 edited files; 1 other call not restored",
+      reads: "build restored 2\u00a0files Claude edited; 1\u00a0other call not covered",
     },
     {
       event: {
-        type: "step.files.rewound",
+        type: "step.files.restored",
         payload: {
           stepRunId: STEP,
-          outcome: "restored",
+          outcome: "partial",
           checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
-          files: ["/w/a.ts"],
+          files: [
+            { path: "/w/a.ts", status: "restored" },
+            { path: "/w/b.ts", status: "unconfirmed" },
+          ],
           notRestored: [],
         },
       },
-      reads: "build wound back 1 edited file",
+      reads: "build restored 1 of 2\u00a0files Claude edited",
     },
     {
       event: {
-        type: "step.files.rewound",
+        type: "step.files.restored",
         payload: {
           stepRunId: STEP,
-          outcome: "unchanged",
+          outcome: "uncertain",
           checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
-          files: [],
+          files: [{ path: "/w/a.ts", status: "unconfirmed" }],
           notRestored: [],
         },
       },
-      reads: "build had no edits to wind back",
+      reads: "build file restore outcome unknown",
     },
     {
       event: {
-        type: "step.files.rewound",
+        type: "step.files.restored",
         payload: {
           stepRunId: STEP,
           outcome: "failed",
           checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
-          files: [],
+          files: [{ path: "/w/a.ts", status: "unconfirmed" }],
           notRestored: [{ title: "Bash" }, { title: "mcp__db__migrate" }],
-          reason: "x",
         },
       },
-      reads: "build files not wound back; 2 other calls not restored",
+      reads: "build files not restored; 2\u00a0other calls not covered",
+    },
+    {
+      event: {
+        type: "agent.file.observed",
+        payload: {
+          stepRunId: STEP,
+          sessionId: SESSION,
+          toolCallId: "t1",
+          phase: "before",
+          path: "/w/a.ts",
+          digest: "absent",
+        },
+      },
+      reads: "build about to edit /w/a.ts",
     },
 
     {

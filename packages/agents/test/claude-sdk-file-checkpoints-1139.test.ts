@@ -1,9 +1,11 @@
 /**
  * Claude Code's file checkpoints on the Claude Agent SDK route (#1139): with
  * `fileCheckpoints`, the session asks Claude Code to keep a copy of each file before its edit
- * tools change it, sends each turn's message under the id its caller chose, and winds the files
- * back to that message on request, first asking which files that changes. Files a shell command
- * wrote are not put back. Without it, nothing is asked of Claude Code and no rewind is offered.
+ * tools change it, sends each turn's message under the id its caller chose, tells its observers
+ * a digest of each file an edit tool is about to change and has changed, and on request says
+ * which files winding back to a message would put back, or winds them back. Files a shell
+ * command wrote are not put back. Without it, nothing is asked of Claude Code and nothing is
+ * offered.
  *
  * `claude` here is the stand-in (fixtures/claude-sdk-stand-in.mjs), which keeps copies the way
  * Claude Code does when the SDK switches checkpointing on.
@@ -16,7 +18,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ConfiguredPermissionPolicy } from "@orca/core";
-import { openClaudeSdkSession, type AgentSession, type ClaudeSdkSessionOptions } from "../src/index.js";
+import {
+  fileDigest,
+  openClaudeSdkSession,
+  type AgentSession,
+  type ClaudeSdkSessionOptions,
+  type FileEditObservation,
+} from "../src/index.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 const permissions: ConfiguredPermissionPolicy = { default: "allow", rules: [] };
@@ -88,13 +96,16 @@ describe("Claude Code's file checkpoints on the SDK route (#1139)", () => {
     await session.prompt(shell(shelled, "changed by a command\n"), { fileCheckpoint: randomUUID() });
     expect(await readFile(edited, "utf8")).toBe("changed by Claude\n");
 
-    // Asked first which files it would change; nothing changes on a dry run.
-    const preview = await session.fileCheckpoints!.rewind(step, { dryRun: true });
-    expect(preview).toMatchObject({ canRewind: true, files: [edited, created] });
+    // Asked which files it would put back; nothing changes.
+    expect(await session.fileCheckpoints!.preview(step)).toEqual({
+      canRewind: true,
+      files: [edited, created],
+      insertions: 2,
+      deletions: 2,
+    });
     expect(await readFile(edited, "utf8")).toBe("changed by Claude\n");
 
-    const done = await session.fileCheckpoints!.rewind(step);
-    expect(done).toMatchObject({ canRewind: true, files: [edited, created], skippedLinks: 0 });
+    expect(await session.fileCheckpoints!.rewind(step)).toEqual({ canRewind: true, skippedLinks: 0 });
     expect((await readFile(edited)).equals(ORIGINAL)).toBe(true);
     await expect(readFile(created)).rejects.toThrow(/ENOENT/);
     // A shell command's change is no checkpoint's: it stays.
@@ -103,42 +114,70 @@ describe("Claude Code's file checkpoints on the SDK route (#1139)", () => {
     const seen = await standIn();
     expect(seen.env["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"]).toBe("true");
     expect(seen.users[0]?.uuid).toBe(step);
-    // The preview above, then the rewind's own preview and the rewind.
     expect(seen.rewinds).toEqual([
-      { subtype: "rewind_files", user_message_id: step, dry_run: true },
       { subtype: "rewind_files", user_message_id: step, dry_run: true },
       { subtype: "rewind_files", user_message_id: step },
     ]);
   });
 
-  it("says when Claude Code has no checkpoint for the message, and asks nothing more", async () => {
+  it("tells its observers each edited file's digest before and after the edit, and nothing of a command", async () => {
+    const edited = join(dir, "edited.bin");
+    const shelled = join(dir, "shelled.txt");
+    await writeFile(edited, ORIGINAL);
+    const session = await open({ fileCheckpoints: true });
+    const seen: FileEditObservation[] = [];
+    const contentAtObservation: string[] = [];
+    const stop = session.fileCheckpoints!.observe(async (o) => {
+      seen.push(o);
+      contentAtObservation.push(await fileDigest(o.path));
+    });
+    const before = await fileDigest(edited);
+    await session.prompt(edit(edited, "changed by Claude\n"), { fileCheckpoint: randomUUID() });
+    await session.prompt(shell(shelled, "x\n"), { fileCheckpoint: randomUUID() });
+    expect(seen).toEqual([
+      { toolUseId: expect.any(String), phase: "before", path: edited, digest: before },
+      { toolUseId: seen[0]!.toolUseId, phase: "after", path: edited, digest: await fileDigest(edited) },
+    ]);
+    expect(before).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(seen[1]!.digest).not.toBe(before);
+    // Each was taken while the file held what it says: the edit waited for the first.
+    expect(contentAtObservation).toEqual([seen[0]!.digest, seen[1]!.digest]);
+
+    stop();
+    await session.prompt(edit(edited, "again\n"), { fileCheckpoint: randomUUID() });
+    expect(seen).toHaveLength(2);
+  });
+
+  it("a file the edit creates is seen absent first", async () => {
+    const created = join(dir, "created.txt");
+    const session = await open({ fileCheckpoints: true });
+    const seen: FileEditObservation[] = [];
+    session.fileCheckpoints!.observe((o) => void seen.push(o));
+    await session.prompt(edit(created, "new\n"), { fileCheckpoint: randomUUID() });
+    expect(seen.map((o) => [o.phase, o.digest])).toEqual([
+      ["before", "absent"],
+      ["after", await fileDigest(created)],
+    ]);
+  });
+
+  it("says when Claude Code has no checkpoint for the message", async () => {
     const session = await open({ fileCheckpoints: true });
     await session.prompt("hello", { fileCheckpoint: randomUUID() });
     const unknown = randomUUID();
-    expect(await session.fileCheckpoints!.rewind(unknown)).toEqual({
+    expect(await session.fileCheckpoints!.preview(unknown)).toEqual({
       canRewind: false,
       error: "No file checkpoint found for this message.",
       files: [],
     });
-    expect((await standIn()).rewinds).toEqual([{ subtype: "rewind_files", user_message_id: unknown, dry_run: true }]);
-  });
-
-  it("asks nothing of Claude Code when no edit changed a file", async () => {
-    const session = await open({ fileCheckpoints: true });
-    const step = randomUUID();
-    await session.prompt("hello", { fileCheckpoint: step });
-    expect(await session.fileCheckpoints!.rewind(step)).toEqual({
-      canRewind: true,
-      files: [],
-      insertions: 0,
-      deletions: 0,
+    expect(await session.fileCheckpoints!.rewind(unknown)).toEqual({
+      canRewind: false,
+      error: "No file checkpoint found for this message.",
     });
-    // Only the preview: with nothing to put back, the rewind itself is not sent.
-    expect((await standIn()).rewinds).toHaveLength(1);
   });
 
   it("refuses a checkpoint that is not a message id, and a rewind during a turn", async () => {
     const session = await open({ fileCheckpoints: true });
+    await expect(session.fileCheckpoints!.preview("../etc")).rejects.toThrow(/a file checkpoint is a message UUID/);
     await expect(session.fileCheckpoints!.rewind("../etc")).rejects.toThrow(/a file checkpoint is a message UUID/);
     const turn = session.prompt("slow", { fileCheckpoint: randomUUID() });
     await expect(session.fileCheckpoints!.rewind(randomUUID())).rejects.toThrow(/a turn is running/);
@@ -155,16 +194,17 @@ describe("Claude Code's file checkpoints on the SDK route (#1139)", () => {
     expect(seen.users[0]?.uuid).toBeUndefined();
   });
 
-  it("takes a secret value out of what a rewind reports", async () => {
+  it("takes a secret value out of the files a preview names", async () => {
     const secret = "orca-secret-1139";
     const edited = join(dir, `${secret}.txt`);
     await writeFile(edited, "a\n");
     const session = await open({ fileCheckpoints: true, secretValues: [secret] });
     const step = randomUUID();
     await session.prompt(edit(edited, "b\n"), { fileCheckpoint: step });
-    const done = await session.fileCheckpoints!.rewind(step);
-    expect(done.files).toHaveLength(1);
-    expect(done.files[0]).not.toContain(secret);
+    const preview = await session.fileCheckpoints!.preview(step);
+    expect(preview.files).toHaveLength(1);
+    expect(preview.files[0]).not.toContain(secret);
+    await session.fileCheckpoints!.rewind(step);
     expect(await readFile(edited, "utf8")).toBe("a\n");
   });
 });

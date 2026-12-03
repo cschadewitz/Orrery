@@ -15,7 +15,8 @@ import {
   EffectReviewDecisionSchema,
   ErrorInfoSchema,
   FileCheckpointSchema,
-  FileRewindSchema,
+  FileDigestSchema,
+  FileRestoreSchema,
   GateOptionSchema,
   HumanInputLiveIdentitySchema,
   RunOutcomeSchema,
@@ -247,11 +248,24 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
    * acted outside ORCA (#357). Until one is recorded, nothing runs that step again on its own.
    */
   /**
-   * The files Claude's edit tools changed in an interrupted step, wound back to the step's
-   * file checkpoint before its effect review is recorded (#1139). Appended once per attempt,
-   * whatever the outcome; the review follows it.
+   * Restoring an interrupted step's files to its file checkpoint (#1139), an operator's explicit
+   * action, separate from its effect review. `started` is appended before Claude Code is asked,
+   * naming the files it said it would put back; `restored` records how it ended. A `started`
+   * with no `restored` after it is an outcome nobody knows, and no second restore follows it.
    */
-  base("step.files.rewound", FileRewindSchema.extend({ stepRunId: z.string() })),
+  base(
+    "step.files.restore.started",
+    z.object({
+      stepRunId: z.string(),
+      checkpoint: FileCheckpointSchema,
+      files: z.array(z.string()),
+      actor: MutationActorSchema.optional(),
+    }),
+  ),
+  base(
+    "step.files.restored",
+    FileRestoreSchema.extend({ stepRunId: z.string(), outcome: FileRestoreSchema.shape.outcome.exclude(["refused"]) }),
+  ),
   base(
     "step.effect.reviewed",
     z.object({
@@ -306,6 +320,23 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),
+  /**
+   * A file Claude's edit tools were about to change (`before`) or had changed (`after`), with its
+   * content's digest as ORCA read it then (#1139). Recorded for a session that keeps file
+   * checkpoints, before the edit is let go and before the result reaches Claude, so a restore
+   * can tell Claude's last edit of a file from a later change by somebody else.
+   */
+  base(
+    "agent.file.observed",
+    z.object({
+      stepRunId: z.string(),
+      sessionId: z.string(),
+      toolCallId: z.string(),
+      phase: z.enum(["before", "after"]),
+      path: z.string(),
+      digest: FileDigestSchema,
+    }),
+  ),
   base(
     "agent.permission",
     z.object({

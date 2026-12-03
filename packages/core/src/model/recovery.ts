@@ -19,7 +19,7 @@
  */
 import { z } from "zod";
 import { OrcaError } from "../errors.js";
-import { FileRewindOutcomeSchema, type RunState, type StepRun, type StepStatus } from "./run.js";
+import { FileRestoreOutcomeSchema, type RunState, type StepRun, type StepStatus } from "./run.js";
 
 export const RecoveryKindSchema = z.enum(["resume", "new-run", "checkpoint-attempt"]);
 export type RecoveryKind = z.infer<typeof RecoveryKindSchema>;
@@ -131,15 +131,16 @@ export const RecoveryStepSchema = z.object({
   /** The operator's recorded review of this attempt, when there is one. */
   review: z.enum(["run-again", "abandon"]).optional(),
   /**
-   * Claude Code kept a file checkpoint at this attempt's first turn (#1139): a review winds the
-   * files its edit tools changed back first. Shell commands' changes are never wound back.
+   * Claude Code kept a file checkpoint at this attempt's first turn (#1139): an operator may ask
+   * to restore the files its edit tools changed (`runs.restoreFiles`), separately from the review.
    */
   fileCheckpoint: z.literal(true).optional(),
-  /** What winding this attempt's files back did, once a review has (#1139). */
-  filesRewound: z
+  /** Restoring this attempt's files, once asked (#1139): `started` until its outcome is recorded. */
+  filesRestore: z
     .object({
-      outcome: FileRewindOutcomeSchema,
-      files: z.number().int().nonnegative(),
+      state: z.union([z.literal("started"), FileRestoreOutcomeSchema.exclude(["refused"])]),
+      restored: z.number().int().nonnegative(),
+      unconfirmed: z.number().int().nonnegative(),
       notRestored: z.number().int().nonnegative(),
     })
     .optional(),
@@ -294,6 +295,35 @@ export function uncertainEffect(step: StepRun): boolean {
  * Nothing may run this attempt again until an operator reviews it (#357). The interpreter
  * checks this before re-attempting a run's last step; recovery previews block on it.
  */
+/** A restore's state for a recovery read (#1139): counts, the run log names the files. */
+function restoreSummary(r: NonNullable<StepRun["filesRestore"]>): NonNullable<RecoveryStep["filesRestore"]> {
+  if (r.state === "started") return { state: "started", restored: 0, unconfirmed: 0, notRestored: 0 };
+  return {
+    state: r.outcome === "refused" ? "failed" : r.outcome,
+    restored: r.files.filter((f) => f.status === "restored").length,
+    unconfirmed: r.files.filter((f) => f.status === "unconfirmed").length,
+    notRestored: r.notRestored.length,
+  };
+}
+
+/**
+ * Why the files of this step attempt cannot be restored now (#1139), or undefined when they can:
+ * it kept a checkpoint, it is uncertain (started, never finished, may have acted), nothing ran
+ * after it, and no restore of it was ever started. An abandoned step can still be restored.
+ */
+export function fileRestoreRefusal(state: RunState, step: StepRun): string | undefined {
+  if (!step.fileCheckpoint) return "Claude Code kept no file checkpoint for this step (claudeCode.fileCheckpoints)";
+  if (!uncertainEffect(step)) return "only an interrupted step that may have acted can have its files restored";
+  const after = state.stepOrder.slice(state.stepOrder.indexOf(step.id) + 1);
+  if (after.some((id) => state.steps[id]?.startedAt !== undefined))
+    return "the run went on after this step, so restoring its files would undo later work too";
+  if (step.filesRestore?.state === "started")
+    return "a restore of these files was started and its outcome is unknown; check the files yourself";
+  if (!step.filesRestore) return undefined;
+  if (step.filesRestore.outcome === "restored") return "these files were already restored";
+  return `a restore of these files already ran (${step.filesRestore.outcome}); check the files yourself`;
+}
+
 export function needsEffectReview(step: StepRun): boolean {
   return uncertainEffect(step) && step.effectReview === undefined;
 }
@@ -359,15 +389,7 @@ export function assessRecovery(facts: RecoveryFacts): RecoveryAssessment {
         missingArtifactIds: artifactIds.filter((id) => !facts.artifactPresent(id)),
         ...(step.effectReview ? { review: step.effectReview.decision } : {}),
         ...(step.fileCheckpoint ? { fileCheckpoint: true as const } : {}),
-        ...(step.filesRewound
-          ? {
-              filesRewound: {
-                outcome: step.filesRewound.outcome,
-                files: step.filesRewound.files.length,
-                notRestored: step.filesRewound.notRestored.length,
-              },
-            }
-          : {}),
+        ...(step.filesRestore ? { filesRestore: restoreSummary(step.filesRestore) } : {}),
       };
     };
   };

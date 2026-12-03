@@ -9,6 +9,9 @@
  * `orca recovery start <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k]` - start a
  * checkpoint attempt of a failed run and follow it, as `orca run` does (#357, phase 2).
  *
+ * `orca recovery restore-files <runId> <stepRunId> [--json]` - restore the files Claude's edit
+ * tools changed in an interrupted step to its file checkpoint (#1139); see `restoreFilesCommand`.
+ *
  * `orca recovery retire <runId> <attemptRunId>` - retire a checkpoint attempt that was reserved
  * and never created (an interrupted admission), so another attempt of the run may start.
  *
@@ -27,7 +30,8 @@ import {
   type RecoveryCheckpoint,
   type RecoveryOption,
   type RecoveryStep,
-  type StepRun,
+  type FileRestore,
+  type FileRestoreFile,
 } from "@orca/core";
 import { resolve } from "node:path";
 import { INLINE_SEP, previewRecovery, type CheckpointAdmissionAuthority } from "@orca/engine";
@@ -41,6 +45,7 @@ export async function recoveryCommand(ctx: CommandContext): Promise<number> {
   if (ctx.positionals[0] === "review") return reviewCommand(ctx);
   if (ctx.positionals[0] === "start") return startCommand(ctx);
   if (ctx.positionals[0] === "retire") return retireCommand(ctx);
+  if (ctx.positionals[0] === "restore-files") return restoreFilesCommand(ctx);
   const runId = ctx.positionals[0];
   if (!runId) throw new OrcaError("CONFIG_INVALID", "recovery needs a run id");
   const checkpoint = typeof ctx.flags.checkpoint === "string" ? ctx.flags.checkpoint : undefined;
@@ -142,52 +147,68 @@ async function reviewCommand(ctx: CommandContext): Promise<number> {
   const state = await app.orchestrator.reviewEffect(runId, stepRunId, runAgain ? "run-again" : "abandon", {
     ...(note ? { note } : {}),
   });
-  const rewound = state.steps[stepRunId]?.filesRewound;
   if (ctx.flags.json) {
     ctx.out(
-      JSON.stringify({
-        runId,
-        stepRunId,
-        review: state.steps[stepRunId]?.effectReview,
-        ...(rewound ? { filesRewound: rewound } : {}),
-        status: state.run.status,
-      }),
+      JSON.stringify({ runId, stepRunId, review: state.steps[stepRunId]?.effectReview, status: state.run.status }),
     );
     return 0;
   }
-  for (const line of rewound ? filesRewoundLines(rewound) : []) ctx.out(line);
-  const kept =
-    rewound?.outcome === "restored" || rewound?.outcome === "unchanged"
-      ? "its other changes stay"
-      : "its earlier changes stay";
+  const restorable = state.steps[stepRunId]?.fileCheckpoint && !state.steps[stepRunId]?.filesRestore;
+  if (restorable)
+    ctx.out(
+      `Claude's edits in ${stepRunId} were left as they are. 'orca recovery restore-files ${runId} ${stepRunId}' restores them.`,
+    );
   ctx.out(
     runAgain
-      ? `Reviewed ${stepRunId}: it may run again. 'orca resume ${runId}' attempts it again; ${kept}.`
+      ? `Reviewed ${stepRunId}: it may run again. 'orca resume ${runId}' attempts it again; its earlier changes stay.`
       : `Reviewed ${stepRunId}: abandoned. Run ${runId} is ${state.run.status}; nothing runs that step again.`,
   );
   return 0;
 }
 
-/** What winding the step's files back did (#1139), in the words an operator acts on. */
-export function filesRewoundLines(rewound: NonNullable<StepRun["filesRewound"]>): string[] {
+/**
+ * A writing subcommand (#1139): restore the files Claude's edit tools changed in one interrupted
+ * step to its file checkpoint, under the run's lease. Nothing is written unless every file still
+ * holds what Claude's last edit of it left.
+ */
+async function restoreFilesCommand(ctx: CommandContext): Promise<number> {
+  const [, runId, stepRunId] = ctx.positionals;
+  if (!runId || !stepRunId)
+    throw new OrcaError("CONFIG_INVALID", "recovery restore-files needs a run id and a step run id");
+  const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
+  const { restore } = await app.orchestrator.restoreFiles(runId, stepRunId);
+  if (ctx.flags.json) {
+    ctx.out(JSON.stringify({ runId, stepRunId, restore }));
+  } else for (const line of fileRestoreLines(restore)) ctx.out(line);
+  return restore.outcome === "restored" ? 0 : 1;
+}
+
+const RESTORE_STATUS: Record<FileRestoreFile["status"], string> = {
+  ours: "as Claude left it",
+  changed: "changed since Claude's last edit (or its result was never seen)",
+  unobserved: "Claude Code would put it back, but ORCA saw no edit of it",
+  restored: "restored",
+  unconfirmed: "NOT confirmed restored",
+};
+
+/** What restoring a step's files did (#1139), in the words an operator acts on. */
+export function fileRestoreLines(restore: FileRestore): string[] {
   const out: string[] = [];
-  if (rewound.outcome === "restored") {
-    const counts =
-      rewound.insertions !== undefined || rewound.deletions !== undefined
-        ? ` (+${rewound.insertions ?? 0} -${rewound.deletions ?? 0})`
-        : "";
-    out.push(`Claude's edits in this step were wound back: ${rewound.files.length} file(s) restored${counts}.`);
-    for (const f of rewound.files) out.push(`  restored ${f}`);
-    if (rewound.skippedLinks) out.push(`  ${rewound.skippedLinks} file(s) left alone: a link stood at the path.`);
-  } else if (rewound.outcome === "unchanged")
-    out.push("Claude's edit tools changed no file in this step: nothing to wind back.");
-  else
-    out.push(
-      `Claude's edits in this step were NOT wound back: ${(rewound.reason ?? "the rewind failed").replace(/\.$/, "")}.`,
-    );
-  if (rewound.notRestored.length > 0) {
-    out.push(`Not restored: ${rewound.notRestored.length} call(s) no checkpoint covers; check what they changed:`);
-    for (const call of rewound.notRestored) out.push(`  ${call.title}${call.command ? `: ${call.command}` : ""}`);
+  const reason = restore.reason ? `: ${restore.reason.replace(/\.$/, "")}` : "";
+  const head: Record<FileRestore["outcome"], string> = {
+    restored: `Restored ${restore.files.length} file(s) Claude edited to what they held before the step.`,
+    partial: "Some files Claude edited could not be confirmed restored; check them.",
+    uncertain: `Claude Code's answer to the restore was lost or it failed${reason}; check these files, it will not be asked again.`,
+    failed: `Claude Code refused to restore the files${reason}; they were checked and are as Claude left them.`,
+    refused: `Nothing was restored${reason}.`,
+  };
+  out.push(head[restore.outcome]);
+  for (const f of restore.files) out.push(`  ${RESTORE_STATUS[f.status]}: ${f.path}`);
+  if (restore.skippedLinks)
+    out.push(`  Claude Code left ${restore.skippedLinks} file(s) alone: a link stood at the path.`);
+  if (restore.notRestored.length > 0) {
+    out.push(`Not restored: ${restore.notRestored.length} call(s) no checkpoint covers; check what they changed:`);
+    for (const call of restore.notRestored) out.push(`  ${call.title}${call.command ? `: ${call.command}` : ""}`);
   }
   return out;
 }
@@ -253,15 +274,24 @@ function step(s: RecoveryStep): string {
   return `${s.nodeId} attempt ${s.attempt}${who}: ${EFFECT_LABEL[s.effect]}${asks}${missing}${files(s)}`;
 }
 
-/** Claude's file checkpoint for the step (#1139): what a review winds back, or wound back. */
+const RESTORE_SUMMARY = {
+  restored: "were restored",
+  partial: "were partly restored",
+  uncertain: "may or may not have been restored",
+  failed: "were not restored",
+} as const;
+
+/** Claude's file checkpoint for the step (#1139): whether its files can be, or were, restored. */
 function files(s: RecoveryStep): string {
-  if (s.filesRewound)
-    return s.filesRewound.outcome === "failed"
-      ? "; Claude's edits were not wound back"
-      : `; Claude's edits were wound back (${s.filesRewound.files} file(s))${
-          s.filesRewound.notRestored ? `, ${s.filesRewound.notRestored} other call(s) not restored` : ""
-        }`;
-  return s.fileCheckpoint ? "; a review winds Claude's edits back first (shell commands' changes stay)" : "";
+  const r = s.filesRestore;
+  if (r?.state === "started") return "; a restore of Claude's edits started and its outcome is unknown";
+  if (r)
+    return `; Claude's edits ${RESTORE_SUMMARY[r.state]} (${r.restored} restored, ${r.unconfirmed} unconfirmed${
+      r.notRestored ? `, ${r.notRestored} other call(s) not covered` : ""
+    })`;
+  return s.fileCheckpoint
+    ? "; 'orca recovery restore-files' can restore Claude's edits (shell commands' changes stay)"
+    : "";
 }
 
 export function formatRecovery(a: RecoveryAssessment, selected = false): string[] {

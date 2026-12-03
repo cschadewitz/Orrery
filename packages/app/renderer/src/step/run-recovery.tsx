@@ -31,18 +31,20 @@ import {
   RECOVERY_UNVERIFIED_TEXT,
   RUNS_RECOVER_METHOD,
   RUNS_RECOVERY_METHOD,
+  RUNS_RESTORE_FILES_METHOD,
   RUNS_REVIEW_EFFECT_METHOD,
   type ProtocolError,
   type RecoveryAssessment,
   type RecoveryOption,
   type RecoveryStep,
   type RunsGetResult,
-  type RunsReviewEffectResult,
+  type RunsRestoreFilesResult,
 } from "@orca/protocol";
 import type { BridgeResult, RecoveryIntentOutcome, RecoveryIntentView } from "../../../src/bridge.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useConnection, useWritability } from "../chrome/use-connection.js";
 import { Button, Text } from "../ui/index.js";
+import { counted } from "../ui/count.js";
 
 export interface RunRecoveryProps {
   detail: RunsGetResult;
@@ -85,6 +87,7 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
   const bridge = window.orca.runs;
   const readable = connection.methods.includes(RUNS_RECOVERY_METHOD) && bridge.recovery !== undefined;
   const reviewable = connection.methods.includes(RUNS_REVIEW_EFFECT_METHOD) && bridge.reviewEffect !== undefined;
+  const restorable = connection.methods.includes(RUNS_RESTORE_FILES_METHOD) && bridge.restoreFiles !== undefined;
   const intentsBridge = window.orca.recoveryIntents;
   const recoverable = connection.methods.includes(RUNS_RECOVER_METHOD) && intentsBridge !== undefined;
   const shown = readable && !QUIET.has(status);
@@ -161,13 +164,38 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
             say({ message: `${result.error.code}: ${result.error.message}`, failed: true });
             return;
           }
-          const rewound = filesRewoundSentence(result.result.filesRewound);
           say({
             message:
-              (decision === "run-again"
+              decision === "run-again"
                 ? `${step.nodeId} is marked to run again.`
-                : `${step.nodeId} is abandoned; the run ends there.`) + (rewound ? ` ${rewound}` : ""),
-            failed: result.result.filesRewound?.outcome === "failed",
+                : `${step.nodeId} is abandoned; the run ends there.`,
+            failed: false,
+          });
+          refresh();
+        })
+        .finally(() => setPending(undefined));
+    },
+    [pending, bridge, runId, say, refresh],
+  );
+
+  /** Put back the files Claude edited in the step (#1139), only if they are still as it left them. */
+  const restore = useCallback(
+    (step: RecoveryStep) => {
+      if (pending || !bridge.restoreFiles) return;
+      const asked = runId;
+      setPending(`restore:${step.stepRunId}`);
+      setArmed(undefined);
+      void bridge
+        .restoreFiles({ runId: step.runId, stepRunId: step.stepRunId })
+        .then((result) => {
+          if (current.current !== asked) return;
+          if (!result.ok) {
+            say({ message: `${result.error.code}: ${result.error.message}`, failed: true });
+            return;
+          }
+          say({
+            message: `${step.nodeId}: ${filesRestoredSentence(result.result.restore)}`,
+            failed: result.result.restore.outcome !== "restored",
           });
           refresh();
         })
@@ -301,14 +329,28 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
               <ul className="orca-recovery__list" aria-label="Steps that need review">
                 {load.assessment.uncertain.map((step) => {
                   const subject = `abandon:${step.stepRunId}`;
+                  const restoreSubject = `restore:${step.stepRunId}`;
                   return (
                     <li key={step.stepRunId} className="orca-recovery__item">
                       <Text style="mono-id" as="div">{`${step.nodeId} · attempt ${step.attempt}`}</Text>
-                      {step.fileCheckpoint && step.review === undefined && (
+                      {step.fileCheckpoint && (
                         <Text style="caption" className="orca-faint" as="div">
-                          Either choice first puts back the files Claude edited in this step. Changes made by shell
-                          commands or other tools stay.
+                          {step.filesRestore
+                            ? filesRestoreCaption(step.filesRestore)
+                            : "Reviewing leaves the files as they are. Restoring puts back the files Claude edited in this step, only if nobody changed them since; changes made by shell commands or other tools stay."}
                         </Text>
+                      )}
+                      {step.fileCheckpoint && !step.filesRestore && restorable && (
+                        <div className="orca-recovery__actions">
+                          <Button
+                            size="sm"
+                            disabled={!writability.can || pending !== undefined}
+                            {...why}
+                            onClick={() => (armed === restoreSubject ? restore(step) : setArmed(restoreSubject))}
+                          >
+                            {armed === restoreSubject ? "Restore Claude's edits — confirm" : "Restore Claude's edits"}
+                          </Button>
+                        </div>
                       )}
                       {step.review !== undefined ? (
                         <Text style="caption" className="orca-faint" as="div">
@@ -504,15 +546,37 @@ function driftSentence(assessment: RecoveryAssessment): string {
     : "The current workflow or configuration differs from what this run used.";
 }
 
-/** What winding a reviewed step's files back did (#1139), as one sentence; none without a checkpoint. */
-export function filesRewoundSentence(rewound: RunsReviewEffectResult["filesRewound"]): string | undefined {
-  if (!rewound) return undefined;
+/** What restoring a step's files did (#1139), as one sentence. */
+export function filesRestoredSentence(restore: RunsRestoreFilesResult["restore"]): string {
+  const reason = restore.reason ? `: ${restore.reason.replace(/\.$/, "")}` : "";
+  const unconfirmed = restore.files.filter((f) => f.status === "unconfirmed").length;
   const others =
-    rewound.notRestored > 0
-      ? ` ${rewound.notRestored} other tool call${rewound.notRestored === 1 ? "" : "s"} (shell commands and the like) may have changed files that were not put back.`
+    restore.notRestored > 0
+      ? ` ${counted(restore.notRestored, "other tool call")} (shell commands and the like) may have changed files that were not put back.`
       : "";
-  if (rewound.outcome === "failed")
-    return `Claude's edits were not put back${rewound.reason ? `: ${rewound.reason.replace(/\.$/, "")}` : ""}.${others}`;
-  if (rewound.outcome === "unchanged") return `Claude's edit tools changed no file in this step.${others}`;
-  return `${rewound.files} file${rewound.files === 1 ? "" : "s"} Claude edited ${rewound.files === 1 ? "was" : "were"} put back.${others}`;
+  switch (restore.outcome) {
+    case "restored":
+      return `${counted(restore.files.length, "file")} Claude edited ${restore.files.length === 1 ? "was" : "were"} put back as ${restore.files.length === 1 ? "it was" : "they were"} before the step.${others}`;
+    case "partial":
+      return `Some files were put back; ${counted(unconfirmed, "file")} could not be confirmed. Check ${unconfirmed === 1 ? "it" : "them"}.${others}`;
+    case "uncertain":
+      return `Claude Code's answer was lost${reason}. Check the files Claude edited; ORCA will not ask again.${others}`;
+    case "failed":
+      return `Claude Code did not put the files back${reason}. They are as Claude left them.${others}`;
+    case "refused":
+      return `Nothing was restored${reason}.`;
+  }
+}
+
+/** What a recorded restore of the step's files came to (#1139), from the recovery assessment. */
+export function filesRestoreCaption(r: NonNullable<RecoveryStep["filesRestore"]>): string {
+  if (r.state === "started") return "A restore of Claude's edits started and its outcome is unknown. Check the files.";
+  const counts = `${counted(r.restored, "file")} restored${r.unconfirmed ? `, ${r.unconfirmed} not confirmed` : ""}`;
+  const head: Record<typeof r.state, string> = {
+    restored: "Claude's edits were restored",
+    partial: "Claude's edits were partly restored",
+    uncertain: "Claude's edits may or may not have been restored",
+    failed: "Claude's edits were not restored",
+  };
+  return `${head[r.state]} (${counts}).${r.notRestored ? ` ${counted(r.notRestored, "other tool call")} not covered.` : ""}`;
 }

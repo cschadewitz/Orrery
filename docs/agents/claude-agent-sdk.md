@@ -371,12 +371,14 @@ or a turn timeout, interrupts Claude; a turn that has not ended within the agent
 and results, and its to-do list (as a plan) show in the run like any other agent's. Errors name
 what happened, never text Claude printed.
 
-### Winding a step's edits back
+### Restoring a step's edits
 
 With `claudeCode.fileCheckpoints: on` Claude Code keeps a copy of each file before its edit
 tools (Edit, Write, NotebookEdit) change it. Every turn's message goes to Claude Code under an
 id ORCA picks and records on `agent.turn.started` before the prompt is sent, so the run log
-knows where each step started even if ORCA stops mid-turn.
+knows where each step started even if ORCA stops mid-turn. ORCA also reads each file an edit
+tool is about to change and has changed, and records its digest (`agent.file.observed`)
+before the edit runs and before Claude sees the result.
 
 ```yaml
 agents:
@@ -386,24 +388,39 @@ agents:
       fileCheckpoints: on
 ```
 
-When a step is interrupted and needs a side-effect review (`orca recovery review <run> <step>
---run-again|--abandon`, or **Mark to run again** / **Abandon the run** in the app), ORCA first
-opens that Claude Code session again (resumed, required, with no MCP servers and no turn) and
-winds the files back to the step's first turn. Both decisions do this: running again starts
-from the files the step started from, and abandoning leaves none of its edits behind. The
-outcome is recorded once, as `step.files.rewound`, just before the review:
+Reviewing an interrupted step (`orca recovery review`, or **Mark to run again** / **Abandon the
+run** in the app) never touches a file. Restoring is its own action, for a step that started,
+did not finish, and has nothing started after it:
 
-- `restored`: the files Claude Code put back, with the line counts it reported;
-- `unchanged`: the edit tools changed nothing;
-- `failed`: nothing is known to have been put back, with the reason (the session could not be
-  resumed, the agent no longer keeps checkpoints, Claude Code had no checkpoint for it). The
-  review is still recorded.
+```sh
+orca recovery restore-files <run> <step> [--json]
+```
+
+or **Restore Claude's edits** in the app's recovery section (`runs.restoreFiles`). ORCA opens
+the step's Claude Code session again (resumed, required, with no MCP servers and no turn) and:
+
+1. asks Claude Code which files winding back to the step's first turn would put back;
+2. reads each of them. Claude Code winds back all of them or none, so unless every file still
+   holds exactly what Claude's last edit left (by its recorded digest), nothing is restored
+   and nothing is recorded. A file you or anything else changed since, or one ORCA never saw
+   an edit of, keeps its content, and the answer says which file stopped it;
+3. records `step.files.restore.started`, and only then asks Claude Code to wind back;
+4. reads each file again and records `step.files.restored`: a file is `restored` only when it
+   holds what it held before the step's first edit of it (or is gone again, if the step created
+   it), and `unconfirmed` otherwise, whatever Claude Code answered. Links Claude Code left
+   alone are counted (`skippedLinks`).
+
+The outcome is `restored`, `partial` (some files confirmed, some not), `failed` (Claude Code
+refused, and every file is still as Claude left it) or `uncertain` (Claude Code's answer was
+lost, or the files are in neither state). A restore runs at most once per step attempt: once
+`started` is recorded, a lost answer or a failed write of the outcome leaves the step's
+restore `started`, and ORCA refuses to ask again; check the files yourself.
 
 What no checkpoint holds is said, not hidden: files a shell command (Bash) or an MCP tool
-changed are never put back, and the review lists those calls of the step (`notRestored`, with
-the command when the log kept it) whatever the outcome, so you know what to check. Git-level
-rollback is not done. Off by default, since the copies cost disk and time on every edit; an
-agent over ACP refuses the setting, since nothing there could wind back.
+changed are never put back, and the restore lists those calls of the step (`notRestored`, with
+the command when the log kept it). Git-level rollback is not done. Off by default, since the
+copies cost disk and time on every edit; an agent over ACP, or whose Claude Code runs on an SSH
+host, refuses the setting, since ORCA could not read the files there.
 
 ### Model and effort
 

@@ -253,11 +253,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
 /**
- * 2.63 (#1139, held branch feature/claude-agent-sdk, whose block starts at 2.60) adds the
- * `step.files.rewound` event: the files Claude's edit tools changed in an interrupted step,
- * wound back before its effect review. A 2.62 or older reader is not sent it
- * (`EVENT_TYPES_SINCE`). It also adds an optional `fileCheckpoint` on `agent.turn.started` and
- * optional `fileCheckpoint` and `filesRewound` on a recovery step, which an older client strips.
+ * 2.63 (#1139, held branch feature/claude-agent-sdk, whose block starts at 2.60) adds
+ * `runs.restoreFiles`, a control method that restores the files Claude's edit tools changed in
+ * an interrupted step to its file checkpoint, and three events: `agent.file.observed`,
+ * `step.files.restore.started` and `step.files.restored`, which a 2.62 or older reader is not
+ * sent (`EVENT_TYPES_SINCE`). It also adds an optional `fileCheckpoint` on `agent.turn.started`
+ * and optional `fileCheckpoint` and `filesRestore` on a recovery step, which an older client
+ * strips. A new method name in `hello.methods`: the app offers the restore only to a daemon
+ * that lists it.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 63 };
 

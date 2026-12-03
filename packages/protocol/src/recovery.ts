@@ -13,11 +13,20 @@
  *   drives an admitted run. Its receipts are read and reconciled through `admissions.get` and
  *   `admissions.reconcile`, like any other admission.
  *
+ * - `runs.restoreFiles` (2.63, #1139) restores the files Claude's edit tools changed in one
+ *   interrupted step to the step's file checkpoint, an explicit action separate from the review.
+ *   It restores nothing unless every file still holds what Claude's last edit of it left.
+ *
  * New method names only: a 2.4 client never calls them, and a 2.5 client asks `hello.methods`
  * before it shows the panel's buttons.
  */
 import { z } from "zod";
-import { EffectReviewDecisionSchema, FileRewindOutcomeSchema, RecoveryAssessmentSchema } from "@orca/core/schemas";
+import {
+  EffectReviewDecisionSchema,
+  FileRestoreOutcomeSchema,
+  FileRestoreStatusSchema,
+  RecoveryAssessmentSchema,
+} from "@orca/core/schemas";
 import { AdmissionExpectedScopeSchema, AdmissionInProgressSchema, RetryKeySchema } from "./admission-retry.js";
 import { RunSummaryViewSchema } from "./runs.js";
 
@@ -36,6 +45,7 @@ export {
 export const RUNS_RECOVERY_METHOD = "runs.recovery";
 export const RUNS_REVIEW_EFFECT_METHOD = "runs.reviewEffect";
 export const RUNS_RECOVER_METHOD = "runs.recover";
+export const RUNS_RESTORE_FILES_METHOD = "runs.restoreFiles";
 
 // ---------------------------------------------------------------- runs.recovery
 
@@ -67,21 +77,36 @@ export type RunsReviewEffectParams = z.infer<typeof RunsReviewEffectParamsSchema
 export const RunsReviewEffectResultSchema = z.object({
   run: RunSummaryViewSchema,
   asOf: z.string(),
-  /**
-   * 2.63 (#1139): what winding the step's files back did before the review was recorded, when
-   * Claude Code kept a file checkpoint for it. `files` and `notRestored` are counts; the run log's
-   * `step.files.rewound` names them. Absent when the step had no checkpoint.
-   */
-  filesRewound: z
-    .object({
-      outcome: FileRewindOutcomeSchema,
-      files: z.number().int().nonnegative(),
-      notRestored: z.number().int().nonnegative(),
-      reason: z.string().optional(),
-    })
-    .optional(),
 });
 export type RunsReviewEffectResult = z.infer<typeof RunsReviewEffectResultSchema>;
+
+// ------------------------------------------------------------ runs.restoreFiles
+
+export const RunsRestoreFilesParamsSchema = z.strictObject({
+  runId: z.string().min(1),
+  /** An uncertain step whose `fileCheckpoint` is set, from `runs.recovery`. */
+  stepRunId: z.string().min(1),
+});
+export type RunsRestoreFilesParams = z.infer<typeof RunsRestoreFilesParamsSchema>;
+
+export const RunsRestoreFilesResultSchema = z.object({
+  run: RunSummaryViewSchema,
+  asOf: z.string(),
+  /**
+   * How it went. `refused`: nothing was written or recorded, and `files` says which files were
+   * not Claude's (`changed`, `unobserved`). Otherwise the outcome is in the run log
+   * (`step.files.restored`), and each file is `restored` or `unconfirmed`. `notRestored` counts
+   * the step's calls no checkpoint covers (shell commands, MCP tools); the log names them.
+   */
+  restore: z.object({
+    outcome: FileRestoreOutcomeSchema,
+    files: z.array(z.object({ path: z.string(), status: FileRestoreStatusSchema })),
+    skippedLinks: z.number().int().nonnegative().optional(),
+    notRestored: z.number().int().nonnegative(),
+    reason: z.string().optional(),
+  }),
+});
+export type RunsRestoreFilesResult = z.infer<typeof RunsRestoreFilesResultSchema>;
 
 // ----------------------------------------------------------------- runs.recover
 

@@ -329,6 +329,21 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   const { session, release } = await ctx.openSession(spec.agent);
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
+  // What each file Claude's edit tools change held before and after (#1139), recorded before
+  // the edit runs and before Claude sees its result: what a file restore checks against.
+  const unobserve = session.fileCheckpoints?.observe((o) =>
+    ctx.emit({
+      type: "agent.file.observed",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        toolCallId: o.toolUseId,
+        phase: o.phase,
+        path: o.path,
+        digest: o.digest,
+      },
+    }),
+  );
   const { agent } = ctx.agents.resolve(spec.agent);
   const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
 
@@ -446,6 +461,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     throw new OrcaError("INTERNAL", "unreachable");
   } finally {
     unsubscribe();
+    unobserve?.();
     await release();
   }
 }

@@ -85,6 +85,10 @@ import {
   type RunsRecoveryResult,
   type RunsReviewEffectParams,
   type RunsReviewEffectResult,
+  RUNS_RESTORE_FILES_METHOD,
+  RunsRestoreFilesParamsSchema,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
 } from "@orca/protocol";
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orca/engine";
@@ -792,6 +796,12 @@ export const runsReviewEffect: Method<RunsReviewEffectParams, RunsReviewEffectRe
   handle: (params, ctx) => control(ctx).reviewEffect(params, ctx.mutationActor),
 };
 
+/** `runs.restoreFiles` (#1139): restore the files Claude's edits changed in an interrupted step. */
+export const runsRestoreFiles: Method<RunsRestoreFilesParams, RunsRestoreFilesResult> = {
+  params: RunsRestoreFilesParamsSchema,
+  handle: (params, ctx) => control(ctx).restoreFiles(params, ctx.mutationActor),
+};
+
 /** `runs.start`: a workflow and its vars. No request, no work item, no documents - by decision. */
 export const runsStart: Method<RunsStartParams, RunsStartResult> = {
   params: RunsStartParamsSchema,
@@ -992,6 +1002,7 @@ export const controlMethods: MethodTable = {
   [RUNS_CANCEL_METHOD]: runsCancel,
   [RUNS_START_METHOD]: runsStart,
   [RUNS_REVIEW_EFFECT_METHOD]: runsReviewEffect,
+  [RUNS_RESTORE_FILES_METHOD]: runsRestoreFiles,
   [CLAIMS_RELEASE_METHOD]: claimsRelease,
 };
 

@@ -48,6 +48,8 @@ import {
   type RunsCancelResult,
   type RunsReviewEffectParams,
   type RunsReviewEffectResult,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
   type RunsResumeParams,
   type RunsResumeResult,
   type RunsStartParams,
@@ -469,27 +471,35 @@ export class ControlModel {
    */
   async reviewEffect(params: RunsReviewEffectParams, actor?: MutationActor): Promise<RunsReviewEffectResult> {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
-    const state = await leased(params.runId, () =>
+    await leased(params.runId, () =>
       this.orc.reviewEffect(params.runId, params.stepRunId, params.decision, {
         ...(actor ? { actor } : {}),
         ...(params.note ? { note: params.note } : {}),
       }),
     );
-    // Claude's edits wound back first (#1139), counted: the run log names the files.
-    const rewound = state.steps[params.stepRunId]?.filesRewound;
+    return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
+  }
+
+  /**
+   * `runs.restoreFiles` (#1139): restore the files Claude's edit tools changed in an interrupted
+   * step to its file checkpoint, under the run's lease. Nothing is written unless every file
+   * still holds what Claude's last edit of it left; see the engine's `file-restore.ts`.
+   */
+  async restoreFiles(params: RunsRestoreFilesParams, actor?: MutationActor): Promise<RunsRestoreFilesResult> {
+    await refuseIfLeasedElsewhere(this.orc, params.runId);
+    const { restore } = await leased(params.runId, () =>
+      this.orc.restoreFiles(params.runId, params.stepRunId, actor ? { actor } : {}),
+    );
     return {
       run: await this.runView(params.runId),
       asOf: this.clock.isoNow(),
-      ...(rewound
-        ? {
-            filesRewound: {
-              outcome: rewound.outcome,
-              files: rewound.files.length,
-              notRestored: rewound.notRestored.length,
-              ...(rewound.reason !== undefined ? { reason: rewound.reason } : {}),
-            },
-          }
-        : {}),
+      restore: {
+        outcome: restore.outcome,
+        files: restore.files,
+        ...(restore.skippedLinks !== undefined ? { skippedLinks: restore.skippedLinks } : {}),
+        notRestored: restore.notRestored.length,
+        ...(restore.reason !== undefined ? { reason: restore.reason } : {}),
+      },
     };
   }
 

@@ -47,17 +47,37 @@ export interface PromptOptions {
   fileCheckpoint?: string;
 }
 
-/** What winding files back to a checkpoint did, as Claude Code reported it (#1139). */
-export interface FileRewindResult {
+/** Which files winding back to a checkpoint would put back, as Claude Code said (#1139). */
+export interface FileRewindPreview {
   /** False when Claude Code could not wind back to that checkpoint; `error` says why. */
   canRewind: boolean;
   error?: string;
-  /** The files put back: those Claude Code's edit tools changed since the checkpoint. */
+  /** The files Claude Code's edit tools changed since the checkpoint, which it would put back. */
   files: string[];
   insertions?: number;
   deletions?: number;
-  /** Files left alone because a link or other non-regular file stood at the path. */
+}
+
+/** What Claude Code said of a rewind it was asked to make (#1139); it names no files. */
+export interface FileRewindApplied {
+  canRewind: boolean;
+  error?: string;
+  /** Files Claude Code left alone because a link or other non-regular file stood at the path. */
   skippedLinks?: number;
+}
+
+/**
+ * One file Claude's edit tools were about to change (`before`, once the call is let go to run)
+ * or had changed (`after`, before Claude sees the result), with its content as ORCA read it
+ * then (#1139). `toolUseId` pairs the two.
+ */
+export interface FileEditObservation {
+  toolUseId: string;
+  phase: "before" | "after";
+  /** Absolute path on the session's host. */
+  path: string;
+  /** `sha256:<hex>`, `absent`, `other` (not a regular file) or `unreadable`. */
+  digest: string;
 }
 
 /**
@@ -68,8 +88,15 @@ export interface FileRewindResult {
 export interface FileCheckpoints {
   /** Claude Code's own id for this session, which a later session resumes to wind back. */
   readonly sessionId: string;
-  /** Put back every file the edit tools changed since `checkpoint`; `dryRun` only says which. */
-  rewind(checkpoint: string, options?: { dryRun?: boolean }): Promise<FileRewindResult>;
+  /**
+   * Hears each file before and after an edit tool changes it. The edit, and Claude's sight of
+   * its result, wait until every listener's promise settles, so a listener can record it first.
+   */
+  observe(listener: (observation: FileEditObservation) => Promise<void> | void): () => void;
+  /** Which files winding back to `checkpoint` would put back. Changes nothing. */
+  preview(checkpoint: string): Promise<FileRewindPreview>;
+  /** Put back every file the edit tools changed since `checkpoint`. */
+  rewind(checkpoint: string): Promise<FileRewindApplied>;
 }
 
 /** What a step tells its session about the turn (see `PromptOptions.turn`). */

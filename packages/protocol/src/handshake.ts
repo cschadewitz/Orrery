@@ -17,7 +17,7 @@ import {
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
 } from "./config.js";
 import { INPUTS_ANSWER_METHOD, RUNS_CANCEL_METHOD, RUNS_RESUME_METHOD, RUNS_START_METHOD } from "./control.js";
-import { RUNS_RECOVERY_METHOD, RUNS_REVIEW_EFFECT_METHOD } from "./recovery.js";
+import { RUNS_RECOVERY_METHOD, RUNS_RESTORE_FILES_METHOD, RUNS_REVIEW_EFFECT_METHOD } from "./recovery.js";
 import { RUNS_DRY_RUN_REPORT_METHOD } from "./dry-run.js";
 import { INPUTS_LIST_METHOD } from "./inputs.js";
 import {
@@ -135,6 +135,8 @@ export const CONTROL_METHODS = [
   RUNS_START_METHOD,
   // Protocol 2.5 (#357): appends a review to a run's log under its lease.
   RUNS_REVIEW_EFFECT_METHOD,
+  // Protocol 2.63 (#1139): restores a step's files to its checkpoint under the run's lease.
+  RUNS_RESTORE_FILES_METHOD,
   CONFIG_SET_METHOD,
   // Protocol 2.12 (#701): saves a plain-language rule to the permission sidecar.
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
