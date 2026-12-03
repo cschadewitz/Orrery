@@ -112,6 +112,11 @@ export const CLAUDE_SANDBOX_NETWORK_ASK = "SandboxNetworkAccess";
 
 /** Tools that touch nothing outside Claude's own session state. */
 const STATE_ONLY_TOOLS: ReadonlySet<string> = new Set(["TodoWrite"]);
+/**
+ * The tool Claude Code gives Claude on a session with an output schema (#1137): calling it is
+ * how Claude hands in its typed answer, which touches nothing and which ORCA checks itself.
+ */
+export const CLAUDE_STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 
 /** What Claude (and so the model) is told. Fixed text: nothing a person or the CLI wrote. */
 /**
@@ -224,6 +229,12 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * taken to run inside the workspace, so each one the policy allows is a person's to allow.
    */
   remoteWorkspace?: boolean | undefined;
+  /**
+   * The session was opened with an output schema (#1137): Claude's `StructuredOutput` call, its
+   * typed answer, is left to Claude Code like `TodoWrite`. Without one, it is decided as any
+   * other tool.
+   */
+  typedResult?: boolean | undefined;
   /** One line per call the hook decided, when the agent keeps tool-call telemetry (#1123, #1000). */
   onToolCallTelemetry?: ((line: HookTelemetryLine) => void) | undefined;
   /**
@@ -362,6 +373,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       call,
     });
     if (STATE_ONLY_TOOLS.has(toolName)) return gated({}, "allow", "state-only");
+    if (o.typedResult === true && toolName === CLAUDE_STRUCTURED_OUTPUT_TOOL) return gated({}, "allow", "typed-result");
     // ORCA's own tool (#1142) decides at run time what it does; outside a live turn it is refused here.
     if (o.orcaTools?.has(toolName)) {
       if (!o.liveTurn()) {
