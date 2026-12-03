@@ -29,6 +29,11 @@ import {
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
   MEMORY_UNDO_METHOD,
+  MEMORY_PIN_METHOD,
+  MEMORY_DECLINE_PIN_METHOD,
+  MemoryDeclinePinResultSchema,
+  type MemoryDeclinePinParams,
+  type MemoryLevelParams,
   MemoryDigestResultSchema,
   MemoryEntryResultSchema,
   MemoryForgetResultSchema,
@@ -449,6 +454,13 @@ export class DaemonClient {
   }
   memoryUndo(params: MemoryUndoParams) {
     return this.call(MEMORY_UNDO_METHOD, params, MemoryForgetResultSchema);
+  }
+  /** A person's answer to a pin suggestion (#1404): pin it, or decline it. */
+  memoryPin(params: MemoryLevelParams) {
+    return this.call(MEMORY_PIN_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryDeclinePin(params: MemoryDeclinePinParams) {
+    return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
   }
 
   inputsRevise(params: import("@orca/protocol").InputsReviseParams) {

@@ -3,7 +3,7 @@
  * the CLI reaches the next session's brief in scope until it is forgotten.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { memorySessionPlace } from "@orca/core";
+import { MEMORY_PROMOTION_DEFAULTS, memorySessionPlace } from "@orca/core";
 import { MemoryService } from "@orca/engine";
 import { memoryStores } from "@orca/store";
 import { ControlModel, memoryPeople, ReadModel, startDaemon } from "@orca/daemon";
@@ -53,7 +53,7 @@ async function daemon() {
     reads,
     source: orc,
     control: new ControlModel({ orchestrator: orc, reads }),
-    memorySource: { service, workspace: WORKSPACE, repo: () => undefined },
+    memorySource: { service, workspace: WORKSPACE, repo: () => undefined, promotion: () => MEMORY_PROMOTION_DEFAULTS },
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
   });
   closers.push(() => handle.close());
@@ -107,6 +107,31 @@ describe("orca memory", () => {
     expect(forget.out[0]).toMatch(new RegExp(`^forgot ${id}; purged`));
     expect(forget.out).toContain("It may remain where ORCA cannot reach:");
     expect(await brief()).not.toContain("Run pnpm lint");
+  });
+
+  it("the digest lists pin suggestions, and decline-pin stops suggesting one (#1404)", async () => {
+    const { url, stores } = await daemon();
+    const add = context(["add", "Run", "lint", "first."], { kind: "convention" });
+    expect(await memoryCommand(add.ctx, url)).toBe(0);
+    const id = /mem_\S+/.exec(add.out[0]!)![0];
+    for (let i = 0; i < 2; i++)
+      await stores.memory!.append(WORKSPACE, {
+        type: "memory.confirmed",
+        origin: { kind: "system" },
+        payload: { entryId: id },
+      });
+    for (let i = 0; i < 5; i++)
+      await stores.memory!.usage.record(WORKSPACE, [id], new Date().toISOString(), new Set([id]));
+    const digest = context(["digest"]);
+    expect(await memoryCommand(digest.ctx, url)).toBe(0);
+    expect(digest.out).toContain("Suggested for the pinned core (1):");
+    expect(digest.out.join("\n")).toContain("read 5 times and confirmed 2 times");
+    const decline = context(["decline-pin", id]);
+    expect(await memoryCommand(decline.ctx, url)).toBe(0);
+    expect(decline.out[0]).toBe(`declined pinning ${id}: it is not suggested again until later work confirms it`);
+    const after = context(["digest"]);
+    expect(await memoryCommand(after.ctx, url)).toBe(0);
+    expect(after.out.join("\n")).not.toContain("Suggested for the pinned core");
   });
 
   it("forget asks first, and without a terminal needs --yes", async () => {

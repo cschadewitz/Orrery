@@ -51,6 +51,28 @@ describe.each<[string, () => Promise<MemoryUsageLog>]>([
     expect(await usage.read(WS)).toEqual({ b: { reads: 1, lastRead: T1 } });
   });
 
+  it("keeps a declined pin suggestion beside the counts, to live entries, until the entry is forgotten", async () => {
+    const usage = await make();
+    const live = new Set(["a", "b"]);
+    await usage.record(WS, ["a"], T1, live);
+    expect(await usage.declines(WS)).toEqual({});
+    await usage.decline(WS, "a", { at: T1, confirmations: 2 }, live);
+    await usage.decline(WS, "gone", { at: T1, confirmations: 0 }, live);
+    await usage.decline(WS, "a", { at: T2, confirmations: 3 }, live);
+    expect(await usage.declines(WS)).toEqual({ a: { at: T2, confirmations: 3 } });
+    // Counting reads keeps it; it never counts as a read.
+    await usage.record(WS, ["a"], T2, live);
+    expect(await usage.read(WS)).toEqual({ a: { reads: 2, lastRead: T2 } });
+    expect(await usage.declines(WS)).toEqual({ a: { at: T2, confirmations: 3 } });
+    // An entry no longer held drops it at the next write; a forget drops it at once.
+    await usage.decline(WS, "b", { at: T2, confirmations: 0 }, live);
+    await usage.record(WS, ["a"], T2, new Set(["a"]));
+    expect(Object.keys(await usage.declines(WS))).toEqual(["a"]);
+    await usage.forget(WS, "a");
+    expect(await usage.declines(WS)).toEqual({});
+    expect(await usage.read(WS)).toEqual({});
+  });
+
   it("keeps journals apart and refuses an id that is a path", async () => {
     const usage = await make();
     await usage.record(WS, ["a"], T1, new Set(["a"]));
@@ -69,6 +91,12 @@ describe("FileMemoryUsage", () => {
       entries: { mem_1: { reads: 1, lastRead: T1 } },
     });
     expect((await readdir(dir)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    await usage.decline(WS, "mem_1", { at: T2, confirmations: 1 }, new Set(["mem_1"]));
+    expect(JSON.parse(await readFile(join(dir, `${WS}.json`), "utf8"))).toEqual({
+      version: 1,
+      entries: { mem_1: { reads: 1, lastRead: T1 } },
+      declined: { mem_1: { at: T2, confirmations: 1 } },
+    });
   });
 
   it.each([
@@ -87,10 +115,23 @@ describe("FileMemoryUsage", () => {
       details: { reason: "usage-unreadable" },
     });
     await expect(usage.forget(WS, "mem_1")).rejects.toMatchObject({ details: { reason: "usage-unreadable" } });
+    await expect(usage.declines(WS)).rejects.toMatchObject({ details: { reason: "usage-unreadable" } });
+    await expect(usage.decline(WS, "mem_1", { at: T2, confirmations: 0 }, new Set(["mem_1"]))).rejects.toMatchObject({
+      details: { reason: "usage-unreadable" },
+    });
     expect(await readFile(file, "utf8")).toBe(body);
     // Removing it starts the counts again.
     await rm(file);
     expect(await usage.read(WS)).toEqual({});
+  });
+
+  it("reads a file from before declines as having none", async () => {
+    const dir = await temp();
+    await writeFile(
+      join(dir, `${WS}.json`),
+      JSON.stringify({ version: 1, entries: { a: { reads: 1, lastRead: T1 } } }),
+    );
+    expect(await new FileMemoryUsage(dir).declines(WS)).toEqual({});
   });
 
   it("keeps up with concurrent writers: no count is lost", async () => {

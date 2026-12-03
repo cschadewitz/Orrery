@@ -22,6 +22,8 @@
  *    one the owner named (`memory.promotion.pinKinds`, none by default), a person stated or
  *    confirmed it (never an inferred note), and it fits the core of every session that would see
  *    it. Otherwise it is suggested to the person, who pins it or not. Pinning never unpins another.
+ *    A note a person declined to pin is neither pinned nor suggested again until later work
+ *    confirms it once more.
  *
  * A note about a person is never pinned by a policy (the configuration refuses that kind).
  */
@@ -120,6 +122,12 @@ export interface PlanPromotionOptions {
    * private notes never decide a change to a shared one.
    */
   readonly movable?: (entry: MemoryEntry) => boolean;
+  /**
+   * A pin suggestion a person declined (#1404 part 2), with the entry's confirmations then. The
+   * entry is neither pinned by this policy nor suggested again until later work confirms it once
+   * more: a person's no holds until there is new evidence.
+   */
+  readonly declined?: (entryId: string) => { readonly confirmations: number } | undefined;
 }
 
 const DAY_MS = 86_400_000;
@@ -138,6 +146,7 @@ export function planPromotion(entries: readonly MemoryEntry[], options: PlanProm
   const { settings, now } = options;
   const counts = (entry: MemoryEntry) => options.counts(entry.id);
   const movable = options.movable ?? (() => true);
+  const declinedFor = options.declined ?? (() => undefined);
   const cost = (entry: MemoryEntry) => estimateTokens(briefLine(entry, now)) + 1;
   const active = entries.filter((entry) => entry.status === "active");
   const pinned = new Set(active.filter((entry) => entry.level === "L3").map((entry) => entry.id));
@@ -216,6 +225,8 @@ export function planPromotion(entries: readonly MemoryEntry[], options: PlanProm
     .filter((entry) => movable(entry) && entry.level === "L1" && !faded.has(entry.id))
     .filter((entry) => {
       const c = counts(entry);
+      const no = declinedFor(entry.id);
+      if (no && c.confirmations <= no.confirmations) return false;
       return c.reads >= settings.pinReads && c.confirmations >= settings.pinConfirmations;
     })
     .sort((a, b) => leastRead(b, a));

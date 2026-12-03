@@ -16,6 +16,11 @@
  *   `memory.accept`, `memory.reject`, `memory.undo` (`memory.write`, a person only): accept a
  *   proposal (active, trust `confirmed`, the person recorded; optionally in their own words),
  *   reject one (forgotten), or undo an admission the policy made (forgotten).
+ * - 2.20 (#1404 part 2): `memory.digest` also lists the notes the promotion policy suggests a
+ *   person pin (`suggestions`, with why and the counts), or why it cannot say
+ *   (`suggestionsUnknown`); a person pins one with `memory.pin`. `memory.declinePin`
+ *   (`memory.write`, a person only) says no: the note is not suggested, or pinned by the policy,
+ *   again until later work confirms it once more.
  *
  * A place is named by kind only: the daemon fills in its workspace identity, and the repository
  * only as the workspace's configuration names it (`memory.repo`), never a string a caller sends.
@@ -48,6 +53,7 @@ export const MEMORY_DIGEST_METHOD = "memory.digest";
 export const MEMORY_ACCEPT_METHOD = "memory.accept";
 export const MEMORY_REJECT_METHOD = "memory.reject";
 export const MEMORY_UNDO_METHOD = "memory.undo";
+export const MEMORY_DECLINE_PIN_METHOD = "memory.declinePin";
 
 export const MEMORY_READ_METHODS = [MEMORY_LIST_METHOD, MEMORY_GET_METHOD, MEMORY_DIGEST_METHOD] as const;
 export const MEMORY_WRITE_METHODS = [
@@ -59,6 +65,7 @@ export const MEMORY_WRITE_METHODS = [
   MEMORY_ACCEPT_METHOD,
   MEMORY_REJECT_METHOD,
   MEMORY_UNDO_METHOD,
+  MEMORY_DECLINE_PIN_METHOD,
 ] as const;
 export const MEMORY_METHODS = [...MEMORY_READ_METHODS, ...MEMORY_WRITE_METHODS] as const;
 
@@ -168,6 +175,22 @@ export const MemoryDigestResultSchema = z.object({
   ),
   /** Proposals waiting for a person. */
   waiting: z.array(MemoryEntryViewSchema),
+  /**
+   * 2.20 (#1404 part 2): notes that qualify for the pinned core but are a person's to pin, with
+   * why and the counts behind it. Only for a person; absent from an older daemon.
+   */
+  suggestions: z
+    .array(
+      z.object({
+        entry: MemoryEntryViewSchema,
+        reason: z.string(),
+        reads: z.number().int().nonnegative(),
+        confirmations: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
+  /** 2.20: why there are no suggestions to show when the counters could not be read. */
+  suggestionsUnknown: z.string().optional(),
   asOf: z.string(),
 });
 export type MemoryDigestResult = z.infer<typeof MemoryDigestResultSchema>;
@@ -189,3 +212,8 @@ export type MemoryRejectResult = MemoryForgetResult;
 export const MemoryUndoParamsSchema = z.object({ id: EntryId }).strict();
 export type MemoryUndoParams = z.infer<typeof MemoryUndoParamsSchema>;
 export type MemoryUndoResult = MemoryForgetResult;
+
+export const MemoryDeclinePinParamsSchema = z.object({ id: EntryId }).strict();
+export type MemoryDeclinePinParams = z.infer<typeof MemoryDeclinePinParamsSchema>;
+export const MemoryDeclinePinResultSchema = z.object({ declined: z.literal(true), asOf: z.string() });
+export type MemoryDeclinePinResult = z.infer<typeof MemoryDeclinePinResultSchema>;

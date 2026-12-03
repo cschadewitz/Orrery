@@ -16,7 +16,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileStores, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, memoryStores, type Stores } from "@orca/store";
-import { daemonOwnerPeople, MemoryService, type MemoryWrite } from "../src/index.js";
+import { daemonOwnerPeople, MEMORY_SUGGESTIONS_UNKNOWN, MemoryService, type MemoryWrite } from "../src/index.js";
 
 const WORKSPACE = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
 const OWNER = "local-owner";
@@ -320,5 +320,87 @@ describe("the promotion pass", () => {
     expect(await stores.memory!.read(WORKSPACE)).toEqual(before);
     // A brief still goes on, ranked without counts.
     expect((await memory.briefForRun("run_owner", place))?.entries.length).toBeGreaterThan(0);
+  });
+});
+
+describe("pin suggestions for a person (#1404 part 2)", () => {
+  const nobody = { principalId: "a-client", credentialId: "cred-client" };
+  async function qualifying() {
+    const made = await setup(true);
+    const a = await made.memory.add(owner, note("Use pnpm for installs."));
+    const confirm = () =>
+      made.stores.memory!.append(WORKSPACE, {
+        type: "memory.confirmed",
+        origin: { kind: "system" },
+        payload: { entryId: a.id },
+      });
+    await confirm();
+    await confirm();
+    for (let i = 0; i < 5; i++) await made.memory.briefForRun("run_owner", place);
+    return { ...made, a, confirm };
+  }
+
+  it("offers a person what the promotion would suggest, with why and the counts, writing nothing", async () => {
+    const { stores, memory, a } = await qualifying();
+    const before = await stores.memory!.read(WORKSPACE);
+    const offered = await memory.pinSuggestions(owner, MEMORY_PROMOTION_DEFAULTS);
+    expect(offered).toEqual({
+      suggestions: [
+        {
+          entry: expect.objectContaining({ id: a.id, level: "L1" }),
+          reason: "read 5 times and confirmed 2 times; pinning a preference is a person's choice",
+          counts: expect.objectContaining({ reads: 5, confirmations: 2 }),
+        },
+      ],
+    });
+    expect(await stores.memory!.read(WORKSPACE)).toEqual(before);
+    // Nobody pins, so nobody is offered any.
+    expect(await memory.pinSuggestions(nobody, MEMORY_PROMOTION_DEFAULTS)).toEqual({ suggestions: [] });
+    // Once pinned it is no longer a suggestion.
+    await memory.pin(owner, a.id);
+    expect((await memory.pinSuggestions(owner, MEMORY_PROMOTION_DEFAULTS)).suggestions).toEqual([]);
+  });
+
+  it("keeps a declined suggestion quiet, and the policy from pinning it, until later work confirms it again", async () => {
+    const { stores, memory, a, confirm } = await qualifying();
+    const changes: string[] = [];
+    memory.onChange((change) => changes.push(change.at));
+    const before = await stores.memory!.read(WORKSPACE);
+    await memory.declinePin(owner, a.id);
+    expect(changes).toHaveLength(1);
+    // Beside the journal, never in it: no entry changes.
+    expect(await stores.memory!.read(WORKSPACE)).toEqual(before);
+    expect(await stores.memory!.usage.declines(WORKSPACE)).toEqual({
+      [a.id]: { at: clock.isoNow(), confirmations: 2 },
+    });
+    expect((await memory.pinSuggestions(owner, MEMORY_PROMOTION_DEFAULTS)).suggestions).toEqual([]);
+    const named = { ...MEMORY_PROMOTION_DEFAULTS, pinKinds: ["preference" as const] };
+    expect(await memory.promote(OWNER, named, { consolidationRunId: "run_c" })).toEqual({
+      moved: [],
+      suggestions: [],
+    });
+    await confirm();
+    expect((await memory.pinSuggestions(owner, MEMORY_PROMOTION_DEFAULTS)).suggestions).toHaveLength(1);
+  });
+
+  it("lets only a person decline, and only an unpinned active note", async () => {
+    const { memory, a } = await qualifying();
+    await expect(memory.declinePin(nobody, a.id)).rejects.toMatchObject({ details: { reason: "not-a-person" } });
+    await memory.pin(owner, a.id);
+    await expect(memory.declinePin(owner, a.id)).rejects.toMatchObject({ details: { reason: "not-suggested" } });
+    await expect(memory.declinePin(owner, "mem_none")).rejects.toMatchObject({ details: { reason: "not-found" } });
+  });
+
+  it("offers nothing on counters it cannot read, and says why", async () => {
+    const { memory, dir } = await qualifying();
+    await writeFile(join(dir!, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, `${WORKSPACE}.json`), "{damaged");
+    const offered = await memory.pinSuggestions(owner, MEMORY_PROMOTION_DEFAULTS);
+    // A stable sentence for anyone who reads the digest; the detail, with its path, stays here.
+    expect(offered).toEqual({
+      suggestions: [],
+      unknown: MEMORY_SUGGESTIONS_UNKNOWN,
+      cause: expect.stringContaining(dir!),
+    });
+    expect(offered.unknown).not.toContain(dir!);
   });
 });

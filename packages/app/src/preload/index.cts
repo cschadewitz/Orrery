@@ -408,6 +408,8 @@ const bridge: OrcaBridge = {
     accept: (params) => call("orca:memory.accept", params),
     reject: (params) => call("orca:memory.reject", params),
     undo: (params) => call("orca:memory.undo", params),
+    pin: (params) => call("orca:memory.pin", params),
+    declinePin: (params) => call("orca:memory.declinePin", params),
   },
   claims: {
     list: (params = {}) => call("orca:claims.list", params),

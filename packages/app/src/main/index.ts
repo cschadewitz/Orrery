@@ -656,6 +656,11 @@ handle("orca:memory.digest", (params: Parameters<DaemonClient["memoryDigest"]>[0
 handle("orca:memory.accept", (params: Parameters<DaemonClient["memoryAccept"]>[0]) => client().memoryAccept(params));
 handle("orca:memory.reject", (params: Parameters<DaemonClient["memoryReject"]>[0]) => client().memoryReject(params));
 handle("orca:memory.undo", (params: Parameters<DaemonClient["memoryUndo"]>[0]) => client().memoryUndo(params));
+// A pin suggestion's answers (#1404): pin it, or decline it.
+handle("orca:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) => client().memoryPin(params));
+handle("orca:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
+  client().memoryDeclinePin(params),
+);
 handle("orca:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orca:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orca:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

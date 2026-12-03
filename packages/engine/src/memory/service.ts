@@ -89,6 +89,7 @@ import {
   type ExecutionStore,
   type MemoryAppendOptions,
   type MemoryJournal,
+  type MemoryPinDecline,
   type MemoryUsageLog,
   type UserMemoryHome,
 } from "@orca/store";
@@ -181,6 +182,38 @@ export interface MemoryPromotionResult {
   uncertain?: string[];
   /** Why it stopped before the end, when it did. */
   stopped?: string;
+}
+
+/**
+ * What a digest says when it cannot tell which notes to suggest pinning (#1404 part 2). One
+ * stable sentence: the error behind it can name daemon-local paths, so it never leaves the daemon.
+ */
+export const MEMORY_SUGGESTIONS_UNKNOWN = "the memory read counters could not be read";
+
+/** A note offered to a person to pin (#1404 part 2), with why and the counts behind it. */
+export interface MemoryPinSuggestionView {
+  readonly entry: MemoryEntry;
+  readonly reason: string;
+  readonly counts: MemoryCounts;
+}
+
+/**
+ * One of the promotion's two passes (#1404): whose view it reads, the notes it measures, and the
+ * notes it may move. The shared notes alone first, then a person's own over the shared ones held
+ * fixed, so a private note never decides a shared change.
+ */
+interface PromotionPass {
+  readonly reader: string | undefined;
+  readonly sees: (entry: MemoryEntry) => boolean;
+  readonly movable: (entry: MemoryEntry) => boolean;
+}
+
+function promotionPasses(person: string): PromotionPass[] {
+  const own = (entry: MemoryEntry) => entry.owner.kind === "user" && entry.owner.principal === person;
+  return [
+    { reader: undefined, sees: (entry) => entry.owner.kind === "shared", movable: () => true },
+    { reader: person, sees: (entry) => entry.owner.kind === "shared" || own(entry), movable: own },
+  ];
 }
 
 /** A pin's or unpin's options: its reason, redacted with `secrets` like an entry's text. */
@@ -376,26 +409,37 @@ export class MemoryService {
    * confirmations counted from the journal itself.
    */
   async countsFor(person: string | undefined): Promise<(entryId: string) => MemoryCounts> {
-    const sources: { events: MemoryEvent[]; usage: Awaited<ReturnType<MemoryUsageLog["read"]>> }[] = [
-      {
-        events: await this.journal.read(this.options.workspace),
-        usage: await this.journal.usage.read(this.options.workspace),
-      },
+    return (await this.evidenceFor(person)).counts;
+  }
+
+  /** The counters, and the pin suggestions a person declined (#1404 part 2), as `person` can see them. */
+  private async evidenceFor(person: string | undefined): Promise<{
+    counts: (entryId: string) => MemoryCounts;
+    declined: (entryId: string) => MemoryPinDecline | undefined;
+  }> {
+    const workspace = this.options.workspace;
+    const sources: { events: MemoryEvent[]; usage: MemoryUsageLog; id: string }[] = [
+      { events: await this.journal.read(workspace), usage: this.journal.usage, id: workspace },
     ];
     const home = person !== undefined ? await this.homeFor(person, false) : undefined;
-    if (home) sources.push({ events: await home.read(), usage: await home.usage.read(home.id) });
+    if (home) sources.push({ events: await home.read(), usage: home.usage, id: home.id });
     const confirmations: Record<string, number> = {};
     const reads: Record<string, { reads: number; lastRead: string }> = {};
+    const declines: Record<string, MemoryPinDecline> = {};
     for (const source of sources) {
       for (const [id, n] of Object.entries(memoryConfirmations(source.events)))
         confirmations[id] = (confirmations[id] ?? 0) + n;
-      Object.assign(reads, source.usage);
+      Object.assign(reads, await source.usage.read(source.id));
+      Object.assign(declines, await source.usage.declines(source.id));
     }
-    return (entryId) => {
-      const read = reads[entryId];
-      const confirmed = confirmations[entryId] ?? 0;
-      if (!read && !confirmed) return NO_MEMORY_COUNTS;
-      return { reads: read?.reads ?? 0, ...(read ? { lastRead: read.lastRead } : {}), confirmations: confirmed };
+    return {
+      counts: (entryId) => {
+        const read = reads[entryId];
+        const confirmed = confirmations[entryId] ?? 0;
+        if (!read && !confirmed) return NO_MEMORY_COUNTS;
+        return { reads: read?.reads ?? 0, ...(read ? { lastRead: read.lastRead } : {}), confirmations: confirmed };
+      },
+      declined: (entryId) => declines[entryId],
     };
   }
 
@@ -454,32 +498,84 @@ export class MemoryService {
     const moved: MemoryPromotionMove[] = [];
     const suggestions: MemoryPinSuggestion[] = [];
     const now = this.clock.isoNow();
-    const own = (entry: MemoryEntry) => entry.owner.kind === "user" && entry.owner.principal === person;
-    const passes: {
-      reader: string | undefined;
-      sees: (entry: MemoryEntry) => boolean;
-      movable: (entry: MemoryEntry) => boolean;
-    }[] = [
-      { reader: undefined, sees: (entry) => entry.owner.kind === "shared", movable: () => true },
-      { reader: person, sees: (entry) => entry.owner.kind === "shared" || own(entry), movable: own },
-    ];
-    for (const pass of passes) {
-      let plan: ReturnType<typeof planPromotion>;
-      let entries: MemoryEntry[];
+    for (const pass of promotionPasses(person)) {
+      let planned: Awaited<ReturnType<MemoryService["planPass"]>>;
       try {
         // Read after the pass before it wrote: the shared core as it now stands.
-        entries = (await this.entriesFor(pass.reader)).filter(pass.sees);
-        const counts = await this.countsFor(pass.reader);
-        plan = planPromotion(entries, { now, settings, counts, movable: pass.movable });
+        planned = await this.planPass(pass, settings, now);
       } catch (error) {
         return { moved, suggestions, stopped: message(error) };
       }
-      suggestions.push(...plan.suggestions);
-      const byId = new Map(entries.map((entry) => [entry.id, entry]));
-      const stop = await this.applyMoves(plan.moves, byId, options, moved);
+      suggestions.push(...planned.plan.suggestions);
+      const stop = await this.applyMoves(planned.plan.moves, planned.byId, options, moved);
       if (stop) return { moved, suggestions, ...stop };
     }
     return { moved, suggestions };
+  }
+
+  /** One of the promotion's passes, planned over the journal as it stands now. */
+  private async planPass(pass: PromotionPass, settings: MemoryPromotionSettings, now: string) {
+    const entries = (await this.entriesFor(pass.reader)).filter(pass.sees);
+    const { counts, declined } = await this.evidenceFor(pass.reader);
+    const plan = planPromotion(entries, { now, settings, counts, declined, movable: pass.movable });
+    return { plan, byId: new Map(entries.map((entry) => [entry.id, entry])) };
+  }
+
+  /**
+   * The notes that qualify for the pinned core but are a person's to pin (#1404 part 2), as
+   * `actor`'s person would be offered them now under `settings`: the same two passes the
+   * promotion makes, planned and not applied. Only a person is offered any, since only a person
+   * pins. Counters that cannot be read are unknown: no suggestions, `unknown` says so in a
+   * stable sentence safe to show anyone who reads the digest, and `cause` keeps the detail (which
+   * can name daemon-local paths) for the daemon's own diagnostics only: never sent.
+   */
+  async pinSuggestions(
+    actor: MutationActor,
+    settings: MemoryPromotionSettings,
+  ): Promise<{ suggestions: MemoryPinSuggestionView[]; unknown?: string; cause?: string }> {
+    this.open();
+    const person = this.personOf(actor);
+    if (person === undefined) return { suggestions: [] };
+    const now = this.clock.isoNow();
+    const suggestions: MemoryPinSuggestionView[] = [];
+    try {
+      for (const pass of promotionPasses(person)) {
+        const { plan, byId } = await this.planPass(pass, settings, now);
+        for (const suggestion of plan.suggestions) {
+          const entry = byId.get(suggestion.entryId);
+          if (entry) suggestions.push({ entry, reason: suggestion.reason, counts: suggestion.counts });
+        }
+      }
+    } catch (error) {
+      return {
+        suggestions: [],
+        unknown: MEMORY_SUGGESTIONS_UNKNOWN,
+        cause: error instanceof Error ? error.message : String(error),
+      };
+    }
+    return { suggestions };
+  }
+
+  /**
+   * A person declines a pin suggestion (#1404 part 2): it is not suggested or pinned by the policy
+   * again until later work confirms the note once more. Kept beside the note's journal with its
+   * read counter, never in the journal: it changes no entry. Only a person, over a note they may
+   * change.
+   */
+  async declinePin(actor: MutationActor, entryId: string): Promise<void> {
+    const person = this.requirePerson(actor);
+    const target = await this.find(entryId);
+    this.mayChangeOwner(person, target.owner, entryId);
+    if (target.entry?.status !== "active" || target.entry.level !== "L1")
+      refuse("not-suggested", `entry ${entryId} is not an unpinned active note`, { entryId });
+    const { counts } = await this.evidenceFor(person);
+    const decline = { at: this.clock.isoNow(), confirmations: counts(entryId).confirmations };
+    const live = new Set(Object.keys((await this.journalState(target.journalId)).entries));
+    if (target.journalId.startsWith("home:")) {
+      const home = await this.openHome();
+      await home.usage.decline(home.id, entryId, decline, live);
+    } else await this.journal.usage.decline(target.journalId, entryId, decline, live);
+    this.changed([target.owner]);
   }
 
   /** Journal `moves` in order into `moved`; on a stop, why, and what could not be read back. */

@@ -183,7 +183,9 @@ export type MethodName =
   | "memory.digest"
   | "memory.accept"
   | "memory.reject"
-  | "memory.undo";
+  | "memory.undo"
+  | "memory.pin"
+  | "memory.declinePin";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -238,6 +240,8 @@ export interface Handlers {
   "memory.accept": (params: MemoryAcceptParams) => Answer<MemoryEntryResult>;
   "memory.reject": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
+  "memory.pin": (params: import("@orca/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
+  "memory.declinePin": (params: { id: string }) => Answer<import("@orca/protocol").MemoryDeclinePinResult>;
 }
 
 export interface BridgeCall {
@@ -788,6 +792,8 @@ const defaults: Handlers = {
   "memory.accept": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.reject": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
 };
 
 /** A fake `window.orca`. Nothing is installed until `install()` is called. */
@@ -888,6 +894,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       accept: (params) => call("memory.accept", params) as Promise<BridgeResult<MemoryEntryResult>>,
       reject: (params) => call("memory.reject", params) as Promise<BridgeResult<MemoryForgetResult>>,
       undo: (params) => call("memory.undo", params) as Promise<BridgeResult<MemoryForgetResult>>,
+      pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
+      declinePin: (params) =>
+        call("memory.declinePin", params) as Promise<BridgeResult<import("@orca/protocol").MemoryDeclinePinResult>>,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

@@ -231,7 +231,9 @@ name and the consolidation run that made it.
   note the policy made active in the last seven days has Undo while it still applies. Reject and
   undo ask you to confirm first, with Keep focused and `Esc` keeping the note. The app reads the
   digest when Attention opens and again when memory changes, and says so. A daemon that serves
-  the digest but not the answers shows it with the controls disabled.
+  the digest but not the answers shows it with the controls disabled. Notes suggested for the
+  pinned core (see Promotion) are listed below with their counts, each with Pin and Not now;
+  both can be taken back, so neither asks to confirm.
 - **Undo.** `orca memory undo <id>` forgets a note the policy admitted, while it is still active
   as the policy admitted it (not since replaced or forgotten). Once undone, the digest still
   lists it, without its text, to whoever it was shown to before. A note a person made active
@@ -279,8 +281,19 @@ The rules, in order:
    confirmed at least `pinConfirmations` times (2) is pinned by the policy only when its kind is in
    `pinKinds` (none by default), a person stated or confirmed it, and it fits every core that
    would hold it. An inferred note is never pinned by the policy, and neither is a note about a
-   person. Any other note that qualifies is a suggestion in the consolidation's output, for a
-   person to pin with `orca memory pin`. Pinning never unpins another note.
+   person. Any other note that qualifies is a suggestion, for a person to pin. Pinning never
+   unpins another note.
+
+**Suggestions.** The digest (`orca memory digest`, and Attention's Memory section in the app)
+lists the notes suggested for the pinned core, each with why and its counts, worked out when the
+digest is read with the live rules: the same two passes, planned and not applied. Only a person
+is offered any, since only a person pins. Answer one with **Pin** (`orca memory pin <id>`) or
+**Not now** (`orca memory decline-pin <id>`). A declined note is neither suggested nor pinned by
+the policy again until later work confirms it once more. The decline is kept beside the journal
+with the read counters (when, and the note's confirmations then), never in the journal, so no
+entry changes; forgetting the note drops it. When the counters cannot be read the digest says
+so, in one fixed sentence that names no file, instead of suggesting anything. An older daemon that rewrites the counters file drops the
+declines it does not know, and the suggestions come back.
 
 Each move stays within its note's audience. The rules run twice: first over the shared notes
 alone, with only shared counts, so a person's private notes never decide a change to a shared
@@ -327,6 +340,11 @@ on, and a `--read-only` daemon lists the two reads only.
 
 Protocol 2.17 adds `memory.digest` (a read) and `memory.accept`, `memory.reject` and
 `memory.undo` (writes, a person only), listed and refused the same way.
+
+Protocol 2.20 adds `suggestions` and `suggestionsUnknown` to the digest (optional fields an
+older client strips) and `memory.declinePin` (a write, a person only), listed and refused the
+same way. The app offers Pin and Not now only to a daemon that lists `memory.pin` and
+`memory.declinePin`.
 
 `memory.changed` carries only `subscriptionId` and a time. A subscriber hears of a change only
 when it touched an entry they can see: a shared entry, or one of their own person's. A change to
