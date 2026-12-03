@@ -371,6 +371,111 @@ or a turn timeout, interrupts Claude; a turn that has not ended within the agent
 and results, and its to-do list (as a plan) show in the run like any other agent's. Errors name
 what happened, never text Claude printed.
 
+### Faster starts with prewarmed processes
+
+Each session waits for Claude Code to start, load its config, check the sign-in and register
+its tools before the first message. An agent can ask ORCA to do that ahead of time:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      prewarm: 1   # spare Claude Code processes kept for this agent, 0 to 4; left out: 0 (off)
+```
+
+With `prewarm: N`, ORCA starts up to N spare Claude Code processes for the agent after its
+first session opens, and a later session takes one instead of starting its own. Each spare holds
+about 250 MB of memory while it waits, so keep N small; one is enough for workflows that run
+short Claude steps one after another. Spares of an agent with no session for 10 minutes are
+closed, and started again with its next session. A spare that dies is not replaced until a
+session asks again, and after three failed starts or refused hand-overs in a row the agent's
+sessions just start cold.
+
+A spare is only ever given to a session with exactly the same setup: the same agent, Claude
+Code executable and version, environment, settings sources, sandbox and ORCA settings. When the
+agent's setup changes, its old spares are closed. A session never takes a spare, and starts its
+own Claude Code as before, when it resumes an earlier session, runs on an SSH host, is a
+typed step (`output`, whose schema Claude Code takes only at start), keeps file checkpoints
+(`fileCheckpoints: on`, also start-only), has MCP
+servers, was delivered secrets, or loads the `project` or `local` settings sources (the
+workspace's own Claude settings).
+
+What a spare can do before a session takes it: nothing. ORCA registers stand-ins for its
+permission hook and tool checks that refuse every tool call until a session hands over its own
+decisions, and the spare is sent no work until then. With `nativeToolHook: experimental` ORCA
+attests the spare's process (see below) before it is handed over, as it attests a cold one. If
+Claude Code refuses the hand-over (for example a folder it cannot take), the spare is let go
+and the session starts cold; no prompt ran in the spare. The daemon log says how long each
+session took to be ready and whether it was prewarmed (`Claude Code session ready`, with
+`prewarmed` and `readyMs`).
+
+### Restoring a step's edits
+
+With `claudeCode.fileCheckpoints: on` Claude Code keeps a copy of each file before its edit
+tools (Edit, Write, NotebookEdit) change it. Every turn's message goes to Claude Code under an
+id ORCA picks and records on `agent.turn.started` before the prompt is sent, so the run log
+knows where each step started even if ORCA stops mid-turn. ORCA also reads each file an edit
+tool is about to change and has changed, and records its digest (`agent.file.observed`)
+before the edit runs and before Claude sees the result.
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      fileCheckpoints: on
+```
+
+Reviewing an interrupted step (`orca recovery review`, or **Mark to run again** / **Abandon the
+run** in the app) never touches a file. Restoring is its own action, for a step that started,
+did not finish, and has nothing started after it:
+
+```sh
+orca recovery restore-files <run> <step> --exclusive [--json]
+```
+
+or **Restore Claude's edits** in the app's recovery section (`runs.restoreFiles`).
+
+Claude Code puts the files back **in place**, and nothing ORCA holds (the run lease included)
+keeps another editor, a person or a tool, out of the workspace. So a restore runs only when you
+state that nothing else is editing those files until it ends: `--exclusive` on the command line,
+the confirmation in the app, `exclusive: true` on the method. Without it nothing is restored.
+ORCA does not protect against an edit made while the restore runs: it narrows the window, but
+such an edit may be overwritten without ORCA noticing.
+
+ORCA opens the step's Claude Code session again (resumed, required, with no MCP servers and no
+turn) and:
+
+1. asks Claude Code which files winding back to the step's first turn would put back;
+2. reads each of them. Claude Code winds back all of them or none, so unless every file still
+   holds exactly what Claude's last edit left (by its recorded digest), nothing is restored
+   and nothing is recorded. A file you or anything else changed since, or one ORCA never saw
+   an edit of, keeps its content, and the answer says which file stopped it;
+3. records `step.files.restore.started`, then reads each file once more, at the handoff. A
+   file that changed in between withdraws the restore (`withdrawn`, recorded): Claude Code is
+   not asked, the change survives, and you may restore again once the files are Claude's;
+4. asks Claude Code to wind back, then reads each file again and records `step.files.restored`:
+   a file is `restored` only when it holds what it held before the step's first edit of it (or
+   is gone again, if the step created it), and `unconfirmed` otherwise, whatever Claude Code
+   answered. These readings say which bytes are there afterwards, not what happened on the way:
+   `restored` does not prove that nobody edited the file during the restore, since an edit
+   Claude Code then overwrote leaves the same bytes. Only an edit whose bytes are still there
+   shows, as `unconfirmed`. Links Claude Code left alone are counted (`skippedLinks`).
+
+The outcome is `restored`, `partial` (some files confirmed, some not), `failed` (Claude Code
+refused, and every file is still as Claude left them), `uncertain` (Claude Code's answer was
+lost, or the files are in neither state) or `withdrawn`. Claude Code is asked at most once per
+step attempt: once `started` is recorded, a lost answer or a failed write of the outcome
+leaves the step's restore `started`, and ORCA refuses to ask again; check the files yourself.
+Restoring into a staging copy for comparison, rather than in place, is not offered yet.
+
+What no checkpoint holds is said, not hidden: files a shell command (Bash) or an MCP tool
+changed are never put back, and the restore lists those calls of the step (`notRestored`, with
+the command when the log kept it). Git-level rollback is not done. Off by default, since the
+copies cost disk and time on every edit; an agent over ACP, or whose Claude Code runs on an SSH
+host, refuses the setting, since ORCA could not read the files there.
+
 ### Typed step results
 
 A workflow step with `output` ([typed step results](../WORKFLOWS.md#typed-step-results-output),
@@ -522,6 +627,34 @@ on any other model, fails the turn and stops the session, so it is never shown a
 Picking **Retry** only lets the fallback model take the turn. The fallback model's own refusals
 still end the turn, and every tool call it makes goes through your permission rules, the judge
 and ORCA's tool hook exactly as before: the person's pick is not a permission for anything.
+
+### The judge on this route
+
+With the plain-language rule judge set up and turned on ([plain-language-rules.md](../plain-language-rules.md)),
+its experimental kinds reach this route too (#1146, #1147, #1149), as advice only. Each is off
+until you turn it on in `review.plainRules.experimental.kinds` and grant it. The judge's view is
+shown on the ask card and you answer: on this route it never allows a call, saves a standing
+grant, or tells Claude to remember anything, and it is not asked about a call a typed `deny` or
+`ask` rule holds.
+
+- **`networkHosts`**: Claude's `WebFetch` of an `http` or `https` URL, which your rules ask about
+  only because nothing allows it, is judged against your rules with `network`. The judge is shown
+  the host and the protocol, never the path, the query or what Claude asked the page for. A view
+  of the host alone says nothing about what the URL sends or where a redirect leads, so you
+  decide. `WebSearch` is not judged.
+- **`mcpCalls`**: a call to a tool on one of the agent's own `mcpServers` is judged against a
+  rule naming that server and tool in `mcp`. Only a server Claude reports as one ORCA registered
+  in process (`source: "sdk"`), under a name ORCA registered, is judged; a server from your
+  Claude Code settings, a plugin or a project file goes to you with no judge's view. Where a call
+  is routed says nothing about what the tool does, so you decide.
+- **`edits`** and **`commands`**: the judge's view of a write to an existing file in the
+  workspace (by its path alone) or of a command.
+
+A judge's allow on this route waits for ORCA to bound the operation itself (for a fetch, what is
+sent and where it may redirect; for an MCP tool, what the tool may do).
+
+Reads Claude makes itself are not judged here: Claude, not ORCA, opens the file.
+No judge is asked for a session whose Claude runs on an SSH host.
 
 ### ORCA's tool hook
 

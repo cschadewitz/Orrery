@@ -99,6 +99,7 @@ import {
   RUNS_RECOVER_METHOD,
   RUNS_RECOVERY_METHOD,
   RUNS_RESUME_METHOD,
+  RUNS_RESTORE_FILES_METHOD,
   RUNS_REVIEW_EFFECT_METHOD,
   RUNS_START_METHOD,
   ResponseMessageSchema,
@@ -109,6 +110,7 @@ import {
   RunsRecoverResultSchema,
   RunsRecoveryResultSchema,
   RunsResumeResultSchema,
+  RunsRestoreFilesResultSchema,
   RunsReviewEffectResultSchema,
   RunsStartResultSchema,
   WORKFLOWS_GET_METHOD,
@@ -178,6 +180,8 @@ import {
   type RunsRecoverResult,
   type RunsRecoveryParams,
   type RunsRecoveryResult,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
   type RunsResumeParams,
   type RunsResumeResult,
   type RunsReviewEffectParams,
@@ -617,6 +621,11 @@ export class DaemonClient {
   /** Record a person's review of a step whose side effect is uncertain: run it again, or abandon it. */
   runsReviewEffect(params: RunsReviewEffectParams): Promise<RunsReviewEffectResult> {
     return this.call(RUNS_REVIEW_EFFECT_METHOD, params, RunsReviewEffectResultSchema);
+  }
+
+  /** Restore an interrupted step's files to its Claude Code file checkpoint (#1139). */
+  runsRestoreFiles(params: RunsRestoreFilesParams): Promise<RunsRestoreFilesResult> {
+    return this.call(RUNS_RESTORE_FILES_METHOD, params, RunsRestoreFilesResultSchema);
   }
 
   /**

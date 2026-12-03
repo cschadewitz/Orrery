@@ -63,9 +63,15 @@ describe("#701 judge.status model", () => {
     await credentials.issue({
       principal: "casey",
       preset: "owner",
-      disclosures: [plainRuleDisclosureQuery(judge)!, plainRuleDisclosureQuery(judge, "mcp")!],
+      disclosures: [
+        plainRuleDisclosureQuery(judge)!,
+        plainRuleDisclosureQuery(judge, "mcp")!,
+        plainRuleDisclosureQuery(judge, "network")!,
+      ],
     });
-    const config = { review: { plainRules: { judge, experimental: { kinds: { mcpCalls: true, edits: true } } } } };
+    const config = {
+      review: { plainRules: { judge, experimental: { kinds: { mcpCalls: true, edits: true, networkHosts: true } } } },
+    };
     const status = judgeStatus({
       config,
       auth: { mode: "token", principal: "casey", principals: credentials.currentForPrincipal("casey") },
@@ -77,6 +83,7 @@ describe("#701 judge.status model", () => {
       { kind: "edits", enabled: true, granted: false },
       { kind: "mcpCalls", enabled: true, granted: true },
       { kind: "commands", enabled: false, granted: false },
+      { kind: "networkHosts", enabled: true, granted: true },
     ]);
     // A grant for another destination is no grant for this one.
     const moved = { review: { plainRules: { judge: { ...judge, destination: "https://other.invalid/v1/messages" } } } };

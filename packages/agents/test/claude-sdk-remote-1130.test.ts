@@ -9,7 +9,7 @@
  * `--version` and `auth status`, so no account and no model are involved.
  */
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +37,36 @@ let ws: string;
 let sshLog: string;
 let host: SshHost;
 const sessions: AgentSession[] = [];
+/**
+ * Every launch and stop a test started, each the leader of its own process group: what a test
+ * left running (a launch still ending, its watchdog, a command a failed assertion never stopped)
+ * would otherwise go on writing state under `dir` while it is removed.
+ */
+const started: ChildProcess[] = [];
+function track(c: ChildProcess): ChildProcess {
+  started.push(c);
+  return c;
+}
+/** Kill each started group and wait (bounded) for its leader to be gone. */
+async function endStarted(): Promise<void> {
+  await Promise.all(
+    started.splice(0).map(async (c) => {
+      const gone =
+        c.exitCode !== null || c.signalCode !== null
+          ? Promise.resolve()
+          : new Promise<void>((r) => c.once("exit", () => r()));
+      c.stdin?.destroy();
+      try {
+        // The group outlives its leader when the leader was killed alone: kill it regardless.
+        process.kill(-c.pid!, "SIGKILL");
+      } catch {
+        // ESRCH: nothing of the group is left.
+      }
+      await Promise.race([gone, new Promise((r) => setTimeout(r, 5_000))]);
+      await until(() => Promise.resolve(c.pid === undefined || !groupAlive(c.pid)), 5_000).catch(() => undefined);
+    }),
+  );
+}
 
 const SIGNED_IN = `echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}'; exit 0`;
 const SIGNED_OUT = `echo '{"loggedIn":false}'; exit 0`;
@@ -88,7 +118,8 @@ exec env -i PATH="${join(dir, "remote-bin")}:/usr/bin:/bin" HOME="${dir}" bash -
 });
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((s) => s.close()));
-  await rm(dir, { recursive: true, force: true });
+  await endStarted();
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 const agent = { id: "claude-sdk", command: "claude", env: {} as Record<string, string> };
@@ -188,7 +219,9 @@ describe("the remote command line (#1130)", () => {
     const child = spawn("bash", ["-c", script], {
       env: { PATH: process.env.PATH ?? "", HOME: dir },
       stdio: ["pipe", "ignore", "ignore"],
+      detached: true,
     });
+    track(child);
     child.stdin.write(claudeSdkRemoteEnvInput({}));
     return child;
   }
@@ -263,10 +296,12 @@ describe("the remote command line (#1130)", () => {
   it("keeps claude while the heartbeat arrives, and stops it a grace after its input ends", async () => {
     const t = claudeSdkRemoteToken();
     const pids = join(dir, "pids");
-    const child = launch(t, stubborn(pids), { intervalMs: 300, timeoutS: 1, graceS: 1 });
+    // A timeout well above the beat, so a runner that stalls this process for a moment does not
+    // look like a lost heartbeat; the wait still spans more than the timeout.
+    const child = launch(t, stubborn(pids), { intervalMs: 300, timeoutS: 3, graceS: 1 });
     const [shell, sleeper] = await pidsIn(pids);
     const beat = setInterval(() => child.stdin.write("ORCA-CLAUDE-SDK-PING\n"), 300);
-    await new Promise((r) => setTimeout(r, 2_500));
+    await new Promise((r) => setTimeout(r, 4_500));
     clearInterval(beat);
     expect(alive(shell) && alive(sleeper)).toBe(true);
     child.stdin.end();
@@ -338,7 +373,9 @@ exec ${realGrep} "$@"
     const child = spawn("bash", ["-c", script], {
       env: { PATH: `${bin}:${process.env.PATH ?? ""}`, HOME: dir },
       stdio: ["pipe", "ignore", "ignore"],
+      detached: true,
     });
+    track(child);
     child.stdin.write(claudeSdkRemoteEnvInput({}));
     const exited = new Promise<number | null>((r) => child.once("exit", (code, signal) => r(signal ? 128 : code)));
     await until(async () => (await readFile(held).catch(() => undefined)) !== undefined);
@@ -350,7 +387,9 @@ exec ${realGrep} "$@"
       const c = spawn("bash", ["-c", claudeSdkRemoteStopScript(t)], {
         env: { PATH: process.env.PATH ?? "", HOME: dir },
         stdio: "ignore",
+        detached: true,
       });
+      track(c);
       c.once("exit", (code) => r(code));
     });
 
@@ -479,6 +518,9 @@ exec ${realGrep} "$@"
     const pids = join(dir, "pids");
     const child = launch(t, stubborn(pids));
     const [shell, sleeper] = await pidsIn(pids);
+    // The launch records `running` only once it has seen its command start, which can be after
+    // the command wrote its pids: the record is spoiled after that write, never before it.
+    await until(async () => (await stateOf(t).catch(() => "")).startsWith("running "));
     await writeFile(join(stateDir(), `${t}.state`), "garbage");
     expect(await stop(t)).toBe(6);
     expect(alive(shell) || alive(sleeper)).toBe(false);
@@ -713,7 +755,7 @@ describe("the bridge for a remote workspace (#1130)", () => {
   });
 });
 
-async function until(check: () => Promise<boolean>, ms = 5_000): Promise<void> {
+async function until(check: () => Promise<boolean>, ms = 10_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await check())) {
     if (Date.now() > end) throw new Error("condition not reached");
@@ -734,6 +776,21 @@ function markedBy(token: string): number[] {
     }
   }
   return found;
+}
+
+/** Whether any process of group `pgid` is still running (zombies left aside). */
+function groupAlive(pgid: number): boolean {
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const stat = readFileSync(`/proc/${entry}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      if (fields[0] !== "Z" && Number(fields[2]) === pgid) return true;
+    } catch {
+      // gone
+    }
+  }
+  return false;
 }
 
 /** Running, not a zombie waiting for a parent that does not reap (a container's init). */
