@@ -91,7 +91,8 @@ export function consolidationSettings(
   admitted?: AdmittedMemory,
 ): MemoryConsolidationSettings | undefined {
   const now = live?.consolidate;
-  if (!now?.enabled) return undefined;
+  // Paused learning (#1403) stops consolidation and admission, and leaves memory on.
+  if (!now?.enabled || live?.learningPaused === true) return undefined;
   const then = admitted ? admitted.memory?.consolidate : now;
   if (!then?.enabled) return undefined;
   return {
@@ -287,21 +288,38 @@ export function memoryConsolidateExecutor(
           dropped: check.dropped.length,
         });
       try {
+        // Under the journal's lock, just before each write: still wanted, by the admitted and the
+        // live configuration both (learning not paused), and still for the same place.
+        const guard = () => {
+          if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "the consolidation was cancelled");
+          if (!source!.settings(admitted))
+            throw new OrcaError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
+          if (!samePlace(source!.place(admitted), place))
+            throw new OrcaError("RUN_STATE", "memory's place changed before the write");
+        };
         const written = await source!.memory.consolidate(programRunId, place, check, {
           agentId: answer!.producedBy.agentId ?? MEMORY_CONSOLIDATOR_ROLE,
           consolidationRunId: ctx.run.id,
           key: evidence.evidence.key,
-          // Under the journal's lock, just before the write: still wanted, by the admitted and the
-          // live configuration both, and still for the same place.
-          guard: () => {
-            if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "the consolidation was cancelled");
-            if (!source!.settings(admitted))
-              throw new OrcaError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
-            if (!samePlace(source!.place(admitted), place))
-              throw new OrcaError("RUN_STATE", "memory's place changed before the write");
-          },
+          guard,
         });
-        return completed({ data: { ...written, dropped: [...check.dropped] } });
+        // Admission (#1403): what the policy admits becomes active now; the rest waits for a
+        // person. Stopped partway (learning paused meanwhile), what was not admitted waits too.
+        let admission: { admitted: string[]; waiting: { entryId: string; reason: string }[]; stopped?: string } = {
+          admitted: [],
+          waiting: [],
+        };
+        if (written.proposed.length)
+          try {
+            admission = await source!.memory.admit(
+              written.proposed,
+              { place, origins: new Map(evidence.evidence.items.map((item) => [item.id, item.origin])) },
+              { consolidationRunId: ctx.run.id, guard },
+            );
+          } catch (error) {
+            admission = { ...admission, stopped: error instanceof Error ? error.message : String(error) };
+          }
+        return completed({ data: { ...written, dropped: [...check.dropped], admission } });
       } catch (error) {
         return refused(error);
       }

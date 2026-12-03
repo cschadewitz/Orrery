@@ -11,6 +11,11 @@
  * - `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`
  *   (`memory.write`): a person's entries are active at once with trust `stated`; anyone else may
  *   only propose a shared entry, and may not change one.
+ * - 2.17 (#1403): `memory.digest` (`memory.read`): what the admission policy made active in a
+ *   period, with whether each can still be undone, and the proposals waiting for a person.
+ *   `memory.accept`, `memory.reject`, `memory.undo` (`memory.write`, a person only): accept a
+ *   proposal (active, trust `confirmed`, the person recorded; optionally in their own words),
+ *   reject one (forgotten), or undo an admission the policy made (forgotten).
  *
  * A place is named by kind only: the daemon fills in its workspace identity, and the repository
  * only as the workspace's configuration names it (`memory.repo`), never a string a caller sends.
@@ -39,14 +44,21 @@ export const MEMORY_SUPERSEDE_METHOD = "memory.supersede";
 export const MEMORY_PIN_METHOD = "memory.pin";
 export const MEMORY_UNPIN_METHOD = "memory.unpin";
 export const MEMORY_FORGET_METHOD = "memory.forget";
+export const MEMORY_DIGEST_METHOD = "memory.digest";
+export const MEMORY_ACCEPT_METHOD = "memory.accept";
+export const MEMORY_REJECT_METHOD = "memory.reject";
+export const MEMORY_UNDO_METHOD = "memory.undo";
 
-export const MEMORY_READ_METHODS = [MEMORY_LIST_METHOD, MEMORY_GET_METHOD] as const;
+export const MEMORY_READ_METHODS = [MEMORY_LIST_METHOD, MEMORY_GET_METHOD, MEMORY_DIGEST_METHOD] as const;
 export const MEMORY_WRITE_METHODS = [
   MEMORY_ADD_METHOD,
   MEMORY_SUPERSEDE_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_UNPIN_METHOD,
   MEMORY_FORGET_METHOD,
+  MEMORY_ACCEPT_METHOD,
+  MEMORY_REJECT_METHOD,
+  MEMORY_UNDO_METHOD,
 ] as const;
 export const MEMORY_METHODS = [...MEMORY_READ_METHODS, ...MEMORY_WRITE_METHODS] as const;
 
@@ -134,3 +146,46 @@ export const MemoryForgetResultSchema = z.object({
   asOf: z.string(),
 });
 export type MemoryForgetResult = z.infer<typeof MemoryForgetResultSchema>;
+
+const IsoTime = z.string().datetime({ offset: true });
+
+export const MemoryDigestParamsSchema = z
+  .object({
+    /** The period's start; default a week before `until`. */
+    since: IsoTime.optional(),
+    /** The period's end; default now. */
+    until: IsoTime.optional(),
+  })
+  .strict();
+export type MemoryDigestParams = z.infer<typeof MemoryDigestParamsSchema>;
+
+export const MemoryDigestResultSchema = z.object({
+  since: z.string(),
+  until: z.string(),
+  /** Notes the admission policy made active in the period; `entry` is absent once forgotten. */
+  admitted: z.array(
+    z.object({ entryId: z.string(), at: z.string(), entry: MemoryEntryViewSchema.optional(), undoable: z.boolean() }),
+  ),
+  /** Proposals waiting for a person. */
+  waiting: z.array(MemoryEntryViewSchema),
+  asOf: z.string(),
+});
+export type MemoryDigestResult = z.infer<typeof MemoryDigestResultSchema>;
+
+export const MemoryAcceptParamsSchema = z
+  .object({
+    id: EntryId,
+    /** The person's own wording: the accepted note is then replaced by it (trust `stated`). */
+    text: z.string().trim().min(1).max(4000).optional(),
+  })
+  .strict();
+export type MemoryAcceptParams = z.infer<typeof MemoryAcceptParamsSchema>;
+export type MemoryAcceptResult = MemoryEntryResult;
+
+export const MemoryRejectParamsSchema = z.object({ id: EntryId }).strict();
+export type MemoryRejectParams = z.infer<typeof MemoryRejectParamsSchema>;
+export type MemoryRejectResult = MemoryForgetResult;
+
+export const MemoryUndoParamsSchema = z.object({ id: EntryId }).strict();
+export type MemoryUndoParams = z.infer<typeof MemoryUndoParamsSchema>;
+export type MemoryUndoResult = MemoryForgetResult;

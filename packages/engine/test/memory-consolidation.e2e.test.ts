@@ -245,9 +245,14 @@ describe("the memory-consolidate workflow", () => {
     const log = JSON.stringify(await f.stores.events.readRange(f.launched[0]!));
     expect(log).toContain("Shared and shareable.");
     for (const hidden of ["My own private habit.", "Shared but private."]) expect(log).not.toContain(hidden);
-    const proposals = memoryEntries(await f.stores.memory!.state(WORKSPACE)).filter((e) => e.status === "proposed");
-    expect(proposals).toMatchObject([
+    // Two of the person's own corrections, kept narrow and private: the admission policy makes it
+    // active (#1403), as the policy's, still only inferred.
+    const learned = memoryEntries(await f.stores.memory!.state(WORKSPACE)).filter(
+      (e) => e.text === "Use pnpm, not npm.",
+    );
+    expect(learned).toMatchObject([
       {
+        status: "active",
         text: "Use pnpm, not npm.",
         owner: { kind: "user", principal: OWNER },
         visibility: "private",
@@ -256,6 +261,8 @@ describe("the memory-consolidate workflow", () => {
         origin: { kind: "agent", actor: "keeper", runId: f.launched[0] },
       },
     ]);
+    const activation = (await f.stores.memory!.read(WORKSPACE)).find((e) => e.type === "memory.activated");
+    expect(activation?.origin).toEqual({ kind: "policy", policy: "admission-v1", runId: f.launched[0] });
     // Caught up at the next start: this record already has its consolidation.
     await f.consolidator.catchUp();
     await f.consolidator.idle();
@@ -480,6 +487,7 @@ describe("the memory-consolidate workflow", () => {
 describe("consolidation's settings, admitted and live together", () => {
   const on = (extra: object = {}) => ({
     privateEntries: false,
+    learningPaused: false,
     briefTokens: 1500,
     search: false,
     marks: false,
@@ -497,6 +505,11 @@ describe("consolidation's settings, admitted and live together", () => {
     expect(consolidationSettings(on(), { memory: on() })).toBeDefined();
   });
 
+  it("is off while learning is paused, and memory stays on", () => {
+    expect(consolidationSettings(on({ learningPaused: true }))).toBeUndefined();
+    expect(consolidationSettings(on({ learningPaused: true }), { memory: on() })).toBeUndefined();
+  });
+
   it("is never wider than either: the record's bound, the repository", () => {
     const small = on({ consolidate: { enabled: true, workflow: "memory-consolidate", evidenceChars: 8_000 } });
     expect(consolidationSettings(small, { memory: on() })).toMatchObject({ evidenceChars: 8_000 });
@@ -508,5 +521,112 @@ describe("consolidation's settings, admitted and live together", () => {
       memorySessionPlace(WORKSPACE),
     );
     expect(consolidationPlace(WORKSPACE, repo(a))).toEqual(memorySessionPlace(WORKSPACE, a));
+  });
+});
+
+describe("admission after consolidation (#1403)", () => {
+  const place = memorySessionPlace(WORKSPACE);
+  const briefed = async (f: Awaited<ReturnType<typeof fixture>>, runId: string) =>
+    // No brief at all is nothing to tell.
+    JSON.stringify(await f.memory.briefForRun(runId, place, { allowPrivate: true, budgetTokens: 1500 })) ?? "";
+  const one = (answers: string[]) => ({ ...pnpm(answers.slice(0, 1)), text: "Prefer pnpm." });
+
+  it("lists an admitted note in the digest, undoes it from there, and it is gone from the next brief", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    answer.current = () => [pnpm(answers)];
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    const digest = await f.memory.digest(owner);
+    expect(digest.admitted).toMatchObject([{ entry: { text: "Use pnpm, not npm." }, undoable: true }]);
+    expect(digest.waiting).toEqual([]);
+    const { entryId } = digest.admitted[0]!;
+    expect(await briefed(f, request.programRunId!)).toContain("Use pnpm, not npm.");
+    expect(await f.memory.undo(owner, entryId)).toMatchObject({ forgotten: true });
+    expect(await briefed(f, request.programRunId!)).not.toContain("Use pnpm, not npm.");
+    expect((await f.memory.digest(owner)).admitted).toEqual([{ entryId, at: expect.any(String), undoable: false }]);
+    await expect(f.memory.undo(owner, entryId)).rejects.toThrow(/no memory entry/);
+  });
+
+  it("queues a note on one source; accepted in Attention it is confirmed, with who accepted it", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    answer.current = () => [one(answers)];
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    const [waiting] = (await f.memory.digest(owner)).waiting;
+    expect(waiting).toMatchObject({ text: "Prefer pnpm.", status: "proposed" });
+    expect((await f.memory.digest(owner)).admitted).toEqual([]);
+    // Undo is for the policy's admissions only.
+    await expect(f.memory.undo(owner, waiting!.id)).rejects.toThrow(/not admitted by the policy/);
+    expect(await f.memory.accept(owner, waiting!.id)).toMatchObject({ status: "active", trust: "confirmed" });
+    const activation = (await f.stores.memory!.read(WORKSPACE)).find((e) => e.type === "memory.activated");
+    expect(activation?.origin).toEqual({ kind: "person", actor: OWNER });
+    await expect(f.memory.undo(owner, waiting!.id)).rejects.toThrow(/not admitted by the policy/);
+    await expect(f.memory.accept(owner, waiting!.id)).rejects.toThrow(/not a proposal/);
+  });
+
+  it("accepts with the person's own wording, and rejects by forgetting", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    answer.current = () => [one(answers), { ...one(answers), text: "Something else entirely." }];
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    const [first, second] = (await f.memory.digest(owner)).waiting;
+    const edited = await f.memory.accept(owner, first!.id, { text: "Always use pnpm." });
+    expect(edited).toMatchObject({
+      text: "Always use pnpm.",
+      trust: "stated",
+      status: "active",
+      supersedes: [first!.id],
+    });
+    expect((await f.stores.memory!.state(WORKSPACE)).entries[first!.id]).toMatchObject({ status: "superseded" });
+    expect(await f.memory.reject(owner, second!.id)).toMatchObject({ forgotten: true });
+    expect((await f.stores.memory!.state(WORKSPACE)).forgotten[second!.id]).toBeDefined();
+    await expect(f.memory.reject(owner, edited.id)).rejects.toThrow(/not a proposal/);
+  });
+
+  it("queues a replacement, which replaces its note only when a person accepts it", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    const kept = await f.memory.add(owner, {
+      kind: "convention",
+      text: "Use npm.",
+      owner: "user",
+      place: { kind: "project", workspace: WORKSPACE },
+    });
+    answer.current = () => [{ ...pnpm(answers), action: "update", entry: kept.id }];
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    const [proposal] = (await f.memory.digest(owner)).waiting;
+    expect(proposal).toMatchObject({ replaces: kept.id, status: "proposed" });
+    expect((await f.stores.memory!.state(WORKSPACE)).entries[kept.id]!.status).toBe("active");
+    await f.memory.accept(owner, proposal!.id);
+    const state = await f.stores.memory!.state(WORKSPACE);
+    expect(state.entries[kept.id]).toMatchObject({ status: "superseded", supersededBy: proposal!.id });
+    expect(state.entries[proposal!.id]).toMatchObject({ status: "active", supersedes: [kept.id] });
+  });
+
+  it("admits nothing once learning is paused or consolidation turned off before the activation", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    answer.current = () => [pnpm(answers)];
+    const journal = f.stores.memory!;
+    const append = journal.append.bind(journal);
+    journal.append = (journalId, input, options) => {
+      if (input.type === "memory.activated") f.live.current = null;
+      return append(journalId, input, options);
+    };
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    expect((await f.orchestrator.getState(f.launched[0]!)).run.status).toBe("completed");
+    const entries = memoryEntries(await journal.state(WORKSPACE));
+    expect(entries).toMatchObject([{ text: "Use pnpm, not npm.", status: "proposed" }]);
+    expect((await journal.read(WORKSPACE)).some((e) => e.type === "memory.activated")).toBe(false);
   });
 });

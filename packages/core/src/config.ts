@@ -236,6 +236,11 @@ export const OrcaConfigSchema = z
          */
         marks: z.boolean().default(false),
         /**
+         * Pause learning (#1403): no consolidation and no admission while on, so nothing new is
+         * learned or made active; what memory holds is still read, briefed and searched.
+         */
+        learningPaused: z.boolean().default(false),
+        /**
          * Consolidation (#1402): after a request ends, a built-in workflow reads its record and
          * proposes notes for the person it worked for. It spends an agent turn per request, so it
          * is off unless the owner opts in. It runs only in the daemon that owns the workspace.

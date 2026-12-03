@@ -123,7 +123,7 @@ async function setup(options: { readOnly?: boolean; memory?: boolean; repo?: str
     });
     return changed;
   };
-  return { call, tokens, entry, stores, listen };
+  return { call, tokens, entry, stores, listen, service };
 }
 
 describe("memory methods", () => {
@@ -314,5 +314,100 @@ describe("memory.changed", () => {
     await vi.waitFor(() => expect(reader).toHaveLength(1));
     expect(Object.keys(reader[0]!).sort()).toEqual(["at", "subscriptionId"]);
     expect(reader[0]!.at).toBe(owner[5]!.at);
+  });
+});
+
+describe("admission's methods (#1403)", () => {
+  const OWNER_PERSON = "local-owner";
+
+  it("lists what waits, and the owner accepts, rejects and accepts in their own words; nobody else may", async () => {
+    const { call, tokens, entry } = await setup();
+    const proposed = entry(await call(tokens.reader, "memory.add", { kind: "convention", text: "Run lint first." }));
+    const other = entry(await call(tokens.reader, "memory.add", { kind: "lesson", text: "Flaky test in ci." }));
+    const third = entry(await call(tokens.reader, "memory.add", { kind: "convention", text: "Squash merges." }));
+    expect(proposed.status).toBe("proposed");
+    const digest = await call(tokens.owner, "memory.digest");
+    expect(digest.ok).toBe(true);
+    expect((digest.result!.waiting as MemoryEntry[]).map((e) => e.id)).toEqual([proposed.id, other.id, third.id]);
+    expect(digest.result!.admitted).toEqual([]);
+
+    // Only a person answers a proposal.
+    const refused = await call(tokens.reader, "memory.accept", { id: proposed.id });
+    expect(refused.ok).toBe(false);
+    expect(refused.error!.details!.reason).toBe("not-a-person");
+
+    const accepted = entry(await call(tokens.owner, "memory.accept", { id: proposed.id }));
+    expect(accepted).toMatchObject({ status: "active", trust: "confirmed" });
+    const reworded = entry(
+      await call(tokens.owner, "memory.accept", { id: third.id, text: `Squash merges, token ${SECRET}.` }),
+    );
+    expect(reworded).toMatchObject({ status: "active", trust: "stated", supersedes: [third.id] });
+    expect(reworded.text).not.toContain(SECRET);
+    const rejected = await call(tokens.owner, "memory.reject", { id: other.id });
+    expect(rejected.result).toMatchObject({ forgotten: true });
+    expect((await call(tokens.owner, "memory.get", { id: other.id })).ok).toBe(false);
+    // Undo is for the policy's own admissions only.
+    const undo = await call(tokens.owner, "memory.undo", { id: proposed.id });
+    expect(undo.ok).toBe(false);
+    expect(undo.error!.details!.reason).toBe("not-admitted");
+    expect((await call(tokens.owner, "memory.digest")).result!.waiting).toEqual([]);
+  });
+
+  it("undoes an admission the policy made, from the digest", async () => {
+    const { call, tokens, stores, service } = await setup();
+    const now = new Date().toISOString();
+    const id = "mem_admitted";
+    await stores.memory!.append(WORKSPACE, {
+      type: "memory.added",
+      origin: { kind: "agent", actor: "keeper", runId: "run_c" },
+      payload: {
+        entry: {
+          id,
+          kind: "convention",
+          owner: { kind: "user", principal: OWNER_PERSON },
+          place: { kind: "project", workspace: WORKSPACE },
+          text: "Use pnpm.",
+          sources: [
+            { kind: "event", ref: "ev_1" },
+            { kind: "event", ref: "ev_2" },
+          ],
+          trust: "inferred",
+          level: "L1",
+          status: "proposed",
+          visibility: "private",
+          validFrom: now,
+          supersedes: [],
+          copies: [],
+          origin: { kind: "agent", actor: "keeper", runId: "run_c" },
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    });
+    const origins = new Map([
+      ["ev_1", "person" as const],
+      ["ev_2", "person" as const],
+    ]);
+    expect(
+      await service.admit([id], { place: { workspace: WORKSPACE }, origins }, { consolidationRunId: "run_c" }),
+    ).toEqual({ admitted: [id], waiting: [] });
+    const digest = await call(tokens.owner, "memory.digest");
+    expect(digest.result!.admitted).toMatchObject([{ entryId: id, undoable: true, entry: { text: "Use pnpm." } }]);
+    // Another principal, who is nobody, sees no one's own notes in a digest.
+    expect((await call(tokens.reader, "memory.digest")).result!.admitted).toEqual([]);
+    expect((await call(tokens.owner, "memory.undo", { id })).result).toMatchObject({ forgotten: true });
+    expect((await call(tokens.owner, "memory.digest")).result!.admitted).toEqual([
+      { entryId: id, at: expect.any(String), undoable: false },
+    ]);
+    // Purged, its owner is still known: whom it was hidden from before does not learn of it now.
+    expect((await call(tokens.reader, "memory.digest")).result!.admitted).toEqual([]);
+  });
+
+  it("offers the digest on a read-only daemon, and none of the answers", async () => {
+    const { call, tokens } = await setup({ readOnly: true });
+    const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    const methods = hello.result!.methods as string[];
+    expect(methods).toContain("memory.digest");
+    for (const method of ["memory.accept", "memory.reject", "memory.undo"]) expect(methods).not.toContain(method);
   });
 });
