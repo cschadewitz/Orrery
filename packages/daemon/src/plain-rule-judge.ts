@@ -82,6 +82,7 @@ export type PlainRuleJudgeForSession =
         readonly edit?: JudgePermission;
         readonly mcp?: JudgePermission;
         readonly command?: JudgePermission;
+        readonly network?: JudgePermission;
       };
       /** Each class that was turned on but could not be prepared, and why. */
       readonly kindsUnavailable: readonly { readonly kind: KindSwitch; readonly reason: PlainRuleJudgeUnavailable }[];
@@ -89,7 +90,7 @@ export type PlainRuleJudgeForSession =
   | { readonly status: "unavailable"; readonly reason: PlainRuleJudgeUnavailable };
 
 /** The config's names for the experimental classes, and the class each one is. */
-const KIND_SWITCHES = { edits: "edit", mcpCalls: "mcp", commands: "command" } as const;
+const KIND_SWITCHES = { edits: "edit", mcpCalls: "mcp", commands: "command", networkHosts: "network" } as const;
 export type KindSwitch = keyof typeof KIND_SWITCHES;
 
 export interface PlainRuleJudgeSourceOptions {
@@ -190,7 +191,12 @@ export function plainRuleJudgeSource(opts: PlainRuleJudgeSourceOptions): PlainRu
       if (prepared.durableBudget !== true) return unavailable("budget-not-durable");
       // The experimental classes, each off unless the config turns it on, and each its own grant.
       const switches = plainRules?.experimental?.kinds ?? {};
-      const kinds: { edit?: JudgePermission; mcp?: JudgePermission; command?: JudgePermission } = {};
+      const kinds: {
+        edit?: JudgePermission;
+        mcp?: JudgePermission;
+        command?: JudgePermission;
+        network?: JudgePermission;
+      } = {};
       const kindsUnavailable: { kind: KindSwitch; reason: PlainRuleJudgeUnavailable }[] = [];
       for (const [name, actionClass] of Object.entries(KIND_SWITCHES) as [KindSwitch, keyof typeof kinds][]) {
         if (switches[name] !== true) continue;

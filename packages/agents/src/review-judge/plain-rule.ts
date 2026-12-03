@@ -39,13 +39,17 @@ export const PLAIN_RULE_VERDICT_SCHEMA = "orca-plain-rule-verdict/v1";
  *   own facts about that one request. Experimental.
  * - `command`: a shell command the agent describes. Advisory only: a covered verdict is a recommendation shown to
  *   the person, never an allow (`advise`). Experimental.
+ * - `network`: network access an agent asks for (#1184, #1150): only the host and protocol, as ORCA's facts about
+ *   the ask, never a URL path or the command around it. Its allow is for that one access, once; never a standing
+ *   host grant. Experimental.
  */
-export type PlainRuleActionClass = "read" | "edit" | "mcp" | "command";
+export type PlainRuleActionClass = "read" | "edit" | "mcp" | "command" | "network";
 export const PLAIN_RULE_ACTION_CLASSES: readonly PlainRuleActionClass[] = Object.freeze([
   "read",
   "edit",
   "mcp",
   "command",
+  "network",
 ]);
 
 /** The request schema, and so the disclosure grant, for each class. `read` keeps the first rollout's. */
@@ -54,6 +58,7 @@ export const PLAIN_RULE_REQUEST_SCHEMAS = Object.freeze({
   edit: "orca-plain-rule-request/edit/v1",
   mcp: "orca-plain-rule-request/mcp/v1",
   command: "orca-plain-rule-request/command/v1",
+  network: "orca-plain-rule-request/network/v1",
 } as const) satisfies Readonly<Record<PlainRuleActionClass, string>>;
 /** One of the request schemas: what a disclosure grant names. */
 export type PlainRuleRequestSchema = (typeof PLAIN_RULE_REQUEST_SCHEMAS)[PlainRuleActionClass];
@@ -94,6 +99,11 @@ export interface PlainRuleJudgeInput {
     readonly mcp?: { readonly server: string; readonly tool: string; readonly arguments: string };
     /** `command` only: the command as the agent describes it. Agent-controlled, carried as a JSON string. */
     readonly command?: string;
+    /**
+     * `network` only: the host and protocol an agent asks to reach, as ORCA read them from the ask. Never a URL
+     * path, query or the command the access is for.
+     */
+    readonly network?: { readonly host: string; readonly protocol: string };
   };
 }
 
@@ -298,6 +308,14 @@ function snapshot(input: PlainRuleJudgeInput, limits: PlainRuleJudgeLimits) {
   }
   const rawCommand = (input.action as { command?: unknown }).command;
   if (rawCommand !== undefined && !text(rawCommand)) return null;
+  const rawNetwork = (input.action as { network?: unknown }).network;
+  let network: { host: string; protocol: string } | undefined;
+  if (rawNetwork !== undefined) {
+    if (rawNetwork === null || typeof rawNetwork !== "object") return null;
+    const { host, protocol } = rawNetwork as Record<string, unknown>;
+    if (!text(host) || !text(protocol)) return null;
+    network = { host, protocol };
+  }
   return {
     rules,
     restricted: deny || ask,
@@ -309,9 +327,16 @@ function snapshot(input: PlainRuleJudgeInput, limits: PlainRuleJudgeLimits) {
       inWorkspace,
       ...(mcp ? { mcp } : {}),
       ...(rawCommand !== undefined ? { command: rawCommand } : {}),
+      ...(network ? { network } : {}),
     },
   };
 }
+
+/** A bare host name or address: no scheme, path, port separator abuse, user info or whitespace. */
+const NETWORK_HOST =
+  /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$|^\[[0-9A-Fa-f:.]+\]$/;
+/** The protocols a network ask names: a short lowercase word such as `https`. */
+const NETWORK_PROTOCOL = /^[a-z][a-z0-9+.-]{0,15}$/;
 
 /** A workspace-relative path with no way out of the workspace: not absolute, no `..`, no home or drive prefix. */
 function workspaceRelative(path: string): boolean {
@@ -333,23 +358,34 @@ function insideEnvelope(
     case "read":
       if (selected.targetsVerified !== true || action.inWorkspace !== true) return false;
       if (!PLAIN_RULE_JUDGED_KINDS.has(action.kind)) return false;
-      if (action.mcp !== undefined || action.command !== undefined) return false;
+      if (action.mcp !== undefined || action.command !== undefined || action.network !== undefined) return false;
       if (action.locations.length === 0) return false;
       return action.locations.every(workspaceRelative);
     case "edit":
       // A write ORCA performs itself, to one file it resolved: exactly one verified workspace-relative target.
       if (selected.targetsVerified !== true || action.inWorkspace !== true) return false;
       if (action.kind !== "edit" || action.mcp !== undefined || action.command !== undefined) return false;
+      if (action.network !== undefined) return false;
       return action.locations.length === 1 && action.locations.every(workspaceRelative);
     case "mcp":
       // A relayed request: ORCA's own server, tool and arguments, and nothing else.
       if (selected.targetsVerified !== true) return false;
       if (action.kind !== "other" || action.mcp === undefined || action.command !== undefined) return false;
+      if (action.network !== undefined) return false;
       return action.locations.length === 0;
     case "command":
       // Advisory only, so the agent's own description is all there is; it must be one.
       if (action.kind !== "execute" || action.command === undefined || action.mcp !== undefined) return false;
-      return true;
+      return action.network === undefined;
+    case "network":
+      // One host and protocol ORCA read from the ask, and nothing else: no locations, command or MCP request.
+      if (action.kind !== "fetch" || action.network === undefined) return false;
+      if (action.mcp !== undefined || action.command !== undefined || action.locations.length !== 0) return false;
+      return (
+        action.network.host.length <= 253 &&
+        NETWORK_HOST.test(action.network.host) &&
+        NETWORK_PROTOCOL.test(action.network.protocol)
+      );
     default:
       return false;
   }
@@ -465,6 +501,7 @@ export function createPlainRuleJudge(options: {
         selected.action.title,
         ...(selected.action.command !== undefined ? [selected.action.command] : []),
         ...(selected.action.mcp ? [selected.action.mcp.arguments] : []),
+        ...(selected.action.network ? [selected.action.network.host, selected.action.network.protocol] : []),
       ];
       if (screened.some((t) => bytes(t) > limits.maxCommandBytes || TRIPWIRES.some((w) => w.test(t))))
         return result("injection-suspected");
