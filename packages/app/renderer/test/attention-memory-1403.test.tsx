@@ -201,4 +201,61 @@ describe("memory in Attention", () => {
     );
     expect(await within(await section()).findByText("No notes waiting for you")).toBeTruthy();
   });
+  describe("bound to the grant it was read under", () => {
+    const regrant = (): void =>
+      act(() =>
+        fake.connect({
+          ...fake.connection,
+          authority: (fake.connection.authority ?? 0) + 1,
+          generation: (fake.connection.generation ?? 0) + 1,
+        }),
+      );
+    const otherNote = { ...proposal, id: "mem_other", text: "Another grant's note." };
+
+    it("hides the previous grant's notes and controls at once, while the new grant's digest is read", async () => {
+      mount();
+      await within(await section()).findByText(proposal.text);
+      const release = fake.hold("memory.digest");
+      fake.script({ "memory.digest": () => ({ ok: true, result: { ...DIGEST, waiting: [otherNote], admitted: [] } }) });
+      regrant();
+      // Gone in the same render as the move, wherever it was drawn.
+      expect(screen.queryByText(proposal.text)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+      // And still gone once the surface is back, while the new grant's read is held.
+      const memory = await section();
+      expect(within(memory).queryByText(proposal.text)).toBeNull();
+      expect(within(memory).queryByRole("button", { name: "Accept" })).toBeNull();
+      expect(within(memory).getByText("Reading the memory digest.")).toBeTruthy();
+      release();
+      expect(await within(memory).findByText(otherNote.text)).toBeTruthy();
+      expect(within(memory).queryByText(proposal.text)).toBeNull();
+    });
+
+    it("drops an answer that completes after the grant moved, rather than saying it under the new one", async () => {
+      mount();
+      const card = await cardOf(proposal.text);
+      const finish = fake.hold("memory.accept");
+      fake.script({
+        "memory.accept": () => ({ ok: true, result: { entry: { ...proposal, status: "active" }, asOf: AT } }),
+      });
+      fireEvent.click(within(card).getByRole("button", { name: "Accept" }));
+      const reads = digestReads();
+      // The same note under the new grant, so a stale outcome would have a card to land on.
+      regrant();
+      const memory = await section();
+      await within(memory).findByText(proposal.text);
+      await waitFor(() => expect(digestReads()).toBeGreaterThan(reads));
+      const after = digestReads();
+      await act(async () => {
+        finish();
+        await Promise.resolve();
+      });
+      expect(within(memory).queryByText("Accepted. It is in memory now.")).toBeNull();
+      // Its controls are the new grant's, not held by the old answer.
+      const accept = within(memory).getByRole("button", { name: "Accept" });
+      expect(accept.getAttribute("aria-disabled")).toBeNull();
+      // Nor does the old completion start a read of its own.
+      expect(digestReads()).toBe(after);
+    });
+  });
 });

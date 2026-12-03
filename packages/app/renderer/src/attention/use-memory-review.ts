@@ -3,10 +3,15 @@
  * subscription, and when the daemon says memory changed (`memory.changed`, sent only for a change
  * this caller can see). Answers go through the bridge one at a time per note, and the digest is
  * read again after each, so what is shown is always what the daemon holds.
+ *
+ * Bound to the grant it was read under (#882), like the Attention feed: the digest, the answers in
+ * flight and the last outcome belong to one grant and one subscription. When either moves, what
+ * the previous one read is hidden in the same render, before the new read returns, and an answer
+ * that completes afterwards is dropped rather than said under the new grant.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MemoryDigestResult } from "@orca/protocol";
-import { useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
+import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { acceptParams, memoryReviewSupport } from "./memory-review.js";
 
@@ -30,61 +35,80 @@ export interface MemoryReview {
   undo: (id: string) => void;
 }
 
+type Report = MemoryReview["report"];
+const NONE: ReadonlySet<string> = new Set();
+const OFF: MemoryReviewState = { phase: "off" };
+const LOADING: MemoryReviewState = { phase: "loading" };
+
 export function useMemoryReview(): MemoryReview {
   const connection = useConnection();
   const generation = useSubscriptionGeneration();
+  const authority = useAuthority();
   const stream = useNotifications();
   const bridge = window.orca.memory;
   const support = memoryReviewSupport(connection.methods);
   const readable = support.read && bridge !== undefined;
-  const [state, setState] = useState<MemoryReviewState>(readable ? { phase: "loading" } : { phase: "off" });
+  /** The grant and subscription everything below was read or answered under. */
+  const scope = `${authority ?? "refused"}#${generation}`;
+  const current = useRef(scope);
+  current.current = scope;
+
+  const [read, setRead] = useState<{ scope: string; state: MemoryReviewState } | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const [report, setReport] = useState<MemoryReview["report"]>(undefined);
-  const inFlight = useRef(new Set<string>());
+  const [pendingOf, setPendingOf] = useState<{ scope: string; ids: ReadonlySet<string> } | undefined>(undefined);
+  const [reportOf, setReportOf] = useState<{ scope: string; report: Report } | undefined>(undefined);
+  const inFlight = useRef({ scope, ids: new Set<string>() });
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
-    if (!readable) {
-      setState({ phase: "off" });
-      return;
-    }
+    if (!readable) return;
     let live = true;
     void bridge.digest({}).then((result) => {
-      if (!live) return;
-      setState(
-        result.ok
+      if (!live || current.current !== scope) return;
+      setRead({
+        scope,
+        state: result.ok
           ? { phase: "ready", digest: result.result }
           : { phase: "error", message: `${result.error.code}: ${result.error.message}` },
-      );
+      });
     });
     return () => {
       live = false;
     };
-  }, [readable, bridge, attempt, generation]);
+  }, [readable, bridge, attempt, scope]);
 
   useEffect(() => (readable ? stream.on("memory.changed", () => reload()) : undefined), [readable, stream, reload]);
 
   const answer = useCallback(
     (id: string, call: () => Promise<{ ok: boolean; error?: { message: string } }>, done: string) => {
-      if (inFlight.current.has(id)) return;
-      inFlight.current.add(id);
-      setPending(new Set(inFlight.current));
+      const started = current.current;
+      if (inFlight.current.scope !== started) inFlight.current = { scope: started, ids: new Set() };
+      const ids = inFlight.current.ids;
+      if (ids.has(id)) return;
+      ids.add(id);
+      setPendingOf({ scope: started, ids: new Set(ids) });
       void call().then((result) => {
-        inFlight.current.delete(id);
-        setPending(new Set(inFlight.current));
-        setReport(
-          result.ok
+        ids.delete(id);
+        // Answered under a grant or subscription that has since moved: not this one's to say.
+        if (current.current !== started) return;
+        setPendingOf({ scope: started, ids: new Set(ids) });
+        setReportOf({
+          scope: started,
+          report: result.ok
             ? { id, message: done, failed: false }
             : { id, message: `Nothing changed: ${result.error?.message ?? "the daemon refused it"}.`, failed: true },
-        );
+        });
         reload();
       });
     },
     [reload],
   );
 
+  // What another grant or subscription read is never shown, not even while this one's read runs.
+  const state = !readable ? OFF : read?.scope === scope ? read.state : LOADING;
+  const pending = pendingOf?.scope === scope ? pendingOf.ids : NONE;
+  const report = reportOf?.scope === scope ? reportOf.report : undefined;
   const canAnswer = support.answer && bridge !== undefined;
   return useMemo(
     () => ({
