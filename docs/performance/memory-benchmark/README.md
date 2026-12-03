@@ -606,13 +606,20 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     runs of its provider alone cost and no more than the runs with an agent of its provider
     did. It is an agreement of sums: what a proxy measured for one request's calls is not read
     ([CREDENTIALS.md](CREDENTIALS.md), "The proxies' spend").
-  - `no-cost-by-run` (cost) is named in every qualified report today. Its row, the split,
-    is that the cost of each run's requests is what the proxies measured for that run's
-    calls. The gate compares the cost of one configuration and arm with another's, and an
-    agreement of sums over the whole job does not show that: two arms whose costs were taken
-    for each other's add up to the same. A proxy keeps what the calls that were marked for
-    each request cost, and nothing reads that yet, so nothing judges the row, and no cost
-    qualifies.
+  - `no-cost-by-run` (cost) is named where each request's cost is not shown to be what the
+    job's proxies kept for the calls that named that request. The gate compares the cost of
+    one configuration and arm with another's, and an agreement of sums over the whole job
+    does not show that: two arms whose costs were taken for each other's add up to the same.
+    A proxy keeps what the calls that named each mark cost, and a run's backend names the run
+    and the request with every call. The row, the split, holds where each of the same
+    proxies left such a last state; every request of the report makes a mark no other makes,
+    and says it cost exactly what the proxies kept under that mark, in all; and nothing a
+    proxy measured is left over: none under a mark that is no request of the report, none at
+    the proxy of a provider the request's run has no agent of, none under no mark, and each
+    proxy's spend is the sum of what it kept under its marks. The request in a mark is the
+    one that was running when the call arrived at the gateway, by the word of the workflow's
+    account: it says when a call arrived and is no proof of what caused it
+    ([CREDENTIALS.md](CREDENTIALS.md), "What each run cost").
   - `no-provider-proxy` (cost) is named where the proxies are not shown to have been the
     providers' own, which hold a key, and not stand-ins, which hold none and whose calls no
     provider billed. The row holds where each proxy that is judged (the same ones as for the
@@ -625,14 +632,12 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   what from: a job, a run with an agent, what every run handed to the proxy of each provider
   it has an agent of, and that proxy's file among its evidence's. One that says its proxies'
   spend was compared has to show a job, a run with an agent, that file, and what every
-  request that was started in a run with an agent cost. One that says its proxies
-  were the providers' own has to show the first two and that file. One that does not is not a
-  valid report. And the row of the split holds in no valid report, since nothing judges it:
-  one that says it does, with or without the reason named, is not a valid report. No report
-  counts for the gate today, since no valid one has a cost that qualifies and the gate counts
-  only valid reports all of whose figures qualify ([The gate](#the-gate)). Before one can, a
-  proxy has to record what it measured for each run's calls, and that row has to be judged
-  from it ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence"). That a report is valid is
+  request that was started in a run with an agent cost. One that says it was compared run by
+  run has to show that too, and that no two of its requests make the same mark. One that says
+  its proxies were the providers' own has to show the first two and that file. One that does
+  not is not a valid report. A report whose rows
+  all hold is a valid report that says its three figures qualify, and the gate counts valid
+  reports all of whose figures qualify ([The gate](#the-gate)). That a report is valid is
   not that it is true: a report is valid by what it says, so the gate's history makes every
   report again from its run's artifact and takes no report's word.
 
@@ -679,9 +684,10 @@ say against the thresholds (`compareRun`) and how many passes in a row that make
 are made up. What counts is `evaluateRun`'s to say: only a report that `validateReport` takes
 and whose cost, leaks and grades all qualify. A report that is not valid is not compared at
 all, and its one reason is `the report is not a valid report (<n> wrong with it)`.
-`evaluateGate` is both together. Since no valid report has a cost that qualifies
-([The report](#the-report), `evidence`), `evaluateGate` passes on no history today, whatever
-the figures are and whatever a report says of itself, and a test holds it to that. The one
+`evaluateGate` is both together. It takes a valid report at its word: whether the rows of a
+report's evidence did hold is known only to who made the report from the files. So the one
 program that gives it a history, `collect-history.js`, makes every report again from its
-run's artifact first, so a report that says more than the files beside it give is a run with
-no report.
+run's artifact first and takes no report's word
+([The report](#the-report), `evidence`), and tests hold both to that: `evaluateGate` passes on
+three reports in a row that count, and a report that says more than the files beside it give
+is a run with no report.

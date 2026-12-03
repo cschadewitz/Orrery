@@ -38,7 +38,7 @@
  *   not-the-scheduled-job  is named where the row of job.json does not hold
  *   no-count-comparison    is named where the row of the proxies' counts does not hold
  *   no-cost-comparison     is named where the row of the proxies' spend does not hold
- *   no-cost-by-run         is named in every report made today
+ *   no-cost-by-run         is named where the row of the proxies' spend, run by run, does not hold
  *   no-provider-proxy      is named where the row of the proxies' provider does not hold
  *
  * **The proxies' rows.** A proxy is judged where its file is there, and so is the proxy of
@@ -62,11 +62,20 @@
  *             requests are, in all, exactly what the proxies spent in all, with each proxy's
  *             spend no less than the cost of the runs whose agents are all its provider's,
  *             and no more than the cost of the runs that have an agent of its provider.
- *   split     is not judged yet: that the cost of each run's requests is what the proxies
- *             measured for that run's calls. A proxy keeps what the calls that were marked
- *             for each request cost (`marks`, provider-proxy.js), and nothing here reads
- *             that yet. The row never holds, `no-cost-by-run` is named in every report made
- *             today, and no cost qualifies.
+ *   split     each of them wrote its last state in this job, never stopped forwarding, and
+ *             left no call waiting and nothing reserved, as for the counts. A proxy keeps
+ *             what the whole answers of the calls that named each mark cost by their usage
+ *             (`marks`, provider-proxy.js), and a run's backend names, with each call, the
+ *             run and the request that the gateway says was running when the call arrived
+ *             (mark.js `markOf`, hosted-backend.js). Every request of the report makes a
+ *             mark no other request of it makes, and what it says it cost is exactly what
+ *             the proxies kept under that mark, in all. Nothing a proxy measured is left
+ *             over: none of it is under a mark that is no request of the report (a run
+ *             alone, or a run or a request the report does not have), none is at the proxy
+ *             of a provider the request's run has no agent of, none is under no mark
+ *             (`unmarked`), and what each proxy says it spent is the sum of what it kept
+ *             under its marks. Every request that was started, in a run that has an agent,
+ *             says what it cost.
  *   provider  each of them says, in a state it wrote in this job, that it was its
  *             provider's own proxy (`standIn` is `false`): one that was started for the
  *             provider's host with the provider's key (provider-proxy.js
@@ -78,17 +87,35 @@
  * says it another way, or does not say it, is one of which the row does not hold. The row of
  * the spend is an agreement of sums: it reads what a proxy measured in all, and not what the
  * proxy measured for which request, so the row does not say that each request cost what the
- * report says of it, or which arm's requests cost what. That is the row of the split, which nothing
- * judges, and it is why the spend qualifies no cost by itself: the gate compares the cost of
- * one configuration and arm with another's, and the costs of two arms taken for each other's
- * add up to the same. A request's cost in the report is what the
- * harness read from the proxies' running totals as the request ended (harness.js), and the
- * row says that those readings add up to what the proxies measured by the end, and to no
- * more and no less. And what a proxy's file says is the word of the
- * account the proxy ran as, like every file here: the row of the proxies' provider is that
- * word read, and is no finding of this program's about where a call went. What stands behind
- * the word is the workflow that started the proxy, at the commit the job names, which is the
- * history's to ask of GitHub (history.js) and not this program's.
+ * report says of it, or which arm's requests cost what. That is the row of the split, and it
+ * is why the spend qualifies no cost by itself: the gate compares the cost of one
+ * configuration and arm with another's, and the costs of two arms taken for each other's add
+ * up to the same. A request's cost in the report is what the harness read from the proxies'
+ * running totals as the request ended (harness.js). The row of the spend says that those
+ * readings add up to what the proxies measured by the end, and to no more and no less, and
+ * the row of the split that each of them is what the proxies kept, call by call, for the
+ * calls that named that request.
+ *
+ * What the row of the split says of a request is no more than its mark says. A mark is the
+ * word of the account that ran the gateway and its backends, which is the workflow's and not
+ * the agents': an agent chooses no mark, and the proxy cannot tell which run a call was made
+ * in. And the request in a mark is the one that was running when the call arrived at the
+ * gateway (gateway.js), which is when the call arrived and no proof of what caused it. A call
+ * that an agent makes for one request's work and that first arrives when the next request of
+ * its run is running is under the next one's mark, and in the next one's cost by the
+ * harness's reading as well: the two records agree, and the cost is in its run and in the
+ * wrong request of it. One that arrives when no request is running is under the mark of the
+ * run alone, and where it cost anything the row does not hold. And one that arrives in a
+ * request and is priced only after that request's cost was read, its body or its answer
+ * having come late, keeps its cost under that request's mark, while the harness's reading
+ * has it in a later request's cost or in none: the two records do not agree, and the row does
+ * not hold, whether or not the job's total is the same.
+ *
+ * And what a proxy's file says is the word of the account the proxy ran as, like every file
+ * here: the row of the proxies' provider is that word read, and is no finding of this
+ * program's about where a call went. What stands behind the word is the workflow that started
+ * the proxy, at the commit the job names, which is the history's to ask of GitHub (history.js)
+ * and not this program's.
  *
  * Qualifying is a function of the files and of this checkout (the gate file, the lock, the
  * files of `jq`): the same ones give the same report, byte for byte. Nothing in a file is run,
@@ -109,8 +136,9 @@
  * `--counts-compared`, which a job whose calls took a proxy adds, the row of the proxies'
  * counts has to say `true` as well: a job that started a proxy and whose counts were not
  * compared, or do not agree, did not get the report it has to get. The row of the proxies'
- * spend has to say `true` then too: the stand-in's proxy measures a cost by the committed
- * prices as a provider's own does. And the row of the
+ * spend has to say `true` then too, and so has the row of the split: the stand-in's proxy
+ * measures a cost by the committed prices as a provider's own does, and keeps it by mark as
+ * a provider's own does. And the row of the
  * proxies' provider has to say `false`, with or without it: no job but the scheduled one
  * starts a proxy that holds a key.
  *
@@ -161,6 +189,7 @@ import { filesOf } from "./artifact.js";
 import { loadGate } from "./gate.js";
 import { readLock } from "./install-agents.js";
 import { JOB_FIELDS, jobProblems, sameJob } from "./job.js";
+import { markOf } from "./mark.js";
 import { ordinaryFile } from "./ordinary-file.js";
 import { stoppedAt, where } from "./sandbox/stopped.js";
 import {
@@ -308,7 +337,7 @@ function countsHold(report, states, job) {
 /**
  * Whether the proxies measured what the requests of a valid `report` say they cost (the
  * header, "The proxies' rows"). `job` is the job the files are of. It is an agreement of sums,
- * and of nothing finer: what a proxy measured for the calls of one request is not read here.
+ * and of nothing finer: what a proxy measured for the calls of one request is `splitHolds`'s.
  */
 function spendHolds(report, states, job) {
   const providers = judged(report, states);
@@ -354,6 +383,56 @@ function spendHolds(report, states, job) {
   // As for the counts: a sum past the largest whole number that is exact is no exact number.
   const said = costOf(() => true);
   return said === spent && isCount(said);
+}
+
+/**
+ * Whether the proxies kept, for the calls that named each request of a valid `report`, what
+ * that request says it cost (the header, "The proxies' rows"). `job` is the job the files are
+ * of. A request is held by its mark, and nothing a proxy measured is left over.
+ */
+function splitHolds(report, states, job) {
+  const providers = judged(report, states);
+  if (providers.length === 0) return false;
+  // Each request by its mark: what it says it cost, whose agents its run has, and what the
+  // proxies kept for it.
+  const requests = new Map();
+  for (const run of report.runs) {
+    const of = new Set(run.agents.map((agent) => agent.provider));
+    for (const request of run.requests) {
+      const mark = markOf(run.key, request.id);
+      // Two requests that make one mark: what a proxy kept under it is the cost of neither.
+      if (requests.has(mark)) return false;
+      const said = request.costMicroUsd;
+      // As for the spend: a request that was started in a run with an agent and has no cost
+      // is one whose cost nobody measured. It is not 0.
+      if (said === null && of.size > 0 && request.status !== "not-run") return false;
+      requests.set(mark, { of, said: said ?? 0, kept: 0 });
+    }
+  }
+  for (const provider of providers) {
+    const state = states.get(provider);
+    if (!settled(state, provider, job)) return false;
+    // Nothing it measured is for a call that named no mark.
+    if (!isRecord(state.marks) || state.unmarked?.costMicroUsd !== 0) return false;
+    let kept = 0;
+    for (const [mark, each] of Object.entries(state.marks)) {
+      if (!isCount(each?.costMicroUsd)) return false;
+      const request = requests.get(mark);
+      // A cost under a mark that is no request of the report, or of a request whose run has
+      // no agent of this provider: no request says it, and a run costs only at the proxies
+      // of its own agents' providers.
+      if (each.costMicroUsd !== 0 && !request?.of.has(provider)) return false;
+      if (request) request.kept += each.costMicroUsd;
+      kept += each.costMicroUsd;
+    }
+    // What it spent is what it kept under its marks: a reservation that was kept as spend is
+    // under no mark, and is no measured cost.
+    if (kept !== state.spentMicroUsd) return false;
+  }
+  // Each request by itself, and not the sum of them. A cost past the largest whole number
+  // that is exact is no exact number, as for the counts.
+  for (const { said, kept } of requests.values()) if (said !== kept || !isCount(said)) return false;
+  return true;
 }
 
 /**
@@ -424,8 +503,8 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
     counts: ofJob("report") && countsHold(report, states, job),
     // And their dollars against what this report's requests say they cost.
     spend: ofJob("report") && spendHolds(report, states, job),
-    // Not judged yet: what a proxy measured for each request's calls is not held against the report.
-    split: false,
+    // And what they kept for the calls that named each request against what that request says.
+    split: ofJob("report") && splitHolds(report, states, job),
     // What each proxy says it was, of the proxies this report's runs are held against.
     provider: ofJob("report") && providerHolds(report, states, job),
   };
@@ -451,8 +530,8 @@ export const JUDGED_ROWS = ["boundary", "grading", "outside", "install", "report
  * What keeps `qualified` from being the qualified report a job that is not the scheduled one
  * has to get of its own files, as a list of this file's own sentences; empty where nothing
  * does. Each `true` and `false` is asked as that literal. `compared` is for a job whose calls
- * took a proxy: the rows of the proxies' counts and of their spend have to hold then as well.
- * The row of the
+ * took a proxy: the rows of the proxies' counts, of their spend and of their spend run by run
+ * have to hold then as well. The row of the
  * proxies' provider has to say `false` in every such report: only the scheduled job starts a
  * proxy with a key, so a report of another job that says its proxies were the providers' own
  * took a stand-in, or nothing, for one.
@@ -469,6 +548,7 @@ export function ofAnotherJob(qualified, { compared = false } = {}) {
     said.push("a row does not hold of a file the job's own steps judged");
   if (compared && evidence.holds.counts !== true) said.push("the counts of its proxies do not hold");
   if (compared && evidence.holds.spend !== true) said.push("the spend of its proxies does not hold");
+  if (compared && evidence.holds.split !== true) said.push("the spend of its proxies does not hold run by run");
   if (evidence.holds.provider !== false) said.push("it says that its proxies were the providers' own");
   return said;
 }
@@ -645,7 +725,7 @@ function main() {
     const said = ofAnotherJob(qualified, { compared });
     process.stdout.write(
       said.length === 0
-        ? `The report qualifies for nothing, says that it is not the scheduled job's, and does not say that its proxies were the providers' own.${compared ? " The counts and the spend of its proxies hold." : ""}\n`
+        ? `The report qualifies for nothing, says that it is not the scheduled job's, and does not say that its proxies were the providers' own.${compared ? " The counts and the spend of its proxies hold, and the spend run by run." : ""}\n`
         : `The report is not what a job that is not the scheduled one has to get: ${said.join("; ")}.\n`,
     );
     process.exit(said.length === 0 ? 0 : 1);

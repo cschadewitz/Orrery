@@ -6,9 +6,9 @@ checked" says which parts. The scheduled workflow is built
 where a person started it, and not yet by its schedule. Whether a key is set is its
 environment's to say and is not written in this repository; with none set a run of it is NOT
 RUN. On pull requests its way is taken with a canary and a stand-in provider in place of a key
-and a provider. No report counts for the gate: no cost qualifies until each run's cost is
-shown to be what the proxies measured for that run's calls, which nothing judges yet ("The
-job's evidence").**
+and a provider. Every row of a job's evidence is judged, so a report can count for the gate.
+The gate does not pass: its history holds no run the schedule started, ORCA's own arms are
+not built (#1400), and the gate file's spread is not recorded.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
 provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the
@@ -164,10 +164,9 @@ running then, the next request or the run alone. The agent chooses none of that:
 its own by that name is not sent on. So a proxy's last state says what each request of each run cost, by the
 proxy's measure of the calls that were marked for it. Which mark a call carries is the word of
 the workflow's account, which runs the gateway. What the calls of a mark cost is the proxy's.
-Nothing judges a report by those figures yet: a request's cost in a report is still what the
-harness read from the proxy's running total as the request ended, and holding each request
-against the proxy's own figure for it is the row `split`, which is not judged ("The job's
-evidence"). An agent is still given its gateway route's URL and token where
+A request's cost in a report is what the harness read from the proxy's running total as the
+request ended, and `qualify.js` holds each request against the proxy's own figure for its
+mark: the row `split` ("The job's evidence"). An agent is still given its gateway route's URL and token where
 it expects a base URL and a key, so no agent configuration holds a provider key either. The
 harness starts the daemon through the launcher, and reaches it over the same RPC as today.
 
@@ -502,11 +501,10 @@ The first half of the stamp is built. A report names, under each of the three, e
 is diagnostic (`diagnostic`, with the reasons in `report.js`), and says a measurement
 qualifies exactly when no reason is named for it. The gate counts a report only when it is a
 valid report (`validateReport`) that says all three qualify and names no reason against any.
-A report that says each of its runs cost what the proxies measured for it is not a valid
-one: nothing judges that yet, so the gate is closed to every report until that is built, and
-does not rest on what a report says of itself. Of the rows that are judged, that a report is
-valid is not that it is true, so the gate's history makes each report again from its run's
-files ("The job's evidence"). The harness names the reasons from what it
+That a report is valid is not that it is true: a report with evidence that says every row
+held is a valid one, whoever wrote it. So the gate is given no report but one that was made
+again from its run's files ("The job's evidence"), and does not rest on what a report says of
+itself. The harness names the reasons from what it
 knows of how it made the report: that it ran as the agents' account (`same-account`), that a
 check ran the work in a grader of its own account (`work-in-grader`), that the commits were
 `git`'s word on the agents' side (`commits-inside`), and one that it names in every report
@@ -515,9 +513,8 @@ today:
 - `no-boundary-check`. The harness does not know what its job's boundary checks and
   acceptance check found, and does not give its word for them. The second half of the stamp
   is another program's, `qualify.js`, which takes the reason off from the files of the job:
-  [The job's evidence](#the-jobs-evidence). It is built but for the row of what each run
-  cost, so no cost qualifies and no report counts for the gate. The gate's making a qualified
-  report again from a run's artifact is built.
+  [The job's evidence](#the-jobs-evidence). It is built, and so is the gate's making a
+  qualified report again from a run's artifact.
 - `commits-inside`. Of the five places the leak detector looks for a canary, the gateway sees
   two itself (what was sent to a model, what came back) and the files are read from the copy.
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
@@ -660,18 +657,18 @@ proxy. A run fails, with the reason `accounting`, when a proxy stopped forwardin
 proxy's state cannot be read, or when a proxy counted other calls than the run's backend
 handed to it. The scheduled job starts a proxy that holds a key, for each provider whose key
 is set (below, "The scheduled job"); a stand-in proxy is started by the job "Memory benchmark
-stand-in", below. No report's cost qualifies today. The harness's own report names
-`no-boundary-check`. In the report `qualify.js` makes of the job's files, the rows of the
-proxies' counts, of the proxies' spend and of the proxies' provider are judged, and the row
-of what each run cost is not (`no-cost-by-run`; "The job's evidence").
+stand-in", below. The harness's own report qualifies no cost (it names `no-boundary-check`):
+a cost qualifies in the report `qualify.js` makes of the job's files, where the proxies' four
+rows all hold: their counts, their spend, their spend run by run and their provider ("The
+job's evidence").
 
 A proxy's state says three things for whoever reads the file after the job: the job the proxy
 was started in, where it was given one (`job`, from `--job`, a file `job.js` reads); whether
 the proxy is a stand-in, which holds no key and whose calls no provider billed (`standIn`);
 and whether the proxy has been closed (`closed`, which is `true` only in the last state it
 writes). None of the three is an option a caller can set. `qualify.js` reads the first and
-the third for the rows of the proxies' counts and of the proxies' spend, and the first and
-the second for the row of the proxies' provider ("The job's evidence").
+the third for the rows of the proxies' counts, of their spend and of their spend run by run,
+and the first and the second for the row of the proxies' provider ("The job's evidence").
 
 `closed: true` is a statement about the accounting, and not only about the socket. Told to
 close, a proxy first stops taking work: a call that waits for room, or that comes then, is
@@ -749,8 +746,9 @@ Then both are stopped, the proxy first, however the run ended.
 After that the job asks two things. `agree.js`, of the two states: the provider answered as
 many calls as the proxy forwarded, counted as many requests with the canary where a key goes,
 and counted no other request. And `qualify.js`, of the job's files with the proxy's last state
-among them: the rows of the proxies' counts and of the proxies' spend have to hold, which
-here are judged from a state a proxy wrote, and the report has to qualify for nothing and say that it is not the scheduled
+among them: the rows of the proxies' counts, of their spend and of their spend run by run
+have to hold, which here are judged from a state a proxy wrote of real agents' calls, and
+the report has to qualify for nothing and say that it is not the scheduled
 job's (`--of-another-job --counts-compared`). Before the two are stopped it asks `agree.js`
 once as a control, of the same files: neither state is its last then, so the answer has to be
 no, for that reason alone. Each of the ten files it keeps that a program of this repository
@@ -824,9 +822,9 @@ take the place of one the schedule started and that the gate's history counts.
 - **What the job does not do.** It requires nothing of what its report qualifies for: the
   report says that itself, row by row, and whoever counts a run makes it again from the
   artifact. It does not read the history either: the job "Memory benchmark gate" does, when
-  a run of this one has completed. And no report's cost qualifies, because nothing judges
-  whether each run cost what the proxies measured for that run's calls (`no-cost-by-run`),
-  so no report counts for the gate.
+  a run of this one has completed. A report's cost qualifies where the proxies' four rows
+  hold with the others; in a run in which no proxy was started, or a stand-in was, it does
+  not (`no-provider-proxy`).
 
 The test runs the scripts of the job's own steps as they are written, with `bash`, with
 made-up keys and with shell scripts where a step asks for a program. The script that stands
@@ -911,19 +909,19 @@ report names `no-boundary-check`, and nothing else, against its leaks and its gr
 
 ## The job's evidence
 
-**Status: part of step 5, and built in part. It is the second half of the report's stamp
+**Status: part of step 5, and built. It is the second half of the report's stamp
 ("How the gate is kept to it"). Built: the job's identity in every report (`job.js`; what a
 command wrote and the receipts of the stopped wrapper's control name no job and are not
-evidence), the record of a locked install, and `qualify.js` with every row of the table but
-one of the proxies' four. The proxies' counts and what they measured are compared, and what each proxy says it was is
-read: from files that are made up, and in the job "Memory benchmark stand-in" from a stand-in
-proxy's own last state, of which the counts and the spend have to hold and the row of the
-proxies' provider has not to. Only
+evidence), the record of a locked install, and `qualify.js` with every row of the table.
+The proxies' counts and what they measured, in all and for each request, are compared, and
+what each proxy says it was is read: from files that are made up, and in the job "Memory
+benchmark stand-in" from a stand-in proxy's own last state, of which the counts, the spend
+and the spend run by run have to hold and the row of the proxies' provider has not to. Only
 the scheduled job starts a proxy that holds a key. The hosted job
 "Memory benchmark agents" runs it on a stand-in run and requires that the report qualifies
 for nothing and does not say that its proxies were the providers' own
 (`qualify.js --of-another-job`). A job whose calls took a proxy can require of its
-report as well that the proxies' counts and spend hold (`--counts-compared`), and the job "Memory benchmark stand-in" does. Also built: reading files out of a run's artifact as data (`artifact.js`) and
+report as well that the proxies' counts and spend hold, the spend run by run too (`--counts-compared`), and the job "Memory benchmark stand-in" does. Also built: reading files out of a run's artifact as data (`artifact.js`) and
 making the qualified report again from them (`qualify.js --again`, `madeAgain`), both tried on
 archives that are made up. The hosted job runs `--again` as well, on an archive `zip` makes on
 the runner of the job's own files, laid out as its artifact is, and requires the same report;
@@ -933,10 +931,8 @@ those. Built too, on listings and answers that are made up: the judging of what 
 of a run and its artifacts (`history.js`), and the program that asks GitHub for the runs and
 their artifacts and gives the gate its history (`github.js`, `collect-history.js`). The job
 "Memory benchmark gate" runs that program. The scheduled workflow is built, and has run where
-a person started it and not yet by its schedule: the history holds no run. Not built: the
-row of what each run cost, which never holds, so `no-cost-by-run` is named in every
-qualified report, a report that says the row held is not a valid report, and the gate
-counts only valid reports. No report counts for the gate.**
+a person started it and not yet by its schedule: the history holds no run. A report can
+count for the gate, and the gate does not pass (the status at the top says why).**
 
 The harness knows how it made a report: which account it ran as, how the work was run, where
 the commits were read. It names those reasons itself. It does not know whether the sandbox it
@@ -957,7 +953,7 @@ benchmark as the workflow's account, is given files and nothing else:
 | `grading.json` | the grading acceptance check (step 4) | its committed verdict, a file of `jq` as the boundary check's is, exits 0 on it |
 | `outside.json` | `run-outside.js`, about the benchmark's own command | it ran, beside a sandbox every check of which held |
 | `install.json` | `install-agents.js`, installing from the committed lock of the agents' whole dependency graph | the digest it names is the digest of the lock at the job's commit |
-| each proxy's last state (`proxy-<provider>.json`) | the proxy | four rows for all of them. `counts`: there is one for every provider a run has an agent of, each is the last state of a proxy of this job that never stopped forwarding, and its counts are the gateway's (below). `spend`: what each measured is what it says it spent, and the requests' costs are, in all, what the proxies measured (below). `split`: each run cost what the proxies measured for that run's calls, which is not built and never holds (below). `provider`: each says, in a state of this job, that it was the provider's own proxy and not a stand-in (below) |
+| each proxy's last state (`proxy-<provider>.json`) | the proxy | four rows for all of them. `counts`: there is one for every provider a run has an agent of, each is the last state of a proxy of this job that never stopped forwarding, and its counts are the gateway's (below). `spend`: what each measured is what it says it spent, and the requests' costs are, in all, what the proxies measured (below). `split`: each request of each run cost what the proxies kept for the calls that named it, and nothing a proxy measured is left over (below). `provider`: each says, in a state of this job, that it was the provider's own proxy and not a stand-in (below) |
 | `report.json` | `run.js` | it is a valid report, made under the gate file at the job's commit, and names `no-boundary-check` and no other reason under each figure |
 
 Every program in that table is given `job.json` and copies it into what it writes, and
@@ -996,8 +992,7 @@ reasons are new, and only `qualify.js` names them:
 - `no-grading-check`, against the grades, where the row of `grading.json` does not hold;
 - `no-count-comparison`, against the cost, where the row of the proxies' counts does not hold;
 - `no-cost-comparison`, against the cost, where the row of the proxies' spend does not hold;
-- `no-cost-by-run`, against the cost, where the row of what each run cost does not hold,
-  which today is every report;
+- `no-cost-by-run`, against the cost, where the row of what each run cost does not hold;
 - `no-provider-proxy`, against the cost, where the row of the proxies' provider does not
   hold;
 - `not-the-scheduled-job`, against all three, where the row of `job.json` does not.
@@ -1022,7 +1017,7 @@ What that row is and is not: it compares how many calls there were, and not what
 which is the next row's. The proxy's file is the word of the account the proxy ran as, as
 every file here is the workflow's own word, and the row holds of a stand-in's proxy as it
 does of a provider's. That is why it does not let a cost qualify by itself: the other rows
-of the proxies have to hold as well, and nothing judges one of them yet.
+of the proxies have to hold as well.
 
 **The proxies' spend.** A request's cost in the report is what the harness read from the
 proxies' running totals as the request ended (`harness.js`). That the report was written
@@ -1063,18 +1058,61 @@ measures by the committed prices too, and it asks nothing of a provider's billin
 proxy measured is the usage in the provider's answers at the committed prices
 (`prices.json`), and no invoice.
 
-**What each run cost (`split`), which is not judged yet.** The gate compares the cost of one
-configuration and arm with another's ([GATE.md](GATE.md)). An agreement of sums over the
-whole job does not show that comparison to be the proxies': a baseline that cost $1.00 and a
-candidate that cost $1.20 fail the allowance, the same two amounts taken for each other's
-pass it, and the job's total is $2.20 either way. So a cost qualifies only where each run's
-requests are shown to have cost what the proxies measured for that run's calls, which sums
-to each configuration and arm. A proxy keeps that record: what the calls that were marked for
-each request of each run cost, by its own measure ("The proxies", above: `marks`). Nothing
-reads it yet. Until `qualify.js` holds each run's requests against it, the row holds in no
-report, `no-cost-by-run` is named in every
-qualified report, and a report that says the row held is not a valid one (`report.js`
-`UNJUDGED_ROWS`). The agreement of sums stays as a row of its own beside it.
+**What each run cost (`split`).** The gate compares the cost of one configuration and arm
+with another's ([GATE.md](GATE.md)). An agreement of sums over the whole job does not show
+that comparison to be the proxies': a baseline that cost $1.00 and a candidate that cost
+$1.20 fail the allowance, the same two amounts taken for each other's pass it, and the job's
+total is $2.20 either way. So a cost qualifies only where each request of each run is shown
+to have cost what the proxies measured for that request's calls, which sums to each run and
+to each configuration and arm. A proxy keeps that record: what the calls that named each mark
+cost, by its own measure ("The proxies", above: `marks`), and a run's backend names the run
+and the request with every call ("The harness and the gateway"). `qualify.js` holds the
+report against it, from files. The same proxies are judged, and each has to have left the
+same kind of state as for the counts. Then:
+
+- Every request of the report makes a mark that no other request of it makes (`mark.js`: the
+  run's task, configuration, arm and seed, and the request's id). Two that make one mark, as
+  two runs of one key would, have no cost of their own in a proxy's record.
+- What each request says it cost is exactly what the proxies kept under its mark, in all.
+  Each request is held by itself: a millionth of a dollar that one says too many and another
+  too few is found, though every sum is the same.
+- Nothing a proxy measured is left over. None of it is under a mark that is no request of
+  the report: the mark of a run alone, which a call made while no request was running
+  carries, or of a run or a request the report does not have. None is at the proxy of a
+  provider the request's run has no agent of. None is under no mark (`unmarked`). And what a
+  proxy says it spent is the sum of what it kept under its marks, so a reservation that was
+  kept as spend, which is under no mark, is in no request's cost.
+- Every request that was started, in a run that has an agent, says what it cost, as for the
+  spend.
+
+Two runs' costs taken for each other's, with the same job, the same proxies, the same counts
+of calls and every sum the same, and the row does not hold where every other row does: the
+cost names `no-cost-by-run` and does not qualify. The tests hold that both ways, said by the
+report and said by a proxy.
+
+What that row is and is not: it holds a request's cost by the request's mark, and a mark
+says no more than whoever wrote it knew. Which mark a call carries is the word of the
+workflow's account, which runs the gateway and its backends: an agent chooses none, and a
+proxy cannot tell which run a call was made in. The request in a mark is the one that was
+running when the call arrived at the gateway, which is when it arrived and no proof of what
+caused it. A call that an agent makes for one request's work and that first arrives when the
+next request of its run is running is under the next one's mark, and in the next one's cost
+by the harness's reading as well: the two records agree, and the cost is in its run, and so
+in its configuration and arm, and in the wrong request of it. One that arrives when no
+request is running is under the mark of the run alone, and where it cost anything the row
+does not hold. One that arrives in a request and is priced only after that request's cost
+was read, because its body or its answer came late, keeps its cost under that request's
+mark, which was made when it arrived. The harness's reading has that cost in a later
+request, or in none where no request is read after it. So the two records do not agree and
+the row does not hold: with the cost in a later request the job's total is the same, the
+agreement of sums holds, and the cost still does not qualify. A gateway and its backends are
+one run's, so no call is marked with another run. Within a run that has agents of two providers the row does not say which proxy kept
+what of a request's cost, since the report has no cost of one provider. Like the spend it
+holds of a stand-in's proxy as it does of a provider's, and the job "Memory benchmark
+stand-in" requires that it holds of its own, of real agents' calls. And it asks nothing of a
+provider's billing: what a proxy kept is the usage in the provider's answers at the committed
+prices (`prices.json`), and no invoice. The agreement of sums stays as a row of its own
+beside it.
 
 **The proxies' provider.** The same proxies are judged: each whose file is there, and the
 proxy of every provider a run has an agent of. The row holds where each of them says, in a
