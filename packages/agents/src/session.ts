@@ -13,6 +13,7 @@ import {
   type ToolCallBody,
 } from "@orca/core";
 import type { HookTelemetrySpool } from "./hook-telemetry.js";
+import type { LiveSessionControls } from "./live-controls.js";
 import { describeConfigOptions } from "./config-options.js";
 
 export interface TurnResult {
@@ -239,6 +240,11 @@ export interface AgentSession {
    * Empty for an agent that advertises none.
    */
   readonly configOptions: readonly SessionConfigOption[];
+  /**
+   * Controls and diagnostics a person can use while the session runs (#1144, #1181). The Claude
+   * Agent SDK and Codex app-server routes offer them; absent elsewhere.
+   */
+  readonly liveControls?: LiveSessionControls;
   /** Send `session/set_config_option`; the cache is replaced by the full list the agent returns. */
   setConfigOption(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   cancel(): Promise<void>;
