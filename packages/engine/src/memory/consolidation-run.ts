@@ -8,9 +8,8 @@
  *   here assumes a schedule. A request is consolidated for the person its run works for, and not
  *   at all when it works for nobody. One consolidation runs at a time.
  * - `custom:memory-evidence` reads the request's record and the notes the consolidator may be
- *   shown into `vars.memoryRecord`, for the prompt. It shows shared notes only (private ones only
- *   when the workspace allows them in a brief), never a person's own. The deterministic reconcile
- *   still sees every note the person has.
+ *   shown into `vars.memoryRecord`, for the prompt. It shows shared, shareable notes only, never a
+ *   person's own nor a private one. The deterministic reconcile still sees every note the person has.
  * - `custom:memory-consolidate` checks the consolidator's answer (`checkConsolidation`) against
  *   the same record, recomputed, and writes what survives in one durable journal event
  *   (`MemoryService.consolidate`). Dropped candidates' reasons stay in the run's own output; the
@@ -69,8 +68,6 @@ export interface MemoryConsolidationSettings {
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly evidenceChars: number;
-  /** Whether private shared notes may be shown, as in a brief (`memory.privateEntries`). */
-  readonly allowPrivate: boolean;
 }
 
 /**
@@ -102,7 +99,6 @@ export function consolidationSettings(
     agent: now.agent,
     model: now.model,
     evidenceChars: Math.min(now.evidenceChars, then.evidenceChars),
-    allowPrivate: live?.privateEntries === true && (admitted ? admitted.memory?.privateEntries === true : true),
   };
 }
 
@@ -172,13 +168,18 @@ const refused = (error: unknown): StepOutcome =>
     "none",
   );
 
-/** The notes a consolidator is shown: shared ones the brief could carry, never a person's own. */
-export function shownNotes(entries: readonly MemoryEntry[], allowPrivate: boolean): MemoryEntry[] {
+/**
+ * The notes a consolidator is shown: shared and shareable ones only. Never a person's own, and never
+ * a private shared note, even where a brief may carry one: what it is shown is kept in the run's
+ * record, which its request's readers may read without any memory access. The deterministic
+ * reconcile still sees every note the person has.
+ */
+export function shownNotes(entries: readonly MemoryEntry[]): MemoryEntry[] {
   return entries.filter(
     (entry) =>
       entry.owner.kind === "shared" &&
       (entry.status === "active" || entry.status === "stale") &&
-      (allowPrivate || entry.visibility === "shareable"),
+      entry.visibility === "shareable",
   );
 }
 
@@ -218,8 +219,8 @@ export function memoryEvidenceExecutor(
     type: "custom:memory-evidence",
     async execute(ctx) {
       try {
-        const { request, reader, evidence, settings } = await record(ctx, source);
-        const shown = shownNotes(reader.entries, settings.allowPrivate);
+        const { request, reader, evidence } = await record(ctx, source);
+        const shown = shownNotes(reader.entries);
         await ctx.emit({
           type: "vars.set",
           payload: {

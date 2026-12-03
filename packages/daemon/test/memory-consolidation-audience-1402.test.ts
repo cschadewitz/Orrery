@@ -26,10 +26,13 @@ beforeEach(async () => {
     })
   ).token;
   // As the daemon starts one: no actor, no parent, the request's program run named in its vars.
-  consolidation = await h.orchestrator.startRun({
-    workflowId: "other",
-    vars: { [MEMORY_CONSOLIDATION_VAR]: { requestId: "req-alice", runId: h.runs.alice } },
-  });
+  // Parked at its gate, so there is something to answer, resume or cancel.
+  consolidation = (
+    await h.orchestrator.startAndRun({
+      workflowId: "other",
+      vars: { [MEMORY_CONSOLIDATION_VAR]: { requestId: "req-alice", runId: h.runs.alice } },
+    })
+  ).run.id;
   await h.append({
     type: "vars.set",
     runId: consolidation,
@@ -96,5 +99,36 @@ describe("a consolidation run's audience (#1402)", () => {
     const bobs = (started.body.result as { runId: string }).runId;
     expect((await h.rpc(h.tokens.bob, "runs.get", { runId: bobs })).body.ok).toBe(true);
     expect((await h.rpc(h.tokens.alice, "runs.get", { runId: bobs })).body.ok).toBe(false);
+  });
+
+  it("lends reading only: the request's readers cannot cancel, resume or answer it", async () => {
+    // Scoped to the request's own workflow, with control and answering: it may read the
+    // consolidation through the request, and that is all.
+    const controller = (
+      await h.credentials.issue({
+        principal: "controller",
+        permissions: ["runs.read", "artifacts.read", "runs.control", "inputs.answer"],
+        scope: { workflows: ["gated"], runs: "all" },
+      })
+    ).token;
+    const gate = (await h.orchestrator.pendingInputs(consolidation))[0]!.id;
+    for (const token of [controller, h.tokens.alice]) {
+      expect((await h.rpc(token, "runs.get", { runId: consolidation })).body.ok).toBe(true);
+      for (const method of ["runs.cancel", "runs.resume"]) {
+        const r = await h.rpc(token, method, { runId: consolidation });
+        expect(r.body.ok, method).toBe(false);
+      }
+      for (const params of [
+        { requestId: gate, choice: "ship" },
+        { requestId: gate, runId: consolidation, choice: "ship" },
+      ]) {
+        const r = await h.rpc(token, "inputs.answer", params);
+        expect(r.body.ok, JSON.stringify(params)).toBe(false);
+      }
+      expect((await h.orchestrator.pendingInputs(consolidation)).map((i) => i.id)).toEqual([gate]);
+    }
+    expect((await h.orchestrator.getState(consolidation)).run.status).not.toBe("cancelled");
+    // The owner, unrestricted, may act on it as on any run nobody owns.
+    expect((await h.rpc(h.tokens.owner, "runs.cancel", { runId: consolidation })).body.ok).toBe(true);
   });
 });

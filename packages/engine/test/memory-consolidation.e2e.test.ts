@@ -185,7 +185,6 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
             workflow: "memory-consolidate",
             agent: "keeper",
             evidenceChars: 24_000,
-            allowPrivate: false,
             ...live.current,
           },
     launch: async ({ workflowId, vars, overrides }) => {
@@ -224,6 +223,14 @@ describe("the memory-consolidate workflow", () => {
       place: { kind: "project", workspace: WORKSPACE },
       visibility: "shareable",
     });
+    // Shared but private: a brief may carry it with `privateEntries`, but the run's record is read
+    // by the request's readers, who need no memory access, so consolidation never shows it.
+    await f.memory.add(owner, {
+      kind: "convention",
+      text: "Shared but private.",
+      place: { kind: "project", workspace: WORKSPACE },
+      visibility: "private",
+    });
     answer.current = () => [pnpm(answers)];
     f.consolidator.settled(request);
     await f.consolidator.idle();
@@ -232,6 +239,10 @@ describe("the memory-consolidate workflow", () => {
     expect(prompt).toContain("Use pnpm, not npm.");
     expect(prompt).toContain("Shared and shareable.");
     expect(prompt).not.toContain("My own private habit.");
+    expect(prompt).not.toContain("Shared but private.");
+    const log = JSON.stringify(await f.stores.events.readRange(f.launched[0]!));
+    expect(log).toContain("Shared and shareable.");
+    for (const hidden of ["My own private habit.", "Shared but private."]) expect(log).not.toContain(hidden);
     const proposals = memoryEntries(await f.stores.memory!.state(WORKSPACE)).filter((e) => e.status === "proposed");
     expect(proposals).toMatchObject([
       {
@@ -439,7 +450,7 @@ describe("consolidation's settings, admitted and live together", () => {
   const off = on({ consolidate: { enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 } });
 
   it("is on only while both the admitted and the live configuration opt in", () => {
-    expect(consolidationSettings(on())).toMatchObject({ workflow: "memory-consolidate", allowPrivate: false });
+    expect(consolidationSettings(on())).toMatchObject({ workflow: "memory-consolidate" });
     expect(consolidationSettings(off)).toBeUndefined();
     expect(consolidationSettings(on(), { memory: off })).toBeUndefined();
     expect(consolidationSettings(off, { memory: on() })).toBeUndefined();
@@ -447,14 +458,10 @@ describe("consolidation's settings, admitted and live together", () => {
     expect(consolidationSettings(on(), { memory: on() })).toBeDefined();
   });
 
-  it("is never wider than either: private notes, the record's bound, the repository", () => {
-    const priv = on({
-      privateEntries: true,
-      consolidate: { enabled: true, workflow: "memory-consolidate", evidenceChars: 8_000 },
-    });
-    expect(consolidationSettings(priv, { memory: on() })).toMatchObject({ allowPrivate: false, evidenceChars: 8_000 });
-    expect(consolidationSettings(on(), { memory: priv })).toMatchObject({ allowPrivate: false, evidenceChars: 8_000 });
-    expect(consolidationSettings(priv, { memory: priv })).toMatchObject({ allowPrivate: true });
+  it("is never wider than either: the record's bound, the repository", () => {
+    const small = on({ consolidate: { enabled: true, workflow: "memory-consolidate", evidenceChars: 8_000 } });
+    expect(consolidationSettings(small, { memory: on() })).toMatchObject({ evidenceChars: 8_000 });
+    expect(consolidationSettings(on(), { memory: small })).toMatchObject({ evidenceChars: 8_000 });
     const repo = (url: string) => on({ repo: url });
     const a = "https://github.com/acme/widgets";
     expect(consolidationPlace(WORKSPACE, repo(a), { memory: repo(a) })).toEqual(memorySessionPlace(WORKSPACE, a));

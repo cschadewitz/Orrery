@@ -159,18 +159,19 @@ shown; it is not a spend cap, and nothing yet enforces one per request.
 - **The workflow.** Three nodes: one reads the request's record and the notes the agent may be
   shown, one agent (the `reviewer` role, or `memory.consolidate.agent` for this run only) answers
   with a `memory-candidates` deliverable, and one checks that answer and writes what survives.
-  The agent is shown shared notes only (private ones too when `memory.privateEntries` is on), never
-  a person's own notes, so the agent's text cannot leak them.
+  The agent is shown shared, shareable notes only: never a person's own notes, and never a private
+  shared note even with `memory.privateEntries` on, since what it is shown stays in the run's
+  record for the request's readers, who need no memory access to read it.
 - **Nobody starts it by hand.** Both custom nodes refuse a run a client or another run started, or
   one with a parent, so a client cannot feed them a record of its choosing.
 - **Only the request's readers see it.** A consolidation run's vars, log and deliverable carry the
   request's record, so the daemon shows that run only to who may read the request's program run,
-  whatever the consolidation's own workflow or owner. An operator who may see other runs but not
+  whatever the consolidation's own workflow or owner. Reading is all they get: cancelling,
+  resuming or answering a consolidation run is for an unrestricted principal alone. An operator who may see other runs but not
   that request does not see it in the run list, its events, its artifacts or a search. The
   daemon log says only how many candidates were dropped; the reasons stay in the run.
 - **Opted in twice, checked at the write.** Consolidation runs only while both the configuration
-  the run was admitted under and the live one enable it, shows private notes only when both allow
-  them, and uses the smaller record bound and the repository only while both agree. Both are
+  the run was admitted under and the live one enable it, and uses the smaller record bound and the repository only while both agree. Both are
   checked again under the journal's lock just before the write: turning it off stops a write
   already waiting there, and neither a proposal nor a confirmation is written.
 - **Failure changes nothing.** A run that fails or stops writes nothing and is tried again at the

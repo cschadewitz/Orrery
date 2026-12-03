@@ -5,10 +5,12 @@
  * parent chain. Is the root's workflow in the principal's workflow scope, and (for an
  * `owned` principal) did this principal start the root? A child run, its steps, its events,
  * its artifacts and its gates are reachable exactly when its root is. That is the
- * inheritance rule. One root borrows another's: a memory consolidation run ORCA started for a
- * request (#1402) carries that request's record, so it is reachable exactly when the request's
- * program run is (its audience), never by its own workflow or ownership. Nothing else is reachable
- * through a link that its own root would not grant.
+ * inheritance rule. One root lends its readers to another, for reading only: a memory
+ * consolidation run ORCA started for a request (#1402) carries that request's record, so it may be
+ * read exactly by who may read the request's program run (its audience), never by its own workflow
+ * or ownership. Reading it confers nothing else: acting on it (control, answers, releases) is for
+ * an unrestricted principal alone, as for any run nobody owns. Nothing else is reachable through a
+ * link that its own root would not grant.
  *
  * What a run *is* - its workflow, its parent and who started it - never changes once
  * `run.created` is written, so it is cached; who *owns* a root is read from `OwnershipStore`
@@ -139,6 +141,13 @@ export interface RunRoot {
   audienceRunId?: string | undefined;
 }
 
+/**
+ * What a check is for: `read` shows a run (its snapshot, events, artifacts, gates, claims);
+ * `act` changes or answers it. The default is `act`, so only a check that names itself a read can
+ * reach a run through a borrowed audience.
+ */
+export type RunAccessKind = "read" | "act";
+
 export class RunAccess {
   private readonly facts = new Map<string, RunFacts>();
 
@@ -194,21 +203,23 @@ export class RunAccess {
    * list does not narrow runs) this is true without
    * a lookup - including for an id that names nothing, whose not-found is then the model's.
    */
-  async allows(principal: Principal, runId: string): Promise<boolean> {
+  async allows(principal: Principal, runId: string, access: RunAccessKind = "act"): Promise<boolean> {
     if (runsUnrestricted(principal.scope)) return true;
-    const root = await this.judged(runId);
+    const root = await this.judged(runId, access);
     if (!root) return false;
     return this.rootAllows(principal, root);
   }
 
   /**
-   * The root a run's visibility is judged by: its own, or for a root that borrows its readers
-   * (`audienceRunId`), that audience's root. One step only: an audience that borrows in turn, or
-   * that cannot be read, grants nobody.
+   * The root a run's access is judged by: its own, or for a root that borrows its readers
+   * (`audienceRunId`), to read it, that audience's root. One step only: an audience that borrows in
+   * turn, or that cannot be read, grants nobody. To act on such a root, no restricted principal
+   * qualifies.
    */
-  private async judged(runId: string): Promise<RunRoot | undefined> {
+  private async judged(runId: string, access: RunAccessKind): Promise<RunRoot | undefined> {
     const root = await this.root(runId);
     if (!root?.audienceRunId) return root;
+    if (access !== "read") return undefined;
     const audience = await this.root(root.audienceRunId);
     return audience && !audience.audienceRunId ? audience : undefined;
   }
@@ -225,11 +236,11 @@ export class RunAccess {
    * (#367). Roots come first, since what a run is never changes; then every root is judged
    * synchronously against the same `ownerView`, so the answer is one state of ownership.
    */
-  async allowsAll(principal: Principal, runIds: Iterable<string>): Promise<boolean> {
+  async allowsAll(principal: Principal, runIds: Iterable<string>, access: RunAccessKind = "act"): Promise<boolean> {
     if (runsUnrestricted(principal.scope)) return true;
     const roots: RunRoot[] = [];
     for (const runId of runIds) {
-      const root = await this.judged(runId);
+      const root = await this.judged(runId, access);
       if (!root) return false;
       roots.push(root);
     }
