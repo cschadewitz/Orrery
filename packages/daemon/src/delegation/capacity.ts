@@ -28,6 +28,17 @@ export class RemoteCapacity {
     return known ?? undefined;
   }
 
+  /**
+   * What this daemon has learned of a remote's cap, for showing (#1237): undefined until the
+   * remote has answered once, then `{ cap }` with no `cap` when it set none. Unlike `cap`, it
+   * never reports the one session a remote is given before then as its cap.
+   */
+  learned(remoteId: string): { cap?: number } | undefined {
+    const known = this.known.get(remoteId);
+    if (known === undefined) return undefined;
+    return known === null ? {} : { cap: known };
+  }
+
   /** What a remote's `hello` said: its daemon-wide cap, or undefined for none. */
   learn(remoteId: string, maxAgentSessions: number | undefined): void {
     const value = maxAgentSessions ?? null;

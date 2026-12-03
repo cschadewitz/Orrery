@@ -289,6 +289,8 @@ export const EffectiveJudgedRuleSchema = z.object({
    * limited to, when it lists any. Configured rules only; its `match` is then empty or `{ kind: fetch }`.
    */
   network: z.object({ hosts: z.array(z.string()).optional() }).optional(),
+  /** An advice-only rule (#1151, #1152): the kind of ask it is about. Configured rules only; its `match` is empty. */
+  advice: z.enum(["outsidePaths", "plans", "elicitations", "incomingPrompts"]).optional(),
   /** Sidecar provenance. Absent on a configured rule. */
   addedAt: z.string().optional(),
   expiresAt: z.string().optional(),

@@ -78,6 +78,52 @@ no credentials):
   (HTTP 429), once Claude Code stops retrying, ends the step with its own message. ORCA does not
   retry either itself, and never switches to another account.
 
+### Turn and budget caps
+
+An agent, or one step, can set caps that Claude Code enforces itself, inside the session
+(#1138), so a runaway step stops near where you said rather than when the turn timeout comes:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      maxTurns: 40        # model turns per prompt
+      maxBudgetUsd: 5     # stop once the session's estimated spend passes this (US dollars)
+```
+
+```yaml
+nodes:
+  triage:
+    type: agent
+    agent: { role: claude }
+    limits: { maxTurns: 2, maxBudgetUsd: 0.5 }
+```
+
+- **`maxTurns`** is the most model turns (one response from Claude and the tool calls in it)
+  one prompt may take: the step's first prompt, and again each follow-up ORCA sends for a
+  missing deliverable.
+- **`maxBudgetUsd`** ends the turn once Claude Code's own running estimate of its spend
+  has passed it. It is a stop, not a ceiling: nothing reserves a call's cost before the call is
+  sent, so the call that crosses the setting is spent in full, and the reported spend ends
+  above it by up to that call (more when several calls were already running, such as
+  subagents). It is an estimate at API list prices, the same as the cost the run shows: not
+  an invoice limit, and on a subscription not what you pay. Only a spend limit on your
+  Anthropic account is a hard ceiling. It counts the session's spend across all its prompts
+  since the session started (a follow-up does not start from zero): one step with
+  `sessionMode: per-step`, the steps that share it with `per-run`. A resumed session counts
+  from when it was reopened, not from its transcript's total.
+- **A step's `limits`** lower the agent's for that step; where both set a cap, the lower one
+  holds. A capped step gets a Claude Code session of its own, opened for the step and closed
+  with it, even for a `per-run` agent, so its budget counts that step alone.
+- **A cap hit ends the step** with `AGENT_CAP_REACHED`, `reason` `turn-cap` or `budget-cap`,
+  the cap, and the usage so far (`turns`, `costUsd`), for example "Claude reached the turn cap
+  (2 turns), so the step ended; estimated spend so far $0.0312." ORCA does not retry it.
+- **Only this driver enforces caps.** The config refuses `claudeCode.maxTurns` or
+  `maxBudgetUsd` on any other agent, and a step with `limits` whose agent is not on this driver
+  is refused before anything starts, never run uncapped. Budgets across agents and runs (#346)
+  are separate work.
+
 ## 3. Add the agent
 
 ```yaml
@@ -315,10 +361,21 @@ ORCA starts Claude with a fixed setup:
     `*.example.com` for every host under it; no scheme, port or path). Every other host is
     refused and nobody is asked (Claude Code's strict allowlist), with these rules and with
     `sandbox: on` alone, on this route (the ACP route's `sandbox: on` keeps Claude Code's own
-    network behaviour, unchanged). Interactive host grants are held: Claude Code keeps a
-    host a person allowed for the rest of its session, past any later change to ORCA's policy,
-    so a `SandboxNetworkAccess` ask that still reaches ORCA is denied unasked until the grant's
-    lifecycle and revocation are decided (#1150).
+    network behaviour, unchanged). Nobody is asked about a host: Claude Code keeps a host it
+    was allowed for the rest of its session, past any later change to ORCA's policy, so a
+    `SandboxNetworkAccess` ask that reaches ORCA is denied unasked, unless the judge allows it
+    (below).
+  - **Hosts the judge allows** (#1150): with the judge's `networkHosts` kind on and Claude Code
+    on ORCA's own machine, ORCA leaves the allowlist open to asks, and a host off it that a
+    judged rule with `network.hosts` covers is allowed for the rest of that Claude Code
+    process. The sandbox's proxy then lets commands reach that one host; another host, a
+    redirect's included, is a new ask. Every such grant is checked against your rules as they
+    are now at every tool call, every ask, before every prompt and every 2 seconds while a turn
+    runs. Once one no longer holds (the rule is gone or changed, a typed `deny` or `ask` now
+    covers the host, or the rules cannot be read), ORCA kills Claude Code and every command it
+    started, and the running turn fails saying why. The session goes on: its next prompt starts
+    a new Claude Code that resumes the same transcript with no grants, and the same model and
+    effort. If that restart fails, the session ends. A person is still never asked about a host.
   - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
     Linux's sandbox cannot tell sockets apart by path and keeps them all closed.
   - Commands are still asked about (`autoAllowBashIfSandboxed` stays off), none may leave the
@@ -365,6 +422,31 @@ Code's `resume`), with the same guarantees as `session/load` on the ACP route:
   the earlier session ended is not restored, and resuming authorizes nothing: every tool call
   is decided again.
 
+### Forks
+
+A session opened with `fork` branches an earlier session (#1140, held branch): Claude Code copies
+that session's transcript under a new id ORCA chooses (`forkSession`), up to and including the
+transcript entry `fork.at` when one is named (`resumeSessionAt`). The source and each fork share
+the history up to that point and diverge after it; the source's own transcript is not changed.
+
+- **Where to branch.** Every session reports `forkPoint`, the last entry of its own transcript
+  so far, and each turn's result carries the point that turn ended at. Read before a step's first
+  turn, `forkPoint` is the exact context the step began with. A subagent's messages are not
+  entries of the session's own transcript and never become a fork point.
+- **Its own workspace.** The caller names every directory the source session could write to
+  (`sourceCwd` and `sourceAdditionalDirectories`). A fork whose working directory, or any of its
+  additional directories, is one of those, inside one, or holds one is refused with
+  `CONFIG_INVALID` (`details.forkRefusal: shared-workspace`) before anything starts, so two
+  sessions never write the same files. Paths are compared by whole components after resolving
+  links on disk. A directory on either side that does not resolve on disk is refused
+  (`unverified-workspace`), and so is a fork whose source roots are not given
+  (`unknown-source-roots`).
+- **Always a required recovery.** A fork Claude Code cannot open (an unknown session, or a point
+  that is not in its transcript) is refused like a required resume, with
+  `details.contextRecoveryReason`; ORCA never opens a fresh session in its place.
+- **Refused before anything starts.** A source that is not a session id in UUID form, a malformed
+  point, a fork that also asks to resume, and a fork on an SSH host (not supported yet).
+
 Each ORCA turn is one message to Claude; the turn ends with Claude's result. Cancelling a step,
 or a turn timeout, interrupts Claude; a turn that has not ended within the agent's
 `cancelGraceMs` after that is failed and the process stopped. Claude's text, thinking, tool calls
@@ -397,7 +479,8 @@ Code executable and version, environment, settings sources, sandbox and ORCA set
 agent's setup changes, its old spares are closed. A session never takes a spare, and starts its
 own Claude Code as before, when it resumes an earlier session, runs on an SSH host, is a
 typed step (`output`, whose schema Claude Code takes only at start), keeps file checkpoints
-(`fileCheckpoints: on`, also start-only), has MCP
+(`fileCheckpoints: on`, also start-only), has turn or budget caps (`maxTurns`,
+`maxBudgetUsd` or a step's `limits`, also start-only), has MCP
 servers, was delivered secrets, or loads the `project` or `local` settings sources (the
 workspace's own Claude settings).
 
@@ -649,9 +732,27 @@ grant, or tells Claude to remember anything, and it is not asked about a call a 
   is routed says nothing about what the tool does, so you decide.
 - **`edits`** and **`commands`**: the judge's view of a write to an existing file in the
   workspace (by its path alone) or of a command.
+- **`outsidePaths`** (#1151): the judge's view of a call that reaches outside the workspace: the
+  path Claude was stopped at, or the paths the call names, and any folder Claude suggests adding.
+- **`plans`** (#1151): the judge's view of a plan Claude asks you to approve, beside the step's
+  task and its required deliverables. A plan too long to show whole is refused before anyone is
+  asked, as before. A step whose task holds a protected value (a sensitive input or a secret read
+  for the run) gets no plan advice: the judge is shown nothing of it.
+- **`elicitations`** (#1152): the judge's view of a form one of the agent's MCP servers asks you
+  to fill in, shown on the form. The judge sees the server, its message and the fields' names and
+  kinds. A server asking you to visit a URL is still declined before anyone is asked.
+- **`incomingPrompts`** (#1152): for a run another daemon delegated here, the judge's view of each
+  step's task (as the other daemon's workflow rendered it, once per step) is recorded in the run
+  (`prompt:judged:advisory`). The judge never sees the prompt Claude is sent, with ORCA's own
+  instructions, deliverable paths or revision material, and sees nothing of a step whose task
+  holds a protected value. Nothing waits for it and nothing is stopped by it; your rules still
+  decide every tool call that follows. A prompt typed on this daemon is not judged.
 
 A judge's allow on this route waits for ORCA to bound the operation itself (for a fetch, what is
-sent and where it may redirect; for an MCP tool, what the tool may do).
+sent and where it may redirect; for an MCP tool, what the tool may do). The one exception is a
+sandboxed command's host (#1150, see the sandbox's rules above): what the judge allows there is
+exactly what Claude Code's sandbox then enforces, connections to that one host, for that Claude
+Code process only, and ORCA restarts Claude Code once the grant stops holding.
 
 Reads Claude makes itself are not judged here: Claude, not ORCA, opens the file.
 No judge is asked for a session whose Claude runs on an SSH host.
@@ -709,6 +810,85 @@ server's command, arguments or environment, and its secrets stay on ORCA's side.
   call is cancelled, a form ORCA cannot show whole (a password field, say, or a message that no
   longer fits with the server's name ahead of it) or a page to visit (`mode: url`) is declined,
   and nobody is asked. The permission rules and the judge never answer a form.
+
+### ORCA's step tools
+
+Every session on this route that ORCA starts gets two tools of ORCA's own (#1142), on an
+in-process server named `orca`, unless the agent keeps prewarmed spares (`claudeCode.prewarm`
+above 0, #1143): Claude Code is given its tools when it starts, and a spare starts before any
+session does. Claude's use of them is not asked about, and they answer only in a live turn:
+
+- **`report_deliverable`** (`mcp__orca__report_deliverable`): Claude names one of the step's
+  deliverables, by its name or exact path as the task's deliverables block lists it, once its file
+  is written, with an optional note (at most 500 characters). ORCA checks that the step asked for
+  it and that the file is there, and shows `Deliverable reported: <name>` on the step, with the
+  note. It changes nothing else: the step still collects and checks every deliverable when the
+  turn ends, and a missing or invalid one still gets a follow-up turn.
+- **`update_plan`** (`mcp__orca__update_plan`): replaces the plan shown on the step with the
+  entries given (1 to 50, each with `content` of at most 500 characters, a `status` of
+  `pending`, `in_progress` or `completed`, and an optional `priority`), as Claude Code's own
+  `TodoWrite` does.
+
+Because ORCA serves its tools under the name `orca`, an agent's own MCP server may not be named
+`orca` on this route; such a config is refused before the session starts.
+
+### ORCA's read (`claudeCode.read: orca`)
+
+By default Claude reads files with Claude Code's own `Read`, decided by the rules above but
+performed by Claude. With `claudeCode.read: orca` (#1142) ORCA performs every file read itself,
+the way it serves an ACP agent's `fs/read_text_file`:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      read: orca
+```
+
+- Claude Code's `Read` is taken away, and its name points at ORCA's `read_file`, a tool on an
+  in-process server named `orca` (`mcp__orca__read_file`). It takes `Read`'s input
+  (`file_path`, `offset`, `limit`) and gives back numbered lines as `Read` does, 2,000 at a time.
+- A read is decided when it runs, as a `Read <path>` call of kind `read`: inside the session's
+  directories only, never ORCA's own files, links followed and the stricter answer standing for
+  the path as written and the file it reaches. An ask goes to the run's answerer with one-time
+  options only, and after the answer the rules are read again; a deny since wins.
+- Only an ordinary file is read, bound to the file that was decided, and checked again on the
+  open file before a byte is read. A file swapped in between is not read.
+- Nothing about what a path leads to (a link out of the session's directories, a directory, a
+  path that cannot be resolved) is told before the read is allowed: such a path is decided as
+  written first, and a refused read hears the same whatever is behind it.
+- The contents reach Claude only if, after the read, the turn is still live and the rules still
+  allow it. Otherwise the read stays recorded as done and Claude gets nothing.
+- **The plain-language judge** (#701), when the run has one, may allow a read that a rule would
+  otherwise ask about, once, as it does for an ACP agent's reads (#1148): only a path that is the
+  file it reaches (no link), only an existing file, shown to the judge by ORCA's own label and
+  bound by identity. After the verdict, and again just before the read, the rules and the file
+  must still be the ones the judge relied on, and the opened file must still have one name; a
+  file replaced while the judge decided goes to the person, with the judge's reason. A path whose
+  description would carry a session secret is never sent to the judge. Not for Claude on an SSH
+  host.
+- Each read is recorded on the step before it starts and its outcome after
+  (`agent.fs.authorized`, `agent.fs.completed`), as on the ACP route. A read whose record cannot
+  be written does not start, and a session with no record of its reads at all is refused when it
+  opens.
+- Claude's use of the tool itself is not asked about (the read is). Outside a live turn it is
+  refused.
+- A file larger than 4 MiB is not read: ORCA never takes more of a file into memory than that
+  (and one byte), so a larger one is refused with a fixed reason once the read is allowed.
+- The text is not redacted, as on the ACP route: what Claude edits has to match the file.
+
+Limits:
+
+- **ORCA's own machine only.** For a Claude Code on an SSH host the files are on that host, so
+  the session is refused before it starts. Over ACP the setting is refused when the config is
+  loaded: Claude's ACP adapter reads files itself and never asks ORCA to.
+- **Editing an existing file.** Claude Code's `Edit` and `Write` can refuse to change an
+  existing file that its own `Read` has not read in the session, and ORCA's read is not `Read`.
+  Where they do, Claude changes existing files by other means (a shell command, which the rules
+  decide as usual) until ORCA's own write tools exist. This has not yet been checked against a
+  signed-in Claude Code.
+- `Grep` and `Glob` stay denied, as without it.
 
 ### How your permission rules read these calls
 

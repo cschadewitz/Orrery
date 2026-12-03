@@ -153,6 +153,11 @@ export const OrcaConfigSchema = z
              * - `networkHosts`: network access an agent asks for, by a rule with `network` (#1184, #1150):
              *   the judge sees only the host and protocol, and a covered verdict allows that one access
              *   once. Never a standing host grant: the next access asks again.
+             * - `outsidePaths`, `plans`, `elicitations`, `incomingPrompts` (#1151, #1152): advisory
+             *   only, by a rule with `advice` naming the kind. The judge's view of an ask to reach a
+             *   path outside the workspace, a plan put to you for approval, an MCP server's form or
+             *   sign-in page, or a prompt a run received from elsewhere is shown or recorded; it
+             *   never answers, allows or blocks anything.
              *
              * A judge's answer is never saved as a standing grant, and typed deny and ask rules
              * still decide first.
@@ -165,6 +170,10 @@ export const OrcaConfigSchema = z
                     mcpCalls: z.boolean().optional(),
                     commands: z.boolean().optional(),
                     networkHosts: z.boolean().optional(),
+                    outsidePaths: z.boolean().optional(),
+                    plans: z.boolean().optional(),
+                    elicitations: z.boolean().optional(),
+                    incomingPrompts: z.boolean().optional(),
                   })
                   .strict()
                   .optional(),
@@ -213,15 +222,88 @@ export const OrcaConfigSchema = z
     humanInput: HumanInputConfigSchema.default({ mode: "pause" }),
     /** Plugin module specifiers (ESM) loaded at startup; see docs/EXTENSIBILITY.md. */
     plugins: z.array(z.string()).default([]),
-    /** Project memory (#1395, incubating flag `project-memory`): read only with the flag on. */
+    /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
     memory: z
       .object({
+        /**
+         * Whether entries marked `private` may be given to agent sessions in this workspace. ORCA
+         * does not know whether a repository is public, so the default is that they may not.
+         */
+        privateEntries: z.boolean().default(false),
         /**
          * The remote that names this workspace's repository, for entries placed in a repo. Set
          * here by the owner, never read from the checkout, which an agent can change. Absent:
          * no entry is placed in a repo here, and repo entries reach no session here.
          */
         repo: z.string().optional(),
+        /** A step's brief, pinned core included, in tokens (estimated at four characters each). */
+        briefTokens: z.number().int().positive().max(8000).default(1500),
+        /**
+         * Whether agent steps may search project memory mid-turn with ORCA's `memory_search` tool
+         * (#1398). A separate disclosure path from the brief, so off unless the owner opts in.
+         */
+        search: z.boolean().default(false),
+        /**
+         * Whether agent steps may leave marks on the record and propose notes, with ORCA's
+         * `memory_mark` and `memory_propose` tools (#1401). Off unless the owner opts in.
+         */
+        marks: z.boolean().default(false),
+        /**
+         * Pause learning (#1403): no consolidation and no admission while on, so nothing new is
+         * learned or made active; what memory holds is still read, briefed and searched.
+         */
+        learningPaused: z.boolean().default(false),
+        /**
+         * How a learned note becomes active (#1403): `ask` (default), a person accepts every one;
+         * `auto`, the admission policy makes the narrowest ones active, those their owner said word
+         * for word in two different actions (undoable from the digest). One name per method in
+         * `MEMORY_ADMISSION_METHODS` (memory/admission.ts), which must name exactly these; it applies
+         * only while the run's admitted configuration agrees.
+         */
+        admission: z.enum(["ask", "auto"]).default("ask"),
+        /**
+         * Consolidation (#1402): after a request ends, a built-in workflow reads its record and
+         * proposes notes for the person it worked for. It spends an agent turn per request, so it
+         * is off unless the owner opts in. It runs only in the daemon that owns the workspace.
+         */
+        consolidate: z
+          .object({
+            enabled: z.boolean().default(false),
+            /** The workflow that consolidates; the shipped one is `memory-consolidate`. */
+            workflow: z.string().min(1).default("memory-consolidate"),
+            /** The agent that fills the workflow's `reviewer` role in this run only; absent: the config's reviewer. */
+            agent: z.string().min(1).optional(),
+            /** The model it runs, for that agent. */
+            model: z.string().min(1).optional(),
+            /**
+             * An evidence-size limit: the most of a request's record the agent is shown, in
+             * characters. It bounds the input, not what the agent turn costs; there is no spend cap.
+             */
+            evidenceChars: z.number().int().positive().max(100_000).default(24_000),
+          })
+          .default({ enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 }),
+        /**
+         * The promotion ladder's rules (#1404; `memory/promotion.ts`), applied after each
+         * consolidation. Starting values from the design, to be tuned against the benchmark.
+         */
+        promotion: z
+          .object({
+            /**
+             * The kinds the promotion policy may pin to the core (L3) by itself, once a note is
+             * read and confirmed often enough. Empty (the default): every pin is a person's, and a
+             * note that qualifies is only suggested. Kinds are written out here, as in
+             * `MemoryKindSchema` (which this file does not import), less `person`: a note about a
+             * person is never pinned by a policy.
+             */
+            pinKinds: z.array(z.enum(["preference", "convention", "lesson", "rationale", "context"])).default([]),
+            /** How many times later work must have confirmed a note before it may be pinned. */
+            pinConfirmations: z.number().int().positive().max(1000).default(2),
+            /** How many briefs or search results must have carried a note before it may be pinned. */
+            pinReads: z.number().int().positive().max(100_000).default(5),
+            /** An inferred note never confirmed and not read for this many days fades (is marked stale). */
+            fadeDays: z.number().int().positive().max(3650).default(90),
+          })
+          .default({ pinKinds: [], pinConfirmations: 2, pinReads: 5, fadeDays: 90 }),
       })
       .optional(),
   })
@@ -235,6 +317,12 @@ export const OrcaConfigSchema = z
       if (remotes.has(remote.id))
         ctx.addIssue({ code: "custom", path: ["remotes", i, "id"], message: `duplicate remote id ${remote.id}` });
       remotes.add(remote.id);
+      if (remote.tailnet && remote.jump)
+        ctx.addIssue({
+          code: "custom",
+          path: ["remotes", i, "tailnet"],
+          message: `remote ${remote.id} is bound to a tailnet node, which is dialled directly: remove jump`,
+        });
     });
     if (config.version < CONFIG_COMMAND_RULES_VERSION)
       config.agents.forEach((agent, i) =>
@@ -267,6 +355,22 @@ export const OrcaConfigSchema = z
             message: `remote ${member} is listed twice in pool ${pool.id}`,
           });
         members.add(member);
+      });
+      const draining = new Set<string>();
+      pool.draining?.forEach((member, j) => {
+        if (!members.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is not a member of pool ${pool.id}, so it cannot be draining there`,
+          });
+        if (draining.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is listed twice under draining in pool ${pool.id}`,
+          });
+        draining.add(member);
       });
     });
     config.agents.forEach((agent, i) => {

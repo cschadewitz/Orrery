@@ -72,7 +72,7 @@ and writes the record, so two processes over one store extend one journal.
 
 ## Memory entry and journal (`model/memory.ts`, `model/memory-events.ts`)
 
-Incubating behind the `project-memory` flag (#1387); nothing reads it yet. The design is
+Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PROJECT-MEMORY.md). The design is
 [ADR 0012](adr/0012-project-memory.md). A `MemoryEntry` (`mem_…`) has `kind`, `owner`
 (`{kind: shared}` \| `{kind: user, principal}`), `place` (`{kind: everywhere}` \|
 `{kind: project, workspace}` by workspace identity \| `{kind: repo, repo}` by `repoIdentity`: `github.com/owner/name` on github.com, the remote's transport and path as written elsewhere),

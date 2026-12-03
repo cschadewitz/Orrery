@@ -26,6 +26,7 @@ import {
   type ElicitationForm,
   type JudgedDecision,
   type Logger,
+  type ConfiguredPermissionPolicy,
   type PermissionPolicy,
   type SecretsConfig,
   type SessionConfigOption,
@@ -59,7 +60,14 @@ import {
 import type { JudgePermission } from "./review-judge/plain-rule.js";
 import { processCleanup } from "./process-cleanup.js";
 import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
-import { createMcpRelay, type McpRelay, type McpRelayCall, type McpRelayDispatch } from "./mcp-relay.js";
+import {
+  createMcpRelay,
+  isOrcaMemoryTool,
+  type LocalMcpServer,
+  type McpRelay,
+  type McpRelayCall,
+  type McpRelayDispatch,
+} from "./mcp-relay.js";
 import { nativeToolHookRefused } from "./native-tool-hook-session.js";
 import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
 import { codexExecGateRefused } from "./codex-exec-gate-session.js";
@@ -83,6 +91,19 @@ import {
   type SessionUpdateEvent,
   type TurnResult,
 } from "./session.js";
+
+/** An ORCA role given to a session's agent as a subagent (#1141). */
+export interface OpenSessionSubagent {
+  role: string;
+  /** The agent that fills the role, whose rules hold the subagent's calls. */
+  agentId: string;
+  permissions: ConfiguredPermissionPolicy;
+  description: string;
+  prompt: string;
+  tools?: readonly string[] | undefined;
+  model?: string | undefined;
+  background?: boolean | undefined;
+}
 
 export interface OpenSessionOptions {
   /**
@@ -159,6 +180,14 @@ export interface OpenSessionOptions {
    * once the agent has said at `initialize` who it is.
    */
   relayMcpServers?: boolean | ((agentInfo: { name: string; version: string } | undefined) => boolean) | undefined;
+  /**
+   * ORCA's own tools, served to the agent as MCP servers ORCA answers in its own process (#1398).
+   * Only through the relay: an agent that does not take relayed servers (`relayMcpServers` off
+   * for it, or no MCP over ACP) is not given them, and that alone never refuses the session. A
+   * call needs the session's live turn and is recorded through `onPermission`; ORCA's tool
+   * policy for agent tools does not decide it, because it is ORCA's, not the agent's.
+   */
+  localMcpServers?: readonly LocalMcpServer[] | undefined;
   /** How long a relayed MCP server has to finish starting (`MCP_RELAY_START_TIMEOUT_MS`). */
   mcpStartTimeoutMs?: number | undefined;
   /** How long one relayed MCP request may take (`MCP_RELAY_REQUEST_TIMEOUT_MS`). */
@@ -194,7 +223,8 @@ export interface OpenSessionOptions {
   askElicitation?: (
     form: ElicitationForm,
     invocation: PermissionInvocation,
-    about: { toolCallId?: string },
+    /** `judged`: the judge's advice on the form (#1152), where a route asks one; never an answer. */
+    about: { toolCallId?: string; judged?: JudgedDecision },
   ) => Promise<ElicitationAnswer | undefined>;
   /** Explicit opt-in only. Loading context never restores a pending tool callback. */
   resumeSessionId?: string;
@@ -207,6 +237,26 @@ export interface OpenSessionOptions {
    */
   requireContextRecovery?: boolean;
   onSessionContinuity?: (state: SessionContinuity) => void;
+  /**
+   * Branch an earlier session instead of opening a new one (#1140): `sessionId` is its
+   * `acpSessionId`, `at` a `forkPoint` it reported (absent: all of its history), `sourceCwd` the
+   * workspace it worked in. Only a route whose sessions can be forked takes it; every other one
+   * refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  fork?:
+    | {
+        sessionId: string;
+        at?: string | undefined;
+        sourceCwd: string;
+        sourceAdditionalDirectories: readonly string[];
+      }
+    | undefined;
+  /**
+   * ORCA roles the session's agent may hand work to as its own subagents (#1141), each with the
+   * rules of the agent that fills it. Only a route that runs subagents takes them; every other
+   * one refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
   /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
    * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after
@@ -238,18 +288,30 @@ export interface OpenSessionOptions {
    * - `command`: advisory only; the verdict is recorded with the ask, and a person answers.
    * - `network`: network access an agent asks for (#1184, #1150), judged from host and protocol and allowed once.
    *   Not read on this route: ACP asks carry no host ORCA can read as its own fact.
+   * - `outsidePath`, `plan`, `elicitation`, `prompt`: the advice kinds (#1151, #1152); a route that
+   *   reads one shows or records a recommendation and nothing else.
    */
   judgeKinds?: {
     edit?: JudgePermission | undefined;
     mcp?: JudgePermission | undefined;
     command?: JudgePermission | undefined;
     network?: JudgePermission | undefined;
+    outsidePath?: JudgePermission | undefined;
+    plan?: JudgePermission | undefined;
+    elicitation?: JudgePermission | undefined;
+    prompt?: JudgePermission | undefined;
   };
   /**
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is
    * known, its layer, index and sidecar revision. `rule` is absent where no policy was read.
    */
-  onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
+  onPermission?: (info: {
+    toolCallId?: string;
+    title: string;
+    decision: string;
+    rule?: PermissionRuleRecord;
+    subagent?: string;
+  }) => void;
   /**
    * The durable record of ORCA's own file executor (#703): called with each `fs/*`
    * operation's authorization, and awaited before its I/O can start (a rejection refuses the
@@ -366,7 +428,7 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 const FS_DISPLAY_MAX = 200;
 
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
-function fsDisplay(path: string, roots: readonly string[]): string {
+export function fsDisplay(path: string, roots: readonly string[]): string {
   let shown = path;
   for (const root of roots) {
     const rel = relative(root, path);
@@ -859,6 +921,55 @@ async function openPlanned(
       logger.debug("mcp permission", { server: call.server, method: call.method, decision });
     };
     if (sessionLive.signal.aborted) throw new Error("the session has ended");
+    if (call.local && call.method === "tools/call" && isOrcaMemoryTool(call.server, call.tool)) {
+      // ORCA's own project memory tools (#1398, #1401), and only those: the owner opted in to each
+      // (`memory.search`, `memory.marks`) before it was offered, so ORCA allows it by default. An
+      // explicit deny rule (or a protected location) still refuses it, read now and again at the
+      // handoff. Only in the live turn, recorded on the step.
+      const title = `${call.server}: ${call.tool}`;
+      const turn = activeTurn;
+      if (!turn || turn.abort.signal.aborted) {
+        record(title, "orca:no-turn");
+        throw new Error("no live turn: ORCA answers tool calls only in one");
+      }
+      const live = () => activeTurn === turn && !turn.abort.signal.aborted && !sessionLive.signal.aborted;
+      const denied = async () => {
+        const explained = explainPermission(
+          await policyForAsk(),
+          {
+            sessionId: acpSessionId,
+            toolCall: { toolCallId: "", title, kind: "other", locations: [], rawInput: call.arguments },
+            options: [],
+          },
+          evalScope,
+        );
+        return explained.decision === "deny" && explained.basis !== "default";
+      };
+      if (await denied()) {
+        record(title, "orca:denied");
+        throw new Error("ORCA's policy denies it");
+      }
+      if (!live()) {
+        record(title, "orca:turn-ended");
+        throw new Error("the turn ended before the tool call was decided");
+      }
+      const check = () => {
+        if (!live()) throw new Error("the turn ended before the tool call was answered");
+      };
+      record(title, "orca");
+      return {
+        signal: turn.abort.signal,
+        turnId: turn.id,
+        dispatch: check,
+        recheck: async () => {
+          if (await denied()) {
+            record(title, "orca:recheck:denied-since");
+            throw new Error("ORCA's policy denies it now");
+          }
+          check();
+        },
+      };
+    }
     if (call.method !== "tools/call") {
       const check = () => {
         if (sessionLive.signal.aborted) throw new Error("the session ended before the request was sent");
@@ -1070,13 +1181,15 @@ async function openPlanned(
   values.push(...secretValues.values());
   if (values.length) opts.onSecretValues?.([...values]);
   const mcpServers = fillMcpSecrets(secretPlan, secretValues);
+  const localServers = opts.localMcpServers ?? [];
   const relay: McpRelay | undefined =
-    opts.relayMcpServers && mcpServers.length
+    opts.relayMcpServers && (mcpServers.length || localServers.length)
       ? createMcpRelay({
           host: opts.host,
           cwd: opts.cwd,
           env: opts.env,
           servers: mcpServers.map((m) => ({ name: m.name, command: m.command, args: m.args, env: literalEnv(m.env) })),
+          local: localServers,
           withheldEnv: secretPlan.withheldEnv,
           redact: (text) => redactSecretValues(text, values),
           admitted,
@@ -1336,9 +1449,13 @@ async function openPlanned(
     embeddedContext = init.agentCapabilities?.promptCapabilities?.embeddedContext === true;
     if (opts.requireEmbeddedContext && !embeddedContext) throw opts.requireEmbeddedContext();
     const agentInfo = init.agentInfo ? { name: init.agentInfo.name, version: init.agentInfo.version } : undefined;
+    const mcpOverAcp = (init.agentCapabilities?.mcpCapabilities as { acp?: unknown } | undefined)?.acp === true;
     const relayed =
-      relay !== undefined && (typeof opts.relayMcpServers === "function" ? opts.relayMcpServers(agentInfo) : true);
-    if (relayed && (init.agentCapabilities?.mcpCapabilities as { acp?: unknown } | undefined)?.acp !== true)
+      relay !== undefined &&
+      (typeof opts.relayMcpServers === "function" ? opts.relayMcpServers(agentInfo) : true) &&
+      // With only ORCA's own tools to give, an agent without MCP over ACP just goes without them.
+      (mcpOverAcp || mcpServers.length > 0);
+    if (relayed && !mcpOverAcp)
       throw new OrcaError(
         "AGENT_PROTOCOL",
         "the agent cannot be given its MCP servers through ORCA: it does not offer MCP over ACP",

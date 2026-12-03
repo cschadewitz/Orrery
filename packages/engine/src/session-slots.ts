@@ -58,6 +58,14 @@
  * it. A pool wait is proven impossible (or possibly stuck) only when *every* member is full
  * and every slot of each is pinned as above; one member that can come free is enough to wait.
  * A retried step bound to the member it went to is an ordinary `remoteId` request.
+ *
+ * Draining (#1237). A pool member the operator marked draining (`pools[].draining`) is not
+ * considered for a pool request: it is neither granted nor waited on, and it is read again on
+ * every pass, so a step already queued when its member starts draining goes elsewhere. A
+ * `remoteId` request for it (a step bound to it) is untouched, so work already there finishes.
+ * A pool request whose every member is draining is refused at once with `DELEGATION_REFUSED`
+ * rather than left to wait for a member that will never take it. `view().inUse.remotes`
+ * counts the slots held on each remote, so a draining member can be seen to be idle.
  */
 import { OrcaError } from "@orca/core";
 
@@ -83,7 +91,13 @@ export interface ConfiguredSessionLimits {
 
 export interface SessionSlotsView {
   limits: ConfiguredSessionLimits;
-  inUse: { total: number; agents: Record<string, number>; hosts: Record<string, number> };
+  inUse: {
+    total: number;
+    agents: Record<string, number>;
+    hosts: Record<string, number>;
+    /** Remote id -> slots held for sessions delegated to it; remotes with none are left out. */
+    remotes: Record<string, number>;
+  };
   /** Steps waiting for a slot right now. */
   queued: number;
   /**
@@ -102,7 +116,14 @@ export interface SessionSlotRequest {
    * Instead of `remoteId`: the pool a pool agent's session goes to (#1237), with its members'
    * `remotes[]` ids in order. The slot is granted on one member, which it names.
    */
-  pool?: { id: string; remotes: readonly string[] } | undefined;
+  pool?:
+    | {
+        id: string;
+        remotes: readonly string[];
+        /** The members draining now, asked again on every pass like `caps`. */
+        draining?: (() => readonly string[]) | undefined;
+      }
+    | undefined;
   /**
    * The caps this open is subject to, asked again on every pass over the queue so a cap the
    * operator raised or lowered while the step waits takes effect for it too.
@@ -185,6 +206,8 @@ export class SessionSlots {
   acquire(request: SessionSlotRequest): Promise<SessionSlot> {
     const immediate = this.tryAcquire(request);
     if (immediate) return Promise.resolve(immediate);
+    const refused = poolRefusal(request);
+    if (refused) return Promise.reject(refused);
     if (request.signal?.aborted) return Promise.reject(new OrcaError("CANCELLED", "cancelled"));
     return new Promise<SessionSlot>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -239,6 +262,12 @@ export class SessionSlots {
   /** Grant whoever can go now. Call after anything that may have freed room (a cap raised). */
   pump(): void {
     for (const waiter of [...this.waiters]) {
+      const refused = poolRefusal(waiter.request);
+      if (!refused) continue;
+      this.waiters = this.waiters.filter((w) => w !== waiter);
+      waiter.reject(refused);
+    }
+    for (const waiter of [...this.waiters]) {
       const impossible = this.provenImpossible(waiter.request);
       if (impossible === undefined) continue;
       this.waiters = this.waiters.filter((w) => w !== waiter);
@@ -277,6 +306,7 @@ export class SessionSlots {
         total: this.total,
         agents: Object.fromEntries([...this.byAgent].filter(([, n]) => n > 0)),
         hosts: Object.fromEntries([...this.byHost].filter(([, n]) => n > 0)),
+        remotes: Object.fromEntries([...this.byRemote].filter(([, n]) => n > 0)),
       },
       queued: this.waiters.length,
       teardownUnconfirmed: [...this.held].filter((h) => h.unconfirmed).length,
@@ -297,6 +327,9 @@ export class SessionSlots {
     }
     if (request.pool && this.poolMember(request, queued) === undefined) {
       const members = this.poolMembers(request);
+      // Every member draining: nothing to wait on, and `poolRefusal` refuses it.
+      if (members.length === 0)
+        out.push({ key: `pool:${request.pool.id}`, reason: `every member of pool ${request.pool.id} is draining` });
       const reason =
         `waiting for an agent slot in pool ${request.pool.id}: every member is in use or has an earlier step waiting (` +
         members
@@ -311,14 +344,17 @@ export class SessionSlots {
     return out;
   }
 
-  /** A pool request's members, with each one's cap and use. */
+  /** A pool request's members that are not draining, with each one's cap and use. */
   private poolMembers(request: SessionSlotRequest): { id: string; cap: number | undefined; used: number }[] {
     const caps = request.caps();
-    return (request.pool?.remotes ?? []).map((id) => ({
-      id,
-      cap: caps.poolMember?.(id),
-      used: this.byRemote.get(id) ?? 0,
-    }));
+    const draining = new Set(request.pool?.draining?.() ?? []);
+    return (request.pool?.remotes ?? [])
+      .filter((id) => !draining.has(id))
+      .map((id) => ({
+        id,
+        cap: caps.poolMember?.(id),
+        used: this.byRemote.get(id) ?? 0,
+      }));
   }
 
   /**
@@ -521,6 +557,23 @@ export class SessionSlots {
       },
     };
   }
+}
+
+/**
+ * The refusal of a pool request whose every member is draining (#1237): no member will take a
+ * new step, so it is refused rather than queued. Undefined for any other request.
+ */
+function poolRefusal(request: SessionSlotRequest): OrcaError | undefined {
+  const pool = request.pool;
+  if (!pool) return undefined;
+  const draining = new Set(pool.draining?.() ?? []);
+  if (!pool.remotes.every((id) => draining.has(id))) return undefined;
+  return new OrcaError(
+    "DELEGATION_REFUSED",
+    `every member of pool ${pool.id} is draining (${pool.remotes.join(", ")}), so it takes no new steps. Nothing was sent. ` +
+      `Add a member, or take one out of pools[].draining.`,
+    { reason: "pool-draining", profile: pool.id },
+  );
 }
 
 function sameKey(key: Key, held: Held): boolean {

@@ -32,6 +32,7 @@ import {
   INPUT_INVALIDATED,
   INPUT_OPENED,
   PLAN_CHANGED,
+  MEMORY_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -39,6 +40,7 @@ import {
   runsListCursor,
   type ArtifactView,
   type ClaimView,
+  type AgentsListResult,
   type HelloResult,
   type ItemsListResult,
   type JournalListResult,
@@ -185,7 +187,7 @@ class GuardListScope implements RunListScope {
   }
 
   async visible(runId: string): Promise<boolean> {
-    const ok = await this.runs.allows(this.principal, runId);
+    const ok = await this.runs.allows(this.principal, runId, "read");
     if (ok) this.allowed.add(runId);
     return ok;
   }
@@ -197,7 +199,7 @@ class GuardListScope implements RunListScope {
 
   /** Whether every run let through is still visible now, judged against one read of ownership. */
   stillAllowed(): Promise<boolean> {
-    return this.runs.allowsAll(this.principal, this.allowed);
+    return this.runs.allowsAll(this.principal, this.allowed, "read");
   }
 }
 
@@ -509,6 +511,10 @@ export class Authorizer {
       throw new Denied(visibilityMoved(), "list-visibility-changed");
     };
     if (name === "hello") return this.hello(principal, (await original(params)) as HelloResult);
+    // The second line behind `agents.list`'s own check (#1237): its pool fields are
+    // configuration, so a caller without `config.read` never receives them.
+    if (name === "agents.list" && !holds(principal, "config.read"))
+      return withoutPoolFields((await original(params)) as AgentsListResult);
 
     switch (spec.resource) {
       case "none":
@@ -537,7 +543,7 @@ export class Authorizer {
              for an authorization-scoped run catalog. */
           if (named === undefined) throw new Denied(authForbidden(), "search-needs-named-run");
           // A run the caller cannot see answers as one with no matches, never as a refusal.
-          if (!(await this.runs.allows(principal, named)))
+          if (!(await this.runs.allows(principal, named, "read")))
             return { hits: [], scannedRuns: 0, asOf: this.now().toISOString() };
         }
         const result = (await original(params)) as SearchResult;
@@ -553,7 +559,9 @@ export class Authorizer {
 
       case "run": {
         const runId = params.runId as string;
-        if (restricted && !(await this.runs.allows(principal, runId)))
+        // Reading a run may go through a borrowed audience; controlling or recovering it may not.
+        const access = spec.permission === "runs.read" || spec.permission === "artifacts.read" ? "read" : "act";
+        if (restricted && !(await this.runs.allows(principal, runId, access)))
           throw new Denied(runNotFound(runId), "run-not-visible");
         const result = await (restricted
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
@@ -609,7 +617,7 @@ export class Authorizer {
           params.artifactId !== undefined
             ? await this.resolver.artifactRun(params.artifactId as string)
             : (params.runId as string);
-        if (!runId || !(await this.runs.allows(principal, runId)))
+        if (!runId || !(await this.runs.allows(principal, runId, "read")))
           throw new Denied(artifactNotFound(params), "artifact-not-visible");
         return rethrowAs(original(params), "ARTIFACT_MISSING", () => artifactNotFound(params));
       }
@@ -764,7 +772,7 @@ export class Authorizer {
 
   /** Whether the principal could read this run: `runs.read`, and the run in its run scope. */
   private async seesRun(principal: Principal, runId: string): Promise<boolean> {
-    return holds(principal, "runs.read") && (await this.runs.allows(principal, runId));
+    return holds(principal, "runs.read") && (await this.runs.allows(principal, runId, "read"));
   }
 
   private async itemWithoutHiddenRuns(principal: Principal, item: PlanItemView): Promise<PlanItemView> {
@@ -812,12 +820,15 @@ export class Authorizer {
       for (const row of last.runs) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
-        this.runs.learn(row.id, {
-          workflowId: row.workflowId,
-          parentRunId: row.parentRunId,
-          ...(row.dryRun ? { dryRun: true } : {}),
-          startedBy: row.startedBy?.principalId,
-        });
+        // A root nobody started may borrow its readers from another run (#1402), which only its
+        // `run.created` says; a row cannot, so such a root is resolved from its log instead.
+        if (row.parentRunId !== undefined || row.startedBy !== undefined)
+          this.runs.learn(row.id, {
+            workflowId: row.workflowId,
+            parentRunId: row.parentRunId,
+            ...(row.dryRun ? { dryRun: true } : {}),
+            startedBy: row.startedBy?.principalId,
+          });
         rows.push(row);
       }
       offset += last.runs.length;
@@ -870,7 +881,7 @@ export class Authorizer {
     };
     if (params.runId !== undefined) {
       const runId = params.runId as string;
-      if (!(await this.runs.allows(principal, runId))) {
+      if (!(await this.runs.allows(principal, runId, "read"))) {
         // The same answer a run with no artifacts - or no existence - gets.
         const page = (await original(params)) as Page;
         return { ...page, artifacts: [], total: 0 };
@@ -900,7 +911,8 @@ export class Authorizer {
 
   private async visible<T>(principal: Principal, rows: readonly T[], runOf: (row: T) => string): Promise<T[]> {
     const out: T[] = [];
-    for (const row of rows) if (await this.runs.allows(principal, runOf(row))) out.push(row);
+    // Only lists use it, so a read.
+    for (const row of rows) if (await this.runs.allows(principal, runOf(row), "read")) out.push(row);
     return out;
   }
 
@@ -917,7 +929,7 @@ export class Authorizer {
       if (!event?.type || artifactEvent(event.type)) return false;
     }
     if (RUN_NOTIFICATIONS.has(method))
-      return holds(principal, "runs.read") && (await this.runs.allows(principal, String(params.runId)));
+      return holds(principal, "runs.read") && (await this.runs.allows(principal, String(params.runId), "read"));
     switch (method) {
       case AGENT_CHANGED:
         return holds(principal, "agents.read");
@@ -927,6 +939,10 @@ export class Authorizer {
         return holdsPlan(principal, "plan.read") && (await this.planVisible(principal, String(params.planId)));
       case WORKFLOWS_CHANGED:
         return holds(principal, "workflows.read") && workflowAllowed(principal.scope, String(params.id));
+      // Names no entry. Which changes reach this subscriber at all is decided before this, by
+      // whose entries they touched (`MemoryModel.changesFor`, #1397).
+      case MEMORY_CHANGED:
+        return holds(principal, "memory.read");
       default:
         return false;
     }
@@ -958,7 +974,7 @@ export class Authorizer {
       this.deny(principal, meta, "subscribe", { runId }, "AUTH_FORBIDDEN", "missing-permission:runs.read");
       throw authForbidden();
     }
-    if (await this.runs.allows(principal, runId)) return "replay";
+    if (await this.runs.allows(principal, runId, "read")) return "replay";
     this.deny(principal, meta, "subscribe", { runId }, "SUBSCRIPTION_SILENCED", "run-not-visible");
     return "silent";
   }
@@ -1159,4 +1175,12 @@ function withoutRunIds(value: unknown, hidden: ReadonlySet<string>): unknown {
     out[key] = withoutRunIds(v, hidden);
   }
   return out;
+}
+
+/** `agents.list` as a caller without `config.read` sees it: no `pools`, no `inUse.remotes`. */
+function withoutPoolFields(result: AgentsListResult): AgentsListResult {
+  const { pools: _pools, sessionSlots, ...rest } = result;
+  if (!sessionSlots) return rest;
+  const { remotes: _remotes, ...inUse } = sessionSlots.inUse;
+  return { ...rest, sessionSlots: { ...sessionSlots, inUse } };
 }

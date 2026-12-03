@@ -38,6 +38,9 @@ import { physicalPathOf } from "./permissions.js";
 /** Refused before any byte was read or written. */
 export class OwnedFsNotDispatched extends Error {}
 
+/** A bounded read (`readBound`'s `maxBytes`) of a file larger than the bound: nothing of it is returned. */
+export class OwnedFsTooLarge extends Error {}
+
 /**
  * A write that failed before anything was changed: positive evidence of no effect (#703
  * review). Any other write failure leaves the effect unknown.
@@ -152,9 +155,14 @@ async function openBound(
 
 /**
  * Read the bound file, refusing anything but the very file authorized. With `singleLink` (a read a plain-language
- * rule allowed, #701), the opened descriptor must also show a single hard link before any content is read.
+ * rule allowed, #701), the opened descriptor must also show a single hard link before any content is read. With
+ * `maxBytes`, at most that many bytes and one more are ever read from the descriptor: a file larger than it (by its
+ * size on the descriptor, or by what reading finds when it grew) throws `OwnedFsTooLarge` and returns nothing.
  */
-export async function readBound(binding: OwnedFsBinding, options?: { singleLink?: boolean }): Promise<string> {
+export async function readBound(
+  binding: OwnedFsBinding,
+  options?: { singleLink?: boolean; maxBytes?: number },
+): Promise<string> {
   if (!binding.exists) {
     // Nothing was there when it was authorized: if nothing is there now, that is the answer.
     try {
@@ -172,7 +180,19 @@ export async function readBound(binding: OwnedFsBinding, options?: { singleLink?
     options?.singleLink === true,
   );
   try {
-    return await handle.readFile("utf8");
+    const max = options?.maxBytes;
+    if (max === undefined) return await handle.readFile("utf8");
+    if ((await handle.stat()).size > max) throw new OwnedFsTooLarge("the file is larger than a read takes");
+    // Read up to one byte past the bound, from the verified descriptor only: a file that grew is caught too.
+    const buffer = Buffer.alloc(max + 1);
+    let filled = 0;
+    while (filled < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    if (filled > max) throw new OwnedFsTooLarge("the file is larger than a read takes");
+    return buffer.toString("utf8", 0, filled);
   } finally {
     await handle.close();
   }

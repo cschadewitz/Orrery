@@ -331,6 +331,18 @@ export const StepRunSchema = z.object({
   dispatched: z.literal(true).optional(),
   /** Reused by a checkpoint attempt from this attempt of another run; it did not run here (#357). */
   reusedFrom: StepOriginSchema.optional(),
+  /**
+   * This attempt's session branched the session of an earlier step of the run (#1140): that
+   * step run, and which end of it (absent on a log written before the end was recorded).
+   * `empty`: that step began with no history, so this one started fresh in its own checkout.
+   */
+  forkedFrom: z
+    .object({
+      stepRunId: z.string(),
+      point: z.enum(["start", "end"]).optional(),
+      empty: z.literal(true).optional(),
+    })
+    .optional(),
   /** The executor reported this failed attempt did nothing outside ORCA (`step.failed.effect`). */
   noEffect: z.literal(true).optional(),
   /** Claude Code's file checkpoint at this attempt's first turn (#1139), when it kept one. */

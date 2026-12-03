@@ -16,6 +16,7 @@ import {
   type DisclosureGrant,
   DisclosureGrantSchema,
   ownerPresetPermissions,
+  PermissionSchema,
 } from "@orca/daemon";
 import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orca/agents";
 import { plainRuleDisclosureQuery, type PlainRuleActionClass } from "@orca/agents/review-judge";
@@ -122,13 +123,18 @@ function disclosureGrant(ctx: CommandContext, config: OrcaConfig): DisclosureGra
  * `--judge-disclosure-kind` (repeatable): an experimental class the judge may also be shown, each
  * its own grant entry and wire format (#701 per-kind switches). MCP calls are to servers ORCA
  * relays; network hosts are one host an agent asks to reach (host and protocol only); edits
- * (writes ORCA performs itself) and commands are advisory only.
+ * (writes ORCA performs itself) and commands are advisory only, as are outside paths, plans,
+ * elicitations and incoming prompts (#1151, #1152).
  */
 const JUDGE_DISCLOSURE_KINDS = {
   edits: "edit",
   "mcp-calls": "mcp",
   commands: "command",
   "network-hosts": "network",
+  "outside-paths": "outsidePath",
+  plans: "plan",
+  elicitations: "elicitation",
+  "incoming-prompts": "prompt",
 } as const satisfies Record<string, PlainRuleActionClass>;
 
 /**
@@ -267,22 +273,35 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
         // Naming plans is asking to coordinate them (#366): read them and decide on them.
         ...(planIds ? (["plan.read", "plan.write"] as const) : []),
       ];
+      // `--permission` (repeatable) names exactly the permissions to hold, in place of the
+      // preset's; the preset still sets the scope. For a credential that may do one thing, such
+      // as the zero-touch setup's config change (#1233): config.read and config.write only.
+      const only = ctx.flags.permission as string[] | undefined;
+      const exact = only?.map((name) => {
+        const parsed = PermissionSchema.safeParse(name);
+        if (!parsed.success) throw new OrcaError("CONFIG_INVALID", `--permission ${name} is not a permission`);
+        return parsed.data;
+      });
+      if (exact && preset === "owner")
+        throw new OrcaError("CONFIG_INVALID", "--permission narrows a bounded preset; it does not combine with owner");
       const issued = await auth.credentials.issue({
         principal: value,
         preset,
         ...(secrets !== undefined ? { secrets } : {}),
         ...(capabilities !== undefined ? { capabilities } : {}),
         ...(disclosures !== undefined ? { disclosures } : {}),
-        ...(added.length
-          ? {
-              permissions: [
-                ...new Set([
-                  ...(preset === "owner" ? ownerPresetPermissions() : PRESETS[preset].permissions),
-                  ...added,
-                ]),
-              ],
-            }
-          : {}),
+        ...(exact
+          ? { permissions: [...new Set([...exact, ...added])] }
+          : added.length
+            ? {
+                permissions: [
+                  ...new Set([
+                    ...(preset === "owner" ? ownerPresetPermissions() : PRESETS[preset].permissions),
+                    ...added,
+                  ]),
+                ],
+              }
+            : {}),
         scope: {
           workflows: workflowIds ? [...new Set(workflowIds)] : PRESETS[preset].scope.workflows,
           runs,

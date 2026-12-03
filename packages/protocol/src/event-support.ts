@@ -20,6 +20,8 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "agent.file.observed": { major: 2, minor: 63 },
   "step.files.restore.started": { major: 2, minor: 63 },
   "step.files.restored": { major: 2, minor: 63 },
+  // A mark an agent left on the record (#1401; incubating flag `project-memory`).
+  "agent.memory.marked": { major: 2, minor: 16 },
 };
 
 /** Whether a client reading events in `reader` (2.0 when absent) can parse an event of `type`. */

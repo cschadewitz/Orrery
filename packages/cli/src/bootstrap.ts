@@ -12,7 +12,7 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults } from "@orca/core";
+import { admissionRetryFaults, releaseAssets } from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
@@ -31,7 +31,7 @@ import {
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { readFile, stat, realpath } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -221,6 +221,8 @@ export interface OrcaApp {
    * behalf, such as enrolling a remote (#1206), require it to be still held.
    */
   firstRunWriter?: FirstRunWriterHold | undefined;
+  /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
+  remoteCapacity?: RemoteCapacity | undefined;
 }
 
 export async function findConfig(cwd: string): Promise<string | undefined> {
@@ -400,6 +402,20 @@ export function makeSessionFactory(
     // Claude through the Claude Agent SDK (#1118, held on feature/claude-agent-sdk): the
     // person's own `claude` and login, checked before anything starts, then a session over
     // one streaming `query()` (#1120).
+    // Only the Claude Agent SDK route can fork a session (#1140); any other refuses before it starts.
+    if (options.fork && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot fork a session: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
+    // Only the Claude Agent SDK route runs ORCA roles as subagents (#1141).
+    if (options.subagents?.length && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot run roles as subagents: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
     if (claudeSdkRequested(options.agent)) {
       // ORCA's own machine, or an SSH host where only `claude` runs (#1130): the SDK and the
       // permission bridge stay here.
@@ -481,9 +497,15 @@ export function makeSessionFactory(
         // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
         ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
-        // The plain-language rule judge the daemon prepared for this session (#701, #1146).
+        // The plain-language rule judge the daemon prepared for this session (#701, #1146); it also
+        // judges the reads ORCA performs itself (#1148).
         ...(options.judgePermission
-          ? { judgePermission: options.judgePermission, judgeKinds: options.judgeKinds }
+          ? {
+              judgePermission: options.judgePermission,
+              judgeKinds: options.judgeKinds,
+              // A delegated run's prompts come from another daemon (#1152).
+              ...(options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
+            }
           : {}),
         // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
         // route, and the session records it (#1585).
@@ -501,6 +523,8 @@ export function makeSessionFactory(
         ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
         resumeSessionId: options.resumeSessionId,
         requireContextRecovery: options.requireContextRecovery,
+        ...(options.fork ? { fork: options.fork } : {}),
+        ...(options.subagents?.length ? { subagents: options.subagents } : {}),
         onSessionContinuity: options.onSessionContinuity,
         signal: options.origin?.signal,
         logger: options.logger,
@@ -510,6 +534,9 @@ export function makeSessionFactory(
         secretValues: secrets.values,
         // ORCA runs the agent's MCP servers itself and serves them to Claude in process (#1125).
         host: options.host,
+        // ORCA reads Claude's files itself when the agent says so (#1142), recorded as on the ACP route.
+        ...(options.agent.claudeCode?.read === "orca" ? { orcaRead: true } : {}),
+        ...(options.recordFsOperation ? { recordFsOperation: options.recordFsOperation } : {}),
         mcpServers: secrets.mcpServers,
         withheldEnv: secrets.withheld,
         // The in-process hook's lines (#1123), stored by the engine as a native hook's are.
@@ -1182,6 +1209,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   return {
     config,
     generations,
+    remoteCapacity,
     submissionAuthority: submission?.authority,
     retryClaims,
     retryClaimStore,
@@ -1294,16 +1322,5 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
-/** Resolve shipped paths once; a running process never follows the moving release pointer. */
-export async function releaseAssets(
-  config: Pick<OrcaConfig, "templates" | "workflows">,
-): Promise<Pick<OrcaConfig, "templates" | "workflows">> {
-  const release = process.env.ORCA_RELEASE ? await realpath(process.env.ORCA_RELEASE) : undefined;
-  const paths = (items: string[]) =>
-    items.map((path) => {
-      if (!path.includes("${ORCA_RELEASE}")) return path;
-      if (!release) throw new Error("ORCA_RELEASE must name a concrete managed release");
-      return path.replaceAll("${ORCA_RELEASE}", release);
-    });
-  return { templates: paths(config.templates), workflows: paths(config.workflows) };
-}
+/** Shipped asset paths, resolved against the concrete release; shared with the daemon (`@orca/core`). */
+export { releaseAssets };

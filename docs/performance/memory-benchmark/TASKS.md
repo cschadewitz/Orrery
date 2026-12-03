@@ -88,13 +88,14 @@ takes hosted models, which arrive with the baseline arms (#1390) and the schedul
 (#1392). Until it is recorded in `gate.json` (`success.measuredSpreadPoints`), the gate cannot
 pass.
 
-Every grade these tasks produce is **diagnostic** today. A check that runs the work has a
+Every grade these tasks produce is **diagnostic** in the harness's own report. A check that runs the work has a
 probe of the task run it and a grader make the verdict from what came back, in another
 process ([Tasks](README.md#tasks)). Where the harness has no other account to run the probe
 as, it is a child of the harness with the harness's account, so the work could reach the
 harness, and a report says so (`work-in-grader` under `diagnostic.grades`). Where it has one,
-the probe runs as that account in a sandbox of its own, and the report still names
-`no-boundary-check`: the gate counts neither. The
+the probe runs as that account in a sandbox of its own, and the harness's report still names
+`no-boundary-check`: the gate counts neither. Only the report that is made of a scheduled
+job's files takes that reason off, where the job's evidence holds. The
 [design for provider keys and evidence](CREDENTIALS.md) says how a probe is run and what is
 still missing (#1392); the probes' runner changes with it, and the tasks do not.
 

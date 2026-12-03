@@ -28,7 +28,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { SCHEDULED_ARTIFACT } from "../benchmarks/memory/history.js";
-import { PROVIDERS } from "../benchmarks/memory/provider-proxy.js";
+import { PROVIDERS, STAND_IN_CANARY_ENV } from "../benchmarks/memory/provider-proxy.js";
 import { ARTIFACT, SCHEDULED_EVENTS, SCHEDULED_REF, SCHEDULED_WORKFLOW } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, PROXY_FILES } from "../benchmarks/memory/report.js";
 import { commands, jobSteps, runner } from "./memory-benchmark-job-steps.js";
@@ -443,6 +443,12 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       '      [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }',
       '      [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }',
     ]);
+    // And no proxy of this job is a stand-in. The option that makes a proxy one, and the variable
+    // a stand-in takes its canary from, are nowhere in the workflow: the arguments above have no
+    // such option, and the proxy's program refuses the variable without it. The job that runs on
+    // pull requests has both, so these are the words as a workflow spells them.
+    for (const word of ["--stand-in-host", STAND_IN_CANARY_ENV])
+      expect([word, workflow.includes(word), standIn.includes(word)]).toEqual([word, false, true]);
   });
 
   it("starts no proxy for a provider that has no key, could run nothing, or has no ceiling", () => {

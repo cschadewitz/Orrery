@@ -14,6 +14,9 @@ export * from "./program/service.js";
 export * from "./plan/service.js";
 export * from "./plan/executors.js";
 export * from "./memory/service.js";
+export * from "./memory/memory-tools.js";
+export * from "./memory/consolidation.js";
+export * from "./memory/consolidation-run.js";
 
 export * from "./configuration-generation.js";
 export * from "./configuration-provenance.js";

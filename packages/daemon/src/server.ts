@@ -46,6 +46,7 @@ import { isOrcaError, OrcaError, type OrcaConfig } from "@orca/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orca/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { chmod } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { describeError } from "@orca/core";
 import {
@@ -67,6 +68,7 @@ import { holds, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
+import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import type { JudgeKeyState } from "@orca/protocol";
 import {
   HostResourceReadModel,
@@ -79,7 +81,14 @@ import { revisionAccess } from "./revision-input.js";
 import { authInvalid, authRequired } from "./auth/errors.js";
 import { OwnershipStore } from "./auth/ownership.js";
 import type { ResourceResolver } from "./auth/resources.js";
-import { TransportGate, validateDeployment, type Admission, type DaemonAuthOptions } from "./auth/transport.js";
+import {
+  TransportGate,
+  validateDeployment,
+  validateIngress,
+  type Admission,
+  type DaemonAuthOptions,
+} from "./auth/transport.js";
+import { prepareIngressSocket } from "./tailnet-ingress.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -102,6 +111,11 @@ export interface DaemonOptions extends MethodContext {
    * Given only by a daemon that may write its workspace (never `--read-only`).
    */
   remotesSource?: RemotesSource;
+  /**
+   * Project memory's methods and `memory.changed` (#1397): given only while the
+   * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
+   */
+  memorySource?: MemoryModelOptions;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -137,6 +151,13 @@ export interface DaemonOptions extends MethodContext {
   /** Held completion/observation permission; final durable stop or lost root identity closes it. */
   existingWorkOpen?: (() => boolean) | undefined;
   host?: string | undefined;
+  /**
+   * The opt-in tailnet ingress listener (#1644): a second listener on a Unix socket that only
+   * `tailscale serve` is configured to reach. Linux and token mode only; the socket's directory
+   * must be the daemon user's private directory. The caller decides whether the host's
+   * Tailscale version is vetted (#1645) and leaves this unset otherwise.
+   */
+  tailnetIngress?: { socketPath: string; appCapability?: string | undefined } | undefined;
   /** `0` (the default) picks a free port; read the real one from `DaemonHandle.port`. */
   port?: number | undefined;
   methods?: MethodTable | undefined;
@@ -150,6 +171,8 @@ export interface DaemonHandle {
   url: string;
   /** The WebSocket URL, when this daemon was given an engine feed to subscribe to. */
   socketUrl?: string | undefined;
+  /** The tailnet ingress socket's path, when `tailnetIngress` was given. */
+  ingressSocket?: string | undefined;
   /** Stop transports and await dispatched method handlers, including disconnected callers. */
   close: () => Promise<void>;
   /** Bounded startup sweep; resolves only the original sealed credential, never a process owner. */
@@ -263,6 +286,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // Before anything is built: an unsafe or absent policy is a refusal to start, not a warning.
   validateDeployment(opts.auth, host);
   const auth = opts.auth;
+  if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
   const identity = opts.identity ?? (opts.workspaceId ? createDaemonIdentity(opts.workspaceId) : undefined);
   if (identity && opts.workspaceId && identity.workspaceId !== opts.workspaceId)
     throw new OrcaError("CONFIG_INVALID", "daemon identity does not match its workspace");
@@ -760,6 +784,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     };
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
+  if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
@@ -1054,7 +1079,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
-  const server: Server = createServer((req, res) => {
+  // One request handler per listener: each listener has its own gate (#1644).
+  const handlerFor = (gate: TransportGate) => (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       const path = (req.url ?? "").split("?")[0];
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
@@ -1090,21 +1116,57 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       }
       sendJson(res, 404, { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") });
     })();
-  });
-  const detachSocket = ctx.source
-    ? attachSocket(server, {
-        methods,
-        ctx,
-        source: ctx.source,
-        gate,
-        authorizer,
-        ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
-      })
-    : undefined;
+  };
+  const socketFor = (listener: Server, listenerGate: TransportGate) =>
+    ctx.source
+      ? attachSocket(listener, {
+          methods,
+          ctx,
+          source: ctx.source,
+          gate: listenerGate,
+          authorizer,
+          ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
+        })
+      : undefined;
+  const server: Server = createServer(handlerFor(gate));
+  const detachSocket = socketFor(server, gate);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(opts.port ?? 0, host, () => resolve());
   });
+  let ingress: { server: Server; path: string; detach: (() => Promise<void>) | undefined } | undefined;
+  if (opts.tailnetIngress) {
+    // Owned from the moment it exists: a failure at any later step closes it with the TCP
+    // listener, so a daemon that reports a failed start leaves nothing serving.
+    let ingressServer: Server | undefined;
+    let ingressDetach: (() => Promise<void>) | undefined;
+    try {
+      const path = await prepareIngressSocket(opts.tailnetIngress.socketPath);
+      const ingressGate = new TransportGate(auth, host, authorizer, {
+        appCapability: opts.tailnetIngress.appCapability,
+      });
+      ingressServer = createServer(handlerFor(ingressGate));
+      ingressDetach = socketFor(ingressServer, ingressGate);
+      const listening = ingressServer;
+      await new Promise<void>((resolve, reject) => {
+        listening.once("error", reject);
+        listening.listen(path, () => resolve());
+      });
+      // The directory is private, so the umask window before this chmod exposes nothing.
+      await chmod(path, 0o600);
+      ingress = { server: ingressServer, path, detach: ingressDetach };
+    } catch (e) {
+      const stop = (listener: Server | undefined) =>
+        listener?.listening
+          ? new Promise<void>((resolve) => {
+              listener.close(() => resolve());
+              listener.closeAllConnections();
+            })
+          : undefined;
+      await Promise.allSettled([stop(server), stop(ingressServer), detachSocket?.(), ingressDetach?.()]);
+      throw e;
+    }
+  }
   const { port } = server.address() as AddressInfo;
   const url = `http://${host}:${port}`;
   const continuationModel = ctx.continuationAdmissions;
@@ -1141,6 +1203,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     url,
     ...(recoverContinuations ? { recoverContinuations } : {}),
     ...(detachSocket ? { socketUrl: socketUrlFor(url) } : {}),
+    ...(ingress ? { ingressSocket: ingress.path } : {}),
     close: () => {
       closing ??= Promise.resolve().then(async () => {
         // Automatic admission attachment verifies durable receipts outside the
@@ -1151,7 +1214,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           server.close((e) => (e ? reject(e) : resolve()));
           server.closeAllConnections();
         });
-        await Promise.all([stopped, detachSocket?.()]);
+        const ingressStopped = ingress
+          ? new Promise<void>((resolve, reject) => {
+              ingress.server.close((e) => (e ? reject(e) : resolve()));
+              ingress.server.closeAllConnections();
+            })
+          : undefined;
+        await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.()]);
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;

@@ -23,6 +23,11 @@ export interface TurnResult {
   stopReason: acp.StopReason;
   durationMs: number;
   /**
+   * The last entry of the session's transcript once the turn ended, which a fork that keeps this
+   * turn names (#1140). Only a session that can be forked (the Claude Agent SDK route) reports it.
+   */
+  forkPoint?: string;
+  /**
    * The agent's final answer for a turn that asked for a shape (`PromptOptions.outputSchema`,
    * #1172): the text of its last message, unparsed. Absent when the turn gave none.
    */
@@ -212,6 +217,32 @@ export interface AgentSession {
   readonly hostId: string;
   readonly cwd: string;
   readonly acpSessionId: string;
+  /**
+   * Where a fork of this session taken now would branch (#1140): the last entry of its transcript
+   * so far. Read before a step's first turn, it is the context the step began with. Only a session
+   * that can be forked (the Claude Agent SDK route) has it, and it is absent until the transcript
+   * has an entry the session saw.
+   */
+  readonly forkPoint?: string | undefined;
+  /** The session this one branched (#1140), and the point it branched at; absent for any other. */
+  readonly forkedFrom?: { readonly sessionId: string; readonly at?: string };
+  /**
+   * The role subagents the agent started in this session (#1141), running and recently ended:
+   * only a session that defines ORCA roles as subagents (the Claude Agent SDK route) has them.
+   */
+  readonly subagentTasks?: readonly {
+    readonly taskId: string;
+    readonly role: string;
+    readonly toolUseId?: string | undefined;
+    readonly background: boolean;
+    readonly status: "running" | "completed" | "failed" | "stopped";
+  }[];
+  /**
+   * Stops one running role subagent (#1141), leaving the turn that started it running. Only a
+   * session that defines ORCA roles as subagents has it; a task that is not one of its running
+   * role subagents is refused with `RUN_STATE`.
+   */
+  stopSubagent?(taskId: string): Promise<void>;
   readonly closed: Promise<void>;
   /**
    * Resolves once the agent process this session owns is confirmed gone, which can be later

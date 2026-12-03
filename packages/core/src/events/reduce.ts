@@ -222,9 +222,18 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
       };
       break;
     }
-    case "agent.session.opened":
-      step(e.payload.stepRunId).agentSessionId = e.payload.sessionId;
+    case "agent.session.opened": {
+      const s = step(e.payload.stepRunId);
+      s.agentSessionId = e.payload.sessionId;
+      const fork = e.payload.fork;
+      if (fork)
+        s.forkedFrom = {
+          stepRunId: fork.fromStepRunId,
+          ...(fork.point ? { point: fork.point } : {}),
+          ...(fork.empty ? { empty: true as const } : {}),
+        };
       break;
+    }
     case "agent.turn.started":
       // Recorded before the prompt is sent, on whichever step the (possibly pooled) session
       // serves: durable evidence this attempt dispatched work to an agent (#357).
@@ -243,6 +252,7 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
     case "agent.update":
     case "agent.file.observed":
     case "agent.permission":
+    case "agent.memory.marked":
     case "agent.fs.authorized":
     case "agent.fs.completed":
     case "agent.turn.completed":

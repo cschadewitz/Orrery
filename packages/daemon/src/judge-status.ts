@@ -25,13 +25,17 @@ import { PLAIN_RULE_JUDGE_ACTIVE } from "./plain-rule-judge.js";
 const KINDS: readonly {
   kind: JudgeKind;
   actionClass: PlainRuleActionClass;
-  flag?: "edits" | "mcpCalls" | "commands" | "networkHosts";
+  flag?: Exclude<JudgeKind, "reads">;
 }[] = [
   { kind: "reads", actionClass: "read" },
   { kind: "edits", actionClass: "edit", flag: "edits" },
   { kind: "mcpCalls", actionClass: "mcp", flag: "mcpCalls" },
   { kind: "commands", actionClass: "command", flag: "commands" },
   { kind: "networkHosts", actionClass: "network", flag: "networkHosts" },
+  { kind: "outsidePaths", actionClass: "outsidePath", flag: "outsidePaths" },
+  { kind: "plans", actionClass: "plan", flag: "plans" },
+  { kind: "elicitations", actionClass: "elicitation", flag: "elicitations" },
+  { kind: "incomingPrompts", actionClass: "prompt", flag: "incomingPrompts" },
 ];
 
 export interface JudgeStatusInputs {

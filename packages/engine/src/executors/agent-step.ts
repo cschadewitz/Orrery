@@ -8,9 +8,11 @@
  *     system, validate their front matter, and record them
  *  5. if something is missing, send a follow-up prompt (bounded)
  */
+import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
+import type { AgentSession, HostFileSystem, OpenSessionSubagent, SessionUpdateEvent, TurnContext } from "@orca/agents";
+import type { StepFork } from "../orchestrator.js";
 import {
   checkStepOutput,
   coerceWorkflowString,
@@ -48,8 +50,12 @@ export interface AgentTurnSpec {
   completion: CompletionPolicy;
   /** Already-evaluated template vars: callers resolve "="-prefixed expressions with evaluateVars first. */
   vars: Record<string, unknown>;
+  /** The earlier session this step's session branches, and its own checkout (#1140). */
+  fork?: StepFork | undefined;
   /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
   output?: StepOutput;
+  /** ORCA roles the step's agent may hand work to as its subagents (#1141). */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
 }
 
 export type AgentTurnOutcome =
@@ -323,19 +329,57 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   // The run's template pack (#191), when it chose one: `<pack>/<id>` wins over `<id>`.
   const pack = ctx.run.state.run.overrides?.templatePack;
   const body = spec.template ? ctx.templates.get(spec.template, pack ? { pack } : {}).body : (spec.prompt ?? "");
+  // Project memory (#1396): composed once for the step. A delegated worker (`orca-daemon`) is
+  // told nothing: delegation is #1410's. The brief never passes through the template engine: a
+  // template that places `{{ memory }}` places a one-off mark, and the brief replaces the first
+  // mark after rendering (any other copy of it is dropped), so a filter or a repeat cannot
+  // transform or duplicate it. A template that places none gets it after its task. Never part
+  // of the context conditions, routing or inputs read. Without the flag `memory` is not set.
+  const delegated = ctx.agents.resolve(spec.agent).agent.type === "orca-daemon";
+  const brief = ctx.memoryBrief && !delegated ? await ctx.memoryBrief() : undefined;
+  const mark = brief ? `[[orca-memory-${randomBytes(12).toString("hex")}]]` : undefined;
+  const memory = ctx.memoryBrief ? { memory: mark ?? "" } : {};
+  const renderRaw = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
+    (await ctx.render(body, { ...extra, deliverables, ...memory, ...(revision ? { revision } : {}) })).trim();
+  const place = (raw: string): { text: string; placed: boolean } => {
+    if (!mark || !brief) return { text: raw, placed: false };
+    const at = raw.indexOf(mark);
+    if (at < 0) return { text: raw, placed: false };
+    return {
+      text:
+        raw.slice(0, at) +
+        brief.text +
+        raw
+          .slice(at + mark.length)
+          .split(mark)
+          .join(""),
+      placed: true,
+    };
+  };
   const renderTask = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
-    (await ctx.render(body, { ...extra, deliverables, ...(revision ? { revision } : {}) })).trim();
-  const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
-    (await renderTask(revision)) +
-    "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
-    ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
-    "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
-    renderDeliverablesBlock(deliverables);
+    place(await renderRaw(revision)).text;
+  const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) => {
+    const task = place(await renderRaw(revision));
+    return (
+      (task.placed || !brief ? task.text : `${task.text}\n\n${brief.text}`) +
+      "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
+      ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
+      "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
+      renderDeliverablesBlock(deliverables)
+    );
+  };
   const revisionHandoff = await ctx.revisionInput?.claim(renderPrompt);
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());
 
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
-  const { session, release } = await ctx.openSession(spec.agent);
+  const { session, release } = await ctx.openSession(
+    spec.agent,
+    spec.fork || spec.subagents?.length
+      ? { ...(spec.fork ? { fork: spec.fork } : {}), ...(spec.subagents?.length ? { subagents: spec.subagents } : {}) }
+      : undefined,
+  );
+  // Only a session that can be forked reports where it stands (#1140).
+  const forkable = "forkPoint" in session;
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
   // What each file Claude's edit tools change held before and after (#1139), recorded before
@@ -383,9 +427,17 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           stepRunId: ctx.step.id,
           sessionId: session.id,
           promptHash: sha256(prompt),
-          promptPreview: revisionHandoff ? "[REDACTED]" : prompt.slice(0, 400),
+          // A prompt rendered with a brief is withheld whole: the brief's text, or any part of it a
+          // template transformed, stays out of every public projection.
+          promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
           ...(fileCheckpoint ? { fileCheckpoint } : {}),
+          // What this turn was actually sent: a receipt only when these bytes hold the brief
+          // (a follow-up prompt does not), never the text.
+          ...(brief && prompt.includes(brief.text)
+            ? { memory: { entries: [...brief.entries], hash: brief.hash } }
+            : {}),
         },
       });
 
@@ -445,7 +497,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         await recorder.flush();
         await ctx.emit({
           type: "agent.turn.completed",
-          payload: { stepRunId: ctx.step.id, sessionId: session.id, stopReason, durationMs: turn.durationMs },
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            stopReason,
+            durationMs: turn.durationMs,
+            ...(forkable && turn.forkPoint !== undefined ? { forkPoint: turn.forkPoint } : {}),
+          },
         });
       } finally {
         stopWatching?.();
@@ -558,7 +616,21 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
   type: "agent",
   async execute(ctx): Promise<StepOutcome> {
     const n = ctx.node;
-    const turn = await runAgentTurn(ctx, {
+    // A fork (#1140) works in its own checkout: its deliverables are planned and read there too.
+    let fork: StepFork | undefined;
+    if (n.fork) {
+      if (!ctx.prepareFork) return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot fork a session here`, {}, false);
+      fork = await ctx.prepareFork(n.fork);
+    }
+    let subagents: OpenSessionSubagent[] | undefined;
+    if (n.subagents?.length) {
+      if (!ctx.resolveSubagents)
+        return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot give its agent subagents here`, {}, false);
+      subagents = ctx.resolveSubagents(n.subagents);
+    }
+    const turn = await runAgentTurn(fork ? { ...ctx, workspace: fork.workspace } : ctx, {
+      ...(fork ? { fork } : {}),
+      ...(subagents ? { subagents } : {}),
       agent: n.agent,
       ...(n.template ? { template: n.template } : {}),
       ...(n.prompt ? { prompt: n.prompt } : {}),

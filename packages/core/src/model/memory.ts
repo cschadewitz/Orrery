@@ -125,6 +125,11 @@ export const MemoryEntrySchema = z.object({
   lastConfirmed: z.string().optional(),
   /** Entries this one replaced. */
   supersedes: z.array(z.string()).default([]),
+  /**
+   * For a proposal only: the entry it would replace once accepted (#1402: consolidation's
+   * `update` and `supersede`). Proposing a replacement changes nothing; accepting it does (#1403).
+   */
+  replaces: z.string().optional(),
   /** Set by the journal when another entry replaces this one. */
   supersededBy: z.string().optional(),
   /** The entry this one is a linked copy of (a scope change copies, never moves). */

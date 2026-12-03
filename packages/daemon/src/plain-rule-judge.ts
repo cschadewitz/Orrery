@@ -83,6 +83,10 @@ export type PlainRuleJudgeForSession =
         readonly mcp?: JudgePermission;
         readonly command?: JudgePermission;
         readonly network?: JudgePermission;
+        readonly outsidePath?: JudgePermission;
+        readonly plan?: JudgePermission;
+        readonly elicitation?: JudgePermission;
+        readonly prompt?: JudgePermission;
       };
       /** Each class that was turned on but could not be prepared, and why. */
       readonly kindsUnavailable: readonly { readonly kind: KindSwitch; readonly reason: PlainRuleJudgeUnavailable }[];
@@ -90,7 +94,16 @@ export type PlainRuleJudgeForSession =
   | { readonly status: "unavailable"; readonly reason: PlainRuleJudgeUnavailable };
 
 /** The config's names for the experimental classes, and the class each one is. */
-const KIND_SWITCHES = { edits: "edit", mcpCalls: "mcp", commands: "command", networkHosts: "network" } as const;
+const KIND_SWITCHES = {
+  edits: "edit",
+  mcpCalls: "mcp",
+  commands: "command",
+  networkHosts: "network",
+  outsidePaths: "outsidePath",
+  plans: "plan",
+  elicitations: "elicitation",
+  incomingPrompts: "prompt",
+} as const;
 export type KindSwitch = keyof typeof KIND_SWITCHES;
 
 export interface PlainRuleJudgeSourceOptions {
@@ -196,6 +209,10 @@ export function plainRuleJudgeSource(opts: PlainRuleJudgeSourceOptions): PlainRu
         mcp?: JudgePermission;
         command?: JudgePermission;
         network?: JudgePermission;
+        outsidePath?: JudgePermission;
+        plan?: JudgePermission;
+        elicitation?: JudgePermission;
+        prompt?: JudgePermission;
       } = {};
       const kindsUnavailable: { kind: KindSwitch; reason: PlainRuleJudgeUnavailable }[] = [];
       for (const [name, actionClass] of Object.entries(KIND_SWITCHES) as [KindSwitch, keyof typeof kinds][]) {
