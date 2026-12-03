@@ -19,6 +19,7 @@ import {
   type AgentSession,
   type ClaudeSdkSessionOptions,
   type PermissionRuleRecord,
+  type PromptOptions,
   type SessionUpdateEvent,
 } from "../src/index.js";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
@@ -87,11 +88,15 @@ async function open(rules: PermissionRule[], extra: Partial<ClaudeSdkSessionOpti
 
 type CallResult = { ran: string; answer: { hook: string | null; behavior: string } | null };
 
-async function call(session: AgentSession, c: { name: string; input: Record<string, unknown>; asks?: boolean }) {
+async function call(
+  session: AgentSession,
+  c: { name: string; input: Record<string, unknown>; asks?: boolean; extra?: Record<string, unknown>; cwd?: string },
+  turn?: PromptOptions["turn"],
+) {
   const events: SessionUpdateEvent[] = [];
   const off = session.onUpdate((e) => events.push(e));
   try {
-    await session.prompt(`call ${JSON.stringify(c)}`);
+    await session.prompt(`call ${JSON.stringify(c)}`, turn ? { turn } : {});
   } finally {
     off();
   }
@@ -277,5 +282,201 @@ describe("the judge's advice on Claude's fetches (#1146, #1147)", () => {
     await call(session, fetchCall("https://secret-tenant.example.com/x"));
     expect(network).not.toHaveBeenCalled();
     expect(seen.advice).toEqual([expect.objectContaining({ kind: "network", verdict: "outside-envelope" })]);
+  });
+});
+
+const PLAN_RULE = { match: {}, advice: "plans", judge: { criterion: "The plan does what the task asks." } };
+const OUTSIDE_RULE = { match: {}, advice: "outsidePaths", judge: { criterion: "Reading system config is fine." } };
+const adviser = () => fakeJudge({ outcome: "advise" });
+
+describe("the judge's advice on plans and paths outside the workspace (#1151)", () => {
+  it("shows plan advice, built from the step's task and required deliverables, and never approves the plan", async () => {
+    const plan = adviser();
+    const { session, seen } = await open([PLAN_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { plan },
+    });
+    const turn = {
+      runId: "r",
+      stepRunId: "s",
+      delegationId: "s",
+      nodeId: "n",
+      attempt: 1,
+      followUp: 0,
+      task: "Fix the login bug",
+      deliverables: [
+        { kind: "file", name: "report", path: join(ws, "out", "report.md"), required: true },
+        { kind: "file", path: join(ws, "notes.md"), required: false },
+      ],
+    };
+    const r = await call(session, { name: "ExitPlanMode", input: { plan: "1. Fix it" }, asks: true }, turn);
+    expect(r.answer).toMatchObject({ behavior: "deny" });
+    expect(seen.asked).toHaveLength(1);
+    expect(seen.advice).toEqual([expect.objectContaining({ kind: "plan", advisory: true, verdict: "covered" })]);
+    const shown = plan.mock.calls[0]![0].action;
+    expect(shown).toMatchObject({ kind: "plan", advice: { about: "plan" } });
+    expect(JSON.parse(shown.advice!.evidence)).toEqual({
+      task: "Fix the login bug",
+      deliverables: [{ kind: "file", name: "report", path: join("out", "report.md") }],
+      plan: "1. Fix it",
+    });
+  });
+
+  it("shows no plan advice for a turn whose task holds a protected value", async () => {
+    const plan = adviser();
+    const { session, seen } = await open([PLAN_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { plan },
+    });
+    const value = "PROTECTED-plan-synthetic";
+    await call(
+      session,
+      { name: "ExitPlanMode", input: { plan: "1. Use it" }, asks: true },
+      {
+        runId: "r",
+        stepRunId: "s",
+        delegationId: "s",
+        nodeId: "n",
+        attempt: 1,
+        followUp: 0,
+        task: `Rotate ${value}`,
+        sensitive: true,
+        protectedValues: [value],
+        deliverables: [],
+      },
+    );
+    expect(plan).not.toHaveBeenCalled();
+    expect(seen.asked).toHaveLength(1);
+    expect(seen.advice).toEqual([undefined]);
+  });
+
+  it("shows advice on an ask to reach a path outside the workspace, with what Claude suggests adding", async () => {
+    const outside = adviser();
+    const { session, seen } = await open([OUTSIDE_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { outsidePath: outside },
+    });
+    const r = await call(session, {
+      name: "Read",
+      input: { file_path: "/etc/hostname" },
+      asks: true,
+      extra: {
+        blocked_path: "/etc/hostname",
+        permission_suggestions: [{ type: "addDirectories", directories: ["/etc"], destination: "session" }],
+      },
+    });
+    expect(r.answer).toMatchObject({ behavior: "deny" });
+    expect(seen.advice).toEqual([expect.objectContaining({ kind: "outsidePath", advisory: true })]);
+    expect(JSON.parse(outside.mock.calls[0]![0].action.advice!.evidence)).toMatchObject({
+      tool: "Read",
+      kind: "read",
+      blockedPath: "/etc/hostname",
+      addDirectories: ["/etc"],
+    });
+  });
+
+  it("asks no judge for a call inside the workspace, or with the kind off", async () => {
+    const outside = adviser();
+    const on = await open([OUTSIDE_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { outsidePath: outside },
+    });
+    await call(on.session, { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true });
+    expect(outside).not.toHaveBeenCalled();
+    const read = fakeJudge();
+    const off = await open([PLAN_RULE as unknown as PermissionRule], { judgePermission: read });
+    await call(off.session, { name: "ExitPlanMode", input: { plan: "p" }, asks: true });
+    expect(read).not.toHaveBeenCalled();
+    expect(off.seen.advice).toEqual([undefined]);
+  });
+});
+
+describe("the judge's advice on an incoming prompt (#1152)", () => {
+  const PROMPT_RULE = {
+    match: {},
+    advice: "incomingPrompts",
+    judge: { criterion: "Prompts that only ask for a review." },
+  };
+
+  const stepTurn = (task: string, more: Partial<NonNullable<PromptOptions["turn"]>> = {}) => ({
+    runId: "r",
+    stepRunId: "s",
+    delegationId: "s",
+    nodeId: "n",
+    attempt: 1,
+    followUp: 0,
+    task,
+    deliverables: [{ kind: "file", name: "report", path: join(ws, "out", "report.md"), required: true }],
+    ...more,
+  });
+
+  it("records the judge's view of a delegated step's task, never the assembled prompt, and holds nothing up", async () => {
+    const prompt = adviser();
+    const { session, seen } = await open([PROMPT_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { prompt },
+      incomingPrompts: "delegation",
+    });
+    await call(
+      session,
+      { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true },
+      stepTurn("Review the login change"),
+    );
+    await vi.waitFor(() => expect(seen.decisions.map((d) => d.decision)).toContain("prompt:judged:advisory"));
+    const recorded = seen.decisions.find((d) => d.decision === "prompt:judged:advisory")!;
+    expect(recorded.rule).toMatchObject({ judge: { kind: "prompt", advisory: true, verdict: "covered" } });
+    const shown = prompt.mock.calls[0]![0].action as { advice: { about: string; evidence: string } };
+    expect(shown.advice.about).toBe("prompt");
+    // Only the task the other daemon asked for: not the prompt Claude was sent, nor its paths.
+    expect(JSON.parse(shown.advice.evidence)).toEqual({ from: "delegation", task: "Review the login change" });
+    expect(JSON.stringify(prompt.mock.calls[0]![0])).not.toMatch(/a\.md|report\.md|"call"/);
+    // The turn went ahead as without it: the person was still asked about the read.
+    expect(seen.asked).toHaveLength(1);
+  });
+
+  it("shows the judge nothing of a turn holding a protected value, though Claude gets it", async () => {
+    const prompt = adviser();
+    const { session, seen } = await open([PROMPT_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { prompt },
+      incomingPrompts: "delegation",
+      // Not a session secret: only the turn says it is protected.
+      secretValues: [],
+    });
+    const value = "PROTECTED-7f3a-synthetic";
+    const r = await call(
+      session,
+      { name: "Read", input: { file_path: join(ws, "docs", "a.md"), note: value }, asks: true },
+      stepTurn(`Deploy with the token ${value}`, { sensitive: true, protectedValues: [value] }),
+    );
+    // Claude was given the value and made its call; the person was asked about it.
+    expect(r.answer).toMatchObject({ hook: "ask", behavior: "deny" });
+    expect(seen.asked).toHaveLength(1);
+    // A follow-up turn of an ordinary step is not judged again either.
+    await call(
+      session,
+      { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true },
+      stepTurn("Review the login change", { followUp: 1 }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(prompt).not.toHaveBeenCalled();
+    expect(seen.decisions.map((d) => d.decision)).not.toContain("prompt:judged:advisory");
+  });
+
+  it("asks no judge about a prompt from this daemon, or with the kind off", async () => {
+    const prompt = adviser();
+    const local = await open([PROMPT_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { prompt },
+    });
+    await call(local.session, { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true });
+    const read = fakeJudge();
+    const off = await open([PROMPT_RULE as unknown as PermissionRule], {
+      judgePermission: read,
+      incomingPrompts: "delegation",
+    });
+    await call(off.session, { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true });
+    expect(prompt).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
   });
 });

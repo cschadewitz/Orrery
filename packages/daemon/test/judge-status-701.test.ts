@@ -84,6 +84,10 @@ describe("#701 judge.status model", () => {
       { kind: "mcpCalls", enabled: true, granted: true },
       { kind: "commands", enabled: false, granted: false },
       { kind: "networkHosts", enabled: true, granted: true },
+      { kind: "outsidePaths", enabled: false, granted: false },
+      { kind: "plans", enabled: false, granted: false },
+      { kind: "elicitations", enabled: false, granted: false },
+      { kind: "incomingPrompts", enabled: false, granted: false },
     ]);
     // A grant for another destination is no grant for this one.
     const moved = { review: { plainRules: { judge: { ...judge, destination: "https://other.invalid/v1/messages" } } } };

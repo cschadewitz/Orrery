@@ -483,7 +483,12 @@ export function makeSessionFactory(
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
         // The plain-language rule judge the daemon prepared for this session (#701, #1146).
         ...(options.judgePermission
-          ? { judgePermission: options.judgePermission, judgeKinds: options.judgeKinds }
+          ? {
+              judgePermission: options.judgePermission,
+              judgeKinds: options.judgeKinds,
+              // A delegated run's prompts come from another daemon (#1152).
+              ...(options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
+            }
           : {}),
         // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
         // route, and the session records it (#1585).
@@ -510,6 +515,9 @@ export function makeSessionFactory(
         secretValues: secrets.values,
         // ORCA runs the agent's MCP servers itself and serves them to Claude in process (#1125).
         host: options.host,
+        // ORCA reads Claude's files itself when the agent says so (#1142), recorded as on the ACP route.
+        ...(options.agent.claudeCode?.read === "orca" ? { orcaRead: true } : {}),
+        ...(options.recordFsOperation ? { recordFsOperation: options.recordFsOperation } : {}),
         mcpServers: secrets.mcpServers,
         withheldEnv: secrets.withheld,
         // The in-process hook's lines (#1123), stored by the engine as a native hook's are.

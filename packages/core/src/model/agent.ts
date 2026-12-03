@@ -240,12 +240,34 @@ export const JudgedNetworkSchema = z.strictObject({
 });
 export type JudgedNetwork = z.infer<typeof JudgedNetworkSchema>;
 
+/**
+ * What an advice-only judged rule is about (#1151, #1152, experimental advice kinds): the judge is
+ * asked for a recommendation on that kind of ask, shown to the person or recorded in the run, and
+ * never allows, answers or blocks anything. Its `match` is empty.
+ *
+ * - `outsidePaths`: an agent's ask to reach a path outside the workspace;
+ * - `plans`: an agent's plan, put to a person for approval, beside the step's task;
+ * - `elicitations`: a form or sign-in page an MCP server asks a person for;
+ * - `incomingPrompts`: a prompt a run received from elsewhere (delegation, ORCA's ACP facade).
+ */
+export const JUDGED_ADVICE_KINDS = ["outsidePaths", "plans", "elicitations", "incomingPrompts"] as const;
+export type JudgedAdviceKind = (typeof JUDGED_ADVICE_KINDS)[number];
+/** The judge class (and so wire format and disclosure grant) for each advice kind. */
+export const JUDGED_ADVICE_CLASSES = Object.freeze({
+  outsidePaths: "outsidePath",
+  plans: "plan",
+  elicitations: "elicitation",
+  incomingPrompts: "prompt",
+} as const) satisfies Readonly<Record<JudgedAdviceKind, string>>;
+export type JudgedAdviceClass = (typeof JUDGED_ADVICE_CLASSES)[JudgedAdviceKind];
+
 export const JudgedPermissionRuleSchema = z
   .strictObject({
     match: PermissionRuleSchema.shape.match,
     judge: JudgeCriterionSchema,
     mcp: JudgedMcpToolSchema.optional(),
     network: JudgedNetworkSchema.optional(),
+    advice: z.enum(JUDGED_ADVICE_KINDS).optional(),
   })
   .refine((rule) => rule.match.command === undefined, {
     // Commands need verified effect evidence before a judge may allow one (#703).
@@ -262,6 +284,15 @@ export const JudgedPermissionRuleSchema = z
       path: ["match"],
     },
   )
+  .refine((rule) => rule.advice === undefined || (rule.mcp === undefined && rule.network === undefined), {
+    message: "an advice rule is about one kind of ask, not an MCP tool or network access",
+    path: ["advice"],
+  })
+  .refine((rule) => rule.advice === undefined || Object.values(rule.match).every((v) => v === undefined), {
+    // The ask is described by ORCA, not matched by the agent's title or path.
+    message: "an advice rule's match is empty: what it is about is `advice`",
+    path: ["match"],
+  })
   .refine((rule) => rule.network === undefined || rule.mcp === undefined, {
     message: "a judged rule is about an MCP tool or network access, not both",
     path: ["network"],
@@ -479,6 +510,8 @@ export type JudgedPolicyRule = {
   mcp?: JudgedMcpTool | undefined;
   /** A rule about network access (#1184): only the network lane considers it. */
   network?: JudgedNetwork | undefined;
+  /** An advice-only rule (#1151, #1152): only the advice lane for that kind considers it. */
+  advice?: JudgedAdviceKind | undefined;
 };
 
 /**
@@ -530,7 +563,7 @@ export type JudgedDecision = {
    * The experimental class the judge was asked about (#701 per-kind switches); absent for a read
    * or search. `edit` and `mcp` allows rest on ORCA's own facts about the operation.
    */
-  kind?: "edit" | "mcp" | "command" | "network" | undefined;
+  kind?: "edit" | "mcp" | "command" | "network" | JudgedAdviceClass | undefined;
   /** True when the verdict is a recommendation shown to the person, never an allow (`command`). */
   advisory?: boolean | undefined;
 };
@@ -611,6 +644,7 @@ export const SidecarJudgedPermissionRuleSchema = z
     // A saved rule is for reads and searches only; an MCP tool rule is written in the config.
     mcp: z.undefined({ error: "a saved judged rule cannot name an MCP tool" }).optional(),
     network: z.undefined({ error: "a saved judged rule cannot be about network access" }).optional(),
+    advice: z.undefined({ error: "a saved judged rule cannot be an advice rule" }).optional(),
     /** ISO-8601 instant the rule was saved. */
     addedAt: z.string().optional(),
     /** As on a typed rule: when it stops deciding. Absent: until removed. */
@@ -1381,14 +1415,19 @@ export const AgentSpecSchema = z
      *   hit ends the step with `AGENT_CAP_REACHED`, the cap and the usage so far. With
      *   `sessionMode: per-step` a session is one step; with `per-run` the budget spans the
      *   steps that share the session. A step's `limits` can lower them for that step.
+     * - `read` (`driver: claude-agent-sdk` only, #1142): `orca` takes Claude Code's own `Read`
+     *   away and gives Claude ORCA's read tool in its place, so ORCA performs every file read
+     *   itself, decided by `permissions` as an ACP agent's `fs/read_text_file` is, bound to the
+     *   file it decided and recorded on the step. On ORCA's own machine only; `native`, the
+     *   meaning of leaving it out, keeps Claude Code's `Read`.
      * - `prewarm` (`driver: claude-agent-sdk` only, #1143): how many spare Claude Code
      *   processes ORCA keeps started for this agent, 0 to 4, so that a session starts without
      *   waiting for Claude Code to start. Each holds about 250 MB while it waits. Left out it is
      *   0 (off). Spares are started after the agent's first session, kept only while the agent
      *   has sessions (closed after 10 minutes without one), and used only by a session with the
      *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
-     *   host, MCP servers, delivered secrets, turn or budget caps (#1138) or the `project` and
-     *   `local` settings sources.
+     *   host, MCP servers, `read: orca`, delivered secrets, turn or budget caps (#1138) or the
+     *   `project` and `local` settings sources.
      * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
      *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
      *   record a digest of each such file before and after the edit, so that an operator can
@@ -1409,6 +1448,7 @@ export const AgentSpecSchema = z
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
         maxTurns: z.number().int().positive().optional(),
         maxBudgetUsd: z.number().positive().finite().optional(),
+        read: z.enum(["native", "orca"]).optional(),
         prewarm: z.number().int().min(0).max(4).optional(),
         fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
@@ -1519,6 +1559,13 @@ export const AgentSpecSchema = z
             path: ["claudeCode", key],
             message: `claudeCode.${key} applies only to driver: claude-agent-sdk`,
           });
+      if (agent.claudeCode?.read === "orca")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "read"],
+          message:
+            "read: orca needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks ORCA to",
+        });
       // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
       if (agent.claudeCode?.fileCheckpoints === "on")
         ctx.addIssue({

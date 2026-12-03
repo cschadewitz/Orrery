@@ -194,7 +194,8 @@ export interface OpenSessionOptions {
   askElicitation?: (
     form: ElicitationForm,
     invocation: PermissionInvocation,
-    about: { toolCallId?: string },
+    /** `judged`: the judge's advice on the form (#1152), where a route asks one; never an answer. */
+    about: { toolCallId?: string; judged?: JudgedDecision },
   ) => Promise<ElicitationAnswer | undefined>;
   /** Explicit opt-in only. Loading context never restores a pending tool callback. */
   resumeSessionId?: string;
@@ -238,12 +239,18 @@ export interface OpenSessionOptions {
    * - `command`: advisory only; the verdict is recorded with the ask, and a person answers.
    * - `network`: network access an agent asks for (#1184, #1150), judged from host and protocol and allowed once.
    *   Not read on this route: ACP asks carry no host ORCA can read as its own fact.
+   * - `outsidePath`, `plan`, `elicitation`, `prompt`: the advice kinds (#1151, #1152); a route that
+   *   reads one shows or records a recommendation and nothing else.
    */
   judgeKinds?: {
     edit?: JudgePermission | undefined;
     mcp?: JudgePermission | undefined;
     command?: JudgePermission | undefined;
     network?: JudgePermission | undefined;
+    outsidePath?: JudgePermission | undefined;
+    plan?: JudgePermission | undefined;
+    elicitation?: JudgePermission | undefined;
+    prompt?: JudgePermission | undefined;
   };
   /**
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is
@@ -366,7 +373,7 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 const FS_DISPLAY_MAX = 200;
 
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
-function fsDisplay(path: string, roots: readonly string[]): string {
+export function fsDisplay(path: string, roots: readonly string[]): string {
   let shown = path;
   for (const root of roots) {
     const rel = relative(root, path);

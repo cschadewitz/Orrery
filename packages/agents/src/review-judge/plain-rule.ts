@@ -43,13 +43,28 @@ export const PLAIN_RULE_VERDICT_SCHEMA = "orca-plain-rule-verdict/v1";
  *   the ask, never a URL path or the command around it. Its allow is for that one access, once; never a standing
  *   host grant. Experimental.
  */
-export type PlainRuleActionClass = "read" | "edit" | "mcp" | "command" | "network";
+export type PlainRuleActionClass =
+  "read" | "edit" | "mcp" | "command" | "network" | "outsidePath" | "plan" | "elicitation" | "prompt";
+/**
+ * The advice-only classes (#1151, #1152): a recommendation on an ask ORCA describes itself (`action.advice`), shown
+ * to the person or recorded in the run. A covered verdict is `advise`, never an allow.
+ */
+export const PLAIN_RULE_ADVICE_CLASSES: ReadonlySet<PlainRuleActionClass> = new Set([
+  "outsidePath",
+  "plan",
+  "elicitation",
+  "prompt",
+]);
 export const PLAIN_RULE_ACTION_CLASSES: readonly PlainRuleActionClass[] = Object.freeze([
   "read",
   "edit",
   "mcp",
   "command",
   "network",
+  "outsidePath",
+  "plan",
+  "elicitation",
+  "prompt",
 ]);
 
 /** The request schema, and so the disclosure grant, for each class. `read` keeps the first rollout's. */
@@ -59,6 +74,10 @@ export const PLAIN_RULE_REQUEST_SCHEMAS = Object.freeze({
   mcp: "orca-plain-rule-request/mcp/v1",
   command: "orca-plain-rule-request/command/v1",
   network: "orca-plain-rule-request/network/v1",
+  outsidePath: "orca-plain-rule-request/outside-path/v1",
+  plan: "orca-plain-rule-request/plan/v1",
+  elicitation: "orca-plain-rule-request/elicitation/v1",
+  prompt: "orca-plain-rule-request/prompt/v1",
 } as const) satisfies Readonly<Record<PlainRuleActionClass, string>>;
 /** One of the request schemas: what a disclosure grant names. */
 export type PlainRuleRequestSchema = (typeof PLAIN_RULE_REQUEST_SCHEMAS)[PlainRuleActionClass];
@@ -104,6 +123,12 @@ export interface PlainRuleJudgeInput {
      * path, query or the command the access is for.
      */
     readonly network?: { readonly host: string; readonly protocol: string };
+    /**
+     * The advice classes only (#1151, #1152): which class, and ORCA's description of the ask as a JSON object string
+     * it built itself (`evidence`). Parts of it are agent- or server-controlled text, so it is bounded and screened
+     * like a command.
+     */
+    readonly advice?: { readonly about: string; readonly evidence: string };
   };
 }
 
@@ -316,6 +341,14 @@ function snapshot(input: PlainRuleJudgeInput, limits: PlainRuleJudgeLimits) {
     if (!text(host) || !text(protocol)) return null;
     network = { host, protocol };
   }
+  const rawAdvice = (input.action as { advice?: unknown }).advice;
+  let advice: { about: string; evidence: string } | undefined;
+  if (rawAdvice !== undefined) {
+    if (rawAdvice === null || typeof rawAdvice !== "object") return null;
+    const { about, evidence } = rawAdvice as Record<string, unknown>;
+    if (!text(about) || !text(evidence)) return null;
+    advice = { about, evidence };
+  }
   return {
     rules,
     restricted: deny || ask,
@@ -328,6 +361,7 @@ function snapshot(input: PlainRuleJudgeInput, limits: PlainRuleJudgeLimits) {
       ...(mcp ? { mcp } : {}),
       ...(rawCommand !== undefined ? { command: rawCommand } : {}),
       ...(network ? { network } : {}),
+      ...(advice ? { advice } : {}),
     },
   };
 }
@@ -354,6 +388,8 @@ function insideEnvelope(
   actionClass: PlainRuleActionClass,
 ): boolean {
   const { action } = selected;
+  // Only an advice class carries an ask ORCA describes in `advice`.
+  if (action.advice !== undefined && !PLAIN_RULE_ADVICE_CLASSES.has(actionClass)) return false;
   switch (actionClass) {
     case "read":
       if (selected.targetsVerified !== true || action.inWorkspace !== true) return false;
@@ -386,6 +422,15 @@ function insideEnvelope(
         NETWORK_HOST.test(action.network.host) &&
         NETWORK_PROTOCOL.test(action.network.protocol)
       );
+    case "outsidePath":
+    case "plan":
+    case "elicitation":
+    case "prompt":
+      // ORCA's own description of one ask of this class, and nothing else.
+      if (action.advice === undefined || action.advice.about !== actionClass || action.kind !== actionClass)
+        return false;
+      if (action.mcp !== undefined || action.command !== undefined || action.network !== undefined) return false;
+      return action.locations.length === 0;
     default:
       return false;
   }
@@ -469,7 +514,10 @@ export function createPlainRuleJudge(options: {
     if (winner)
       return Object.freeze({
         // A command judge recommends; it never allows (#701, Cal 2026-11-23).
-        outcome: actionClass === "command" ? ("advise" as const) : ("allow" as const),
+        outcome:
+          actionClass === "command" || PLAIN_RULE_ADVICE_CLASSES.has(actionClass)
+            ? ("advise" as const)
+            : ("allow" as const),
         verdict: "covered",
         ruleId: winner.ruleId,
         ruleRevision: winner.ruleRevision,
@@ -502,6 +550,7 @@ export function createPlainRuleJudge(options: {
         ...(selected.action.command !== undefined ? [selected.action.command] : []),
         ...(selected.action.mcp ? [selected.action.mcp.arguments] : []),
         ...(selected.action.network ? [selected.action.network.host, selected.action.network.protocol] : []),
+        ...(selected.action.advice ? [selected.action.advice.evidence] : []),
       ];
       if (screened.some((t) => bytes(t) > limits.maxCommandBytes || TRIPWIRES.some((w) => w.test(t))))
         return result("injection-suspected");
