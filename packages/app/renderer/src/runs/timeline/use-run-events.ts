@@ -25,7 +25,7 @@ import type { ProtocolError, RunsGetResult } from "@orca/protocol";
 import { useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useNotifications } from "../../notifications-context.js";
 import {
-  agentUpdateEntry,
+  agentUpdateEntries,
   earliestSeq,
   mergeEntries,
   nodeNames,
@@ -159,9 +159,12 @@ export function useRunEvents(
     const offAppended = stream.on("event.appended", (params) => append(toEntry(params.event, namesRef.current)), {
       runId,
     });
-    const offAgent = stream.on("agent.update", (params) => append(agentUpdateEntry(params, namesRef.current)), {
-      runId,
-    });
+    // A batch can hold notices, each its own row (#1145).
+    const offAgent = stream.on(
+      "agent.update",
+      (params) => agentUpdateEntries(params, namesRef.current).forEach(append),
+      { runId },
+    );
 
     return () => {
       offAppended();
