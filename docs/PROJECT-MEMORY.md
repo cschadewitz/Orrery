@@ -80,12 +80,18 @@ server also offers two tools for leaving something behind without stopping work:
   L0, never an entry, never in a brief or a search, and is there for consolidation to read
   (#1402). At most 10 per turn.
 - `memory_propose` takes a `kind`, `text` (up to 1,000 characters), and optionally `why` and a
-  kebab-case `topic`. It always lands as a proposal: shared, private, inferred, placed in the
-  run's repo when its scope names one and otherwise in the project, sourced to the run, with the
-  agent as its origin. A person accepts it before any agent is told it. At most 3 per turn.
+  kebab-case `topic`. It always lands as a proposal: private, inferred, placed in the run's repo
+  when its scope names one and otherwise in the project, sourced to the run, with the agent as
+  its origin. It stays in the run's own audience: it is the own entry of the person the run works
+  for, so no other reader lists it, and a run that works for nobody (a bounded client's, a
+  delegated one) cannot propose. A person accepts it before any agent is told it. At most 3 per
+  turn.
 
 What an agent writes here is untrusted output: bounded, and redacted of the run's secrets before
-it is kept (a topic that holds one is dropped). Past a per-turn bound, a call answers a tool
+it is kept (a topic that holds one is dropped). Each write is fenced where it lands: under the
+run's write lock for a mark and the journal's lock for a proposal, it is written only if the call,
+its turn and the opt-in still hold. Once it passes that point the agent is told the truth, even if
+the call's deadline passes while the write finishes. Past a per-turn bound, a call answers a tool
 error and the turn goes on. Both tools share the search tool's exception to the agent-tool
 policy, for exactly these names, and an explicit deny rule refuses either.
 

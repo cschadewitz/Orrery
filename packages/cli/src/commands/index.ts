@@ -1188,8 +1188,16 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         propose: async (call) => {
           const scope = memoryScope(call.run);
           if (!scope.marks) return undefined;
-          const entry = await memoryService.proposeFromRun(call.runId, call.agentId, scope.place, call.note);
-          return { id: entry.id };
+          try {
+            const entry = await memoryService.proposeFromRun(call.runId, call.agentId, scope.place, call.note, {
+              guard: call.guard,
+            });
+            return { id: entry.id };
+          } catch (error) {
+            if (error instanceof OrcaError && error.details?.["reason"] === "not-a-person")
+              return { refused: "only a run working for a person may propose a note" };
+            throw error;
+          }
         },
       }
     : undefined;

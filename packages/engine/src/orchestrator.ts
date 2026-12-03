@@ -558,6 +558,9 @@ function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
 }
 
+/** A memory tool's opt-in was turned off while its write waited: nothing was written. */
+class MemoryToolOff extends Error {}
+
 export class Orchestrator {
   runtimeActivity?: ExecutionActivity;
   get attachedExecutionCount(): number {
@@ -3131,38 +3134,59 @@ export class Orchestrator {
         ...(offered.marks
           ? {
               // A mark is agent output: redacted as the run's log is, and kept on the step only.
-              mark: async (mark: { label: string; line?: string | undefined }) => {
+              // Written under the run's write lock only while the call, its turn and the opt-in hold.
+              mark: async (mark: { label: string; line?: string | undefined }, commit: () => void) => {
                 if (!marksOn()) return "off" as const;
                 const label = clip(rc.redactSecrets(mark.label), MEMORY_MARK_LABEL_CHARS);
                 const line =
                   mark.line === undefined ? undefined : clip(rc.redactSecrets(mark.line), MEMORY_MARK_LINE_CHARS);
-                await rc.emit({
-                  type: "agent.memory.marked",
-                  payload: {
-                    stepRunId: current.step.id,
-                    sessionId: sessionId(),
-                    label,
-                    ...(line !== undefined && line !== "" ? { line } : {}),
-                  },
-                });
+                try {
+                  await rc.emit(
+                    {
+                      type: "agent.memory.marked",
+                      payload: {
+                        stepRunId: current.step.id,
+                        sessionId: sessionId(),
+                        label,
+                        ...(line !== undefined && line !== "" ? { line } : {}),
+                      },
+                    },
+                    async () => {
+                      if (!marksOn()) throw new MemoryToolOff();
+                      commit();
+                    },
+                  );
+                } catch (error) {
+                  if (error instanceof MemoryToolOff) return "off" as const;
+                  throw error;
+                }
                 return "recorded" as const;
               },
               // A proposal is agent output too: its text redacted, a topic holding a secret dropped.
-              propose: async (note: MemoryProposal) => {
+              propose: async (note: MemoryProposal, commit: () => void) => {
                 if (!marksOn()) return "off" as const;
                 const topic = note.topic !== undefined && !rc.holdsProtectedValue(note.topic) ? note.topic : undefined;
-                const proposed = await source.propose({
-                  runId: rc.id,
-                  run: this.memorySearchRun(rc),
-                  agentId,
-                  note: {
-                    kind: note.kind,
-                    text: rc.redactSecrets(note.text),
-                    ...(note.why !== undefined ? { why: rc.redactSecrets(note.why) } : {}),
-                    ...(topic !== undefined ? { topic } : {}),
-                  },
-                });
-                return proposed ?? ("off" as const);
+                try {
+                  const proposed = await source.propose({
+                    runId: rc.id,
+                    run: this.memorySearchRun(rc),
+                    agentId,
+                    note: {
+                      kind: note.kind,
+                      text: rc.redactSecrets(note.text),
+                      ...(note.why !== undefined ? { why: rc.redactSecrets(note.why) } : {}),
+                      ...(topic !== undefined ? { topic } : {}),
+                    },
+                    guard: () => {
+                      if (!marksOn()) throw new MemoryToolOff();
+                      commit();
+                    },
+                  });
+                  return proposed ?? ("off" as const);
+                } catch (error) {
+                  if (error instanceof MemoryToolOff) return "off" as const;
+                  throw error;
+                }
               },
             }
           : {}),

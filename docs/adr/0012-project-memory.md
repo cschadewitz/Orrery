@@ -135,8 +135,11 @@ runs, and what was learned in one repository must not leak into another.
 - **Marks and proposals: what a step can leave** (#1401). Behind a separate opt-in
   (`memory.marks`), the same server offers `memory_mark`, a bounded one-line mark recorded as an
   `agent.memory.marked` event on the step (L0: never an entry, never in a brief or a search; for
-  consolidation), and `memory_propose`, a note that always lands as a shared, private, inferred
-  proposal for a person. Both are bounded per turn, redacted, and refused by an explicit deny.
+  consolidation), and `memory_propose`, a note that always lands as a private, inferred proposal
+  owned by the person the run works for (a run working for nobody cannot propose), so it never
+  reaches a broader audience before a person accepts it. Both are bounded per turn, redacted,
+  refused by an explicit deny, and fenced at the write: they land only while the call, its turn
+  and the opt-in hold, and an agent is never told a write failed that landed.
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the

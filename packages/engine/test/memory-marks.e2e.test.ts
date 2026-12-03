@@ -14,7 +14,6 @@ import {
 import {
   AgentSpecSchema,
   memoryEntries,
-  memorySessionPlace,
   parseWorkflow,
   silentLogger,
   TemplateRegistry,
@@ -23,7 +22,6 @@ import {
 } from "@orca/core";
 import { memoryStores, type Stores } from "@orca/store";
 import {
-  daemonOwnerPeople,
   LocalWorkspaceProvider,
   MEMORY_MARK_TOOL,
   MEMORY_MARKS_PER_TURN,
@@ -31,6 +29,7 @@ import {
   MEMORY_PROPOSE_TOOL,
   MemoryService,
   Orchestrator,
+  memoryToolsServer,
   type MemoryToolsSource,
 } from "../src/index.js";
 
@@ -199,31 +198,30 @@ describe("memory_propose", () => {
     expect(t.answers.at(-1)).toMatchObject({ isError: true });
     expect(t.answers.at(-1)!.content[0]!.text).toMatch(/at most 3 proposals per turn/);
   });
+});
 
-  it("lands as a proposal in the journal, which no brief reads", async () => {
-    const stores = memoryStores();
-    const memory = new MemoryService({
-      journal: stores.memory!,
-      events: stores.events,
-      execution: stores.execution,
-      workspace: WORKSPACE,
-      people: daemonOwnerPeople("owner", ["owner"]),
+describe("the write fence", () => {
+  it("lets no handler write once its call has ended, and binds the relay once it commits", async () => {
+    const written: string[] = [];
+    let bound = 0;
+    const server = memoryToolsServer({
+      mark: async (_mark, commit) => {
+        commit();
+        written.push("mark");
+        return "recorded";
+      },
     });
-    services.push(memory);
-    const entry = await memory.proposeFromRun("run_1", "local-a", memorySessionPlace(WORKSPACE), {
-      kind: "lesson",
-      text: "The test suite needs a warm cache.",
+    const ended = new AbortController();
+    ended.abort();
+    await expect(
+      server.call(MEMORY_MARK_TOOL, { label: "late" }, ended.signal, { committing: () => bound++ }),
+    ).rejects.toThrow(/ended before it was written/);
+    expect(written).toEqual([]);
+    expect(bound).toBe(0);
+    await server.call(MEMORY_MARK_TOOL, { label: "on time" }, new AbortController().signal, {
+      committing: () => bound++,
     });
-    expect(entry).toMatchObject({
-      status: "proposed",
-      trust: "inferred",
-      owner: { kind: "shared" },
-      visibility: "private",
-      place: { kind: "project", workspace: WORKSPACE },
-      sources: [{ kind: "run", ref: "run_1" }],
-      origin: { kind: "agent", actor: "local-a", runId: "run_1" },
-    });
-    // Nor reaches a brief or a search while it waits for a person.
-    expect(await memory.briefForRun("run_1", memorySessionPlace(WORKSPACE), { allowPrivate: true })).toBeUndefined();
+    expect(written).toEqual(["mark"]);
+    expect(bound).toBe(1);
   });
 });

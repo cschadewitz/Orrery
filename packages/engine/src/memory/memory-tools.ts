@@ -70,20 +70,30 @@ export interface MemoryToolsSource {
     limit?: number | undefined;
     signal: AbortSignal;
   }): Promise<MemorySearchResult | undefined>;
-  /** One proposal, already redacted; `undefined` when proposals are no longer allowed. */
+  /**
+   * One proposal, already redacted; `undefined` when proposals are no longer allowed, `refused`
+   * when this run may not propose (it works for nobody). `guard` runs under the journal's lock
+   * just before the write and throws to refuse it.
+   */
   propose(call: {
     runId: string;
     run: MemorySearchRun;
     agentId: string;
     note: MemoryProposal;
-  }): Promise<{ id: string } | undefined>;
+    guard: () => void;
+  }): Promise<{ id: string } | { refused: string } | undefined>;
 }
 
-/** What one session's server does for each tool it offers. `"off"`: no longer allowed. */
+/**
+ * What one session's server does for each tool it offers. `"off"`: no longer allowed. A write
+ * calls `commit` at its last check before it lands, under the store's lock: it throws if the call
+ * has ended (nothing is written), and otherwise holds the call open until the write is done, so
+ * its answer is what happened.
+ */
 export interface MemoryToolHandlers {
   search?: (query: string, limit: number | undefined, signal: AbortSignal) => Promise<MemorySearchResult | undefined>;
-  mark?: (mark: { label: string; line?: string | undefined }) => Promise<"recorded" | "off">;
-  propose?: (note: MemoryProposal) => Promise<{ id: string } | "off">;
+  mark?: (mark: { label: string; line?: string | undefined }, commit: () => void) => Promise<"recorded" | "off">;
+  propose?: (note: MemoryProposal, commit: () => void) => Promise<{ id: string } | { refused: string } | "off">;
 }
 
 const SearchArgs = z
@@ -197,6 +207,10 @@ export function memoryToolsServer(handlers: MemoryToolHandlers, options: { timeo
     timeoutMs: options.timeoutMs ?? MEMORY_SEARCH_TIMEOUT_MS,
     tools,
     async call(tool, args, signal, context) {
+      const commit = () => {
+        if (signal.aborted) throw new Error("the call ended before it was written");
+        context?.committing?.();
+      };
       if (tool === MEMORY_SEARCH_TOOL && handlers.search) {
         const parsed = SearchArgs.safeParse(args);
         if (!parsed.success)
@@ -216,7 +230,7 @@ export function memoryToolsServer(handlers: MemoryToolHandlers, options: { timeo
           );
         if (!take("mark", context?.turnId, MEMORY_MARKS_PER_TURN))
           return text(`at most ${MEMORY_MARKS_PER_TURN} marks per turn; this one was not kept`, true);
-        const outcome = await handlers.mark(parsed.data);
+        const outcome = await handlers.mark(parsed.data, commit);
         return outcome === "off" ? text("marks are turned off for this run", true) : text("marked");
       }
       if (tool === MEMORY_PROPOSE_TOOL && handlers.propose) {
@@ -228,10 +242,10 @@ export function memoryToolsServer(handlers: MemoryToolHandlers, options: { timeo
           );
         if (!take("propose", context?.turnId, MEMORY_PROPOSALS_PER_TURN))
           return text(`at most ${MEMORY_PROPOSALS_PER_TURN} proposals per turn; this one was not kept`, true);
-        const outcome = await handlers.propose(parsed.data);
-        return outcome === "off"
-          ? text("proposals are turned off for this run", true)
-          : text(`proposed as ${outcome.id}; a person reviews it before any agent is told it`);
+        const outcome = await handlers.propose(parsed.data, commit);
+        if (outcome === "off") return text("proposals are turned off for this run", true);
+        if ("refused" in outcome) return text(outcome.refused, true);
+        return text(`proposed as ${outcome.id}; a person reviews it before any agent is told it`);
       }
       return text(`no tool ${tool}`, true);
     },

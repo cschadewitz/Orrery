@@ -98,8 +98,19 @@ export interface LocalMcpServer {
   /**
    * Answers one call of one of `tools`. `signal` aborts when the request ends for any reason;
    * `turnId` names the session's turn the call belongs to, when the session said.
+   *
+   * A tool that writes calls `committing()` at its last check before the write lands (under the
+   * store's lock): it throws if the request has already ended, and otherwise binds the relay to
+   * wait for the call and report what it did, even if the request's deadline or turn ends while
+   * the write finishes. So the agent is never told a call failed whose write landed, and a call
+   * that ended first writes nothing.
    */
-  call(tool: string, args: unknown, signal: AbortSignal, context?: { turnId?: string }): Promise<LocalMcpToolResult>;
+  call(
+    tool: string,
+    args: unknown,
+    signal: AbortSignal,
+    context?: { turnId?: string; committing?: () => void },
+  ): Promise<LocalMcpToolResult>;
 }
 
 export interface McpRelayOptions {
@@ -359,9 +370,18 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       // `ping`.
       if (call.method !== "tools/call") return { result: {} };
       try {
-        const answer = await untilAborted(
-          server.call(call.tool, call.arguments, signal, gate.turnId !== undefined ? { turnId: gate.turnId } : {}),
+        let committed = false;
+        const committing = () => {
+          if (signal.aborted) throw new RelayFailure(abortFailure(signal));
+          committed = true;
+        };
+        const answer = await untilAbortedUnless(
+          server.call(call.tool, call.arguments, signal, {
+            ...(gate.turnId !== undefined ? { turnId: gate.turnId } : {}),
+            committing,
+          }),
           signal,
+          () => committed,
         );
         return { result: { content: answer.content, ...(answer.isError ? { isError: true } : {}) } };
       } catch (error) {
@@ -510,6 +530,30 @@ function untilAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new RelayFailure(abortFailure(signal)));
     signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e instanceof Error ? e : new RelayFailure("failed"));
+      },
+    );
+  });
+}
+
+/**
+ * `p`, unless `signal` aborts first while `bound()` is false; once `bound()` is true (a local
+ * tool's write is landing), `p` is waited for whatever the signal does, so its answer is the truth.
+ */
+function untilAbortedUnless<T>(p: Promise<T>, signal: AbortSignal, bound: () => boolean): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      if (!bound()) reject(new RelayFailure(abortFailure(signal)));
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
     p.then(
       (v) => {
         signal.removeEventListener("abort", onAbort);

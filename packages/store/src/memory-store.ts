@@ -69,6 +69,12 @@ export interface MemoryAppendOptions {
    * (#1395) must not put a secret in one, and must enforce that before it enables writes.
    */
   readonly secrets?: readonly unknown[];
+  /**
+   * Called under the journal's write lock, with the event built and nothing written yet: the last
+   * point a write can still be refused. It throws to refuse, and then nothing is written (#1401:
+   * an agent's proposal whose call, turn or opt-in ended while the append waited in line).
+   */
+  readonly guard?: () => void;
 }
 
 export interface MemoryJournal {
@@ -166,6 +172,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
       try {
         return await this.write(journalId, (seq) => {
           if (seq !== event.seq) throw new SequenceMoved();
+          options.guard?.();
           return event;
         });
       } catch (error) {

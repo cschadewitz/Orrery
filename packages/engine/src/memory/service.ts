@@ -306,10 +306,12 @@ export class MemoryService {
 
   /**
    * A note an agent step of run `runId` proposes with `memory_propose` (#1401): always a
-   * proposal, shared, private, inferred, placed where the run works (its repo when the run's
-   * scope names one, else the project), and sourced to the run. It never becomes active without a
-   * person: the journal refuses an agent's entry that is not a proposal. The caller redacts the
-   * text first; the agent's output is untrusted.
+   * proposal, private, inferred, placed where the run works (its repo when the run's scope names
+   * one, else the project), and sourced to the run. It stays in the run's own audience until a
+   * person accepts it: it is the own entry of the person the run works for, so no other reader
+   * lists it, and a run that works for nobody (a bounded client's, a delegated one) cannot
+   * propose at all. The caller redacts the text first; the agent's output is untrusted.
+   * `options.guard` runs under the journal's lock just before the write.
    */
   async proposeFromRun(
     runId: string,
@@ -321,12 +323,15 @@ export class MemoryService {
     this.open();
     const kind = MemoryKindSchema.parse(write.kind);
     const topic = write.topic === undefined ? undefined : MemoryTopicSchema.parse(write.topic);
+    const person = await this.personForRun(runId);
+    if (person === undefined)
+      return refuse("not-a-person", "only a run working for a person may propose a note", { runId });
     const now = this.clock.isoNow();
     const origin = { kind: "agent" as const, actor: agentId, runId };
     const entry: MemoryEntry = {
       id: newId("mem", this.clock.now()),
       kind,
-      owner: { kind: "shared" },
+      owner: { kind: "user", principal: person },
       place:
         place.repo !== undefined ? { kind: "repo", repo: place.repo } : { kind: "project", workspace: place.workspace },
       text: write.text,
