@@ -70,6 +70,7 @@ import {
 } from "./codex-app-server-client.js";
 import type { ThreadItem } from "./codex-protocol/0.171.0/v2/ThreadItem.js";
 import type { ReviewTarget } from "./codex-protocol/0.171.0/v2/ReviewTarget.js";
+import type { SandboxPolicy } from "./codex-protocol/0.171.0/v2/SandboxPolicy.js";
 import type { ThreadStartParams } from "./codex-protocol/0.171.0/v2/ThreadStartParams.js";
 import type { TurnPlanStep } from "./codex-protocol/0.171.0/v2/TurnPlanStep.js";
 import type { ThreadTokenUsage } from "./codex-protocol/0.171.0/v2/ThreadTokenUsage.js";
@@ -91,6 +92,7 @@ import type { FileUpdateChange } from "./codex-protocol/0.171.0/v2/FileUpdateCha
 import {
   codexAskRequest,
   codexAskResponse,
+  codexCommandStepRequest,
   isCodexPolicyAsk,
   codexEnvironmentForeign,
   codexEnvironmentProblem,
@@ -150,6 +152,8 @@ import {
   type AgentReportInput,
   type AgentSession,
   type CodeReviewTarget,
+  type CommandOptions,
+  type CommandResult,
   type PromptOptions,
   type SessionUpdateEvent,
   type TurnResult,
@@ -610,6 +614,9 @@ export function codexReviewTarget(agentId: string, target: CodeReviewTarget): Re
       throw bad("of a kind ORCA does not know");
   }
 }
+
+/** At most this much of each of a command step's streams is kept (#1180). */
+export const COMMAND_OUTPUT_CAP = 1024 * 1024;
 
 /** How a subagent turn Codex never reported ended is held among the unsettled commands (#1183). */
 const subagentTurnKey = (turnId: string) => `${turnId}\0(subagent turn)`;
@@ -1165,6 +1172,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * further prompt, whether or not the command has since ended.
    */
   let cancelNotCarriedOut = false;
+  /** The thread's sandbox as ORCA checked it, which a command step runs in (#1180). */
+  let checkedSandbox: SandboxPolicy | undefined;
+  /** The command step running, at most one, and never beside a turn (#1180). */
+  let runningCommand: { processId: string } | undefined;
   /**
    * A person's reasons for declining that are known not to have reached the turn they were
    * about (#1174): it ended first, or Codex answered the steer with an error. Each goes to the
@@ -2229,6 +2240,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           agentId: agent.id,
         }),
       );
+    // The sandbox ORCA just checked is the one a command step runs in (#1180).
+    checkedSandbox = structuredClone(t.sandbox) as SandboxPolicy;
     return {
       id: thread.id,
       model: typeof t.model === "string" ? t.model : undefined,
@@ -2720,6 +2733,184 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }, cancelGraceMs);
   };
 
+  /**
+   * A command step (#1180): `command` run with Codex's `command/exec` in the thread's own sandbox,
+   * as ORCA checked it, without a model turn. ORCA's policy decides it first, as it would the
+   * agent's own command, a person asked when it says ask; a command not allowed is not sent.
+   * Cancelled or out of time, the command is terminated; one Codex does not report ended within
+   * the cancel grace may still run, so the session takes nothing further.
+   */
+  const runCommand = async (command: readonly string[], options: CommandOptions): Promise<CommandResult> => {
+    if (broken) throw broken;
+    if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+    if (active) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
+    if (runningCommand) throw new OrcaError("RUN_STATE", "a command step is already running on this session");
+    if (cancelNotCarriedOut || unsettled.size)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: a command ORCA stopped may still have run or be running; ORCA runs nothing further on this session`,
+        { agentId: agent.id, reason: "codex-cancel-unconfirmed" },
+      );
+    if (command.length === 0 || command.some((w) => typeof w !== "string") || !command[0])
+      throw new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: a command step needs a command to run`, {
+        agentId: agent.id,
+      });
+    const c = conn;
+    const sandbox = checkedSandbox;
+    if (!c || !sandbox)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: Codex is not running for this session; a command step runs only while it is`,
+        { agentId: agent.id },
+      );
+    if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
+    const processId = `orca-${randomUUID()}`;
+    const mine = { processId };
+    runningCommand = mine;
+    const started = clock.now();
+    const toolCallId = `command:${processId}`;
+    try {
+      // ORCA's policy first, exactly as for the agent's own command.
+      const request = codexCommandStepRequest(id, toolCallId, command, opts.cwd);
+      const title = request.toolCall.title ?? "";
+      const asks = new AbortController();
+      const onAbort = () => asks.abort(options.signal?.reason);
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      let decision: string;
+      let allowed: boolean;
+      try {
+        const invocation: PermissionInvocation = {
+          sessionId: id,
+          turnId: processId,
+          invocationId: randomUUID(),
+          signal: asks.signal,
+        };
+        const resolved = await resolvePermission(await policyForAsk(), {
+          request,
+          signal: asks.signal,
+          ...(opts.askPermission
+            ? {
+                ask: (req: acp.RequestPermissionRequest, said?: JudgedDecision) =>
+                  said ? opts.askPermission!(req, invocation, said) : opts.askPermission!(req, invocation),
+              }
+            : {}),
+          scope: evalScope,
+          ...(judged ? { judged } : {}),
+        });
+        decision = resolved.decision;
+        opts.onPermission?.({ toolCallId, title, decision, ...(resolved.rule ? { rule: resolved.rule } : {}) });
+        allowed = resolved.response.outcome.outcome === "selected" && resolved.response.outcome.optionId === "accept";
+      } finally {
+        options.signal?.removeEventListener("abort", onAbort);
+      }
+      if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
+      if (!allowed) return { outcome: "denied", decision, durationMs: clock.now() - started };
+      const brokenSince = isBroken();
+      if (brokenSince) throw brokenSince;
+      if (closing || conn !== c) throw new OrcaError("RUN_STATE", "the session ended before the command step ran");
+      emit({
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title,
+        kind: "execute",
+        status: "in_progress",
+        rawInput: { command: [...command], cwd: opts.cwd },
+      });
+      const timeoutMs = options.timeoutMs ?? agent.turnTimeoutMs;
+      const exec = c.client.request(
+        "command/exec",
+        {
+          command: [...command],
+          processId,
+          cwd: opts.cwd,
+          sandboxPolicy: sandbox,
+          outputBytesCap: COMMAND_OUTPUT_CAP,
+          ...(timeoutMs ? { timeoutMs } : { disableTimeout: true }),
+        },
+        // Codex answers once the process exits: ORCA waits as long as Codex lets it run, and a grace.
+        { timeoutMs: (timeoutMs ?? 24 * 3600_000) + cancelGraceMs },
+      );
+      exec.catch(() => undefined);
+      let stop: (() => void) | undefined;
+      const stopped = new Promise<"stopped">((r) => (stop = () => r("stopped")));
+      const onStop = () => stop?.();
+      options.signal?.addEventListener("abort", onStop, { once: true });
+      let answer: unknown;
+      try {
+        const first = await Promise.race([exec, stopped]);
+        if (first === "stopped") {
+          // Stopped by the step: Codex is asked to end it, and the session waits for it to say so.
+          void c.client.request("command/exec/terminate", { processId }).catch(() => undefined);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const ended = await Promise.race([
+            exec.then(
+              () => true,
+              () => true,
+            ),
+            new Promise<false>((r) => (timer = setTimeout(() => r(false), cancelGraceMs))),
+          ]);
+          if (timer) clearTimeout(timer);
+          emit({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+          if (!ended) {
+            const error = new OrcaError(
+              "AGENT_TRANSPORT",
+              `agent ${agent.id}: Codex did not report the command step ended after ORCA stopped it; it may still be running, so ORCA stops the session`,
+              { agentId: agent.id, reason: "codex-cancel-unconfirmed" },
+            );
+            breakSession(error);
+          }
+          throw new OrcaError("CANCELLED", String(options.signal?.reason ?? "cancelled"));
+        }
+        answer = first;
+      } catch (error) {
+        if (error instanceof OrcaError && error.code === "CANCELLED") throw error;
+        emit({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+        // Codex refused it: it did not run. Any other failure leaves whether it ran unknown.
+        if (error instanceof CodexRpcError)
+          throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused command/exec: ${error.message}`, {
+            code: error.code,
+          });
+        const unknown = new OrcaError(
+          "AGENT_TRANSPORT",
+          `agent ${agent.id}: command/exec got no usable answer (${(error as Error).message}), so whether the command still runs is unknown; ORCA stops the session`,
+          { agentId: agent.id, reason: "codex-cancel-unconfirmed" },
+        );
+        breakSession(unknown);
+        throw unknown;
+      } finally {
+        options.signal?.removeEventListener("abort", onStop);
+      }
+      if (
+        !isObject(answer) ||
+        typeof answer.exitCode !== "number" ||
+        typeof answer.stdout !== "string" ||
+        typeof answer.stderr !== "string"
+      ) {
+        c.client.closeOnProtocolError("a command/exec answer without its exit code and output");
+        throw new OrcaError(
+          "AGENT_PROTOCOL",
+          `agent ${agent.id}: command/exec answered without its exit code and output`,
+        );
+      }
+      const result = {
+        outcome: "ran" as const,
+        exitCode: answer.exitCode,
+        stdout: answer.stdout,
+        stderr: answer.stderr,
+        durationMs: clock.now() - started,
+      };
+      emit({
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: result.exitCode === 0 ? "completed" : "failed",
+        content: [text(`exit ${result.exitCode}`)],
+      });
+      return result;
+    } finally {
+      if (runningCommand === mine) runningCommand = undefined;
+    }
+  };
+
   const session: AgentSession = {
     id,
     agentId: agent.id,
@@ -2737,6 +2928,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         if (broken) throw broken;
         if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
         if (active) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
+        if (runningCommand) throw new OrcaError("RUN_STATE", "a command step is running on this session");
         if (cancelNotCarriedOut)
           throw new OrcaError(
             "RUN_STATE",
@@ -2979,6 +3171,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         if (c) configOptions = await readConfigOptions(c.client, model, effort, logger);
         return configOptions;
       }),
+
+    runCommand: (command, options: CommandOptions = {}) => redacted(() => runCommand(command, options)),
 
     cancel: async () => requestCancel("cancel requested"),
 

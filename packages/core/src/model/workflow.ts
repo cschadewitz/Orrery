@@ -13,7 +13,13 @@
 import { z } from "zod";
 import { RevisionCapabilitySchema } from "./revision-input.js";
 import { AgentSelectorSchema, CapabilityScopeSchema, type CapabilityScope } from "./agent.js";
-import { ArtifactRefSchema, ArtifactSpecSchema, StepOutputSchema, StepReviewSchema } from "./artifact.js";
+import {
+  ArtifactRefSchema,
+  ArtifactSpecSchema,
+  StepCommandSchema,
+  StepOutputSchema,
+  StepReviewSchema,
+} from "./artifact.js";
 import { GateOptionSchema } from "./run.js";
 import { WorkflowInputSchemaSchema, type WorkflowInputSchema } from "./workflow-inputs.js";
 
@@ -84,7 +90,7 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
     .optional(),
   /** Prompt template id (from the template registry) ... */
   template: z.string().optional(),
-  /** ... or an inline template body. One of the two is required, except on a `review` step. */
+  /** ... or an inline template body. One of the two is required, except on a `review` or `command` step. */
   prompt: z.string().optional(),
   inputs: z.array(ArtifactRefSchema).default([]),
   produces: z.array(ArtifactSpecSchema).default([]),
@@ -99,6 +105,13 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
    * inputs, deliverables or typed result. Only `codex-app-server` agents run one.
    */
   review: StepReviewSchema.optional(),
+  /**
+   * A command step (#1180): the agent's sandbox runs this command, decided by ORCA's policy,
+   * without a model turn; its exit code and output are recorded as an artifact. Such a step sets
+   * no prompt or template, inputs, deliverables, typed result or review. Only `codex-app-server`
+   * agents run one.
+   */
+  command: StepCommandSchema.optional(),
   completion: CompletionPolicySchema.default({ mode: "turn-end", maxFollowUps: 1, maxAttempts: 1 }),
   /** Extra values exposed to the template as `vars.*` (evaluated as expressions when prefixed with `=`). */
   vars: z.record(z.string(), z.unknown()).default({}),

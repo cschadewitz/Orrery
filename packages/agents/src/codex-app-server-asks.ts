@@ -398,3 +398,26 @@ export function codexAskResponse(method: CodexPolicyAsk, outcome: CodexAskOutcom
   if (method === "mcpServer/elicitation/request") return { action: outcome, content: null, _meta: null };
   return { decision: outcome };
 }
+
+/** An argv vector as one shell-readable line: each word quoted only when it needs it. */
+export function codexCommandLine(argv: readonly string[]): string {
+  return argv.map((w) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)).join(" ");
+}
+
+/**
+ * The permission ORCA decides before a sandboxed command step runs (#1180): an execute call
+ * titled with the command line, as an agent's own command would be, offering one-time choices only.
+ */
+export function codexCommandStepRequest(
+  sessionId: string,
+  toolCallId: string,
+  argv: readonly string[],
+  cwd: string,
+): acp.RequestPermissionRequest {
+  return request(sessionId, {
+    toolCallId,
+    title: codexCommandLine(argv),
+    kind: "execute",
+    rawInput: { command: [...argv], cwd },
+  });
+}

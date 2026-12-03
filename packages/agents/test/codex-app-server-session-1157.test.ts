@@ -3763,3 +3763,116 @@ describe("Codex's own code review (#1176)", () => {
     await session.close();
   });
 });
+
+describe("command steps (#1180)", () => {
+  const policy = agent({
+    permissions: {
+      rules: [
+        { match: { kind: "execute", titlePattern: "^make test$" }, decision: "allow" },
+        { match: { kind: "execute", titlePattern: "^rm " }, decision: "deny" },
+      ],
+      default: "ask",
+    },
+  });
+  /** A Codex whose command/exec answers `answer`, or holds the answer until terminated. */
+  const executing = (answer: unknown | typeof NO_ANSWER) => {
+    let pending: Msg | undefined;
+    const table: Record<string, Responder> = {
+      ...BASE,
+      "command/exec": (msg) => {
+        if (answer !== NO_ANSWER) return answer;
+        pending = msg;
+        return NO_ANSWER;
+      },
+      "command/exec/terminate": (_msg, peer) => {
+        if (pending)
+          setImmediate(() => peer.say({ id: pending!.id, result: { exitCode: 143, stdout: "", stderr: "" } }));
+        return {};
+      },
+    };
+    return table;
+  };
+
+  it("runs an allowed command with command/exec in the sandbox ORCA checked, and returns its output", async () => {
+    const s = scriptedHost(executing({ exitCode: 0, stdout: "ok\n", stderr: "" }));
+    const decisions: unknown[] = [];
+    const session = await open(s.host, { agent: policy, onPermission: (d) => decisions.push(d) });
+    await expect(session.runCommand!(["make", "test"], { timeoutMs: 5000 })).resolves.toMatchObject({
+      outcome: "ran",
+      exitCode: 0,
+      stdout: "ok\n",
+      stderr: "",
+    });
+    const sent = s.peer.received.find((m) => m.method === "command/exec")!.params!;
+    expect(sent).toMatchObject({
+      command: ["make", "test"],
+      cwd: CWD,
+      sandboxPolicy: WRITE_SANDBOX,
+      outputBytesCap: 1024 * 1024,
+      timeoutMs: 5000,
+    });
+    expect(sent["processId"]).toMatch(/^orca-/);
+    expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(false);
+    expect(decisions).toEqual([expect.objectContaining({ title: "make test", decision: "allow" })]);
+    await session.close();
+  });
+
+  it("sends nothing for a command a rule denies, a person declines, or nobody can be asked about", async () => {
+    const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+    const asked: string[] = [];
+    const session = await open(s.host, {
+      agent: policy,
+      askPermission: async (req) => (asked.push(req.toolCall.title ?? ""), "decline"),
+    });
+    await expect(session.runCommand!(["rm", "-rf", "src"])).resolves.toMatchObject({
+      outcome: "denied",
+      decision: "deny",
+    });
+    await expect(session.runCommand!(["touch", "it's here"])).resolves.toMatchObject({ outcome: "denied" });
+    expect(asked).toEqual([`touch 'it'\\''s here'`]);
+    await session.close();
+    const quiet = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+    const unasked = await open(quiet.host, { agent: policy });
+    await expect(unasked.runCommand!(["touch", "x"])).resolves.toMatchObject({
+      outcome: "denied",
+      decision: "ask:no-answerer",
+    });
+    await unasked.close();
+    expect([...s.peer.received, ...quiet.peer.received].some((m) => m.method === "command/exec")).toBe(false);
+  });
+
+  it("terminates a command the step stops, and takes no prompt while one runs", async () => {
+    const s = scriptedHost(executing(NO_ANSWER));
+    const session = await open(s.host, { agent: policy });
+    const stop = new AbortController();
+    const running = session.runCommand!(["make", "test"], { signal: stop.signal });
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(true));
+    await expect(session.prompt("go")).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(session.runCommand!(["make", "test"])).rejects.toMatchObject({ code: "RUN_STATE" });
+    stop.abort("stopped");
+    await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+    const processId = s.peer.received.find((m) => m.method === "command/exec")!.params!["processId"];
+    expect(s.peer.received.find((m) => m.method === "command/exec/terminate")?.params).toEqual({ processId });
+    await session.close();
+  });
+
+  it("stops the session when a stopped command is not reported ended within the cancel grace", async () => {
+    const s = scriptedHost({ ...executing(NO_ANSWER), "command/exec/terminate": () => ({}) });
+    const session = await open(s.host, { agent: policy, cancelGraceMs: 50 });
+    const stop = new AbortController();
+    const running = session.runCommand!(["make", "test"], { signal: stop.signal });
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(true));
+    stop.abort("stopped");
+    await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+    await expect(session.runCommand!(["make", "test"])).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await session.close();
+  });
+
+  it("refuses an empty command", async () => {
+    const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+    const session = await open(s.host, { agent: policy });
+    await expect(session.runCommand!([])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(session.runCommand!([""])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await session.close();
+  });
+});

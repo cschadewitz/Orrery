@@ -65,6 +65,24 @@ export interface PromptOptions {
   review?: CodeReviewTarget;
 }
 
+/** How a sandboxed command runs (`AgentSession.runCommand`, #1180). */
+export interface CommandOptions {
+  signal?: AbortSignal;
+  /** The command is stopped once this has passed; the session's own default otherwise. */
+  timeoutMs?: number;
+  /** The step the command runs for, as a turn would be told (see `PromptOptions.turn`). */
+  turn?: TurnContext;
+}
+
+/**
+ * What a sandboxed command did (#1180): ran, with its exit code and output (each stream as
+ * captured, up to the session's cap), or did not run because ORCA's policy or a person did not
+ * allow it (`decision` as recorded for a permission).
+ */
+export type CommandResult =
+  | { outcome: "ran"; exitCode: number; stdout: string; stderr: string; durationMs: number }
+  | { outcome: "denied"; decision: string; durationMs: number };
+
 /** What an agent's own code review looks at (#1176). */
 export type CodeReviewTarget =
   | { type: "uncommittedChanges" }
@@ -188,6 +206,13 @@ export interface AgentSession {
    */
   onReport?(listener: (report: AgentReportInput) => void): () => void;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
+  /**
+   * Runs `command` (an argv vector) in the agent's own sandbox, without a model turn (#1180),
+   * once ORCA's policy allows it as it would an agent's command: a person is asked when the
+   * policy says ask, and a command that is not allowed does not run (`outcome: "denied"`). Only
+   * a session that has it runs one (the Codex app-server driver); not while a turn runs.
+   */
+  runCommand?(command: readonly string[], options?: CommandOptions): Promise<CommandResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
    * The config options the agent advertises (model, mode, …), as last reported: from

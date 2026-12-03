@@ -834,6 +834,37 @@ fix:
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
 
+## Command steps (`command`)
+
+An agent step can run one command in the agent's own sandbox, without a model turn (#1180):
+install, build, test or verify, under the same sandbox the agent's commands run in. ORCA's
+permission rules decide the command first, exactly as they would the agent's own command
+(matched by `kind: execute` and its command line as the title); when they say ask, a person is
+asked, and a command that is not allowed does not run. ORCA records
+`{ exitCode, stdout, stderr }` as an `application/json` artifact of `command.kind` (default
+`command`) named `command.name` (default: the node id), which the next step reads as
+`inputs.<name>.data.exitCode` and so on.
+
+```yaml
+test:
+  type: agent
+  agent: { role: coder }
+  command: { run: [pnpm, test] }      # argv: no shell unless you name one, e.g. [sh, -c, "..."]
+```
+
+- `run` is an argv vector, taken literally: no templating, and no shell unless it names one.
+- A command that is not allowed fails the step with `COMMAND_DENIED`, before it runs. One that
+  exits non-zero fails the step with `COMMAND_FAILED`, after its output is recorded. Neither is
+  run again: the command may have changed the workspace.
+- A command step sets no `prompt` or `template`, `inputs`, `produces`, `output` or `review`, and
+  needs `completion.mode: turn-end`. `completion.timeoutMs` (or the agent's `turnTimeoutMs`)
+  bounds it, and a cancelled step stops it.
+- Each stream keeps at most 1 MiB. A secret value the run's sessions read is redacted before the
+  output is stored.
+- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one, with
+  Codex's `command/exec` in the sandbox ORCA checked when the thread started. On any other agent
+  the step fails with `NOT_SUPPORTED` before anything runs.
+
 ## Agent session caps
 
 Nothing limits how many agent sessions a daemon opens unless you say so: `parallel`

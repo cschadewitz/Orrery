@@ -80,6 +80,13 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
+- **Command steps** (#1180). A step with `command` runs one command with Codex's `command/exec`,
+  in the sandbox ORCA checked when the thread started, without a model turn. ORCA's rules decide
+  it first, as they would the agent's own command, and a person is asked when they say ask; a
+  command not allowed is never sent. Its exit code and output are recorded as an artifact. A
+  command the step stops is terminated; if Codex does not report it ended within the cancel
+  grace, ORCA runs nothing further on that session.
+  See [WORKFLOWS.md](../WORKFLOWS.md#command-steps-command).
 
 ## What it does not fix
 
