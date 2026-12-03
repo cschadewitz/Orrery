@@ -479,6 +479,9 @@ exec ${realGrep} "$@"
     const pids = join(dir, "pids");
     const child = launch(t, stubborn(pids));
     const [shell, sleeper] = await pidsIn(pids);
+    // The launch records `running` only once it has seen its command start, which can be after
+    // the command wrote its pids: the record is spoiled after that write, never before it.
+    await until(async () => (await stateOf(t).catch(() => "")).startsWith("running "));
     await writeFile(join(stateDir(), `${t}.state`), "garbage");
     expect(await stop(t)).toBe(6);
     expect(alive(shell) || alive(sleeper)).toBe(false);
