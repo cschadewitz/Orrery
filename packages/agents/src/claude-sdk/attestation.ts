@@ -309,6 +309,9 @@ async function digestOf(
     return { error: error instanceof Error ? error.message : String(error) };
   }
   try {
+    // A read stream given a signal that is already aborted rejects the read and also raises its
+    // error again with nobody listening, an uncaught exception: a stopped check reads nothing.
+    if (signal?.aborted) return { error: "the check was stopped" };
     const hash = createHash("sha256");
     let size = 0;
     const stream = handle.createReadStream({ autoClose: false, ...(signal ? { signal } : {}) });

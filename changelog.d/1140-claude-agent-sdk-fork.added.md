@@ -1,0 +1,1 @@
+- **agents:** a `driver: claude-agent-sdk` session can be forked at a turn (#1140, held): the fork shares the source's history up to that point and diverges after it, always in its own workspace. Sessions and turn results report the point a fork would branch at.
