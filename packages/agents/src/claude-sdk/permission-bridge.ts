@@ -75,6 +75,7 @@ import type { TurnDeliverable } from "../session.js";
 import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
 import { OrcaReadRefused, type OrcaReadAuthorization } from "./orca-tools.js";
 import {
+  judgedAllowStillHolds,
   judgedEditAdvice,
   judgedLane,
   judgedMcpLane,
@@ -277,8 +278,10 @@ export interface ClaudeSdkPermissionBridgeOptions {
   orcaTools?: ReadonlySet<string> | undefined;
   /**
    * The judge for this agent's plain-language rules (#701), as on the ACP route: the `read`
-   * class. Here it only stands for "a judge was prepared for this session"; every class below is
-   * used only alongside it, as on the ACP route. Omitted, no judge is asked anything.
+   * class: it may allow one read ORCA performs itself (`authorizeRead`, #1148), once, of the very
+   * file ORCA bound and then reads, on ORCA's own machine only (not `remoteWorkspace`). It also
+   * stands for "a judge was prepared for this session"; every class below is used only alongside
+   * it, as on the ACP route. Omitted, no judge is asked anything.
    */
   judgePermission?: JudgePermission | undefined;
   /**
@@ -398,6 +401,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     resolved: string,
     toolUseId: string | undefined,
     signal: AbortSignal,
+    binding?: { readonly identity: string; readonly exists: boolean },
   ) => Promise<OrcaReadAuthorization>;
   /** The effective policy as it is now, bounded as every decision's read of it is. */
   currentPolicy: () => Promise<PermissionPolicy>;
@@ -1307,11 +1311,23 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    * deny since wins; anything else refuses. An answer Claude got for any earlier ask is not
    * reused. Each decision is logged prefixed `fs:`.
    */
+  /** The judged lane on reads ORCA performs (#1148), as the ACP route's `judgedRead`; re-reads the policy after a verdict. */
+  const judgedRead =
+    judged && localHost
+      ? judgedLane({
+          judge: judged.judge,
+          reload: () => policy(),
+          // Targets are checked on this machine's file system: only a local session's are its own.
+          localHost: true,
+          redact: judged.redact,
+        })
+      : undefined;
   const authorizeRead = async (
     path: string,
     resolved: string,
     toolUseId: string | undefined,
     signal: AbortSignal,
+    binding?: { readonly identity: string; readonly exists: boolean },
   ): Promise<OrcaReadAuthorization> => {
     const title = fsToolCall(path, "read").title ?? path;
     const note = (decision: string, rule?: PermissionRuleRecord) =>
@@ -1358,6 +1374,48 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         explained.basis === "protected" ? CLAUDE_SDK_DENIALS.protected : CLAUDE_SDK_DENIALS.policy,
         rule,
       );
+    let advice: JudgedDecision | undefined;
+    // A plain-language rule may allow this one read, once (#1148, as #701 on the ACP route): only of a path that is
+    // the file it reaches (no link), and only of the existing file the read is bound to, by identity. The read then
+    // opens that file and checks identity and a single link on the descriptor, so the file judged and the file read
+    // are one.
+    if (judgedRead && binding?.exists === true && resolved === path) {
+      // One canonical request for every policy check of this read, at decision and at I/O (`explainFsCall`'s).
+      const canonical: acp.RequestPermissionRequest = {
+        sessionId: o.sessionId,
+        toolCall: fsToolCall(path, "read"),
+        options: [],
+      };
+      let lane: Awaited<ReturnType<typeof judgedRead>>;
+      try {
+        lane = await judgedRead(loaded, canonical, scope, AbortSignal.any([turn.signal, signal]), [binding.identity]);
+      } catch {
+        return refuse("judged:failed", CLAUDE_SDK_DENIALS.failed, rule);
+      }
+      if (!live()) return refuse("turn-ended", CLAUDE_SDK_DENIALS.cancelled, rule);
+      if (
+        lane.decision === "allow" &&
+        lane.basis === "judged" &&
+        lane.judged?.ruleId !== undefined &&
+        lane.judged.ruleRevision !== undefined
+      ) {
+        const by = { ruleId: lane.judged.ruleId, ruleRevision: lane.judged.ruleRevision };
+        const judgedRule = permissionRuleRecord(lane);
+        note("judged", judgedRule);
+        const identity = binding.identity;
+        return {
+          turnId: turn.id,
+          decision: "judged",
+          rule: judgedRule,
+          singleLink: true,
+          // The lane's whole check again, against the policy as it is then, on the same request and file.
+          stillAllowed: (now) => judgedAllowStillHolds(now, canonical, scope, by, [identity]),
+          live,
+        };
+      }
+      // Why the judge did not allow it goes with the ask.
+      advice = lane.judged;
+    }
     let answerNote: string | undefined;
     const invocation: PermissionInvocation = {
       sessionId: o.sessionId,
@@ -1385,7 +1443,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
           ? {
               ask: async (request: acp.RequestPermissionRequest) => {
                 try {
-                  return await o.askPermission!(request, invocation);
+                  // The judge's recommendation goes with the ask, so the person sees it where they answer.
+                  return await (advice
+                    ? o.askPermission!(request, invocation, advice)
+                    : o.askPermission!(request, invocation));
                 } catch (error) {
                   // A retired ask has nothing left to fail; a live one fails its turn.
                   if (live()) o.onAskFailed?.(turn.id, error);

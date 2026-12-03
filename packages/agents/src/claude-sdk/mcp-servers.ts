@@ -44,6 +44,14 @@ export function checkClaudeSdkMcpServers(agentId: string, servers: readonly Pick
           `may hold only letters, digits, "-" and single "_", at most 64, so Claude's tool names stay unambiguous.`,
         { agentId, server: name },
       );
+    // ORCA's own tools are served under this name on this route (#1142, `orca-tools.ts`).
+    if (name === "orca")
+      throw new OrcaError(
+        "CONFIG_INVALID",
+        `agent ${agentId} has driver: claude-agent-sdk and an MCP server named "orca", the name ORCA's own tools ` +
+          `are served under on this route. Rename that server.`,
+        { agentId, server: name },
+      );
     if (seen.has(name))
       throw new OrcaError("CONFIG_INVALID", `agent ${agentId} has two MCP servers named "${name}"`, {
         agentId,

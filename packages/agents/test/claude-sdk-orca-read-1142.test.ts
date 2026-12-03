@@ -32,6 +32,7 @@ import {
   OwnedFsTooLarge,
   bindOwnedFs,
   readBound,
+  checkClaudeSdkMcpServers,
   claudeSdkOrcaReadRefusal,
   claudeSdkOrcaServer,
   claudeSdkPermissionBridge,
@@ -455,21 +456,17 @@ describe("where ORCA's read cannot run (#1142)", () => {
     ).toBe(true);
   });
 
-  it("refuses a remote Claude, a host without bound reads, and a server named orca", () => {
+  it("refuses a remote Claude and a host without bound reads, and reserves the name orca", () => {
     const local = new LocalHost({ id: "local", type: "local" });
-    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [], recorded: true })).toBeUndefined();
-    expect(
-      claudeSdkOrcaReadRefusal("a", { remoteHostId: "box", host: local, mcpServers: [], recorded: true }),
-    ).toBeInstanceOf(OrcaError);
-    expect(claudeSdkOrcaReadRefusal("a", { host: { fs: {} as never }, mcpServers: [], recorded: true })?.code).toBe(
-      "NOT_SUPPORTED",
+    expect(claudeSdkOrcaReadRefusal("a", { host: local, recorded: true })).toBeUndefined();
+    expect(claudeSdkOrcaReadRefusal("a", { remoteHostId: "box", host: local, recorded: true })).toBeInstanceOf(
+      OrcaError,
     );
-    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [{ name: "orca" }], recorded: true })?.code).toBe(
-      "CONFIG_INVALID",
-    );
-    expect(claudeSdkOrcaReadRefusal("a", { host: local, mcpServers: [], recorded: false })?.message).toMatch(
+    expect(claudeSdkOrcaReadRefusal("a", { host: { fs: {} as never }, recorded: true })?.code).toBe("NOT_SUPPORTED");
+    expect(claudeSdkOrcaReadRefusal("a", { host: local, recorded: false })?.message).toMatch(
       /no record of ORCA's file reads/,
     );
+    expect(() => checkClaudeSdkMcpServers("a", [{ name: "orca" }])).toThrow(/named "orca"/);
   });
 });
 
@@ -520,7 +517,7 @@ describe.runIf(process.platform !== "win32")("a Claude Agent SDK session with re
     }
   });
 
-  it("leaves Read alone and serves no orca server without it", async () => {
+  it("leaves Read alone without it", async () => {
     const session = await open(false);
     try {
       await until(async () => (await logged()).includes('"argv"'));
