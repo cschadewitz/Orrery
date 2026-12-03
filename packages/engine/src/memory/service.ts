@@ -423,11 +423,24 @@ export class MemoryService {
     const origin = { kind: "agent" as const, actor: options.agentId, runId: options.consolidationRunId };
     const secrets = options.secrets ?? [];
     const workspace = this.options.workspace;
+    const write = (payload: { key: string; entries: MemoryEntry[]; confirmed: string[] }) =>
+      this.journal.appendConsolidation(
+        workspace,
+        { type: "memory.consolidated", origin, payload },
+        {
+          ...(options.secrets ? { secrets: options.secrets } : {}),
+          ...(options.guard ? { guard: options.guard } : {}),
+        },
+      );
     const replayed = { proposed: [], confirmed: [], refused: [], replayed: true };
     // The journal may move between reading it and writing (a person's edit): build again then.
     for (let attempt = 0; ; attempt++) {
       const state = await this.journal.state(workspace);
-      if (state.consolidated[options.key]) return replayed;
+      // Written before but perhaps never acknowledged: make sure it is on disk, and change nothing.
+      if (state.consolidated[options.key]) {
+        await write({ key: options.key, entries: [], confirmed: [] });
+        return replayed;
+      }
       const refused: { index: number; reason: string }[] = [];
       const entries: MemoryEntry[] = [];
       const confirmed: string[] = [];
@@ -482,15 +495,9 @@ export class MemoryService {
         });
       }
       try {
-        await this.append(
-          workspace,
-          { type: "memory.consolidated", origin, payload: { key: options.key, entries, confirmed } },
-          {
-            ...(options.secrets ? { secrets: options.secrets } : {}),
-            ...(options.guard ? { guard: options.guard } : {}),
-          },
-          owners,
-        );
+        const { fresh } = await write({ key: options.key, entries, confirmed });
+        if (!fresh) return replayed;
+        this.changed(owners);
         return { proposed: entries.map((entry) => entry.id), confirmed, refused, replayed: false };
       } catch (error) {
         // Only the journal's refusal (it moved, or took the key meanwhile) is tried again; a guard

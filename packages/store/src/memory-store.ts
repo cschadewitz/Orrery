@@ -85,6 +85,19 @@ export interface MemoryJournal {
    * nothing is written.
    */
   append(journalId: string, input: MemoryEventInput, options?: MemoryAppendOptions): Promise<MemoryEvent>;
+  /**
+   * Append one consolidation's `memory.consolidated` event (#1402) durably and once per
+   * `input.payload.key`: on a file backend it is synced to disk before this returns. When the
+   * journal already holds an event under that key (a consolidation written but never
+   * acknowledged), nothing is appended: that event is synced again and returned with `fresh:
+   * false`. Otherwise the event is checked and appended as `append` does, `options.guard` running
+   * under the lock just before the write.
+   */
+  appendConsolidation(
+    journalId: string,
+    input: Extract<MemoryEventInput, { type: "memory.consolidated" }>,
+    options?: MemoryAppendOptions,
+  ): Promise<{ event: MemoryEvent; fresh: boolean }>;
   /** Every event of `journalId`, in sequence order; `[]` for a journal never written. */
   read(journalId: string): Promise<MemoryEvent[]>;
   /** The journal folded into its current entries. */
@@ -110,6 +123,17 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
 
   /** Persist `build(seq)` as the next event of `journalId`. */
   protected abstract write(journalId: string, build: (seq: number) => MemoryEvent): Promise<MemoryEvent>;
+  /**
+   * Durably persist `build(expectedSeq)` as the next event of `journalId`, unless an event
+   * `existing` matches is already there: then sync and return that one. A journal that moved past
+   * `expectedSeq` throws `SequenceMoved`.
+   */
+  protected abstract writeUnique(
+    journalId: string,
+    expectedSeq: number,
+    existing: (event: MemoryEvent) => boolean,
+    build: (seq: number) => MemoryEvent,
+  ): Promise<{ event: MemoryEvent; fresh: boolean }>;
   protected abstract readEvents(journalId: string): Promise<MemoryEvent[]>;
   /**
    * Replace every event of `journalId` with `transform(events)`, one for one at the same `seq`,
@@ -143,6 +167,50 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
     });
     reduceMemory(events); // throws MEMORY_INVALID for a journal that does not replay
     return events;
+  }
+
+  async appendConsolidation(
+    journalId: string,
+    input: Extract<MemoryEventInput, { type: "memory.consolidated" }>,
+    options: MemoryAppendOptions = {},
+  ): Promise<{ event: MemoryEvent; fresh: boolean }> {
+    checkJournalId(journalId);
+    let snapshot: MemoryEventInput;
+    try {
+      snapshot = structuredClone(input);
+    } catch (error) {
+      throw new OrcaError("MEMORY_INVALID", "a memory event is plain data", { journalId }, { cause: error });
+    }
+    if (snapshot.type !== "memory.consolidated")
+      throw new OrcaError("MEMORY_INVALID", "only a consolidation is appended once by its key", { journalId });
+    const key = snapshot.payload.key;
+    if (options.secrets?.length) snapshot = redactMemoryText(snapshot, options.secrets);
+    const existing = (event: MemoryEvent) =>
+      (event.type === "memory.consolidated" && event.payload.key === key) ||
+      (event.type === "memory.redacted" && event.payload.was === "memory.consolidated" && event.payload.key === key);
+    for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt++) {
+      const current = await this.state(journalId);
+      const event = MemoryEventSchema.parse({
+        ...snapshot,
+        id: newId("mev", this.clock.now()),
+        seq: current.nextSeq,
+        at: this.clock.isoNow(),
+      });
+      // Under a key already taken the write finds that event instead; only a new one is checked.
+      if (!current.consolidated[key]) applyMemoryEvent(current, event); // throws MEMORY_INVALID
+      try {
+        return await this.writeUnique(journalId, current.nextSeq, existing, (seq) => {
+          if (seq !== event.seq) throw new SequenceMoved();
+          options.guard?.();
+          return event;
+        });
+      } catch (error) {
+        if (!(error instanceof SequenceMoved)) throw error;
+      }
+    }
+    throw new OrcaError("RETRY_CONFLICT", `memory journal ${journalId} kept moving under this append; try again`, {
+      journalId,
+    });
   }
 
   async append(journalId: string, input: MemoryEventInput, options: MemoryAppendOptions = {}): Promise<MemoryEvent> {
@@ -273,6 +341,17 @@ export class InMemoryMemoryJournal extends BaseMemoryJournal {
     this.journals.set(journalId, list);
     return structuredClone(event);
   }
+  protected async writeUnique(
+    journalId: string,
+    expectedSeq: number,
+    existing: (event: MemoryEvent) => boolean,
+    build: (seq: number) => MemoryEvent,
+  ): Promise<{ event: MemoryEvent; fresh: boolean }> {
+    const found = (this.journals.get(journalId) ?? []).find(existing);
+    if (found) return { event: structuredClone(found), fresh: false };
+    if ((this.journals.get(journalId)?.length ?? 0) !== expectedSeq) throw new SequenceMoved();
+    return { event: await this.write(journalId, build), fresh: true };
+  }
   protected async readEvents(journalId: string): Promise<MemoryEvent[]> {
     return structuredClone(this.journals.get(journalId) ?? []);
   }
@@ -297,6 +376,29 @@ export class JsonlMemoryJournal extends BaseMemoryJournal {
   }
   protected write(journalId: string, build: (seq: number) => MemoryEvent): Promise<MemoryEvent> {
     return this.logs.append(journalId, build);
+  }
+  protected async writeUnique(
+    journalId: string,
+    expectedSeq: number,
+    existing: (event: MemoryEvent) => boolean,
+    build: (seq: number) => MemoryEvent,
+  ): Promise<{ event: MemoryEvent; fresh: boolean }> {
+    // The durable append reads every complete line under the journal's lock, finishes a marker a
+    // lost acknowledgement left behind, and syncs the file and its directories before answering.
+    const { record, fresh } = await this.logs.appendDurableUnique<MemoryEvent>(journalId, {
+      expectedSeq,
+      stale: () => new SequenceMoved(),
+      findExisting: (raw) => {
+        const parsed = MemoryEventSchema.safeParse(raw);
+        if (!parsed.success)
+          throw new OrcaError("MEMORY_INVALID", `memory journal ${journalId} holds a line that is not an event`, {
+            journalId,
+          });
+        return existing(parsed.data) ? parsed.data : undefined;
+      },
+      build,
+    });
+    return { event: record, fresh };
   }
   protected readEvents(journalId: string): Promise<MemoryEvent[]> {
     return this.logs.read(journalId, MemoryEventSchema);

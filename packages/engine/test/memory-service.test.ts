@@ -2,12 +2,12 @@
  * MemoryService (#1395): who a run works for, who may write what, where an entry is kept, one
  * writer per journal, and nothing with the flag off.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkConsolidation, memoryEntries, memorySessionPlace, OrcaError, RequestSchema } from "@orca/core";
-import { memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
+import { fileStores, memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
 import {
   briefScope,
   createMemoryService,
@@ -815,5 +815,80 @@ describe("consolidation (#1402)", () => {
     const written = await memory.consolidate("run_req", at, check, { ...by, key });
     expect(written.refused).toEqual([{ index: 0, reason: `entry ${old.id} is superseded` }]);
     expect(written.proposed).toHaveLength(1);
+  });
+
+  describe("on disk, across a restart", () => {
+    let dir: string;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), "orca-consolidation-"));
+    });
+    afterEach(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+    /** A daemon's stores and memory over `dir`, as a restart opens them again. */
+    const reopen = () => {
+      const stores = fileStores(dir);
+      return { stores, memory: service(stores) };
+    };
+    const journalFile = () => join(dir, "memory", `${WORKSPACE}.jsonl`);
+    async function prepared() {
+      const { stores, memory } = reopen();
+      const [first] = await corrected(stores);
+      const lint = await memory.add(owner, note("Lint first."));
+      const citations = [{ event: first, kind: "human.answered" }];
+      const { check, key } = await checked(memory, stores, [
+        { action: "add", kind: "convention", text: "Use pnpm.", citations },
+        { action: "add", kind: "convention", text: "Lint first.", citations },
+      ]);
+      memory.close();
+      return { check, key, lint: lint.id };
+    }
+
+    it("leaves neither the proposal nor the confirmation when stopped before the commit", async () => {
+      const { check, key, lint } = await prepared();
+      const before = await readFile(journalFile(), "utf8");
+      const first = reopen();
+      await expect(
+        first.memory.consolidate("run_req", at, check, {
+          ...by,
+          key,
+          guard: () => {
+            throw new Error("the daemon is stopping");
+          },
+        }),
+      ).rejects.toThrow(/stopping/);
+      first.memory.close();
+      const { stores } = reopen();
+      expect(await readFile(journalFile(), "utf8")).toBe(before);
+      const state = await stores.memory!.state(WORKSPACE);
+      expect(state.consolidated).toEqual({});
+      expect(memoryEntries(state).map((e) => e.text)).toEqual(["Lint first."]);
+      expect(state.entries[lint]!.lastConfirmed).toBeUndefined();
+    });
+
+    it.each([
+      ["with its line whole", false],
+      ["with its line's newline lost", true],
+    ])("replays a committed consolidation whose acknowledgment was lost, %s, changing nothing", async (_, torn) => {
+      const { check, key, lint } = await prepared();
+      const first = reopen();
+      const done = await first.memory.consolidate("run_req", at, check, { ...by, key });
+      expect(done.replayed).toBe(false);
+      first.memory.close();
+      const committed = await readFile(journalFile(), "utf8");
+      // The process stops after the commit and before anyone hears of it (perhaps mid-newline).
+      if (torn) await writeFile(journalFile(), committed.slice(0, -1));
+      const { stores, memory } = reopen();
+      expect(await memory.consolidate("run_req", at, check, { ...by, key })).toEqual({
+        proposed: [],
+        confirmed: [],
+        refused: [],
+        replayed: true,
+      });
+      expect(await readFile(journalFile(), "utf8")).toBe(committed);
+      const state = await stores.memory!.state(WORKSPACE);
+      expect(state.entries[done.proposed[0]!]).toMatchObject({ text: "Use pnpm.", status: "proposed" });
+      expect(state.entries[lint]!.lastConfirmed).toBe(state.consolidated[key]);
+    });
   });
 });

@@ -140,10 +140,10 @@ workflow that runs it after each request, with a catch-up pass at daemon start, 
   nobody is consolidated for no one. Text is redacted of the run's secrets, and a topic that holds
   one is dropped.
 - **All or nothing, once.** One consolidation is one journal event holding all its proposals and
-  confirmations, written under a key made from the request and every item of its record. A
+  confirmations, written under a key made from the request and every item of its record, and synced to disk before it is acknowledged. A
   consolidation stopped before the write leaves memory as it was. The journal takes each key once,
-  so one retried after it was written (it stopped before anyone heard) changes nothing, not even
-  when a note was last confirmed. A new event in the request's record makes a new key.
+  so one retried after it was written (it stopped before anyone heard, even mid-line) syncs that
+  write again and changes nothing, not even when a note was last confirmed. A new event in the request's record makes a new key.
 
 ## Configuration
 
