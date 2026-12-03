@@ -143,8 +143,8 @@ export class RunContext {
    * For writes that do not go through `emitOwned`: artifact bodies, their metadata, and what
    * planning derives from them.
    */
-  redactRuntimeSecrets<T>(value: T): T {
-    return this.runtimeSecrets.size ? redactExecutionValue(value, [...this.runtimeSecrets]) : value;
+  redactRuntimeSecrets<T>(value: T, redactKeys = false): T {
+    return this.runtimeSecrets.size ? redactExecutionValue(value, [...this.runtimeSecrets], redactKeys) : value;
   }
 
   /**
