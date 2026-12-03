@@ -116,7 +116,9 @@ describe("the offer", () => {
   });
 
   it("is refused with the flag off, off the profile's connection, without a local workspace, or if the connection moves", async () => {
-    await expect(rig({ enabled: () => false }).workflows.offer("lab")).rejects.toThrow(/not available in this build/);
+    await expect(rig({ enabled: () => false }).workflows.offer("lab")).rejects.toThrow(
+      /turned off\. Turn on Tailnet hosts/,
+    );
     await expect(rig().workflows.offer("other")).rejects.toThrow(/Connect to that profile's server first/);
     await expect(rig({ localConfig: async () => undefined }).workflows.offer("lab")).rejects.toThrow(
       /own workspace is not running/,
@@ -182,7 +184,7 @@ describe("a copy", () => {
     await expect(moving.workflows.copy("lab", request)).rejects.toThrow(/connection changed.*Nothing was copied/);
     expect(moving.copy).not.toHaveBeenCalled();
     const off = rig({ enabled: () => false });
-    await expect(off.workflows.copy("lab", request)).rejects.toThrow(/not available/);
+    await expect(off.workflows.copy("lab", request)).rejects.toThrow(/turned off/);
     expect(off.copy).not.toHaveBeenCalled();
   });
 });

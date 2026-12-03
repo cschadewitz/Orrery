@@ -24,7 +24,7 @@
  *   coordination server, unsigned: Tailnet Lock signs node keys only, not these. That is a new
  *   trust root, so it is always shown as "advertised by your tailnet" and stays optional.
  *
- * Everything here sits behind the incubating `tailnet-hosts` flag: with it off, `readTailnet`
+ * Everything here sits behind the experimental `tailnet-hosts` flag: with it off, `readTailnet`
  * never starts the Tailscale CLI.
  */
 import { execFile } from "node:child_process";
@@ -33,6 +33,9 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname } from "node:path";
 import { featureEnabled, type FeatureContext } from "@orca/core";
+
+/** For the desktop app's main process, which records its own opt-ins (its preferences) at start. */
+export { setProcessOptIns } from "@orca/core";
 import {
   markPinEnrolled,
   pinState,
@@ -46,7 +49,14 @@ export type { TailnetBinding } from "./remote-access.js";
 /** The workstream's flag (packages/core/src/features.ts). */
 export const TAILNET_FLAG = "tailnet-hosts";
 
-/** Whether the `tailnet-hosts` flag is on here (off by default: incubating). */
+/**
+ * How a command line or daemon turns the feature on, for a refusal to name. The desktop app has
+ * its own switch (Config, App preferences) and says so itself.
+ */
+export const TAILNET_TURN_ON =
+  "Turn on the experimental tailnet-hosts feature: experimental: { tailnet-hosts: true } in orca.config.yaml (the daemon reads it when it starts), or ORCA_EXPERIMENTAL=tailnet-hosts.";
+
+/** Whether the `tailnet-hosts` flag is on here (off by default: experimental). */
 export function tailnetEnabled(features?: FeatureContext): boolean {
   return featureEnabled(TAILNET_FLAG, features);
 }

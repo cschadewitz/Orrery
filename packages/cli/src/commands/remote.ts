@@ -18,13 +18,14 @@
  * It issues no credential and prints none: sign in from the app, whose profile for the
  * machine runs the managed launcher this prints (`ServerSetupResult.command`).
  *
- * With the incubating `tailnet-hosts` flag (#1225), `--tailnet` names a machine on this
+ * With the experimental `tailnet-hosts` flag (#1225), `--tailnet` names a machine on this
  * computer's tailnet instead of a host (`build-1`, its full MagicDNS name, or its node ID): ssh
  * dials that node's current address, a Tailscale SSH check-mode login prints its approval link,
  * and the host keys the tailnet advertises are what ssh checks the server against (#1227).
  * `--push-bundle` carries the signed bundle from this computer for a host with no internet
  * access (#1234). `orca remote push-repo` puts a repository on such a server from this computer,
- * through the host key `remote add` pinned (#1235). `orca remote agent install|status|login`
+ * through the host key `remote add` pinned (#1235), and `orca remote copy-workflows` copies this
+ * workspace's workflows there and lists them in its configuration (#1235). `orca remote agent install|status|login`
  * installs a pinned agent there from this computer and signs it in with the agent's own device
  * code, approved in this computer's browser (#1236).
  */
@@ -32,7 +33,8 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OrcaError } from "@orca/core";
+import { OrcaError, setProcessOptIns } from "@orca/core";
+import { workspaceOptIns } from "../bootstrap.js";
 import { ConnectionProfileSchema, profileIdFor, SshTunnel } from "@orca/protocol/remote-access";
 import {
   confirmationCode,
@@ -55,6 +57,7 @@ import {
   bindingFor,
   findTailnetPeer,
   readTailnet,
+  TAILNET_TURN_ON,
   tailnetEnabled,
   tailnetHostResolver,
   tailnetLoginOrigins,
@@ -89,7 +92,10 @@ import {
 import { readOrcaVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 import { remoteEnrollCommand } from "./remote-enroll.js";
-import { applyServerConfig } from "./remote-server-config.js";
+import { ConfigModel } from "@orca/daemon";
+import { copyWorkflowFiles, serverRoot, workflowCatalog, WorkflowCopyRefused } from "@orca/protocol/server-workflows";
+import { loadConfig } from "../bootstrap.js";
+import { applyServerConfig, type ServerWorkflowWants } from "./remote-server-config.js";
 import {
   hostSetupBinding,
   hostSetupDone,
@@ -163,14 +169,18 @@ export async function remoteCommand(
 ): Promise<number> {
   // `orca remote enroll <id>` (#883): delegation's one-time trust step for a configured remote.
   if (ctx.positionals[0] === "enroll") return remoteEnrollCommand(ctx);
+  // The experimental `tailnet-hosts` feature (#1225) is on where this workspace's configuration
+  // turns it on (`experimental: { tailnet-hosts: true }`), or `ORCA_EXPERIMENTAL` names it.
+  if (!deps.tailnet?.features) setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   const [sub, destination, ...extra] = ctx.positionals;
   if (sub === "push-repo" && destination && !extra.length) return pushRepoCommand(ctx, destination, deps);
   if (sub === "agent" && destination && extra.length === 1) return agentCommand(ctx, destination, extra[0]!, deps);
+  if (sub === "copy-workflows" && destination && !extra.length) return copyWorkflowsCommand(ctx, destination, deps);
   if (sub === "windows-ssh" && !destination) return windowsSshCommand(ctx, deps);
   if (sub !== "add" || !destination || extra.length)
     throw new OrcaError(
       "CONFIG_INVALID",
-      "usage: orca remote add [user@]host [--tailnet] [--ssh-port N] [--identity FILE] [--port N] [--push-bundle] [--confirm CODE] [--join] [--pool ID] [--remote-id ID] [--repo DIR] [--agent ID]... [--restart], orca remote push-repo [user@]host [--tailnet] [--repo DIR] [--name NAME] [--ref REF]..., orca remote agent install|status|login [user@]host [--tailnet] [--agent ID], orca remote windows-ssh, or orca remote enroll <id> [--host-key SHA256:... | --tailnet]",
+      "usage: orca remote add [user@]host [--tailnet] [--ssh-port N] [--identity FILE] [--port N] [--push-bundle] [--confirm CODE] [--join] [--pool ID] [--remote-id ID] [--repo DIR] [--agent ID]... [--workflow ID]... [--restart], orca remote push-repo [user@]host [--tailnet] [--repo DIR] [--name NAME] [--ref REF]..., orca remote copy-workflows [user@]host [--tailnet] --workflow ID..., orca remote agent install|status|login [user@]host [--tailnet] [--agent ID], orca remote windows-ssh, or orca remote enroll <id> [--host-key SHA256:... | --tailnet]",
     );
   const scripts = deps.scripts ?? setupScripts();
   if (!scripts)
@@ -179,7 +189,10 @@ export async function remoteCommand(
       "orca remote add runs from a source checkout; in the desktop app, use Add a machine in the connection dialog.",
     );
   if (ctx.flags["push-bundle"] && !tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "--tailnet and --push-bundle are not available in this build.");
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `--tailnet and --push-bundle need the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
+    );
   const { profile, peer, base } = await profileFor(ctx, destination, deps);
   const version = deps.version ?? ORCA_VERSION;
   const confirm = ctx.flags.confirm;
@@ -212,7 +225,7 @@ export async function remoteCommand(
     dropDiscovery(discovery);
     throw new OrcaError(
       "CONFIG_INVALID",
-      "--join, --pool, --remote-id, --repo and --agent continue the setup of a Linux machine named with --tailnet.",
+      "--join, --pool, --remote-id, --repo, --agent and --workflow continue the setup of a Linux machine named with --tailnet.",
     );
   }
   const binding: HostSetupBinding | undefined = peer
@@ -233,7 +246,10 @@ export async function remoteCommand(
     pushRepo: (c: CommandContext) => pushRepoCommand(c, destination, deps),
     agent: (c: CommandContext, action: "install" | "login") => agentCommand(c, action, destination, deps),
     signsIn: (id: string) => hostAgent(id).signIn !== "yourself",
-    serverConfig: (wanted: HostSetupPlan) => serverConfigCommand(ctx, destination, deps, root, wanted),
+    // Bound to what this run confirmed: the same profile (node, account), exactly the host keys
+    // discovery checked, and the confirmed root, never a profile rebuilt from the name.
+    serverConfig: (wanted: HostSetupPlan) =>
+      serverConfigCommand(ctx, destination, deps, { base, keys: discovery.keys, root }, wanted),
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.enroll ? { enroll: deps.enroll } : {}),
   };
@@ -365,7 +381,10 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
   if (identity !== undefined && typeof identity !== "string")
     throw new OrcaError("CONFIG_INVALID", "--identity takes a key file");
   if (ctx.flags.tailnet && !tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "--tailnet and --push-bundle are not available in this build.");
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `--tailnet and --push-bundle need the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
+    );
   const peer = ctx.flags.tailnet ? await tailnetPeer(ctx, destination, deps.tailnet) : undefined;
   const at = destination.lastIndexOf("@");
   const user = at < 0 ? "" : destination.slice(0, at + 1);
@@ -404,7 +423,7 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
  */
 export async function pushRepoCommand(ctx: CommandContext, destination: string, deps: RemoteDeps): Promise<number> {
   if (!tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "orca remote push-repo is not available in this build.");
+    throw new OrcaError("CONFIG_INVALID", `orca remote push-repo needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
   const repoFlag = ctx.flags.repo;
   if (repoFlag !== undefined && typeof repoFlag !== "string")
     throw new OrcaError("CONFIG_INVALID", "--repo takes a directory");
@@ -478,7 +497,7 @@ export async function pushRepoCommand(ctx: CommandContext, destination: string, 
  */
 export async function agentCommand(ctx: CommandContext, action: string, destination: string, deps: RemoteDeps) {
   if (!tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "orca remote agent is not available in this build.");
+    throw new OrcaError("CONFIG_INVALID", `orca remote agent needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
   if (!["install", "status", "login"].includes(action))
     throw new OrcaError("CONFIG_INVALID", "usage: orca remote agent install|status|login [user@]host [--agent ID]");
   const scripts = deps.scripts ?? setupScripts();
@@ -578,19 +597,63 @@ export async function agentCommand(ctx: CommandContext, action: string, destinat
 }
 
 /**
- * The zero-touch setup's last step (#1233): the server's own `workspace:` for the repository this
- * run pushed and `agents:` for the agents it installed, written and applied on its daemon from
- * here, over the pinned ssh only (see `remote-server-config.ts`).
+ * `orca remote copy-workflows [user@]host --workflow ID` (#1235): copy workflows from this
+ * workspace, with the prompt templates they use that the server lacks, to a server `remote add`
+ * set up, over its pinned ssh only, and list them in the server's own configuration (applied on
+ * its daemon). A workflow one of them runs that the server lacks comes along. The same as Config's
+ * **Copy to configuration** in the app, and as `remote add --tailnet --workflow`.
+ */
+export async function copyWorkflowsCommand(
+  ctx: CommandContext,
+  destination: string,
+  deps: RemoteDeps,
+): Promise<number> {
+  if (!tailnetEnabled(deps.tailnet?.features))
+    throw new OrcaError("CONFIG_INVALID", "orca remote copy-workflows is not available in this build.");
+  const workflows = hostSetupPlan(ctx).workflows;
+  if (!workflows.length)
+    throw new OrcaError("CONFIG_INVALID", "usage: orca remote copy-workflows [user@]host [--tailnet] --workflow ID...");
+  // Resolved once here: the copy and the config change go through this one pinned profile.
+  const { base } = await profileFor(ctx, destination, deps);
+  return serverConfigCommand(ctx, destination, deps, { base }, { join: false, agents: [], workflows });
+}
+
+/** This workspace's workflows, as its daemon would load them, for a copy to a server. */
+async function localWorkflows(ctx: CommandContext) {
+  const { configDir, configFile } = await loadConfig(ctx.cwd, ctx.configPath);
+  if (!configFile)
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      "There is no orca.config.yaml here to copy workflows from. Run this in your workspace, or pass --config.",
+    );
+  const document = await new ConfigModel({ configDir, configFile }).read("config");
+  try {
+    return await workflowCatalog(configFile, document.parsed);
+  } catch (error) {
+    if (error instanceof WorkflowCopyRefused) throw new OrcaError("CONFIG_INVALID", error.message);
+    throw error;
+  }
+}
+
+/**
+ * The server's own configuration, set from here (#1233's last step, #1235): `workspace:` for the
+ * repository this run pushed, `agents:` for the agents it installed, and the workflows it asked
+ * for, copied from this workspace; written and applied on its daemon over the pinned ssh only
+ * (see `remote-server-config.ts`). `target` is the connection to use: from `remote add`, the
+ * profile it confirmed, with the host keys it checked and the root it confirmed; the server's
+ * root must still be exactly that one, or nothing is copied or changed.
  */
 async function serverConfigCommand(
   ctx: CommandContext,
   destination: string,
   deps: RemoteDeps,
-  root: string,
+  target: { base: Awaited<ReturnType<typeof profileFor>>["base"]; keys?: string; root?: string },
   plan: HostSetupPlan,
 ): Promise<number> {
-  const serverCommand = launcherCommand(root);
-  if (!serverCommand) throw new OrcaError("CONFIG_INVALID", `No command can name the ORCA CLI in ${root}.`);
+  const confirmedRoot = target.root;
+  // The directory `remote add` confirmed must name the server's CLI before anything is opened.
+  if (confirmedRoot !== undefined && !launcherCommand(confirmedRoot))
+    throw new OrcaError("CONFIG_INVALID", `No command can name the ORCA CLI in ${confirmedRoot}.`);
   let repositoryName_: string | undefined;
   if (plan.repo !== undefined) {
     const git = deps.git ?? localGit;
@@ -599,15 +662,41 @@ async function serverConfigCommand(
     const nameFlag = ctx.flags.name;
     repositoryName_ = repositoryName(typeof nameFlag === "string" ? nameFlag : basename(top.stdout.trim()));
   }
-  const { base } = await profileFor(ctx, destination, deps);
+  const catalog = plan.workflows.length ? await localWorkflows(ctx) : undefined;
   const make = deps.tunnel ?? ((options: ConstructorParameters<typeof SshTunnel>[0]) => new SshTunnel(options));
-  const tunnel = make({ ...base, pinnedOnly: true });
+  const tunnel = make({
+    ...target.base,
+    pinnedOnly: true,
+    ...(target.keys !== undefined ? { expectKeys: target.keys } : {}),
+  });
   try {
     const url = await tunnel.open();
     const transport = {
       exec: (command: readonly string[], timeoutMs?: number) => tunnel.exec(command, timeoutMs),
-      upload: () => Promise.reject(new OrcaError("CONFIG_INVALID", "Nothing is copied in this step.")),
+      upload: (path: string, remotePath: string, timeoutMs?: number) => {
+        if (!tunnel.upload) throw new OrcaError("CONFIG_INVALID", "This connection cannot copy files to the server.");
+        return tunnel.upload(path, remotePath, timeoutMs);
+      },
     };
+    let root: string;
+    try {
+      // The root as the server resolves it now, which is where `copyWorkflowFiles` puts copies.
+      root = await serverRoot(transport);
+    } catch (error) {
+      if (error instanceof WorkflowCopyRefused) throw new OrcaError("CONFIG_INVALID", error.message);
+      throw error;
+    }
+    if (confirmedRoot !== undefined && root !== confirmedRoot) {
+      ctx.err(
+        `${destination}'s ORCA server is now at ${root}, not at ${confirmedRoot} as confirmed. Nothing was copied or changed there. Check the machine, then run this again with --restart to set it up from the start.`,
+      );
+      return 2;
+    }
+    const workflows: ServerWorkflowWants | undefined = catalog
+      ? { catalog, ids: plan.workflows, root, copy: (files) => copyWorkflowFiles(transport, files) }
+      : undefined;
+    const serverCommand = launcherCommand(root);
+    if (!serverCommand) throw new OrcaError("CONFIG_INVALID", `No command can name the ORCA CLI in ${root}.`);
     const repository =
       repositoryName_ === undefined
         ? undefined
@@ -617,13 +706,13 @@ async function serverConfigCommand(
       return 1;
     }
     ctx.err(
-      `Setting ${destination}'s own configuration: ${[repository ? "its workspace" : undefined, plan.agents.length ? "its agents" : undefined].filter(Boolean).join(" and ")}.`,
+      `Setting ${destination}'s own configuration: ${[repository ? "its workspace" : undefined, plan.agents.length ? "its agents" : undefined, plan.workflows.length ? `the workflows ${plan.workflows.join(", ")} from this workspace` : undefined].filter(Boolean).join(" and ")}.`,
     );
     const outcome = await applyServerConfig({
       exec: transport.exec,
       url,
       serverCommand,
-      wants: { repository, agents: plan.agents.map((id) => hostAgentEntry(id, root)) },
+      wants: { repository, agents: plan.agents.map((id) => hostAgentEntry(id, root)), workflows },
       ...(deps.serverFetch ? { fetch: deps.serverFetch } : {}),
     });
     for (const reason of outcome.left) ctx.err(`Left as it is: ${reason}`);

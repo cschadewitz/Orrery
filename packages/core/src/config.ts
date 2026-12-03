@@ -212,7 +212,7 @@ export const OrcaConfigSchema = z
     remotes: z.array(RemoteDaemonSpecSchema).default([]),
     /**
      * Named groups of `remotes` that `type: orca-daemon` agents target with `pool:` (#1237,
-     * incubating flag `tailnet-hosts`).
+     * experimental flag `tailnet-hosts`).
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */

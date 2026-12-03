@@ -12,17 +12,17 @@
  * A copy only puts files under `copied/` in the server root; the server's config lists them only
  * when the person saves and applies the draft the Config surface fills in.
  */
-import { createHash } from "node:crypto";
 import {
   copiedTemplatePath,
-  copiedWorkflowPath,
   workflowCatalog,
+  workflowOffers,
   WorkflowCopyRefused,
   type WorkflowCatalog,
   type WorkflowCopyResult,
   type WorkflowFileCopy,
 } from "@orca/protocol/server-workflows";
-import type { HostWorkflowOfferView, HostWorkflowsView, HostWorkflowTemplateView } from "../daemon-connection.js";
+import { workflowServerRefusal } from "@orca/protocol";
+import type { HostWorkflowsView } from "../daemon-connection.js";
 import { ConnectionRefusal } from "./connection-target.js";
 
 export interface HostWorkflowsDeps {
@@ -45,35 +45,18 @@ export interface HostWorkflowsDeps {
   copy(profileId: string, files: WorkflowFileCopy[]): Promise<WorkflowCopyResult>;
 }
 
-export function textSha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
-
 /** Why a workflow on offer cannot be copied to the server, from what the server has; undefined when it can. */
-export function serverRefusal(offer: HostWorkflowOfferView): string | undefined {
-  if (offer.onServer)
-    return `The server already has a workflow called ${offer.id}. ORCA does not copy over it, whatever it holds.`;
-  for (const template of offer.templates) {
-    const why = {
-      different: "but the server has a different template with that id",
-      missing: "which neither this computer's workspace nor the server has",
-      unreadable: "and the server did not show its own templates to compare",
-      unnamed: "whose file here has no id: of its own, so a copy would get another id",
-      copy: undefined,
-      same: undefined,
-      server: undefined,
-    }[template.state];
-    if (why) return `${offer.id} uses the template ${template.id}, ${why}.`;
-  }
-  return undefined;
-}
+export const serverRefusal = workflowServerRefusal;
 
 export class HostWorkflows {
   constructor(private readonly deps: HostWorkflowsDeps) {}
 
   /** The connection now, which must be the profile's. */
   private bound(profileId: string): number {
-    if (!this.deps.enabled()) throw new ConnectionRefusal("Workflows on a server are not available in this build.");
+    if (!this.deps.enabled())
+      throw new ConnectionRefusal(
+        "Workflows on a server are turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+      );
     const focus = this.deps.focus();
     if (focus.profileId !== profileId) throw new ConnectionRefusal("Connect to that profile's server first.");
     return focus.epoch;
@@ -103,38 +86,7 @@ export class HostWorkflows {
     const serverWorkflows = new Set(await this.deps.serverWorkflows());
     const serverTemplates = await this.deps.serverTemplates();
     const root = await this.deps.serverRoot(profileId);
-    const templates = new Map(catalog.templates.map((template) => [template.id, template]));
-    const workflows = new Map(catalog.workflows.map((workflow) => [workflow.id, workflow]));
-    const view: HostWorkflowsView = {
-      root,
-      workflows: catalog.workflows.map((workflow) => ({
-        id: workflow.id,
-        name: workflow.name,
-        version: workflow.version,
-        sha256: workflow.sha256,
-        path: copiedWorkflowPath(root, workflow.id, workflow.sha256),
-        onServer: serverWorkflows.has(workflow.id),
-        templates: workflow.templates.map((id): HostWorkflowTemplateView => {
-          const here = templates.get(id);
-          if (serverTemplates === undefined) return { id, state: "unreadable" };
-          const there = serverTemplates.get(id);
-          if (there === null) return { id, state: "unreadable" };
-          if (there !== undefined)
-            return { id, state: !here ? "server" : here.sha256 === there ? "same" : "different" };
-          if (!here) return { id, state: "missing" };
-          if (!here.idInFile) return { id, state: "unnamed" };
-          return { id, state: "copy", path: copiedTemplatePath(root, id, here.sha256) };
-        }),
-        workflows: workflow.workflows.map((id) => {
-          const here = workflows.get(id);
-          return {
-            id,
-            onServer: serverWorkflows.has(id),
-            ...(here ? { path: copiedWorkflowPath(root, id, here.sha256) } : {}),
-          };
-        }),
-      })),
-    };
+    const view = workflowOffers(catalog, serverWorkflows, serverTemplates, root);
     return { view, catalog };
   }
 

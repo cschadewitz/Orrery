@@ -27,7 +27,7 @@ import {
   tailnetPresence,
 } from "../src/tailnet.js";
 
-const ON = { env: { ORCA_INCUBATING: "tailnet-hosts" } };
+const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
 
 /** A real ed25519 public key in authorized_keys form: `ssh-ed25519 <base64 wire blob>`. */
 function ed25519Key(): string {

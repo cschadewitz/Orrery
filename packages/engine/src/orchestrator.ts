@@ -163,6 +163,7 @@ import {
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
 import { LiveSessions } from "./live-sessions.js";
+import { poolDrainingMembers } from "./pool-draining.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -252,7 +253,7 @@ export interface OrchestratorOptions {
    */
   remoteSessionCap?: (remoteId: string) => number | undefined;
   /**
-   * Pools (#1237, incubating flag `tailnet-hosts`): the `remotes[]` id an earlier attempt of
+   * Pools (#1237, experimental flag `tailnet-hosts`): the `remotes[]` id an earlier attempt of
    * this delegation went to, from the delegating daemon's own record (its receipt), or
    * undefined when it has none. A pool step that has one goes back there, never to another
    * member, so reattach, gates, cancellation and artifacts stay with the worker that has them.
@@ -3955,7 +3956,7 @@ export class Orchestrator {
   }
 
   /**
-   * The pool a pool agent's session goes to (#1237, incubating flag `tailnet-hosts`), with the
+   * The pool a pool agent's session goes to (#1237, experimental flag `tailnet-hosts`), with the
    * members it may take, else undefined. The members are those of the configuration generation
    * the run is bound to. A delegation an earlier attempt already sent goes back to the member
    * it went to, and only there: that is `{ member }`, waited for like a `profile:` remote.
@@ -3976,7 +3977,7 @@ export class Orchestrator {
     if (!featureEnabled("tailnet-hosts"))
       throw new OrcaError(
         "DELEGATION_REFUSED",
-        `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (incubating flag tailnet-hosts, #1237). Nothing was sent. Point the agent at one remote with profile: instead.`,
+        `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (#1237). Nothing was sent. Turn on the experimental tailnet-hosts feature (experimental: { tailnet-hosts: true }, then restart the daemon), or point the agent at one remote with profile: instead.`,
         { reason: "pool-not-dispatched", profile: id },
       );
     const generation = this.contextGenerations.get(rc) ?? this.generations?.current;
@@ -4041,14 +4042,15 @@ export class Orchestrator {
    * generations). The current configuration counts so an operator draining a host reaches
    * runs bound to an older generation too; either one saying so is enough. Read again on
    * every pass of the slot queue, so a step already waiting does not go to a member that
-   * started draining meanwhile.
+   * started draining meanwhile. A member the run's generation has but the current one no longer
+   * lists in that pool has left it, and counts as draining too (`poolDrainingMembers`).
    */
   private poolDraining(rc: RunContext, id: string): readonly string[] {
-    const own = this.contextGenerations.get(rc);
-    const current = this.generations?.current;
-    const sources = [own, current].flatMap((g) => (g ? [g.snapshot.config.pools] : []));
-    if (sources.length === 0) sources.push(this.remotePools?.() ?? []);
-    return [...new Set(sources.flatMap((pools) => pools.find((p) => p.id === id)?.draining ?? []))];
+    const own = this.contextGenerations.get(rc)?.snapshot.config.pools;
+    const current = this.generations?.current.snapshot.config.pools;
+    if (own === undefined && current === undefined)
+      return poolDrainingMembers(id, this.remotePools?.() ?? [], undefined);
+    return poolDrainingMembers(id, own, current);
   }
 
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */

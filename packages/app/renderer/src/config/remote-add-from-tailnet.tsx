@@ -13,7 +13,7 @@
  * machine's. At the click the tailnet is read again and the draft's target checked: a machine
  * that left or was renamed, or a draft for another daemon, adds nothing.
  *
- * Shown only with the incubating `tailnet-hosts` flag (the bridge's `enrollFromTailnet`) and a
+ * Shown only with the experimental `tailnet-hosts` flag (the bridge's `enrollFromTailnet`) and a
  * configuration draft to edit.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
@@ -208,7 +208,7 @@ export function AddRemoteFromTailnet({
       ) : tailnet.state !== "running" ? (
         <Text style="caption">
           {tailnet.state === "off"
-            ? "Machines from your tailnet are not available in this build."
+            ? "Machines from your tailnet are turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app."
             : UNAVAILABLE[tailnet.state]}
         </Text>
       ) : (

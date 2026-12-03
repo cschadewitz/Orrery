@@ -14,7 +14,8 @@ import type { RemoteDaemonSpec } from "./agent.js";
 /** The shape of `config.set`'s structured edits (`ConfigEditIntent` in `@orca/protocol`). */
 export type RemoteConfigEdit =
   | { kind: "set"; path: (string | number)[]; value: unknown }
-  | { kind: "insert"; path: (string | number)[]; index: number; value: unknown };
+  | { kind: "insert"; path: (string | number)[]; index: number; value: unknown }
+  | { kind: "remove"; path: (string | number)[] };
 
 export type RemoteConfigPlan =
   /** Apply these, in order. */
@@ -138,6 +139,87 @@ export function withRemote(document: unknown, remote: RemoteDaemonSpec, poolId?:
     }
   }
   return edits.length ? { kind: "edits", edits } : { kind: "current" };
+}
+
+/** The pool `poolId` in the document, with its index, or why it cannot be edited. */
+function poolAt(
+  document: unknown,
+  poolId: string,
+  remoteId: string,
+): { at: number; members: unknown[]; draining: unknown[] | undefined } | { conflict: string } {
+  const pools = isRecord(document) ? document.pools : undefined;
+  if (!Array.isArray(pools)) return { conflict: `There is no pool ${poolId}.` };
+  const matches = pools.filter((item) => isRecord(item) && item.id === poolId);
+  if (matches.length !== 1)
+    return { conflict: matches.length ? `More than one pool has the id ${poolId}.` : `There is no pool ${poolId}.` };
+  const pool = matches[0] as Record<string, unknown>;
+  const members = pool.remotes;
+  if (!Array.isArray(members)) return { conflict: `The pool ${poolId} has no list of remotes.` };
+  if (members.filter((m) => m === remoteId).length !== 1)
+    return { conflict: `${remoteId} is not listed once in the pool ${poolId}.` };
+  const draining = pool.draining;
+  if (draining !== undefined && draining !== null && !Array.isArray(draining))
+    return { conflict: `The pool ${poolId}'s draining is not a list.` };
+  return { at: pools.indexOf(pool), members, draining: Array.isArray(draining) ? draining : undefined };
+}
+
+/**
+ * The edits that start (`draining: true`) or stop draining member `remoteId` of pool `poolId`
+ * (#1237): its id added to or taken out of `pools[].draining`. A draining member is given no
+ * new step; a step already bound to it still finishes there. The key goes when its list empties.
+ */
+export function withDraining(document: unknown, poolId: string, remoteId: string, draining: boolean): RemoteConfigPlan {
+  const pool = poolAt(document, poolId, remoteId);
+  if ("conflict" in pool) return { kind: "conflict", reason: pool.conflict };
+  const list = pool.draining ?? [];
+  const listed = list.includes(remoteId);
+  if (listed === draining) return { kind: "current" };
+  if (draining)
+    return {
+      kind: "edits",
+      edits: [
+        pool.draining === undefined
+          ? { kind: "set", path: ["pools", pool.at, "draining"], value: [remoteId] }
+          : { kind: "insert", path: ["pools", pool.at, "draining"], index: list.length, value: remoteId },
+      ],
+    };
+  return { kind: "edits", edits: [undrain(pool.at, list, remoteId)] };
+}
+
+/** Take `remoteId` out of a pool's `draining` list: the item, or the key with its last item. */
+function undrain(at: number, list: readonly unknown[], remoteId: string): RemoteConfigEdit {
+  return list.every((m) => m === remoteId)
+    ? { kind: "remove", path: ["pools", at, "draining"] }
+    : { kind: "remove", path: ["pools", at, "draining", list.indexOf(remoteId)] };
+}
+
+/**
+ * The edits that take member `remoteId` out of pool `poolId` once it is draining (#1237): its id
+ * leaves `remotes` and `draining`. Its `remotes[]` entry stays, so a step bound to it can still
+ * be recovered there. Refused while it is not draining (drain it first, so no new step goes
+ * there while sessions finish), and for the last member (a pool keeps at least one).
+ */
+export function withoutPoolMember(document: unknown, poolId: string, remoteId: string): RemoteConfigPlan {
+  const pool = poolAt(document, poolId, remoteId);
+  if ("conflict" in pool) return { kind: "conflict", reason: pool.conflict };
+  if (!(pool.draining ?? []).includes(remoteId))
+    return {
+      kind: "conflict",
+      reason: `Drain ${remoteId} first, so the pool sends it no new step while the ones on it finish.`,
+    };
+  if (pool.members.length === 1)
+    return {
+      kind: "conflict",
+      reason: `${remoteId} is the only member of the pool ${poolId}. Add another member first, or remove the pool in Raw.`,
+    };
+  // Item by item, so every other line of the entry (and its comments) stays as written.
+  return {
+    kind: "edits",
+    edits: [
+      { kind: "remove", path: ["pools", pool.at, "remotes", pool.members.indexOf(remoteId)] },
+      undrain(pool.at, pool.draining!, remoteId),
+    ],
+  };
 }
 
 /**

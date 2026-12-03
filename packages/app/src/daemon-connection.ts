@@ -1,6 +1,6 @@
 /** Nonsecret target contract shared by main, preload and the connection dialog. */
 import type { ConnectionState } from "@orca/design";
-import type { DisplayStatus, RunOperationsView, SessionSlotsSummary } from "@orca/protocol";
+import type { DisplayStatus, HostWorkflowsView, RunOperationsView, SessionSlotsSummary } from "@orca/protocol";
 
 export interface DaemonIdentity {
   workspaceId: string;
@@ -186,35 +186,7 @@ export interface HostRepositoryView {
   problem?: string;
 }
 
-/**
- * A prompt template a workflow on offer needs (#1235), and how the managed server stands with it:
- * `copy`, it is copied with the workflow (`path`); `same`, the server has these exact bytes;
- * `server`, only the server has it, and the workflow uses that one; `different`, the server has
- * other bytes under its id; `missing`, neither has it; `unreadable`, the server would not show
- * its own; `unnamed`, this computer's has no `id:` of its own, so a copy would get another.
- */
-export interface HostWorkflowTemplateView {
-  id: string;
-  state: "copy" | "same" | "server" | "different" | "missing" | "unreadable" | "unnamed";
-  /** For `copy`: where the copy goes on the server. */
-  path?: string;
-}
-
-/** A workflow in this computer's workspace, offered to a managed server's config (#1235). */
-export interface HostWorkflowOfferView {
-  id: string;
-  name: string;
-  version: string;
-  /** Of its file here; the copy on the server is named by it. */
-  sha256: string;
-  /** Where its copy goes on the server: `copied/workflows/<id>.<sha256 start>.yaml` under the server root. */
-  path: string;
-  /** The connected server's daemon already has a workflow with this id. */
-  onServer: boolean;
-  templates: HostWorkflowTemplateView[];
-  /** The other workflows it runs: whether the server has each, and where a copy of this computer's goes. */
-  workflows: { id: string; onServer: boolean; path?: string }[];
-}
+export type { HostWorkflowOfferView, HostWorkflowTemplateView, HostWorkflowsView } from "@orca/protocol";
 
 /**
  * What copying a workflow came to (#1235): the server paths that now hold exactly the offered
@@ -223,13 +195,6 @@ export interface HostWorkflowOfferView {
 export interface HostWorkflowCopyView {
   installed: string[];
   notInstalled: { dest: string; reason: string }[];
-}
-
-/** This computer's workflows, as offered to the managed server the app is connected to (#1235). */
-export interface HostWorkflowsView {
-  /** The server root, under which copies go (`copied/`). */
-  root: string;
-  workflows: HostWorkflowOfferView[];
 }
 
 /** One agent ORCA can put on a managed server (#1236), and its state there. */

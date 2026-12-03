@@ -28,7 +28,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const ON = { features: { env: { ORCA_INCUBATING: "tailnet-hosts" } } };
+const ON = { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } };
 
 function ctx(positionals: string[], flags: CommandContext["flags"] = {}) {
   const lines: string[] = [];
@@ -84,7 +84,7 @@ describe("orca remote agent", () => {
   it("is not available with the flag off, and needs one named agent to install or sign in", async () => {
     const { tunnel, opened } = setup();
     await expect(remoteCommand(ctx(["agent", "status", "casey@lab"]).context, { tunnel })).rejects.toThrow(
-      /not available in this build/,
+      /needs? the tailnet-hosts feature/,
     );
     await expect(remoteCommand(ctx(["agent", "login", "casey@lab"]).context, { tunnel, tailnet: ON })).rejects.toThrow(
       /--agent names the agent/,
