@@ -74,7 +74,7 @@ export interface TreeRow {
    * The step whose agent session this one forked (#1140): its name as the tree shows it, and
    * which end of it the fork kept history up to, when known. `empty`: it began with none.
    */
-  fork?: { of: string; point?: "start" | "end"; empty?: true };
+  fork?: { of: string; attempt?: { n: number; of: number }; point?: "start" | "end"; empty?: true };
   agent?: string;
   /** Total for a finished object, elapsed-so-far for a live one (the daemon's `asOf`). */
   durationMs?: number;
@@ -191,10 +191,22 @@ export function withForksBesideSources(groups: readonly StepGroup[]): { group: S
   return out;
 }
 
-/** What a fork's row says after its name: "fork of impl, from its end" (#1140). */
+/** Which attempt of its source group a fork came from, when that group has more than one (#1140). */
+function forkSourceAttempt(source: StepGroup, stepRunId: string): { attempt?: { n: number; of: number } } {
+  if (source.attempts.length < 2) return {};
+  const step = source.attempts.find((s) => s.id === stepRunId);
+  return step ? { attempt: { n: step.attempt, of: source.attempts.length } } : {};
+}
+
+/**
+ * What a fork's row says after its name: "fork of impl, from its end" (#1140), or "fork of impl
+ * attempt 1 of 2, from its end" when impl was attempted more than once.
+ */
 export function forkCaption(fork: NonNullable<TreeRow["fork"]>): string {
-  if (fork.empty) return `fork of ${fork.of}, started fresh`;
-  return fork.point ? `fork of ${fork.of}, from its ${fork.point}` : `fork of ${fork.of}`;
+  // A source attempted more than once is named down to the attempt the fork came from.
+  const of = fork.attempt ? `${fork.of} attempt ${fork.attempt.n} of ${fork.attempt.of}` : fork.of;
+  if (fork.empty) return `fork of ${of}, started fresh`;
+  return fork.point ? `fork of ${of}, from its ${fork.point}` : `fork of ${of}`;
 }
 
 /** The flattened tree: roots, then whatever each open row reveals, in document order. */
@@ -299,6 +311,7 @@ function pushSteps(
         ? {
             fork: {
               of: groupName(forkOf),
+              ...forkSourceAttempt(forkOf, head.forkedFrom.stepRunId),
               ...(head.forkedFrom.point ? { point: head.forkedFrom.point } : {}),
               ...(head.forkedFrom.empty ? { empty: true as const } : {}),
             },

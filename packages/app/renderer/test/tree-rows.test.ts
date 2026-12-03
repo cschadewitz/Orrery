@@ -168,6 +168,35 @@ describe("the run tree's rows", () => {
     ]);
   });
 
+  it("names the attempt a fork came from when its source was attempted more than once (#1140)", () => {
+    const step = (id: string, nodeId: string, attempt: number, extra: object = {}) => ({
+      ...PARENT.steps[0]!,
+      id,
+      nodeId,
+      attempt,
+      status: "succeeded" as const,
+      children: [],
+      skippedBranches: [],
+      ...extra,
+    });
+    const detail: RunsGetResult = {
+      ...PARENT,
+      steps: [
+        step("s-impl-1", "impl", 1),
+        step("s-impl-2", "impl", 2),
+        step("s-early", "early", 1, { forkedFrom: { stepRunId: "s-impl-1", point: "end" } }),
+        step("s-late", "late", 1, { forkedFrom: { stepRunId: "s-impl-2", point: "end" } }),
+      ],
+    };
+    const rows = buildTree({ roots, details: new Map([["run-parent", detail]]), expanded: new Set(["run-parent"]) });
+    expect(rows.slice(1).map((r) => `${r.level} ${r.name}${r.fork ? ` <${forkCaption(r.fork)}>` : ""}`)).toEqual([
+      "1 impl",
+      // Still beside the group, but the caption says which attempt, not the latest one.
+      "1 early <fork of impl attempt 1 of 2, from its end>",
+      "1 late <fork of impl attempt 2 of 2, from its end>",
+    ]);
+  });
+
   it("walks up and down a flattened tree", () => {
     const rows = build(["run-parent", "run-parent/s-fan"]);
     expect(descendants(rows, 2).map((row) => row.name)).toEqual([
