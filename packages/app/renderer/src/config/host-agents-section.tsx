@@ -13,76 +13,14 @@
  */
 import type { JSX } from "react";
 import type { HostAgentView } from "../../../src/daemon-connection.js";
+import { agentEntryPlan } from "@orca/protocol";
 import { Button, Text } from "../ui/index.js";
 import { useServerReport } from "./server-report.js";
-import type { EditIntent } from "./structured-form/contracts.js";
 
 type Entry = NonNullable<HostAgentView["entry"]>;
 
-/** What adding `entry` to the draft does. */
-export type AgentEntryPlan =
-  { kind: "add" | "update"; edits: EditIntent[] } | { kind: "current" } | { kind: "conflict"; reason: string };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
-const sameStrings = (a: unknown, b: readonly string[]) =>
-  Array.isArray(a) && a.length === b.length && a.every((item, i) => item === b[i]);
-
-/**
- * The edits that put `entry` into the draft's `agents:` list. A new id goes at the end. For an
- * existing entry with its id that an install here added (see `managedBy`), only `command`, `args`
- * and the entry's own `env` keys are set: its name, permissions, roles, other env and the rest
- * stay as the person wrote them. Any other entry with that id is left alone, with the reason.
- */
-export function agentEntryPlan(draft: unknown, entry: Entry): AgentEntryPlan {
-  const agents = isRecord(draft) ? draft.agents : undefined;
-  if (agents === undefined || agents === null)
-    return { kind: "add", edits: [{ kind: "set", path: ["agents"], value: [entry] }] };
-  if (!Array.isArray(agents)) return { kind: "conflict", reason: "This configuration's agents: is not a list." };
-  const index = agents.findIndex((agent) => isRecord(agent) && agent.id === entry.id);
-  if (index < 0)
-    return { kind: "add", edits: [{ kind: "insert", path: ["agents"], index: agents.length, value: entry }] };
-  const existing = agents[index] as Record<string, unknown>;
-  const conflict = (why: string): AgentEntryPlan => ({
-    kind: "conflict",
-    reason: `This configuration already has an agent called ${entry.id} ${why}. Remove or rename it to add the one installed here.`,
-  });
-  if (existing.type !== undefined && existing.type !== "acp") return conflict("that is not an ACP agent");
-  if (existing.hostId !== undefined && existing.hostId !== "local") return conflict("that runs on another host");
-  if (!isRecord(existing.env)) return conflict("that was not added from this server's install");
-  if (!managedBy(existing as Record<string, unknown> & { env: Record<string, unknown> }, entry))
-    return conflict("that was not added from this server's install (its command, arguments or profile differ)");
-  const edits: EditIntent[] = [];
-  const at = ["agents", index] as const;
-  if (existing.command !== entry.command) edits.push({ kind: "set", path: [...at, "command"], value: entry.command });
-  if (!sameStrings(existing.args, entry.args)) edits.push({ kind: "set", path: [...at, "args"], value: entry.args });
-  for (const [name, value] of Object.entries(entry.env))
-    if (existing.env[name] !== value) edits.push({ kind: "set", path: [...at, "env", name], value });
-  return edits.length ? { kind: "update", edits } : { kind: "current" };
-}
-
-/**
- * Whether `existing` is an entry for this agent as installed on this server, at any version: the
- * same profile (its home under the server root), and a command and arguments that are the
- * managed ones but for the version directory. Only such an entry is updated in place; one the
- * person configured themselves, even a local ACP one with the same id, is not.
- */
-function managedBy(existing: Record<string, unknown> & { env: Record<string, unknown> }, entry: Entry): boolean {
-  const suffix = `/agents/${entry.id}/home`;
-  const homeKey = Object.keys(entry.env).find((name) => entry.env[name]!.endsWith(suffix));
-  if (!homeKey || existing.env[homeKey] !== entry.env[homeKey]) return false;
-  const prefix = `${entry.env[homeKey]!.slice(0, -suffix.length)}/agents/${entry.id}/`;
-  const unversioned = (value: unknown) =>
-    typeof value === "string" && value.startsWith(prefix)
-      ? prefix + value.slice(prefix.length).replace(/^\d+\.\d+\.\d+\//, "*/")
-      : value;
-  return (
-    unversioned(existing.command) === unversioned(entry.command) &&
-    Array.isArray(existing.args) &&
-    existing.args.length === entry.args.length &&
-    existing.args.every((arg, i) => unversioned(arg) === unversioned(entry.args[i]))
-  );
-}
+// The plan is the protocol's, so the zero-touch setup (#1233) writes exactly what this offers.
+export { agentEntryPlan, type AgentEntryPlan } from "@orca/protocol";
 
 export function HostAgentsSection(): JSX.Element | null {
   const { studio, profile, report, stillCurrent } = useServerReport((profiles) => profiles.hostAgents);

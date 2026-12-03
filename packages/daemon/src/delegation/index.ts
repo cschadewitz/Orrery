@@ -23,6 +23,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { OrcaError, type AgentSpec, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
+import { tailnetEnabled } from "@orca/protocol/tailnet";
 import {
   codexAppServerRefused,
   codexExecGateRefused,
@@ -45,6 +46,7 @@ import {
   readEnrollment,
   routeOf,
   sameRoute,
+  tailnetDial,
   type Enrollment,
 } from "./enrollment.js";
 import { DelegationReceipts, type DelegationBinding } from "./receipts.js";
@@ -95,8 +97,26 @@ const PERMANENT_TUNNEL: ReadonlySet<TunnelRefusalCode> = new Set([
   "auth-failed",
 ]);
 
+/**
+ * The tailnet node a remote is bound to (#1229), named by `tailnet.name` or else `destination`'s
+ * host, lowercased as MagicDNS names are; undefined for an unbound remote.
+ */
+export function tailnetOf(remote: RemoteDaemonSpec): { node: string; name: string } | undefined {
+  if (!remote.tailnet) return undefined;
+  const name = remote.tailnet.name ?? remote.destination.slice(remote.destination.lastIndexOf("@") + 1);
+  return { node: remote.tailnet.node, name: name.toLowerCase() };
+}
+
 /** The shared connection profile for a configured remote, or why it is not one. */
 export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
+  // A tailnet binding (#1229) is only dialled with the incubating flag on: never ignored, so a
+  // build without it refuses the remote instead of dialling the typed host.
+  if (remote.tailnet && !tailnetEnabled())
+    throw delegationRefusal(
+      remote.id,
+      "profile-invalid",
+      `remotes[${remote.id}]: tailnet: binding a remote to a tailnet node is not available in this build`,
+    );
   const parsed = ConnectionProfileSchema.safeParse({
     id: remote.id,
     name: remote.name ?? remote.id,
@@ -107,6 +127,7 @@ export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
     ...(remote.remotePort !== undefined ? { remotePort: remote.remotePort } : {}),
     ...(remote.serverCommand !== undefined ? { serverCommand: remote.serverCommand } : {}),
     ...(remote.serverConfig !== undefined ? { serverConfig: remote.serverConfig } : {}),
+    ...(remote.tailnet ? { tailnet: tailnetOf(remote)! } : {}),
   });
   if (!parsed.success)
     throw delegationRefusal(
@@ -211,6 +232,8 @@ export function delegationBinding(
       remotePort: profile.remotePort ?? null,
       serverCommand: profile.serverCommand ?? null,
       serverConfig: profile.serverConfig ?? null,
+      // Only when bound (#1229), so every other binding keeps its digest.
+      ...(profile.tailnet ? { tailnet: profile.tailnet.node } : {}),
       promptVar: agent.promptVar ?? "prompt",
       // Only when set, so a binding made before refs existed keeps its digest.
       ...(agent.gitRef !== undefined ? { gitRef: agent.gitRef } : {}),
@@ -288,8 +311,22 @@ export interface DelegationOrigin {
   runId: string;
   generationId?: string;
   remotes?: readonly RemoteDaemonSpec[];
+  /** Set when this open picked a member of this pool (#1237), never for a bound retry: see `requireWorkflow`. */
+  pool?: string;
+  /** With `pool`: throws once the picked member began draining (#1237). See `beforeAdmit`. */
+  checkPick?: () => void;
 }
 export type SessionFactoryLike = (options: OpenSessionOptions & { origin?: DelegationOrigin }) => Promise<AgentSession>;
+
+/**
+ * The remote an earlier attempt of a delegation went to (#1237), from its receipt, for the
+ * engine's `delegatedMember`: a pool step that has one goes back there. A receipt that cannot
+ * be read throws, as everywhere else: never guess where a delegation went.
+ */
+export function receiptMember(receiptsDir: string): (runId: string, delegationId: string) => string | undefined {
+  const receipts = new DelegationReceipts(receiptsDir);
+  return (runId, delegationId) => receipts.read(runId, delegationId)?.profile;
+}
 
 /**
  * Wrap a session factory so `type: orca-daemon` agents open a session on their remote daemon
@@ -305,6 +342,14 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
       codexExecGateRefused(open.agent, "remote-delegation") ??
       codexAppServerRefused(open.agent, "remote-delegation");
     if (refused) throw refused;
+    if (open.agent.pool !== undefined)
+      // The engine opens a pool agent's session with the member its slot was granted on as
+      // `profile` (#1237). A spec that still names its pool chose no member: never guess one.
+      throw delegationRefusal(
+        open.agent.pool,
+        "profile-invalid",
+        `Agent ${open.agent.id} reached the delegating session with pool ${open.agent.pool} and no chosen member. Nothing was sent.`,
+      );
     const id = open.agent.profile!;
     // The remotes of the generation the parent run is bound to, not of whichever is current.
     const remote = (open.origin?.remotes ?? options.remotes()).find((r) => r.id === id);
@@ -348,6 +393,7 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
         knownHostsFile: files.knownHostsFile,
         pinnedOnly: true,
         expectKeys: enrollment.keys,
+        ...tailnetDial(profile),
       });
     try {
       await tunnel.open();
@@ -372,6 +418,8 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
       cwd: open.cwd,
       profile: id,
       remoteName: profile.name,
+      ...(open.origin?.pool !== undefined ? { requireWorkflow: true } : {}),
+      ...(open.origin?.pool !== undefined && open.origin.checkPick ? { beforeAdmit: open.origin.checkPick } : {}),
       transport: tunnelTransport(tunnel),
       token,
       binding,

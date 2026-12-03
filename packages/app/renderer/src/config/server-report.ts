@@ -18,10 +18,11 @@ interface Report<T> {
 
 /**
  * One server read at a time per profile: the app runs one piece of server work per machine, so
- * a second read waits for the first instead of being refused.
+ * a second read waits for the first instead of being refused. Machines reads its agents through
+ * the same queue (#1236), so a Config read and a Machines read in one window never collide.
  */
 const queues = new Map<string, Promise<void>>();
-function queued<T>(profileId: string, read: () => Promise<T>): Promise<T> {
+export function queued<T>(profileId: string, read: () => Promise<T>): Promise<T> {
   const previous = queues.get(profileId) ?? Promise.resolve();
   const next = previous.then(read);
   const settled = next.then(

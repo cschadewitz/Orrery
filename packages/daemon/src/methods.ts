@@ -99,14 +99,41 @@ import {
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orca/engine";
 import type { Maintenance } from "./maintenance.js";
-import { OrcaError, type MutationActor } from "@orca/core";
+import { featureEnabled, OrcaError, type MutationActor } from "@orca/core";
 import {
   REMOTES_ENROLL_METHOD,
+  MEMORY_ACCEPT_METHOD,
+  MEMORY_ADD_METHOD,
+  MEMORY_DIGEST_METHOD,
+  MEMORY_FORGET_METHOD,
+  MEMORY_REJECT_METHOD,
+  MEMORY_UNDO_METHOD,
+  MEMORY_DECLINE_PIN_METHOD,
+  MemoryAcceptParamsSchema,
+  MemoryDigestParamsSchema,
+  MemoryRejectParamsSchema,
+  MemoryUndoParamsSchema,
+  MemoryDeclinePinParamsSchema,
+  MEMORY_GET_METHOD,
+  MEMORY_LIST_METHOD,
+  MEMORY_PIN_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_UNPIN_METHOD,
+  MemoryAddParamsSchema,
+  MemoryForgetParamsSchema,
+  MemoryGetParamsSchema,
+  MemoryLevelParamsSchema,
+  MemoryListParamsSchema,
+  MemorySupersedeParamsSchema,
+  REMOTES_BINDING_METHOD,
   REMOTES_LIST_METHOD,
+  REMOTES_TAILNET_BINDING_METHOD,
+  RemotesBindingParamsSchema,
   RemotesEnrollParamsSchema,
   RemotesListParamsSchema,
 } from "@orca/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
+import type { MemoryModel } from "./memory-model.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -320,6 +347,12 @@ export interface MethodContext {
    * route a first-run app workspace admits. Absent on a `--read-only` daemon.
    */
   remotes?: RemotesModel;
+  /**
+   * Project memory (#1397), present only while the `project-memory` flag is on: its two reads
+   * always, its writes only beside `control` (never `--read-only`). Each call names the actor
+   * the guard bound to it, never one from the params.
+   */
+  memory?: MemoryModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -917,11 +950,31 @@ export const claimsRelease: Method<ClaimsReleaseParams, ClaimsReleaseResult> = {
 
 // ---------------------------------------------------------------- the agents
 
-/** `agents.list`: every configured agent's handshake health, and what is claimed right now. */
+/**
+ * `agents.list`: every configured agent's handshake health, and what is claimed right now.
+ *
+ * Its pool fields (#1237) are configuration and this daemon's load on each remote, which
+ * `agents.read` alone does not cover: they are built only for a caller that also holds
+ * `config.read`, checked against its current credential through the guard's
+ * `configurationAuthority`. A context without that authority sees none (fails closed).
+ */
 export const agentsList: Method<AgentsListParams, AgentsListResult> = {
   params: AgentsListParamsSchema,
-  handle: (_params, ctx) => agents(ctx).agentsList(),
+  handle: async (_params, ctx) => agents(ctx).agentsList({ pools: await mayReadConfiguration(ctx) }),
 };
+
+/** Whether the caller may read configuration now: false on a refusal, or with no guard to ask. */
+async function mayReadConfiguration(ctx: MethodContext): Promise<boolean> {
+  if (!ctx.configurationAuthority) return false;
+  try {
+    await ctx.configurationAuthority(false, true);
+    return true;
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (code === "AUTH_FORBIDDEN" || code === "AUTH_REQUIRED" || code === "AUTH_INVALID") return false;
+    throw e;
+  }
+}
 
 /** `agents.ping`: handshake with one agent from this process, record it, push `agent.changed`. */
 export const agentsPing: Method<AgentsPingParams, AgentsPingResult> = {
@@ -1059,10 +1112,73 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   if (ctx.remotes) {
     const remotes = ctx.remotes;
     table[REMOTES_LIST_METHOD] = { params: RemotesListParamsSchema, handle: async () => remotes.list() };
+    table[REMOTES_BINDING_METHOD] = {
+      params: RemotesBindingParamsSchema,
+      handle: async (p: z.infer<typeof RemotesBindingParamsSchema>) => remotes.binding(p),
+    };
+    // #1229 (2.21): with the incubating flag only, like the bindings it reads.
+    if (featureEnabled("tailnet-hosts"))
+      table[REMOTES_TAILNET_BINDING_METHOD] = {
+        params: RemotesBindingParamsSchema,
+        handle: async (p: z.infer<typeof RemotesBindingParamsSchema>) => remotes.tailnetBinding(p),
+      };
     table[REMOTES_ENROLL_METHOD] = {
       params: RemotesEnrollParamsSchema,
       handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),
     };
+  }
+  if (ctx.memory) {
+    const memory = ctx.memory;
+    table[MEMORY_LIST_METHOD] = {
+      params: MemoryListParamsSchema,
+      handle: (p: z.infer<typeof MemoryListParamsSchema>, call) => memory.list(p, call.mutationActor),
+    };
+    table[MEMORY_GET_METHOD] = {
+      params: MemoryGetParamsSchema,
+      handle: (p: z.infer<typeof MemoryGetParamsSchema>, call) => memory.get(p, call.mutationActor),
+    };
+    table[MEMORY_DIGEST_METHOD] = {
+      params: MemoryDigestParamsSchema,
+      handle: (p: z.infer<typeof MemoryDigestParamsSchema>, call) => memory.digest(p, call.mutationActor),
+    };
+    if (ctx.control) {
+      table[MEMORY_ADD_METHOD] = {
+        params: MemoryAddParamsSchema,
+        handle: (p: z.infer<typeof MemoryAddParamsSchema>, call) => memory.add(p, call.mutationActor),
+      };
+      table[MEMORY_SUPERSEDE_METHOD] = {
+        params: MemorySupersedeParamsSchema,
+        handle: (p: z.infer<typeof MemorySupersedeParamsSchema>, call) => memory.supersede(p, call.mutationActor),
+      };
+      table[MEMORY_PIN_METHOD] = {
+        params: MemoryLevelParamsSchema,
+        handle: (p: z.infer<typeof MemoryLevelParamsSchema>, call) => memory.pin(p, call.mutationActor),
+      };
+      table[MEMORY_UNPIN_METHOD] = {
+        params: MemoryLevelParamsSchema,
+        handle: (p: z.infer<typeof MemoryLevelParamsSchema>, call) => memory.unpin(p, call.mutationActor),
+      };
+      table[MEMORY_FORGET_METHOD] = {
+        params: MemoryForgetParamsSchema,
+        handle: (p: z.infer<typeof MemoryForgetParamsSchema>, call) => memory.forget(p, call.mutationActor),
+      };
+      table[MEMORY_ACCEPT_METHOD] = {
+        params: MemoryAcceptParamsSchema,
+        handle: (p: z.infer<typeof MemoryAcceptParamsSchema>, call) => memory.accept(p, call.mutationActor),
+      };
+      table[MEMORY_REJECT_METHOD] = {
+        params: MemoryRejectParamsSchema,
+        handle: (p: z.infer<typeof MemoryRejectParamsSchema>, call) => memory.reject(p, call.mutationActor),
+      };
+      table[MEMORY_UNDO_METHOD] = {
+        params: MemoryUndoParamsSchema,
+        handle: (p: z.infer<typeof MemoryUndoParamsSchema>, call) => memory.undo(p, call.mutationActor),
+      };
+      table[MEMORY_DECLINE_PIN_METHOD] = {
+        params: MemoryDeclinePinParamsSchema,
+        handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
+      };
+    }
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

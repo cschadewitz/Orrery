@@ -22,6 +22,8 @@ import type {
   FleetSnapshot,
   HostAgentView,
   HostRepositoryView,
+  HostWorkflowCopyView,
+  HostWorkflowsView,
   TailnetPresenceView,
   LoginApprovalView,
   ProfileRemoval,
@@ -291,6 +293,12 @@ const bridge: OrcaBridge = {
               ipcRenderer.invoke("orca:profiles.hostAgents", id) as Promise<ProfileResult<HostAgentView[]>>,
             hostRepositories: (id: string) =>
               ipcRenderer.invoke("orca:profiles.hostRepositories", id) as Promise<ProfileResult<HostRepositoryView[]>>,
+            hostWorkflows: (id: string) =>
+              ipcRenderer.invoke("orca:profiles.hostWorkflows", id) as Promise<ProfileResult<HostWorkflowsView>>,
+            copyHostWorkflow: (id: string, request: { workflow: string; sha256: string; paths: string[] }) =>
+              ipcRenderer.invoke("orca:profiles.copyHostWorkflow", id, request) as Promise<
+                ProfileResult<HostWorkflowCopyView>
+              >,
             installHostAgent: (id: string, agent: string) =>
               ipcRenderer.invoke("orca:profiles.installHostAgent", id, agent) as Promise<
                 ProfileResult<{ settings: string }>
@@ -397,6 +405,14 @@ const bridge: OrcaBridge = {
     list: (params = {}) => call("orca:inputs.list", params),
     answer: (params) => call("orca:inputs.answer", params),
   },
+  memory: {
+    digest: (params = {}) => call("orca:memory.digest", params),
+    accept: (params) => call("orca:memory.accept", params),
+    reject: (params) => call("orca:memory.reject", params),
+    undo: (params) => call("orca:memory.undo", params),
+    pin: (params) => call("orca:memory.pin", params),
+    declinePin: (params) => call("orca:memory.declinePin", params),
+  },
   claims: {
     list: (params = {}) => call("orca:claims.list", params),
     release: (params) => call("orca:claims.release", params),
@@ -446,7 +462,15 @@ const bridge: OrcaBridge = {
   },
   remotes: {
     list: () => call("orca:remotes.list", {}),
+    binding: (params) => call("orca:remotes.binding", params),
     enroll: (params) => call("orca:remotes.enroll", params),
+    ...(tailnetHosts
+      ? {
+          enrollFromTailnet: ((params) => call("orca:remotes.enrollFromTailnet", params)) satisfies NonNullable<
+            NonNullable<OrcaBridge["remotes"]>["enrollFromTailnet"]
+          >,
+        }
+      : {}),
   },
   notifications: {
     // The one channel the main process pushes on rather than answers on. Each renderer
