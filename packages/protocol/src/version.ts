@@ -265,7 +265,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * ORCA's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
  * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 16 };
+/**
+ * 2.18 (#1229) adds `remotes.binding` (a read under `config.read`): one remote as the operator
+ * reviews it, with a sha256 binding over its `remotes[]` entry, resolved credential file and
+ * credential id, enrollment record and pinned keys. `remotes.enroll` takes an optional `expect`
+ * with that binding and refuses a mismatch (`DELEGATION_REFUSED`, reason `remote-changed`) before
+ * any credential is read, saved or issued and before any tunnel opens. A 2.16 client never calls
+ * the new method, and the app sends `expect` only to a daemon whose `hello.methods` lists
+ * `remotes.binding`. (2.17 is held by #1403's memory admission work.)
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 18 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
