@@ -65,6 +65,10 @@ signed in.
   declined ask is sent into the running turn with `turn/steer`, or with the next prompt.
 - **Guidance into a running turn** (#1174). A person's words reach the turn that is running
   with `turn/steer`, or go ahead of the next prompt when no turn can take them.
+- **Fork or rewind a thread** (#1175). A session can open as a fork of another thread
+  (`thread/fork`), in its own workspace, and can take its own thread back to an earlier turn
+  (`thread/revert`). A rewind changes only the conversation: files stay as the dropped turns
+  left them.
 - **Codex subagents under the step** (#1183). When your own Codex config lets Codex start
   subagents (`[features] multi_agent_v2 = true` with `[agents] enabled = true`), each subagent
   shows under the step as `Codex subagent /root/<name>`, with its calls named after it. Its asks
