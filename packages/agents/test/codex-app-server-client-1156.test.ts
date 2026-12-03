@@ -11,6 +11,7 @@ import {
   CODEX_APP_SERVER_PINNED,
   CODEX_OVERLOADED,
   CodexAppServerClient,
+  CodexGuardedResult,
   CodexRpcError,
   codexVersionFromUserAgent,
   initializeCodexAppServer,
@@ -274,7 +275,30 @@ describe("asks and notifications from Codex", () => {
     const { p } = await ready({ onServerRequest });
     p.say({ id: "s-1", method: "item/commandExecution/requestApproval", params: { command: "ls" } });
     expect(await p.until(3)).toEqual({ id: "s-1", result: { decision: "decline" } });
-    expect(onServerRequest).toHaveBeenCalledWith("item/commandExecution/requestApproval", { command: "ls" });
+    expect(onServerRequest).toHaveBeenCalledWith(
+      "item/commandExecution/requestApproval",
+      { command: "ls" },
+      { id: "s-1" },
+    );
+  });
+
+  it("settles a guarded result in the tick it writes it: the value while it is valid, else the fallback (#1170)", async () => {
+    let valid = true;
+    const onServerRequest = vi.fn(
+      async () => new CodexGuardedResult({ answers: { q: ["A"] } }, { answers: {} }, () => valid),
+    );
+    // what retires the ask runs after the handler returned, just before the write
+    const beforeAnswerWrite = vi.fn(() => {
+      valid = false;
+    });
+    const { p } = await ready({ onServerRequest, beforeAnswerWrite });
+    p.say({ id: 5, method: "item/tool/requestUserInput", params: {} });
+    expect(await p.until(3)).toEqual({ id: 5, result: { answers: {} } });
+    expect(beforeAnswerWrite).toHaveBeenCalledWith("item/tool/requestUserInput");
+    valid = true;
+    beforeAnswerWrite.mockImplementation(() => undefined);
+    p.say({ id: 6, method: "item/tool/requestUserInput", params: {} });
+    expect(await p.until(4)).toEqual({ id: 6, result: { answers: { q: ["A"] } } });
   });
 
   it("answers a handler's CodexRpcError as an error, and any other throw as an internal error", async () => {
