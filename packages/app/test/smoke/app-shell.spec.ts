@@ -311,6 +311,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // draft challenge. No feed URL, credential or install command crosses it.
     "updates",
     "workflowDrafts",
+    // #1378's workflow Rename and Delete (PR 1601): a review held in main, bound to its target,
+    // and an act that names only that review id. Added to `src/bridge.ts` there; recorded with #1606.
+    "workflowManage",
     "workflows",
     "workspace",
   ]);
@@ -1137,13 +1140,13 @@ test("a new prompt template is created, saved and applied from the Prompts tab (
   await expect(sheet).toBeHidden();
 
   const list = page.getByRole("navigation", { name: "Prompt templates" });
-  await expect(list.getByRole("button", { name: /smoke-prompt/ })).toContainText("draft");
+  await expect(list.getByRole("button", { name: /^smoke-prompt/ })).toContainText("draft");
   const source = page.getByRole("textbox", { name: /^Prompt template text/ });
   await expect(source).toHaveValue(/id: "smoke-prompt"/);
   await source.fill((await source.inputValue()) + "Smoke instruction.\n");
   await page.getByRole("button", { name: "Validate and review" }).click();
   await page.getByRole("button", { name: "Save and apply" }).click();
-  await expect(list.getByRole("button", { name: /smoke-prompt/ })).toContainText("unused");
+  await expect(list.getByRole("button", { name: /^smoke-prompt/ })).toContainText("unused");
   await expect(
     page.getByRole("status").filter({ hasText: /^Saved\. Applied: future launches use it\./ }),
   ).toBeVisible();
