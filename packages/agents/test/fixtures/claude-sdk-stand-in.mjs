@@ -18,6 +18,9 @@
  * holding its prompts, which `--resume <id>` continues and the `history` script reports. A resume
  * of an id with no file fails the way Claude Code does (an error result, then exit), and
  * `STAND_IN_RESUME_SILENT` makes a resume never answer initialize.
+ * `--fork-session` (#1140) copies the resumed session's file to the new `--session-id`, cut after
+ * the chain entry `--resume-session-at` names (each main-chain message's uuid is marked in the
+ * file), and fails as an unknown session when that entry is not there.
  * `STAND_IN_MCP_EARLY=<server>` lists that in-process MCP server's tools as initialize arrives,
  * before answering it (as Claude Code may), and logs the answer as `{ mcp }`.
  * `STAND_IN_MCP_ON_END=<server>` lists them once its input has ended.
@@ -28,7 +31,7 @@
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -48,12 +51,27 @@ const flag = (name) => {
   return argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined;
 };
 const resumed = flag("--resume");
+const forked = argv.includes("--fork-session");
+const forkAt = flag("--resume-session-at");
 const sessionFile = (() => {
   const dir = process.env.STAND_IN_TRANSCRIPTS;
-  const sessionId = resumed ?? flag("--session-id");
+  const sessionId = (forked ? undefined : resumed) ?? flag("--session-id");
   return dir && sessionId ? join(dir, sessionId) : undefined;
 })();
-if (resumed !== undefined && (!sessionFile || !existsSync(sessionFile))) {
+const sourceFile =
+  resumed !== undefined && process.env.STAND_IN_TRANSCRIPTS
+    ? join(process.env.STAND_IN_TRANSCRIPTS, resumed)
+    : undefined;
+/** A fork's copy of its source, cut after `--resume-session-at`; undefined when that is not there. */
+const forkCopy = () => {
+  const lines = readFileSync(sourceFile, "utf8").split("\n").filter(Boolean);
+  if (forkAt === undefined) return lines;
+  const end = lines.findIndex((l) => JSON.parse(l)?.mark === forkAt);
+  return end < 0 ? undefined : lines.slice(0, end + 1);
+};
+const copied = forked && sourceFile && existsSync(sourceFile) ? forkCopy() : undefined;
+if (copied && sessionFile) writeFileSync(sessionFile, copied.map((l) => l + "\n").join(""));
+if (resumed !== undefined && (!sourceFile || !existsSync(sourceFile) || (forked && !copied))) {
   out({
     type: "result",
     subtype: "error_during_execution",
@@ -78,7 +96,10 @@ const history = () =>
         .split("\n")
         .filter(Boolean)
         .map((l) => JSON.parse(l))
+        .filter((l) => typeof l === "string")
     : [];
+/** Marks a main-chain entry in the session's file, where a fork can cut it (#1140). */
+const mark = (uuid) => sessionFile && appendFileSync(sessionFile, JSON.stringify({ mark: uuid }) + "\n");
 if (process.env.STAND_IN_DESCENDANT) {
   const child = spawn("sleep", ["600"], { stdio: "ignore" });
   child.unref();
@@ -153,11 +174,13 @@ function ask(request) {
   return new Promise((resolve) => pending.set(id, resolve));
 }
 
-const assistant = (content, parent = null) =>
+const assistant = (content, parent = null) => {
+  const uuid = `a${nextRequest++}`;
+  if (parent === null) mark(uuid);
   out({
     type: "assistant",
     session_id: SESSION,
-    uuid: `a${nextRequest++}`,
+    uuid,
     parent_tool_use_id: parent,
     message: {
       id: "msg",
@@ -169,14 +192,18 @@ const assistant = (content, parent = null) =>
       usage: {},
     },
   });
-const toolResult = (id, content, isError) =>
+};
+const toolResult = (id, content, isError) => {
+  const uuid = `u${nextRequest++}`;
+  mark(uuid);
   out({
     type: "user",
     session_id: SESSION,
-    uuid: `u${nextRequest++}`,
+    uuid,
     parent_tool_use_id: null,
     message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, is_error: isError }] },
   });
+};
 const result = (extra = {}) =>
   out({
     type: "result",

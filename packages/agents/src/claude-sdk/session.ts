@@ -25,6 +25,14 @@
  *   resume is refused and no fresh session is opened; otherwise it falls back to a fresh session
  *   and `onSessionContinuity` says so. Only a UUID is passed on: Claude Code would also resume
  *   a session by its title, which ORCA never asks for.
+ * - **Forks (#1140).** `fork` opens a new session that branches an earlier one: Claude Code copies
+ *   its transcript, up to and including the chain entry `fork.at` when given, under a new id of
+ *   ORCA's choosing (`forkSession`, `resumeSessionAt`), so the source and every fork share the
+ *   history up to that point and diverge after it. A fork never works in the source's workspace:
+ *   one whose `cwd` or extra directories overlap `fork.sourceCwd` is refused before anything
+ *   starts. A fork is always a required recovery: one Claude Code cannot open is refused, never
+ *   turned into a fresh session that silently lost the shared history. `forkPoint` (on the session
+ *   and on each turn's result) is the chain entry a later fork from that point names.
  * - **Tools (#1122).** Every tool call is decided by ORCA's permission policy, its people and
  *   the run's answerer, in a `PreToolUse` hook and in `canUseTool` (`permission-bridge.ts`).
  *   An allow is for one call only: Claude is never told to remember it.
@@ -34,6 +42,8 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
   query,
@@ -168,6 +178,11 @@ export interface ClaudeSdkSessionOptions {
   resumeSessionId?: string | undefined;
   /** Refuse to open at all unless `resumeSessionId` is resumed; never fall back to a fresh session. */
   requireContextRecovery?: boolean | undefined;
+  /**
+   * Branch an earlier session instead of starting a new one (#1140): see the module comment.
+   * Not with `resumeSessionId`, and not on another machine (`remote`).
+   */
+  fork?: ClaudeSdkFork | undefined;
   /** Whether the session continued an earlier one, told once it is open. */
   onSessionContinuity?: ((state: SessionContinuity) => void) | undefined;
   /** More directories Claude may work in beside `cwd` (Claude Code's `additionalDirectories`). */
@@ -201,6 +216,19 @@ export interface ClaudeSdkSessionOptions {
   cancelGraceMs?: number | undefined;
   /** How long `claude` has to exit after its input ends before its process group is killed. */
   exitGraceMs?: number | undefined;
+}
+
+/** What a fork branches (#1140): an earlier session, at a point of its history. */
+export interface ClaudeSdkFork {
+  /** The `acpSessionId` of the session to branch. */
+  sessionId: string;
+  /**
+   * The chain entry the fork keeps history up to, inclusive: a `forkPoint` the source reported.
+   * Absent, the fork takes the source's whole history.
+   */
+  at?: string | undefined;
+  /** The workspace the source session worked in. The fork must work somewhere else. */
+  sourceCwd: string;
 }
 
 export const CLAUDE_SDK_STARTUP_TIMEOUT_MS = 30_000;
@@ -243,6 +271,59 @@ export function claudeSdkPlatformUnsupported(agentId: string): OrcaError {
 
 /** A Claude Code session id: what ORCA gives Claude Code and the only thing it resumes. */
 const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A transcript chain entry's id, as Claude Code reports it on a message (a UUID in practice). */
+const CHAIN_ENTRY_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,127}$/;
+
+/** A directory as the file system names it, so two spellings of one directory compare equal. */
+function canonicalDir(dir: string): string {
+  const absolute = resolvePath(dir);
+  try {
+    return realpathSync.native(absolute);
+  } catch {
+    return absolute;
+  }
+}
+
+/** Whether one directory is the other or holds it. */
+function overlaps(a: string, b: string): boolean {
+  const inside = (child: string, parent: string) => {
+    const rel = relativePath(parent, child);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolutePath(rel));
+  };
+  return inside(a, b) || inside(b, a);
+}
+
+/**
+ * Refuses a fork ORCA cannot open as asked (#1140), before anything starts: a source that is not
+ * a Claude Code session id, a fork point that is not a chain entry id, a remote launch, or a
+ * workspace that overlaps the source's (two sessions must never write the same files).
+ */
+function checkClaudeSdkFork(options: ClaudeSdkSessionOptions, fork: ClaudeSdkFork): void {
+  const agentId = options.agent.id;
+  const refuse = (why: string, details: Record<string, unknown>) =>
+    new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Claude session: ${why}`, {
+      agentId,
+      ...details,
+    });
+  if (options.resumeSessionId?.trim())
+    throw refuse("a session is either resumed or forked, not both", { forkRefusal: "resume-and-fork" });
+  if (!CLAUDE_SESSION_ID.test(fork.sessionId))
+    throw refuse("the source is not a Claude Code session id", { forkRefusal: "source-id" });
+  if (fork.at !== undefined && !CHAIN_ENTRY_ID.test(fork.at))
+    throw refuse("the fork point is not a transcript entry id", { forkRefusal: "fork-point" });
+  if (options.remote)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agentId}: forking a Claude session on another machine (host ${options.remote.hostId}) is not supported yet`,
+      { agentId, host: options.remote.hostId },
+    );
+  const source = canonicalDir(fork.sourceCwd);
+  for (const dir of [options.cwd, ...(options.additionalDirectories ?? [])])
+    if (overlaps(canonicalDir(dir), source))
+      throw refuse("a fork works in its own workspace, never in or around the one it branched from", {
+        forkRefusal: "shared-workspace",
+      });
+}
 
 /**
  * Open a session that runs Claude through the Claude Agent SDK, continuing one when asked (#1121).
@@ -273,9 +354,12 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
 async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promise<AgentSession> {
   // Checked before anything starts: a config ORCA cannot enforce as written is refused.
   claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths);
+  const fork = options.fork;
+  if (fork) checkClaudeSdkFork(options, fork);
   const resume = options.resumeSessionId?.trim() ? options.resumeSessionId : undefined;
-  const required = options.requireContextRecovery === true;
-  if (required && !resume) throw contextRecoveryFailure("missing-session-id");
+  // A fork is always a required recovery: without the shared history it is not a fork.
+  const required = options.requireContextRecovery === true || fork !== undefined;
+  if (required && !resume && !fork) throw contextRecoveryFailure("missing-session-id");
   // The open decides the session and its continuity; only then is the observer told, outside the
   // load and its fallback. An observer that throws fails the open: the session it was told about
   // is closed and its process awaited, and the error is the caller's, never a load failure.
@@ -291,11 +375,11 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
     }
     return session;
   };
-  if (!resume) return opened(await openClaudeSdkProcess(options, undefined), { mode: "fresh", reason: "new" });
-  if (CLAUDE_SESSION_ID.test(resume)) {
+  if (!resume && !fork) return opened(await openClaudeSdkProcess(options, {}), { mode: "fresh", reason: "new" });
+  if (fork || CLAUDE_SESSION_ID.test(resume!)) {
     let resumed: AgentSession | undefined;
     try {
-      resumed = await openClaudeSdkProcess(options, resume);
+      resumed = await openClaudeSdkProcess(options, fork ? { fork } : { resume });
     } catch (error) {
       // A cancelled open, or one refused before Claude Code started, is the open's own failure.
       if (error instanceof OrcaError && error.code === "CANCELLED") throw error;
@@ -310,14 +394,18 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
     }
     if (resumed) return opened(resumed, { mode: "loaded", reason: "load-supported" });
   } else if (required) throw contextRecoveryFailure("load-failed");
-  return opened(await openClaudeSdkProcess(options, undefined), { mode: "fresh", reason: "load-failed" });
+  return opened(await openClaudeSdkProcess(options, {}), { mode: "fresh", reason: "load-failed" });
 }
 
-/** One Claude Code process and its `query()`: a new session, or `resume`'s transcript continued. */
+/**
+ * One Claude Code process and its `query()`: a new session, `resume`'s transcript continued, or
+ * `fork`'s source branched under a new id.
+ */
 async function openClaudeSdkProcess(
   options: ClaudeSdkSessionOptions,
-  resume: string | undefined,
+  start: { resume?: string | undefined; fork?: ClaudeSdkFork | undefined },
 ): Promise<AgentSession> {
+  const { resume, fork } = start;
   const clock = options.clock ?? systemClock;
   const logger = options.logger ?? silentLogger;
   const { executable, env } = options.preflight;
@@ -444,6 +532,12 @@ async function openClaudeSdkProcess(
   const input = new InputQueue();
   const abort = new AbortController();
   let activeTurn: ActiveTurn | undefined;
+  /**
+   * The last entry of the session's own transcript chain Claude Code reported (#1140): where a
+   * fork taken now would branch. A fork starts at its own fork point; a resumed session does not
+   * know its last entry until Claude Code reports one, and a fork without a point takes it all.
+   */
+  let forkPoint: string | undefined = fork?.at;
   /** Which tool call started the subagent that made a tool call, from the stream (this turn's). */
   const parents = new Map<string, string>();
   // Set once the session is up; an ask before then has no turn and is denied anyway.
@@ -560,7 +654,18 @@ async function openClaudeSdkProcess(
       },
       // Kept, so that a later session can continue it (#1121), as Claude Code does over ACP.
       persistSession: true,
-      ...(resume ? { resume } : { sessionId: acpSessionId }),
+      // A fork (#1140) is Claude Code's copy of the source's transcript, up to `at`, kept under
+      // the id ORCA chose for it; the source's own transcript is left as it was.
+      ...(fork
+        ? {
+            resume: fork.sessionId,
+            forkSession: true,
+            sessionId: acpSessionId,
+            ...(fork.at !== undefined ? { resumeSessionAt: fork.at } : {}),
+          }
+        : resume
+          ? { resume }
+          : { sessionId: acpSessionId }),
       // Only ORCA's relayed servers; `strictMcpConfig` keeps every other MCP config out.
       mcpServers: relay
         ? claudeSdkMcpServers(relay, mcpServers, (value) => redactSecretValues(value, mcpSecretValues))
@@ -823,6 +928,16 @@ async function openClaudeSdkProcess(
   };
 
   const handle = (m: SDKMessage) => {
+    // The main chain's entries, not a subagent's (which Claude Code keeps in a side transcript),
+    // and not a replay of what the transcript already held.
+    if (
+      (m.type === "assistant" || m.type === "user") &&
+      m.parent_tool_use_id === null &&
+      !("isReplay" in m && m.isReplay === true) &&
+      typeof m.uuid === "string" &&
+      CHAIN_ENTRY_ID.test(m.uuid)
+    )
+      forkPoint = m.uuid;
     // A subagent's tool calls name the tool call that started it.
     if (m.type === "assistant" && typeof m.parent_tool_use_id === "string")
       for (const block of m.message.content) if (block.type === "tool_use") parents.set(block.id, m.parent_tool_use_id);
@@ -882,7 +997,8 @@ async function openClaudeSdkProcess(
             rejectedInTurn: turn.rejectedInTurn === true,
             now: clock.now(),
           });
-      settle(turn, limit ?? turnOutcome(m, turn, clock.now(), options.agent.id));
+      const outcome = limit ?? turnOutcome(m, turn, clock.now(), options.agent.id);
+      settle(turn, outcome instanceof Error || forkPoint === undefined ? outcome : { ...outcome, forkPoint });
     }
   };
 
@@ -944,6 +1060,10 @@ async function openClaudeSdkProcess(
     hostId: options.hostId,
     cwd,
     acpSessionId,
+    ...(fork ? { forkedFrom: { sessionId: fork.sessionId, ...(fork.at !== undefined ? { at: fork.at } : {}) } } : {}),
+    get forkPoint() {
+      return forkPoint;
+    },
     closed,
     terminated,
     promptCapabilities: { embeddedContext: false },

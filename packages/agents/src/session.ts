@@ -21,6 +21,11 @@ import { describeConfigOptions } from "./config-options.js";
 export interface TurnResult {
   stopReason: acp.StopReason;
   durationMs: number;
+  /**
+   * The last entry of the session's transcript once the turn ended, which a fork that keeps this
+   * turn names (#1140). Only a session that can be forked (the Claude Agent SDK route) reports it.
+   */
+  forkPoint?: string;
 }
 
 export interface SessionUpdateEvent {
@@ -143,6 +148,15 @@ export interface AgentSession {
   readonly hostId: string;
   readonly cwd: string;
   readonly acpSessionId: string;
+  /**
+   * Where a fork of this session taken now would branch (#1140): the last entry of its transcript
+   * so far. Read before a step's first turn, it is the context the step began with. Only a session
+   * that can be forked (the Claude Agent SDK route) has it, and it is absent until the transcript
+   * has an entry the session saw.
+   */
+  readonly forkPoint?: string | undefined;
+  /** The session this one branched (#1140), and the point it branched at; absent for any other. */
+  readonly forkedFrom?: { readonly sessionId: string; readonly at?: string };
   readonly closed: Promise<void>;
   /**
    * Resolves once the agent process this session owns is confirmed gone, which can be later
