@@ -409,11 +409,21 @@ const HANDLED_NOTIFICATIONS = new Set([
   "item/completed",
   "turn/plan/updated",
   "thread/tokenUsage/updated",
+  "turn/started",
   "turn/completed",
   "account/updated",
   "account/rateLimits/updated",
   "thread/environment/connected",
   "mcpServer/startupStatus/updated",
+]);
+
+/** What ORCA takes from a subagent's thread (#1183): its turns and items, never its message deltas or plan. */
+const SUBAGENT_NOTIFICATIONS = new Set([
+  "item/started",
+  "item/completed",
+  "turn/started",
+  "turn/completed",
+  "hook/completed",
 ]);
 
 /** Codex's legacy (v1) approvals, which a v2 thread does not send: declined. */
@@ -522,6 +532,27 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
         rawOutput: item.error ? { error: item.error } : (item.result ?? null),
       };
     }
+    case "subAgentActivity": {
+      // A subagent Codex started for the turn, shown under the step as one call (#1183): Codex
+      // reports each thing it did as an item of its own, all about the same subagent thread.
+      const sub = { toolCallId: `subagent:${item.agentThreadId}` };
+      if (start && item.kind === "started")
+        return {
+          sessionUpdate: "tool_call",
+          ...sub,
+          title: `Codex subagent ${item.agentPath}`,
+          kind: "other",
+          status: "in_progress",
+          rawInput: { agentPath: item.agentPath, threadId: item.agentThreadId, model: item.model },
+        };
+      if (!start && (item.kind === "completed" || item.kind === "interrupted"))
+        return {
+          sessionUpdate: "tool_call_update",
+          ...sub,
+          status: item.kind === "completed" ? "completed" : "failed",
+        };
+      return undefined;
+    }
     case "webSearch":
       return start
         ? { sessionUpdate: "tool_call", ...head, title: "Web search", kind: "fetch", status: "in_progress" }
@@ -539,6 +570,57 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
           };
     }
   }
+}
+
+/**
+ * A Codex subagent thread working for the session's thread (#1183), known from Codex's report
+ * that it started one: its path (`/root/worker`) names it, and its turn, while it runs one, is
+ * rooted in the turn of the session's thread that the work is for.
+ */
+export interface CodexSubagent {
+  threadId: string;
+  path: string;
+  /** The subagent's running turn, between Codex's turn/started and turn/completed for it. */
+  turnId?: string;
+  /** The session thread's turn the running turn's work is for (`rootTurnId`). */
+  rootTurnId?: string | null;
+}
+
+/** How a subagent turn Codex never reported ended is held among the unsettled commands (#1183). */
+const subagentTurnKey = (turnId: string) => `${turnId}\0(subagent turn)`;
+
+/** At most this many subagent threads are followed in a session; any beyond are not (their asks are declined). */
+export const CODEX_SUBAGENT_LIMIT = 64;
+
+/** What the subagent's own work is shown as: its call ids kept apart from the parent's, its title naming it. */
+export function codexSubagentUpdate(update: acp.SessionUpdate, sub: Pick<CodexSubagent, "threadId" | "path">) {
+  if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return update;
+  return {
+    ...update,
+    toolCallId: `${sub.threadId}:${update.toolCallId}`,
+    ...(update.title ? { title: `${sub.path}: ${update.title}` } : {}),
+    _meta: { ...(update._meta ?? {}), orca: { subagent: { threadId: sub.threadId, path: sub.path } } },
+  } as acp.SessionUpdate;
+}
+
+/**
+ * The ask a person is shown for a subagent's call (#1183): the subagent named in its title and
+ * first line. Only what is shown changes; ORCA's policy decides the call's effects as they are.
+ */
+export function codexSubagentReview(
+  review: acp.RequestPermissionRequest,
+  sub: Pick<CodexSubagent, "threadId" | "path">,
+): acp.RequestPermissionRequest {
+  const by = `Asked by Codex subagent ${sub.path}`;
+  return {
+    ...review,
+    toolCall: {
+      ...review.toolCall,
+      title: `${sub.path}: ${review.toolCall.title ?? ""}`,
+      content: [text(by), ...(review.toolCall.content ?? [])],
+      _meta: { ...(review.toolCall._meta ?? {}), orca: { subagent: { threadId: sub.threadId, path: sub.path } } },
+    },
+  };
 }
 
 /** The title the ACP route gives a file change (codex-acp 2.9.0), so both routes read alike. */
@@ -687,6 +769,10 @@ export function codexItemProblem(item: unknown): string | undefined {
       return isString(item.server) && isString(item.tool) && status
         ? undefined
         : "an mcpToolCall item without its server, tool or status";
+    case "subAgentActivity":
+      return isString(item.agentThreadId) && item.agentThreadId && isString(item.agentPath) && isString(item.kind)
+        ? undefined
+        : "a subAgentActivity item without its thread, path or kind";
     default:
       return status ? undefined : `a ${item.type} item with a malformed status`;
   }
@@ -1014,6 +1100,22 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   /** Turns ORCA cancelled: a command Codex reports starting in one of them is never left untracked. */
   const cancelledTurns = new Set<string>();
   /**
+   * The subagent threads Codex started for this session's thread, or for one of them (#1183),
+   * by thread id. Only their notifications and asks are taken from another thread than the session's.
+   */
+  const subagents = new Map<string, CodexSubagent>();
+  /** Each subagent turn ORCA saw start, and the session thread's turn it was for. */
+  const subagentTurns = new Map<string, string | null>();
+  /** Stop a subagent's running turn: Codex is asked to interrupt it, and a command it starts from then on is not ORCA's to let run. */
+  const stopSubagentTurn = (c: Connection | undefined, sub: CodexSubagent) => {
+    if (!sub.turnId || cancelledTurns.has(sub.turnId)) return;
+    cancelledTurns.add(sub.turnId);
+    if (c)
+      void c.client.request("turn/interrupt", { threadId: sub.threadId, turnId: sub.turnId }).catch(() => undefined);
+  };
+  /** The subagents whose running turn is for `root`, the session thread's turn. */
+  const subagentsOf = (root: string) => [...subagents.values()].filter((s) => s.turnId && s.rootTurnId === root);
+  /**
    * Set once Codex reported a command it was asked to stop as completed (#1299): the person
    * expected it to stop and may need to reconcile what it changed, so the session takes no
    * further prompt, whether or not the command has since ended.
@@ -1327,14 +1429,21 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const live = () =>
       conn === c && active === turn && !turn.cancelReason && !turn.asks.signal.aborted && !closing && !isBroken();
     if (!live() || !turn.turnId) return respond("decline", "no-live-turn");
+    // A subagent's ask, from a turn it runs for this one (#1183), is decided as this turn's own
+    // would be; any other thread's is not about this turn.
+    const from = isObject(params) && typeof params.threadId === "string" ? params.threadId : threadId;
+    const sub = from !== threadId ? subagents.get(from) : undefined;
+    if (from !== threadId && (!sub?.turnId || sub.rootTurnId !== turn.turnId))
+      return respond("decline", "not-the-live-turn");
+    const askTurn = sub?.turnId ?? turn.turnId;
     // Only a change Codex started in this very turn is what the ask is about.
     const itemId = isObject(params) && typeof params.itemId === "string" ? params.itemId : undefined;
     const mapping = codexAskRequest(threadId, method, params, {
-      changes: itemId ? turn.fileChanges.get(`${turn.turnId}\0${itemId}`) : undefined,
+      changes: itemId ? turn.fileChanges.get(`${askTurn}\0${itemId}`) : undefined,
       mcpCalls: turn.mcpCalls.values(),
       mcpServers: mcpNames,
     });
-    if (mapping.target && (mapping.target.threadId !== threadId || mapping.target.turnId !== turn.turnId))
+    if (mapping.target && (mapping.target.threadId !== from || mapping.target.turnId !== askTurn))
       return respond("decline", "not-the-live-turn");
     if ("refused" in mapping) {
       logger.warn("Codex asked something ORCA declines without asking", { method, why: mapping.refused });
@@ -1342,14 +1451,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }
     // An MCP ask is bound to the one call it matched (#1163): no other ask is attributed to that
     // call, and the decision is given only while that very call still runs.
-    const mcpKey = method === "mcpServer/elicitation/request" ? `${turn.turnId}\0${mapping.target.itemId}` : undefined;
+    const mcpKey = method === "mcpServer/elicitation/request" ? `${askTurn}\0${mapping.target.itemId}` : undefined;
     const mcpCall = mcpKey ? turn.mcpCalls.get(mcpKey) : undefined;
     if (mcpKey) {
       if (!mcpCall || mcpCall.asked) return respond("decline", "refused");
       mcpCall.asked = true;
     }
     const callLive = () => !mcpKey || turn.mcpCalls.get(mcpKey) === mcpCall;
-    const { effects, review } = mapping;
+    const { effects } = mapping;
+    // The person is shown which subagent asks; the policy decides the effects as they are.
+    const review = sub ? codexSubagentReview(mapping.review, sub) : mapping.review;
     const title = review.toolCall.title ?? "";
     /** What the person wrote beside their answer, when they wrote anything (#1174). */
     let note: string | undefined;
@@ -1497,7 +1608,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (HANDLED_NOTIFICATIONS.has(method)) throw new PayloadProblem("params that are not an object");
       return;
     }
-    if (threadId && typeof params.threadId === "string" && params.threadId !== threadId) return;
+    // Another thread's: only a subagent's of this session (#1183), and only its turns and items.
+    const sub =
+      threadId && typeof params.threadId === "string" && params.threadId !== threadId
+        ? subagents.get(params.threadId)
+        : undefined;
+    if (threadId && typeof params.threadId === "string" && params.threadId !== threadId) {
+      if (!sub || !SUBAGENT_NOTIFICATIONS.has(method)) return;
+    }
     switch (method) {
       // Fenced on the connection (see connect); here only its payload is checked.
       case "thread/environment/connected":
@@ -1526,6 +1644,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       case "item/completed": {
         check(codexItemProblem(params.item));
         const item = params.item as ThreadItem;
+        // A subagent Codex started, for this thread or one of its subagents (#1183).
+        if (item.type === "subAgentActivity" && item.kind === "started" && !subagents.has(item.agentThreadId)) {
+          if (subagents.size >= CODEX_SUBAGENT_LIMIT)
+            logger.warn("Codex started more subagents than ORCA follows; the rest are not followed", {
+              agentId: agent.id,
+              path: item.agentPath,
+            });
+          else subagents.set(item.agentThreadId, { threadId: item.agentThreadId, path: item.agentPath });
+        }
         // What a file change ask is about: Codex starts the item before it asks (#1159).
         // Keyed by its turn too: it can come before turn/start has answered with the turn's id.
         if (item.type === "fileChange" && active && typeof params.turnId === "string")
@@ -1569,6 +1696,21 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           } else {
             openCommands.delete(key);
             if (active?.cancelOwned.has(key)) active.cancelEnded.set(key, item.status);
+            // A subagent's command that ran to completion after ORCA stopped its turn (#1183):
+            // as for the session thread's own cancelled turn (#1299), no further prompt.
+            if (
+              item.status === "completed" &&
+              turnId !== undefined &&
+              subagentTurns.has(turnId) &&
+              cancelledTurns.has(turnId) &&
+              !unsettled.has(key)
+            ) {
+              cancelNotCarriedOut = true;
+              logger.warn("Codex reported a command of a stopped subagent turn completed", {
+                agentId: agent.id,
+                item: item.id,
+              });
+            }
             if (unsettled.delete(key)) {
               if (item.status === "completed") cancelNotCarriedOut = true;
               logger.warn("Codex reported a command from a cancelled turn finished", {
@@ -1580,11 +1722,24 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           }
           for (const wake of commandWaiters) wake();
         }
-        if (method === "item/completed" && item.type === "agentMessage" && !active?.streamed.has(item.id) && item.text)
+        // A subagent's messages go to the thread that started it, which answers in its own words.
+        if (
+          !sub &&
+          method === "item/completed" &&
+          item.type === "agentMessage" &&
+          !active?.streamed.has(item.id) &&
+          item.text
+        )
           emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: item.text } });
         // The turn's final answer (#1172): its last message that Codex does not mark as commentary.
         // Before the turn's id is known an answer is kept under the turn it names, to be matched then.
-        if (method === "item/completed" && item.type === "agentMessage" && item.phase !== "commentary" && active) {
+        if (
+          method === "item/completed" &&
+          item.type === "agentMessage" &&
+          item.phase !== "commentary" &&
+          active &&
+          !sub
+        ) {
           if (active.turnId === undefined) {
             if (typeof params.turnId === "string") active.earlyAnswers.set(params.turnId, item.text);
           } else if (params.turnId === active.turnId) active.finalAnswer = item.text;
@@ -1594,7 +1749,32 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           for (const r of codexFileDiffReports(item, typeof params.turnId === "string" ? params.turnId : undefined))
             report(r);
         const update = codexItemUpdate(item, method === "item/started" ? "started" : "completed");
-        if (update) emit(update);
+        if (update) emit(sub ? codexSubagentUpdate(update, sub) : update);
+        return;
+      }
+      case "turn/started": {
+        // Only a subagent's turn is followed (#1183); this thread's own turn is known from turn/start.
+        if (!sub) return;
+        const turn = params.turn;
+        check(isObject(turn) && isString(turn.id) && turn.id ? undefined : "a turn without its id");
+        const t = turn as { id: string; rootTurnId?: unknown };
+        const root = typeof t.rootTurnId === "string" ? t.rootTurnId : null;
+        sub.turnId = t.id;
+        sub.rootTurnId = root;
+        subagentTurns.set(t.id, root);
+        // Work for no running step, or for one that is being cancelled or has ended, is stopped.
+        const forLiveTurn =
+          active &&
+          !active.cancelReason &&
+          !active.asks.signal.aborted &&
+          (active.turnId === undefined ? root !== null : active.turnId === root);
+        if (!forLiveTurn) {
+          logger.warn("Codex started a subagent turn for no running step; ORCA stops it", {
+            agentId: agent.id,
+            path: sub.path,
+          });
+          stopSubagentTurn(conn, sub);
+        }
         return;
       }
       case "turn/plan/updated":
@@ -1626,6 +1806,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           isObject(turn) && isString(turn.id) && isString(turn.status) ? undefined : "a turn without its id and status",
         );
         const turnId = (turn as { id: string }).id;
+        if (sub) {
+          if (sub.turnId === turnId) {
+            delete sub.turnId;
+            delete sub.rootTurnId;
+          }
+          unsettled.delete(subagentTurnKey(turnId));
+          for (const wake of commandWaiters) wake();
+          return;
+        }
         if (!active) return;
         if (active.turnId === turnId) {
           // Ended: no ask of it is answered from now on, before the prompt even settles.
@@ -1667,6 +1856,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    */
   const connectionClosed = (c: Connection, error: OrcaError) => {
     if (conn !== c) return;
+    // The subagents' turns ran in the process that ended.
+    for (const sub of subagents.values()) {
+      delete sub.turnId;
+      delete sub.rootTurnId;
+    }
     // While opening, the open's pending request fails with this error and the open stops it.
     if (closing || !open || error.code === "AGENT_PROTOCOL") {
       active?.fail(error);
@@ -2327,6 +2521,54 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * for Codex to report each command in flight at the cancel ended. One still open then may run
    * on, so the session takes no further prompt until Codex reports it ended.
    */
+  /**
+   * Once a turn of the session's thread ended, however it ended, the subagents still working for
+   * it are stopped (#1183): ORCA waits up to the cancel grace for Codex to report their turns and
+   * commands ended. A command still open then may run on, so, as for a cancelled turn's (#1299),
+   * the session takes no further prompt until Codex reports it ended.
+   */
+  const settleSubagents = async (root: string) => {
+    const turns = () => new Set([...subagentTurns].filter(([, r]) => r === root).map(([t]) => t));
+    const open = () => {
+      const mine = turns();
+      return [...openCommands].filter((k) => mine.has(k.slice(0, k.indexOf("\0"))));
+    };
+    const running = subagentsOf(root);
+    if (!running.length && !open().length) return;
+    if (running.length)
+      logger.warn("Codex subagents were still working when the step's turn ended; ORCA stops them", {
+        agentId: agent.id,
+        subagents: running.map((s) => s.path),
+      });
+    for (const sub of running) stopSubagentTurn(conn, sub);
+    let wake!: () => void;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<void>((r) => (timer = setTimeout(r, cancelGraceMs)));
+    try {
+      while (subagentsOf(root).length || open().length) {
+        const woken = new Promise<void>((r) => (wake = r));
+        commandWaiters.add(wake);
+        const out = await Promise.race([woken.then(() => false), timedOut.then(() => true)]);
+        commandWaiters.delete(wake);
+        if (out) break;
+      }
+    } finally {
+      commandWaiters.delete(wake);
+      clearTimeout(timer);
+    }
+    const stillOpen = open();
+    for (const key of stillOpen) unsettled.add(key);
+    const stillRunning = subagentsOf(root);
+    // A subagent turn Codex never reported ended may start more work: no prompt until it does.
+    for (const sub of stillRunning) unsettled.add(subagentTurnKey(sub.turnId!));
+    if (stillOpen.length || stillRunning.length)
+      logger.warn("Codex did not report that the stopped subagents ended; their commands may still run", {
+        agentId: agent.id,
+        subagents: stillRunning.map((s) => s.path),
+        commands: stillOpen.map((k) => k.split("\0")[1]),
+      });
+  };
+
   const cancelOutcome = async (turn: ActiveTurn): Promise<NonNullable<TurnResult["cancel"]>> => {
     if (turn.turnId !== undefined) cancelledTurns.add(turn.turnId);
     // Only this turn's: a command from an app-server that since exited is never reported ended.
@@ -2392,8 +2634,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       return;
     }
     const interrupt = () => {
-      if (turn.turnId)
-        void c.client.request("turn/interrupt", { threadId, turnId: turn.turnId }).catch(() => undefined);
+      if (!turn.turnId) return;
+      void c.client.request("turn/interrupt", { threadId, turnId: turn.turnId }).catch(() => undefined);
+      // Its subagents' turns end with it (#1183).
+      for (const sub of subagentsOf(turn.turnId)) stopSubagentTurn(c, sub);
     };
     // Before turn/start answers there is no turn id yet; the prompt sends the interrupt then.
     interrupt();
@@ -2572,8 +2816,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             turn.done(turn.finishedEarly.get(turnId));
           } else if (turn.cancelReason) {
             void c.client.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+            for (const sub of subagentsOf(turnId)) stopSubagentTurn(c, sub);
           }
           const finished = await ended;
+          // No subagent works on past the step it worked for (#1183).
+          await settleSubagents(turnId);
           const stopReason = codexStopReason(agent.id, finished, limitsSince(limitsAtStart));
           if (stopReason !== "cancelled")
             return {

@@ -33,9 +33,13 @@ export interface ModelStandIn {
 
 /** The script a user message is, when its text starts with `SCRIPT:`. */
 function scriptOf(item: { type?: string; role?: string; content?: unknown }): Step[] | undefined {
-  if (item.type !== "message" || item.role !== "user" || !Array.isArray(item.content)) return undefined;
-  for (const part of item.content as { text?: unknown }[]) {
-    const found = typeof part.text === "string" ? /^SCRIPT: ([A-Za-z0-9+/=]+)$/.exec(part.text.trim()) : null;
+  // A subagent's task arrives as an `agent_message` from its parent, the task text in its
+  // `encrypted_content` part (#1183); the stand-in plays it like a user message.
+  const fromUser = item.type === "message" && item.role === "user";
+  if ((!fromUser && item.type !== "agent_message") || !Array.isArray(item.content)) return undefined;
+  for (const part of item.content as { text?: unknown; encrypted_content?: unknown }[]) {
+    const text = typeof part.text === "string" ? part.text : part.encrypted_content;
+    const found = typeof text === "string" ? /^SCRIPT: ([A-Za-z0-9+/=]+)$/.exec(text.trim()) : null;
     if (found) return JSON.parse(Buffer.from(found[1]!, "base64").toString("utf8")) as Step[];
   }
   return undefined;

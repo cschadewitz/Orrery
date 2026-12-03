@@ -62,6 +62,15 @@ signed in.
   See [WORKFLOWS.md](../WORKFLOWS.md#typed-step-results-output).
 - **A person's reason for a decline reaches the model** (#1174). The note written beside a
   declined ask is sent into the running turn with `turn/steer`, or with the next prompt.
+- **Codex subagents under the step** (#1183). When your own Codex config lets Codex start
+  subagents (`[features] multi_agent_v2 = true` with `[agents] enabled = true`), each subagent
+  shows under the step as `Codex subagent /root/<name>`, with its calls named after it. Its asks
+  go through the same rules as the step's own, and the ask a person sees names the subagent.
+  An ask from a thread Codex did not report starting for this session is declined. A subagent
+  stops with the step: cancelling the step, or the step's turn ending while a subagent still
+  works, interrupts the subagent's turn. As with the step's own commands (#1299), Codex can let
+  a command the subagent was already running finish. If it reports that, or never reports the
+  subagent ended, ORCA takes no further prompt on that session.
 
 ## What it does not fix
 
