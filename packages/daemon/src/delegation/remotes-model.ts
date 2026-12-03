@@ -10,10 +10,13 @@
  * never enroll one remote at once, and every later delegation trusts only the record either
  * leaves. Before it writes anything it requires the fence to be still held (`admitted`).
  */
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { OrcaError, workflowsDelegatedTo, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
 import type {
   RemoteEnrollmentView,
+  RemotesBindingParams,
+  RemotesBindingResult,
   RemotesEnrollParams,
   RemotesEnrollResult,
   RemotesListResult,
@@ -21,6 +24,7 @@ import type {
 } from "@orca/protocol";
 import type { SshTunnel } from "@orca/protocol/remote-access";
 import {
+  credentialIdOf,
   durableEnrollment,
   enrollRemote,
   pinFingerprints,
@@ -50,7 +54,34 @@ export interface RemotesSource {
 
 export interface RemotesModel {
   list(): RemotesListResult;
+  /** One remote as it resolves now, with its binding (#1229). */
+  binding(params: RemotesBindingParams): RemotesBindingResult;
   enroll(params: RemotesEnrollParams): Promise<RemotesEnrollResult>;
+}
+
+/** The public id of the credential a file holds, or what is there instead. Never the secret. */
+function credentialIdentity(file: string): string {
+  if (!existsSync(file)) return "none";
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return "unreadable";
+  }
+  const token = parseRemoteCredential(text);
+  return token === undefined ? "invalid" : `id:${credentialIdOf(token)}`;
+}
+
+/** Keys in a fixed order, so the same remote always hashes the same. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+    );
+  return value;
 }
 
 /** The workflows a config's agents delegate to one remote, through its id or a pool (#1237). */
@@ -118,6 +149,32 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       enrollment: enrollmentView(remote, files.enrollmentFile),
     };
   };
+  /**
+   * Everything an enrollment of `remote` would use, hashed (#1229): the whole configured entry
+   * (route, jump host, server command and config, identity file, credential path), where its
+   * credential file resolves and the public id of the credential there, the credential a pasted
+   * enrollment saved, what the enrollment record says, and the pins. Any change gives another.
+   */
+  const bindingOf = (remote: RemoteDaemonSpec): string => {
+    const files = remoteFiles(source.configDir, remote);
+    const pasted = pastedToken(files.enrollmentFile);
+    const shape = canonical({
+      remote,
+      credentialFile: files.credentialFile,
+      credential: credentialIdentity(files.credentialFile),
+      pasted: pasted === undefined ? "none" : `id:${credentialIdOf(pasted)}`,
+      enrollment: enrollmentView(remote, files.enrollmentFile),
+      pinned: pinFingerprints(files.knownHostsFile),
+      jumpPinned: remote.jump ? pinFingerprints(`${files.knownHostsFile}.jump`) : [],
+    });
+    return `sha256:${createHash("sha256").update(JSON.stringify(shape)).digest("hex")}`;
+  };
+  const unknown = (id: string) =>
+    new OrcaError(
+      "CONFIG_INVALID",
+      `No remotes[] entry in the active configuration has id ${id}. Add it, save and apply, then enroll.`,
+      { id },
+    );
   const fenced = () =>
     new OrcaError(
       "DELEGATION_REFUSED",
@@ -129,16 +186,29 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       const config = source.config();
       return { remotes: config.remotes.map((r) => view(r, config)), canIssue: durableEnrollment() };
     },
+    binding(params) {
+      const config = source.config();
+      const remote = config.remotes.find((r) => r.id === params.id);
+      if (!remote) throw unknown(params.id);
+      return { remote: view(remote, config), binding: bindingOf(remote) };
+    },
     async enroll(params) {
       if (!source.admitted()) throw fenced();
       const config = source.config();
       const remote = config.remotes.find((r) => r.id === params.id);
-      if (!remote)
+      if (!remote) throw unknown(params.id);
+      // The remote the person reviewed (#1229): checked before anything is parsed, saved,
+      // issued or contacted. Enrollment then uses this resolved entry throughout.
+      if (params.expect !== undefined && bindingOf(remote) !== params.expect)
         throw new OrcaError(
-          "CONFIG_INVALID",
-          `No remotes[] entry in the active configuration has id ${params.id}. Add it, save and apply, then enroll.`,
-          { id: params.id },
+          "DELEGATION_REFUSED",
+          `Remote ${remote.id} changed since you reviewed it (its entry, credential, enrollment or pinned keys). Nothing was sent to it; review it again and enroll.`,
+          { reason: "remote-changed", id: remote.id },
         );
+      const bound =
+        params.expect !== undefined
+          ? credentialIdentity(remoteFiles(source.configDir, remote).credentialFile)
+          : undefined;
       if (params.credential !== undefined && params.rotate)
         throw new OrcaError("CONFIG_INVALID", "A saved credential cannot be combined with issuing a new one.");
       const profile = remoteProfile(remote);
@@ -184,8 +254,18 @@ export function remotesModel(source: RemotesSource): RemotesModel {
             ? { token, saveToken }
             : {
                 stored: {
-                  configured: () =>
-                    existsSync(files.credentialFile) ? readRemoteCredential(remote, files.credentialFile) : undefined,
+                  configured: () => {
+                    if (!existsSync(files.credentialFile)) return undefined;
+                    const token = readRemoteCredential(remote, files.credentialFile);
+                    // Read under the enrollment lock: still the credential that was reviewed.
+                    if (bound !== undefined && `id:${credentialIdOf(token)}` !== bound)
+                      throw new OrcaError(
+                        "DELEGATION_REFUSED",
+                        `The credential saved for remote ${remote.id} changed since you reviewed it. Nothing was sent; review it again and enroll.`,
+                        { reason: "remote-changed", id: remote.id },
+                      );
+                    return token;
+                  },
                 },
               }),
         hostKeys: params.hostKeys ?? [],

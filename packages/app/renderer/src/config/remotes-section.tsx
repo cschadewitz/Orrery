@@ -17,7 +17,14 @@
  * any other key.
  */
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
-import { REMOTES_ENROLL_METHOD, REMOTES_LIST_METHOD, type RemotesListResult, type RemoteView } from "@orca/protocol";
+import {
+  REMOTES_BINDING_METHOD,
+  REMOTES_ENROLL_METHOD,
+  REMOTES_LIST_METHOD,
+  type RemotesBindingResult,
+  type RemotesListResult,
+  type RemoteView,
+} from "@orca/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
@@ -61,13 +68,16 @@ interface Draft {
 const EMPTY: Draft = { source: "typed", hostKey: "", jumpHostKey: "", credential: "", rotate: false };
 
 function EnrollForm({
-  remote,
+  remote: listed,
   canIssue,
+  binds,
   onEnrolled,
   onCancel,
 }: {
   remote: RemoteView;
   canIssue: boolean;
+  /** The daemon lists `remotes.binding` (#1229): the form enrolls exactly the remote it read. */
+  binds: boolean;
   onEnrolled: (remote: RemoteView, warnings: readonly string[]) => void;
   onCancel: () => void;
 }): JSX.Element {
@@ -76,7 +86,22 @@ function EnrollForm({
   const [error, setError] = useState<string | undefined>();
   const writable = useWritability();
   const announce = useAnnounce();
-  const fromTailnet = window.orca.remotes?.enrollFromTailnet;
+  // The remote as the daemon resolves it now, and its binding: what the form shows is what the
+  // daemon is asked to enroll, and it refuses if the remote changes before then (#1229).
+  const [bound, setBound] = useState<RemotesBindingResult | "failed">();
+  useEffect(() => {
+    const read = window.orca.remotes?.binding;
+    if (!binds || !read) return;
+    let current = true;
+    void read({ id: listed.id }).then((result) => current && setBound(result.ok ? result.result : "failed"));
+    return () => {
+      current = false;
+    };
+  }, [binds, listed.id]);
+  const binding = bound !== undefined && bound !== "failed" ? bound : undefined;
+  const remote = binding?.remote ?? listed;
+  // Enrolling from the tailnet is offered only with a binding to hold it to.
+  const fromTailnet = binds ? window.orca.remotes?.enrollFromTailnet : undefined;
   const tailnet = fromTailnet !== undefined && draft.source === "tailnet";
   const needsKey = remote.pinned.length === 0 && !tailnet;
   const needsJumpKey = remote.jump !== undefined && remote.jumpPinned.length === 0;
@@ -87,11 +112,15 @@ function EnrollForm({
     (needsCredential && !draft.credential.trim());
   const reason = !writable.can
     ? writable.reason
-    : missing
-      ? needsCredential && !draft.credential.trim()
-        ? "Paste the credential the remote issued first."
-        : "Enter the host key fingerprint first."
-      : undefined;
+    : binds && !binding
+      ? bound === "failed"
+        ? "This remote could not be read again. Refresh the list."
+        : "Reading the remote…"
+      : missing
+        ? needsCredential && !draft.credential.trim()
+          ? "Paste the credential the remote issued first."
+          : "Enter the host key fingerprint first."
+        : undefined;
   const submit = () => {
     const enroll = window.orca.remotes?.enroll;
     if (!enroll || reason !== undefined) return;
@@ -99,14 +128,15 @@ function EnrollForm({
     setError(undefined);
     const rest = {
       id: remote.id,
+      ...(binding ? { expect: binding.binding } : {}),
       jumpHostKeys: draft.jumpHostKey.trim() ? [draft.jumpHostKey.trim()] : [],
       ...(draft.credential.trim() ? { credential: draft.credential } : {}),
       ...(draft.rotate && !draft.credential.trim() ? { rotate: true } : {}),
     };
     // From the tailnet, main reads the advertised keys itself: the renderer sends none.
     const sent =
-      tailnet && fromTailnet
-        ? fromTailnet(rest).then((result) =>
+      tailnet && binding
+        ? fromTailnet({ ...rest, expect: binding.binding }).then((result) =>
             result.ok
               ? {
                   ok: true as const,
@@ -290,6 +320,7 @@ function EnrollForm({
 export function RemotesSection(): JSX.Element | null {
   const listed = useMethodPresent(REMOTES_LIST_METHOD);
   const enrolls = useMethodPresent(REMOTES_ENROLL_METHOD);
+  const binds = useMethodPresent(REMOTES_BINDING_METHOD);
   const [shown, setShown] = useState<{ list?: RemotesListResult; failed: boolean }>({ failed: false });
   const [open, setOpen] = useState<string | undefined>();
   const [warnings, setWarnings] = useState<{ id: string; lines: readonly string[] } | undefined>();
@@ -422,6 +453,7 @@ export function RemotesSection(): JSX.Element | null {
                 <EnrollForm
                   remote={remote}
                   canIssue={list.canIssue}
+                  binds={binds}
                   onCancel={() => setOpen(undefined)}
                   onEnrolled={(updated, lines) => {
                     setOpen(undefined);

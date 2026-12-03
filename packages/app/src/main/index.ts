@@ -663,6 +663,9 @@ handle("orca:permissions.saveJudgedRule", (params: Parameters<DaemonClient["perm
 handle("orca:judge.status", () => client().judgeStatus());
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
 handle("orca:remotes.list", () => client().remotesList());
+handle("orca:remotes.binding", (params: Parameters<DaemonClient["remotesBinding"]>[0]) =>
+  client().remotesBinding(params),
+);
 handle("orca:remotes.enroll", (params: Parameters<DaemonClient["remotesEnroll"]>[0]) => client().remotesEnroll(params));
 // With the `tailnet-hosts` flag (#1229): the same enrollment, with the host keys this computer's
 // tailnet advertises for the remote, read here at the moment of the request.
@@ -672,7 +675,7 @@ handle("orca:remotes.enrollFromTailnet", (params: unknown) => {
   return enrollFromTailnet(params, {
     enabled: tailnetEnabled(),
     read: () => remoteProfiles.tailnetMachines(),
-    list: () => captured.remotesList(),
+    binding: (id) => captured.remotesBinding({ id }),
     enroll: (enroll) => captured.remotesEnroll(enroll),
     assertCurrent: () => workspace.assertEpoch(target.epoch),
   });

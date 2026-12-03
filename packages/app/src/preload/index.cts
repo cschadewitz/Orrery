@@ -444,6 +444,7 @@ const bridge: OrcaBridge = {
   },
   remotes: {
     list: () => call("orca:remotes.list", {}),
+    binding: (params) => call("orca:remotes.binding", params),
     enroll: (params) => call("orca:remotes.enroll", params),
     ...(tailnetHosts
       ? {

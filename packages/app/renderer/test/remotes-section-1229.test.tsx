@@ -54,6 +54,7 @@ const machine = (over: Partial<Extract<TailnetMachinesView, { state: "running" }
   ...over,
 });
 const BOTH = [...(HELLO.methods ?? []), "remotes.list", "remotes.enroll"];
+const BINDING = `sha256:${"a".repeat(64)}`;
 
 afterEach(() => {
   cleanup();
@@ -67,14 +68,18 @@ function show(options: {
   machines?: TailnetMachinesView[];
   profiles?: RemoteProfileView[];
   fromTailnet?: (params: Omit<RemotesEnrollParams, "hostKeys">) => Promise<unknown>;
+  /** The daemon lists `remotes.binding` (default), answering with this remote. */
+  binds?: boolean;
+  bound?: RemoteView;
 }) {
+  const binds = options.binds ?? true;
   const fake = installBridge({
     connection: {
       state: "live",
       since: AS_OF,
       orcaVersion: HELLO.orcaVersion,
       capabilities: HELLO.capabilities,
-      methods: BOTH,
+      methods: binds ? [...BOTH, "remotes.binding"] : BOTH,
     },
   });
   const typed: RemotesEnrollParams[] = [];
@@ -85,6 +90,12 @@ function show(options: {
       ok: true,
       result: RemotesListResultSchema.parse({ remotes: options.remotes ?? [], canIssue: true }),
     }),
+    binding: async ({ id }: { id: string }) => {
+      const found = options.bound ?? (options.remotes ?? []).find((r) => r.id === id);
+      return found
+        ? { ok: true, result: { remote: found, binding: BINDING } }
+        : { ok: false, error: { code: "CONFIG_INVALID", message: "gone" } };
+    },
     enroll: async (params: RemotesEnrollParams) => {
       typed.push(params);
       return { ok: false, error: { code: "DELEGATION_REFUSED", message: "no" } };
@@ -226,9 +237,13 @@ describe("#1229 Remote daemons from the tailnet", () => {
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Enroll build-1" })));
     const form = screen.getByRole("form", { name: "Enroll remote build-1" });
     fireEvent.click(within(form).getByLabelText("Use the keys your tailnet advertises"));
+    // Enabled once the daemon has answered the remote and its binding.
+    await waitFor(() =>
+      expect(within(form).getByRole("button", { name: "Enroll remote" }).getAttribute("aria-disabled")).toBeNull(),
+    );
     expect(within(form).queryByLabelText(/Host key fingerprint/)).toBeNull();
     fireEvent.click(within(form).getByRole("button", { name: "Enroll remote" }));
-    await waitFor(() => expect(tailnetSent).toEqual([{ id: "build-1", jumpHostKeys: [] }]));
+    await waitFor(() => expect(tailnetSent).toEqual([{ id: "build-1", expect: BINDING, jumpHostKeys: [] }]));
     expect(typed).toEqual([]);
     await waitFor(() => expect(screen.getByText(/Pinned from the host keys your tailnet advertises/)).toBeTruthy());
   });
@@ -245,8 +260,51 @@ describe("#1229 Remote daemons from the tailnet", () => {
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Enroll build-1" })));
     const form = screen.getByRole("form", { name: "Enroll remote build-1" });
     fireEvent.click(within(form).getByLabelText("Use the keys your tailnet advertises"));
+    // Enabled once the daemon has answered the remote and its binding.
+    await waitFor(() =>
+      expect(within(form).getByRole("button", { name: "Enroll remote" }).getAttribute("aria-disabled")).toBeNull(),
+    );
     fireEvent.click(within(form).getByRole("button", { name: "Enroll remote" }));
     await waitFor(() => expect(within(form).getByText(/advertises no SSH host keys/)).toBeTruthy());
     expect(screen.getByText("not enrolled")).toBeTruthy();
+  });
+
+  it("does not offer the tailnet's keys to a daemon that cannot hold enrollment to a binding", async () => {
+    show({ flag: true, binds: false, remotes: [remote()] });
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Enroll build-1" })));
+    expect(screen.queryByLabelText("Use the keys your tailnet advertises")).toBeNull();
+  });
+
+  it("shows the remote the daemon resolves now and holds a typed enrollment to its binding", async () => {
+    // The list was read earlier; the form shows the remote as it is now, and that is what is bound.
+    const { typed } = show({
+      flag: true,
+      remotes: [remote()],
+      bound: remote({ pinned: [KEY], destination: "ci@build-1.example-tailnet.ts.net" }),
+    });
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Enroll build-1" })));
+    const form = screen.getByRole("form", { name: "Enroll remote build-1" });
+    await waitFor(() => expect(within(form).getByText(new RegExp(`Already pinned: ${KEY}`))).toBeTruthy());
+    fireEvent.click(within(form).getByRole("button", { name: "Enroll remote" }));
+    await waitFor(() => expect(typed).toEqual([{ id: "build-1", expect: BINDING, hostKeys: [], jumpHostKeys: [] }]));
+  });
+
+  it("enrolls nothing while the remote cannot be read again", async () => {
+    const { typed, tailnetSent } = show({
+      flag: true,
+      remotes: [remote({ id: "gone", pinned: [KEY] })],
+    });
+    // The binding read answers that the remote is gone; the button stays disabled with why.
+    (window.orca.remotes as { binding: unknown }).binding = async () => ({
+      ok: false,
+      error: { code: "CONFIG_INVALID", message: "gone" },
+    });
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Enroll gone" })));
+    const form = screen.getByRole("form", { name: "Enroll remote gone" });
+    const submit = within(form).getByRole("button", { name: "Enroll remote" });
+    await waitFor(() => expect(submit.getAttribute("title")).toMatch(/could not be read again/));
+    fireEvent.click(submit);
+    expect(typed).toEqual([]);
+    expect(tailnetSent).toEqual([]);
   });
 });

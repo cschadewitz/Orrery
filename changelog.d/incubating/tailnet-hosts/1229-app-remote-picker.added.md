@@ -5,3 +5,7 @@
   enrolls it as `orca-cli remote enroll --tailnet` does: the app reads the advertised host keys
   when you enroll, refuses a machine that is not on your tailnet, shared in from another one or
   without Tailscale SSH, and the daemon refuses a server that presents any other key.
+- **daemon/app:** Enrolling a remote from Config › Remote daemons is held to the remote you
+  reviewed (#1229): the form reads it with `remotes.binding`, and `remotes.enroll` refuses,
+  without contacting the host or touching its credential, when its entry, credential or pinned
+  keys changed since.

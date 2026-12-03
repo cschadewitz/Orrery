@@ -11,10 +11,14 @@
  */
 import { PROTOCOL_VERSION } from "@orca/protocol";
 import {
+  REMOTES_BINDING_METHOD,
   REMOTES_ENROLL_METHOD,
   REMOTES_LIST_METHOD,
+  RemotesBindingResultSchema,
   RemotesEnrollResultSchema,
   RemotesListResultSchema,
+  type RemotesBindingParams,
+  type RemotesBindingResult,
   type RemotesEnrollParams,
   type RemotesEnrollResult,
   type RemotesListResult,
@@ -693,6 +697,14 @@ export class DaemonClient {
   /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */
   remotesList(): Promise<RemotesListResult> {
     return this.call(REMOTES_LIST_METHOD, {}, RemotesListResultSchema);
+  }
+
+  /**
+   * One remote as the daemon resolves it now, with the binding `remotesEnroll`'s `expect` is
+   * checked against (#1229). Only on a daemon that lists `remotes.binding`.
+   */
+  remotesBinding(params: RemotesBindingParams): Promise<RemotesBindingResult> {
+    return this.call(REMOTES_BINDING_METHOD, params, RemotesBindingResultSchema);
   }
 
   /**
