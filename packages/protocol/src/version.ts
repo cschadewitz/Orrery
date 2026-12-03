@@ -280,7 +280,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `remotes.binding`.
  */
 /**
- * 2.19 (#1237) adds remote pools to `agents.list`, behind the incubating flag `tailnet-hosts`:
+ * 2.19 (#1237) adds remote pools to `agents.list`, behind the experimental flag `tailnet-hosts`:
  * an optional `pools` (each pool's members, whether each is draining, and the session cap this
  * daemon has learned for it) and an optional `sessionSlots.inUse.remotes` (slots held per
  * remote). Optional fields on non-strict objects, sent only with the flag on and only to a caller
@@ -295,7 +295,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.21 (#1229) adds `remotes.tailnetBinding` (a read under `config.read`, listed only with the
- * incubating flag `tailnet-hosts`): `remotes.binding`'s answer plus the tailnet node a remote is
+ * experimental flag `tailnet-hosts`): `remotes.binding`'s answer plus the tailnet node a remote is
  * bound to (`remotes[].tailnet`), so the app reads advertised host keys for that node, never for
  * the name in `destination`. A daemon that can bind remotes refuses a bound one through
  * `remotes.binding` and through `remotes.enroll` without `expect` (`DELEGATION_REFUSED`, reason

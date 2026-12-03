@@ -74,14 +74,14 @@ function everyAnsweredMethod(): string[] {
     remotes: present,
     memory: present,
   };
-  // Every incubating method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
-  const saved = process.env.ORCA_INCUBATING;
-  process.env.ORCA_INCUBATING = "tailnet-hosts";
+  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
+  const saved = process.env.ORCA_EXPERIMENTAL;
+  process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
   try {
     return Object.keys(methodsFor(full));
   } finally {
-    if (saved === undefined) delete process.env.ORCA_INCUBATING;
-    else process.env.ORCA_INCUBATING = saved;
+    if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
+    else process.env.ORCA_EXPERIMENTAL = saved;
   }
 }
 

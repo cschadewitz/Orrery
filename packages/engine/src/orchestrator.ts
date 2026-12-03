@@ -246,7 +246,7 @@ export interface OrchestratorOptions {
    */
   remoteSessionCap?: (remoteId: string) => number | undefined;
   /**
-   * Pools (#1237, incubating flag `tailnet-hosts`): the `remotes[]` id an earlier attempt of
+   * Pools (#1237, experimental flag `tailnet-hosts`): the `remotes[]` id an earlier attempt of
    * this delegation went to, from the delegating daemon's own record (its receipt), or
    * undefined when it has none. A pool step that has one goes back there, never to another
    * member, so reattach, gates, cancellation and artifacts stay with the worker that has them.
@@ -3895,7 +3895,7 @@ export class Orchestrator {
   }
 
   /**
-   * The pool a pool agent's session goes to (#1237, incubating flag `tailnet-hosts`), with the
+   * The pool a pool agent's session goes to (#1237, experimental flag `tailnet-hosts`), with the
    * members it may take, else undefined. The members are those of the configuration generation
    * the run is bound to. A delegation an earlier attempt already sent goes back to the member
    * it went to, and only there: that is `{ member }`, waited for like a `profile:` remote.
@@ -3916,7 +3916,7 @@ export class Orchestrator {
     if (!featureEnabled("tailnet-hosts"))
       throw new OrcaError(
         "DELEGATION_REFUSED",
-        `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (incubating flag tailnet-hosts, #1237). Nothing was sent. Point the agent at one remote with profile: instead.`,
+        `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (#1237). Nothing was sent. Turn on the experimental tailnet-hosts feature (experimental: { tailnet-hosts: true }, then restart the daemon), or point the agent at one remote with profile: instead.`,
         { reason: "pool-not-dispatched", profile: id },
       );
     const generation = this.contextGenerations.get(rc) ?? this.generations?.current;

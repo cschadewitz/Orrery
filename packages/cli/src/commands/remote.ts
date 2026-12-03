@@ -18,7 +18,7 @@
  * It issues no credential and prints none: sign in from the app, whose profile for the
  * machine runs the managed launcher this prints (`ServerSetupResult.command`).
  *
- * With the incubating `tailnet-hosts` flag (#1225), `--tailnet` names a machine on this
+ * With the experimental `tailnet-hosts` flag (#1225), `--tailnet` names a machine on this
  * computer's tailnet instead of a host (`build-1`, its full MagicDNS name, or its node ID): ssh
  * dials that node's current address, a Tailscale SSH check-mode login prints its approval link,
  * and the host keys the tailnet advertises are what ssh checks the server against (#1227).
@@ -32,7 +32,8 @@ import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OrcaError } from "@orca/core";
+import { OrcaError, setProcessOptIns } from "@orca/core";
+import { workspaceOptIns } from "../bootstrap.js";
 import { ConnectionProfileSchema, profileIdFor, SshTunnel } from "@orca/protocol/remote-access";
 import {
   confirmationCode,
@@ -55,6 +56,7 @@ import {
   bindingFor,
   findTailnetPeer,
   readTailnet,
+  TAILNET_TURN_ON,
   tailnetEnabled,
   tailnetHostResolver,
   tailnetLoginOrigins,
@@ -163,6 +165,9 @@ export async function remoteCommand(
 ): Promise<number> {
   // `orca remote enroll <id>` (#883): delegation's one-time trust step for a configured remote.
   if (ctx.positionals[0] === "enroll") return remoteEnrollCommand(ctx);
+  // The experimental `tailnet-hosts` feature (#1225) is on where this workspace's configuration
+  // turns it on (`experimental: { tailnet-hosts: true }`), or `ORCA_EXPERIMENTAL` names it.
+  if (!deps.tailnet?.features) setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   const [sub, destination, ...extra] = ctx.positionals;
   if (sub === "push-repo" && destination && !extra.length) return pushRepoCommand(ctx, destination, deps);
   if (sub === "agent" && destination && extra.length === 1) return agentCommand(ctx, destination, extra[0]!, deps);
@@ -179,7 +184,10 @@ export async function remoteCommand(
       "orca remote add runs from a source checkout; in the desktop app, use Add a machine in the connection dialog.",
     );
   if (ctx.flags["push-bundle"] && !tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "--tailnet and --push-bundle are not available in this build.");
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `--tailnet and --push-bundle need the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
+    );
   const { profile, peer, base } = await profileFor(ctx, destination, deps);
   const version = deps.version ?? ORCA_VERSION;
   const confirm = ctx.flags.confirm;
@@ -365,7 +373,10 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
   if (identity !== undefined && typeof identity !== "string")
     throw new OrcaError("CONFIG_INVALID", "--identity takes a key file");
   if (ctx.flags.tailnet && !tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "--tailnet and --push-bundle are not available in this build.");
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `--tailnet and --push-bundle need the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
+    );
   const peer = ctx.flags.tailnet ? await tailnetPeer(ctx, destination, deps.tailnet) : undefined;
   const at = destination.lastIndexOf("@");
   const user = at < 0 ? "" : destination.slice(0, at + 1);
@@ -404,7 +415,7 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
  */
 export async function pushRepoCommand(ctx: CommandContext, destination: string, deps: RemoteDeps): Promise<number> {
   if (!tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "orca remote push-repo is not available in this build.");
+    throw new OrcaError("CONFIG_INVALID", `orca remote push-repo needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
   const repoFlag = ctx.flags.repo;
   if (repoFlag !== undefined && typeof repoFlag !== "string")
     throw new OrcaError("CONFIG_INVALID", "--repo takes a directory");
@@ -478,7 +489,7 @@ export async function pushRepoCommand(ctx: CommandContext, destination: string, 
  */
 export async function agentCommand(ctx: CommandContext, action: string, destination: string, deps: RemoteDeps) {
   if (!tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "orca remote agent is not available in this build.");
+    throw new OrcaError("CONFIG_INVALID", `orca remote agent needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
   if (!["install", "status", "login"].includes(action))
     throw new OrcaError("CONFIG_INVALID", "usage: orca remote agent install|status|login [user@]host [--agent ID]");
   const scripts = deps.scripts ?? setupScripts();

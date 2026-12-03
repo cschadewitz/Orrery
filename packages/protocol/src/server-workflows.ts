@@ -12,7 +12,7 @@
  * file: one already there is used only if it has exactly the same bytes. The files do nothing
  * there until the server's config lists them; that is a reviewed config edit, not this.
  *
- * Behind the incubating `tailnet-hosts` flag: nothing calls it while the flag is off.
+ * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { constants } from "node:fs";
 import { chmod, mkdtemp, open, rm, writeFile } from "node:fs/promises";

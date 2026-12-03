@@ -198,11 +198,20 @@ fetch. Windows parents do not issue credentials during enrollment, so save one b
 | work that survives a dropped connection, a worker that enforces its own caps for every parent, and history on the worker | daemon delegation (setup 4) |
 | to see several machines' own work side by side | the app's Machines surface (setup 3) |
 
-## Using your own tailnet (incubating, #1225)
+## Using your own tailnet (experimental, #1225)
 
-> **Not in a release yet.** This is built behind the incubating `tailnet-hosts` flag
-> (docs/WORKSTREAMS.md): it is off unless the process is started with
-> `ORCA_INCUBATING=tailnet-hosts`. What follows describes the command line and the app as they stand on `main`.
+> **Experimental, off by default.** Everything in this section is the experimental
+> `tailnet-hosts` feature (docs/WORKSTREAMS.md). Turn it on in two places, each read when that
+> process starts:
+>
+> - **The desktop app:** Config › App preferences › **Tailnet hosts (experimental)**, then restart
+>   the app. This turns on the app's tailnet machine list, setup, **Agents**, the Configuration
+>   offers for a managed server and **Add from your tailnet**.
+> - **A daemon, and the command line in its workspace:** `experimental: { tailnet-hosts: true }`
+>   in `orca.config.yaml`, then restart the daemon (the key is not reloadable). This turns on
+>   pools, tailnet-bound `remotes[]` entries, `remotes.tailnetBinding`, pool use in `agents.list`,
+>   the tailnet ingress, and the command line's `--tailnet`, `--push-bundle`, `push-repo` and
+>   `agent`. Outside a workspace, `ORCA_EXPERIMENTAL=tailnet-hosts` turns it on for one command.
 
 If you use [Tailscale](https://tailscale.com) (or a Headscale server), you can grow your pool of
 daemon hosts over your own tailnet. ORCA hosts nothing for this: it **reads** the Tailscale
@@ -470,7 +479,7 @@ name it had when bound, used only to explain a refusal. Not with `jump:`. Bindin
 binding it to another node, changes its route, so enroll it again. The zero-touch setup
 (`remote add … --tailnet --join`) and the app's **Add from your tailnet** write the binding for
 you; `tailscale status --json` shows a machine's node ID as `ID`. Without the `tailnet-hosts`
-flag a bound entry is refused rather than dialled at its typed host.
+feature a bound entry is refused rather than dialled at its typed host.
 
 A `type: orca-daemon` agent names either one remote (`profile:`) or a pool (`pool:`), not both.
 Each of a pool agent's steps goes to a member with a free slot under that worker's own session
@@ -480,7 +489,7 @@ the same worker, never to another one, so its gates, cancellation and artifacts 
 worker that has them. So a pool agent opens a session per step (`sessionMode: per-step`, the
 default). Every member is enrolled as usual, must have the agent's `workflow`, and is listed in
 `remotes:` once. Adding a host to the pool adds capacity without changing any agent. Pools are
-part of the incubating `tailnet-hosts` flag: without it, a pool agent's step is refused and
+part of the experimental `tailnet-hosts` feature: without it, a pool agent's step is refused and
 nothing is sent. Pools work for any enrolled remote, on a tailnet or not.
 
 **Check mode and unattended steps.** Your daemon logs in to a worker with nobody watching, so it

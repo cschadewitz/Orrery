@@ -1,5 +1,5 @@
 /**
- * Delegation pools in the config (#1237, incubating flag `tailnet-hosts`): `pools[]` names
+ * Delegation pools in the config (#1237, experimental flag `tailnet-hosts`): `pools[]` names
  * groups of `remotes[]`, and a `type: orca-daemon` agent targets one with `pool:` instead of
  * `profile:`. The engine picks a member at session open (`session-slots.test.ts`); here, the
  * configuration, the delegating factory's refusal of a spec with no chosen member, and the

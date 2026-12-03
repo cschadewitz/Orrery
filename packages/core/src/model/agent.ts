@@ -100,7 +100,7 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
    */
   credentialFile: z.string().min(1).optional(),
   /**
-   * Bound to a node on this computer's tailnet (#1229, incubating flag `tailnet-hosts`): ssh
+   * Bound to a node on this computer's tailnet (#1229, experimental flag `tailnet-hosts`): ssh
    * dials that node's current Tailscale address, looked up from its stable node ID at each
    * connect, instead of `destination`'s host (whose user is still used). A node that is gone,
    * replaced or offline fails closed; it never falls back to the typed host. `name` is the
@@ -120,7 +120,7 @@ export type RemoteDaemonSpec = z.infer<typeof RemoteDaemonSpecSchema>;
 
 /**
  * A named group of `remotes[]` that `type: orca-daemon` agents can target with `pool:` instead
- * of one `profile:` (#1237, incubating flag `tailnet-hosts`), so adding a daemon host adds
+ * of one `profile:` (#1237, experimental flag `tailnet-hosts`), so adding a daemon host adds
  * capacity without rewiring agents. Each member is a `remotes[].id`, enrolled as usual.
  */
 export const RemotePoolSpecSchema = z
@@ -1179,7 +1179,7 @@ export const AgentSpecSchema = z
     profile: z.string().min(1).optional(),
     /**
      * `orca-daemon` only, instead of `profile`: the `pools[].id` whose members run this agent's
-     * steps (#1237, incubating flag `tailnet-hosts`).
+     * steps (#1237, experimental flag `tailnet-hosts`).
      */
     pool: z.string().min(1).optional(),
     /** `orca-daemon` only: the workflow the remote daemon runs for each step. */

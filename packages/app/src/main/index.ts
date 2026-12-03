@@ -92,7 +92,7 @@ import {
   type ProfileResult,
   type TailnetMachinesView,
 } from "../daemon-connection.js";
-import { tailnetEnabled } from "@orca/protocol/tailnet";
+import { setProcessOptIns, tailnetEnabled } from "@orca/protocol/tailnet";
 import { windowsSshBootstrap } from "@orca/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
@@ -220,6 +220,9 @@ async function offerUpdateProtectionReset(startup: NonNullable<typeof macReplace
 }
 
 const preferences = new PreferencesFile(join(app.getPath("userData"), "preferences.json"));
+// The app's experimental features (#1225), read once: a change in App preferences takes effect at
+// the next start, so every window and handler in this process sees the same answer.
+setProcessOptIns(preferences.read().experimental ?? {});
 {
   // Before the app is ready, while GTK can still take it: the menu bar's theme (#1109).
   const gtkTheme = gtkThemeFor(process.platform, preferences.read().theme, process.env);

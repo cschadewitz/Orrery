@@ -23,7 +23,7 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { OrcaError, type AgentSpec, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
-import { tailnetEnabled } from "@orca/protocol/tailnet";
+import { TAILNET_TURN_ON, tailnetEnabled } from "@orca/protocol/tailnet";
 import { codexExecGateRefused, nativeToolHookRefused, type AgentSession, type OpenSessionOptions } from "@orca/agents";
 import {
   ConnectionProfileSchema,
@@ -103,13 +103,13 @@ export function tailnetOf(remote: RemoteDaemonSpec): { node: string; name: strin
 
 /** The shared connection profile for a configured remote, or why it is not one. */
 export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
-  // A tailnet binding (#1229) is only dialled with the incubating flag on: never ignored, so a
+  // A tailnet binding (#1229) is only dialled with the experimental flag on: never ignored, so a
   // build without it refuses the remote instead of dialling the typed host.
   if (remote.tailnet && !tailnetEnabled())
     throw delegationRefusal(
       remote.id,
       "profile-invalid",
-      `remotes[${remote.id}]: tailnet: binding a remote to a tailnet node is not available in this build`,
+      `remotes[${remote.id}]: tailnet: binding a remote to a tailnet node needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
     );
   const parsed = ConnectionProfileSchema.safeParse({
     id: remote.id,

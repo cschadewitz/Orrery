@@ -10,7 +10,7 @@
  * and a credential only when the person pastes one (where the daemon cannot have the remote
  * issue it, on Windows). Offered only when the daemon lists `remotes.list` and `remotes.enroll`.
  *
- * With the incubating `tailnet-hosts` flag (#1229), a remote is added from this computer's
+ * With the experimental `tailnet-hosts` flag (#1229), a remote is added from this computer's
  * tailnet into the configuration draft (`AddRemoteFromTailnet`), and enrolled with the host keys
  * the tailnet advertises for it in place of a typed fingerprint: main reads them at the moment
  * of the request and refuses when there are none, and the daemon refuses a server that presents

@@ -110,7 +110,7 @@ export const SessionSlotsViewSchema = z.object({
     hosts: z.record(z.string(), z.number().int().nonnegative()),
     /**
      * Remote id (`remotes[].id`) -> slots this daemon holds for sessions delegated there;
-     * remotes with none are left out (#1237, protocol 2.19). Sent only with the incubating flag
+     * remotes with none are left out (#1237, protocol 2.19). Sent only with the experimental flag
      * `tailnet-hosts` on, and only to a caller that also holds `config.read`; absent otherwise and
      * from an older daemon, which says nothing rather than zero.
      */
@@ -181,7 +181,7 @@ export const AgentsListResultSchema = z.object({
   sessionSlots: SessionSlotsViewSchema.optional(),
   /**
    * The active configuration's remote pools (#1237, protocol 2.19), in config order. Sent only
-   * with the incubating flag `tailnet-hosts` on (empty when none is configured); absent from
+   * with the experimental flag `tailnet-hosts` on (empty when none is configured); absent from
    * an older daemon, with the flag off, or for a caller without `config.read` (they are
    * configuration). Each member's use is `sessionSlots.inUse.remotes`.
    */

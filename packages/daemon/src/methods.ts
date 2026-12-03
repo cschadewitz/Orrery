@@ -1092,7 +1092,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: RemotesBindingParamsSchema,
       handle: async (p: z.infer<typeof RemotesBindingParamsSchema>) => remotes.binding(p),
     };
-    // #1229 (2.21): with the incubating flag only, like the bindings it reads.
+    // #1229 (2.21): with the experimental flag only, like the bindings it reads.
     if (featureEnabled("tailnet-hosts"))
       table[REMOTES_TAILNET_BINDING_METHOD] = {
         params: RemotesBindingParamsSchema,

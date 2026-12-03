@@ -75,7 +75,7 @@ const line = (value: unknown) => `orca-setup: ${JSON.stringify(value)}`;
 
 function tailnet(): ReadTailnetOptions {
   return {
-    features: { env: { ORCA_INCUBATING: "tailnet-hosts" } },
+    features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } },
     cliPath: "/fake/tailscale",
     exists: () => true,
     run: () =>
