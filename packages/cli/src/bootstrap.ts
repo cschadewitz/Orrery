@@ -96,6 +96,7 @@ import {
   Orchestrator,
   PausingHumanInput,
   PlanService,
+  type MemoryService,
   ProgramService,
   type HumanInputPort,
   type OrcaPlugin,
@@ -109,7 +110,7 @@ import {
   type PluginRestorationIdentityVerifier,
 } from "@orca/engine";
 import { KeplerTaskWorkspaceProvider } from "@orca/integrations";
-import { delegatingSessionFactory, RemoteCapacity, validateRemotes } from "@orca/daemon";
+import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orca/daemon";
 import {
   fileStores,
   holdStoreWriter,
@@ -200,6 +201,8 @@ export interface OrcaApp {
   checkpointAdmissions?: CheckpointAdmissionService | undefined;
   submissionAuthority?: SubmissionAuthority | undefined;
   plan: PlanService;
+  /** Project memory's one writer (#1395); set by `orca serve`, and only with `project-memory` on. */
+  memory?: MemoryService | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;
@@ -1013,6 +1016,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     plan,
     logger,
     remoteSessionCap: (remoteId) => remoteCapacity.cap(remoteId),
+    // A pool step's earlier attempt went to one member; its receipt says which (#1237).
+    delegatedMember: receiptMember(resolve(configDir, config.storeDir, "delegations")),
     // An ephemeral bootstrap deliberately gets none: it is a one-shot over in-memory stores
     // (`orca agent ping`), and standing grants a workspace recorded for its real runs are
     // durable workspace state of exactly the kind `ephemeral` means to leave alone.

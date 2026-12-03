@@ -132,6 +132,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Tests write temporary repositories and fixtures under os.tmpdir(). Point TMPDIR at the
+      # job's own temp directory, which the runner clears between jobs. This moves only writes
+      # from tools that honor TMPDIR, and helps only while that directory's filesystem has room;
+      # a full root disk can still fail other writes. Space and inodes are printed first so
+      # either limit shows in the log (docs/ci-runners.md).
+      - name: Keep temporary files in the job's temp directory
+        run: |
+          df -h /tmp "$RUNNER_TEMP" || true
+          df -i /tmp "$RUNNER_TEMP" || true
+          mkdir -p "$RUNNER_TEMP/tmp"
+          # The canonical path: on some runners the work directory is reached through a
+          # symlink, and tests compare real paths or refuse paths that pass through links.
+          dir="$(realpath "$RUNNER_TEMP/tmp")"
+          echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+
       # Must precede setup-node: `cache: pnpm` needs the pnpm binary on PATH to
       # resolve the store path. Version comes from package.json packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

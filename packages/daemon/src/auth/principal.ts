@@ -12,6 +12,7 @@
  *   artifacts the call may see or touch: a scope per principal.
  */
 import { z } from "zod";
+import { featureEnabled } from "@orca/core";
 
 /**
  * The operation grants. Each daemon method needs exactly one of these (operations.ts has the
@@ -60,9 +61,26 @@ export const PERMISSIONS = [
   "secrets.use",
   /** The principal's runs may be given the catalog MCP servers its `capabilities` grant names (#337). */
   "capabilities.use",
+  /** Project memory reads (#1395, incubating flag `project-memory`); never in the bounded client preset. */
+  "memory.read",
+  /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
+  "memory.write",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
+
+/**
+ * Project memory's grants (#1395). A credential gets them with the owner preset only while the
+ * `project-memory` flag is on (`ownerPresetPermissions`): a release from before them refuses a
+ * credentials file that names a permission it does not know, so a credential issued with the
+ * flag off must not hold them. Promoting the flag needs that downgrade answered first.
+ */
+export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
+
+/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+export function ownerPresetPermissions(): Permission[] {
+  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+}
 
 /**
  * Permissions over things that belong to the whole workspace rather than to a run: the
@@ -82,6 +100,8 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "config.write",
   "daemon.maintenance",
   "secrets.read",
+  "memory.read",
+  "memory.write",
 ];
 
 /**
@@ -403,7 +423,7 @@ export function workflowAllowed(scope: ResourceScope, workflowId: string): boole
 export const PRESETS = {
   /** Existing operator authority, excluding explicit opt-in host telemetry. Local bootstrap credential. */
   owner: {
-    permissions: PERMISSIONS.filter((p) => p !== "host.telemetry.read"),
+    permissions: PERMISSIONS.filter((p) => p !== "host.telemetry.read" && !MEMORY_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,
@@ -454,7 +474,7 @@ export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
 export const LOCAL_PRINCIPAL: Principal = {
   id: "local-unauthenticated",
   kind: "local",
-  permissions: new Set(PRESETS.owner.permissions),
+  permissions: new Set(ownerPresetPermissions()),
   scope: UNRESTRICTED,
   secrets: "*",
   capabilities: EVERY_CAPABILITY,

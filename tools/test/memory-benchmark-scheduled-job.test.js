@@ -94,7 +94,13 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     const text = commands(workflow);
     const on = text.match(/^on:\n((?: {2}.*\n)+)/m)?.[1] ?? "";
     expect([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1])).toEqual(SCHEDULED_EVENTS);
-    expect(on).toMatch(/^ {2}schedule:\n {4}- cron: "[0-9]+ [0-9]+ \* \* [0-6]"\n {2}workflow_dispatch:\n$/);
+    // One time on one day of every month, a day that every month has: no day of the week, which
+    // beside a day of the month would add days and not narrow them.
+    const cron = on.match(/^ {2}schedule:\n {4}- cron: "([^"\n]*)"\n {2}workflow_dispatch:\n$/)?.[1];
+    expect(cron).toMatch(/^([0-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) ([1-9]|1[0-9]|2[0-8]) \* \*$/);
+    // The gate reads three runs in a row from their artifacts. From the first of three monthly
+    // runs to the third is 62 days at most (two months of 31), and all three have to be there.
+    expect(Number(text.match(/^ {10}retention-days: ([0-9]+)$/m)?.[1])).toBeGreaterThan(62);
     expect(text).not.toMatch(/pull_request|workflow_run|workflow_call|repository_dispatch|\bpush:/);
     // One job, which is the file qualify.js takes for the scheduled workflow's, on the branch it names.
     expect(SCHEDULED_WORKFLOW).toBe(".github/workflows/memory-benchmark.yml");

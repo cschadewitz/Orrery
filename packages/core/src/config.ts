@@ -12,6 +12,7 @@ import {
   HostSpecSchema,
   LOCAL_HOST_ID,
   RemoteDaemonSpecSchema,
+  RemotePoolSpecSchema,
   SecretsConfigSchema,
   validateCapabilitiesConfig,
   validateSecretReferences,
@@ -174,6 +175,11 @@ export const OrcaConfigSchema = z
     agents: z.array(AgentSpecSchema).default([]),
     /** Other ORCA daemons that `type: orca-daemon` agents delegate steps to (#883). */
     remotes: z.array(RemoteDaemonSpecSchema).default([]),
+    /**
+     * Named groups of `remotes` that `type: orca-daemon` agents target with `pool:` (#1237,
+     * incubating flag `tailnet-hosts`).
+     */
+    pools: z.array(RemotePoolSpecSchema).default([]),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */
     roles: z.record(z.string(), z.string()).default({}),
     /** Glob patterns (relative to the config file) for workflow YAML files. */
@@ -203,6 +209,17 @@ export const OrcaConfigSchema = z
     humanInput: HumanInputConfigSchema.default({ mode: "pause" }),
     /** Plugin module specifiers (ESM) loaded at startup; see docs/EXTENSIBILITY.md. */
     plugins: z.array(z.string()).default([]),
+    /** Project memory (#1395, incubating flag `project-memory`): read only with the flag on. */
+    memory: z
+      .object({
+        /**
+         * The remote that names this workspace's repository, for entries placed in a repo. Set
+         * here by the owner, never read from the checkout, which an agent can change. Absent:
+         * no entry is placed in a repo here, and repo entries reach no session here.
+         */
+        repo: z.string().optional(),
+      })
+      .optional(),
   })
   .superRefine((config, ctx) => {
     // Catalog references in the config scopes are checked here, so a typo fails the config
@@ -226,7 +243,31 @@ export const OrcaConfigSchema = z
             });
         }),
       );
+    const pools = new Set<string>();
+    config.pools.forEach((pool, i) => {
+      if (pools.has(pool.id))
+        ctx.addIssue({ code: "custom", path: ["pools", i, "id"], message: `duplicate pool id ${pool.id}` });
+      pools.add(pool.id);
+      const members = new Set<string>();
+      pool.remotes.forEach((member, j) => {
+        if (!remotes.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "remotes", j],
+            message: `no remotes[] entry has id ${member}`,
+          });
+        if (members.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "remotes", j],
+            message: `remote ${member} is listed twice in pool ${pool.id}`,
+          });
+        members.add(member);
+      });
+    });
     config.agents.forEach((agent, i) => {
+      if (agent.type === "orca-daemon" && agent.pool !== undefined && !pools.has(agent.pool))
+        ctx.addIssue({ code: "custom", path: ["agents", i, "pool"], message: `no pools[] entry has id ${agent.pool}` });
       if (agent.type === "orca-daemon" && agent.profile !== undefined && !remotes.has(agent.profile))
         ctx.addIssue({
           code: "custom",

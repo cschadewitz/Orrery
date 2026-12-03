@@ -15,6 +15,7 @@ import {
   CapabilityGrantSchema,
   type DisclosureGrant,
   DisclosureGrantSchema,
+  ownerPresetPermissions,
 } from "@orca/daemon";
 import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orca/agents";
 import { plainRuleDisclosureQuery, type PlainRuleActionClass } from "@orca/agents/review-judge";
@@ -270,7 +271,16 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
         ...(secrets !== undefined ? { secrets } : {}),
         ...(capabilities !== undefined ? { capabilities } : {}),
         ...(disclosures !== undefined ? { disclosures } : {}),
-        ...(added.length ? { permissions: [...new Set([...PRESETS[preset].permissions, ...added])] } : {}),
+        ...(added.length
+          ? {
+              permissions: [
+                ...new Set([
+                  ...(preset === "owner" ? ownerPresetPermissions() : PRESETS[preset].permissions),
+                  ...added,
+                ]),
+              ],
+            }
+          : {}),
         scope: {
           workflows: workflowIds ? [...new Set(workflowIds)] : PRESETS[preset].scope.workflows,
           runs,
