@@ -7,6 +7,9 @@
  * card first (rule 17): **Keep** first and focused, **✕ Confirm** in the danger tone, `Esc` keeps.
  * Accept is a plain button: a note accepted by mistake can be forgotten from the CLI.
  *
+ * Pin suggestions (#1404) are answered with Pin or Not now: both can be taken back (unpin, or a
+ * later confirmation brings the suggestion back), so neither is armed.
+ *
  * Nothing here is counted or badged: a note blocks no run (rule 6 keeps the loud channel for waits).
  */
 import { useEffect, useRef, useState, type JSX, type RefObject } from "react";
@@ -14,16 +17,30 @@ import type { MemoryEntryView } from "@orca/protocol";
 import { useWritability } from "../chrome/use-connection.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, Card, ObjectId, Text, Time, counted, textClass } from "../ui/index.js";
-import { DIGEST_NOTE, entryEyebrow, proposedBy, reviewItems, type MemoryAdmissionItem } from "./memory-review.js";
+import {
+  DIGEST_NOTE,
+  entryEyebrow,
+  proposedBy,
+  reviewItems,
+  type MemoryAdmissionItem,
+  type MemoryPinSuggestionItem,
+} from "./memory-review.js";
 import type { MemoryReview } from "./use-memory-review.js";
 
 export function MemorySection({ review }: { review: MemoryReview }): JSX.Element | null {
   const writability = useWritability();
   const { state } = review;
   if (state.phase === "off") return null;
-  const { waiting, admitted } = reviewItems(state.phase === "ready" ? state.digest : undefined);
+  const { waiting, admitted, suggestions, suggestionsUnknown } = reviewItems(
+    state.phase === "ready" ? state.digest : undefined,
+  );
   const cannot = !review.canAnswer
     ? "This daemon does not take answers to memory from this app."
+    : writability.can
+      ? undefined
+      : writability.reason;
+  const cannotPin = !review.canPin
+    ? "This daemon does not take answers to pin suggestions from this app."
     : writability.can
       ? undefined
       : writability.reason;
@@ -65,6 +82,24 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
               <AdmissionCard key={`${item.entryId}@${item.at}`} item={item} review={review} cannot={cannot} />
             ))}
           </div>
+          {suggestionsUnknown !== undefined ? (
+            <Text style="caption">Could not tell which notes to suggest pinning: {suggestionsUnknown}</Text>
+          ) : (
+            suggestions !== undefined &&
+            suggestions.length > 0 && (
+              <>
+                <Text style="body-strong" as="h3">
+                  {`${counted(suggestions.length, "note")} suggested for the pinned core`}
+                </Text>
+                <Text style="caption">Pinned notes start every brief. Pinning one is your choice.</Text>
+                <div className="orca-attn__cards">
+                  {suggestions.map((item) => (
+                    <SuggestionCard key={item.entry.id} item={item} review={review} cannot={cannotPin} />
+                  ))}
+                </div>
+              </>
+            )
+          )}
         </>
       )}
     </section>
@@ -250,6 +285,52 @@ function AdmissionCard({
               Undo
             </Button>
           ))}
+      </div>
+    </Card>
+  );
+}
+
+function SuggestionCard({
+  item,
+  review,
+  cannot,
+}: {
+  item: MemoryPinSuggestionItem;
+  review: MemoryReview;
+  cannot: string | undefined;
+}): JSX.Element {
+  const { entry } = item;
+  const busy = review.pending.has(entry.id);
+  const disabled = cannot !== undefined || busy;
+  const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
+  return (
+    <Card eyebrow={entryEyebrow(entry)}>
+      <div className="orca-attn__card-body">
+        <Text style="body-strong">{entry.text}</Text>
+        <Text style="caption">
+          Read {counted(item.reads, "time")} and confirmed {counted(item.confirmations, "time")}.
+        </Text>
+        <Text style="mono-id">
+          <ObjectId id={entry.id} />
+        </Text>
+        <Outcome review={review} id={entry.id} />
+        <div role="group" aria-label="Answer this suggestion">
+          <Button
+            tone="primary"
+            disabled={disabled}
+            {...(reason ? { disabledReason: reason } : {})}
+            onClick={() => review.pin(entry.id)}
+          >
+            Pin
+          </Button>
+          <Button
+            disabled={disabled}
+            {...(reason ? { disabledReason: reason } : {})}
+            onClick={() => review.declinePin(entry.id)}
+          >
+            Not now
+          </Button>
+        </div>
       </div>
     </Card>
   );

@@ -208,6 +208,18 @@ describe("planPromotion: the core by policy only for named kinds", () => {
     });
   });
 
+  it("neither pins nor suggests a note a person declined, until later work confirms it again", () => {
+    const decide = (confirmations: number, declinedAt: number) =>
+      planPromotion([entry({ id: "c" })], {
+        now: NOW,
+        settings: { ...MEMORY_PROMOTION_DEFAULTS, pinKinds: ["convention"] },
+        counts: () => ({ reads: 9, confirmations }),
+        declined: (id) => (id === "c" ? { confirmations: declinedAt } : undefined),
+      });
+    expect(decide(2, 2)).toEqual({ moves: [], suggestions: [] });
+    expect(decide(3, 2).moves.map((m) => m.kind)).toEqual(["pin"]);
+  });
+
   it("records the policy's name for its moves", () => {
     expect(MEMORY_PROMOTION_POLICY).toBe("promotion-v1");
   });

@@ -9,12 +9,20 @@
  * string. Constructed only when the service is, so with the flag off the methods are not in the
  * table at all and answer as unknown methods do.
  */
-import { OrcaError, type MemoryEntry, type MemoryPlace, type MutationActor } from "@orca/core";
+import {
+  OrcaError,
+  type MemoryEntry,
+  type MemoryPlace,
+  type MemoryPromotionSettings,
+  type MutationActor,
+} from "@orca/core";
 import type { MemoryService, MemoryWrite } from "@orca/engine";
 import type { MemoryChangeSource } from "./subscriptions.js";
 import type {
   MemoryAcceptParams,
   MemoryAddParams,
+  MemoryDeclinePinParams,
+  MemoryDeclinePinResult,
   MemoryDigestParams,
   MemoryDigestResult,
   MemoryEntryResult,
@@ -41,6 +49,11 @@ export interface MemoryModelOptions {
    * A person's own words carry no run, so these are the only secrets the daemon knows of.
    */
   secrets?: () => readonly unknown[];
+  /**
+   * The promotion rules the live configuration sets (`memory.promotion`), for the pin suggestions
+   * a digest lists (#1404 part 2). Absent: a digest lists none.
+   */
+  promotion?: () => MemoryPromotionSettings;
   now?: () => string;
 }
 
@@ -57,6 +70,8 @@ export interface MemoryModel {
   accept(params: MemoryAcceptParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
   reject(params: MemoryRejectParams, actor: MutationActor | undefined): Promise<MemoryForgetResult>;
   undo(params: MemoryUndoParams, actor: MutationActor | undefined): Promise<MemoryForgetResult>;
+  /** A person says no to a pin suggestion (#1404 part 2). */
+  declinePin(params: MemoryDeclinePinParams, actor: MutationActor | undefined): Promise<MemoryDeclinePinResult>;
   /**
    * The service's change seam for one subscriber, for `memory.changed`: only the changes that
    * can alter what `viewer` (read as each change lands) sees through `memory.list`. A change to
@@ -139,11 +154,34 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
       return { forgotten, purged, remains: remainsOf(before), asOf: now() };
     },
     async digest(params, actor) {
-      const digest = await service.digest(required(actor), {
+      const who = required(actor);
+      const digest = await service.digest(who, {
         ...(params.since !== undefined ? { since: params.since } : {}),
         ...(params.until !== undefined ? { until: params.until } : {}),
       });
-      return { ...digest, admitted: [...digest.admitted], waiting: [...digest.waiting], asOf: now() };
+      const settings = options.promotion?.();
+      const offered = settings ? await service.pinSuggestions(who, settings) : undefined;
+      return {
+        ...digest,
+        admitted: [...digest.admitted],
+        waiting: [...digest.waiting],
+        ...(offered
+          ? {
+              suggestions: offered.suggestions.map(({ entry, reason, counts }) => ({
+                entry,
+                reason,
+                reads: counts.reads,
+                confirmations: counts.confirmations,
+              })),
+              ...(offered.unknown !== undefined ? { suggestionsUnknown: offered.unknown } : {}),
+            }
+          : {}),
+        asOf: now(),
+      };
+    },
+    async declinePin(params, actor) {
+      await service.declinePin(required(actor), params.id);
+      return { declined: true, asOf: now() };
     },
     async accept(params, actor) {
       return result(

@@ -102,6 +102,7 @@ import {
   bindMemoryConsolidation,
   consolidationPlace,
   consolidationSettings,
+  narrowerPromotion,
   createMemoryService,
   MemoryConsolidator,
   briefScope,
@@ -1346,6 +1347,11 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             workspace: workspaceId,
             repo: () => repoIdentity(app.generations.effectiveConfig().memory?.repo),
             secrets: () => configuredGenerationSecrets(app.generations.current),
+            // The pin suggestions a digest lists (#1404 part 2), under the live rules.
+            promotion: () => {
+              const live = app.generations.effectiveConfig().memory?.promotion;
+              return narrowerPromotion(live, live);
+            },
           },
         }
       : {}),

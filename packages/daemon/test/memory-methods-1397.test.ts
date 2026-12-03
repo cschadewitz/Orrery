@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { repoIdentity, type MemoryEntry } from "@orca/core";
+import { MEMORY_PROMOTION_DEFAULTS, repoIdentity, type MemoryEntry } from "@orca/core";
 import { MemoryService } from "@orca/engine";
 import { MEMORY_CHANGED, MEMORY_METHODS, MEMORY_READ_METHODS, PROTOCOL_VERSION } from "@orca/protocol";
 import { memoryStores } from "@orca/store";
@@ -80,6 +80,7 @@ async function setup(options: { readOnly?: boolean; memory?: boolean; repo?: str
             workspace: WORKSPACE,
             repo: () => repoIdentity(options.repo),
             secrets: () => [SECRET],
+            promotion: () => MEMORY_PROMOTION_DEFAULTS,
           },
         }),
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
@@ -354,6 +355,50 @@ describe("admission's methods (#1403)", () => {
     expect(undo.ok).toBe(false);
     expect(undo.error!.details!.reason).toBe("not-admitted");
     expect((await call(tokens.owner, "memory.digest")).result!.waiting).toEqual([]);
+  });
+
+  it("lists pin suggestions for a person, who pins one or declines it (#1404)", async () => {
+    const { call, tokens, entry, stores } = await setup();
+    const note = entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Run lint first." }));
+    for (let i = 0; i < 2; i++)
+      await stores.memory!.append(WORKSPACE, {
+        type: "memory.confirmed",
+        origin: { kind: "system" },
+        payload: { entryId: note.id },
+      });
+    for (let i = 0; i < 5; i++)
+      await stores.memory!.usage.record(WORKSPACE, [note.id], new Date().toISOString(), new Set([note.id]));
+    const digest = await call(tokens.owner, "memory.digest");
+    expect(digest.result!.suggestions).toEqual([
+      {
+        entry: expect.objectContaining({ id: note.id }),
+        reason: "read 5 times and confirmed 2 times; pinning a convention is a person's choice",
+        reads: 5,
+        confirmations: 2,
+      },
+    ]);
+    // Nobody pins, so nobody is offered one, and nobody may decline one.
+    expect((await call(tokens.reader, "memory.digest")).result!.suggestions).toEqual([]);
+    const refused = await call(tokens.reader, "memory.declinePin", { id: note.id });
+    expect(refused.error!.details!.reason).toBe("not-a-person");
+    expect((await call(tokens.viewer, "memory.declinePin", { id: note.id })).ok).toBe(false);
+
+    const before = entry(await call(tokens.owner, "memory.get", { id: note.id }));
+    const declined = await call(tokens.owner, "memory.declinePin", { id: note.id });
+    expect(declined.result).toMatchObject({ declined: true });
+    expect((await call(tokens.owner, "memory.digest")).result!.suggestions).toEqual([]);
+    // Kept beside the journal: the note itself is unchanged.
+    expect(entry(await call(tokens.owner, "memory.get", { id: note.id }))).toEqual(before);
+  });
+
+  it("says why it cannot suggest when the counters cannot be read", async () => {
+    const { call, tokens, stores } = await setup();
+    vi.spyOn(stores.memory!.usage, "read").mockRejectedValue(new Error("the memory read counters cannot be read"));
+    const digest = await call(tokens.owner, "memory.digest");
+    expect(digest.result).toMatchObject({
+      suggestions: [],
+      suggestionsUnknown: "the memory read counters cannot be read",
+    });
   });
 
   it("undoes an admission the policy made, from the digest", async () => {

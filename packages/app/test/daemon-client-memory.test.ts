@@ -6,7 +6,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   MEMORY_ACCEPT_METHOD,
+  MEMORY_DECLINE_PIN_METHOD,
   MEMORY_DIGEST_METHOD,
+  MEMORY_PIN_METHOD,
   MEMORY_REJECT_METHOD,
   MEMORY_UNDO_METHOD,
   MemoryEntryViewSchema,
@@ -39,6 +41,8 @@ describe("the memory review methods", () => {
       [MEMORY_ACCEPT_METHOD]: { entry: { ...entry, status: "active", trust: "confirmed" }, asOf },
       [MEMORY_REJECT_METHOD]: forgot,
       [MEMORY_UNDO_METHOD]: forgot,
+      [MEMORY_PIN_METHOD]: { entry: { ...entry, status: "active", level: "L3" }, asOf },
+      [MEMORY_DECLINE_PIN_METHOD]: { declined: true, asOf },
     };
     const seen: { method: string; params: unknown }[] = [];
     const call = vi
@@ -51,11 +55,15 @@ describe("the memory review methods", () => {
     expect((await client.memoryAccept({ id: "mem_1", text: "Always use pnpm." })).entry.trust).toBe("confirmed");
     expect(await client.memoryReject({ id: "mem_2" })).toEqual(forgot);
     expect(await client.memoryUndo({ id: "mem_3" })).toEqual(forgot);
+    expect((await client.memoryPin({ id: "mem_4", reason: "pinned from a suggestion" })).entry.level).toBe("L3");
+    expect(await client.memoryDeclinePin({ id: "mem_5" })).toEqual({ declined: true, asOf });
     expect(seen).toEqual([
       { method: MEMORY_DIGEST_METHOD, params: {} },
       { method: MEMORY_ACCEPT_METHOD, params: { id: "mem_1", text: "Always use pnpm." } },
       { method: MEMORY_REJECT_METHOD, params: { id: "mem_2" } },
       { method: MEMORY_UNDO_METHOD, params: { id: "mem_3" } },
+      { method: MEMORY_PIN_METHOD, params: { id: "mem_4", reason: "pinned from a suggestion" } },
+      { method: MEMORY_DECLINE_PIN_METHOD, params: { id: "mem_5" } },
     ]);
     // A malformed answer is refused by the schema, not handed to the renderer.
     answers[MEMORY_DIGEST_METHOD] = { waiting: "no" };

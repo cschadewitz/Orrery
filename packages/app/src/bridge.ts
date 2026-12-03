@@ -421,6 +421,13 @@ export interface OrcaBridge {
     undo: (
       params: import("@orca/protocol").MemoryUndoParams,
     ) => Promise<BridgeResult<import("@orca/protocol").MemoryForgetResult>>;
+    /** A pin suggestion's answers (#1404): pin the note, or decline the suggestion. */
+    pin: (
+      params: import("@orca/protocol").MemoryPinParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryEntryResult>>;
+    declinePin: (
+      params: import("@orca/protocol").MemoryDeclinePinParams,
+    ) => Promise<BridgeResult<import("@orca/protocol").MemoryDeclinePinResult>>;
   };
   inputs: {
     revise?: (

@@ -98,10 +98,12 @@ import {
   MEMORY_FORGET_METHOD,
   MEMORY_REJECT_METHOD,
   MEMORY_UNDO_METHOD,
+  MEMORY_DECLINE_PIN_METHOD,
   MemoryAcceptParamsSchema,
   MemoryDigestParamsSchema,
   MemoryRejectParamsSchema,
   MemoryUndoParamsSchema,
+  MemoryDeclinePinParamsSchema,
   MEMORY_GET_METHOD,
   MEMORY_LIST_METHOD,
   MEMORY_PIN_METHOD,
@@ -1140,6 +1142,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       table[MEMORY_UNDO_METHOD] = {
         params: MemoryUndoParamsSchema,
         handle: (p: z.infer<typeof MemoryUndoParamsSchema>, call) => memory.undo(p, call.mutationActor),
+      };
+      table[MEMORY_DECLINE_PIN_METHOD] = {
+        params: MemoryDeclinePinParamsSchema,
+        handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
       };
     }
   }

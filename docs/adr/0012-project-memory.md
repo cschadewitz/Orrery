@@ -169,7 +169,9 @@ runs, and what was learned in one repository must not leak into another.
   suggested to a person. Shared notes are planned in their own pass, on shared counts only, and a
   person's own notes in a second pass with the shared ones held fixed, so private state never
   decides a shared change. A counter file that cannot be read is unknown, not zero: promotion
-  moves nothing on it. The counters also rank notes in a brief. The thresholds are
+  moves nothing on it. A suggestion is answered in the digest: pinned, or declined, which is
+  kept beside the journal with the counters and holds until later work confirms the note again.
+  The counters also rank notes in a brief. The thresholds are
   configuration, to be tuned against the benchmark.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the
   driver allows; repository instruction files are still read.

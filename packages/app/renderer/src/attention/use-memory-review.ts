@@ -25,6 +25,8 @@ export interface MemoryReview {
   state: MemoryReviewState;
   /** Whether the daemon takes answers (`memory.accept`, `reject`, `undo`) from this app. */
   canAnswer: boolean;
+  /** Whether it takes answers to pin suggestions (`memory.pin`, `memory.declinePin`, #1404). */
+  canPin: boolean;
   /** Notes with an answer in flight: their controls are disabled until it returns. */
   pending: ReadonlySet<string>;
   /** The last answer's outcome, said once, next to the note it was about. */
@@ -33,6 +35,8 @@ export interface MemoryReview {
   accept: (entry: { id: string; text: string }, words?: string) => void;
   reject: (id: string) => void;
   undo: (id: string) => void;
+  pin: (id: string) => void;
+  declinePin: (id: string) => void;
 }
 
 type Report = MemoryReview["report"];
@@ -110,10 +114,12 @@ export function useMemoryReview(): MemoryReview {
   const pending = pendingOf?.scope === scope ? pendingOf.ids : NONE;
   const report = reportOf?.scope === scope ? reportOf.report : undefined;
   const canAnswer = support.answer && bridge !== undefined;
+  const canPin = support.pin && bridge?.pin !== undefined && bridge.declinePin !== undefined;
   return useMemo(
     () => ({
       state,
       canAnswer,
+      canPin,
       pending,
       report,
       reload,
@@ -128,7 +134,21 @@ export function useMemoryReview(): MemoryReview {
       },
       reject: (id) => bridge && answer(id, () => bridge.reject({ id }), "Rejected. It is forgotten."),
       undo: (id) => bridge && answer(id, () => bridge.undo({ id }), "Undone. It is forgotten."),
+      pin: (id) =>
+        bridge?.pin &&
+        answer(
+          id,
+          () => bridge.pin({ id, reason: "pinned from a suggestion" }),
+          "Pinned. Every brief starts with it now.",
+        ),
+      declinePin: (id) =>
+        bridge?.declinePin &&
+        answer(
+          id,
+          () => bridge.declinePin({ id }),
+          "Not pinned. It is not suggested again until later work confirms it.",
+        ),
     }),
-    [state, canAnswer, pending, report, reload, bridge, answer],
+    [state, canAnswer, canPin, pending, report, reload, bridge, answer],
   );
 }

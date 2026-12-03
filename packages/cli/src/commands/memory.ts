@@ -13,6 +13,7 @@
  *   memory accept <id> [<your wording>]       accept a proposal (#1403)
  *   memory reject <id>                        reject a proposal: it is forgotten
  *   memory undo <id>                          undo a note the admission policy made active
+ *   memory decline-pin <id>                   say no to a pin suggestion (#1404)
  *
  * Every command goes through the running daemon (`orca serve`), the one writer of project
  * memory, which decides who you are from the credential this CLI presents (the workspace's local
@@ -26,10 +27,12 @@ import {
   helloOffer,
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
+  MEMORY_DECLINE_PIN_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_FORGET_METHOD,
   MEMORY_REJECT_METHOD,
   MEMORY_UNDO_METHOD,
+  MemoryDeclinePinResultSchema,
   MemoryDigestResultSchema,
   MEMORY_GET_METHOD,
   MEMORY_LIST_METHOD,
@@ -45,7 +48,7 @@ import { daemonCall } from "../daemon-client.js";
 import { ORCA_VERSION, type CommandContext } from "./index.js";
 
 export const MEMORY_HELP =
-  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo> ...  Project memory (incubating, flag project-memory): what ORCA remembers for agent sessions here. Through the running daemon.";
+  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (incubating, flag project-memory): what ORCA remembers for agent sessions here. Through the running daemon.";
 
 export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory here and on the daemon.
 
@@ -60,10 +63,13 @@ export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory he
   memory accept <id> [<your own wording>]
   memory reject <id>
   memory undo <id>
+  memory decline-pin <id>
 
 The digest lists what ORCA learned and made active on its own in the period (default the last
 seven days), each with its id to undo, and the proposals waiting for you to accept or reject.
 ORCA has no clock of its own yet: the digest is made when you ask for it.
+It also lists notes read and confirmed often enough to suggest pinning: pin one with memory pin,
+or decline-pin to stop suggesting it until later work confirms it again.
 Notes are made active on their own only with memory.admission: auto in the workspace config;
 with the default, ask, every learned note waits for you.
 Kinds: preference, convention, lesson, person, rationale, context.
@@ -287,6 +293,23 @@ export async function memoryCommand(ctx: CommandContext, url: string): Promise<n
       for (const entry of digest.waiting) ctx.out(`  ${entryLine(entry)}`);
       if (digest.waiting.length)
         ctx.out("Answer with: orca memory accept <id> [your wording] | orca memory reject <id>");
+      if (digest.suggestionsUnknown !== undefined) ctx.out(`Pin suggestions: unknown, ${digest.suggestionsUnknown}`);
+      else if (digest.suggestions?.length) {
+        ctx.out(`Suggested for the pinned core (${digest.suggestions.length}):`);
+        for (const item of digest.suggestions) ctx.out(`  ${entryLine(item.entry)}\n    ${item.reason}`);
+        ctx.out("Pin one with: orca memory pin <id> | not now: orca memory decline-pin <id>");
+      }
+      return 0;
+    }
+    case "decline-pin": {
+      const id = need(args[0], "the id of the suggested note");
+      const result = MemoryDeclinePinResultSchema.parse(
+        await (
+          await connect(ctx, url)
+        )(MEMORY_DECLINE_PIN_METHOD, { id }),
+      );
+      if (json) ctx.out(JSON.stringify(result, null, 2));
+      else ctx.out(`declined pinning ${id}: it is not suggested again until later work confirms it`);
       return 0;
     }
     case "accept": {

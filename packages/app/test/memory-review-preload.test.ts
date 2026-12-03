@@ -49,6 +49,14 @@ it("sends the digest and each answer on its own channel, with the params unchang
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orca:memory.reject", { id: "mem_2" }]);
   await memory.undo({ id: "mem_3" });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orca:memory.undo", { id: "mem_3" }]);
+  // A pin suggestion's answers (#1404).
+  await memory.pin({ id: "mem_4", reason: "pinned from a suggestion" });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+    "orca:memory.pin",
+    { id: "mem_4", reason: "pinned from a suggestion" },
+  ]);
+  await memory.declinePin({ id: "mem_5" });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orca:memory.declinePin", { id: "mem_5" }]);
 });
 
 it("is handled by the main process, and not admitted during a reserved update drain", () => {
@@ -58,8 +66,10 @@ it("is handled by the main process, and not admitted during a reserved update dr
     ["accept", "memoryAccept"],
     ["reject", "memoryReject"],
     ["undo", "memoryUndo"],
+    ["pin", "memoryPin"],
+    ["declinePin", "memoryDeclinePin"],
   ])
-    expect(main).toMatch(new RegExp(`handle\\("orca:memory\\.${method}",[^\\n]*client\\(\\)\\.${call}\\(params\\)\\)`));
+    expect(main).toMatch(new RegExp(`handle\\("orca:memory\\.${method}",[^;]*client\\(\\)\\.${call}\\(params\\)`));
   const drain = /const drainCompletionChannels = new Set\(\[([\s\S]*?)\]\);/.exec(main)?.[1] ?? "";
   expect(drain).not.toContain("orca:memory.");
 });

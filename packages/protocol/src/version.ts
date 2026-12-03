@@ -287,7 +287,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * that also holds `config.read` (they are configuration and this daemon's load): a 2.18 client
  * strips them, and the app shows pools only from a daemon that sends them.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 19 };
+/**
+ * 2.20 (#1404 part 2) adds optional `suggestions` and `suggestionsUnknown` to the
+ * `memory.digest` result (fields a 2.19 client strips) and `memory.declinePin` (`memory.write`).
+ * Behind `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on,
+ * and the app offers declining only to a daemon that lists it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 20 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

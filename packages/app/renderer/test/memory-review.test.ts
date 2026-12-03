@@ -10,17 +10,17 @@ import {
 
 describe("memoryReviewSupport", () => {
   it("reads only with the digest, and answers only with all three answer methods too", () => {
-    expect(memoryReviewSupport([])).toEqual({ read: false, answer: false });
-    expect(memoryReviewSupport(["memory.digest"])).toEqual({ read: true, answer: false });
-    expect(memoryReviewSupport(["memory.digest", "memory.accept", "memory.reject"])).toEqual({
+    expect(memoryReviewSupport([])).toMatchObject({ read: false, answer: false });
+    expect(memoryReviewSupport(["memory.digest"])).toMatchObject({ read: true, answer: false });
+    expect(memoryReviewSupport(["memory.digest", "memory.accept", "memory.reject"])).toMatchObject({
       read: true,
       answer: false,
     });
-    expect(memoryReviewSupport(["memory.accept", "memory.reject", "memory.undo"])).toEqual({
+    expect(memoryReviewSupport(["memory.accept", "memory.reject", "memory.undo"])).toMatchObject({
       read: false,
       answer: false,
     });
-    expect(memoryReviewSupport(["memory.digest", "memory.accept", "memory.reject", "memory.undo"])).toEqual({
+    expect(memoryReviewSupport(["memory.digest", "memory.accept", "memory.reject", "memory.undo"])).toMatchObject({
       read: true,
       answer: true,
     });
