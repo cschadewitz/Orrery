@@ -31,12 +31,7 @@ export type LiveSessionControl =
   /** Turn one of the MCP servers ORCA gave the session off, or back on. */
   | { kind: "mcp-enabled"; server: string; enabled: boolean }
   /** Run on reasoning `effort` from the next turn on (Codex, #1181). One the model lists only. */
-  | { kind: "effort"; effort: string }
-  /**
-   * Have the agent reload its MCP servers and reconnect them (Codex, #1181: Codex reloads them
-   * all at once, so there is no server to name).
-   */
-  | { kind: "mcp-reload" };
+  | { kind: "effort"; effort: string };
 
 export type LiveSessionControlKind = LiveSessionControl["kind"];
 

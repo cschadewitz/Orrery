@@ -84,13 +84,12 @@ signed in.
   the app panel follow). A running session reports its model and reasoning effort, the models
   Codex lists and the efforts the current model takes, the status of ORCA's own MCP servers,
   and the hooks Codex runs. A person can switch the model or the effort, which applies from the
-  next turn (Codex's stable protocol has no mid-turn switch), and reload ORCA's MCP servers
-  between turns. A switch to an effort the new model does not take puts the effort back to that
-  model's default. Before a reload ORCA checks Codex's config, since a reload starts any server
-  added to it since the session opened, and after it checks the thread again: a server ORCA did
-  not configure stops the session. No control changes the approval policy, the approvals
-  reviewer or the sandbox. Listing and stopping background terminals needs Codex's experimental
-  API, which ORCA does not turn on, so it is not offered.
+  next turn (Codex's stable protocol has no mid-turn switch). A switch to a model that does not
+  take the current effort puts the effort back to that model's default. No control changes the
+  approval policy, the approvals reviewer or the sandbox. Two things are not offered: reloading
+  MCP servers (Codex's reload reads its config at that moment and starts any server added there,
+  which ORCA cannot hold to what it admitted), and listing or stopping background terminals,
+  which needs Codex's experimental API (#1652).
 
 ## What it does not fix
 

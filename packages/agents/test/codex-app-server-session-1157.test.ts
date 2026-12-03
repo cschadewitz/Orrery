@@ -3796,11 +3796,11 @@ describe("live controls and diagnostics (#1181)", () => {
     return { table, finish };
   };
 
-  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers only model, effort and MCP reload", async () => {
+  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers only the model and effort switches", async () => {
     const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
     const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
     const live = session.liveControls!;
-    expect(live.kinds).toEqual(["model", "effort", "mcp-reload"]);
+    expect(live.kinds).toEqual(["model", "effort"]);
     const d = await live.diagnostics();
     expect(d).toEqual({
       model: "gpt-5.5",
@@ -3912,6 +3912,7 @@ describe("live controls and diagnostics (#1181)", () => {
       { kind: "stop-task", taskId: "t1" },
       { kind: "mcp-reconnect", server: "m" },
       { kind: "mcp-enabled", server: "m", enabled: false },
+      { kind: "mcp-reload" },
       { kind: "approvalPolicy", approvalPolicy: "never" },
       { kind: "sandbox", sandbox: "danger-full-access" },
       { kind: "reviewer", approvalsReviewer: "auto_review" },
@@ -3927,7 +3928,6 @@ describe("live controls and diagnostics (#1181)", () => {
 
   it("no control sends an approval policy, a reviewer or a sandbox, and the next turn carries none", async () => {
     const { table, finish } = held({ "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
-    table["config/mcpServer/reload"] = () => ({});
     const s = scriptedHost(table);
     const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
     const live = session.liveControls!;
@@ -3935,7 +3935,8 @@ describe("live controls and diagnostics (#1181)", () => {
     await live.apply({ kind: "model", model: "gpt-5" });
     await live.apply({ kind: "model", model: "gpt-5.5" });
     await live.apply({ kind: "effort", effort: "high" });
-    await live.apply({ kind: "mcp-reload" });
+    // a reload is not offered (Cal on PR 1639), and nothing reaches Codex for it
+    await expect(live.apply({ kind: "mcp-reload" } as never)).rejects.toThrow(/do not take that control/);
     await live.diagnostics();
     const turn = session.prompt("go");
     await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
@@ -3943,81 +3944,10 @@ describe("live controls and diagnostics (#1181)", () => {
     await turn;
     const after = s.peer.received.slice(sent).filter((m) => m.method);
     expect(new Set(after.map((m) => m.method))).toEqual(
-      new Set([
-        "model/list",
-        "config/read",
-        "configRequirements/read",
-        "hooks/list",
-        "mcpServerStatus/list",
-        "config/mcpServer/reload",
-        "turn/start",
-      ]),
+      new Set(["model/list", "hooks/list", "mcpServerStatus/list", "turn/start"]),
     );
     for (const m of after) for (const key of POLICY_KEYS) expect(m.params ?? {}).not.toHaveProperty(key);
     await session.close();
-  });
-
-  it("reloads ORCA's MCP servers between turns, with Codex's config checked before and its thread after", async () => {
-    const { table, finish } = held({ "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
-    table["config/mcpServer/reload"] = () => ({});
-    const s = scriptedHost(table);
-    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
-    const live = session.liveControls!;
-    const sent = s.peer.received.length;
-    await expect(live.apply({ kind: "mcp-reload" })).resolves.toEqual({ record: "MCP servers reloaded: m" });
-    const methods = s.peer.received
-      .slice(sent)
-      .filter((m) => m.method)
-      .map((m) => m.method);
-    const reload = methods.indexOf("config/mcpServer/reload");
-    expect(methods.slice(0, reload)).toEqual([
-      "config/read",
-      "configRequirements/read",
-      "hooks/list",
-      "mcpServerStatus/list",
-    ]);
-    expect(methods.slice(reload + 1)).toEqual([
-      "config/read",
-      "configRequirements/read",
-      "hooks/list",
-      "mcpServerStatus/list",
-    ]);
-    // not while a turn runs
-    const turn = session.prompt("go");
-    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
-    await expect(live.apply({ kind: "mcp-reload" })).rejects.toMatchObject({ code: "RUN_STATE" });
-    finish.shift()!();
-    await turn;
-    await session.close();
-    // a session ORCA gave no servers has none to reload
-    const bare = scriptedHost(BASE);
-    const plain = await open(bare.host);
-    await expect(plain.liveControls!.apply({ kind: "mcp-reload" })).rejects.toThrow(/no MCP servers to reload/);
-    expect(bare.peer.received.some((m) => m.method === "config/mcpServer/reload")).toBe(false);
-    await plain.close();
-  });
-
-  it("stops the session when the reload brings in an MCP server ORCA did not configure", async () => {
-    let reloaded = false;
-    const s = scriptedHost({
-      ...BASE,
-      "mcpServerStatus/list": () =>
-        STATUS(reloaded ? [ROW("m", "connected"), ROW("theirs", "connected")] : [ROW("m", "connected")]),
-      "config/mcpServer/reload": () => {
-        reloaded = true;
-        return {};
-      },
-    });
-    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
-    await expect(session.liveControls!.apply({ kind: "mcp-reload" })).rejects.toMatchObject({
-      code: "NOT_SUPPORTED",
-      details: { reason: "codex-mcp-unconfigured" },
-    });
-    await vi.waitFor(() => expect(s.kill).toHaveBeenCalled());
-    await expect(session.prompt("go")).rejects.toMatchObject({ details: { reason: "codex-mcp-unconfigured" } });
-    await expect(session.liveControls!.diagnostics()).rejects.toMatchObject({
-      details: { reason: "codex-mcp-unconfigured" },
-    });
   });
 
   it("cleans what Codex lists: hooks by event and source, model labels cut, rows with bad ids left out", () => {

@@ -414,7 +414,6 @@ export const CODEX_SESSION_METHODS = [
   "hooks/list",
   "account/rateLimits/read",
   "mcpServerStatus/list",
-  "config/mcpServer/reload",
 ] as const;
 
 /** The notifications the session reads; anything else Codex sends is ignored. */
@@ -2738,7 +2737,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   /**
    * Live controls and diagnostics (#1181). On Codex's stable protocol a model or effort switch
    * applies from the next turn (`turn/start` carries it). No control here reaches the approval
-   * policy, the approvals reviewer or the sandbox: those stay what `policyParams` set.
+   * policy, the approvals reviewer or the sandbox: those stay what `policyParams` set. There is
+   * no MCP reload: Codex's `config/mcpServer/reload` reads its config at the call and starts any
+   * server added there, and ORCA cannot bind that config to what it admitted (Cal, PR 1639).
    */
   const LIVE_PART_MS = 5_000;
   const liveConnection = (): Connection => {
@@ -2781,7 +2782,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     return servers;
   };
   const liveControls: LiveSessionControls = {
-    kinds: ["model", "effort", "mcp-reload"],
+    kinds: ["model", "effort"],
     diagnostics: () =>
       redacted(async (): Promise<LiveSessionDiagnostics> => {
         const c = liveConnection();
@@ -2843,29 +2844,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             configOptions = configOptionsFrom(codexVisibleModels(listed, model), model, effort);
             logger.info("Codex reasoning effort switched", { effort });
             return { record: `reasoning effort switched to ${effort} from the next turn` };
-          }
-          case "mcp-reload": {
-            if (!mcpNames.size)
-              throw refuse("ORCA gave this session no MCP servers to reload", { control: "mcp-reload" });
-            if (active)
-              throw new OrcaError("RUN_STATE", `agent ${agent.id}: MCP servers are reloaded between turns only`, {
-                agentId: agent.id,
-              });
-            // Codex reloads from its config, which would start any server a person added there
-            // since the open: the config is checked first, and the thread after.
-            await verifyConfig(c, threadId);
-            await c.client.request("config/mcpServer/reload", undefined, { timeoutMs: LIVE_PART_MS * 2 });
-            try {
-              await verifyConfig(c, threadId);
-            } catch (error) {
-              const err =
-                error instanceof OrcaError
-                  ? error
-                  : refuse("Codex's MCP servers could not be checked after the reload");
-              breakSession(err);
-              throw err;
-            }
-            return { record: `MCP servers reloaded: ${[...mcpNames].sort().join(", ")}` };
           }
           default:
             throw refuse("Codex sessions do not take that control", { control: "unsupported" });
