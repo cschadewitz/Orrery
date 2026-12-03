@@ -40,6 +40,9 @@ import {
   admitCodexExecGateSession,
   claudePreToolHookScript,
   codexAppServerRefused,
+  codexAppServerRequested,
+  codexAppServerNotEnabled,
+  CODEX_APP_SERVER_FLAG,
   openCodexAppServerSession,
   codexExecGateRequested,
   hostIpcCaveat,
@@ -64,7 +67,10 @@ import {
 import {
   consoleLogger,
   silentLogger,
+  experimentalOptIns,
   featureEnabled,
+  featuresAt,
+  featureWarning,
   literalEnv,
   loadTemplates,
   loadWorkflows,
@@ -326,7 +332,14 @@ export const NATIVE_TOOL_HOOK_EXPERIMENTAL =
   "this session opened, not afterwards, and the calls outside the hook are listed in docs/agent-hook-coverage.md";
 
 export function makeSessionFactory(
-  layout: OrcaFileLayout,
+  layout: OrcaFileLayout & {
+    /**
+     * The owner's experimental opt-ins (`experimental:` in the config), read at each open so an
+     * applied edit reaches the next session. Absent: none, so every experimental route is off
+     * unless `ORCA_EXPERIMENTAL` names it.
+     */
+    experimental?: (() => Readonly<Record<string, boolean>> | undefined) | undefined;
+  },
   open: SessionFactory = openAcpSession,
   hook: {
     runtime: string;
@@ -366,6 +379,13 @@ export function makeSessionFactory(
       () => undefined,
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
+    // The Codex app-server route is experimental and off by default (#1168): refused before
+    // anything about the agent is looked up or started unless the owner turned it on.
+    if (
+      codexAppServerRequested(options.agent) &&
+      !featureEnabled(CODEX_APP_SERVER_FLAG, { optIns: layout.experimental?.() ?? {} })
+    )
+      throw codexAppServerNotEnabled(options.agent.id);
     // The Codex app-server driver (#1154): its own route, experimental and not qualified (#1165).
     // The factory opens it on ORCA's own machine; on an SSH host (#1166) it stays refused until the
     // route is qualified, and on any other host it is refused. Nothing falls back to ACP. A local
@@ -941,7 +961,11 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
     });
-  const openSession = delegating(makeSessionFactory({ configDir, storeDir: config.storeDir, configFile }));
+  // Experimental opt-ins (`experimental:`), read at each open like the remotes above.
+  let currentExperimental = () => experimentalOptIns(config);
+  const openSession = delegating(
+    makeSessionFactory({ configDir, storeDir: config.storeDir, configFile, experimental: () => currentExperimental() }),
+  );
   const orchestrator = new Orchestrator({
     stores,
     ...(opts.revisionRuntime ? { revisionRuntime: opts.revisionRuntime(stores) } : {}),
@@ -1011,6 +1035,21 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   });
   orchestrator.generations = generations;
   currentRemotes = () => generations.current.snapshot.config.remotes;
+  currentExperimental = () => experimentalOptIns(generations.current.snapshot.config);
+  // A flag that carries a warning (the Claude Agent SDK route) is named in the log whenever a
+  // configuration with it on becomes active, at start and after an applied edit.
+  let warned = new Set<string>();
+  const warnExperimental = () => {
+    const on = new Set(
+      featuresAt("experimental")
+        .filter((flag) => flag.warning && featureEnabled(flag.name, { optIns: currentExperimental() }))
+        .map((flag) => flag.name),
+    );
+    for (const name of on) if (!warned.has(name)) logger.warn(featureWarning(name), { feature: name });
+    warned = on;
+  };
+  warnExperimental();
+  generations.onChange(warnExperimental);
   // Session caps are read from the current generation (#873): an applied edit that raises
   // one lets the steps queued for it go now rather than at the next release.
   generations.onChange(() => orchestrator.sessionSlots.pump());

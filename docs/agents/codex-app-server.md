@@ -7,8 +7,17 @@ does not fix. The full description is in
 [WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental),
 and the evidence is in the [hook coverage page](../agent-hook-coverage.md#evidence-for-the-codex-app-server-drivers-asks-1165).
 
-**It is experimental.** ORCA opens it on its own machine only, never by default, and logs for
-every session that it is experimental and not qualified (#1165). It claims no support tier and
+**It is experimental, and off by default.** Turn it on in `orca.config.yaml`:
+
+```yaml
+experimental:
+  codex-app-server: true
+```
+
+(or with `ORCA_EXPERIMENTAL=codex-app-server` in the daemon's environment). Until then an agent
+with `driver: codex-app-server` is refused when its session opens, before anything runs (#1168).
+With it on, ORCA opens the route on its own machine only and logs for every session that it is
+experimental and not qualified (#1165). It claims no support tier and
 is not a guard. The ACP adapter (`codex-acp`) with no `driver` stays the default way to run Codex.
 
 ## What it needs

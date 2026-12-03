@@ -95,10 +95,44 @@ describe("the option as config sees it", () => {
   });
 });
 
+/** The owner's opt-in (`experimental: { codex-app-server: true }`). */
+const ON = () => ({ "codex-app-server": true });
+
+describe("the experimental codex-app-server flag (#1168)", () => {
+  it("refuses the agent while the flag is off, before anything starts, and names the opt-in", async () => {
+    const open = vi.fn();
+    const { host, spawned } = watchedHost();
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: () => ({}) }, open);
+    const opened = factory({ host, agent: codex(), cwd: root, logger: silentLogger });
+    await expect(opened).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      details: { agentId: "codex", feature: "codex-app-server" },
+    });
+    await expect(opened).rejects.toThrow(/experimental: \{ codex-app-server: true \}/);
+    expect(open).not.toHaveBeenCalled();
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it("leaves an agent on the ACP route alone with the flag off", async () => {
+    const open = vi.fn(async () => {
+      throw new Error("ACP opened");
+    });
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    await expect(
+      factory({
+        host: new LocalHost({ id: "local", type: "local" }),
+        agent: AgentSpecSchema.parse({ id: "codex", command: "codex-acp" }),
+        cwd: root,
+        logger: silentLogger,
+      }),
+    ).rejects.toThrow("ACP opened");
+  });
+});
+
 describe("where a session opens, and where it is refused before anything starts", () => {
   it("the session factory, on this machine: opens the driver, never ACP, and says it is experimental", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
     const { host, spawned } = watchedHost();
     const warn = vi.fn();
     const logger = { ...silentLogger, warn };
@@ -130,7 +164,7 @@ describe("where a session opens, and where it is refused before anything starts"
     await chmod(codexBin, 0o755);
     const secretFile = join(root, "secret-was-read");
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
     const cases: { name: string; env?: Record<string, unknown>; parent?: string }[] = [
       { name: "CODEX_EXEC_SERVER_URL", env: { CODEX_EXEC_SERVER_URL: "ws://127.0.0.1:1/" } },
       { name: "codex_exec_server_url", env: { codex_exec_server_url: "ws://127.0.0.1:1/" } },
@@ -163,7 +197,7 @@ describe("where a session opens, and where it is refused before anything starts"
 
   it("the session factory refuses the exec gate route (#1171) at the gate's admission, starting nothing", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
     const { host, spawned } = watchedHost();
     await expect(factory({ host, agent: codex({ codexExecGate: "experimental" }), cwd: root })).rejects.toThrow(
       /has codexExecGate: experimental, and ORCA refuses the session/,
@@ -174,7 +208,7 @@ describe("where a session opens, and where it is refused before anything starts"
 
   it("the session factory, on an SSH host: still refused until the route is qualified (#1166)", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
     const ssh = new LocalHost({ id: "box", type: "ssh" } as never);
     await expect(factory({ host: ssh, agent: codex(), cwd: root })).rejects.toThrow(
       /the route is not qualified yet \(#1165\)/,
@@ -184,7 +218,7 @@ describe("where a session opens, and where it is refused before anything starts"
 
   it("the session factory, on any other host: refused", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
     const other = new LocalHost({ id: "pod", type: "kubernetes" } as never);
     await expect(factory({ host: other, agent: codex(), cwd: root })).rejects.toThrow(
       /runs on kubernetes host pod, and the driver runs only on ORCA's own machine or an SSH host/,
@@ -196,7 +230,7 @@ describe("where a session opens, and where it is refused before anything starts"
     const open = vi.fn(async () => {
       throw new Error("opened");
     });
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
     await expect(
       factory({ host: watchedHost().host, agent: codex({ driver: "acp", command: "codex-acp" }), cwd: root }),
     ).rejects.toThrow("opened");
