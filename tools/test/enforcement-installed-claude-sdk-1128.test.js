@@ -97,11 +97,27 @@ const sha256 = (data) => createHash("sha256").update(data).digest("hex");
  * entry the row lists must have one; the agreement test below holds them together.
  */
 const PROBES = {
-  "Remote sessions over SSH": {
-    how: "the session factory refuses a driver: claude-agent-sdk session on an SSH host before any agent starts",
-    async run(live, world) {
-      const ssh = { id: "remote", spec: { id: "remote", type: "ssh" } };
-      await expect(live.openSession(world, { host: ssh })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+  "Remote sessions over SSH while the hook is on": {
+    how: "the session factory refuses nativeToolHook: experimental for a driver: claude-agent-sdk session on an SSH host (the bundle's own SshHost, which opens no connection) before any agent starts",
+    async run(live, world, factory) {
+      // The factory takes SSH only for its own SshHost class, so the probe builds one from the
+      // same bundle. Nothing connects: the SFTP side is off, and the refusal comes before any
+      // command runs. The error is the hook-on-SSH refusal, not the generic host refusal.
+      const ssh = new factory.SshHost(
+        factory.HostSpecSchema.parse({
+          id: "remote",
+          type: "ssh",
+          host: "invalid",
+          sshBinary: "orca-no-such-ssh-binary",
+        }),
+        { sftp: false },
+      );
+      await expect(live.openSession(world, { host: ssh })).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+        message: expect.stringMatching(
+          /has nativeToolHook: experimental, which ORCA applies only to agents on its own machine; it runs on ssh host remote/,
+        ),
+      });
     },
   },
   "A Claude Code other than the pinned one": {
@@ -289,7 +305,7 @@ describe.skipIf(CLAUDE === undefined || process.platform !== "linux")("installed
     it(`uncovered route refused: ${name}`, async () => {
       const world = await realWorld();
       try {
-        await PROBES[name].run(live, world);
+        await PROBES[name].run(live, world, factory);
         receipt.uncoveredRoutes.push({ route: name, result: "refused", how: PROBES[name].how });
       } finally {
         await world.dispose();
