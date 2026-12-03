@@ -144,16 +144,18 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `inputs.answer`      | Answer one open gate or permission ask, once.                              |
 | `permissions.grant`  | Answer a permission ask with `always`, which writes a standing rule; save a plain-language rule (`permissions.saveJudgedRule`, with `config.write` and `config.read`). |
 | `claims.release`     | Release a work-item claim.                                                 |
-| `plan.read`          | The plan reads; `plan.changed`.                                            |
-| `plan.write`         | Waive dependencies, decide and reopen decisions, update risks.             |
+| `plan.read`          | The plan reads; `plan.changed`. Per plan for a plan-scoped principal.      |
+| `plan.write`         | Waive dependencies, decide and reopen decisions, update risks. Per plan for a plan-scoped principal. |
 | `agents.read`        | Agent health; `agent.changed`; `agents.detect`, which looks for a preset's or a configured agent's command on the daemon's machine without running one or returning its path (#1370). |
 | `agents.ping`        | Spawn an agent to perform a handshake.                                     |
-| `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`. |
+| `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`; `remotes.binding`; `remotes.tailnetBinding`. |
 | `config.write`       | `config.set` (also requires `config.read`), `config.apply`, `remotes.enroll` (#1206).                               |
 | `daemon.maintenance` | The update coordinator's admission control.                                |
 | `secrets.use`        | The principal's runs may receive values for the references its `secrets` grant names (#336). |
 | `capabilities.use`   | The principal's runs may be given the catalog MCP servers and skills its `capabilities` grant names (#337). |
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
+| `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -180,13 +182,44 @@ A **resource scope** limits which resources those permissions apply to:
   only these workflows, and may see only runs whose root run belongs to one of them.
 - `runs`: `"all"`, or `"owned"`, which limits the principal to runs it started itself and
   their descendants.
+- `plans` (#366): `"*"` (the default, and what a record without the field means) or a list of
+  plan ids or keys. The plan methods answer only for these plans.
 
-A scope that is anything other than `{ workflows: "*", runs: "all" }` is **restricted**. A
-restricted principal can never hold the workspace-wide permissions (`permissions.grant`,
-`plan.*`, `agents.*`, `config.*`, `daemon.maintenance`, `secrets.read`). Each of them would reveal or change
-something the scope hides: the plan links runs across owners, agent health names claimed
-work, and the configuration lists everything. `issue` rejects such a credential, and the
-permission check rejects it again at call time.
+A scope that is anything other than `{ workflows: "*", runs: "all" }` with every plan is
+**restricted**. A restricted principal can never hold the workspace-wide permissions
+(`permissions.grant`, `plan.*`, `agents.*`, `config.*`, `daemon.maintenance`, `secrets.read`).
+Each of them would reveal or change something the scope hides: the plan links runs across
+owners, agent health names claimed work, and the configuration lists everything. `issue`
+rejects such a credential, and the permission check rejects it again at call time.
+
+The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
+and they apply to the plan methods below for those plans only:
+
+- `plans.list` lists only the plans in scope. Every other plan method checks the plan it
+  names, by id or key, before the model reads anything; a plan outside the scope gets the same
+  `PLAN_NOT_FOUND` a plan that does not exist gets, whether it was named by id or by key.
+- A visible plan's views leave out the ids of runs the principal could not read itself, which
+  takes `runs.read` and the run in its run scope (so a principal without `runs.read`, plan-scoped
+  or not, sees no run ids in a plan): `items.list` omits an item's `runId` and `claim`, `journal.list`
+  removes `runId` fields from entries, origins and payloads and replaces the id in summaries
+  with `(hidden run)`, and `schedule.explain` leaves out what a hidden run is waiting on. The
+  plan's own structure (items, dependencies, risks, decisions) is shown in full; access is per
+  plan, not per item. Entries and journal cursors are never dropped.
+- `plan.changed` is delivered only for plans in scope.
+- Nothing else accepts the plan grants from such a principal: request submission, starting a
+  run linked to a request or work item, and the operator `requests` and `items` collections
+  still need the workspace-wide grants.
+
+`orca auth issue --plan-scope <id or key>` (repeatable) issues such a credential and adds
+`plan.read` and `plan.write`. It fits the `client` preset: the other presets carry
+workspace-wide grants, which a plan-scoped credential cannot hold. A plan list does not narrow runs:
+a principal with `runs: "all"` and every workflow still reads runs as an unrestricted one does,
+but it holds no other workspace-wide grant.
+
+A plan-scoped record keeps its plan grants in `planPermissions`, beside `scope.plans`, not in
+`permissions`. A daemon from before #366 drops both fields, so after a rollback the credential
+holds no plan grant at all rather than one over every plan; its other grants and every other
+credential read as they did.
 
 Presets are expanded into the record at issue time:
 
@@ -293,27 +326,41 @@ that the two match. A method that is missing from the table is refused with
 | `config.set` | `config.write` | additionally config.read; workspace-wide unredacted Save/validation receipt | mutation |
 | `permissions.saveJudgedRule` | `permissions.grant` | additionally config.write and config.read (its answer, duplicate included, says whether an equal rule is on file, its place and its end); workspace-wide; appends one plain-language rule to the sidecar under its lock, all three rechecked before the write | mutation |
 | `config.apply` | `config.write` | workspace-wide | mutation |
-| `plans.list` | `plan.read` | workspace-wide | — |
-| `plan.get` | `plan.read` | workspace-wide | — |
-| `items.list` | `plan.read` | workspace-wide | — |
-| `schedule.get` | `plan.read` | workspace-wide | — |
-| `schedule.explain` | `plan.read` | workspace-wide | — |
-| `dependencies.list` | `plan.read` | workspace-wide | — |
-| `risks.list` | `plan.read` | workspace-wide | — |
-| `decisions.list` | `plan.read` | workspace-wide | — |
-| `journal.list` | `plan.read` | workspace-wide | — |
-| `dependencies.waive` | `plan.write` | workspace-wide | decision |
-| `decisions.decide` | `plan.write` | workspace-wide | decision |
-| `decisions.reopen` | `plan.write` | workspace-wide | decision |
-| `risks.update` | `plan.write` | workspace-wide | decision |
-| `agents.list` | `agents.read` | workspace-wide | — |
+| `plans.list` | `plan.read` | filtered to the plan scope | — |
+| `plan.get` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `items.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `schedule.get` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `schedule.explain` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `dependencies.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `risks.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `decisions.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `journal.list` | `plan.read` | the plan (`planId`, id or key) in the plan scope; run ids outside the run scope withheld | — |
+| `dependencies.waive` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
+| `decisions.decide` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
+| `decisions.reopen` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
+| `risks.update` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
+| `agents.list` | `agents.read` | workspace-wide; with the `tailnet-hosts` flag on and only for a caller that also holds `config.read` (rechecked against its current credential), also each remote pool's member ids and names, whether each is draining, the session cap learned from it and the slots held on each remote (`pools`, `sessionSlots.inUse.remotes`, #1237), never a destination or credential; without `config.read` the result has neither field | — |
 | `agents.ping` | `agents.ping` | workspace-wide | mutation |
 | `agents.detect` | `agents.read` | workspace-wide; takes preset ids or configured agent ids only (an unknown id is refused before any file is looked at), resolves and stats the command the daemon already knows, reads at most an 8-byte header, runs nothing and returns no path (#1370) | — |
 | `secrets.list` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `secrets.check` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `judge.status` | `config.read` | workspace-wide; the caller's own grants; never a key or value | — |
 | `remotes.list` | `config.read` | workspace-wide; the active configuration's delegation remotes with their pinned fingerprints and enrollment record (credential id only, never a token) (#1206) | — |
-| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orca remote enroll` (#1206); the audit target is the remote `id` only | mutation |
+| `remotes.binding` | `config.read` | workspace-wide; one remote as it resolves now and an opaque hash over its entry, credential file, credential id, enrollment record and pins (never a token); `remotes.enroll` with it as `expect` refuses a remote that changed since, before contacting it (#1229) | — |
+| `remotes.tailnetBinding` | `config.read` | as `remotes.binding`, plus the tailnet node ID and name a remote is bound to (2.21, `tailnet-hosts` flag only); the only read a bound remote is reviewed through: `remotes.binding`, and `remotes.enroll` without `expect`, refuse one (reason `tailnet-bound`) (#1229) | — |
+| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orca remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); the audit target is the remote `id` only | mutation |
+| `memory.list` | `memory.read` | workspace-wide; only with the `project-memory` flag on; shared entries and the caller's own person's, decided from the exact credential (memory-people.ts); another person's entries are never listed (#1397) | — |
+| `memory.get` | `memory.read` | as `memory.list`; another person's entry answers not found (#1397) | — |
+| `memory.add` | `memory.write` | flag on; absent on `--read-only`; the daemon owner's entry is active with trust `stated`, anyone else's is a shared proposal; the place is named by kind and filled in from the workspace identity and its configured `memory.repo`; redacted with the configured secrets; the audit target names no text (#1397) | mutation |
+| `memory.supersede` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an entry they may change; the audit target is the replaced entry `id` (#1397) | mutation |
+| `memory.pin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only; the reason is redacted like text; the audit target is the entry `id` (#1397) | mutation |
+| `memory.unpin` | `memory.write` | as `memory.pin` (#1397) | mutation |
+| `memory.forget` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only; a tombstone then a purge of the entry's text, idempotent; answers where copies may remain; the audit target is the entry `id` (#1397) | mutation |
+| `memory.digest` | `memory.read` | as `memory.list`; what the admission policy made active in a period and the proposals waiting, of shared entries and the caller's person's own only (#1403); for a person, the notes the promotion policy suggests they pin (#1404) | — |
+| `memory.accept` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over a proposal that is theirs or shared; active with trust `confirmed`, the person recorded, replacing the note it names; optional wording redacted with the configured secrets; the audit target is the entry `id` (#1403) | mutation |
+| `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
+| `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
+| `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -359,8 +406,9 @@ that moment, before it is written to the socket:
 | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `input.invalidated`, `event.appended` | `runs.read`, and the run visible                       |
 | `agent.changed`                                                                                | `agents.read`                                          |
 | `config.changed`                                                                               | `config.read`                                          |
-| `plan.changed`                                                                                 | `plan.read`                                            |
+| `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
+| `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 ## Resource isolation
@@ -377,6 +425,19 @@ that moment, before it is written to the socket:
   The code, message and details are identical. Lists come back empty rather than refused. A
   subscription to an invisible run succeeds with `replayed: 0` and delivers nothing.
   `WORKFLOW_NOT_FOUND` omits the `known` list for a principal with a workflow allowlist.
+- **Restricted lists are filtered before they are read (#367).** For a principal whose scope
+  is restricted, `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list`
+  are filtered inside the read model, by the same root rule, before a run's log is read and
+  before anything is counted or paged. The guard keeps each run's workflow, parent and
+  dry-run flag in memory, learned from the run's `run.created` line, so once a run is known a
+  restricted list reads only the logs of the runs its caller can see (an `inputs.list` naming
+  a run it cannot see reads nothing). Every run let through is judged again once the rows are
+  built, against one read of ownership; if ownership changed meanwhile, the list is read
+  again, and after three tries the call fails closed with a retryable `RUN_STATE` that returns
+  nothing it read. A store-wide
+  `artifacts.list` leaves out dry runs' artifacts, as it did before; asked for by run, they
+  are listed. Only a method table that never applies the scope is filtered after the fact, as
+  before: slower, never wider.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from
   a caller-supplied path.
@@ -491,6 +552,58 @@ location / {
 
 Bind the daemon to an interface only the proxy can reach, and list the proxy's address,
 for example `trustedProxies: ["10.0.0.10"]`.
+
+### Tailnet ingress, behind `tailscale serve` (Linux)
+
+A client that cannot use SSH can reach a daemon over the owner's own tailnet through a
+**second, opt-in listener** on a Unix socket (#1644; design in
+[research/tailnet-https-ingress.md](research/tailnet-https-ingress.md)). The loopback
+listener above is unchanged. `tailscale serve` terminates TLS on the host and proxies to the
+socket: `tailscale serve --bg --https=443 [--accept-app-caps <name>] unix:<socket>`.
+
+`startDaemon({ tailnetIngress: { socketPath, appCapability? } })` opens it. It refuses to start
+unless:
+
+- the daemon uses token authentication (never `loopback-unauthenticated`), and the host is Linux;
+- the socket's directory already exists, is a real directory (not a symlink) owned by the
+  daemon's user with mode `0700`, and every directory above it is owned by that user or root
+  and not writable by others (a root-owned sticky directory such as `/tmp` is allowed);
+- the socket path is free, or holds a socket of the daemon's user that no longer accepts
+  connections (left by a killed daemon), which is removed. A file, a symlink, a live socket
+  or another user's socket is never replaced.
+
+The socket is created with mode `0600`. Requests on it pass these rules instead of the
+trusted-proxy and loopback `Host` rules (serve sends `Host: localhost` to a Unix backend):
+
+| Rule | Refused as (audit reason) |
+| --- | --- |
+| `X-Forwarded-Proto` must be `https`. Serve sets it only over TLS and strips client copies. | 403 `ingress-not-https` |
+| A `Tailscale-Funnel-Request` header (public internet through Funnel) is refused. | 403 `ingress-funnel` |
+| With `appCapability` set, `Tailscale-App-Capabilities` must be a JSON object holding that capability. Serve writes it only with `--accept-app-caps`, from the tailnet policy, and strips client copies. | 403 `ingress-app-capability` |
+| `Origin`, no credential in the URL, and a valid bearer credential, as on every listener. | as above |
+
+`X-Forwarded-For` (the tailnet peer's address, set by serve) is the audit record's `remote`.
+Tailscale identity is never an ORCA principal: the credential is the only identity, and the app
+capability only narrows which tailnet devices may try.
+
+Only root (tailscaled) and the daemon's own user can connect to the socket. A process running
+as the daemon's user can also forge serve's headers on it; it can already read
+`local-client.token`, so this adds no exposure.
+
+From a shell: `orca serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
+(with the incubating `tailnet-hosts` flag). It refuses to start unless token authentication is
+on and the running `tailscaled` (the process that terminates HTTPS) is a vetted release build,
+with the CLI on the same release. Both are read with `tailscale version --daemon --json` from the
+CLI's fixed install path; a daemon that does not answer, a development or unrecognized build, or
+a CLI and daemon on different releases refuse. Once listening it prints the one root command that points serve at
+the socket, `sudo /usr/bin/tailscale serve --bg --https=443 [--accept-app-caps=<name>]
+unix:<socket>`, and warns when the tailnet lists no HTTPS certificate domain yet. ORCA never
+runs serve itself and never edits tailnet policy.
+
+The daemon itself does not check the Tailscale release; `orca serve` does. Serve's Unix-socket backends and app-capability forwarding had security
+fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailscale 1.104.4, and
+the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
+this route: serve does not proxy to Unix sockets there.
 
 ## Audit
 

@@ -7,6 +7,7 @@ import {
   OrcaError,
   applyMemoryEvent,
   memoryEntries,
+  redactMemoryEvent,
   reduceMemory,
   type MemoryEntryInput,
   type MemoryEvent,
@@ -323,4 +324,149 @@ describe("replaying a valid journal", () => {
       expect(Object.keys(whole.entries).length + Object.keys(whole.forgotten).length).toBeGreaterThan(0);
     },
   );
+});
+
+// ------------------------------------------------------------ purge (#1394)
+
+/** Every event about `entryId` that carries its content, purged; the rest as they were. */
+const purge = (events: readonly MemoryEvent[], entryId: string) =>
+  events.map((event) => redactMemoryEvent(event, entryId, "2026-12-02T00:00:00.000Z") ?? event);
+
+describe("a purged journal", () => {
+  it("keeps no content of the forgotten entry, and replays to the same state however it is batched", () => {
+    let purgedSome = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const events = validJournal(seed, 80);
+      const whole = reduceMemory(events);
+      let purged = events;
+      for (const id of Object.keys(whole.forgotten)) purged = purge(purged, id);
+      for (const id of Object.keys(whole.forgotten)) {
+        const text = JSON.stringify(purged);
+        expect(text).not.toContain(`"text of ${id}"`);
+        for (const event of purged) {
+          const json = JSON.stringify(event);
+          if (event.type === "memory.redacted") expect(json).not.toMatch(/"reason"|"text"|"sources"|"topic"/);
+          if (json.includes(`"${id}"`) && event.type !== "memory.redacted")
+            expect([
+              "memory.activated",
+              "memory.confirmed",
+              "memory.superseded",
+              "memory.forgotten",
+              "memory.added",
+            ]).toContain(event.type);
+        }
+      }
+      expect(purged.map((e) => [e.id, e.seq, e.at, e.origin])).toEqual(
+        events.map((e) => [e.id, e.seq, e.at, e.origin]),
+      );
+      expect(reduceMemory(purged)).toEqual(whole);
+      const r = random(seed * 104729);
+      let state: MemoryState = EMPTY_MEMORY_STATE;
+      for (let at = 0; at < purged.length;) {
+        const size = 1 + r.int(12);
+        state = reduceMemory(purged.slice(at, at + size), deepFreeze(state));
+        at += size;
+      }
+      expect(state).toEqual(whole);
+      purgedSome += purged.filter((e) => e.type === "memory.redacted").length;
+    }
+    expect(purgedSome).toBeGreaterThan(0);
+  });
+
+  it("holds a purged entry as a placeholder until its forget, never as an entry a reader gets", () => {
+    const events = journal([
+      add("mem_1", { text: "the secret recipe", status: "active" }),
+      { type: "memory.marked-stale", origin: person, payload: { entryId: "mem_1", reason: "the secret recipe moved" } },
+      {
+        type: "memory.level-moved",
+        origin: person,
+        payload: { entryId: "mem_1", from: "L1", to: "L2", reason: "secret" },
+      },
+      add("mem_2", { supersedes: ["mem_1"] }, person),
+      { type: "memory.forgotten", origin: person, payload: { entryId: "mem_1" } },
+    ]);
+    const purged = purge(events, "mem_1");
+    expect(purged.map((e) => e.type)).toEqual([
+      "memory.redacted",
+      "memory.redacted",
+      "memory.redacted",
+      "memory.added",
+      "memory.forgotten",
+    ]);
+    expect(JSON.stringify(purged)).not.toMatch(/secret/);
+    const middle = reduceMemory(purged.slice(0, 4));
+    expect(memoryEntries(middle).map((e) => e.id)).toEqual(["mem_2"]);
+    expect(middle.placeholders.mem_1).toMatchObject({ status: "superseded", supersededBy: "mem_2", level: "L2" });
+    const end = reduceMemory(purged);
+    expect(end).toEqual(reduceMemory(events));
+    expect(end.placeholders).toEqual({});
+    expect(end.entries.mem_2!.supersedes).toEqual(["mem_1"]);
+  });
+
+  it("still checks what the redacted events say", () => {
+    const events = purge(
+      journal([
+        add("mem_1", { owner: { kind: "user", principal: "casey" } }),
+        add("mem_2", { copyOf: "mem_1" }, person, "casey"),
+        { type: "memory.forgotten", origin: person, payload: { entryId: "mem_2" } },
+      ]),
+      "mem_2",
+    );
+    expect(reduceMemory(events).entries.mem_1!.copies).toEqual(["mem_2"]);
+    const tampered = structuredClone(events);
+    const second = tampered[1]!;
+    if (second.type !== "memory.redacted" || second.payload.was !== "memory.added") throw new Error("not redacted");
+    delete second.payload.ownerApprovedBy;
+    expect(refusal(() => reduceMemory(tampered))).toMatch(/needs casey's OK/);
+  });
+
+  it("leaves events about other entries, and events already redacted, alone", () => {
+    const [one, two] = journal([add("mem_1"), add("mem_2")]);
+    expect(redactMemoryEvent(two!, "mem_1", "t")).toBeUndefined();
+    const redacted = redactMemoryEvent(one!, "mem_1", "t")!;
+    expect(redactMemoryEvent(redacted, "mem_1", "later")).toBeUndefined();
+    expect(MemoryEventSchema.parse(redacted)).toEqual(redacted);
+  });
+});
+
+describe("admitting a proposal (#1403)", () => {
+  const policy: MemoryOrigin = { kind: "policy", policy: "admission-v1", runId: "run_c" };
+  const proposals = () =>
+    reduceMemory(
+      journal([
+        add("mem_old", { status: "active" }, person),
+        add("mem_new", { status: "proposed", replaces: "mem_old" }),
+        add("mem_plain", { status: "proposed" }),
+      ]),
+    );
+  const activate = (state: MemoryState, entryId: string, origin: MemoryOrigin) =>
+    applyMemoryEvent(state, journal([{ type: "memory.activated", origin, payload: { entryId } }], state.nextSeq)[0]!);
+
+  it("by a person: active and confirmed, and the note it names is replaced only now", () => {
+    const before = proposals();
+    expect(before.entries["mem_old"]).toMatchObject({ status: "active" });
+    const after = activate(before, "mem_new", person);
+    expect(after.entries["mem_new"]).toMatchObject({ status: "active", trust: "confirmed", supersedes: ["mem_old"] });
+    expect(after.entries["mem_new"]!.replaces).toBeUndefined();
+    expect(after.entries["mem_old"]).toMatchObject({ status: "superseded", supersededBy: "mem_new" });
+  });
+
+  it("by a policy: active, and still only inferred", () => {
+    const after = activate(proposals(), "mem_plain", policy);
+    expect(after.entries["mem_plain"]).toMatchObject({ status: "active", trust: "inferred" });
+  });
+
+  it("refuses to replace a note that is no longer active", () => {
+    const state = applyMemoryEvent(
+      proposals(),
+      journal([{ type: "memory.marked-stale", origin: person, payload: { entryId: "mem_old", reason: "x" } }], 3)[0]!,
+    );
+    // Stale may still be replaced.
+    expect(activate(state, "mem_new", person).entries["mem_old"]!.status).toBe("superseded");
+    const gone = applyMemoryEvent(
+      proposals(),
+      journal([{ type: "memory.forgotten", origin: person, payload: { entryId: "mem_old" } }], 3)[0]!,
+    );
+    expect(refusal(() => activate(gone, "mem_new", person))).toMatch(/mem_old was forgotten/);
+  });
 });

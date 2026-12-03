@@ -12,70 +12,12 @@
  */
 import type { JSX } from "react";
 import type { HostRepositoryView } from "../../../src/daemon-connection.js";
+import { workspacePlan } from "@orca/protocol";
 import { Button, Text } from "../ui/index.js";
-import type { EditIntent } from "./structured-form/contracts.js";
 import { useServerReport } from "./server-report.js";
 
-/** What using `repository` as the workspace does to the draft. */
-export type WorkspacePlan =
-  { kind: "use" | "allow"; edits: EditIntent[] } | { kind: "current" } | { kind: "conflict"; reason: string };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
-
-/** Whether `allowed` (full refs, or prefixes ending in `/*`) lets a delegated run name `ref`. */
-function allows(allowed: readonly unknown[], ref: string): boolean {
-  return allowed.some(
-    (entry) =>
-      typeof entry === "string" && (entry === ref || (entry.endsWith("/*") && ref.startsWith(entry.slice(0, -1)))),
-  );
-}
-
-/**
- * The edits that make the draft's workspace the pushed checkout. With no workspace: the whole
- * `workspace:` block. With a `git-worktree` workspace on this checkout, on this host, fetching
- * from `origin`: only the pushed branches it does not allow yet, added to `allowedRefs`. Anything else is the person's
- * own workspace and is left alone, with the reason.
- */
-export function workspacePlan(draft: unknown, repository: HostRepositoryView): WorkspacePlan {
-  const settings = repository.workspace;
-  if (!settings)
-    return { kind: "conflict", reason: repository.problem ?? "There are no workspace settings for its checkout." };
-  const workspace = isRecord(draft) ? draft.workspace : undefined;
-  if (workspace === undefined || workspace === null)
-    return { kind: "use", edits: [{ kind: "set", path: ["workspace"], value: { ...settings } }] };
-  const conflict = (why: string): WorkspacePlan => ({
-    kind: "conflict",
-    reason: `This configuration already has a workspace ${why}. Change it in the form to work in ${repository.name}.`,
-  });
-  if (!isRecord(workspace)) return conflict("that is not a map");
-  if (workspace.provider !== "git-worktree") return conflict("that is not a git worktree workspace");
-  if (workspace.repo !== settings.repo)
-    return conflict(typeof workspace.repo === "string" ? `in ${workspace.repo}` : "in another repository");
-  if (workspace.hostId !== undefined && workspace.hostId !== "local") return conflict("on another host");
-  // Delegated refs are fetched from `fetchRemote`: the pushed branches are allowed only where
-  // they are fetched from what was pushed, the checkout's `origin`.
-  if (workspace.fetchRemote !== undefined && workspace.fetchRemote !== settings.fetchRemote)
-    return conflict(
-      typeof workspace.fetchRemote === "string"
-        ? `that fetches delegated refs from ${workspace.fetchRemote}, not from what was pushed`
-        : "whose fetchRemote is not a remote name",
-    );
-  const allowed = workspace.allowedRefs;
-  if (allowed !== undefined && !Array.isArray(allowed)) return conflict("whose allowedRefs is not a list");
-  const missing = (settings.allowedRefs ?? []).filter((ref) => !allows(allowed ?? [], ref));
-  if (!missing.length) return { kind: "current" };
-  if (!allowed) return { kind: "allow", edits: [{ kind: "set", path: ["workspace", "allowedRefs"], value: missing }] };
-  return {
-    kind: "allow",
-    edits: missing.map((ref, i) => ({
-      kind: "insert" as const,
-      path: ["workspace", "allowedRefs"],
-      index: allowed.length + i,
-      value: ref,
-    })),
-  };
-}
+// The plan is the protocol's, so the zero-touch setup (#1233) writes exactly what this offers.
+export { workspacePlan, type WorkspacePlan } from "@orca/protocol";
 
 export function HostRepositoriesSection(): JSX.Element | null {
   const { studio, profile, report, stillCurrent } = useServerReport((profiles) => profiles.hostRepositories);

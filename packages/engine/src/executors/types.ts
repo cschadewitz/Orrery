@@ -79,6 +79,18 @@ export interface StepContext {
   readonly humanInput: HumanInputPort;
   /** Long-term plan: dependencies, risks, decisions, schedule. */
   readonly plan: PlanService;
+  /**
+   * This step's project memory brief (#1396), composed when called; absent with project memory
+   * off. Only `runAgentTurn` asks for it: memory never reaches conditions, routing or inputs.
+   */
+  readonly memoryBrief?: (() => Promise<import("@orca/core").MemoryBrief | undefined>) | undefined;
+  /**
+   * The `memory` configuration this run was admitted under (the generation it was pinned to), or
+   * `undefined` for a run outside any generation. For a node that must not act wider than its
+   * admission, alongside the live configuration (consolidation, #1402).
+   */
+  readonly admittedMemory?:
+    (() => { readonly memory?: import("@orca/core").OrcaConfig["memory"] } | undefined) | undefined;
 
   /** Append an event for this run (id/seq/at assigned by the store). */
   emit<E extends OrcaEventInput>(event: Omit<E, "runId">): Promise<void>;

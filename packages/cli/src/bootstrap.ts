@@ -11,7 +11,7 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults } from "@orca/core";
+import { admissionRetryFaults, releaseAssets } from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
@@ -30,7 +30,7 @@ import {
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { readFile, stat, realpath } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -49,6 +49,7 @@ import {
   nativeToolHookSession,
   sweepHookTelemetrySpools,
   openAcpSession,
+  ownMemoryLaunch,
   withProviderGuards,
   permissionPolicyPath,
   type AgentSession,
@@ -59,6 +60,7 @@ import {
 } from "@orca/agents";
 import {
   consoleLogger,
+  featureEnabled,
   literalEnv,
   loadTemplates,
   loadWorkflows,
@@ -84,6 +86,7 @@ import {
   Orchestrator,
   PausingHumanInput,
   PlanService,
+  type MemoryService,
   ProgramService,
   type HumanInputPort,
   type OrcaPlugin,
@@ -97,7 +100,7 @@ import {
   type PluginRestorationIdentityVerifier,
 } from "@orca/engine";
 import { KeplerTaskWorkspaceProvider } from "@orca/integrations";
-import { delegatingSessionFactory, RemoteCapacity, validateRemotes } from "@orca/daemon";
+import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orca/daemon";
 import {
   fileStores,
   holdStoreWriter,
@@ -188,6 +191,8 @@ export interface OrcaApp {
   checkpointAdmissions?: CheckpointAdmissionService | undefined;
   submissionAuthority?: SubmissionAuthority | undefined;
   plan: PlanService;
+  /** Project memory's one writer (#1395); set by `orca serve`, and only with `project-memory` on. */
+  memory?: MemoryService | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;
@@ -204,6 +209,8 @@ export interface OrcaApp {
    * behalf, such as enrolling a remote (#1206), require it to be still held.
    */
   firstRunWriter?: FirstRunWriterHold | undefined;
+  /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
+  remoteCapacity?: RemoteCapacity | undefined;
 }
 
 export async function findConfig(cwd: string): Promise<string | undefined> {
@@ -355,7 +362,28 @@ export function makeSessionFactory(
       () => undefined,
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
-    const bound = { ...options, permissionFiles, protectedPaths };
+    // The agent's own memory (#1399): set only with project memory on, and only in an agent
+    // ORCA starts itself. Its variables go on the session's overrides, so ORCA's hook below
+    // builds on them.
+    const memory =
+      options.agent.type === "acp" && featureEnabled("project-memory")
+        ? ownMemoryLaunch({
+            agent: options.agent,
+            mode: options.agent.ownMemory ?? "off",
+            local: options.host.spec.type === "local",
+            env: options.env,
+            daemonEnv: process.env,
+          })
+        : undefined;
+    const bound = {
+      ...options,
+      permissionFiles,
+      protectedPaths,
+      ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),
+    };
+    const memoryMeta = (inner: OpenSessionOptions["sessionMeta"]) => (memory ? memory.sessionMeta(inner) : inner);
+    const recorded = (session: AgentSession): AgentSession =>
+      memory ? Object.assign(session, { ownMemory: memory.record() }) : session;
     // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
     // for now, with the reasons. Nothing falls back to the hook or to no gate.
     if (codexExecGateRequested(options.agent)) {
@@ -391,9 +419,11 @@ export function makeSessionFactory(
     if (!nativeToolHookRequested(options.agent)) {
       // Claude Code's settings sources and sandbox (#1134), when the agent asks for them.
       const sessionMeta = modePin.sessionMeta(
-        claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, bound.sessionMeta),
+        memoryMeta(
+          claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, bound.sessionMeta),
+        ),
       );
-      return modePin.guard(await guarded({ ...bound, sessionMeta }));
+      return recorded(await modePin.guard(await guarded({ ...bound, sessionMeta })));
     }
     // `on` waits for a guard-qualified hook; only the explicit `experimental` installs this one.
     const unqualified = nativeToolHookNotQualified(options.agent);
@@ -407,7 +437,7 @@ export function makeSessionFactory(
           `ORCA refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
         { agentId: options.agent.id, host: options.host.spec.id },
       );
-    const agentEnv = { ...process.env, ...literalEnv(options.agent.env), ...(options.env ?? {}) };
+    const agentEnv = { ...process.env, ...literalEnv(options.agent.env), ...(bound.env ?? {}) };
     const installed = nativeToolHookSession({
       agentId: options.agent.id,
       permissions: options.agent.permissions,
@@ -454,9 +484,11 @@ export function makeSessionFactory(
     try {
       session = await guarded({
         ...bound,
-        env: { ...(options.env ?? {}), ...hookEnv },
+        env: { ...(bound.env ?? {}), ...hookEnv },
         sessionMeta: modePin.sessionMeta(
-          claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, installed.sessionMeta),
+          memoryMeta(
+            claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, installed.sessionMeta),
+          ),
         ),
         admission,
         // Claude Code would start its MCP servers itself, before ORCA has admitted the runtime
@@ -520,7 +552,7 @@ export function makeSessionFactory(
     // The engine drains it while the session runs (#1000); `cleanup` reads it a last time.
     const telemetry = installed.telemetry();
     if (telemetry !== undefined) Object.defineProperty(session, "hookTelemetry", { value: telemetry });
-    return modePin.guard(session);
+    return recorded(await modePin.guard(session));
   };
 }
 
@@ -874,6 +906,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     plan,
     logger,
     remoteSessionCap: (remoteId) => remoteCapacity.cap(remoteId),
+    // A pool step's earlier attempt went to one member; its receipt says which (#1237).
+    delegatedMember: receiptMember(resolve(configDir, config.storeDir, "delegations")),
     // An ephemeral bootstrap deliberately gets none: it is a one-shot over in-memory stores
     // (`orca agent ping`), and standing grants a workspace recorded for its real runs are
     // durable workspace state of exactly the kind `ephemeral` means to leave alone.
@@ -1008,6 +1042,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   return {
     config,
     generations,
+    remoteCapacity,
     submissionAuthority: submission?.authority,
     retryClaims,
     retryClaimStore,
@@ -1120,16 +1155,5 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
-/** Resolve shipped paths once; a running process never follows the moving release pointer. */
-export async function releaseAssets(
-  config: Pick<OrcaConfig, "templates" | "workflows">,
-): Promise<Pick<OrcaConfig, "templates" | "workflows">> {
-  const release = process.env.ORCA_RELEASE ? await realpath(process.env.ORCA_RELEASE) : undefined;
-  const paths = (items: string[]) =>
-    items.map((path) => {
-      if (!path.includes("${ORCA_RELEASE}")) return path;
-      if (!release) throw new Error("ORCA_RELEASE must name a concrete managed release");
-      return path.replaceAll("${ORCA_RELEASE}", release);
-    });
-  return { templates: paths(config.templates), workflows: paths(config.workflows) };
-}
+/** Shipped asset paths, resolved against the concrete release; shared with the daemon (`@orca/core`). */
+export { releaseAssets };

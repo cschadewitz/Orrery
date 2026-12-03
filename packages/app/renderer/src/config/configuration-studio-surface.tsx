@@ -24,6 +24,7 @@ import { PreferencesSection } from "./preferences-section.js";
 import { RemotesSection } from "./remotes-section.js";
 import { HostAgentsSection } from "./host-agents-section.js";
 import { HostRepositoriesSection } from "./host-repositories-section.js";
+import { HostWorkflowsSection } from "./host-workflows-section.js";
 import { StorageSection } from "./storage-section.js";
 import { DaemonRestartOffer } from "./daemon-restart-offer.js";
 import { JudgeSetup } from "./judge-setup.js";
@@ -444,6 +445,8 @@ export function ConfigurationStudioSurface({
           <HostAgentsSection />
           {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
           <HostRepositoriesSection />
+          {/* This computer's workflows, to copy to this managed server (#1235); only while connected to its profile. */}
+          <HostWorkflowsSection />
           <StorageSection />
           <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
         </Fragment>

@@ -25,6 +25,11 @@
  *   peer is refused (no direct-backend bypass) and a proxied request must say it arrived over
  *   https. Forwarded headers are believed only from a trusted proxy and are only ever used for
  *   the audit log's client address and that https check - never for identity.
+ * - **Tailnet ingress is a separate listener** (#1644, tailnet-ingress.ts). A gate built with
+ *   an ingress profile serves only the Unix socket that `tailscale serve` proxies to. It
+ *   requires token mode, `X-Forwarded-Proto: https`, refuses Funnel requests, can require an
+ *   app capability that serve forwards, and never applies the loopback `Host` rule (serve sends
+ *   `Host: localhost` to a Unix backend). The bearer credential remains the only identity.
  */
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
@@ -66,6 +71,19 @@ export interface LoopbackAuthOptions extends CommonAuthOptions {
 }
 
 export type DaemonAuthOptions = TokenAuthOptions | LoopbackAuthOptions;
+
+/** The extra rules of the tailnet ingress listener (#1644). Absent: the ordinary TCP listener. */
+export interface TailnetIngressProfile {
+  /**
+   * When set, a request must carry this capability in `Tailscale-App-Capabilities`, which
+   * `tailscale serve --accept-app-caps <name>` writes from the tailnet policy and strips from
+   * client input. An extra gate on which tailnet devices may try; never an identity.
+   */
+  appCapability?: string | undefined;
+}
+
+/** Tailscale's app capability names are `<domain>/<path>`; the domain is the owner's. */
+const APP_CAPABILITY = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\/[A-Za-z0-9._~/-]+$/;
 
 export class DaemonSecurityError extends Error {
   override readonly name = "DaemonSecurityError";
@@ -121,6 +139,15 @@ export function validateDeployment(
     );
 }
 
+/** Refuse an ingress listener the policy cannot carry, before its socket is opened. */
+export function validateIngress(auth: DaemonAuthOptions, profile: TailnetIngressProfile): void {
+  if (auth.mode !== "token") throw new DaemonSecurityError("the tailnet ingress listener needs token authentication");
+  if (profile.appCapability !== undefined && !APP_CAPABILITY.test(profile.appCapability))
+    throw new DaemonSecurityError(
+      `app capability '${profile.appCapability}' is not a '<domain>/<name>' capability name`,
+    );
+}
+
 export type Admission =
   | { ok: true; principal: Principal; credentialId?: string | undefined; meta: RequestMeta }
   | { ok: false; status: 400 | 401 | 403; error: ProtocolError; meta: RequestMeta };
@@ -141,8 +168,10 @@ export class TransportGate {
     private readonly auth: DaemonAuthOptions,
     host: string,
     private readonly authorizer: Authorizer,
+    private readonly ingress?: TailnetIngressProfile,
   ) {
     validateDeployment(auth, host);
+    if (ingress) validateIngress(auth, ingress);
     this.trusted = new Set(auth.mode === "token" ? (auth.trustedProxies ?? []) : []);
     this.origins = new Set(auth.allowedOrigins ?? []);
     this.loopbackBind = isLoopbackAddress(host);
@@ -154,6 +183,7 @@ export class TransportGate {
 
   /** Decide who this request is, or why it is refused. Reads headers only - never the body. */
   admit(req: IncomingMessage, transport: RequestMeta["transport"]): Admission {
+    if (this.ingress) return this.admitIngress(req, transport, this.ingress);
     const peer = normalizePeer(req.socket.remoteAddress);
     const viaProxy = peer !== undefined && this.trusted.has(peer);
     const meta: RequestMeta = { transport, remote: peer };
@@ -182,6 +212,45 @@ export class TransportGate {
       if (!isLoopbackAddress(hostname)) return refuse(403, "AUTH_FORBIDDEN", "host-not-loopback");
     }
 
+    return this.admitCaller(req, transport, meta, refuse);
+  }
+
+  /**
+   * The tailnet ingress listener: a Unix socket only `tailscale serve` is configured to reach
+   * (the socket and its directory are the daemon user's, mode 0600 / 0700). Serve overwrites
+   * `X-Forwarded-*`, strips client-supplied `Tailscale-*` headers and sends `Host: localhost`,
+   * so the trusted-proxy and loopback `Host` rules do not apply here; these do.
+   */
+  private admitIngress(
+    req: IncomingMessage,
+    transport: RequestMeta["transport"],
+    profile: TailnetIngressProfile,
+  ): Admission {
+    const meta: RequestMeta = { transport, remote: undefined };
+    const refuse = (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => {
+      this.authorizer.denyAuthentication(meta, code, reason, credentialId);
+      return { ok: false as const, status, error: authError(code), meta };
+    };
+    const forwardedFor = (header(req, "x-forwarded-for") ?? "").split(",").pop()?.trim();
+    if (forwardedFor && isIP(forwardedFor)) meta.remote = forwardedFor;
+    if (header(req, "tailscale-funnel-request") !== undefined) return refuse(403, "AUTH_FORBIDDEN", "ingress-funnel");
+    const proto = (header(req, "x-forwarded-proto") ?? "").split(",").pop()?.trim().toLowerCase();
+    if (proto !== "https") return refuse(403, "AUTH_FORBIDDEN", "ingress-not-https");
+    if (
+      profile.appCapability !== undefined &&
+      !grantsCapability(header(req, "tailscale-app-capabilities"), profile.appCapability)
+    )
+      return refuse(403, "AUTH_FORBIDDEN", "ingress-app-capability");
+    return this.admitCaller(req, transport, meta, refuse);
+  }
+
+  /** The rules every listener shares: Origin, no credential in the URL, and the credential. */
+  private admitCaller(
+    req: IncomingMessage,
+    transport: RequestMeta["transport"],
+    meta: RequestMeta,
+    refuse: (status: 400 | 401 | 403, code: AuthFailureCode, reason: string, credentialId?: string) => Admission,
+  ): Admission {
     const origin = header(req, "origin");
     if (origin !== undefined && !this.origins.has(origin)) return refuse(403, "AUTH_FORBIDDEN", "origin-not-allowed");
 
@@ -222,4 +291,25 @@ export class TransportGate {
     if (found.length > 1) return "malformed";
     return found[0];
   }
+}
+
+/**
+ * Whether serve's `Tailscale-App-Capabilities` value grants `capability`. Serve writes a JSON
+ * object of the accepted capabilities the peer holds (RFC 2047-encoded only when it is not
+ * ASCII, which a capability name and its JSON grants never need). Anything else is refused.
+ */
+function grantsCapability(value: string | undefined, capability: string): boolean {
+  if (value === undefined || value.startsWith("=?")) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return false;
+  }
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    !Array.isArray(parsed) &&
+    Object.prototype.hasOwnProperty.call(parsed, capability)
+  );
 }

@@ -81,6 +81,14 @@
     "degraded": { "word": "degraded", "glyph": "◷", "fg": "status-waiting" },
     "down": { "word": "down", "glyph": "✕", "fg": "status-failed" }
   },
+  "hostAgentState": {
+    "unknown": { "word": "unknown", "glyph": "◌" },
+    "signed-in": { "word": "signed in", "glyph": "✓" },
+    "signed-out": { "word": "not signed in", "glyph": "▣" },
+    "sign-in-unknown": { "word": "sign-in unknown", "glyph": "◌" },
+    "not-installed": { "word": "not installed", "glyph": "⊘" },
+    "not-usable": { "word": "not usable", "glyph": "✕" }
+  },
   "stateView": {
     "empty": {
       "word": "empty",

@@ -217,7 +217,9 @@ describe("plan journal artifact-reference projections", () => {
     const credentials = new CredentialStore();
     const reader = await credentials.issue({
       principal: "planner",
-      permissions: ["plan.read"],
+      // runs.read too: without it a plan read withholds run ids (#366), and this test is about
+      // artifact references alone.
+      permissions: ["plan.read", "runs.read"],
       scope: { workflows: "*", runs: "all" },
     });
     const owner = await credentials.issue({ principal: "owner", preset: "owner" });

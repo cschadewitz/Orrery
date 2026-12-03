@@ -1,8 +1,8 @@
 /** Bounded local authoring regressions; no daemon socket, credentials or agent process. */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "@orca/core";
 import { ConfigModel } from "../src/config-model.js";
 import { TemplateAuthoringService } from "../src/template-authoring.js";
@@ -129,6 +129,54 @@ describe("bounded template authoring service", () => {
     expect(catalog.errors).toHaveLength(1);
     expect(catalog.assignments.some((assignment) => assignment.templateId === undefined)).toBe(true);
     expect(catalog.assets[0]!.usedBy).toEqual([]);
+  });
+
+  it("reads a managed server's shipped templates through ${ORCA_RELEASE}, but writes and other variables still refuse (#1235)", async () => {
+    const f = await fixture();
+    const release = await mkdtemp(join(tmpdir(), "orca-template-release-"));
+    dirs.push(release);
+    await mkdir(join(release, "templates"));
+    const shipped = "---\nid: sdlc/design\n---\nShipped instruction\n";
+    await writeFile(join(release, "templates", "design.md"), shipped);
+    await writeFile(
+      join(f.dir, "orca.config.yaml"),
+      "templates: ['${ORCA_RELEASE}/templates/**/*.md']\nworkflows: []\n",
+    );
+    vi.stubEnv("ORCA_RELEASE", release);
+    try {
+      const catalog = await f.service.read(target, authorize);
+      expect(catalog.assets.map((asset) => [asset.id, asset.source])).toEqual([
+        ["sdlc/design", { state: "available", text: shipped }],
+      ]);
+      expect(catalog.assets[0]!.key).toBe(sha256(join(await realpath(release), "templates", "design.md")));
+      // Read-only: authoring against the shipped release still refuses.
+      const candidate = {
+        target,
+        key: catalog.assets[0]!.key,
+        expectedSourceRevision: catalog.assets[0]!.revision,
+        expectedCatalogRevision: catalog.catalogRevision,
+        expectedConfigGeneration: catalog.generation,
+        draftSequence: 1,
+        text: shipped,
+      };
+      await expect(f.service.validate(candidate, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+
+      await writeFile(join(f.dir, "orca.config.yaml"), "templates: ['${HOME}/templates/**/*.md']\nworkflows: []\n");
+      await expect(f.service.read(target, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      await writeFile(
+        join(f.dir, "orca.config.yaml"),
+        "templates: ['${ORCA_RELEASE}/templates/**/*.md']\nworkflows: ['${ORCA_RELEASE}/${OTHER}/*.yaml']\n",
+      );
+      await expect(f.service.read(target, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      vi.stubEnv("ORCA_RELEASE", "");
+      await writeFile(
+        join(f.dir, "orca.config.yaml"),
+        "templates: ['${ORCA_RELEASE}/templates/**/*.md']\nworkflows: []\n",
+      );
+      await expect(f.service.read(target, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

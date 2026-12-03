@@ -36,7 +36,14 @@ import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
 import { WorkflowManage } from "./workflow-manage.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 import type { LaunchReview, PreflightParams } from "../configuration-launch-contract.js";
-import { RunsAdmitResultSchema, ServerPathSchema, discoveredOperations } from "@orca/protocol";
+import {
+  ConfigGetResultSchema,
+  RunsAdmitResultSchema,
+  ServerPathSchema,
+  TemplateCatalogSchema,
+  WorkflowsListResultSchema,
+  discoveredOperations,
+} from "@orca/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -95,7 +102,7 @@ import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
 import { appMenuTemplate } from "./app-menu.js";
-import { hasTitleBarOverlay, titleBarOverlay, windowChrome } from "./window-chrome.js";
+import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } from "./window-chrome.js";
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
@@ -109,6 +116,8 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { HostWorkflows, textSha256 } from "./host-workflows.js";
+import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
 // Mount synchronously before producers. Selected workspace/configuration roots are
@@ -679,6 +688,17 @@ handle("orca:inputs.replaceRevision", (params: Parameters<DaemonClient["inputsRe
   client().inputsReplaceRevision(params),
 );
 handle("orca:inputs.answer", (params: Parameters<DaemonClient["inputsAnswer"]>[0]) => client().inputsAnswer(params));
+// Project memory (#1403): the digest, and a person's answers to what it learned. Each is
+// offered by the renderer only while `hello.methods` lists it; the daemon decides who may.
+handle("orca:memory.digest", (params: Parameters<DaemonClient["memoryDigest"]>[0]) => client().memoryDigest(params));
+handle("orca:memory.accept", (params: Parameters<DaemonClient["memoryAccept"]>[0]) => client().memoryAccept(params));
+handle("orca:memory.reject", (params: Parameters<DaemonClient["memoryReject"]>[0]) => client().memoryReject(params));
+handle("orca:memory.undo", (params: Parameters<DaemonClient["memoryUndo"]>[0]) => client().memoryUndo(params));
+// A pin suggestion's answers (#1404): pin it, or decline it.
+handle("orca:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) => client().memoryPin(params));
+handle("orca:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
+  client().memoryDeclinePin(params),
+);
 handle("orca:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orca:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orca:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));
@@ -699,7 +719,25 @@ handle("orca:permissions.saveJudgedRule", (params: Parameters<DaemonClient["perm
 handle("orca:judge.status", () => client().judgeStatus());
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
 handle("orca:remotes.list", () => client().remotesList());
+// The binding as the daemon reviews it: with the tailnet node where it answers that (#1229).
+handle("orca:remotes.binding", async (params: Parameters<DaemonClient["remotesBinding"]>[0]) => {
+  const { remote, binding } = await client().remotesReview(params);
+  return { remote, binding };
+});
 handle("orca:remotes.enroll", (params: Parameters<DaemonClient["remotesEnroll"]>[0]) => client().remotesEnroll(params));
+// With the `tailnet-hosts` flag (#1229): the same enrollment, with the host keys this computer's
+// tailnet advertises for the remote, read here at the moment of the request.
+handle("orca:remotes.enrollFromTailnet", (params: unknown) => {
+  const captured = client();
+  const target = workspace.connectionTarget;
+  return enrollFromTailnet(params, {
+    enabled: tailnetEnabled(),
+    read: () => remoteProfiles.tailnetMachines(),
+    binding: (id) => captured.remotesReview({ id }),
+    enroll: (enroll) => captured.remotesEnroll(enroll),
+    assertCurrent: () => workspace.assertEpoch(target.epoch),
+  });
+});
 
 // The plan writes and `claims.release` (#169, #88). `--read-only` omits them exactly as it
 // omits the three above, so the same `useWritability()` answer covers all of them.
@@ -1676,6 +1714,62 @@ ipcMain.handle("orca:profiles.hostAgents", (_event, id: unknown) =>
 ipcMain.handle("orca:profiles.hostRepositories", (_event, id: unknown) =>
   profileResult(() => remoteProfiles.hostRepositories(ProfileIdSchema.parse(id))),
 );
+/*
+ * This computer's workflows for the connected managed server (#1235). The local side is the
+ * workspace the app's own daemon serves, parked while the window looks at the server; the server
+ * side is the focused daemon and the profile's pinned ssh. Both bound to the connection epoch.
+ */
+const hostWorkflows = new HostWorkflows({
+  enabled: () => tailnetEnabled(),
+  focus: () => ({ epoch: workspace.connectionTarget.epoch, profileId: workspace.connectionTarget.profile?.id }),
+  localConfig: async () => {
+    const parked = workspace.parkedBundled;
+    if (!parked) return undefined;
+    const url = daemonEndpoint(parked.url);
+    const local = new DaemonClient(url, fetch, {
+      requireAuthentication: true,
+      auth: new LocalDaemonToken({
+        url,
+        workspace: parked.workspace,
+        ...(parked.tokenFile ? { tokenFile: parked.tokenFile } : {}),
+        env: {},
+      }),
+    });
+    const { config } = await local.call("config.get", {}, ConfigGetResultSchema);
+    return config.exists ? { path: config.path, parsed: config.parsed } : undefined;
+  },
+  serverWorkflows: async () =>
+    (await workspace.client.call("workflows.list", {}, WorkflowsListResultSchema)).workflows.map((item) => item.id),
+  serverTemplates: async () => {
+    try {
+      const catalog = await workspace.client.call("templates.get", {}, TemplateCatalogSchema);
+      const found = new Map<string, string | null>();
+      for (const asset of catalog.assets)
+        found.set(
+          asset.id,
+          found.has(asset.id) || asset.source.state !== "available" ? null : textSha256(asset.source.text),
+        );
+      return found;
+    } catch {
+      return undefined;
+    }
+  },
+  serverRoot: (profileId) => remoteProfiles.workflowServerRoot(profileId),
+  copy: (profileId, files) => remoteProfiles.copyWorkflowFiles(profileId, files),
+});
+const CopyWorkflowSchema = z
+  .object({
+    workflow: z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    paths: z.array(z.string().min(1).max(1024)).min(1).max(64),
+  })
+  .strict();
+ipcMain.handle("orca:profiles.hostWorkflows", (_event, id: unknown) =>
+  profileResult(() => hostWorkflows.offer(ProfileIdSchema.parse(id))),
+);
+ipcMain.handle("orca:profiles.copyHostWorkflow", (_event, id: unknown, request: unknown) =>
+  profileResult(() => hostWorkflows.copy(ProfileIdSchema.parse(id), CopyWorkflowSchema.parse(request))),
+);
 ipcMain.handle("orca:profiles.installHostAgent", (_event, id: unknown, agent: unknown) =>
   profileResult(() =>
     remoteProfiles.installHostAgent(ProfileIdSchema.parse(id), AgentIdSchema.parse(agent), serverSetupScripts()),
@@ -2260,6 +2354,9 @@ function createWindow(): void {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
+    // No smaller than every surface can lay out in (#1559, window-chrome.ts).
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
     // No white flash on open in dark: the native background is the theme's canvas, and the
     // window stays hidden until the renderer has painted once.
     backgroundColor: canvasColor(theme),

@@ -19,10 +19,14 @@
  * only a valid report (report.js `validateReport`) whose cost, leaks and grades all qualify.
  * `evaluateGate` is the two together, and there is no way to ask it for the arithmetic alone.
  *
- * **No report counts today.** A valid report of the report's schema as it is names a reason
- * against its cost, whatever it is (report.js, "Evidence": nothing shows the proxies' counts
- * to be the gateway's), and a report that says otherwise is not a valid one. So `evaluateGate`
- * passes on no history, and that is held by a test and not only by this sentence.
+ * **Whose word a report is.** A report counts by what it says: that it is valid, and that its
+ * three figures qualify, which a report with evidence says where every row of its job's files
+ * held (report.js, "Evidence"). Nothing here can tell whether the rows did hold: that is known
+ * only to who made the report from the files. So `evaluateGate` is to be given no report but
+ * one that was made again from its run's files, by this checkout's code, and the one program
+ * that gives it a history does that for every run and takes no report's word
+ * (collect-history.js, history.js `entryOf`, qualify.js `madeAgain`). Given reports that were
+ * written by hand it says what they say, which is what its tests use it for.
  *
  * A comparison is between rows, not between sets. Within a report, a configuration's two arms
  * must each have exactly one run per task and seed, and the two runs of a task and seed must be
