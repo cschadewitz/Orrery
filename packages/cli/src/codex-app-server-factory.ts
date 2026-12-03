@@ -71,6 +71,8 @@ export function codexAppServerSessionOptions(
     ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
     ...(options.authorizeSecretUse ? { authorizeSecretUse: options.authorizeSecretUse } : {}),
     ...(options.askPermission ? { askPermission: options.askPermission } : {}),
+    // Codex's questions and MCP servers' forms go to a person, as on the ACP route (#1170).
+    ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
     ...(options.permissionFiles ? { permissionFiles: options.permissionFiles } : {}),
     // The asks are checked against all of them; no writable root of the thread may overlap one
     // the agent may not write.
