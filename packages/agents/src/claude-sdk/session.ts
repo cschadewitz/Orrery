@@ -520,6 +520,7 @@ async function openClaudeSdkProcess(
       ? {
           judgePermission: options.judgePermission,
           judgeKinds: options.judgeKinds,
+          mcpServerNames: (options.mcpServers ?? []).map((m) => m.name),
           redact: (text: string) => redactSecretValues(text, [...(options.secretValues ?? [])]),
         }
       : {}),

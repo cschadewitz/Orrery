@@ -182,7 +182,9 @@ describe("the network lane", () => {
     const policy = await policyOf([rule()]);
     const judge = fakeJudge();
     const commandLike = access("registry.npmjs.org");
-    commandLike.request.toolCall.rawInput = { command: "curl https://registry.npmjs.org" };
+    (commandLike.request as { toolCall: { rawInput?: unknown } }).toolCall.rawInput = {
+      command: "curl https://registry.npmjs.org",
+    };
     expect(await laneFor(judge, async () => policy, commandLike)(policy, commandLike, signal())).toMatchObject({
       allowed: false,
       judged: { verdict: "outside-envelope" },

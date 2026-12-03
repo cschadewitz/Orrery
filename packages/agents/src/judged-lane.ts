@@ -602,7 +602,7 @@ export interface JudgedNetworkCall {
   /** The protocol, such as `https`. */
   protocol: string;
   /** The access as the policy decides it: kind `fetch`, no command. */
-  request: acp.RequestPermissionRequest;
+  request: PolicyCallInput;
   ctx: PermissionEvalContext | undefined;
 }
 

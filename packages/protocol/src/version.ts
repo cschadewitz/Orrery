@@ -252,7 +252,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * The log's `human.answered.actor` (seen through `runs.events`) likewise names who answered;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
+/**
+ * 2.61 (#1146, #1184, held feature/claude-agent-sdk, protocol block 2.60+) adds the judge's
+ * `networkHosts` class: `networkHosts` joins `JUDGE_KINDS` in `judge.status`'s grant rows, and
+ * `network` joins the kinds a judge's ask note and a permission event's judge record may carry.
+ * New values in existing fields, sent only when the owner turns the class on; nothing sent before
+ * is sent differently, and the app that reads them ships with the daemon (ADR 0008).
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 61 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
