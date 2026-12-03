@@ -162,6 +162,7 @@ import {
 } from "./capabilities.js";
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
+import { poolDrainingMembers } from "./pool-draining.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -3981,14 +3982,15 @@ export class Orchestrator {
    * generations). The current configuration counts so an operator draining a host reaches
    * runs bound to an older generation too; either one saying so is enough. Read again on
    * every pass of the slot queue, so a step already waiting does not go to a member that
-   * started draining meanwhile.
+   * started draining meanwhile. A member the run's generation has but the current one no longer
+   * lists in that pool has left it, and counts as draining too (`poolDrainingMembers`).
    */
   private poolDraining(rc: RunContext, id: string): readonly string[] {
-    const own = this.contextGenerations.get(rc);
-    const current = this.generations?.current;
-    const sources = [own, current].flatMap((g) => (g ? [g.snapshot.config.pools] : []));
-    if (sources.length === 0) sources.push(this.remotePools?.() ?? []);
-    return [...new Set(sources.flatMap((pools) => pools.find((p) => p.id === id)?.draining ?? []))];
+    const own = this.contextGenerations.get(rc)?.snapshot.config.pools;
+    const current = this.generations?.current.snapshot.config.pools;
+    if (own === undefined && current === undefined)
+      return poolDrainingMembers(id, this.remotePools?.() ?? [], undefined);
+    return poolDrainingMembers(id, own, current);
   }
 
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */

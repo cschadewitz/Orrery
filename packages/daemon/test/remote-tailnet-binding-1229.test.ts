@@ -2,7 +2,7 @@
  * #1229: a `remotes[]` entry bound to a tailnet node (`tailnet: { node }`). Delegation and
  * enrollment dial the node's current address, looked up at connect time; the binding is part of
  * the enrolled route, so binding a remote (or binding it to another node) is enrolled again; and
- * a build without the incubating `tailnet-hosts` flag refuses the remote instead of dialling the
+ * a build without the experimental `tailnet-hosts` flag refuses the remote instead of dialling the
  * typed host.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";

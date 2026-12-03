@@ -511,7 +511,22 @@ membership) is added to the draft for you to review, save and apply. Its **Enrol
 use the host keys your tailnet advertises for that machine instead of a typed fingerprint; the
 enrollment is held to the remote you reviewed, and refused if that entry changed since (#1229).
 
-> **Coming.** Showing pool membership and use in Machines (#1237).
+**Taking a host out of a pool.** Drain it first: list it under the pool's `draining:`, and the
+pool sends it no new step, while steps already bound to it finish there (a waiting step goes to
+another member). Machines shows the pools on the focused daemon, which members drain, and the
+sessions this daemon holds on each. Once its sessions are done, take it out of the pool's
+`remotes:`; its `remotes[]` entry can stay, so a step bound to it can still be recovered there. A
+run that started under an older configuration also sends no new step to a member the current
+configuration took out of its pool. In the app, Config › Remote daemons lists the draft's pools
+with **Drain**, **Stop draining** and, once a member drains, **Remove from pool**: each changes the
+draft, for you to review, save and apply (#1237).
+
+```yaml
+pools:
+  - id: builders
+    remotes: [build-1, build-2]
+    draining: [build-1] # no new steps; then remove it from remotes
+```
 
 ### Trust and policy
 

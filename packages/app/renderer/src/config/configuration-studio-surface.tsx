@@ -66,14 +66,10 @@ export function ConfigurationStudioSurface({
   const [replace, setReplace] = useState<"form" | "raw">();
   const [privatePreview, setPrivatePreview] = useState(false);
   const [policyConfirmed, setPolicyConfirmed] = useState(false);
-  // Turning on an experimental flag that carries a warning (the Claude Agent SDK route) needs the
-  // person to accept it on this reviewed candidate, like a permission-policy change.
-  const [risksAccepted, setRisksAccepted] = useState(false);
   const [templates, showTemplates] = useState(false);
   const sequence = studio?.state.sequence;
   useEffect(() => {
     setPolicyConfirmed(false);
-    setRisksAccepted(false);
     setPrivatePreview(false);
   }, [sequence]);
   const switchMode = useCallback(
@@ -91,15 +87,18 @@ export function ConfigurationStudioSurface({
     // A repeated identical link is a new request: it lands again after the person chose Templates.
   }, [open, openRequest, switchMode]);
   const save = useRef(() => {
-    void studio?.save(policyConfirmed, risksAccepted);
+    void studio?.save(policyConfirmed);
   });
   save.current = () => {
-    void studio?.save(policyConfirmed, risksAccepted);
+    void studio?.save(policyConfirmed);
   };
   // Every disabled state of Apply names its own reason, never a stale "save first" (#1210).
   const applyBlocked = studio ? (studio.busyReason ?? studio.reason("apply")) : undefined;
   const canSave = !launch && studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
-  const warnings = studio?.review ? studio.experimentalWarnings() : [];
+  // Turning on an experimental flag that carries a warning (the Claude Agent SDK route) needs the
+  // person to accept it for this exact review; the studio holds that choice, bound to the review.
+  const warnings = studio?.experimentalWarnings() ?? [];
+  const risksAccepted = studio?.experimentalWarningsAccepted() ?? false;
   useEffect(() => {
     if (!canSave || templates) return;
     return keyboard.register({
@@ -335,7 +334,7 @@ export function ConfigurationStudioSurface({
                             <input
                               type="checkbox"
                               checked={risksAccepted}
-                              onChange={(event) => setRisksAccepted(event.target.checked)}
+                              onChange={(event) => studio.acceptExperimentalWarnings(event.target.checked)}
                             />
                             I understand, and turn {warnings.length === 1 ? "it" : "them"} on at my own risk
                           </label>
@@ -373,7 +372,7 @@ export function ConfigurationStudioSurface({
                             : "Validate and review this draft before saving.")
                         }
                         onClick={() => {
-                          void studio.save(policyConfirmed, risksAccepted);
+                          void studio.save(policyConfirmed);
                         }}
                       >
                         Save reviewed changes
