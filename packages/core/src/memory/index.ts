@@ -6,3 +6,4 @@ export * from "./brief.js";
 export * from "./search.js";
 export * from "./consolidate.js";
 export * from "./admission.js";
+export * from "./promotion.js";

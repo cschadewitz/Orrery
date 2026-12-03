@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
 import {
+  MEMORY_PROMOTION_DEFAULTS,
   AgentSpecSchema,
   loadTemplates,
   memoryEntries,
@@ -199,6 +200,7 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
             agent: "keeper",
             evidenceChars: 24_000,
             admission: "ask" as const,
+            promotion: MEMORY_PROMOTION_DEFAULTS,
             ...live.current,
           },
     launch: async ({ workflowId, vars, overrides }) => {
@@ -276,6 +278,8 @@ describe("the memory-consolidate workflow", () => {
     expect((await f.stores.memory!.read(WORKSPACE)).some((e) => e.type === "memory.activated")).toBe(false);
     const output = JSON.stringify(await f.orchestrator.getState(f.launched[0]!));
     expect(output).toMatch(/admission is set to ask/);
+    // The promotion pass (#1404) ran after it, and had nothing to move.
+    expect(output).toContain('"promotion":{"moved":[],"suggestions":[]}');
     // Caught up at the next start: this record already has its consolidation.
     await f.consolidator.catchUp();
     await f.consolidator.idle();
@@ -505,6 +509,12 @@ describe("consolidation's settings, admitted and live together", () => {
     search: false,
     marks: false,
     admission: "ask" as "ask" | "auto",
+    promotion: MEMORY_PROMOTION_DEFAULTS as {
+      pinKinds: ("preference" | "convention" | "lesson" | "rationale" | "context")[];
+      pinConfirmations: number;
+      pinReads: number;
+      fadeDays: number;
+    },
     consolidate: { enabled: true, workflow: "memory-consolidate", evidenceChars: 24_000 },
     ...extra,
   });
@@ -531,6 +541,28 @@ describe("consolidation's settings, admitted and live together", () => {
     const { admission: _none, ...older } = on({ admission: "auto" });
     expect(consolidationSettings(on({ admission: "auto" }), { memory: older as ReturnType<typeof on> })).toMatchObject({
       admission: "ask",
+    });
+  });
+
+  it("promotes by the narrower rules of both: kinds both name, higher thresholds, the longer fade", () => {
+    const live = on({
+      promotion: { pinKinds: ["convention", "lesson"], pinConfirmations: 2, pinReads: 9, fadeDays: 30 },
+    });
+    const then = on({ promotion: { pinKinds: ["lesson", "context"], pinConfirmations: 4, pinReads: 5, fadeDays: 90 } });
+    expect(consolidationSettings(live, { memory: then })?.promotion).toEqual({
+      pinKinds: ["lesson"],
+      pinConfirmations: 4,
+      pinReads: 9,
+      fadeDays: 90,
+    });
+    expect(consolidationSettings(live)?.promotion).toEqual(live.promotion);
+    // A configuration admitted before the rules existed has the defaults.
+    const { promotion: _none, ...older } = then;
+    expect(consolidationSettings(live, { memory: older as ReturnType<typeof on> })?.promotion).toEqual({
+      pinKinds: [],
+      pinConfirmations: 2,
+      pinReads: 9,
+      fadeDays: 90,
     });
   });
 

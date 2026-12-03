@@ -44,6 +44,7 @@ import {
 import { withFileLock } from "./file-lock.js";
 import { createDurable, replaceFile, syncDirectory } from "./durable-file.js";
 import { JsonlMemoryJournal, MEMORY_JOURNAL_DIR, type MemoryAppendOptions } from "./memory-store.js";
+import type { MemoryUsageLog } from "./memory-usage.js";
 
 /** The directory name under the state directory. */
 export const USER_MEMORY_HOME = "orca-user-memory";
@@ -93,6 +94,8 @@ export interface UserMemoryHome {
   state(): Promise<MemoryState>;
   /** Remove a forgotten entry's content from the home's journal (see `MemoryJournal.purge`). */
   purge(entryId: string): Promise<number>;
+  /** The read counters of the home's entries (#1404), kept beside its journal under its `id`. */
+  readonly usage: MemoryUsageLog;
   /**
    * Write the whole home (owner, identity and every journal event, read under the journal's
    * lock) to a NEW owner-only file at `file`, flushed before it returns. An existing file is
@@ -149,6 +152,7 @@ export async function openUserMemoryHome(
     read: () => journal.read(id),
     state: () => journal.state(id),
     purge: (entryId) => journal.purge(id, entryId),
+    usage: journal.usage,
     async backup(file) {
       if (!isAbsolute(file)) throw new OrcaError("MEMORY_INVALID", "a home backup is written to an absolute path");
       const events = await journal.snapshot(id);

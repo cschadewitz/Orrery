@@ -269,6 +269,28 @@ export const OrcaConfigSchema = z
             evidenceChars: z.number().int().positive().max(100_000).default(24_000),
           })
           .default({ enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 }),
+        /**
+         * The promotion ladder's rules (#1404; `memory/promotion.ts`), applied after each
+         * consolidation. Starting values from the design, to be tuned against the benchmark.
+         */
+        promotion: z
+          .object({
+            /**
+             * The kinds the promotion policy may pin to the core (L3) by itself, once a note is
+             * read and confirmed often enough. Empty (the default): every pin is a person's, and a
+             * note that qualifies is only suggested. Kinds are written out here, as in
+             * `MemoryKindSchema` (which this file does not import), less `person`: a note about a
+             * person is never pinned by a policy.
+             */
+            pinKinds: z.array(z.enum(["preference", "convention", "lesson", "rationale", "context"])).default([]),
+            /** How many times later work must have confirmed a note before it may be pinned. */
+            pinConfirmations: z.number().int().positive().max(1000).default(2),
+            /** How many briefs or search results must have carried a note before it may be pinned. */
+            pinReads: z.number().int().positive().max(100_000).default(5),
+            /** An inferred note never confirmed and not read for this many days fades (is marked stale). */
+            fadeDays: z.number().int().positive().max(3650).default(90),
+          })
+          .default({ pinKinds: [], pinConfirmations: 2, pinReads: 5, fadeDays: 90 }),
       })
       .optional(),
   })

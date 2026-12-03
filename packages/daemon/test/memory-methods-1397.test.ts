@@ -328,7 +328,10 @@ describe("admission's methods (#1403)", () => {
     expect(proposed.status).toBe("proposed");
     const digest = await call(tokens.owner, "memory.digest");
     expect(digest.ok).toBe(true);
-    expect((digest.result!.waiting as MemoryEntry[]).map((e) => e.id)).toEqual([proposed.id, other.id, third.id]);
+    // Oldest first, ties by id: three adds in one millisecond may come back in any order of theirs.
+    expect((digest.result!.waiting as MemoryEntry[]).map((e) => e.id).sort()).toEqual(
+      [proposed.id, other.id, third.id].sort(),
+    );
     expect(digest.result!.admitted).toEqual([]);
 
     // Only a person answers a proposal.

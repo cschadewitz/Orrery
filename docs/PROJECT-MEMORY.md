@@ -245,6 +245,55 @@ name and the consolidation run that made it.
   starting or writing, checked again at the write like `memory.consolidate.enabled`. Nothing
   already in memory changes; the digest, accept, reject and undo still work.
 
+## Promotion
+
+Entries sit on a ladder (ADR 0012): L1 notes, and L3, the pinned core that goes into every brief
+first, within its budget of 500 tokens. After each consolidation, rules move notes along it.
+They are rules, not judgment, so each move can be checked: each is a journal event under the
+policy's name (`promotion-v1`) and the consolidation run that made it, with the reason and the
+counts behind it.
+
+Two counters per note:
+
+- **Reads:** how many briefs and search results carried it. Kept beside the journal, never in it:
+  `<store>/memory/usage/<journal>.json` (and the same under the user-memory home), one line per
+  note with its count and when it was last read. No text. The file is replaced whole on each
+  write and keeps only notes memory still holds, so it never grows past one line per note, and a
+  forgotten note's count goes with it. A missing file is no reads yet. A file that is there but
+  cannot be read (damaged, the wrong shape) is unknown, never zero: a brief or a search ranks
+  without counts and goes on, and promotion moves nothing that run and says why. Deleting the
+  file starts the counts again from zero.
+- **Confirmations:** how often later work confirmed it. Counted from the journal, which already
+  records each confirmation and each consolidation that confirmed a note.
+
+The rules, in order:
+
+1. **The core keeps its budget.** For each session a reader can be in (each repository, and
+   none), the pinned notes it would be given must fit. While they do not, the least-read one goes
+   back to L1 (fewest reads, then fewest confirmations, then least recently read). So after a
+   consolidation the core is within its budget, whoever pinned what.
+2. **Unread guesses fade.** An inferred note that nothing has confirmed, and that no brief or
+   search has carried for `fadeDays` (90 by default), is marked stale and leaves the brief. A
+   person's confirmation brings it back.
+3. **The core by policy only for named kinds.** A note read at least `pinReads` times (5) and
+   confirmed at least `pinConfirmations` times (2) is pinned by the policy only when its kind is in
+   `pinKinds` (none by default), a person stated or confirmed it, and it fits every core that
+   would hold it. An inferred note is never pinned by the policy, and neither is a note about a
+   person. Any other note that qualifies is a suggestion in the consolidation's output, for a
+   person to pin with `orca memory pin`. Pinning never unpins another note.
+
+Each move stays within its note's audience. The rules run twice: first over the shared notes
+alone, with only shared counts, so a person's private notes never decide a change to a shared
+note or what its reason says; then over one person's own notes, with the shared ones held fixed
+(they count against the budget, but only the person's own notes move).
+
+The counters also rank notes in a brief: among notes of equal place, kind and trust, the more
+confirmed come first, then the more read. A search breaks its ties the same way.
+
+The rules apply the narrower of the configuration a consolidation run was admitted under and the
+live one: the kinds both name, the higher thresholds and the longer fade. The thresholds are
+starting values from the design, to be tuned against the benchmark.
+
 ## Configuration
 
 ```yaml
@@ -254,6 +303,11 @@ memory:
   briefTokens: 1500                       # a step's brief, pinned core included
   learningPaused: false                   # stop learning: no consolidation, so no admission
   admission: ask                          # ask (a person accepts every learned note) or auto
+  promotion:
+    pinKinds: []                          # kinds the policy may pin by itself (never person)
+    pinConfirmations: 2                   # confirmations before a note may be pinned
+    pinReads: 5                           # briefs or searches that carried it, before that
+    fadeDays: 90                          # an unconfirmed, unread inferred note fades after
   search: false                           # whether steps may call memory_search mid-turn
   marks: false                            # whether steps may leave marks and propose notes
   consolidate:

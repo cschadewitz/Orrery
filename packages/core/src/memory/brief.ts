@@ -4,7 +4,9 @@
  * else, so the two-axis guarantee holds for every brief.
  *
  * Order: the whole pinned core (L3) first, then active notes, ranked by how closely their place
- * matches the session (repo, then project, then everywhere), then kind, then trust, then recency.
+ * matches the session (repo, then project, then everywhere), then kind, then trust, then how often
+ * later work confirmed them and how often they were read (#1404, when the caller has the counts),
+ * then recency.
  * (Files and work items touched join the ranking once entries record them, with marks in #1401.)
  * Everything fits a token budget: the core in `MEMORY_CORE_BUDGET_TOKENS`, the whole brief in
  * the step's budget (`MEMORY_BRIEF_BUDGET_TOKENS` by default), checked on the rendered text,
@@ -42,7 +44,12 @@ export interface BriefOptions {
   readonly allowPrivate?: boolean;
   /** Throw when the core alone is over its budget, instead of trimming it. Tests set it. */
   readonly strict?: boolean;
+  /** Each entry's counters (#1404), which rank notes of equal place, kind and trust. */
+  readonly counts?: MemoryRankCounts;
 }
+
+/** How often an entry was confirmed and read (`memory/promotion.ts`), for ranking. */
+export type MemoryRankCounts = (entryId: string) => { readonly reads: number; readonly confirmations: number };
 
 /** What a step was given: ids and revisions, never text. */
 export interface BriefRecord {
@@ -73,7 +80,7 @@ export function composeBrief(entries: readonly MemoryEntry[], options: BriefOpti
   const shown = options.allowPrivate ? active : active.filter((entry) => entry.visibility === "shareable");
   const privateLeft = active.length - shown.length;
   const core = shown.filter((entry) => entry.level === "L3").sort(byRecency);
-  const notes = shown.filter((entry) => entry.level !== "L3").sort(byRank);
+  const notes = shown.filter((entry) => entry.level !== "L3").sort(rankNotes(options.counts));
 
   const coreBudget = Math.min(MEMORY_CORE_BUDGET_TOKENS, budget);
   const kept: MemoryEntry[] = [];
@@ -164,8 +171,15 @@ function age(from: string, now: string): string {
 const recency = (entry: MemoryEntry) => entry.lastConfirmed ?? entry.updatedAt;
 const byRecency = (a: MemoryEntry, b: MemoryEntry) =>
   recency(a) < recency(b) ? 1 : recency(a) > recency(b) ? -1 : a.id < b.id ? -1 : 1;
-const byRank = (a: MemoryEntry, b: MemoryEntry) =>
-  MEMORY_PLACE_PRECEDENCE.indexOf(a.place.kind) - MEMORY_PLACE_PRECEDENCE.indexOf(b.place.kind) ||
-  KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
-  TRUST_ORDER.indexOf(a.trust) - TRUST_ORDER.indexOf(b.trust) ||
-  byRecency(a, b);
+/**
+ * How notes are ranked, in a brief and among a search's equal scores: place (narrowest first),
+ * kind, trust, then most confirmed and most read when `counts` is given, then most recent.
+ */
+export function rankNotes(counts?: MemoryRankCounts): (a: MemoryEntry, b: MemoryEntry) => number {
+  return (a, b) =>
+    MEMORY_PLACE_PRECEDENCE.indexOf(a.place.kind) - MEMORY_PLACE_PRECEDENCE.indexOf(b.place.kind) ||
+    KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
+    TRUST_ORDER.indexOf(a.trust) - TRUST_ORDER.indexOf(b.trust) ||
+    (counts ? counts(b.id).confirmations - counts(a.id).confirmations || counts(b.id).reads - counts(a.id).reads : 0) ||
+    byRecency(a, b);
+}

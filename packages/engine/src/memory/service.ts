@@ -42,6 +42,14 @@
 import {
   composeBrief,
   MEMORY_ADMISSION_METHODS,
+  MEMORY_PROMOTION_POLICY,
+  memoryConfirmations,
+  NO_MEMORY_COUNTS,
+  planPromotion,
+  type MemoryCounts,
+  type MemoryPinSuggestion,
+  type MemoryPromotionMove,
+  type MemoryPromotionSettings,
   type ConsolidationCheck,
   featureEnabled,
   memoryEntries,
@@ -81,6 +89,7 @@ import {
   type ExecutionStore,
   type MemoryAppendOptions,
   type MemoryJournal,
+  type MemoryUsageLog,
   type UserMemoryHome,
 } from "@orca/store";
 
@@ -157,6 +166,18 @@ export interface MemoryAdmissionResult {
   admitted: string[];
   waiting: { entryId: string; reason: string }[];
   /** Notes whose activation was attempted but whose outcome could not be read back. */
+  uncertain?: string[];
+  /** Why it stopped before the end, when it did. */
+  stopped?: string;
+}
+
+/** What the promotion pass did (#1404): the moves the journal holds, the pins left to a person, and whether it stopped. */
+export interface MemoryPromotionResult {
+  /** Moves the journal holds as made by this pass, each with its reason and counts. */
+  moved: MemoryPromotionMove[];
+  /** Notes that qualify for the core but are a person's to pin. */
+  suggestions: MemoryPinSuggestion[];
+  /** Moves attempted whose outcome could not be read back. */
   uncertain?: string[];
   /** Why it stopped before the end, when it did. */
   stopped?: string;
@@ -321,8 +342,12 @@ export class MemoryService {
     place: MemorySessionPlace,
     options: Omit<BriefOptions, "now"> = {},
   ): Promise<MemoryBrief | undefined> {
-    const scoped = await this.forRun(runId, place);
-    return composeBrief(scoped.entries, { ...options, now: this.clock.isoNow() });
+    const person = await this.personForRun(runId);
+    const scoped = selectMemory(await this.entriesFor(person), { person, place });
+    const counts = await this.countsOrNone(person);
+    const brief = composeBrief(scoped.entries, { ...options, now: this.clock.isoNow(), ...(counts ? { counts } : {}) });
+    if (brief) await this.recordReads(person, brief.entries);
+    return brief;
   }
 
   /**
@@ -334,8 +359,199 @@ export class MemoryService {
     place: MemorySessionPlace,
     options: Omit<MemorySearchOptions, "now">,
   ): Promise<MemorySearchResult> {
-    const scoped = await this.forRun(runId, place);
-    return searchMemory(scoped.entries, { ...options, now: this.clock.isoNow() });
+    const person = await this.personForRun(runId);
+    const scoped = selectMemory(await this.entriesFor(person), { person, place });
+    const counts = await this.countsOrNone(person);
+    const result = searchMemory(scoped.entries, {
+      ...options,
+      now: this.clock.isoNow(),
+      ...(counts ? { counts } : {}),
+    });
+    await this.recordReads(person, result.entries);
+    return result;
+  }
+
+  /**
+   * Each entry's two counters (#1404) as `person` can see them: reads from beside each journal,
+   * confirmations counted from the journal itself.
+   */
+  async countsFor(person: string | undefined): Promise<(entryId: string) => MemoryCounts> {
+    const sources: { events: MemoryEvent[]; usage: Awaited<ReturnType<MemoryUsageLog["read"]>> }[] = [
+      {
+        events: await this.journal.read(this.options.workspace),
+        usage: await this.journal.usage.read(this.options.workspace),
+      },
+    ];
+    const home = person !== undefined ? await this.homeFor(person, false) : undefined;
+    if (home) sources.push({ events: await home.read(), usage: await home.usage.read(home.id) });
+    const confirmations: Record<string, number> = {};
+    const reads: Record<string, { reads: number; lastRead: string }> = {};
+    for (const source of sources) {
+      for (const [id, n] of Object.entries(memoryConfirmations(source.events)))
+        confirmations[id] = (confirmations[id] ?? 0) + n;
+      Object.assign(reads, source.usage);
+    }
+    return (entryId) => {
+      const read = reads[entryId];
+      const confirmed = confirmations[entryId] ?? 0;
+      if (!read && !confirmed) return NO_MEMORY_COUNTS;
+      return { reads: read?.reads ?? 0, ...(read ? { lastRead: read.lastRead } : {}), confirmations: confirmed };
+    };
+  }
+
+  /** The counters for ranking, or none when they cannot be read: a brief never fails for them. */
+  private async countsOrNone(person: string | undefined) {
+    try {
+      return await this.countsFor(person);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Count one read of each entry a brief or a search carried, beside the journal that holds it.
+   * Advisory: a failure to count is not the step's failure, and is not retried.
+   */
+  private async recordReads(person: string | undefined, shown: readonly { id: string }[]): Promise<void> {
+    if (shown.length === 0) return;
+    const at = this.clock.isoNow();
+    const ids = shown.map((entry) => entry.id);
+    try {
+      const workspace = this.options.workspace;
+      const live = new Set(Object.keys((await this.journal.state(workspace)).entries));
+      const here = ids.filter((id) => live.has(id));
+      if (here.length) await this.journal.usage.record(workspace, here, at, live);
+      const home = person !== undefined ? await this.homeFor(person, false) : undefined;
+      if (home) {
+        const homeLive = new Set(Object.keys((await home.state()).entries));
+        const there = ids.filter((id) => homeLive.has(id));
+        if (there.length) await home.usage.record(home.id, there, at, homeLive);
+      }
+    } catch {
+      // Counts are advisory (`@orca/store` memory-usage): the step has its brief either way.
+    }
+  }
+
+  /**
+   * The promotion ladder's pass for `person` (#1404), run by consolidation run
+   * `consolidationRunId`: each move journaled under the policy's name with its reason and the
+   * counts behind it. In two passes, so each change stays within its note's audience: the shared
+   * notes alone, from what every reader is told and the shared journal's counters; then the
+   * person's own notes, measured over the shared ones held fixed. No private note or counter ever
+   * decides a change to a shared note, or appears in its reason.
+   *
+   * Counters that cannot be read are unknown, not zero: the pass then moves nothing and says why.
+   * Never throws for a stop partway: like admission, its result says what moved, and what could
+   * not be read back. `options.guard` runs under the journal's lock before each write.
+   */
+  async promote(
+    person: string,
+    settings: MemoryPromotionSettings,
+    options: MemoryAppendOptions & { consolidationRunId: string },
+  ): Promise<MemoryPromotionResult> {
+    this.open();
+    const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const moved: MemoryPromotionMove[] = [];
+    const suggestions: MemoryPinSuggestion[] = [];
+    const now = this.clock.isoNow();
+    const own = (entry: MemoryEntry) => entry.owner.kind === "user" && entry.owner.principal === person;
+    const passes: {
+      reader: string | undefined;
+      sees: (entry: MemoryEntry) => boolean;
+      movable: (entry: MemoryEntry) => boolean;
+    }[] = [
+      { reader: undefined, sees: (entry) => entry.owner.kind === "shared", movable: () => true },
+      { reader: person, sees: (entry) => entry.owner.kind === "shared" || own(entry), movable: own },
+    ];
+    for (const pass of passes) {
+      let plan: ReturnType<typeof planPromotion>;
+      let entries: MemoryEntry[];
+      try {
+        // Read after the pass before it wrote: the shared core as it now stands.
+        entries = (await this.entriesFor(pass.reader)).filter(pass.sees);
+        const counts = await this.countsFor(pass.reader);
+        plan = planPromotion(entries, { now, settings, counts, movable: pass.movable });
+      } catch (error) {
+        return { moved, suggestions, stopped: message(error) };
+      }
+      suggestions.push(...plan.suggestions);
+      const byId = new Map(entries.map((entry) => [entry.id, entry]));
+      const stop = await this.applyMoves(plan.moves, byId, options, moved);
+      if (stop) return { moved, suggestions, ...stop };
+    }
+    return { moved, suggestions };
+  }
+
+  /** Journal `moves` in order into `moved`; on a stop, why, and what could not be read back. */
+  private async applyMoves(
+    moves: readonly MemoryPromotionMove[],
+    byId: ReadonlyMap<string, MemoryEntry>,
+    options: MemoryAppendOptions & { consolidationRunId: string },
+    moved: MemoryPromotionMove[],
+  ): Promise<{ stopped: string; uncertain?: string[] } | undefined> {
+    const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    const origin = { kind: "policy" as const, policy: MEMORY_PROMOTION_POLICY, runId: options.consolidationRunId };
+    for (const move of moves) {
+      const entry = byId.get(move.entryId)!;
+      let journalId: string | undefined;
+      let refusedByGuard = false;
+      const guard = options.guard;
+      try {
+        journalId = await this.journalFor(entry);
+        await this.append(
+          journalId,
+          move.kind === "fade"
+            ? {
+                type: "memory.marked-stale",
+                origin,
+                payload: { entryId: move.entryId, reason: `faded: ${move.reason}` },
+              }
+            : {
+                type: "memory.level-moved",
+                origin,
+                payload: {
+                  entryId: move.entryId,
+                  from: move.from,
+                  to: move.to,
+                  reason: `${move.kind === "pin" ? "pinned" : "unpinned"}: ${move.reason}`,
+                },
+              },
+          guard
+            ? {
+                guard: () => {
+                  try {
+                    guard();
+                  } catch (error) {
+                    refusedByGuard = true;
+                    throw error;
+                  }
+                },
+              }
+            : {},
+          [entry.owner],
+        );
+        moved.push(move);
+      } catch (error) {
+        const stopped = message(error);
+        if (refusedByGuard || journalId === undefined) return { stopped };
+        // Refused or lost after the check: ask the journal whether this move is there.
+        try {
+          const type = move.kind === "fade" ? "memory.marked-stale" : "memory.level-moved";
+          const written = (await this.journalEvents(journalId)).some(
+            (event) =>
+              event.type === type &&
+              event.payload.entryId === move.entryId &&
+              event.origin.kind === "policy" &&
+              event.origin.runId === options.consolidationRunId,
+          );
+          if (written) moved.push(move);
+          return { stopped };
+        } catch {
+          return { stopped, uncertain: [move.entryId] };
+        }
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -1074,6 +1290,15 @@ export class MemoryService {
       ? await (await this.openHome()).purge(entryId)
       : await this.journal.purge(journalId, entryId);
     if (purged) this.changed([owner]);
+    // Its read counter goes with it; advisory, so a failure here leaves only a count of an id.
+    try {
+      if (journalId.startsWith("home:")) {
+        const home = await this.openHome();
+        await home.usage.forget(home.id, entryId);
+      } else await this.journal.usage.forget(journalId, entryId);
+    } catch {
+      // The next read count write keeps only live entries and drops it then.
+    }
     return purged;
   }
 

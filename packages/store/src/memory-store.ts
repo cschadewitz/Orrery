@@ -38,9 +38,12 @@ import {
 } from "@orca/core";
 import { redactExecutionValue } from "./execution-store.js";
 import { JsonlLogDir } from "./jsonl-log.js";
+import { FileMemoryUsage, InMemoryMemoryUsage, type MemoryUsageLog } from "./memory-usage.js";
 
 /** The directory under a store root that holds memory journals. */
 export const MEMORY_JOURNAL_DIR = "memory";
+/** Under it, the read counters (#1404), one file per journal (`memory-usage.ts`). */
+export const MEMORY_USAGE_DIR = "usage";
 
 /**
  * A journal id: a workspace identity (UUID) or another opaque id; never a path. One portable
@@ -112,6 +115,11 @@ export interface MemoryJournal {
    * touched. An entry that is not forgotten is refused with `MEMORY_INVALID`.
    */
   purge(journalId: string, entryId: string): Promise<number>;
+  /**
+   * How often each entry was read (#1404): kept beside the journal, never in it, so a brief or a
+   * search does not append an event (`memory-usage.ts`).
+   */
+  readonly usage: MemoryUsageLog;
 }
 
 /** Losing the sequence number to another writer between the check and the write. */
@@ -119,6 +127,7 @@ class SequenceMoved extends Error {}
 
 /** Validation and retry are shared; storing `build(seq)` at exactly `seq` is the backend's. */
 export abstract class BaseMemoryJournal implements MemoryJournal {
+  abstract readonly usage: MemoryUsageLog;
   constructor(protected readonly clock: Clock = systemClock) {}
 
   /** Persist `build(seq)` as the next event of `journalId`. */
@@ -333,6 +342,7 @@ function checkJournalId(journalId: string): string {
  * serializing: nothing a caller does to an event it was given changes the history.
  */
 export class InMemoryMemoryJournal extends BaseMemoryJournal {
+  readonly usage: MemoryUsageLog = new InMemoryMemoryUsage();
   private readonly journals = new Map<string, MemoryEvent[]>();
   protected async write(journalId: string, build: (seq: number) => MemoryEvent): Promise<MemoryEvent> {
     const list = this.journals.get(journalId) ?? [];
@@ -370,9 +380,11 @@ export class InMemoryMemoryJournal extends BaseMemoryJournal {
 /** `<dir>/memory/<journalId>.jsonl`, one JSON event per line. */
 export class JsonlMemoryJournal extends BaseMemoryJournal {
   private readonly logs: JsonlLogDir;
+  readonly usage: MemoryUsageLog;
   constructor(dir: string, clock?: Clock, logger?: Logger) {
     super(clock);
     this.logs = new JsonlLogDir(join(dir, MEMORY_JOURNAL_DIR), { ...(logger ? { logger } : {}) });
+    this.usage = new FileMemoryUsage(join(dir, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR));
   }
   protected write(journalId: string, build: (seq: number) => MemoryEvent): Promise<MemoryEvent> {
     return this.logs.append(journalId, build);
