@@ -46,7 +46,8 @@ afterEach(async () => {
 type Asked = { form: ElicitationForm; invocation: PermissionInvocation; about: { toolCallId?: string } };
 
 async function open(
-  answer: ((form: ElicitationForm) => ElicitationAnswer | undefined) | undefined,
+  answer:
+    ((form: ElicitationForm) => ElicitationAnswer | undefined | Promise<ElicitationAnswer | undefined>) | undefined,
   extra: Partial<ClaudeSdkSessionOptions> & { env?: Record<string, string> } = {},
 ) {
   const asked: Asked[] = [];
@@ -172,6 +173,59 @@ describe("Claude Code's offer to retry on its fallback model (#1135)", () => {
       expect(events.some((e) => e.raw.sessionUpdate === "notice")).toBe(false);
       expect(currentModel(session)).toBe("default");
     }
+  });
+
+  it("ends without a retry, nobody asked, an offer not from the session's model to one it offers", async () => {
+    for (const offer of [
+      { originalModel: "default", fallbackModel: "claude-unrecognized" },
+      { originalModel: "default", fallbackModel: "bad id with spaces" },
+      { originalModel: "sonnet", fallbackModel: "sonnet" },
+      { originalModel: "old-model", fallbackModel: "sonnet" },
+      { originalModel: "default", fallbackModel: "default" },
+    ]) {
+      const { session, asked, decisions } = await open(retry);
+      const { reply, events } = await turn(session, `refuse ${JSON.stringify(offer)}`);
+      expect(reply.answer).toEqual({ behavior: "cancelled" });
+      expect(asked).toEqual([]);
+      expect(decisions).toContain("fallback:ineligible");
+      expect(events.some((e) => e.raw.sessionUpdate === "notice")).toBe(false);
+      expect(currentModel(session)).toBe("default");
+    }
+  });
+
+  it("fails the turn and stops the session when Claude Code retries on another model than the one approved", async () => {
+    const { session } = await open(retry);
+    await expect(
+      session.prompt(
+        `refuse ${JSON.stringify({ originalModel: "default", fallbackModel: "sonnet", reportedModel: "old-model" })}`,
+      ),
+    ).rejects.toThrow(/did not approve/);
+    expect(currentModel(session)).toBe("default");
+    await expect(session.prompt("hello")).rejects.toThrow();
+  });
+
+  it("fails the turn and stops the session when Claude Code retries without asking", async () => {
+    const { session, asked } = await open(retry);
+    await expect(
+      session.prompt(`refuse ${JSON.stringify({ originalModel: "default", fallbackModel: "sonnet", unasked: true })}`),
+    ).rejects.toThrow(/did not approve/);
+    expect(asked).toEqual([]);
+    expect(currentModel(session)).toBe("default");
+  });
+
+  it("keeps ORCA's permission rules on the fallback model: a person's retry allows no tool", async () => {
+    const { session, decisions } = await open(retry, {
+      agent: {
+        id: "claude-sdk",
+        cancelGraceMs: 2_000,
+        permissions: { rules: [{ match: { titlePattern: "." }, decision: "deny" }] },
+      },
+    });
+    await turn(session, "refuse");
+    expect(currentModel(session)).toBe("sonnet");
+    const { reply } = await turn(session, `call ${JSON.stringify({ name: "Bash", input: { command: "echo hi" } })}`);
+    expect(reply).toMatchObject({ ran: "denied" });
+    expect(decisions).toEqual(["fallback:retry", "gate:deny"]);
   });
 
   it("cancels, nobody asked, an offer that does not name both models", async () => {

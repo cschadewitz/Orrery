@@ -421,6 +421,8 @@ async function turn(text) {
     case "refuse": {
       // `refuse [local] [{payload}]`: the model refuses; with the offer declared, Claude Code asks
       // whether to retry on the fallback model, and on "retry" retries there. Reports the answer.
+      // In the payload, `reportedModel` is the model it then says it retried on (the fallback by
+      // default), and `unasked: true` retries without asking.
       const rest = text.slice("refuse".length).trim();
       const local = rest.startsWith("local");
       const json = local ? rest.slice("local".length).trim() : rest;
@@ -429,12 +431,14 @@ async function turn(text) {
         assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, answer: null }) }]);
         return result({ stop_reason: "refusal" });
       }
-      const answer = await ask({
-        subtype: "request_user_dialog",
-        dialog_kind: "refusal_fallback_prompt",
-        payload,
-        ...(process.env.STAND_IN_DIALOG_TOOL ? { tool_use_id: process.env.STAND_IN_DIALOG_TOOL } : {}),
-      });
+      const answer = payload.unasked
+        ? { behavior: "completed", result: "retry_fallback" }
+        : await ask({
+            subtype: "request_user_dialog",
+            dialog_kind: "refusal_fallback_prompt",
+            payload,
+            ...(process.env.STAND_IN_DIALOG_TOOL ? { tool_use_id: process.env.STAND_IN_DIALOG_TOOL } : {}),
+          });
       if (answer?.behavior === "completed" && answer.result === "retry_fallback") {
         out({
           type: "system",
@@ -443,13 +447,13 @@ async function turn(text) {
           direction: "retry",
           ...(local ? { scope: "local" } : {}),
           original_model: payload.originalModel,
-          fallback_model: payload.fallbackModel,
+          fallback_model: payload.reportedModel ?? payload.fallbackModel,
           request_id: null,
           content: "retried",
           uuid: `f${nextRequest++}`,
           session_id: SESSION,
         });
-        if (!local) state.model = payload.fallbackModel;
+        if (!local) state.model = payload.reportedModel ?? payload.fallbackModel;
       }
       assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, answer }) }]);
       return result();

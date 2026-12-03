@@ -1,1 +1,1 @@
-- **agents:** on the Claude Agent SDK driver, Claude Code's offer to retry a refused turn on its fallback model is put to a person; only their pick retries, and the session then shows it runs on the fallback model (#1135).
+- **agents:** on the Claude Agent SDK driver, Claude Code's offer to retry a refused turn on its fallback model is put to a person; only their pick retries, only from the session's model to another model it offers, and the session then shows it runs on the fallback model; a retry nobody picked stops the session (#1135).

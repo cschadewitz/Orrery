@@ -202,6 +202,8 @@ interface ActiveTurn {
   rejectedInTurn?: boolean;
   /** This turn's last main-loop call, for its usage. */
   lastCall?: CallSample;
+  /** The retry on another model a person picked in this turn, not yet reported (#1135). */
+  approvedFallback?: { from: string; to: string };
 }
 
 /**
@@ -442,6 +444,18 @@ async function openClaudeSdkProcess(
         : undefined,
     parentOf: (toolUseId) => parents.get(toolUseId),
     onAskFailed: (turnId, error) => failAsk(turnId, error),
+    // Claude Code's offer to retry on another model (#1135): only from the session's own model
+    // to another one it offers, in a live turn; the person's pick is recorded for that turn.
+    modelFallback: {
+      eligible: (original, fallback) =>
+        activeTurn !== undefined &&
+        original === model &&
+        fallback !== model &&
+        models.some((c) => c.value === fallback),
+      approved: (original, fallback) => {
+        if (activeTurn) activeTurn.approvedFallback = { from: original, to: fallback };
+      },
+    },
     sessionSignal: sessionLive.signal,
     additionalDirectories: options.additionalDirectories,
     remoteWorkspace: remote !== undefined,
@@ -729,6 +743,20 @@ async function openClaudeSdkProcess(
     else turn.resolve(outcome);
   };
 
+  /** Claude Code retried on a model nobody approved (#1135): the turn fails and the session stops. */
+  const unapprovedFallback = () => {
+    const error = new OrcaError(
+      "AGENT_PROTOCOL",
+      `agent ${options.agent.id}: Claude Code retried on a model ORCA did not approve; the session was stopped`,
+    );
+    logger.warn("Claude Code retried on a model ORCA did not approve; stopping the session", {
+      agentId: options.agent.id,
+    });
+    ended ??= error;
+    if (activeTurn) settle(activeTurn, error);
+    void terminate();
+  };
+
   const handle = (m: SDKMessage) => {
     // A subagent's tool calls name the tool call that started it.
     if (m.type === "assistant" && typeof m.parent_tool_use_id === "string")
@@ -740,15 +768,30 @@ async function openClaudeSdkProcess(
         activeTurn.lastCall = { usage: m.message.usage, model: m.message.model };
       if (m.error === "rate_limit" && activeTurn) activeTurn.rateLimitedCall = true;
     }
-    // A turn retried on the fallback model (#1135): said, and the session's model follows it.
+    // A turn retried on the fallback model (#1135). Only the retry a person picked in this turn,
+    // from the session's model to the one they were shown, is taken: the session's model then
+    // follows it, and it is said. Any other retry ran on a model nobody approved, so the turn
+    // fails and the session is stopped rather than shown as running on it.
     if (m.type === "system" && m.subtype === "model_refusal_fallback" && m.direction === "retry") {
+      const turn = activeTurn;
+      const approved = turn?.approvedFallback;
+      if (turn) delete turn.approvedFallback;
+      if (
+        !turn ||
+        !approved ||
+        m.original_model !== approved.from ||
+        m.fallback_model !== approved.to ||
+        approved.from !== model ||
+        !models.some((c) => c.value === approved.to)
+      ) {
+        unapprovedFallback();
+        return;
+      }
       emit(refusalFallbackNotice(m));
       if (m.scope !== "local") {
-        if (models.some((c) => c.value === m.fallback_model)) {
-          model = m.fallback_model;
-          if (!effortFits(models, model, effort)) effort = CLAUDE_SDK_DEFAULT_EFFORT;
-          configOptions = claudeSdkConfigOptions(models, model, effort);
-        } else logger.warn("Claude Code moved the session to a model it did not offer", { agentId: options.agent.id });
+        model = approved.to;
+        if (!effortFits(models, model, effort)) effort = CLAUDE_SDK_DEFAULT_EFFORT;
+        configOptions = claudeSdkConfigOptions(models, model, effort);
       }
     }
     if (m.type === "rate_limit_event") {

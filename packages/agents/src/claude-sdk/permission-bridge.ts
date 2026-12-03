@@ -161,6 +161,18 @@ export interface ClaudeSdkPermissionBridgeOptions {
         about: { toolCallId?: string },
       ) => Promise<ElicitationAnswer | undefined>)
     | undefined;
+  /**
+   * Which of Claude Code's offers to retry a refused turn on another model may be put to a
+   * person (#1135): `eligible` says whether the offer's models are the session's own model and
+   * one it offers, and `approved` records the retry a person picked, so the session can check
+   * the retry Claude Code then reports against it. Absent, every offer ends without a retry.
+   */
+  modelFallback?:
+    | {
+        eligible: (originalModel: string, fallbackModel: string) => boolean;
+        approved: (originalModel: string, fallbackModel: string) => void;
+      }
+    | undefined;
   /** Each decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -702,6 +714,14 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       o.logger.debug("Claude Code's model fallback offer not shown", { reason: shown.refused });
       return cancelled("fallback:refused");
     }
+    // Only an offer from the session's own model to one it offers is put to anybody; whatever
+    // cannot be established ends without a retry.
+    const { originalModel, fallbackModel } = request.payload as { originalModel: unknown; fallbackModel: unknown };
+    const eligible = () =>
+      typeof originalModel === "string" &&
+      typeof fallbackModel === "string" &&
+      o.modelFallback?.eligible(originalModel, fallbackModel) === true;
+    if (!eligible()) return cancelled("fallback:ineligible");
     const invocation: PermissionInvocation = {
       sessionId: o.sessionId,
       turnId: turn.id,
@@ -719,6 +739,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (!answer || !live()) return cancelled("fallback:unanswered");
     const choice = refusalFallbackChoice(answer);
     if (choice === "cancelled") return cancelled(`fallback:${answer.action === "accept" ? "stop" : answer.action}`);
+    // The session may have moved while the person read the offer.
+    if (!eligible()) return cancelled("fallback:ineligible");
+    o.modelFallback!.approved(originalModel as string, fallbackModel as string);
     note("fallback:retry");
     return { behavior: "completed", result: choice };
   };

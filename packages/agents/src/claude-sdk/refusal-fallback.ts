@@ -5,7 +5,9 @@
  * A retry keeps the session on the fallback model, so on ORCA's route it is a person's choice:
  * the offer becomes a one-question form, put to a person as Claude's questions are, and only
  * their pick of "retry" retries. Anything else, no answer included, is `cancelled`: Claude Code
- * then ends the turn with the refusal, as it does with no host to ask.
+ * then ends the turn with the refusal, as it does with no host to ask. Only an offer from the
+ * session's own model to another model it offers is shown at all, and the retry Claude Code then
+ * reports must be the one the person picked (`session.ts`), or the session is stopped.
  *
  * ORCA declares only this dialog kind; another kind Claude Code sends anyway is cancelled
  * without asking anybody.
