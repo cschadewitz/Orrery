@@ -58,14 +58,15 @@
  *             as spend, because it could not say what the call cost, stops, and has a spend
  *             that is more than its models' costs: either is a row that does not hold. Every
  *             request that was started, in a run that has an agent, says what it cost, and
- *             none in a run that has no agent says a cost but 0. And the costs of all the requests are, in all, exactly what the proxies spent in
- *             all, with each proxy's spend no less than the cost of the runs whose agents
- *             are all its provider's, and no more than the cost of the runs that have an
- *             agent of its provider.
- *   split     is not built: that the cost of each run's requests is what the proxies
- *             measured for that run's calls. A proxy's state has no cost of one run, so
- *             nothing here can judge it. The row never holds, `no-cost-by-run` is named in
- *             every report made today, and no cost qualifies.
+ *             none in a run that has no agent says a cost but 0. And the costs of all the
+ *             requests are, in all, exactly what the proxies spent in all, with each proxy's
+ *             spend no less than the cost of the runs whose agents are all its provider's,
+ *             and no more than the cost of the runs that have an agent of its provider.
+ *   split     is not judged yet: that the cost of each run's requests is what the proxies
+ *             measured for that run's calls. A proxy keeps what the calls that were marked
+ *             for each request cost (`marks`, provider-proxy.js), and nothing here reads
+ *             that yet. The row never holds, `no-cost-by-run` is named in every report made
+ *             today, and no cost qualifies.
  *   provider  each of them says, in a state it wrote in this job, that it was its
  *             provider's own proxy (`standIn` is `false`): one that was started for the
  *             provider's host with the provider's key (provider-proxy.js
@@ -75,9 +76,9 @@
  *
  * Each word of a state is asked as that literal, and a count as a whole number: a state that
  * says it another way, or does not say it, is one of which the row does not hold. The row of
- * the spend is an agreement of sums: a proxy's last state says what it measured in all, and
- * not for which request, so the row does not say that each request cost what the report says
- * of it, or which arm's requests cost what. That is the row of the split, which nothing
+ * the spend is an agreement of sums: it reads what a proxy measured in all, and not what the
+ * proxy measured for which request, so the row does not say that each request cost what the
+ * report says of it, or which arm's requests cost what. That is the row of the split, which nothing
  * judges, and it is why the spend qualifies no cost by itself: the gate compares the cost of
  * one configuration and arm with another's, and the costs of two arms taken for each other's
  * add up to the same. A request's cost in the report is what the
@@ -307,7 +308,7 @@ function countsHold(report, states, job) {
 /**
  * Whether the proxies measured what the requests of a valid `report` say they cost (the
  * header, "The proxies' rows"). `job` is the job the files are of. It is an agreement of sums,
- * and of nothing finer: a proxy's last state has no cost of one request.
+ * and of nothing finer: what a proxy measured for the calls of one request is not read here.
  */
 function spendHolds(report, states, job) {
   const providers = judged(report, states);
@@ -423,7 +424,7 @@ export function qualify({ files, gate, lockSha256, verdict = jqVerdict }) {
     counts: ofJob("report") && countsHold(report, states, job),
     // And their dollars against what this report's requests say they cost.
     spend: ofJob("report") && spendHolds(report, states, job),
-    // Not built: a proxy's state has no cost of one run to hold a run's requests against.
+    // Not judged yet: what a proxy measured for each request's calls is not held against the report.
     split: false,
     // What each proxy says it was, of the proxies this report's runs are held against.
     provider: ofJob("report") && providerHolds(report, states, job),

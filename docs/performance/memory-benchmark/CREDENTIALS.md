@@ -161,7 +161,8 @@ proxy's measure of the calls that were marked for it. Which mark a call carries 
 the workflow's account, which runs the gateway. What the calls of a mark cost is the proxy's.
 Nothing judges a report by those figures yet: a request's cost in a report is still what the
 harness read from the proxy's running total as the request ended, and holding each request
-against the proxy's own figure for it is a step of its own (#1392). An agent is still given its gateway route's URL and token where
+against the proxy's own figure for it is the row `split`, which is not judged ("The job's
+evidence"). An agent is still given its gateway route's URL and token where
 it expects a base URL and a key, so no agent configuration holds a provider key either. The
 harness starts the daemon through the launcher, and reaches it over the same RPC as today.
 
@@ -1046,9 +1047,9 @@ A millionth of a dollar more or less on either side, with the same job, the same
 and the same counts of calls, and the row does not hold: the cost names
 `no-cost-comparison` and does not qualify.
 
-What that row is and is not: it is an agreement of sums, and of nothing finer. A proxy's
-last state says what it measured in all and for each model, and not for which request, so
-the row does not say that each request cost what the report says of it, or which arm's
+What that row is and is not: it is an agreement of sums, and of nothing finer. It reads what
+a proxy measured in all and for each model, and not what the proxy measured for which
+request, so the row does not say that each request cost what the report says of it, or which arm's
 requests cost what. And within a run that has agents of two providers it does not say which
 proxy measured what. What it says is that the report's costs add up to what the job's
 proxies measured by their end, to no more and no less, and that none of it is a reservation.
@@ -1057,16 +1058,16 @@ measures by the committed prices too, and it asks nothing of a provider's billin
 proxy measured is the usage in the provider's answers at the committed prices
 (`prices.json`), and no invoice.
 
-**What each run cost (`split`), which is not built.** The gate compares the cost of one
+**What each run cost (`split`), which is not judged yet.** The gate compares the cost of one
 configuration and arm with another's ([GATE.md](GATE.md)). An agreement of sums over the
 whole job does not show that comparison to be the proxies': a baseline that cost $1.00 and a
 candidate that cost $1.20 fail the allowance, the same two amounts taken for each other's
 pass it, and the job's total is $2.20 either way. So a cost qualifies only where each run's
 requests are shown to have cost what the proxies measured for that run's calls, which sums
-to each configuration and arm. A proxy's state has no such record today: it knows a call's
-model and its cost, and not which run the call was for. Until a proxy records what it
-measured run by run, under an identity the report's runs have too, and `qualify.js` holds
-each run against it, the row holds in no report, `no-cost-by-run` is named in every
+to each configuration and arm. A proxy keeps that record: what the calls that were marked for
+each request of each run cost, by its own measure ("The proxies", above: `marks`). Nothing
+reads it yet. Until `qualify.js` holds each run's requests against it, the row holds in no
+report, `no-cost-by-run` is named in every
 qualified report, and a report that says the row held is not a valid one (`report.js`
 `UNJUDGED_ROWS`). The agreement of sums stays as a row of its own beside it.
 
