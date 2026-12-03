@@ -42,6 +42,19 @@ export interface TurnResult {
   finalAnswer?: string;
 }
 
+/**
+ * Where a person's guidance sent into a running turn went (#1174):
+ * - `steered`: the agent took it into the turn that is running;
+ * - `next-prompt`: no turn could take it (none is running, it ended first, or the agent will not
+ *   steer this kind of turn), so it goes ahead of the session's next prompt;
+ * - `unknown`: the agent gave no usable answer, so it may have reached the turn. It is not sent again.
+ */
+export interface SteerResult {
+  outcome: "steered" | "next-prompt" | "unknown";
+  /** Why it was not steered, for `next-prompt` and `unknown`. */
+  reason?: string;
+}
+
 export interface SessionUpdateEvent {
   sessionId: string;
   raw: acp.SessionUpdate;
@@ -218,6 +231,12 @@ export interface AgentSession {
    */
   onReport?(listener: (report: AgentReportInput) => void): () => void;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
+  /**
+   * Hand a person's guidance to the turn that is running (#1174), marked as coming from a
+   * person. Only a session whose agent can add input to a running turn has it (the Codex
+   * app-server driver). Refuses a closed or stopped session and empty text.
+   */
+  steer?(text: string, options?: { signal?: AbortSignal }): Promise<SteerResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
    * The config options the agent advertises (model, mode, …), as last reported: from
