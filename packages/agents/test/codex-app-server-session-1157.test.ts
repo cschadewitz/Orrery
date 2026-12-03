@@ -4459,6 +4459,52 @@ describe("a person's guidance into a running turn (#1174)", () => {
     await session.close();
   });
 
+  it("drops a step's unsent guidance when it lets go of a pooled session: the next step's first prompt does not carry it", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    // Step A holds the session (as the engine's registry does), queues guidance with no turn running, and ends.
+    let aHeld = true;
+    const a = live.checkpoint!();
+    await expect(live.apply({ kind: "steer", text: "only for step A" }, { held: () => aHeld })).resolves.toEqual({
+      record: "guidance held for the next prompt",
+    });
+    // A decline note queued outside any step's controls is not the step's and stays.
+    await session.steer!("a decline note");
+    aHeld = false;
+    expect(a.restore()).toEqual([
+      { kind: "steer", record: "guidance the step held for its next prompt dropped unsent (1)" },
+    ]);
+    // Step B takes the session: its first prompt carries none of A's guidance.
+    const b = live.checkpoint!();
+    const turn = session.prompt("step B");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect(texts(s.peer, "turn/start")).toEqual([[GUIDE("a decline note"), "step B"]]);
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(b.restore()).toEqual([]);
+    await session.close();
+  });
+
+  it("delivers guidance a step queued with that step's own next prompt, and has nothing to drop after", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    let held = true;
+    const hold = live.checkpoint!();
+    await live.apply({ kind: "steer", text: "use the small fixture" }, { held: () => held });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("use the small fixture"), "go"]);
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    held = false;
+    expect(hold.restore()).toEqual([]);
+    await session.close();
+  });
+
   it("sends no guidance once the step let go of the session", async () => {
     const t = longTurn({ steer: "accept", holdStart: true });
     const s = scriptedHost(t.table);
