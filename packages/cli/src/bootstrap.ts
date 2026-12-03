@@ -421,7 +421,11 @@ export function makeSessionFactory(
         "agent runs on the experimental Codex app-server driver, which is not qualified as a guard (#1165)",
         { agentId: options.agent.id },
       );
-      return openCodexAppServerSession(codexAppServerSessionOptions(bound, readOrcaVersion()));
+      return openCodexAppServerSession({
+        ...codexAppServerSessionOptions(bound, readOrcaVersion()),
+        // A delegated run's prompts come from another daemon (#1187): the judge may advise on its task.
+        ...(options.judgePermission && options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
+      });
     }
     // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
     // for now, with the reasons. Nothing falls back to the hook or to no gate.

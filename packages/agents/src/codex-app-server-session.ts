@@ -160,7 +160,7 @@ import {
 } from "./codex-app-server-exec-gate.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
-import { judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
+import { judgedAdvice, judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
 import {
   explainPermission,
   loadEffectivePermissionPolicy,
@@ -249,7 +249,8 @@ export interface OpenCodexAppServerSessionOptions {
   askElicitation?: (
     form: ElicitationForm,
     invocation: PermissionInvocation,
-    about: { toolCallId?: string },
+    /** `judged`: the judge's advice on the form (#1187), shown where the person answers it; never an answer. */
+    about: { toolCallId?: string; judged?: JudgedDecision },
   ) => Promise<ElicitationAnswer | undefined>;
   /** Permission sidecars layered under the agent's configured rules, as on the ACP route. */
   permissionFiles?: readonly string[];
@@ -263,8 +264,21 @@ export interface OpenCodexAppServerSessionOptions {
    * - `network`: advice on the network access a command ask carries (#1184), by host and protocol, when the command
    *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and ORCA never accepts
    *   the host amendment Codex proposes.
+   * - `elicitation`: advice on an MCP server's own form (#1187), shown on the form; the person fills it in or not.
+   * - `prompt`: advice on a delegated run's task (#1187), recorded when the step's first turn starts; the turn goes
+   *   ahead whatever it says.
    */
-  judgeKinds?: { command?: JudgePermission | undefined; network?: JudgePermission | undefined };
+  judgeKinds?: {
+    command?: JudgePermission | undefined;
+    network?: JudgePermission | undefined;
+    elicitation?: JudgePermission | undefined;
+    prompt?: JudgePermission | undefined;
+  };
+  /**
+   * Where the run's prompts come from when not from this daemon's own people (#1187): `delegation`, a run another
+   * daemon created here. With the `prompt` judge, the step's task is shown to the judge for advice.
+   */
+  incomingPrompts?: "delegation";
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
   /**
@@ -1136,6 +1150,11 @@ interface ActiveTurn {
   /** The step's deliverables for this turn (`PromptOptions.turn`), for `report_deliverable` (#1173). */
   deliverables: readonly TurnDeliverable[];
   /**
+   * What the turn's step says of its protected values (#363), for what the judge may be shown (#1187): absent when
+   * the prompt came without a step's context, and then nothing of the turn is disclosed to a judge.
+   */
+  protection?: { sensitive: boolean; values: readonly string[] };
+  /**
    * The command items in flight when this turn's cancel was asked for, or started after it, by
    * turn and item id (#1299): the work the cancel has to be shown to have ended.
    */
@@ -1864,6 +1883,18 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     opts.judgePermission && opts.judgeKinds?.network && opts.host.spec.type === "local"
       ? opts.judgeKinds.network
       : undefined;
+  /**
+   * The advice kinds (#1187): a recommendation on an MCP server's form or a delegated task, never an answer. Only
+   * alongside the read judge, and each only when given its own.
+   */
+  const elicitationAdvice =
+    opts.judgePermission && opts.judgeKinds?.elicitation
+      ? judgedAdvice({ judge: opts.judgeKinds.elicitation, redact: (text) => redactSecretValues(text, values) })
+      : undefined;
+  const promptAdvice =
+    opts.judgePermission && opts.judgeKinds?.prompt && opts.incomingPrompts
+      ? judgedAdvice({ judge: opts.judgeKinds.prompt, redact: (text) => redactSecretValues(text, values) })
+      : undefined;
   /** The network lane for one network effect: its typed answer is read from the effect as ORCA mapped it. */
   const networkLane = (judge: JudgePermission, effect: CodexAskEffect) =>
     judgedNetworkLane({
@@ -2142,7 +2173,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     from: string,
     askTurn: string,
     form: ElicitationForm,
-    about: { toolCallId?: string },
+    about: { toolCallId?: string; judged?: JudgedDecision },
     withdrawn: AbortSignal,
     bound: () => boolean = () => true,
     waitMs?: number,
@@ -2294,7 +2325,50 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }
     const [key, source] = calls[0]!;
     const bound = () => active === turn && turn!.mcpCalls.get(key) === source;
-    const { answer, why, valid } = await askForm(c, call.threadId, call.turnId, call.form, {}, withdrawn, bound);
+    // The judge's advice on the form (#1187), shown on it: the person still fills it in or not, and no answer comes
+    // from it. Only the server's name is ORCA's own (a server ORCA configured); its message and fields are what the
+    // server wrote, and are labelled so in what the judge is shown.
+    let judged: JudgedDecision | undefined;
+    // A form inside a turn that holds a protected value, or one whose step context is unknown, is not shown to the
+    // judge (#363): what the server wrote may repeat that value, which is not a process secret and so is not redacted.
+    // The person's form is the same either way.
+    const evidence = {
+      configuredServer: call.serverName,
+      claimedByServer: {
+        message: call.form.message,
+        fields: call.form.fields.map((f) => ({
+          key: f.key,
+          ...(f.title ? { title: f.title } : {}),
+          kind: f.kind,
+          ...("format" in f && f.format ? { format: f.format } : {}),
+        })),
+      },
+    };
+    // Any protected value listed for the step holds advice too, whatever the form says: a search of the form's text
+    // could miss a value written differently, so absence is never inferred from one.
+    const disclosable =
+      turn?.protection !== undefined && !turn.protection.sensitive && turn.protection.values.length === 0;
+    if (elicitationAdvice && opts.askElicitation && turn && !turn.review && disclosable) {
+      judged = await elicitationAdvice(
+        await policyForAsk(),
+        {
+          about: "elicitations",
+          title: `A form from MCP server ${call.serverName}`,
+          evidence,
+        },
+        AbortSignal.any([turn.asks.signal, withdrawn]),
+      ).catch(() => undefined);
+      if (judged) done("judged:advisory", title);
+    }
+    const { answer, why, valid } = await askForm(
+      c,
+      call.threadId,
+      call.turnId,
+      call.form,
+      judged ? { judged } : {},
+      withdrawn,
+      bound,
+    );
     done(why, title);
     const cancel = codexMcpFormResponse(undefined);
     if (!answer) return cancel;
@@ -4418,6 +4492,28 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             agentId: agent.id,
           });
         const reviewTarget = review ? codexReviewTarget(agent.id, review) : undefined;
+        // A delegated run's task (#1187): the judge's advice on it, recorded beside the turn, once per step at its first
+        // turn. Only the task as the step's template rendered it, never the assembled prompt, and nothing of a task that
+        // holds a protected value (#363). It answers nothing: the turn goes ahead whatever the judge says, and a typed
+        // rule is what would stop a call that follows.
+        const step = options.turn;
+        if (promptAdvice && !review && step && !step.sensitive && step.followUp === 0 && step.task !== "") {
+          const from = opts.incomingPrompts!;
+          const signal = options.signal;
+          void (async () => {
+            const said = await promptAdvice(
+              await policyForAsk(),
+              { about: "incomingPrompts", title: "A task from another daemon", evidence: { from, task: step.task } },
+              signal ?? new AbortController().signal,
+            );
+            if (said)
+              opts.onPermission?.({
+                title: "Incoming prompt",
+                decision: "prompt:judged:advisory",
+                rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: said }),
+              });
+          })().catch(() => undefined);
+        }
         const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : [...input];
         const other = blocks.find((b) => b.type !== "text");
         if (other)
@@ -4454,6 +4550,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             fileChanges: new Map(),
             mcpCalls: new Map(),
             deliverables: options.turn?.deliverables ?? [],
+            ...(options.turn
+              ? {
+                  protection: {
+                    sensitive: options.turn.sensitive === true,
+                    values: options.turn.protectedValues ?? [],
+                  },
+                }
+              : {}),
             cancelOwned: new Set(),
             cancelEnded: new Map(),
           };
