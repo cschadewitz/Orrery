@@ -613,14 +613,17 @@ grant, or tells Claude to remember anything, and it is not asked about a call a 
   path Claude was stopped at, or the paths the call names, and any folder Claude suggests adding.
 - **`plans`** (#1151): the judge's view of a plan Claude asks you to approve, beside the step's
   task and its required deliverables. A plan too long to show whole is refused before anyone is
-  asked, as before.
+  asked, as before. A step whose task holds a protected value (a sensitive input or a secret read
+  for the run) gets no plan advice: the judge is shown nothing of it.
 - **`elicitations`** (#1152): the judge's view of a form one of the agent's MCP servers asks you
   to fill in, shown on the form. The judge sees the server, its message and the fields' names and
   kinds. A server asking you to visit a URL is still declined before anyone is asked.
 - **`incomingPrompts`** (#1152): for a run another daemon delegated here, the judge's view of each
-  prompt is recorded in the run (`prompt:judged:advisory`). Nothing waits for it and nothing is
-  stopped by it; your rules still decide every tool call that follows. A prompt typed on this
-  daemon is not judged.
+  step's task (as the other daemon's workflow rendered it, once per step) is recorded in the run
+  (`prompt:judged:advisory`). The judge never sees the prompt Claude is sent, with ORCA's own
+  instructions, deliverable paths or revision material, and sees nothing of a step whose task
+  holds a protected value. Nothing waits for it and nothing is stopped by it; your rules still
+  decide every tool call that follows. A prompt typed on this daemon is not judged.
 
 A judge's allow on this route waits for ORCA to bound the operation itself (for a fetch, what is
 sent and where it may redirect; for an MCP tool, what the tool may do).

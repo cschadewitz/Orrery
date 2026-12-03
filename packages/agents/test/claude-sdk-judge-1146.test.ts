@@ -322,6 +322,34 @@ describe("the judge's advice on plans and paths outside the workspace (#1151)", 
     });
   });
 
+  it("shows no plan advice for a turn whose task holds a protected value", async () => {
+    const plan = adviser();
+    const { session, seen } = await open([PLAN_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { plan },
+    });
+    const value = "PROTECTED-plan-synthetic";
+    await call(
+      session,
+      { name: "ExitPlanMode", input: { plan: "1. Use it" }, asks: true },
+      {
+        runId: "r",
+        stepRunId: "s",
+        delegationId: "s",
+        nodeId: "n",
+        attempt: 1,
+        followUp: 0,
+        task: `Rotate ${value}`,
+        sensitive: true,
+        protectedValues: [value],
+        deliverables: [],
+      },
+    );
+    expect(plan).not.toHaveBeenCalled();
+    expect(seen.asked).toHaveLength(1);
+    expect(seen.advice).toEqual([undefined]);
+  });
+
   it("shows advice on an ask to reach a path outside the workspace, with what Claude suggests adding", async () => {
     const outside = adviser();
     const { session, seen } = await open([OUTSIDE_RULE as unknown as PermissionRule], {
@@ -370,22 +398,69 @@ describe("the judge's advice on an incoming prompt (#1152)", () => {
     judge: { criterion: "Prompts that only ask for a review." },
   };
 
-  it("records the judge's view of a delegated run's prompt, and holds nothing up", async () => {
+  const stepTurn = (task: string, more: Partial<NonNullable<PromptOptions["turn"]>> = {}) => ({
+    runId: "r",
+    stepRunId: "s",
+    delegationId: "s",
+    nodeId: "n",
+    attempt: 1,
+    followUp: 0,
+    task,
+    deliverables: [{ kind: "file", name: "report", path: join(ws, "out", "report.md"), required: true }],
+    ...more,
+  });
+
+  it("records the judge's view of a delegated step's task, never the assembled prompt, and holds nothing up", async () => {
     const prompt = adviser();
     const { session, seen } = await open([PROMPT_RULE as unknown as PermissionRule], {
       judgePermission: fakeJudge(),
       judgeKinds: { prompt },
       incomingPrompts: "delegation",
     });
-    await call(session, { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true });
+    await call(
+      session,
+      { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true },
+      stepTurn("Review the login change"),
+    );
     await vi.waitFor(() => expect(seen.decisions.map((d) => d.decision)).toContain("prompt:judged:advisory"));
     const recorded = seen.decisions.find((d) => d.decision === "prompt:judged:advisory")!;
     expect(recorded.rule).toMatchObject({ judge: { kind: "prompt", advisory: true, verdict: "covered" } });
     const shown = prompt.mock.calls[0]![0].action as { advice: { about: string; evidence: string } };
     expect(shown.advice.about).toBe("prompt");
-    expect(JSON.parse(shown.advice.evidence)).toMatchObject({ from: "delegation" });
+    // Only the task the other daemon asked for: not the prompt Claude was sent, nor its paths.
+    expect(JSON.parse(shown.advice.evidence)).toEqual({ from: "delegation", task: "Review the login change" });
+    expect(JSON.stringify(prompt.mock.calls[0]![0])).not.toMatch(/a\.md|report\.md|"call"/);
     // The turn went ahead as without it: the person was still asked about the read.
     expect(seen.asked).toHaveLength(1);
+  });
+
+  it("shows the judge nothing of a turn holding a protected value, though Claude gets it", async () => {
+    const prompt = adviser();
+    const { session, seen } = await open([PROMPT_RULE as unknown as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { prompt },
+      incomingPrompts: "delegation",
+      // Not a session secret: only the turn says it is protected.
+      secretValues: [],
+    });
+    const value = "PROTECTED-7f3a-synthetic";
+    const r = await call(
+      session,
+      { name: "Read", input: { file_path: join(ws, "docs", "a.md"), note: value }, asks: true },
+      stepTurn(`Deploy with the token ${value}`, { sensitive: true, protectedValues: [value] }),
+    );
+    // Claude was given the value and made its call; the person was asked about it.
+    expect(r.answer).toMatchObject({ hook: "ask", behavior: "deny" });
+    expect(seen.asked).toHaveLength(1);
+    // A follow-up turn of an ordinary step is not judged again either.
+    await call(
+      session,
+      { name: "Read", input: { file_path: join(ws, "docs", "a.md") }, asks: true },
+      stepTurn("Review the login change", { followUp: 1 }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(prompt).not.toHaveBeenCalled();
+    expect(seen.decisions.map((d) => d.decision)).not.toContain("prompt:judged:advisory");
   });
 
   it("asks no judge about a prompt from this daemon, or with the kind off", async () => {

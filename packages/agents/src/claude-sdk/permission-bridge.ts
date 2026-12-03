@@ -166,8 +166,19 @@ export const CLAUDE_SDK_DENIALS = {
 export interface ClaudeSdkLiveTurn {
   readonly id: string;
   readonly signal: AbortSignal;
-  /** The workflow step's task and deliverables, when a step started the turn (#1151: plan advice). */
-  readonly step?: { readonly task: string; readonly deliverables: readonly TurnDeliverable[] } | undefined;
+  /**
+   * The workflow step's task and deliverables, when a step started the turn (#1151, #1152: plan
+   * and incoming-prompt advice). `sensitive`: the task holds a value the run keeps protected
+   * (#363), so none of it is shown to the judge. `followUp`: 0 for the step's first turn.
+   */
+  readonly step?:
+    | {
+        readonly task: string;
+        readonly deliverables: readonly TurnDeliverable[];
+        readonly sensitive: boolean;
+        readonly followUp: number;
+      }
+    | undefined;
 }
 
 export interface ClaudeSdkPermissionBridgeOptions {
@@ -435,7 +446,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     // A plan put to a person for approval (#1151): compared with the step's task and deliverables.
     if (call.toolName === "ExitPlanMode") {
       const plan = planOf(call.toolName, ask.toolInput);
-      if (!planJudge || plan === undefined) return undefined;
+      // A turn whose task holds a protected value (#363) shows the judge nothing of it.
+      if (!planJudge || plan === undefined || ask.turn.step?.sensitive) return undefined;
       return judgedAdvice({ judge: planJudge, redact: judged.redact })(
         loaded,
         {
@@ -1089,22 +1101,26 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   };
 
   /**
-   * An incoming prompt (#1152): judged for advice off the prompt's path, and the verdict recorded
-   * in the run. The hook answers nothing, so the turn goes ahead whatever the judge says, and a
-   * typed rule is what would stop a tool call that follows.
+   * An incoming prompt (#1152): the delegated step's task, judged for advice off the prompt's
+   * path, and the verdict recorded in the run. Only the task the other daemon asked for, as its
+   * template rendered it: never the assembled prompt Claude receives (ORCA's instructions,
+   * deliverable paths, revision material), and nothing at all of a turn whose task holds a value
+   * the run keeps protected (#363). Once per step, at its first turn. The hook answers nothing, so
+   * the turn goes ahead whatever the judge says, and a typed rule is what would stop a tool call
+   * that follows.
    */
   const promptSubmitted: HookCallback | undefined =
     promptJudge && judged && o.incomingPrompts
       ? async (hookInput) => {
           if (hookInput.hook_event_name !== "UserPromptSubmit") return {};
-          const prompt = (hookInput as { prompt?: unknown }).prompt;
           const turn = o.liveTurn();
-          if (typeof prompt !== "string" || prompt === "" || !turn) return {};
+          const step = turn?.step;
+          if (!turn || !step || step.sensitive || step.followUp !== 0 || step.task === "") return {};
           const from = o.incomingPrompts!;
           void (async () => {
             const said = await judgedAdvice({ judge: promptJudge, redact: judged.redact })(
               await policy(),
-              { about: "incomingPrompts", title: "A prompt from another daemon", evidence: { from, prompt } },
+              { about: "incomingPrompts", title: "A task from another daemon", evidence: { from, task: step.task } },
               turn.signal,
             );
             if (said)

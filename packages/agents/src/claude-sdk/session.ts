@@ -569,7 +569,14 @@ async function openClaudeSdkProcess(
             id: activeTurn.id,
             signal: activeTurn.abort.signal,
             ...(activeTurn.step
-              ? { step: { task: activeTurn.step.task, deliverables: activeTurn.step.deliverables } }
+              ? {
+                  step: {
+                    task: activeTurn.step.task,
+                    deliverables: activeTurn.step.deliverables,
+                    sensitive: activeTurn.step.sensitive === true,
+                    followUp: activeTurn.step.followUp,
+                  },
+                }
               : {}),
           }
         : undefined,

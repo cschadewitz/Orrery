@@ -112,7 +112,7 @@ Four advice kinds give the judge's recommendation on an ask that is not a tool c
 - `outsidePaths`: an agent's ask to reach a path outside the workspace. The recommendation is shown on the ask card.
 - `plans`: a plan an agent asks you to approve. The judge sees the plan with the step's task and its required deliverables.
 - `elicitations`: a form or sign-in page an MCP server asks you for. The recommendation is shown on the form; you still fill it in.
-- `incomingPrompts`: a prompt a run received from elsewhere (another daemon). The recommendation is recorded in the run; the prompt goes ahead.
+- `incomingPrompts`: the task a run received from elsewhere (another daemon), never the full prompt the agent is sent, and nothing of a task holding a protected value. The recommendation is recorded in the run; the task goes ahead.
 
   ```yaml
   - match: {}
