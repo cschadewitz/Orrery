@@ -757,6 +757,27 @@ server's command, arguments or environment, and its secrets stay on ORCA's side.
   longer fits with the server's name ahead of it) or a page to visit (`mode: url`) is declined,
   and nobody is asked. The permission rules and the judge never answer a form.
 
+### ORCA's step tools
+
+Every session on this route that ORCA starts gets two tools of ORCA's own (#1142), on an
+in-process server named `orca`, unless the agent keeps prewarmed spares (`claudeCode.prewarm`
+above 0, #1143): Claude Code is given its tools when it starts, and a spare starts before any
+session does. Claude's use of them is not asked about, and they answer only in a live turn:
+
+- **`report_deliverable`** (`mcp__orca__report_deliverable`): Claude names one of the step's
+  deliverables, by its name or exact path as the task's deliverables block lists it, once its file
+  is written, with an optional note (at most 500 characters). ORCA checks that the step asked for
+  it and that the file is there, and shows `Deliverable reported: <name>` on the step, with the
+  note. It changes nothing else: the step still collects and checks every deliverable when the
+  turn ends, and a missing or invalid one still gets a follow-up turn.
+- **`update_plan`** (`mcp__orca__update_plan`): replaces the plan shown on the step with the
+  entries given (1 to 50, each with `content` of at most 500 characters, a `status` of
+  `pending`, `in_progress` or `completed`, and an optional `priority`), as Claude Code's own
+  `TodoWrite` does.
+
+Because ORCA serves its tools under the name `orca`, an agent's own MCP server may not be named
+`orca` on this route; such a config is refused before the session starts.
+
 ### ORCA's read (`claudeCode.read: orca`)
 
 By default Claude reads files with Claude Code's own `Read`, decided by the rules above but
@@ -785,6 +806,14 @@ agents:
   written first, and a refused read hears the same whatever is behind it.
 - The contents reach Claude only if, after the read, the turn is still live and the rules still
   allow it. Otherwise the read stays recorded as done and Claude gets nothing.
+- **The plain-language judge** (#701), when the run has one, may allow a read that a rule would
+  otherwise ask about, once, as it does for an ACP agent's reads (#1148): only a path that is the
+  file it reaches (no link), only an existing file, shown to the judge by ORCA's own label and
+  bound by identity. After the verdict, and again just before the read, the rules and the file
+  must still be the ones the judge relied on, and the opened file must still have one name; a
+  file replaced while the judge decided goes to the person, with the judge's reason. A path whose
+  description would carry a session secret is never sent to the judge. Not for Claude on an SSH
+  host.
 - Each read is recorded on the step before it starts and its outcome after
   (`agent.fs.authorized`, `agent.fs.completed`), as on the ACP route. A read whose record cannot
   be written does not start, and a session with no record of its reads at all is refused when it
@@ -800,7 +829,6 @@ Limits:
 - **ORCA's own machine only.** For a Claude Code on an SSH host the files are on that host, so
   the session is refused before it starts. Over ACP the setting is refused when the config is
   loaded: Claude's ACP adapter reads files itself and never asks ORCA to.
-- **An MCP server of the agent may not be named `orca`** with this on.
 - **Editing an existing file.** Claude Code's `Edit` and `Write` can refuse to change an
   existing file that its own `Read` has not read in the session, and ORCA's read is not `Read`.
   Where they do, Claude changes existing files by other means (a shell command, which the rules
