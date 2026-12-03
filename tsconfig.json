@@ -28,6 +28,7 @@
       "@orca/protocol/server-courier": ["./packages/protocol/src/server-courier.ts"],
       "@orca/protocol/server-repository": ["./packages/protocol/src/server-repository.ts"],
       "@orca/protocol/server-agents": ["./packages/protocol/src/server-agents.ts"],
+      "@orca/protocol/server-workflows": ["./packages/protocol/src/server-workflows.ts"],
       "@orca/protocol": ["./packages/protocol/src/index.ts"],
       "@orca/daemon": ["./packages/daemon/src/index.ts"],
       "@orca/design": ["./packages/design/src/index.ts"]

@@ -186,6 +186,43 @@ export interface HostRepositoryView {
   problem?: string;
 }
 
+/**
+ * A prompt template a workflow on offer needs (#1235), and how the managed server stands with it:
+ * `copy`, it is copied with the workflow (`path`); `same`, the server has these exact bytes;
+ * `server`, only the server has it, and the workflow uses that one; `different`, the server has
+ * other bytes under its id; `missing`, neither has it; `unreadable`, the server would not show
+ * its own; `unnamed`, this computer's has no `id:` of its own, so a copy would get another.
+ */
+export interface HostWorkflowTemplateView {
+  id: string;
+  state: "copy" | "same" | "server" | "different" | "missing" | "unreadable" | "unnamed";
+  /** For `copy`: where the copy goes on the server. */
+  path?: string;
+}
+
+/** A workflow in this computer's workspace, offered to a managed server's config (#1235). */
+export interface HostWorkflowOfferView {
+  id: string;
+  name: string;
+  version: string;
+  /** Of its file here; the copy on the server is named by it. */
+  sha256: string;
+  /** Where its copy goes on the server: `copied/workflows/<id>.<sha256 start>.yaml` under the server root. */
+  path: string;
+  /** The connected server's daemon already has a workflow with this id. */
+  onServer: boolean;
+  templates: HostWorkflowTemplateView[];
+  /** The other workflows it runs: whether the server has each, and where a copy of this computer's goes. */
+  workflows: { id: string; onServer: boolean; path?: string }[];
+}
+
+/** This computer's workflows, as offered to the managed server the app is connected to (#1235). */
+export interface HostWorkflowsView {
+  /** The server root, under which copies go (`copied/`). */
+  root: string;
+  workflows: HostWorkflowOfferView[];
+}
+
 /** One agent ORCA can put on a managed server (#1236), and its state there. */
 export interface HostAgentView {
   agent: string;
@@ -258,6 +295,22 @@ export interface RemoteProfilesBridge {
   hostAgents?(this: void, id: string): Promise<ProfileResult<HostAgentView[]>>;
   /** The repositories pushes put on the profile's managed server (#1235). Absent unless `tailnet-hosts` is on. */
   hostRepositories?(this: void, id: string): Promise<ProfileResult<HostRepositoryView[]>>;
+  /**
+   * This computer's workflows, offered to the connected managed server (#1235): read from the
+   * workspace this app's own daemon serves, checked against what the server has. Changes nothing.
+   * Absent unless `tailnet-hosts` is on.
+   */
+  hostWorkflows?(this: void, id: string): Promise<ProfileResult<HostWorkflowsView>>;
+  /**
+   * Copy one offered workflow, and the templates it needs that the server lacks, to the server's
+   * `copied/` directory, exactly as offered (`sha256`, `paths`). Checked again first; nothing is
+   * sent if anything differs. The server's config is not changed: that is the draft's.
+   */
+  copyHostWorkflow?(
+    this: void,
+    id: string,
+    request: { workflow: string; sha256: string; paths: string[] },
+  ): Promise<ProfileResult<{ paths: string[] }>>;
   /** Install the agent's pinned packages there from this computer; returns the server config that runs it. */
   installHostAgent?(this: void, id: string, agent: string): Promise<ProfileResult<{ settings: string }>>;
   /** Run the agent's own device-code sign-in there; resolves when it is signed in. */

@@ -34,6 +34,7 @@ export default defineConfig({
       "@orca/protocol/server-courier": src("protocol", "server-courier"),
       "@orca/protocol/server-repository": src("protocol", "server-repository"),
       "@orca/protocol/server-agents": src("protocol", "server-agents"),
+      "@orca/protocol/server-workflows": src("protocol", "server-workflows"),
       "@orca/protocol": pkg("protocol"),
       "@orca/daemon": pkg("daemon"),
       "@orca/design": pkg("design"),

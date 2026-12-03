@@ -288,6 +288,21 @@ checkout and fetches from `origin`,
 **Allow pushed branches** only adds the pushed branches it does not allow yet; any other workspace
 is left alone and Config says why. Review, save and apply the draft as with any other change.
 
+**Copying your workflows there** (#1235). While the app is connected to the machine's profile and
+its own workspace's daemon is running on this computer, Config lists that workspace's workflows.
+**Copy to configuration** copies the workflow's file, and the prompt templates it uses (with the
+partials they include) that the server does not have, over the pinned host key into
+`~/.local/share/orca-server/copied/`, each named by its id and the start of its sha256. A file
+already there is used only if it has exactly the same bytes; nothing there is overwritten. It
+then adds those files to the draft's `workflows:` and `templates:` lists. They do nothing on the
+server until you review, save and apply the draft. Config refuses, and says why, before anything
+is copied: a workflow id the server already has (ORCA cannot tell whether it is the same, and
+never copies over it), a template the server has with other text or does not show, one neither
+side has, another copy of the same id already in the draft, a workflow it runs that the server
+does not have yet (copy that one first), and a configuration that leaves `workflows:` or
+`templates:` to their defaults. A template pack (`<pack>/<id>`) chosen at run time is not
+copied. There is no command-line equivalent yet.
+
 **Installing and signing in agents there** (#1236). The host needs no npm, no access to the npm
 registry and no terminal:
 
