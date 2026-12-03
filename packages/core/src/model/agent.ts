@@ -1406,6 +1406,15 @@ export const AgentSpecSchema = z
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
      *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
      *   remembers that answer in its store, and setting it here overrides the answer.
+     * - `maxTurns`, `maxBudgetUsd` (`driver: claude-agent-sdk` only, #1138): hard caps that
+     *   Claude Code enforces itself in each session ORCA opens for this agent. `maxTurns` is
+     *   the most model turns (a model response and its tool calls) one prompt may take;
+     *   `maxBudgetUsd` ends the turn once Claude Code's running estimate of its spend, in US
+     *   dollars, has passed it: a stop, not a ceiling, since the call that crosses it is spent
+     *   in full, and an estimate, not an invoice limit. A cap
+     *   hit ends the step with `AGENT_CAP_REACHED`, the cap and the usage so far. With
+     *   `sessionMode: per-step` a session is one step; with `per-run` the budget spans the
+     *   steps that share the session. A step's `limits` can lower them for that step.
      * - `read` (`driver: claude-agent-sdk` only, #1142): `orca` takes Claude Code's own `Read`
      *   away and gives Claude ORCA's read tool in its place, so ORCA performs every file read
      *   itself, decided by `permissions` as an ACP agent's `fs/read_text_file` is, bound to the
@@ -1417,8 +1426,8 @@ export const AgentSpecSchema = z
      *   0 (off). Spares are started after the agent's first session, kept only while the agent
      *   has sessions (closed after 10 minutes without one), and used only by a session with the
      *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
-     *   host, MCP servers, `read: orca`, delivered secrets or the `project` and `local` settings
-     *   sources.
+     *   host, MCP servers, `read: orca`, delivered secrets, turn or budget caps (#1138) or the
+     *   `project` and `local` settings sources.
      * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
      *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
      *   record a digest of each such file before and after the edit, so that an operator can
@@ -1437,6 +1446,8 @@ export const AgentSpecSchema = z
           .optional(),
         sandbox: z.union([z.enum(["off", "on"]), ClaudeSandboxRulesSchema]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
+        maxTurns: z.number().int().positive().optional(),
+        maxBudgetUsd: z.number().positive().finite().optional(),
         read: z.enum(["native", "orca"]).optional(),
         prewarm: z.number().int().min(0).max(4).optional(),
         fileCheckpoints: z.enum(["off", "on"]).optional(),
@@ -1540,6 +1551,14 @@ export const AgentSpecSchema = z
           message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
         });
     } else {
+      // Caps are enforced by Claude Code on the SDK route (#1138); nothing enforces them elsewhere.
+      for (const key of ["maxTurns", "maxBudgetUsd"] as const)
+        if (agent.claudeCode?.[key] !== undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: ["claudeCode", key],
+            message: `claudeCode.${key} applies only to driver: claude-agent-sdk`,
+          });
       if (agent.claudeCode?.read === "orca")
         ctx.addIssue({
           code: "custom",
