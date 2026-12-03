@@ -10,8 +10,8 @@
 # (#1159), through the approval policy Codex still supports (#1269), and with the session
 # factory's options and ORCA's files bound as it binds them (#1154), with Codex subagents under
 # the step (#1183), and through Codex's own code review in a read-only session that starts none
-# of the agent's MCP servers while an ordinary session does (#1176), and with the step's task
-# as Codex's paused goal, which Codex starts no turn of its own on (#1178). It needs no account, key or secret. A weekly run sees a change
+# of the agent's MCP servers while an ordinary session does (#1176), and with Codex's thread goals
+# off, so the model has no goal tools and Codex starts no turn of its own (#1178). It needs no account, key or secret. A weekly run sees a change
 # behind the pin.
 #
 # CODEX_VERSION is the version in CODEX_APP_SERVER_PINNED (packages/agents/src/

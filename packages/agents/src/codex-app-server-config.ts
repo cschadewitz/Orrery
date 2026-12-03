@@ -55,7 +55,14 @@ const policyKeys = (policy: CodexThreadPolicy) =>
  * Each value is a TOML basic string.
  */
 export function codexSessionFlags(policy: CodexThreadPolicy): string[] {
-  return policyKeys(policy).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]);
+  return [
+    ...policyKeys(policy).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]),
+    // Thread goals off (#1178): with an active goal Codex starts turns of its own on an idle
+    // thread, outside any step, and the model can make one with its goal tools. Off, the model
+    // has no goal tools and Codex keeps none.
+    "-c",
+    "features.goals=false",
+  ];
 }
 
 /** Where a config value came from, as Codex names its layers. */
@@ -268,6 +275,17 @@ export function codexConfigCheck(
     throw refuse(
       `Codex would run with web_search = ${shown("web_search", read.config.web_search)}, not "disabled", which ORCA's hook needs`,
       { setting: "web_search", value: detail("web_search", read.config.web_search) },
+    );
+
+  // Thread goals stay off whatever a lower layer says (#1178): the session flags set them off,
+  // and anything that would turn them back on is refused rather than run.
+  const features = read.config.features;
+  if (!isObject(features) || features.goals !== false)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agentId}: Codex would run with thread goals on, which start turns outside ORCA's steps; ` +
+        `ORCA runs Codex with features.goals = false and refuses the session.`,
+      { agentId, setting: "features.goals" },
     );
 
   const mcp = read.config.mcp_servers;

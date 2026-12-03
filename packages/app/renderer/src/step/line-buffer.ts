@@ -92,15 +92,7 @@ export type OutputRow = LineRow | SeamRow;
 /** ACP statuses that mean the update reports a failure; everything else is ordinary output. */
 const FAILED_STATUSES = new Set(["failed", "error", "cancelled", "denied"]);
 /** ACP update kinds the pane renders quietly: an agent thinking is not an agent saying. */
-const DIM_KINDS = new Set([
-  "agent_thought_chunk",
-  "plan",
-  "tool_call",
-  "tool_call_update",
-  "user_message_chunk",
-  // An agent's own goal (#1178): information beside the step, not the agent saying anything.
-  "goal_update",
-]);
+const DIM_KINDS = new Set(["agent_thought_chunk", "plan", "tool_call", "tool_call_update", "user_message_chunk"]);
 
 /** The tone an update's lines take. Failure wins over kind: a failed tool call is not quiet. */
 export function toneOf(update: AgentUpdate): LineTone {

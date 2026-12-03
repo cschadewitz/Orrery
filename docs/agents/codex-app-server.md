@@ -80,18 +80,6 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
-- **The step's task as Codex's goal** (#1178). Before a step's first turn, ORCA sets the step's
-  task, as its template rendered it, as the thread's goal (`thread/goal/set`), and clears it
-  when the step ends. Codex tells the model about the goal, and every goal change shows in the
-  step's output as `Codex goal (<status>): <objective>`. ORCA sets the goal **paused**: an
-  active goal makes Codex start turns of its own whenever the thread is idle, and on this driver
-  only ORCA's steps start turns. A goal the model makes or sets active (its `create_goal` and
-  `update_goal` tools) is information, not a change to ORCA's plan: it shows in the output and
-  ORCA sets it back to paused. A turn Codex still starts on its own is interrupted, and its asks
-  are declined. A task that holds a value the run protects (a sensitive input or a secret) is
-  not set as a goal, and neither is a review's. A goal Codex refuses leaves the step to run, and
-  the output says so.
-
 - **Your plan's usage limits on the agent's card, and a usage hold** (#1179). For a ChatGPT
   login, the usage windows Codex reports (`account/rateLimits/read` at open, then
   `account/rateLimits/updated`) become the agent's: the Agents surface shows each window's used
@@ -122,4 +110,12 @@ signed in.
   Codex (`ptrace`, `/proc/<pid>/mem`) and change what it does. Holding a program apart from
   your own user takes process isolation, which ORCA plans with its 0.9 sandbox holder, not a
   launch check (#1286).
+- **Codex's thread goals are off** (#1178). Codex 0.171.0 can keep a goal on a thread, and with
+  an active goal it starts turns of its own whenever the thread is idle, one after another, outside
+  any step; the model can make one with its `create_goal` tool. ORCA starts Codex with
+  `features.goals = false`, checks that Codex reports it so (a config layer that turns goals back
+  on is refused), and ends the session on any goal Codex still reports. The model is offered no
+  goal tools, and a step's task reaches Codex only in its prompt. As a further check, a turn
+  Codex starts on the session's thread that is not the running step's is interrupted, and its
+  asks are declined.
 - **The judge advises on commands only** on this driver ([plain-language rules](../plain-language-rules.md#codex)).

@@ -1,12 +1,13 @@
 /**
- * Codex goals from ORCA's plan (#1178) against the real pinned `codex app-server` and the shared
- * model stand-in, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise):
+ * Codex's thread goals stay off (#1178), against the real pinned `codex app-server` and the shared
+ * model stand-in, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise). With an active
+ * goal Codex 0.171.0 starts turns of its own on an idle thread, and the model can make one with
+ * its `create_goal` tool. ORCA starts Codex with `features.goals = false`:
  *
- * - the step's task becomes the thread's goal, paused, before the step's first turn: Codex tells
- *   the model about it, and the goal shows in the run;
- * - a goal the model sets active is information, not ORCA's plan: it shows in the run, ORCA sets
- *   it back to paused, and Codex starts no turn of its own once the step's turn ends;
- * - the goal is cleared when the step ends.
+ * - the session opens, Codex confirming goals are off (config/read), and the model is offered no
+ *   goal tool;
+ * - a model that calls `create_goal` anyway is told it is not a tool, and Codex starts no turn
+ *   after the step's ends: the model hears nothing more.
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,7 +31,7 @@ const turnFor = (stepRunId: string, task: string) => ({
   deliverables: [],
 });
 
-describe.skipIf(!CODEX)("Codex goals from ORCA's plan against the real pinned Codex", () => {
+describe.skipIf(!CODEX)("Codex's thread goals stay off, against the real pinned Codex", () => {
   let model: ModelStandIn;
   let root: string;
   let workspace: string;
@@ -82,45 +83,20 @@ describe.skipIf(!CODEX)("Codex goals from ORCA's plan against the real pinned Co
       logger: silentLogger,
       onUpdate: (e) => events.push(e),
     });
-  const goalLines = (events: SessionUpdateEvent[]) =>
-    events.filter((e) => e.summary.kind === "goal_update").map((e) => e.summary.text);
 
-  it("sets the step's task as the paused goal Codex tells the model about, and clears it when the step ends", async () => {
+  it("runs a step with goals off: no goal tool is offered, and a goal call makes no turn of Codex's own", async () => {
     const events: SessionUpdateEvent[] = [];
     const session = await openSession(events);
     try {
-      const turn = await session.prompt(script([]), { turn: turnFor("step_1", "Fix the parser"), timeoutMs: 60_000 });
+      const turn = await session.prompt(script([{ tool: "create_goal", args: { objective: "Model goal" } }]), {
+        turn: turnFor("step_1", "Fix the parser"),
+        timeoutMs: 60_000,
+      });
       expect(turn.stopReason).toBe("end_turn");
-      // Codex holds the goal and hands it to the model with the turn.
-      expect(model.requests[0]).toContain('User set the goal: \\"Fix the parser\\"');
-      expect(model.requests[0]).toContain('User set goal status: \\"paused\\"');
-      expect(goalLines(events)).toContain("Codex goal (paused): Fix the parser\n");
-      await session.clearGoal!();
-      await expect.poll(() => goalLines(events)).toContain("Codex goal cleared\n");
-    } finally {
-      await session.close();
-    }
-  });
-
-  it("keeps a goal the model sets active paused, so Codex starts no turn of its own", async () => {
-    const events: SessionUpdateEvent[] = [];
-    const session = await openSession(events);
-    try {
-      // The model finishes ORCA's goal and makes one of its own, which Codex sets active.
-      const turn = await session.prompt(
-        script([
-          { tool: "update_goal", args: { status: "complete" } },
-          { tool: "create_goal", args: { objective: "Model goal" } },
-        ]),
-        { turn: turnFor("step_1", "Fix the parser"), timeoutMs: 60_000 },
-      );
-      expect(turn.stopReason).toBe("end_turn");
-      expect(goalLines(events)).toContain("Codex goal (active): Model goal\n");
-      await expect.poll(() => goalLines(events)).toContain("Codex goal (paused): Model goal\n");
-      const requests = model.requests.length;
-      // An active goal on an idle thread makes Codex continue on its own within milliseconds.
-      await new Promise((r) => setTimeout(r, 2_000));
-      expect(model.requests.length).toBe(requests);
+      for (const name of ["create_goal", "update_goal", "get_goal"]) expect(model.tools.has(name)).toBe(false);
+      expect(model.outputs.join("\n")).toContain("unsupported call: create_goal");
+      // Codex told the model of no goal.
+      expect(model.requests.some((r) => r.includes("User set the goal"))).toBe(false);
       expect(events.some((e) => /Codex started a turn of its own/.test(e.summary.text ?? ""))).toBe(false);
     } finally {
       await session.close();

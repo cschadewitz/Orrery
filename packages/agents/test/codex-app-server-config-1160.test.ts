@@ -65,6 +65,9 @@ describe("the session flags", () => {
       'approvals_reviewer="user"',
       "-c",
       'sandbox_mode="read-only"',
+      // thread goals off (#1178)
+      "-c",
+      "features.goals=false",
     ]);
   });
 });
@@ -152,6 +155,15 @@ describe("checking Codex's effective config", () => {
       config: configRead({ approvals_reviewer: null }, { origins: { approvals_reviewer: undefined } }),
     });
     expect(error.message).toContain('Codex would run with approvals_reviewer = nothing, not ORCA\'s "user"');
+  });
+
+  it("refuses a Codex that would run with thread goals on, whichever layer turns them on (#1178)", () => {
+    for (const features of [{ goals: true }, {}, undefined, "goals"]) {
+      const error = refusal({ config: configRead({}, { config: { features } }) });
+      expect(error.code).toBe("NOT_SUPPORTED");
+      expect(error.message).toContain("Codex would run with thread goals on");
+      expect(error.details).toMatchObject({ setting: "features.goals" });
+    }
   });
 
   it("refuses an MCP server in force, by name only, and passes a disabled one", () => {

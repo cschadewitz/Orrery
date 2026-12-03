@@ -187,11 +187,6 @@ export interface AgentSession {
    * file diffs. Only a session whose agent announces them has it (the Codex app-server driver).
    */
   onReport?(listener: (report: AgentReportInput) => void): () => void;
-  /**
-   * The step the session's turns were for has ended (#1178): a session that set the agent's own
-   * goal from the step's task (`TurnContext.task`) clears it. Absent: the agent keeps no goal.
-   */
-  clearGoal?(): Promise<void>;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
