@@ -1789,19 +1789,28 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       const op = await judgedMcpLane({
         judge: mcpJudge,
         reload: policyForAsk,
-        explain: (p) => explainPermission(p, effect, evalScope),
+        explain: (p) => explainPermission(p, effect.call, evalScope),
         redact: (text) => redactSecretValues(text, values),
       })(
         policy,
-        // ORCA's own name for the server it configured; the tool and arguments of the call Codex started.
-        { server: configured.name, tool: mcpCall.tool, arguments: mcpCall.arguments, request: effect, ctx: evalScope },
+        // ORCA's own name for the server it configured; the tool and arguments of the call Codex started. The tool's
+        // name is Codex's claim (#1021, #1155), which closes the lane to any allow; here the server's identity is
+        // ORCA's own check above, and what the judge says is advice a person weighs, never an allow, so the lane is
+        // shown the call without the claim. The typed decision (`explain`) still reads the call as Codex sent it.
+        {
+          server: configured.name,
+          tool: mcpCall.tool,
+          arguments: mcpCall.arguments,
+          request: { ...effect.call, mcpClaim: undefined },
+          ctx: evalScope,
+        },
         invocation.signal,
       );
       // The server's status is read again: advice about a server no longer ORCA's ready one is not given.
       if (!op.judged || mcpIdentity() !== configured) return undefined;
       const advice: JudgedDecision = { ...op.judged, advisory: true };
       opts.onPermission?.({
-        toolCallId: effect.toolCall.toolCallId,
+        toolCallId: effect.request.toolCall.toolCallId,
         title,
         decision: "judged:advice",
         rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: advice }),
