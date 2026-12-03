@@ -21,6 +21,7 @@ import {
   type DesktopSqliteSwitchOutcome,
 } from "./desktop-sqlite-switch.js";
 import { readOrcaVersion } from "./version.js";
+import { codexAppServerSessionOptions } from "./codex-app-server-factory.js";
 import {
   CheckpointAdmissionService,
   RegisteredRetryClaims,
@@ -39,6 +40,7 @@ import {
   admitCodexExecGateSession,
   claudePreToolHookScript,
   codexAppServerRefused,
+  openCodexAppServerSession,
   codexExecGateRequested,
   hostIpcCaveat,
   hostIpcInventory,
@@ -61,6 +63,7 @@ import {
 } from "@orca/agents";
 import {
   consoleLogger,
+  silentLogger,
   featureEnabled,
   literalEnv,
   loadTemplates,
@@ -358,15 +361,17 @@ export function makeSessionFactory(
       () => undefined,
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
-    // The Codex app-server driver (#1154): its own route, which refuses every session until it is
-    // qualified (#1165), on this machine or an SSH host (#1166), and on any other host. Nothing
-    // falls back to ACP. Once it is enabled, a session opens with
-    // `codexAppServerSessionOptions(bound, …)`, `bound` as built below.
-    const driverRefused =
-      options.host.spec.type !== "local" && options.host.spec.type !== "ssh"
-        ? codexAppServerRefused(options.agent, "non-local-host", options.host.spec)
-        : codexAppServerRefused(options.agent, "session-factory");
-    if (driverRefused) throw driverRefused;
+    // The Codex app-server driver (#1154): its own route, experimental and not qualified (#1165).
+    // The factory opens it on ORCA's own machine; on an SSH host (#1166) it stays refused until the
+    // route is qualified, and on any other host it is refused. Nothing falls back to ACP. A local
+    // session opens with `codexAppServerSessionOptions(bound, …)` below.
+    if (options.host.spec.type !== "local") {
+      const refused =
+        options.host.spec.type === "ssh"
+          ? codexAppServerRefused(options.agent, "session-factory")
+          : codexAppServerRefused(options.agent, "non-local-host", options.host.spec);
+      if (refused) throw refused;
+    }
     // A read-only session runs the agent's own code review (#1176); only the Codex app-server
     // driver opens one, and every other route is refused rather than opened writable.
     if (options.readOnly && options.agent.driver !== "codex-app-server")
@@ -397,6 +402,27 @@ export function makeSessionFactory(
     const memoryMeta = (inner: OpenSessionOptions["sessionMeta"]) => (memory ? memory.sessionMeta(inner) : inner);
     const recorded = (session: AgentSession): AgentSession =>
       memory ? Object.assign(session, { ownMemory: memory.record() }) : session;
+    if (options.agent.driver === "codex-app-server") {
+      // With the gate it is the exec gate route (#1171), admitted like the gate's ACP route:
+      // refused, with every reason, until the closed executor has none left.
+      if (codexExecGateRequested(options.agent))
+        admitCodexExecGateSession({
+          agentId: options.agent.id,
+          layout: {
+            configDir: layout.configDir,
+            storeDir: layout.storeDir,
+            configFile: layout.configFile,
+            workspace: options.cwd,
+            additionalDirectories: options.additionalDirectories,
+          },
+          ...(gate ?? {}),
+        });
+      (options.logger ?? silentLogger).warn(
+        "agent runs on the experimental Codex app-server driver, which is not qualified as a guard (#1165)",
+        { agentId: options.agent.id },
+      );
+      return openCodexAppServerSession(codexAppServerSessionOptions(bound, readOrcaVersion()));
+    }
     // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
     // for now, with the reasons. Nothing falls back to the hook or to no gate.
     if (codexExecGateRequested(options.agent)) {

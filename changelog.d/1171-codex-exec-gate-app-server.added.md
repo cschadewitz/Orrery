@@ -5,4 +5,5 @@
   secret), waits until Codex reports it ready, and starts or resumes every thread with the gate
   as its only environment. A thread Codex reports on any other environment, the gate's
   environment disconnecting, a `CODEX_EXEC_SERVER_URL` set for Codex, and MCP servers on this
-  route all end or refuse the session; nothing falls back to Codex's own executor (#1171).
+  route, and an SSH host, all end or refuse the session; nothing falls back to Codex's own
+  executor (#1171).

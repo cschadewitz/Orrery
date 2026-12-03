@@ -1,15 +1,15 @@
-# Codex through its app-server (experimental, not yet available)
+# Codex through its app-server (experimental)
 
 `driver: codex-app-server` is a second way for ORCA to talk to Codex (#1154, tracking #1189).
 Instead of starting the `codex-acp` adapter, ORCA starts your installed Codex CLI as
 `codex app-server` and speaks its protocol directly. This page says what it needs and what it
 does not fix. The full description is in
-[WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental-refused-for-now),
+[WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental),
 and the evidence is in the [hook coverage page](../agent-hook-coverage.md#evidence-for-the-codex-app-server-drivers-asks-1165).
 
-**It is experimental, and not available yet.** ORCA refuses every session that asks for it until
-the route is qualified, and it is never the default. It claims no support tier and is not a
-guard. To use Codex today, use the ACP adapter (`codex-acp`) with no `driver`.
+**It is experimental.** ORCA opens it on its own machine only, never by default, and logs for
+every session that it is experimental and not qualified (#1165). It claims no support tier and
+is not a guard. The ACP adapter (`codex-acp`) with no `driver` stays the default way to run Codex.
 
 ## What it needs
 

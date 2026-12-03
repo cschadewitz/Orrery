@@ -503,7 +503,7 @@ remove `codexExecGate` to run the agent without it. The reasons, in order:
 
 The route claims no support tier.
 
-#### Codex through its app-server (`driver: codex-app-server`, experimental, refused for now)
+#### Codex through its app-server (`driver: codex-app-server`, experimental)
 
 A second way to talk to Codex (#1154, tracking #1189): instead of starting the `codex-acp`
 adapter, ORCA is to start the user's installed Codex CLI as `codex app-server` and speak its
@@ -523,11 +523,13 @@ configured, sets no Codex variable of its own (so Codex reads the usual `CODEX_H
 signs in, never asks Codex to refresh a token and never reads Codex's credential files. A
 Codex that needs a login and reports none is to be refused with "run `codex login`".
 
-**Every session that asks for it is refused today**, before anything starts: the session driver
-exists and answers Codex's asks through ORCA's policy, but the route is not qualified yet
-(#1165), it runs only on ORCA's own machine or an SSH host (#1166), and config rejects it on an
-`orca-daemon` agent and together with `nativeToolHook` or `codexExecGate`. The factory's
-options for it are mapped and tested: a session gets ORCA's permission files and protected
+**It is experimental and not qualified as a guard (#1165).** The session factory opens it on
+ORCA's own machine, logging for every session that the driver is experimental and not
+qualified; on an SSH host (#1166) the factory still refuses it until the route is qualified, and
+config rejects it on an `orca-daemon` agent and together with `nativeToolHook`. Together with
+`codexExecGate: experimental` it is the exec gate route (#1171), where ORCA's gate is each
+thread's only executor; that route is refused at the gate's admission, with every reason, as on
+the ACP route, and runs only on ORCA's own machine. The factory's options for it: a session gets ORCA's permission files and protected
 paths, its answerer, judge advice on commands, resume and the run's secrets (each
 app-server's secret values reach the run's redaction before ORCA sends it anything), with
 `on-request` and a `workspace-write` sandbox, and is refused, rather than run without, when
