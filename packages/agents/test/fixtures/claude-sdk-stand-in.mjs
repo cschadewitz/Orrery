@@ -423,8 +423,14 @@ async function turn(text) {
       // Claude Code does: unless `switchModelsOnFlag` is false in its `--settings`, it re-runs
       // the message on the fallback model unasked; set to false, it offers the switch when the
       // dialog kind is declared, else ends the turn with the refusal. `STAND_IN_FORCE_FALLBACK`
-      // re-runs it on the fallback model whatever the settings say.
-      const local = text.slice("refuse".length).trim() === "local";
+      // re-runs it on the fallback model whatever the settings say. An optional JSON payload is
+      // the offer (`originalModel`, `fallbackModel`, `guidanceText`, `servedNotice`), with
+      // `reportedModel` the model it then says it retried on (the fallback by default).
+      const rest = text.slice("refuse".length).trim();
+      const local = rest.startsWith("local");
+      const json = local ? rest.slice("local".length).trim() : rest;
+      const offer = json ? JSON.parse(json) : { originalModel: "default", fallbackModel: "sonnet" };
+      const { reportedModel, ...payload } = offer;
       const settings = (() => {
         try {
           return JSON.parse(flag("--settings") ?? "{}");
@@ -433,11 +439,13 @@ async function turn(text) {
         }
       })();
       let retried = settings.switchModelsOnFlag !== false || Boolean(process.env.STAND_IN_FORCE_FALLBACK);
+      let answer = null;
       if (!retried && dialogKinds.includes("refusal_fallback_prompt")) {
-        const answer = await ask({
+        answer = await ask({
           subtype: "request_user_dialog",
           dialog_kind: "refusal_fallback_prompt",
-          payload: { originalModel: "default", fallbackModel: "sonnet" },
+          payload,
+          ...(process.env.STAND_IN_DIALOG_TOOL ? { tool_use_id: process.env.STAND_IN_DIALOG_TOOL } : {}),
         });
         retried = answer?.behavior === "completed" && answer.result === "retry_fallback";
       }
@@ -448,19 +456,25 @@ async function turn(text) {
           trigger: "refusal",
           direction: "retry",
           ...(local ? { scope: "local" } : {}),
-          original_model: "default",
-          fallback_model: "sonnet",
+          original_model: payload.originalModel,
+          fallback_model: reportedModel ?? payload.fallbackModel,
           request_id: null,
           content: "retried",
           uuid: `f${nextRequest++}`,
           session_id: SESSION,
         });
-        if (!local) state.model = "sonnet";
-        assistant([{ type: "text", text: JSON.stringify({ retried: true }) }]);
+        if (!local) state.model = reportedModel ?? payload.fallbackModel;
+        assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, answer, retried: true }) }]);
         return result();
       }
-      assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, settings, retried: false }) }]);
+      assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, settings, answer, retried: false }) }]);
       return result({ stop_reason: "refusal" });
+    }
+    case "dialog": {
+      // `dialog <kind>`: a dialog kind ORCA did not declare, and the answer it got.
+      const answer = await ask({ subtype: "request_user_dialog", dialog_kind: text.split(/\s+/)[1], payload: {} });
+      assistant([{ type: "text", text: JSON.stringify({ answer }) }]);
+      return result();
     }
     case "maxturns":
       return result({ subtype: "error_max_turns", is_error: true, errors: [] });

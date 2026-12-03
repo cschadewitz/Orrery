@@ -1271,6 +1271,11 @@ export const AgentSpecSchema = z
      *   its writes, and every command is still asked about as before. It needs
      *   `settingSources: []`, since Claude Code merges sandbox exceptions from every settings
      *   file it loads.
+     * - `modelFallbackOffer` (`driver: claude-agent-sdk` only, #1135): whether Claude Code's
+     *   offer to retry a flagged turn on another model is put to a person. `on` shows each
+     *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
+     *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
+     *   remembers that answer in its store, and setting it here overrides the answer.
      */
     claudeCode: z
       .object({
@@ -1280,6 +1285,7 @@ export const AgentSpecSchema = z
           .refine((s) => new Set(s).size === s.length, { message: "each settings source at most once" })
           .optional(),
         sandbox: z.enum(["off", "on"]).optional(),
+        modelFallbackOffer: z.enum(["off", "on"]).optional(),
       })
       .strict()
       .refine((c) => c.sandbox !== "on" || (c.settingSources !== undefined && c.settingSources.length === 0), {

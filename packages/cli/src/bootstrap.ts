@@ -3,6 +3,7 @@
  * The CLI, the ACP facade and embedders all go through here.
  */
 import type { StoreStatus } from "@orca/protocol";
+import { claudeSdkFallbackOfferSetting } from "./claude-sdk-fallback-offer.js";
 import { enterFirstRunWriter, type FirstRunWriterHold } from "@orca/protocol/first-run-fence";
 import { assertNoUnownedTypedWorkspace } from "./typed-workspace-gate.js";
 import {
@@ -475,6 +476,13 @@ export function makeSessionFactory(
         // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
         // route, and the session records it (#1585).
         ...(memory ? { ownMemory: options.agent.ownMemory ?? "off" } : {}),
+        // Claude Code's offers to retry a flagged turn on another model (#1135): off unless the
+        // agent's setting, or a person's answer the first time one comes, turns them on.
+        modelFallbackOffer: claudeSdkFallbackOfferSetting({
+          agentId: options.agent.id,
+          configured: options.agent.claudeCode?.modelFallbackOffer,
+          storeDir: resolve(layout.configDir, layout.storeDir),
+        }),
         resumeSessionId: options.resumeSessionId,
         requireContextRecovery: options.requireContextRecovery,
         onSessionContinuity: options.onSessionContinuity,

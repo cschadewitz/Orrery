@@ -391,13 +391,46 @@ told to keep planning and ask again with a shorter plan. **Allow** lets Claude s
 permission mode: approving a plan never loosens what ORCA asks you about afterwards. **Decline**
 keeps Claude planning, and the note you write with it is sent to Claude, so say what to change.
 
-When safeguards flag a message, Claude Code by default re-runs it on another model, or, when set
-to ask, offers to. On this route a refused turn stays refused: ORCA turns that switch off in the
-settings layer it passes (`switchModelsOnFlag: false`) and offers no dialogs, so the turn ends
-with the refusal and nobody is asked, even when the run has somebody to ask. A person's consent
-is not a way past a content refusal. If Claude Code reports a refused turn retried on another
-model anyway, nobody approved it: the turn fails and the session stops, and the session's model
-is not shown as changed.
+When safeguards flag a message, Claude Code by default re-runs it on another model without
+asking. ORCA turns that off in the settings layer it passes (`switchModelsOnFlag: false`), so
+Claude Code offers the switch instead. Whether ORCA shows that offer is a per-agent setting,
+`claudeCode.modelFallbackOffer`, and it is **off by default**:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      modelFallbackOffer: on   # or off; left out: off, and you are asked once
+```
+
+- `off`: no offer is shown, and a flagged turn ends with the refusal.
+- `on`: each eligible offer is put to a person, as below.
+- Left out: off, and the first time an eligible offer comes, a person is asked once whether to
+  turn retry offers on. **Turn retry offers on** turns them on for that agent and shows that
+  offer; **Keep them off** leaves them off, and the turn ends with the refusal. ORCA remembers
+  the answer per agent in its store (`claude-sdk-model-fallback-offer.json`), where agents
+  cannot write. Nothing is remembered when nobody answers, so the question can come again.
+  Setting `modelFallbackOffer` in the config overrides the remembered answer, and deleting the
+  agent's entry from that file asks again.
+
+The offer is shown
+only when it is from the session's current model to another model the session offers in its
+model picker; any other offer (an unrecognized model, the same model, or one from a model the
+session is not on) ends the turn with the refusal, and nobody is asked. An offer ORCA shows
+becomes a one-question card: **Retry on <model>** retries, and the session then stays on the
+fallback model (its model option shows it, and a notice says so). **Don't retry**, a decline,
+no answer, or a run with nobody to ask ends the turn with the refusal. A session with no way to
+ask a person does not take the offer at all, so Claude Code ends such a turn with the refusal. A
+retry of only part of the work, such as a subagent's, is noted and leaves the session's model as
+it was. Claude Code's other dialogs are not shown on this route.
+
+ORCA checks the retry Claude Code reports against the one the person picked in that turn: the
+same model it was offered from, to the same model they were shown. A retry nobody picked, or one
+on any other model, fails the turn and stops the session, so it is never shown as a model switch.
+Picking **Retry** only lets the fallback model take the turn. The fallback model's own refusals
+still end the turn, and every tool call it makes goes through your permission rules, the judge
+and ORCA's tool hook exactly as before: the person's pick is not a permission for anything.
 
 ### ORCA's tool hook
 

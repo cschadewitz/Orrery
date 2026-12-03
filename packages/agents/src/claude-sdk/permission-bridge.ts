@@ -31,9 +31,16 @@
  */
 import { randomUUID } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
-import type { CanUseTool, HookCallback, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  CanUseTool,
+  HookCallback,
+  HookJSONOutput,
+  OnUserDialog,
+  UserDialogResult,
+} from "@anthropic-ai/claude-agent-sdk";
 import {
   HOOK_TELEMETRY_LINE_VERSION,
+  describeError,
   elicitationForm,
   type ElicitationAnswer,
   type ElicitationForm,
@@ -64,6 +71,14 @@ import {
 import type { PolicyCall } from "../policy-call.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
+import {
+  CLAUDE_REFUSAL_FALLBACK_DIALOG,
+  refusalFallbackChoice,
+  refusalFallbackForm,
+  refusalFallbackOptInChoice,
+  refusalFallbackOptInForm,
+  type ClaudeSdkFallbackOfferSetting,
+} from "./refusal-fallback.js";
 
 /** How many tool uses' workspace records a session keeps; past it the oldest is forgotten. */
 const WORKSPACE_SCOPE_LIMIT = 1024;
@@ -154,6 +169,22 @@ export interface ClaudeSdkPermissionBridgeOptions {
         about: { toolCallId?: string },
       ) => Promise<ElicitationAnswer | undefined>)
     | undefined;
+  /**
+   * Which of Claude Code's offers to retry a refused turn on another model may be put to a
+   * person (#1135): `eligible` says whether the offer's models are the session's own model and
+   * one it offers, and `approved` records the retry a person picked, so the session can check
+   * the retry Claude Code then reports against it. Absent, every offer ends without a retry.
+   */
+  modelFallback?:
+    | {
+        eligible: (originalModel: string, fallbackModel: string) => boolean;
+        approved: (originalModel: string, fallbackModel: string) => void;
+        /** The agent's retry-offer setting; absent, it is off. */
+        setting?: ClaudeSdkFallbackOfferSetting | undefined;
+      }
+    | undefined;
+  /** The agent's id, for the first-occurrence question about retry offers. */
+  agentId?: string | undefined;
   /** Each decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -210,6 +241,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     signal: AbortSignal,
     context?: McpRelayContext,
   ) => Promise<McpRelayElicitationResult>;
+  /** Claude Code's `onUserDialog`: only its offer to retry a refused turn on another model (#1135). */
+  userDialog: OnUserDialog;
 } {
   /** Claude's tool uses of ORCA-run MCP tools that ORCA allowed, by tool use id; each is used once. */
   const mcpGrants = new Map<string, McpGrant>();
@@ -667,7 +700,104 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     return answer.action === "accept" ? { action: "accept", content: answer.content } : { action: "decline" };
   };
 
-  return { preToolUse, canUseTool, authorizeMcp, elicitMcp };
+  /**
+   * Claude Code's offer to retry a refused turn on its fallback model (#1135,
+   * `refusal-fallback.ts`), put to a person in the live turn as Claude's questions are. Only a
+   * person's pick of "retry" retries; any other answer, none, a turn that ended, an offer ORCA
+   * cannot show or another dialog kind is `cancelled`, and the turn ends with the refusal.
+   */
+  const userDialog: OnUserDialog = async (request, { signal }): Promise<UserDialogResult> => {
+    const toolCallId = typeof request.toolUseID === "string" ? request.toolUseID : undefined;
+    const note = (decision: string) =>
+      o.onPermission?.({ ...(toolCallId ? { toolCallId } : {}), title: "Claude: retry on another model", decision });
+    const cancelled = (decision: string): UserDialogResult => {
+      note(decision);
+      return { behavior: "cancelled" };
+    };
+    if (request.dialogKind !== CLAUDE_REFUSAL_FALLBACK_DIALOG) {
+      o.logger.debug("Claude Code dialog not shown", { kind: String(request.dialogKind).slice(0, 100) });
+      return cancelled("fallback:unknown-dialog");
+    }
+    const turn = o.liveTurn();
+    if (!turn || signal.aborted) return cancelled("fallback:no-turn");
+    if (!o.askElicitation) return cancelled("fallback:no-answerer");
+    const shown = refusalFallbackForm(request.payload);
+    if ("refused" in shown) {
+      o.logger.debug("Claude Code's model fallback offer not shown", { reason: shown.refused });
+      return cancelled("fallback:refused");
+    }
+    // Only an offer from the session's own model to one it offers is put to anybody; whatever
+    // cannot be established ends without a retry.
+    const { originalModel, fallbackModel } = request.payload as { originalModel: unknown; fallbackModel: unknown };
+    const eligible = () =>
+      typeof originalModel === "string" &&
+      typeof fallbackModel === "string" &&
+      o.modelFallback?.eligible(originalModel, fallbackModel) === true;
+    if (!eligible()) return cancelled("fallback:ineligible");
+    const invocation: PermissionInvocation = {
+      sessionId: o.sessionId,
+      turnId: turn.id,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any([turn.signal, signal]),
+    };
+    const live = () => o.liveTurn()?.id === turn.id && !invocation.signal.aborted;
+    const about = toolCallId ? { toolCallId } : {};
+    // The agent's setting, read now: off shows nothing; at its default with nobody asked yet,
+    // a person is first asked, once, whether to turn retry offers on.
+    const setting = o.modelFallback?.setting;
+    let state: Awaited<ReturnType<ClaudeSdkFallbackOfferSetting["state"]>>;
+    try {
+      state = setting ? await setting.state() : "off";
+    } catch (error) {
+      o.logger.warn("the retry-offer setting could not be read; treating it as off", {
+        error: describeError(error),
+      });
+      state = "off";
+    }
+    if (state === "off") return cancelled("fallback:off");
+    if (state === "ask-first") {
+      let optIn: ElicitationAnswer | undefined;
+      try {
+        optIn = await o.askElicitation(
+          refusalFallbackOptInForm(o.agentId ?? "this agent", shown.fallback),
+          { ...invocation, invocationId: randomUUID() },
+          about,
+        );
+      } catch (error) {
+        if (live()) o.onAskFailed?.(turn.id, error);
+        return cancelled("fallback:failed");
+      }
+      const picked = live() ? refusalFallbackOptInChoice(optIn) : undefined;
+      // Nobody answered: nothing is remembered, and the question can come again.
+      if (picked === undefined) return cancelled("fallback:opt-in-unanswered");
+      try {
+        await setting!.answered(picked === "on");
+      } catch (error) {
+        // The answer holds for this offer even when it could not be kept for the next one.
+        o.logger.warn("the retry-offer setting could not be saved", { error: describeError(error) });
+      }
+      note(`fallback:opt-in-${picked}`);
+      if (picked === "off") return cancelled("fallback:off");
+      if (!live() || !eligible()) return cancelled("fallback:ineligible");
+    }
+    let answer: ElicitationAnswer | undefined;
+    try {
+      answer = await o.askElicitation(shown.form, invocation, about);
+    } catch (error) {
+      if (live()) o.onAskFailed?.(turn.id, error);
+      return cancelled("fallback:failed");
+    }
+    if (!answer || !live()) return cancelled("fallback:unanswered");
+    const choice = refusalFallbackChoice(answer);
+    if (choice === "cancelled") return cancelled(`fallback:${answer.action === "accept" ? "stop" : answer.action}`);
+    // The session may have moved while the person read the offer.
+    if (!eligible()) return cancelled("fallback:ineligible");
+    o.modelFallback!.approved(originalModel as string, fallbackModel as string);
+    note("fallback:retry");
+    return { behavior: "completed", result: choice };
+  };
+
+  return { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog };
 }
 
 /** Claude's split of `mcp__<server>__<tool>` for a server name without `__` (`mcp-servers.ts`). */
