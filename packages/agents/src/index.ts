@@ -45,4 +45,5 @@ export * from "./claude-sdk/orca-tools.js";
 export * from "./claude-sdk/tool-telemetry.js";
 export * from "./claude-sdk/audit-hooks.js";
 export * from "./claude-sdk/attestation.js";
+export * from "./claude-sdk/prewarm.js";
 export * from "./claude-sdk/usage.js";
