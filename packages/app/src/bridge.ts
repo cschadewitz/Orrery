@@ -59,6 +59,8 @@ import type {
   PermissionsSaveJudgedRuleParams,
   PermissionsSaveJudgedRuleResult,
   JudgeStatusResult,
+  RemotesBindingParams,
+  RemotesBindingResult,
   RemotesEnrollParams,
   RemotesEnrollResult,
   RemotesListResult,
@@ -596,7 +598,20 @@ export interface OrcaBridge {
    */
   remotes?: {
     list: () => Promise<BridgeResult<RemotesListResult>>;
+    /**
+     * One remote with the binding an enrollment of it is checked against (#1229): the form shows
+     * this remote and sends the binding as `expect`. Only on a daemon that lists `remotes.binding`.
+     */
+    binding: (params: RemotesBindingParams) => Promise<BridgeResult<RemotesBindingResult>>;
     enroll: (params: RemotesEnrollParams) => Promise<BridgeResult<RemotesEnrollResult>>;
+    /**
+     * The same enrollment with the host keys this computer's tailnet advertises for the remote's
+     * host (#1229), read by main at the moment of the request; refused when there are none.
+     * Absent unless the incubating `tailnet-hosts` flag is on.
+     */
+    enrollFromTailnet?: (
+      params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },
+    ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;

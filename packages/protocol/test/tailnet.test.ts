@@ -496,13 +496,21 @@ describe("advertisedEnrollmentKeys (#1229)", () => {
   });
 
   it.each([
-    ["an unknown host", "dev@nope", /No single machine named nope/],
-    ["a host without Tailscale SSH", "plain", /advertises no SSH host keys/],
-    ["a shared-in host", "gpu.other.ts.net", /shared from another tailnet/],
-  ])("refuses %s, leaving --host-key as the route", (_, destination, message) => {
+    ["an unknown host", "dev@nope", /No single machine named nope/, "unknown", "nope"],
+    [
+      "a host without Tailscale SSH",
+      "plain",
+      /advertises no SSH host keys/,
+      "none-advertised",
+      "plain.example-tailnet.ts.net",
+    ],
+    ["a shared-in host", "gpu.other.ts.net", /shared from another tailnet/, "shared-in", "gpu.other.ts.net"],
+  ])("refuses %s, leaving --host-key as the route", (_, destination, message, reason, host) => {
     const found = advertisedEnrollmentKeys(snapshot, destination);
     expect(found.ok).toBe(false);
     expect(found.ok ? "" : found.message).toMatch(message);
+    // The app words its own refusal from these (#1229).
+    expect(found).toMatchObject({ reason, host });
   });
 });
 

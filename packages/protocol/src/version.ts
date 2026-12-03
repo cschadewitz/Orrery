@@ -271,6 +271,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on.
  */
 /**
+ * 2.18 (#1229) adds `remotes.binding` (a read under `config.read`): one remote as the operator
+ * reviews it, with a sha256 binding over its `remotes[]` entry, resolved credential file and
+ * credential id, enrollment record and pinned keys. `remotes.enroll` takes an optional `expect`
+ * with that binding and refuses a mismatch (`DELEGATION_REFUSED`, reason `remote-changed`) before
+ * any credential is read, saved or issued and before any tunnel opens. A 2.17 client never calls
+ * the new method, and the app sends `expect` only to a daemon whose `hello.methods` lists
+ * `remotes.binding`.
+ */
+/**
  * 2.19 (#1237) adds remote pools to `agents.list`, behind the incubating flag `tailnet-hosts`:
  * an optional `pools` (each pool's members, whether each is draining, and the session cap this
  * daemon has learned for it) and an optional `sessionSlots.inUse.remotes` (slots held per

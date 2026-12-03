@@ -458,7 +458,15 @@ const bridge: OrcaBridge = {
   },
   remotes: {
     list: () => call("orca:remotes.list", {}),
+    binding: (params) => call("orca:remotes.binding", params),
     enroll: (params) => call("orca:remotes.enroll", params),
+    ...(tailnetHosts
+      ? {
+          enrollFromTailnet: ((params) => call("orca:remotes.enrollFromTailnet", params)) satisfies NonNullable<
+            NonNullable<OrcaBridge["remotes"]>["enrollFromTailnet"]
+          >,
+        }
+      : {}),
   },
   notifications: {
     // The one channel the main process pushes on rather than answers on. Each renderer
