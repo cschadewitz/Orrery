@@ -381,8 +381,8 @@ call. **Decline** tells Claude you did not answer.
 Only a person answers a question: the permission rules and the judge never do, and a run with
 nobody to ask (`humanInput.mode: auto`) or a question left unanswered when the turn ends is
 denied, so Claude carries on without the answer. A question ORCA cannot show whole is denied
-without asking anybody. An option's preview is not shown. MCP servers' own forms are not yet
-put to a person on this route.
+without asking anybody. An option's preview is not shown. MCP servers' own forms go to a person
+too (see "MCP servers" below).
 
 When Claude has planned and asks to start (`ExitPlanMode`), the permission card shows its plan as
 plain text, line breaks and indentation kept, in a box that scrolls on its own. A plan longer than
@@ -432,6 +432,18 @@ server's command, arguments or environment, and its secrets stay on ORCA's side.
 - A server's name may hold only letters, digits, `-` and single `_`, at most 64 characters, so
   Claude's tool names (`mcp__<server>__<tool>`) stay unambiguous. Another name refuses the
   session before anything starts.
+- **A server's form** (`elicitation/create`) is put to a person as a question card, headed
+  `<server> asks:`, and the server gets only that person's answer: **accept** with what they
+  filled in, **decline**, or **cancel** when nobody answered before the turn ended or the run has
+  nobody to ask (`humanInput.mode: auto`). A session with no way to ask a person at all does not
+  offer forms, and the server is told so when it starts. A form is shown only while one of Claude's calls to that
+  server is running, and is tied to that call: when the call ends first, the card is taken away
+  and the server is answered **cancel**, whatever is filled in later. That holds up to the moment
+  the answer is handed to the server: an answer still waiting its turn to be sent when the call
+  ends goes out as **cancel**, with nothing the person filled in. A form asked outside a tool
+  call is cancelled, a form ORCA cannot show whole (a password field, say, or a message that no
+  longer fits with the server's name ahead of it) or a page to visit (`mode: url`) is declined,
+  and nobody is asked. The permission rules and the judge never answer a form.
 
 ### How your permission rules read these calls
 

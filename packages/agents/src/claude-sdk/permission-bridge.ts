@@ -34,6 +34,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import type { CanUseTool, HookCallback, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import {
   HOOK_TELEMETRY_LINE_VERSION,
+  elicitationForm,
   type ElicitationAnswer,
   type ElicitationForm,
   type ConfiguredPermissionPolicy,
@@ -43,7 +44,13 @@ import {
   type PermissionPolicy,
 } from "@orca/core";
 import type { PermissionInvocation } from "../acp-session.js";
-import type { McpRelayCall, McpRelayContext, McpRelayDispatch } from "../mcp-relay.js";
+import type {
+  McpRelayCall,
+  McpRelayContext,
+  McpRelayDispatch,
+  McpRelayElicitation,
+  McpRelayElicitationResult,
+} from "../mcp-relay.js";
 import { claudeToolPolicyCall } from "../claude-pre-tool-hook.js";
 import {
   existingDirectoryWithin,
@@ -197,6 +204,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   canUseTool: CanUseTool;
   /** The relay's `authorize` for the session's ORCA-run MCP servers (#1125). */
   authorizeMcp: (call: McpRelayCall, request: AbortSignal, context?: McpRelayContext) => Promise<McpRelayDispatch>;
+  /** The relay's `elicit`: a form one of those servers asks for during a tool call (#1135). */
+  elicitMcp: (
+    request: McpRelayElicitation,
+    signal: AbortSignal,
+    context?: McpRelayContext,
+  ) => Promise<McpRelayElicitationResult>;
 } {
   /** Claude's tool uses of ORCA-run MCP tools that ORCA allowed, by tool use id; each is used once. */
   const mcpGrants = new Map<string, McpGrant>();
@@ -598,7 +611,63 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     };
   };
 
-  return { preToolUse, canUseTool, authorizeMcp };
+  /**
+   * A form an ORCA-run MCP server asks a person to fill in during one of Claude's tool calls
+   * (#1135), put to a person as an agent's form is on the ACP route (#1133): ORCA's checked
+   * subset of the server's schema, in this live turn only, answered only by a person. A form
+   * ORCA cannot show whole is declined, nobody asked; no answer, or a turn that ended, is a
+   * cancel. The server gets the person's answer, checked against the form, and nothing else.
+   */
+  const elicitMcp = async (
+    request: McpRelayElicitation,
+    signal: AbortSignal,
+    context?: McpRelayContext,
+  ): Promise<McpRelayElicitationResult> => {
+    const title = `${request.server}: form`;
+    const note = (decision: string) =>
+      o.onPermission?.({ ...(context?.toolUseId ? { toolCallId: context.toolUseId } : {}), title, decision });
+    const turn = o.liveTurn();
+    if (!turn || signal.aborted) {
+      note("mcp-question:no-turn");
+      return { action: "cancel" };
+    }
+    if (!o.askElicitation) {
+      note("mcp-question:no-answerer");
+      return { action: "cancel" };
+    }
+    // Whose form it is, in ORCA's words, ahead of what the server wrote; checked as shown, so a
+    // message that no longer fits whole with it is declined rather than cut.
+    const checked = elicitationForm(`${request.server} asks: ${request.message}`, request.requestedSchema);
+    if ("refused" in checked) {
+      o.logger.debug("MCP server's form not shown", { server: request.server, reason: checked.refused });
+      note("mcp-question:refused");
+      return { action: "decline" };
+    }
+    const form = checked.form;
+    const invocation: PermissionInvocation = {
+      sessionId: o.sessionId,
+      turnId: turn.id,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any([turn.signal, signal]),
+    };
+    const live = () => o.liveTurn()?.id === turn.id && !invocation.signal.aborted;
+    let answer: ElicitationAnswer | undefined;
+    try {
+      answer = await o.askElicitation(form, invocation, context?.toolUseId ? { toolCallId: context.toolUseId } : {});
+    } catch (error) {
+      if (live()) o.onAskFailed?.(turn.id, error);
+      note("mcp-question:failed");
+      return { action: "cancel" };
+    }
+    if (!answer || !live()) {
+      note("mcp-question:unanswered");
+      return { action: "cancel" };
+    }
+    note(`mcp-question:${answer.action}`);
+    return answer.action === "accept" ? { action: "accept", content: answer.content } : { action: "decline" };
+  };
+
+  return { preToolUse, canUseTool, authorizeMcp, elicitMcp };
 }
 
 /** Claude's split of `mcp__<server>__<tool>` for a server name without `__` (`mcp-servers.ts`). */
