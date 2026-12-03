@@ -422,8 +422,7 @@ export async function checkpointAttempts(
   const found: { runId: string; checkpointStepRunId: string }[] = [];
   for (let n = 1; ; n++) {
     const record = (await stores.execution.getGeneration(checkpointAttemptKey(sourceRunId, n))) as
-      | { runId?: unknown; checkpointStepRunId?: unknown }
-      | undefined;
+      { runId?: unknown; checkpointStepRunId?: unknown } | undefined;
     if (record === undefined) return found;
     if (typeof record.runId !== "string" || typeof record.checkpointStepRunId !== "string") throw unavailable();
     found.push({ runId: record.runId, checkpointStepRunId: record.checkpointStepRunId });
@@ -3173,8 +3172,7 @@ export class Orchestrator {
     agent: {
       id: string;
       diagnostics?:
-        | { toolCalls: "off" | "keep"; retainDays: number; toolOutputs?: "digest" | "keep" | undefined }
-        | undefined;
+        { toolCalls: "off" | "keep"; retainDays: number; toolOutputs?: "digest" | "keep" | undefined } | undefined;
     },
     session: AgentSession,
     current: { step: StepRun },
@@ -3214,7 +3212,7 @@ export class Orchestrator {
   /** A child's values redact its ancestors too: a child's result is written to its parent's log. */
   private rememberSecrets(rc: RunContext, values: readonly string[]): void {
     const seen = new Set<string>();
-    for (let at: RunContext | undefined = rc; at && !seen.has(at.id); ) {
+    for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
       seen.add(at.id);
       at.addRuntimeSecrets(values);
       const parent: string | undefined = at.state.run.parentRunId;
