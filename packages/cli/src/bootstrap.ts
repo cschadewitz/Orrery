@@ -11,7 +11,7 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults, experimentalOptIns, releaseAssets, setProcessOptIns } from "@orca/core";
+import { admissionRetryFaults, releaseAssets, setProcessOptIns } from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
