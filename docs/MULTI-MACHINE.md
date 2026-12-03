@@ -446,9 +446,12 @@ the host (`--push-bundle` is Linux only for now), and registers the scheduled ta
 
 If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution such as Ubuntu
 can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
-ORCA then sets it up by the Linux path above: it sees a Linux x64 machine and does not know it
-runs under Windows. ORCA does not build for or test this setup, and it has costs you take on
-yourself:
+ORCA then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
+the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
+machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
+set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
+Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
+itself. ORCA does not build for or test this setup, and it has costs you take on yourself:
 
 - Tailscale's own guide for WSL 2 recommends running Tailscale on the Windows host only, and
   says WSL 2's default interface MTU (1280) is too small for Tailscale until you raise it.
