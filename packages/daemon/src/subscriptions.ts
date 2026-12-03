@@ -144,7 +144,8 @@ export interface SubscriptionOptions {
   plans?: PlanChangeSource | undefined;
   /**
    * Project memory changes (#1397), when this daemon keeps project memory (flag on). Store-wide
-   * subscriptions only, like `plan.changed`; the frame names no entry.
+   * subscriptions only, like `plan.changed`; the frame names no entry. The socket hands in a
+   * source already narrowed to the subscriber (`MemoryModel.changesFor`).
    */
   memory?: MemoryChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */

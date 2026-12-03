@@ -393,7 +393,7 @@ that moment, before it is written to the socket:
 | `config.changed`                                                                               | `config.read`                                          |
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
-| `memory.changed`                                                                               | `memory.read` (only with the `project-memory` flag on) |
+| `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 ## Resource isolation

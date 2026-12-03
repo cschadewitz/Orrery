@@ -3,6 +3,7 @@
  * the person decided from the exact credential (memory-people.ts). Synthetic credentials only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
 import { repoIdentity, type MemoryEntry } from "@orca/core";
 import { MemoryService } from "@orca/engine";
 import { MEMORY_CHANGED, MEMORY_METHODS, MEMORY_READ_METHODS, PROTOCOL_VERSION } from "@orca/protocol";
@@ -96,7 +97,33 @@ async function setup(options: { readOnly?: boolean; memory?: boolean; repo?: str
     expect(answer.ok, JSON.stringify(answer.error)).toBe(true);
     return answer.result!.entry as MemoryEntry;
   };
-  return { call, tokens, entry, stores };
+  /** A store-wide socket subscription for `token`; its `memory.changed` frames, as they arrive. */
+  const listen = async (token: string) => {
+    const socket = new WebSocket(daemon.socketUrl!, ["orca.v1"], { headers: { authorization: `Bearer ${token}` } });
+    await new Promise<void>((resolve, reject) => {
+      socket.once("open", resolve);
+      socket.once("error", reject);
+    });
+    closers.push(() => socket.close());
+    const changed: Record<string, unknown>[] = [];
+    let subscribed: (() => void) | undefined;
+    socket.on("message", (bytes: Buffer) => {
+      const frame = JSON.parse(bytes.toString("utf8")) as {
+        kind: string;
+        id?: number;
+        method?: string;
+        params?: Record<string, unknown>;
+      };
+      if (frame.kind === "response" && frame.id === 1) subscribed?.();
+      if (frame.method === MEMORY_CHANGED) changed.push(frame.params!);
+    });
+    await new Promise<void>((resolve) => {
+      subscribed = resolve;
+      socket.send(JSON.stringify({ kind: "request", id: 1, method: "subscribe", params: {} }));
+    });
+    return changed;
+  };
+  return { call, tokens, entry, stores, listen };
 }
 
 describe("memory methods", () => {
@@ -225,17 +252,20 @@ describe("memory.changed", () => {
     const model = memoryModel({ service, workspace: WORKSPACE, repo: () => undefined });
     const sent: { method: string; params: Record<string, unknown> }[] = [];
     const { orchestrator: orc } = emptyFixture();
+    const owner = {
+      principalId: "laptop",
+      credentialId: (await credentials.issue({ principal: "laptop", preset: "owner" })).credential.id,
+    };
     const subscription = new Subscription({
       id: "sub-1",
       params: {},
       source: orc,
-      memory: model,
+      memory: model.changesFor(() => owner),
       send: (message) => sent.push(message as never),
     });
     await subscription.start();
     closers.push(() => subscription.stop());
-    const owner = (await credentials.issue({ principal: "laptop", preset: "owner" })).credential.id;
-    await model.add({ kind: "lesson", text: "Learned." }, { principalId: "laptop", credentialId: owner });
+    await model.add({ kind: "lesson", text: "Learned." }, owner);
     const frames = sent.filter((m) => m.method === MEMORY_CHANGED);
     expect(frames.length).toBeGreaterThan(0);
     expect(Object.keys(frames[0]!.params).sort()).toEqual(["at", "subscriptionId"]);
@@ -256,5 +286,33 @@ describe("memory.changed", () => {
     expect(await authorizer.allowsNotification(principalOf(viewerToken), MEMORY_CHANGED, frames[0]!.params)).toBe(
       false,
     );
+  });
+
+  it("tells a shared-only reader nothing of a person's own entries, and of a shared one", async () => {
+    const { call, tokens, entry, listen } = await setup();
+    const owner = await listen(tokens.owner);
+    const reader = await listen(tokens.reader);
+
+    const mine = entry(await call(tokens.owner, "memory.add", { kind: "preference", text: "Mine.", owner: "user" }));
+    entry(await call(tokens.owner, "memory.pin", { id: mine.id }));
+    const replaced = entry(
+      await call(tokens.owner, "memory.supersede", {
+        id: mine.id,
+        kind: "preference",
+        text: "Still mine.",
+        owner: "user",
+      }),
+    );
+    expect((await call(tokens.owner, "memory.forget", { id: replaced.id })).ok).toBe(true);
+    // An add, a pin, a replacement, and a forget with its purge: five changes, all the owner's own.
+    await vi.waitFor(() => expect(owner).toHaveLength(5));
+
+    entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Shared." }));
+    await vi.waitFor(() => expect(owner).toHaveLength(6));
+    // Frames on a connection keep their order, so the reader's first frame is the shared add:
+    // none of the five before it reached them, not even as a time.
+    await vi.waitFor(() => expect(reader).toHaveLength(1));
+    expect(Object.keys(reader[0]!).sort()).toEqual(["at", "subscriptionId"]);
+    expect(reader[0]!.at).toBe(owner[5]!.at);
   });
 });

@@ -396,8 +396,9 @@ export type PlanChangedParams = z.infer<typeof PlanChangedParamsSchema>;
 /**
  * `memory.changed` - project memory changed (#1397, protocol 2.15; incubating flag
  * `project-memory`). Store-wide subscriptions only, sent only to a subscriber holding
- * `memory.read`, and only by a daemon with the flag on. It names no entry: who may see which
- * entry is decided per reader, so a client re-reads `memory.list`. Like `plan.changed` it hears
+ * `memory.read`, and only by a daemon with the flag on. It names no entry, and is sent only for
+ * a change that can alter what that subscriber sees: one touching a shared entry or their own
+ * person's. Another person's own entries are not even heard of. A client re-reads `memory.list`. Like `plan.changed` it hears
  * this process's writes. A 2.14 client drops it as a method it does not know.
  */
 export const MemoryChangedParamsSchema = z.object({

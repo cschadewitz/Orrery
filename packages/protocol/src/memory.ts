@@ -19,7 +19,8 @@
  * unknown method does, so a 2.14 client and a newer daemon with the flag off see nothing new, and
  * a 2.15 client offers memory only to a daemon that lists the methods. A `--read-only` daemon
  * lists the two reads only. `memory.changed` (subscriptions.ts) tells a store-wide subscriber
- * holding `memory.read` to re-read; it names no entry.
+ * holding `memory.read` to re-read, and only of a change that can alter what they see; it names
+ * no entry.
  */
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.

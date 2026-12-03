@@ -59,3 +59,9 @@ Protocol 2.15 adds `memory.list`, `memory.get`, `memory.add`, `memory.supersede`
 `memory.pin`, `memory.unpin`, `memory.forget` and the `memory.changed` notification
 (`packages/protocol/src/memory.ts`). A daemon lists them in `hello.methods` only with the flag
 on, and a `--read-only` daemon lists the two reads only.
+
+`memory.changed` carries only `subscriptionId` and a time. A subscriber hears of a change only
+when it touched an entry they can see: a shared entry, or one of their own person's. A change to
+another person's own entry (an add, a pin, a replacement, a forget or its purge) is not sent to
+them at all, so they do not learn that it happened or when. The daemon decides this from the
+entries' owners, which never go on the wire.

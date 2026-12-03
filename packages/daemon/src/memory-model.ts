@@ -11,6 +11,7 @@
  */
 import { OrcaError, type MemoryEntry, type MemoryPlace, type MutationActor } from "@orca/core";
 import type { MemoryService, MemoryWrite } from "@orca/engine";
+import type { MemoryChangeSource } from "./subscriptions.js";
 import type {
   MemoryAddParams,
   MemoryEntryResult,
@@ -46,8 +47,12 @@ export interface MemoryModel {
   pin(params: MemoryLevelParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
   unpin(params: MemoryLevelParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
   forget(params: MemoryForgetParams, actor: MutationActor | undefined): Promise<MemoryForgetResult>;
-  /** The service's change seam, for `memory.changed`. */
-  onChange(listener: (change: { at: string }) => void): () => void;
+  /**
+   * The service's change seam for one subscriber, for `memory.changed`: only the changes that
+   * can alter what `viewer` (read as each change lands) sees through `memory.list`. A change to
+   * another person's own entry is not told to them at all, not even that it happened.
+   */
+  changesFor(viewer: () => MutationActor | undefined): MemoryChangeSource;
 }
 
 /** No bound actor is no call: the guard always binds one, so this is an embedder's mistake. */
@@ -123,7 +128,14 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
       const { forgotten, purged } = await service.forget(who, params.id);
       return { forgotten, purged, remains: remainsOf(before), asOf: now() };
     },
-    onChange: (listener) => service.onChange(listener),
+    changesFor: (viewer) => ({
+      onChange: (listener) =>
+        service.onChange((change) => {
+          const actor = viewer();
+          // Only the time leaves: the owners stay here.
+          if (actor && service.sees(actor, change)) listener({ at: change.at });
+        }),
+    }),
   };
 }
 

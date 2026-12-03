@@ -928,7 +928,8 @@ export class Authorizer {
         return holdsPlan(principal, "plan.read") && (await this.planVisible(principal, String(params.planId)));
       case WORKFLOWS_CHANGED:
         return holds(principal, "workflows.read") && workflowAllowed(principal.scope, String(params.id));
-      // Names no entry: who may see which is decided when the subscriber re-reads (#1397).
+      // Names no entry. Which changes reach this subscriber at all is decided before this, by
+      // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
       default:
