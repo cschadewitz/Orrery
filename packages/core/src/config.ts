@@ -172,6 +172,14 @@ export const OrcaConfigSchema = z
              *   and tool in `mcp`; a covered verdict allows that one call once, while it stays
              *   eligible. Agent-reported MCP calls still ask.
              * - `commands`: advisory only. The judge's view is shown with the ask, and you answer it.
+             * - `networkHosts`: network access an agent asks for, by a rule with `network` (#1184, #1150):
+             *   the judge sees only the host and protocol, and a covered verdict allows that one access
+             *   once. Never a standing host grant: the next access asks again.
+             * - `outsidePaths`, `plans`, `elicitations`, `incomingPrompts` (#1151, #1152): advisory
+             *   only, by a rule with `advice` naming the kind. The judge's view of an ask to reach a
+             *   path outside the workspace, a plan put to you for approval, an MCP server's form or
+             *   sign-in page, or a prompt a run received from elsewhere is shown or recorded; it
+             *   never answers, allows or blocks anything.
              *
              * A judge's answer is never saved as a standing grant, and typed deny and ask rules
              * still decide first.
@@ -183,6 +191,11 @@ export const OrcaConfigSchema = z
                     edits: z.boolean().optional(),
                     mcpCalls: z.boolean().optional(),
                     commands: z.boolean().optional(),
+                    networkHosts: z.boolean().optional(),
+                    outsidePaths: z.boolean().optional(),
+                    plans: z.boolean().optional(),
+                    elicitations: z.boolean().optional(),
+                    incomingPrompts: z.boolean().optional(),
                   })
                   .strict()
                   .optional(),

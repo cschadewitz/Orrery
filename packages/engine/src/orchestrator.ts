@@ -6,7 +6,7 @@
  * transition is an event; a run can be resumed from its log at any time.
  */
 import { MEMORY_CONSOLIDATION_VAR } from "./memory/consolidation-run.js";
-import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
+import { attachAgentReports, attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import type { MemoryBriefSource } from "./memory/service.js";
 import {
   memoryToolsServer,
@@ -162,6 +162,7 @@ import {
 } from "./capabilities.js";
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
+import { LiveSessions } from "./live-sessions.js";
 import { poolDrainingMembers } from "./pool-draining.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
@@ -195,6 +196,11 @@ export interface SessionOrigin {
    * `generationId` is. A session's plain-rule judge is prepared from these, never from boot config.
    */
   review?: OrcaConfig["review"];
+  /**
+   * Set when the run's prompts come from elsewhere (#1152): `delegation`, a run another daemon
+   * created here (`run.origin`). A session may have the judge advise on such a prompt.
+   */
+  incoming?: "delegation";
   /** Aborts when the run is cancelled, so work done to open the session stops with it. */
   signal?: AbortSignal;
 }
@@ -657,6 +663,8 @@ export class Orchestrator {
   /** Set only on a dry-run orchestrator (#183); see `OrchestratorOptions.dryRun`. */
   readonly dryRun: DryRun | undefined;
   private readonly live = new Map<string, RunContext>();
+  /** Sessions a person can steer while their step runs (#1144). */
+  readonly liveSessions = new LiveSessions();
   private readonly running = new Map<string, Promise<RunState>>();
   /**
    * Reduced states of runs that have reached a terminal status. A terminal run's log does not grow
@@ -2610,7 +2618,25 @@ export class Orchestrator {
           own?.removeEventListener("abort", onOwnAbort);
         }
       },
-      openSession: (selector) => self.openSession(rc, step, selector),
+      openSession: async (selector, opening) => {
+        const opened = await self.openSession(rc, step, selector, opening);
+        // Steerable while this step holds it (#1144); a pooled session is held by one step at a time.
+        const letGo = self.liveSessions.hold({
+          runId: rc.id,
+          stepRunId: step.id,
+          session: opened.session,
+          emit: (event) => rc.emit(event),
+        });
+        return {
+          ...opened,
+          release: async () => {
+            // A live control begun under this step finishes before the session can reach
+            // another step (#1181): it is bound to this step's hold through its mutation.
+            await letGo();
+            await opened.release();
+          },
+        };
+      },
     };
     return ctx;
   }
@@ -2624,15 +2650,17 @@ export class Orchestrator {
    */
   private sessionOrigin(rc: RunContext): SessionOrigin {
     const generation = this.contextGenerations.get(rc);
+    const incoming = rc.state.run.origin ? { incoming: "delegation" as const } : {};
     return generation
       ? {
           runId: rc.id,
           generationId: generation.snapshot.id,
           remotes: generation.snapshot.config.remotes,
           review: generation.snapshot.config.review,
+          ...incoming,
           signal: rc.abort.signal,
         }
-      : { runId: rc.id, signal: rc.abort.signal };
+      : { runId: rc.id, ...incoming, signal: rc.abort.signal };
   }
 
   private interruptedChild(rc: RunContext, step: StepRun, branch: string | undefined): string | undefined {
@@ -2692,14 +2720,28 @@ export class Orchestrator {
     step: StepRun,
     spec: ArtifactSpec,
     content: string,
-    extra: { path?: string; parents?: string[]; agentSessionId?: string; agentId?: string },
+    extra: {
+      path?: string;
+      parents?: string[];
+      agentSessionId?: string;
+      agentId?: string;
+      check?: (stored: string) => string | undefined;
+      json?: unknown;
+    },
   ): Promise<Artifact> {
     const { extractStructuredData } = await import("@orca/core");
+    // Structured data is redacted as data, keys included, before it becomes text (#1137): its
+    // JSON form can spell a secret differently from the value the run knows.
+    if (extra.json !== undefined) content = JSON.stringify(rc.redactRuntimeSecrets(extra.json, true), null, 2);
     // A secret value a session of this run read (#336) is replaced before anything is derived
     // or written: the stored body, its digest and byte count, its structured data, and what
     // planning takes from it all describe the redacted text. The agent's own file in the
     // workspace is the agent's, and is left as it wrote it.
     content = rc.redactRuntimeSecrets(content);
+    // A caller's check sees exactly these bytes, which are what is stored and what data comes from.
+    const refused = extra.check?.(content);
+    if (refused !== undefined)
+      throw new OrcaError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
     const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
     const artifact: Artifact = {
@@ -3113,22 +3155,25 @@ export class Orchestrator {
   ): void {
     const spool = session.hookTelemetry;
     const store = this.stores.toolTelemetry;
-    if (!spool || !store || agent.diagnostics?.toolCalls !== "keep" || rc.state.run.dryRun) return;
-    const stop = attachHookTelemetry({
-      spool,
-      store,
-      scope: {
-        runId: rc.id,
-        sessionId: session.id,
-        agentId: agent.id,
-        stepRunId: () => current.step.id,
-        retainDays: agent.diagnostics.retainDays,
-      },
-      redact: (value) => rc.redactSecrets(value),
-      clock: this.clock,
-      logger: rc.logger,
-    });
-    void session.closed.then(stop, stop);
+    if (!store || agent.diagnostics?.toolCalls !== "keep" || rc.state.run.dryRun) return;
+    const scope = {
+      runId: rc.id,
+      sessionId: session.id,
+      agentId: agent.id,
+      stepRunId: () => current.step.id,
+      retainDays: agent.diagnostics.retainDays,
+    };
+    const redact = <T>(value: T): T => rc.redactSecrets(value);
+    if (spool) {
+      const stop = attachHookTelemetry({ spool, store, scope, redact, clock: this.clock, logger: rc.logger });
+      void session.closed.then(stop, stop);
+    }
+    // What the agent reports itself beside its tool calls (#1182): hook runs and file diffs.
+    if (session.onReport) {
+      const stop = attachAgentReports({ session, store, scope, redact, clock: this.clock, logger: rc.logger });
+      const end = () => void stop();
+      void session.closed.then(end, end);
+    }
   }
 
   /**
@@ -3268,11 +3313,12 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
+    opening: { readOnly?: boolean } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const tried = new Map<string, OrcaError>();
     for (;;) {
       try {
-        return await this.openSessionOnce(rc, step, selector, tried);
+        return await this.openSessionOnce(rc, step, selector, tried, opening);
       } catch (error) {
         const member = poolMemberFailure(error, tried);
         if (member === undefined) throw error;
@@ -3290,6 +3336,7 @@ export class Orchestrator {
     step: StepRun,
     selector: AgentSelector,
     tried: ReadonlyMap<string, OrcaError>,
+    opening: { readOnly?: boolean },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
@@ -3308,7 +3355,10 @@ export class Orchestrator {
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
     // takes a pooled session nor leaves its own in the pool for the next step.
-    const pooling = agent.sessionMode === "per-run" && !secretEnv;
+    // A code review step's session cannot write (#1176): it is opened for the step alone, so
+    // no pooled writable session runs the review, and the read-only one serves no later step.
+    const readOnly = opening.readOnly === true;
+    const pooling = agent.sessionMode === "per-run" && !secretEnv && !readOnly;
     // Asked at every open, pooled or not: a revoked grant stops the next step (#337).
     const delivered = await this.deliverCatalog(rc, step, agent, host, capabilities);
     const { mcpServers, authorize } = delivered;
@@ -3451,6 +3501,7 @@ export class Orchestrator {
                 }),
             }
           : {}),
+        ...(readOnly ? { readOnly: true } : {}),
         origin: {
           ...this.sessionOrigin(rc),
           // Only a member picked from the pool for this open is asked for the workflow: a bound
@@ -3476,6 +3527,9 @@ export class Orchestrator {
           ? { authorizeSecretUse: (uses: SecretUse[]) => this.secretUse!({ runId: rc.id, uses }) }
           : {}),
         onSecretValues: (values) => this.rememberSecrets(rc, values),
+        // The login's usage limits are the agent's (#1179): its card shows them, and a
+        // workflow's usage hold reads them before the agent's next step.
+        onUsageLimits: (limits) => this.agents.health.recordUsageLimits(agent.id, limits),
         onSessionContinuity: (state) => {
           continuity = state;
         },
@@ -3523,6 +3577,7 @@ export class Orchestrator {
             // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
             // never the rule's revision (a content digest) or which judge configuration decided.
             context: { toolCall: req.toolCall, ...(judged ? { judge: askJudgeNote(judged) } : {}) },
+            ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
             onRequested: () => {
               pendingAsks++;
             },
@@ -3555,7 +3610,12 @@ export class Orchestrator {
             options: [],
             elicitation: form,
             agent: { id: agent.id, hostId: host.spec.id },
-            context: { elicitation: form, ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}) },
+            // The judge's advice on the form (#1152), where the person answers it: never an answer.
+            context: {
+              elicitation: form,
+              ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}),
+              ...(about.judged ? { judge: askJudgeNote(about.judged) } : {}),
+            },
             onRequested: () => {
               pendingAsks++;
             },

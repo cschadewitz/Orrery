@@ -395,6 +395,8 @@ const bridge: OrcaBridge = {
     start: (params) => call("orca:runs.start", params),
     recovery: (params) => call("orca:runs.recovery", params),
     reviewEffect: (params) => call("orca:runs.reviewEffect", params),
+    liveSession: (params) => call("orca:runs.liveSession", params),
+    controlSession: (params) => call("orca:runs.controlSession", params),
   },
   inputs: {
     revise: (params) => call("orca:inputs.revise", params),

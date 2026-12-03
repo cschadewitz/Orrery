@@ -654,6 +654,8 @@ export class ConfigModel {
             match: definedOnly(rule.match),
             criterion: rule.judge.criterion,
             ...(rule.mcp ? { mcp: rule.mcp } : {}),
+            ...(rule.network ? { network: rule.network } : {}),
+            ...(rule.advice ? { advice: rule.advice } : {}),
           });
       });
       (doc.agents[agent.id]?.rules ?? []).forEach((rule, index) => {

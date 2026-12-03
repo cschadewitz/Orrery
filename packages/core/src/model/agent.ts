@@ -239,11 +239,58 @@ export const JudgedMcpToolSchema = z.strictObject({
 });
 export type JudgedMcpTool = z.infer<typeof JudgedMcpToolSchema>;
 
+/** Longest host name a judged network rule may list (DNS's own limit). */
+export const JUDGED_NETWORK_HOST_MAX = 253;
+
+/**
+ * The network access a judged rule is about (#1184 / #1150, experimental `networkHosts` class): one host an agent
+ * asks to reach, as ORCA's own facts about the ask (host and protocol), never a URL path or the command around it.
+ * `hosts`, when given, is an exact allow-list of host names the judge may be asked about at all; a host outside
+ * it is never sent. A covered verdict allows that one access once, never a standing host grant.
+ */
+export const JudgedNetworkSchema = z.strictObject({
+  hosts: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(JUDGED_NETWORK_HOST_MAX)
+        .regex(/^[A-Za-z0-9.:[\]-]+$/, { message: "a host is a bare host name or address, without scheme or path" }),
+    )
+    .min(1)
+    .max(64)
+    .optional(),
+});
+export type JudgedNetwork = z.infer<typeof JudgedNetworkSchema>;
+
+/**
+ * What an advice-only judged rule is about (#1151, #1152, experimental advice kinds): the judge is
+ * asked for a recommendation on that kind of ask, shown to the person or recorded in the run, and
+ * never allows, answers or blocks anything. Its `match` is empty.
+ *
+ * - `outsidePaths`: an agent's ask to reach a path outside the workspace;
+ * - `plans`: an agent's plan, put to a person for approval, beside the step's task;
+ * - `elicitations`: a form or sign-in page an MCP server asks a person for;
+ * - `incomingPrompts`: a prompt a run received from elsewhere (delegation, ORCA's ACP facade).
+ */
+export const JUDGED_ADVICE_KINDS = ["outsidePaths", "plans", "elicitations", "incomingPrompts"] as const;
+export type JudgedAdviceKind = (typeof JUDGED_ADVICE_KINDS)[number];
+/** The judge class (and so wire format and disclosure grant) for each advice kind. */
+export const JUDGED_ADVICE_CLASSES = Object.freeze({
+  outsidePaths: "outsidePath",
+  plans: "plan",
+  elicitations: "elicitation",
+  incomingPrompts: "prompt",
+} as const) satisfies Readonly<Record<JudgedAdviceKind, string>>;
+export type JudgedAdviceClass = (typeof JUDGED_ADVICE_CLASSES)[JudgedAdviceKind];
+
 export const JudgedPermissionRuleSchema = z
   .strictObject({
     match: PermissionRuleSchema.shape.match,
     judge: JudgeCriterionSchema,
     mcp: JudgedMcpToolSchema.optional(),
+    network: JudgedNetworkSchema.optional(),
+    advice: z.enum(JUDGED_ADVICE_KINDS).optional(),
   })
   .refine((rule) => rule.match.command === undefined, {
     // Commands need verified effect evidence before a judge may allow one (#703).
@@ -257,6 +304,29 @@ export const JudgedPermissionRuleSchema = z
     {
       // The tool is named by `mcp`; a path, title or scope would only be the agent's words.
       message: "a judged MCP rule names its server and tool in `mcp`, and its match is empty or { kind: other }",
+      path: ["match"],
+    },
+  )
+  .refine((rule) => rule.advice === undefined || (rule.mcp === undefined && rule.network === undefined), {
+    message: "an advice rule is about one kind of ask, not an MCP tool or network access",
+    path: ["advice"],
+  })
+  .refine((rule) => rule.advice === undefined || Object.values(rule.match).every((v) => v === undefined), {
+    // The ask is described by ORCA, not matched by the agent's title or path.
+    message: "an advice rule's match is empty: what it is about is `advice`",
+    path: ["match"],
+  })
+  .refine((rule) => rule.network === undefined || rule.mcp === undefined, {
+    message: "a judged rule is about an MCP tool or network access, not both",
+    path: ["network"],
+  })
+  .refine(
+    (rule) =>
+      rule.network === undefined ||
+      Object.entries(rule.match).every(([k, v]) => v === undefined || (k === "kind" && v === "fetch")),
+    {
+      // The host is ORCA's fact about the ask; a path, title or scope would only be the agent's words.
+      message: "a judged network rule's match is empty or { kind: fetch }: the host is judged from `network`",
       path: ["match"],
     },
   );
@@ -461,6 +531,10 @@ export type JudgedPolicyRule = {
   ruleRevision: string;
   /** A rule about one relayed MCP tool (#701): only the MCP lane considers it. */
   mcp?: JudgedMcpTool | undefined;
+  /** A rule about network access (#1184): only the network lane considers it. */
+  network?: JudgedNetwork | undefined;
+  /** An advice-only rule (#1151, #1152): only the advice lane for that kind considers it. */
+  advice?: JudgedAdviceKind | undefined;
 };
 
 /**
@@ -488,8 +562,9 @@ export type PermissionRuleOrigin = {
  * - `default`: no rule matched and the policy's fallthrough decided it;
  * - `command-restricted`: commands are restricted by their words and nothing denied it, so
  *   it is asked whatever an allow would have said;
- * - `unverified-identity`: the call claims an MCP tool ORCA cannot verify (#1021) and nothing
- *   denied or asked it, so it is asked whatever an allow would have said;
+ * - `unverified-identity`: the call claims an MCP tool ORCA cannot verify (#1021), or ORCA could
+ *   not reproduce how an ACP ask would describe it (#1119), and nothing denied or asked it, so it
+ *   is asked whatever an allow would have said;
  * - `judged`: a judged rule's criterion covered the call, which is allowed once (#702).
  */
 export type PermissionBasis =
@@ -511,7 +586,7 @@ export type JudgedDecision = {
    * The experimental class the judge was asked about (#701 per-kind switches); absent for a read
    * or search. `edit` and `mcp` allows rest on ORCA's own facts about the operation.
    */
-  kind?: "edit" | "mcp" | "command" | undefined;
+  kind?: "edit" | "mcp" | "command" | "network" | JudgedAdviceClass | undefined;
   /** True when the verdict is a recommendation shown to the person, never an allow (`command`). */
   advisory?: boolean | undefined;
 };
@@ -591,6 +666,8 @@ export const SidecarJudgedPermissionRuleSchema = z
     decision: z.undefined({ error: "a rule has a `decision` or a `judge`, not both" }).optional(),
     // A saved rule is for reads and searches only; an MCP tool rule is written in the config.
     mcp: z.undefined({ error: "a saved judged rule cannot name an MCP tool" }).optional(),
+    network: z.undefined({ error: "a saved judged rule cannot be about network access" }).optional(),
+    advice: z.undefined({ error: "a saved judged rule cannot be an advice rule" }).optional(),
     /** ISO-8601 instant the rule was saved. */
     addedAt: z.string().optional(),
     /** As on a typed rule: when it stops deciding. Absent: until removed. */
@@ -1251,6 +1328,18 @@ export const AgentSpecSchema = z
      */
     codexExecGate: z.enum(["off", "experimental"]).optional(),
     /**
+     * How ORCA talks to the agent (#1154). `acp`, the meaning of leaving it out, starts
+     * `command` as an ACP agent, today's route for every agent. `codex-app-server` is
+     * **experimental and refused for now**: `command` then names the user's installed Codex CLI
+     * (`codex`, or a path to it), which ORCA is to start as `codex app-server` on the user's own
+     * `codex login` and `CODEX_HOME`, with no sign-in of ORCA's own. ORCA refuses every session
+     * that asks for it until the driver is built (#1157), on any host but ORCA's own (#1166),
+     * and together with `nativeToolHook` (#1161). Together with `codexExecGate: experimental`
+     * it is the exec gate route (#1171): ORCA's gate is the thread's only executor; that route
+     * is refused at the session factory like the driver itself.
+     */
+    driver: z.enum(["acp", "codex-app-server"]).optional(),
+    /**
      * Claude Code settings for an agent that is the Claude ACP adapter (#1134), passed to
      * Claude Code through `session/new`'s `_meta.claudeCode.options`. Left out, Claude Code
      * loads every settings source and runs commands unsandboxed, as before. ORCA refuses the
@@ -1347,9 +1436,31 @@ export const AgentSpecSchema = z
         path: ["codexExecGate"],
         message: "codexExecGate and nativeToolHook are separate routes; an agent takes one of them",
       });
+    if (agent.driver === "codex-app-server") {
+      if (agent.nativeToolHook === "on" || agent.nativeToolHook === "experimental")
+        ctx.addIssue({
+          code: "custom",
+          path: ["driver"],
+          message: "driver: codex-app-server does not take nativeToolHook yet (#1161); an agent takes one of them",
+        });
+      // Claude Code's settings reach only the Claude ACP adapter; this route would drop them.
+      if (agent.claudeCode !== undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode"],
+          message: "claudeCode applies only to the Claude ACP adapter, not to driver: codex-app-server",
+        });
+    }
     if (agent.type === "acp") {
       if (agent.command.length === 0)
-        ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
+        ctx.addIssue({
+          code: "custom",
+          path: ["command"],
+          message:
+            agent.driver === "codex-app-server"
+              ? "driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)"
+              : "an ACP agent needs the command that starts it",
+        });
       for (const key of ["profile", "pool", "workflow", "promptVar", "gitRef"] as const)
         if (agent[key] !== undefined)
           ctx.addIssue({ code: "custom", path: [key], message: `${key} applies only to type: orca-daemon` });
@@ -1391,6 +1502,13 @@ export const AgentSpecSchema = z
         code: "custom",
         path: ["codexExecGate"],
         message: "an orca-daemon agent runs the remote daemon's own agents; ORCA's Codex gate does not apply to it",
+      });
+    if (agent.driver === "codex-app-server")
+      ctx.addIssue({
+        code: "custom",
+        path: ["driver"],
+        message:
+          "an orca-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
       });
     if (agent.mcpServers.length > 0 || agent.capabilities !== undefined)
       ctx.addIssue({

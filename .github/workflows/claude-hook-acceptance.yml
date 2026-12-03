@@ -23,10 +23,11 @@ name: Claude hook acceptance
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - packages/agents/src/claude-pre-tool-hook.ts
       - packages/agents/src/native-tool-hook-session.ts
+      - packages/agents/src/codex-image.ts
       - packages/agents/src/bin/claude-pre-tool-hook.ts
       - packages/agents/src/bin/hook-output-guard.ts
       - packages/agents/test/fixtures/hook-output-guard/**
@@ -34,6 +35,7 @@ on:
       - packages/agents/src/claude-mode.ts
       - packages/agents/src/claude-code-options.ts
       - packages/agents/src/permissions.ts
+      - packages/agents/src/policy-call.ts
       - packages/cli/src/bootstrap.ts
       - packages/cli/test/claude-hook-acceptance-704.test.ts
       - packages/agents/src/agent-profiles/own-memory.ts

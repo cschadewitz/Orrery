@@ -292,6 +292,13 @@ export const EffectiveJudgedRuleSchema = z.object({
    * and the argument names the judge may see. Configured rules only; its `match` is then empty.
    */
   mcp: z.object({ server: z.string(), tool: z.string(), arguments: z.array(z.string()).optional() }).optional(),
+  /**
+   * A rule about network access (#1184, experimental `networkHosts` class): the host names it is
+   * limited to, when it lists any. Configured rules only; its `match` is then empty or `{ kind: fetch }`.
+   */
+  network: z.object({ hosts: z.array(z.string()).optional() }).optional(),
+  /** An advice-only rule (#1151, #1152): the kind of ask it is about. Configured rules only; its `match` is empty. */
+  advice: z.enum(["outsidePaths", "plans", "elicitations", "incomingPrompts"]).optional(),
   /** Sidecar provenance. Absent on a configured rule. */
   addedAt: z.string().optional(),
   expiresAt: z.string().optional(),

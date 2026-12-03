@@ -24,7 +24,13 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { OrcaError, type AgentSpec, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
 import { TAILNET_TURN_ON, tailnetEnabled } from "@orca/protocol/tailnet";
-import { codexExecGateRefused, nativeToolHookRefused, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import {
+  codexAppServerRefused,
+  codexExecGateRefused,
+  nativeToolHookRefused,
+  type AgentSession,
+  type OpenSessionOptions,
+} from "@orca/agents";
 import {
   ConnectionProfileSchema,
   SshTunnel,
@@ -332,7 +338,9 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
     if (open.agent.type !== "orca-daemon") return base(open);
     // Config refuses this combination; a spec built another way is refused before any dispatch.
     const refused =
-      nativeToolHookRefused(open.agent, "remote-delegation") ?? codexExecGateRefused(open.agent, "remote-delegation");
+      nativeToolHookRefused(open.agent, "remote-delegation") ??
+      codexExecGateRefused(open.agent, "remote-delegation") ??
+      codexAppServerRefused(open.agent, "remote-delegation");
     if (refused) throw refused;
     if (open.agent.pool !== undefined)
       // The engine opens a pool agent's session with the member its slot was granted on as

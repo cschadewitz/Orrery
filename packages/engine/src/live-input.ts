@@ -385,6 +385,8 @@ export class LiveHumanInput implements HumanInputPort {
         }
         const delivered = this.pending.get(entry.target.requestId) === entry && !entry.binding.signal.aborted;
         entry.dispose();
+        // The person's note goes with the answer it was written beside, to a session that takes it (#1174).
+        if (delivered && answer.note) entry.query.onNote?.(answer.note);
         entry.resolve(delivered ? answer.optionId : undefined);
         return { answerRecorded: true, delivered };
       });

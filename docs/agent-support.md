@@ -29,6 +29,7 @@ session, such as Claude and Codex. The agents below are not offered them and ref
 | GitHub Copilot CLI 1.0.114, the npm builds for Linux x64 and macOS arm64 only (pinned by SHA-256), on the daemon's own computer, with a profile ORCA has inspected | **Yes** (installed) | **Yes, for the routes marked installed below** | No, after #706 | None yet: refused |
 | OpenCode 1.19.4 (`opencode acp`), the npm builds for Linux x64 and macOS arm64 only (pinned by SHA-256), on the daemon's own computer, with an isolated profile ORCA has inspected | **Yes** (installed) | **Yes, with the limits listed** (installed) | No, after #706 | None: no supported hook, refused |
 | Cline CLI 3.0.75, the npm build for Linux x64 (pinned by SHA-256 per platform), on the daemon's own computer, with a config directory ORCA has inspected | **Yes** (installed) | **Yes, for the routes marked installed below** | No, after #706 | None: no Cline hook adapter |
+| Codex 0.171.0 through `codex app-server` (`driver: codex-app-server`, experimental), the native Linux x64 build (pinned by SHA-256), on the daemon's own computer, on the user's own `codex login` | Off by default: the experimental `codex-app-server` feature (`experimental: { codex-app-server: true }`) opens local sessions, not qualified (#1165, #1168) | No | No | Keeps Codex's fail-open hook runner, refused with this driver for now. See [codex-app-server.md](agents/codex-app-server.md) |
 
 ## Each agent's own memory under project memory (#1399)
 
@@ -64,8 +65,8 @@ Code: `packages/agents/src/agent-profiles/own-memory.ts`.
 | Every other agent (Gemini CLI, Copilot CLI, OpenCode, Cline, pi, …) | Not established | None: the session starts as before and the record says `effect: assumed-on` | unknown |
 | `orca-daemon` agents | The remote daemon's own agents | Refused in config: set `ownMemory` on the remote daemon's agents | by design |
 
-The drivers on the held branches (Claude Agent SDK, #1153; Codex app-server, #1189) take the
-same agent option and are to set the same switches when they land.
+The experimental drivers (Claude Agent SDK, #1153; Codex app-server, #1189) take the same agent
+option and are to set the same switches.
 
 ## GitHub Copilot CLI
 
