@@ -14,6 +14,7 @@
  *   turn Codex fails with `usageLimitExceeded` or `rateLimitExceeded` names the window and its
  *   reset time when what Codex reported during that turn names exactly one window at its limit.
  */
+import type { AgentUsageLimits, AgentUsageWindow } from "./hosts/registry.js";
 import { OrcaError } from "@orca/core";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -152,6 +153,28 @@ function windowName(mins: number | null): string {
   if (mins % 1_440 === 0) return `${mins / 1_440}-day window`;
   if (mins % 60 === 0) return `${mins / 60}-hour window`;
   return `${mins}-minute window`;
+}
+
+/**
+ * Codex's usage limits, one snapshot per bucket, as the agent's usage limits (#1179): each window
+ * named as a person says it, with the bucket's name when Codex gives one, and its reset as an ISO time.
+ */
+export function codexAgentUsageLimits(buckets: readonly CodexRateLimits[], observedAt: string): AgentUsageLimits {
+  const windows: AgentUsageWindow[] = [];
+  let plan: string | undefined;
+  for (const b of buckets) {
+    plan ??= b.planType ?? undefined;
+    const label = b.limitName ?? (b.limitId && b.limitId !== "codex" ? b.limitId : undefined);
+    for (const w of [b.primary, b.secondary])
+      if (w)
+        windows.push({
+          name: label ? `${label} ${windowName(w.windowDurationMins)}` : windowName(w.windowDurationMins),
+          usedPercent: w.usedPercent,
+          windowDurationMins: w.windowDurationMins,
+          resetsAt: codexResetTime(w.resetsAt) ?? null,
+        });
+  }
+  return { observedAt, ...(plan ? { plan } : {}), windows };
 }
 
 /**

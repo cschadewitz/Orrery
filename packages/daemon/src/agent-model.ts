@@ -184,6 +184,7 @@ function agentView(health: AgentHealth, registry: AgentRegistry): AgentView {
     ...(spec && hostType === "local" && commandMissing(spec.command, spec.env)
       ? { commandMissing: true as const }
       : {}),
+    ...(health.usageLimits ? { usageLimits: health.usageLimits } : {}),
   };
 }
 

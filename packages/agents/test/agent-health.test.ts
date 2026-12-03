@@ -1,6 +1,6 @@
 /** Handshake health per agent: the states, what makes one `degraded`, and what a restart forgets. */
 import { describe, expect, it } from "vitest";
-import { AgentHealthTracker, AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentHealthTracker, AgentRegistry, LocalHost, usageWindowsBelow } from "@orca/agents";
 import { AgentSpecSchema, FakeClock, OrcaError } from "@orca/core";
 
 const transportFailure = () => new OrcaError("AGENT_TRANSPORT", "initialize timed out after 30000ms");
@@ -170,5 +170,42 @@ describe("the registry's health view", () => {
     agents.health.recordFailure("ghost", transportFailure());
     expect(agents.listHealth().map((h) => h.agentId)).toEqual(["builder", "remote"]);
     expect(agents.health.get("ghost").state).toBe("down");
+  });
+});
+
+describe("an agent login's usage limits (#1179)", () => {
+  const limits = (usedPercent: number, resetsAt: string | null = "2026-12-03T12:00:00.000Z") => ({
+    observedAt: "2026-12-03T10:00:00.000Z",
+    windows: [{ name: "5-hour window", usedPercent, windowDurationMins: 300, resetsAt }],
+  });
+
+  it("keeps the limits a session reports across handshakes, tells listeners, and forgets them on null", () => {
+    const tracker = new AgentHealthTracker(new FakeClock());
+    const heard: unknown[] = [];
+    tracker.onChange((h) => heard.push(h.usageLimits));
+    tracker.recordUsageLimits("codex", limits(40));
+    expect(tracker.get("codex")).toMatchObject({ state: "unknown", usageLimits: limits(40) });
+    tracker.recordHandshake("codex", 10);
+    tracker.recordFailure("codex", new Error("down"));
+    expect(tracker.get("codex").usageLimits).toEqual(limits(40));
+    tracker.recordUsageLimits("codex", null);
+    expect(tracker.get("codex")).not.toHaveProperty("usageLimits");
+    expect(heard).toEqual([limits(40), limits(40), limits(40), undefined]);
+  });
+
+  it("names the windows below a share left, lowest first, and never one that has reset", () => {
+    const now = Date.parse("2026-12-03T11:00:00.000Z");
+    const two = {
+      observedAt: "x",
+      windows: [
+        { name: "a", usedPercent: 85, windowDurationMins: 300, resetsAt: null },
+        { name: "b", usedPercent: 95, windowDurationMins: 300, resetsAt: "2026-12-03T12:00:00.000Z" },
+        { name: "c", usedPercent: 99, windowDurationMins: 300, resetsAt: "2026-12-03T10:30:00.000Z" },
+        { name: "d", usedPercent: 80, windowDurationMins: 300, resetsAt: null },
+      ],
+    };
+    expect(usageWindowsBelow(two, 20, now).map((w) => w.name)).toEqual(["b", "a"]);
+    expect(usageWindowsBelow(undefined, 20, now)).toEqual([]);
+    expect(usageWindowsBelow(limits(50), 20, now)).toEqual([]);
   });
 });
