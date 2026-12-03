@@ -288,8 +288,8 @@ ORCA starts Claude with a fixed setup:
     route.
 - **Claude Code's command sandbox** with `claudeCode.sandbox: on` (#1134): Bash runs in Claude
   Code's OS sandbox (bubblewrap and socat on Linux, Seatbelt on macOS) with the same settings as
-  on the ACP route, and the session fails to start without it. Sandboxed commands reach no
-  host unless the agent's sandbox rules list it (below). Sandboxed commands cannot read
+  on the ACP route, and the session fails to start without it. On this route sandboxed commands
+  reach no host unless the agent's sandbox rules list it (below). Sandboxed commands cannot read
   ORCA's credentials or private paths, and cannot write its store or config, even inside the
   workspace. Every command is still decided by ORCA. It needs `settingSources: []`, written
   out. **On an SSH host this is unverified:** the sandbox runs on that machine's Claude Code,
@@ -314,7 +314,8 @@ ORCA starts Claude with a fixed setup:
   - `network.allowedDomains`: the only hosts sandboxed commands may reach (`example.com`, or
     `*.example.com` for every host under it; no scheme, port or path). Every other host is
     refused and nobody is asked (Claude Code's strict allowlist), with these rules and with
-    `sandbox: on` alone, on both routes. Interactive host grants are held: Claude Code keeps a
+    `sandbox: on` alone, on this route (the ACP route's `sandbox: on` keeps Claude Code's own
+    network behaviour, unchanged). Interactive host grants are held: Claude Code keeps a
     host a person allowed for the rest of its session, past any later change to ORCA's policy,
     so a `SandboxNetworkAccess` ask that still reaches ORCA is denied unasked until the grant's
     lifecycle and revocation are decided (#1150).

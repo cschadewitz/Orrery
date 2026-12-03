@@ -77,13 +77,17 @@ describe("the agent's sandbox rules (#1136)", () => {
   });
 
   it("reach Claude Code's sandbox beside ORCA's protected paths, every command still asked", () => {
-    const settings = claudeSandboxSettings(guards(), {
-      writePaths: ["/var/cache/build"],
-      network: {
-        allowedDomains: ["registry.npmjs.org"],
-        allowUnixSockets: ["/var/run/docker.sock"],
+    const settings = claudeSandboxSettings(
+      guards(),
+      {
+        writePaths: ["/var/cache/build"],
+        network: {
+          allowedDomains: ["registry.npmjs.org"],
+          allowUnixSockets: ["/var/run/docker.sock"],
+        },
       },
-    });
+      true,
+    );
     expect(settings).toEqual({
       enabled: true,
       failIfUnavailable: true,
@@ -100,18 +104,21 @@ describe("the agent's sandbox rules (#1136)", () => {
         allowUnixSockets: ["/var/run/docker.sock"],
       },
     });
-    // Every other host is refused unasked, with rules or with sandbox: on alone.
-    expect(claudeSandboxSettings(undefined, { network: { allowedDomains: ["a.com"] } })).toMatchObject({
-      network: { allowedDomains: ["a.com"], strictAllowlist: true },
-    });
-    expect(claudeSandboxSettings(undefined)).toMatchObject({ network: { strictAllowlist: true } });
-    // The rules on the SDK route are the same settings.
+    // On the SDK route every other host is refused unasked, with rules or with sandbox: on alone.
     expect(
       claudeSdkSettingOptions({ settingSources: [], sandbox: { network: { allowedDomains: ["a.com"] } } }, guards()),
     ).toEqual({
       settingSources: [],
-      sandbox: claudeSandboxSettings(guards(), { network: { allowedDomains: ["a.com"] } }),
+      sandbox: claudeSandboxSettings(guards(), { network: { allowedDomains: ["a.com"] } }, true),
     });
+    expect(claudeSdkSettingOptions({ settingSources: [], sandbox: "on" }, guards()).sandbox).toMatchObject({
+      network: { strictAllowlist: true },
+    });
+    // The ACP route's sandbox: on is unchanged since #1134: no network settings of ORCA's.
+    expect(claudeCodeOptions({ settingSources: [], sandbox: "on" }, guards())?.["settings"]).toEqual({
+      sandbox: claudeSandboxSettings(guards()),
+    });
+    expect(claudeSandboxSettings(guards())).not.toHaveProperty("network");
   });
 
   it("refuse write paths that are, lie inside or hold ORCA's protected paths, links followed", async () => {

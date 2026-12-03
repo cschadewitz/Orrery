@@ -65,15 +65,12 @@ describe("claudeCodeOptions", () => {
         // The whole store, agent areas included: an exception beneath a deny does not hold.
         denyWrite: ["/cfg/orca.yaml", "/cfg/.orca", "/cfg/auth", "/cfg/.orca/private-execution"],
       },
-      // A host off the (empty) allowlist is refused, never asked about (#1136 review).
-      network: { strictAllowlist: true },
     });
     expect(claudeSandboxSettings(undefined)).toEqual({
       enabled: true,
       failIfUnavailable: true,
       autoAllowBashIfSandboxed: false,
       allowUnsandboxedCommands: false,
-      network: { strictAllowlist: true },
     });
   });
 });
@@ -154,10 +151,11 @@ describe("claudeSdkSettingOptions (the Claude Agent SDK route, #1126)", () => {
     });
   });
 
-  it("runs Bash in Claude Code's sandbox for sandbox: on, with the same settings as over ACP", () => {
+  it("runs Bash in Claude Code's sandbox for sandbox: on, with the ACP route's settings and a strict allowlist", () => {
+    // The SDK route refuses hosts off the (empty) allowlist unasked (#1136 review).
     expect(claudeSdkSettingOptions({ settingSources: [], sandbox: "on" }, protectedPaths)).toEqual({
       settingSources: [],
-      sandbox: claudeSandboxSettings(protectedPaths),
+      sandbox: { ...claudeSandboxSettings(protectedPaths), network: { strictAllowlist: true } },
     });
     expect(() => claudeSdkSettingOptions({ settingSources: ["user"], sandbox: "on" }, protectedPaths)).toThrow(
       /needs settingSources: \[\]/,

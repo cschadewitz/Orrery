@@ -66,21 +66,26 @@ export function claudeCodeOptionsRequested(config: ClaudeCodeConfig | undefined)
  * deny win over an allow beneath it, so an exception would not hold, and widening the deny to
  * fit would open the rest of the store. Claude's file tools (Write, Edit) are not sandboxed and
  * still reach those areas through ORCA's permission checks, which refuse the rest of the store.
+ *
+ * `strictNetwork` (the Claude Agent SDK route, #1136) refuses every host off the allowlist with
+ * nobody asked. Left out, as on the ACP route, the network settings are Claude Code's own,
+ * unchanged since #1134.
  */
 export function claudeSandboxSettings(
   protectedPaths: ProtectedPaths | undefined,
   rules?: ClaudeSandboxRules,
+  strictNetwork = false,
 ): Record<string, unknown> {
   const noAccess = [...(protectedPaths?.noAccess ?? [])];
   const readOnly = [...(protectedPaths?.readOnly ?? [])];
   const allowWrite = [...(rules?.writePaths ?? [])];
   const net = rules?.network;
-  // A host off the allowlist is refused, never asked about (#1136 review): Claude Code keeps a
-  // host a person allowed for the rest of its session, past any later change to ORCA's policy,
-  // so interactive host grants are held until their lifecycle is decided (#1150).
+  // On the SDK route a host off the allowlist is refused, never asked about (#1136 review):
+  // Claude Code keeps a host a person allowed for the rest of its session, past any later change
+  // to ORCA's policy, so interactive host grants are held until their lifecycle is decided (#1150).
   const network = {
     ...(net?.allowedDomains?.length ? { allowedDomains: [...net.allowedDomains] } : {}),
-    strictAllowlist: true,
+    ...(strictNetwork ? { strictAllowlist: true } : {}),
     ...(net?.allowUnixSockets?.length ? { allowUnixSockets: [...net.allowUnixSockets] } : {}),
   };
   return {
@@ -97,7 +102,7 @@ export function claudeSandboxSettings(
           },
         }
       : {}),
-    network,
+    ...(Object.keys(network).length ? { network } : {}),
   };
 }
 
@@ -298,6 +303,8 @@ export function claudeSdkSettingOptions(
   if (problem) throw new OrcaError("CONFIG_INVALID", `claudeCode: ${problem}`);
   return {
     settingSources: [...(config?.settingSources ?? [])],
-    ...(claudeSandboxRequested(config) ? { sandbox: claudeSandboxSettings(protectedPaths, sandboxRules(config)) } : {}),
+    ...(claudeSandboxRequested(config)
+      ? { sandbox: claudeSandboxSettings(protectedPaths, sandboxRules(config), true) }
+      : {}),
   };
 }
