@@ -99,6 +99,14 @@ export function declinedWith(note: string | undefined): string {
   return `${CLAUDE_SDK_DENIALS.declined} Their note: ${cut}`;
 }
 
+/**
+ * Claude Code's sandbox asking whether a sandboxed command may reach a host off its allowlist
+ * (#1136). It arrives at `canUseTool` with `{ host }`, never at the hook, so no workspace record
+ * exists for it: ORCA's policy may deny it or ask, and only a person may allow it. An allow
+ * holds for the rest of the Claude session, since Claude Code remembers the host.
+ */
+export const CLAUDE_SANDBOX_NETWORK_ASK = "SandboxNetworkAccess";
+
 /** Tools that touch nothing outside Claude's own session state. */
 const STATE_ONLY_TOOLS: ReadonlySet<string> = new Set(["TodoWrite"]);
 
@@ -876,7 +884,13 @@ function askRequest(
     ...(ctx.suppressAlwaysAllowRule ? { suppressAlwaysAllowRule: true } : {}),
     ...(ctx.defaultToNo ? { defaultToNo: true } : {}),
   };
-  const allow: acp.PermissionOption = { optionId: "allow", name: "Allow once", kind: "allow_once" };
+  // A host a sandboxed command may reach (#1136) stays reachable for the rest of the Claude
+  // session once allowed: Claude Code remembers it, whatever ORCA answers. The card says so.
+  const allow: acp.PermissionOption = {
+    optionId: "allow",
+    name: call.toolName === CLAUDE_SANDBOX_NETWORK_ASK ? "Allow this host for the session" : "Allow once",
+    kind: "allow_once",
+  };
   const reject: acp.PermissionOption = { optionId: "reject", name: "Reject", kind: "reject_once" };
   return {
     sessionId,

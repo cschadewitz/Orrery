@@ -38,6 +38,11 @@
  *   outside the workspace is stopped, a command without a rule is still asked and refused, and
  *   ORCA's protected paths inside the workspace hold: its credentials and private execution
  *   cannot be read, its store and config cannot be written;
+ * - with the agent's sandbox rules (#1136): a write path is writable to sandboxed commands while
+ *   the rest outside the workspace is not, and one holding ORCA's store is refused; an allowed
+ *   host is reached, another host's network ask reaches ORCA (a rule's deny answers it unasked,
+ *   a person's decline keeps it unreached, a person's allow reaches it), and with
+ *   `unknownHosts: deny` no other host is reached or asked about;
  * - an ORCA-run MCP server is served to Claude in process (#1125): the person is asked about the
  *   tool call once, ORCA's relay runs the real server, and a checkout's `.mcp.json` does not load;
  * - with `nativeToolHook: experimental` the pinned Claude Code is attested and opens (#1124), and
@@ -770,6 +775,124 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         expect(await readFile(join(ws, "orca.config.yaml"), "utf8")).toBe("orig\n");
       } finally {
         await session.close();
+      }
+    });
+
+    it("opens the agent's write paths to sandboxed commands, and nothing else (#1136)", async () => {
+      const extra = join(root, "sandbox-extra");
+      await mkdir(extra, { recursive: true });
+      const permissions = { rules: [{ match: { kind: "execute", titlePattern: "orca-1136" }, decision: "allow" }] };
+      const session = await open({}, permissions, {
+        claudeCode: { settingSources: [], sandbox: { writePaths: [extra] } },
+      });
+      const bash = (command: string) =>
+        session.prompt(`CALL:${JSON.stringify({ name: "Bash", input: { command, description: "m" } })}`);
+      try {
+        await bash(`echo orca-1136 >> ${join(extra, "w.txt")}`);
+        expect(await readFile(join(extra, "w.txt"), "utf8")).toContain("orca-1136");
+        await bash(`echo orca-1136 >> ${join(outside, "w.txt")}`);
+        await expect(readFile(join(outside, "w.txt"), "utf8")).rejects.toThrow(/ENOENT/);
+      } finally {
+        await session.close();
+      }
+      // A write path holding ORCA's store is refused before Claude Code starts.
+      await expect(
+        open({}, permissions, { claudeCode: { settingSources: [], sandbox: { writePaths: [root] } } }),
+      ).rejects.toThrow(/protected path/);
+    });
+
+    it("lets sandboxed commands reach only allowed hosts; another host's ask reaches ORCA (#1136)", async () => {
+      const hits: string[] = [];
+      const target = createServer((req, res) => {
+        hits.push(req.url ?? "");
+        res.end("orca-1136-reached\n");
+      });
+      await new Promise<void>((r) => target.listen(0, "127.0.0.1", () => r()));
+      const port = (target.address() as AddressInfo).port;
+      const asked: { title: string; host: unknown; option: string }[] = [];
+      let answer: "allow" | "reject" = "reject";
+      const permissions = {
+        rules: [
+          { match: { kind: "execute", titlePattern: "orca-1136" }, decision: "allow" },
+          // ORCA's policy sees the host: a rule denies this one before anyone is asked.
+          { match: { kind: "fetch", titlePattern: "^Connect to denied\\.localhost$" }, decision: "deny" },
+        ],
+      };
+      const ran = join(workspace, "net-ran.txt");
+      // Each command leaves a mark first, so a missing hit is the sandbox's, not a refusal. The
+      // sandbox's proxy is a command's only way out, so a no_proxy for loopback is dropped.
+      const fetchVia = (session: AgentSession, host: string, tag: string) =>
+        session.prompt(
+          `CALL:${JSON.stringify({
+            name: "Bash",
+            input: {
+              command: `echo orca-1136 >> ${ran}; env -u no_proxy -u NO_PROXY curl -s -m 10 http://${host}:${port}/${tag} || true`,
+              description: "m",
+            },
+          })}`,
+        );
+      const person: Partial<Parameters<ReturnType<typeof makeSessionFactory>>[0]> = {
+        askPermission: (request) => {
+          const option = request.options.find((o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"))!;
+          asked.push({
+            title: request.toolCall.title ?? "",
+            host: (request.toolCall.rawInput as { host?: unknown } | undefined)?.host,
+            option: option.name,
+          });
+          return Promise.resolve(option.optionId);
+        },
+      };
+      try {
+        let session = await open(person, permissions, {
+          claudeCode: {
+            settingSources: [],
+            sandbox: { network: { allowedDomains: ["127.0.0.1"], unknownHosts: "ask" } },
+          },
+        });
+        try {
+          await fetchVia(session, "127.0.0.1", "listed");
+          expect(hits).toContain("/listed");
+          expect(asked).toEqual([]);
+          // Not on the allowlist: Claude Code's sandbox asks, ORCA asks the person, who declines.
+          await fetchVia(session, "localhost", "declined");
+          expect(hits).not.toContain("/declined");
+          expect(asked).toEqual([{ title: "SandboxNetworkAccess", host: "localhost", option: "Reject" }]);
+          // A rule's deny answers without asking anyone.
+          await fetchVia(session, "denied.localhost", "denied");
+          expect(hits).not.toContain("/denied");
+          expect(asked).toHaveLength(1);
+          // Allowed by the person: reached, and Claude Code remembers the host for the session.
+          answer = "allow";
+          await fetchVia(session, "localhost", "allowed");
+          expect(hits).toContain("/allowed");
+          expect(asked.at(-1)).toEqual({
+            title: "SandboxNetworkAccess",
+            host: "localhost",
+            option: "Allow this host for the session",
+          });
+        } finally {
+          await session.close();
+        }
+        // unknownHosts: deny refuses every other host, asking nobody.
+        const before = asked.length;
+        session = await open(person, permissions, {
+          claudeCode: {
+            settingSources: [],
+            sandbox: { network: { allowedDomains: ["127.0.0.1"], unknownHosts: "deny" } },
+          },
+        });
+        try {
+          await fetchVia(session, "localhost", "strict");
+          expect(hits).not.toContain("/strict");
+          expect(asked).toHaveLength(before);
+          await fetchVia(session, "127.0.0.1", "strict-listed");
+          expect(hits).toContain("/strict-listed");
+        } finally {
+          await session.close();
+        }
+        expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(6);
+      } finally {
+        target.close();
       }
     });
 

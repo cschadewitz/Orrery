@@ -25,9 +25,11 @@
  * `settingSources` also turns off the bypass mode the checkout could otherwise start the
  * session in (`allowDangerouslySkipPermissions: false`).
  */
-import { OrcaError } from "@orca/core";
+import { accessSync, constants as fsConstants, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { OrcaError, type ClaudeSandboxRules } from "@orca/core";
 import { CLAUDE_ADAPTER_NAMES } from "./native-tool-hook-session.js";
-import type { ProtectedPaths } from "./permissions.js";
+import { protectedPathFor, type ProtectedPaths } from "./permissions.js";
 import type { OpenSessionOptions } from "./acp-session.js";
 
 type SessionMeta = NonNullable<OpenSessionOptions["sessionMeta"]>;
@@ -37,12 +39,23 @@ export type ClaudeSettingSource = "user" | "project" | "local";
 /** An agent's `claudeCode` config (`AgentSpecSchema`). */
 export interface ClaudeCodeConfig {
   readonly settingSources?: readonly ClaudeSettingSource[] | undefined;
-  readonly sandbox?: "on" | "off" | undefined;
+  /** `on`, or the sandbox's rules for this agent, which turn it on (#1136, SDK route only). */
+  readonly sandbox?: "on" | "off" | ClaudeSandboxRules | undefined;
+}
+
+/** Whether the config turns Claude Code's command sandbox on. */
+export function claudeSandboxRequested(config: ClaudeCodeConfig | undefined): boolean {
+  return config?.sandbox !== undefined && config.sandbox !== "off";
+}
+
+/** The agent's own sandbox rules (#1136), when it gives any beyond `sandbox: on`. */
+function sandboxRules(config: ClaudeCodeConfig | undefined): ClaudeSandboxRules | undefined {
+  return typeof config?.sandbox === "object" ? config.sandbox : undefined;
 }
 
 /** Whether the config asks for anything; nothing asked sends nothing, as before #1134. */
 export function claudeCodeOptionsRequested(config: ClaudeCodeConfig | undefined): boolean {
-  return config?.settingSources !== undefined || config?.sandbox === "on";
+  return config?.settingSources !== undefined || claudeSandboxRequested(config);
 }
 
 /**
@@ -54,28 +67,110 @@ export function claudeCodeOptionsRequested(config: ClaudeCodeConfig | undefined)
  * fit would open the rest of the store. Claude's file tools (Write, Edit) are not sandboxed and
  * still reach those areas through ORCA's permission checks, which refuse the rest of the store.
  */
-export function claudeSandboxSettings(protectedPaths: ProtectedPaths | undefined): Record<string, unknown> {
+export function claudeSandboxSettings(
+  protectedPaths: ProtectedPaths | undefined,
+  rules?: ClaudeSandboxRules,
+): Record<string, unknown> {
   const noAccess = [...(protectedPaths?.noAccess ?? [])];
   const readOnly = [...(protectedPaths?.readOnly ?? [])];
+  const allowWrite = [...(rules?.writePaths ?? [])];
+  const net = rules?.network;
+  const network = {
+    ...(net?.allowedDomains?.length ? { allowedDomains: [...net.allowedDomains] } : {}),
+    ...(net?.unknownHosts === "deny" ? { strictAllowlist: true } : {}),
+    ...(net?.allowUnixSockets?.length ? { allowUnixSockets: [...net.allowUnixSockets] } : {}),
+  };
   return {
     enabled: true,
     failIfUnavailable: true,
     autoAllowBashIfSandboxed: false,
     allowUnsandboxedCommands: false,
-    ...(noAccess.length || readOnly.length
+    ...(noAccess.length || readOnly.length || allowWrite.length
       ? {
           filesystem: {
+            ...(allowWrite.length ? { allowWrite } : {}),
             ...(noAccess.length ? { denyRead: noAccess } : {}),
-            denyWrite: [...readOnly, ...noAccess],
+            ...(noAccess.length || readOnly.length ? { denyWrite: [...readOnly, ...noAccess] } : {}),
           },
         }
       : {}),
+    ...(Object.keys(network).length ? { network } : {}),
   };
+}
+
+/**
+ * Why an agent's sandbox `writePaths` (#1136) cannot be opened to sandboxed commands, or
+ * undefined when they can. A path that is, lies inside or holds one of ORCA's protected paths
+ * is refused, compared as the file system resolves both (links followed, by path component),
+ * and one that cannot be resolved counts as protected. The store's agent areas are no
+ * exception here: the sandbox keeps the whole store from writes, so a path there would not be
+ * writable anyway. On an SSH host (#1130) the paths are on another machine, where ORCA cannot
+ * check them, so any is refused.
+ */
+export function claudeSandboxWritePathsProblem(
+  rules: ClaudeSandboxRules | undefined,
+  protectedPaths: ProtectedPaths | undefined,
+  remote: boolean,
+): string | undefined {
+  const paths = rules?.writePaths ?? [];
+  if (paths.length === 0) return undefined;
+  if (remote)
+    return "sandbox writePaths are refused on an SSH host: they name paths on that machine, which ORCA cannot check against its protected paths";
+  const guards = protectedPaths ? { ...protectedPaths, agentAreas: [] } : undefined;
+  for (const path of paths) {
+    // Both what the path leads to and the entry it names: a link to the store is the store.
+    const hit = protectedPathFor(path, "remove", guards) ?? protectedPathFor(path, "write", guards);
+    if (hit !== undefined)
+      return `sandbox writePaths ${path} is, lies inside or holds ORCA's protected path ${hit}; sandboxed commands may never write there`;
+  }
+  return undefined;
+}
+
+/**
+ * Whether Claude Code's command sandbox can start on this machine, as far as ORCA can tell
+ * before starting it (#1136): on Linux it runs commands in bubblewrap (`bwrap`) and its network
+ * proxy needs `socat`, both looked up on the `PATH` Claude Code is given; on macOS it uses the
+ * system's `sandbox-exec`; on any other platform the Claude Agent SDK route does not run. A yes
+ * is not the whole answer (bubblewrap may still be refused user namespaces): Claude Code is told
+ * to refuse the session when the sandbox cannot start (`failIfUnavailable`), so a sandbox that
+ * was asked for never goes missing silently.
+ */
+export function claudeSandboxAvailability(
+  platform: NodeJS.Platform,
+  pathVariable: string | undefined,
+): { available: true } | { available: false; reason: string } {
+  if (platform === "linux") {
+    const missing = ["bwrap", "socat"].filter((name) => !onPath(name, pathVariable));
+    return missing.length === 0
+      ? { available: true }
+      : {
+          available: false,
+          reason: `Claude Code's sandbox on Linux needs ${missing.join(" and ")} on the PATH it runs with (install bubblewrap and socat)`,
+        };
+  }
+  if (platform === "darwin")
+    return executable("/usr/bin/sandbox-exec")
+      ? { available: true }
+      : { available: false, reason: "Claude Code's sandbox on macOS needs /usr/bin/sandbox-exec, which is missing" };
+  return { available: false, reason: `ORCA does not run Claude Code's sandbox on ${platform}` };
+}
+
+function onPath(name: string, pathVariable: string | undefined): boolean {
+  return (pathVariable ?? "").split(delimiter).some((dir) => dir !== "" && executable(join(dir, name)));
+}
+
+function executable(file: string): boolean {
+  try {
+    accessSync(file, fsConstants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** Why a `claudeCode` config cannot be enforced as written, or undefined when it can. */
 export function claudeCodeConfigProblem(config: ClaudeCodeConfig | undefined): string | undefined {
-  if (config?.sandbox === "on" && (config.settingSources === undefined || config.settingSources.length > 0))
+  if (claudeSandboxRequested(config) && (config?.settingSources === undefined || config.settingSources.length > 0))
     return (
       "sandbox: on needs settingSources: [], because Claude Code merges sandbox exceptions from every " +
       "settings file it loads (a user file's allowWrite or Edit allow rules widen it)"
@@ -94,12 +189,19 @@ export function claudeCodeOptions(
   if (!claudeCodeOptionsRequested(config)) return undefined;
   const problem = claudeCodeConfigProblem(config);
   if (problem) throw new OrcaError("CONFIG_INVALID", `claudeCode: ${problem}`);
+  // Per-agent rules are the SDK route's (#1136): a network ask has to reach ORCA's policy, which
+  // is observed there and not through the adapter.
+  if (sandboxRules(config))
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      "claudeCode: sandbox rules (writePaths, network) need driver: claude-agent-sdk; on the Claude ACP adapter use sandbox: on",
+    );
   const sources = config?.settingSources;
   const narrowed = sources !== undefined && !(sources.includes("project") && sources.includes("local"));
   return {
     ...(sources !== undefined ? { settingSources: [...sources] } : {}),
     ...(narrowed ? { allowDangerouslySkipPermissions: false } : {}),
-    ...(config?.sandbox === "on" ? { settings: { sandbox: claudeSandboxSettings(protectedPaths) } } : {}),
+    ...(claudeSandboxRequested(config) ? { settings: { sandbox: claudeSandboxSettings(protectedPaths) } } : {}),
   };
 }
 
@@ -178,15 +280,21 @@ export function claudeCodeSessionMeta(
  * - `sandbox: on` is Claude Code's `sandbox` option, the same settings as on the ACP route. On an
  *   SSH host (#1130) it runs on that machine's Claude Code while ORCA's protected paths name
  *   paths on ORCA's machine, so there it is unverified beyond the sandbox starting.
+ * - `sandbox` given as rules (#1136) is `sandbox: on` with the agent's own write paths and
+ *   network allowlist added (`claudeSandboxSettings`); write paths that touch ORCA's protected
+ *   paths, or any on an SSH host, refuse the session.
  */
 export function claudeSdkSettingOptions(
   config: ClaudeCodeConfig | undefined,
   protectedPaths: ProtectedPaths | undefined,
+  where: { remote?: boolean } = {},
 ): { settingSources: ClaudeSettingSource[]; sandbox?: Record<string, unknown> } {
-  const problem = claudeCodeConfigProblem(config);
+  const problem =
+    claudeCodeConfigProblem(config) ??
+    claudeSandboxWritePathsProblem(sandboxRules(config), protectedPaths, where.remote === true);
   if (problem) throw new OrcaError("CONFIG_INVALID", `claudeCode: ${problem}`);
   return {
     settingSources: [...(config?.settingSources ?? [])],
-    ...(config?.sandbox === "on" ? { sandbox: claudeSandboxSettings(protectedPaths) } : {}),
+    ...(claudeSandboxRequested(config) ? { sandbox: claudeSandboxSettings(protectedPaths, sandboxRules(config)) } : {}),
   };
 }

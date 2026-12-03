@@ -302,6 +302,44 @@ ORCA starts Claude with a fixed setup:
       settingSources: []
       sandbox: on
 ```
+- **The sandbox's rules per agent** (#1136): `sandbox` may instead be the rules ORCA sets for
+  this agent, which turn the sandbox on as `sandbox: on` does. Linux is observed against the
+  pinned Claude Code (`claude-sdk-acceptance-1120.test.ts`); macOS is not tested.
+  - `writePaths`: absolute directories sandboxed commands may write beside the workspace (and
+    `additionalDirectories`). Left out, the workspace is all they may write. A path that is,
+    lies inside or holds one of ORCA's protected paths (its config, its store, its credentials,
+    links followed) refuses the session, and so does any on an SSH host, where ORCA cannot check
+    it.
+  - `network.allowedDomains`: hosts sandboxed commands reach without asking (`example.com`, or
+    `*.example.com` for every host under it; no scheme, port or path).
+  - `network.unknownHosts`: `ask` (the default) or `deny`. With `ask`, a command reaching
+    another host makes Claude Code ask (`SandboxNetworkAccess`). The ask reaches ORCA's policy
+    as a `fetch` call titled `Connect to <host>` (and `SandboxNetworkAccess`, the title Claude's
+    ACP adapter gives it), so a rule may deny or ask about it, but only a person may allow it,
+    never a rule. **A person's allow holds for the rest of that Claude session**: Claude Code
+    remembers the host whatever ORCA answers, and the card says so ("Allow this host for the
+    session"). With `deny`, any other host is refused and nobody is asked.
+  - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
+    Linux's sandbox cannot tell sockets apart by path and keeps them all closed.
+  - Commands are still asked about (`autoAllowBashIfSandboxed` stays off), none may leave the
+    sandbox, and only this route takes the rules: the ACP route refuses them.
+
+  Before Claude Code starts, ORCA checks the sandbox can run here: on Linux `bwrap` and `socat`
+  on the `PATH` Claude Code gets, on macOS `/usr/bin/sandbox-exec`. Missing, the session is
+  refused with `NOT_SUPPORTED` and what is missing. Claude Code refuses it at startup too
+  (`failIfUnavailable`), which is the only check on an SSH host.
+
+```yaml
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      settingSources: []
+      sandbox:
+        writePaths: [/var/cache/my-build]
+        network:
+          allowedDomains: [registry.npmjs.org, "*.github.com"]
+          unknownHosts: ask
+```
 - **Only ORCA's MCP servers** (`--strict-mcp-config`): the agent's own `mcpServers`, run by ORCA
   (see below). A checkout's `.mcp.json` and your own Claude MCP config are not loaded.
 - Claude Code's own system prompt, and permission mode `default`.
