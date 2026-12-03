@@ -20,6 +20,7 @@ import type {
   TailnetMachineView,
 } from "../../../src/daemon-connection.js";
 import { useTransientLayer } from "../layers-context.js";
+import { profileBinding, setUpProfile } from "./profile-binding.js";
 import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
 
 interface Draft {
@@ -179,16 +180,21 @@ export function ConnectionProfiles({
   profiles,
   current,
   busy,
+  startAddingMachine,
   connect,
 }: {
   profiles: RemoteProfilesBridge;
   /** The profile the app is connected through now, if any. */
   current: string | undefined;
   busy: boolean;
+  /** Opened from Machines' "Add a machine" (#1233): start in that editor. */
+  startAddingMachine?: boolean;
   connect(this: void, id: string): void;
 }): JSX.Element {
+  const canSetUp = profiles.setUpServer !== undefined && profiles.inspectServer !== undefined;
+  const adding = startAddingMachine === true && canSetUp;
   const [list, setList] = useState<RemoteProfileView[]>([]);
-  const [editing, setEditing] = useState<Draft>();
+  const [editing, setEditing] = useState<Draft | undefined>(adding ? EMPTY : undefined);
   const [armed, setArmed] = useState<string>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -198,16 +204,42 @@ export function ConnectionProfiles({
   const [steps, setSteps] = useState<ServerSetupStepView[]>([]);
   /** What the server was found to be, waiting for the person to confirm the setup. */
   const [confirming, setConfirming] = useState<{
-    profile: Pick<RemoteProfileView, "id" | "name" | "destination" | "tailnet">;
+    /** The profile as it was when its check started: what the person confirms setting up. */
+    profile: RemoteProfileView;
     inspection: ServerInspectionView;
   }>();
   /** The editor was opened by "Add a machine": saving it also sets the server up. */
-  const [addingMachine, setAddingMachine] = useState(false);
+  const [addingMachine, setAddingMachine] = useState(adding);
+  /** A machine this dialog just set up: what is left to do with it (#1233). */
+  const [setUpNext, setSetUpNext] = useState<{ id: string; name: string; binding: string }>();
   /** Tailscale SSH waits for the person to approve a connection (#1228). */
   const [approval, setApproval] = useState<LoginApprovalView>();
   /** The profile whose server's agents are shown (#1236). */
   const [agentsFor, setAgentsFor] = useState<string>();
   const live = useRef(true);
+  /** Where focus goes when the next steps it was in are done (RULES.md 10). */
+  const title = useRef<HTMLHeadingElement>(null);
+  const unbound = (next: { name: string }) => {
+    setSetUpNext(undefined);
+    setError(
+      `${next.name} was changed or removed after it was set up, so its next steps no longer apply. Set it up again from its profile.`,
+    );
+  };
+  // A profile edited, replaced or removed under the same id is not the machine that was set up.
+  useEffect(() => {
+    if (!setUpNext) return;
+    const saved = list.find((p) => p.id === setUpNext.id);
+    if (!saved || profileBinding(saved) !== setUpNext.binding) unbound(setUpNext);
+    // Re-checked whenever the list changes.
+  }, [list]);
+  /** Re-read just before acting: the next steps act only on the machine that was set up. */
+  const stillBound = async (next: { id: string; name: string; binding: string }): Promise<boolean> => {
+    const saved = (await profiles.list()).find((p) => p.id === next.id);
+    if (!live.current) return false;
+    if (saved && profileBinding(saved) === next.binding) return true;
+    unbound(next);
+    return false;
+  };
   /** The armed removal row: Keep takes focus when it appears (RULES.md 17). */
   const armedRow = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -252,9 +284,10 @@ export function ConnectionProfiles({
     else setNotice(summary.text);
   };
   /** First, read only: what the person confirms. Nothing is enrolled or installed yet. */
-  const setUp = (profile: Pick<RemoteProfileView, "id" | "name" | "destination" | "tailnet">) => {
+  const setUp = (profile: RemoteProfileView) => {
     if (!inspectServer || !setUpServer) return;
     setConfirming(undefined);
+    setSetUpNext(undefined);
     setSteps([]);
     void run(
       () => inspectServer(profile.id),
@@ -275,13 +308,29 @@ export function ConnectionProfiles({
         profile.tailnet
           ? setUpServer(profile.id, inspection.confirmation, { carryBundle })
           : setUpServer(profile.id, inspection.confirmation),
-      (view) => report(profile, view),
+      (view) => {
+        report(profile, view);
+        const ready = view.setup.kind === "ready" && (!view.signIn || view.signIn.ok);
+        setSetUpNext(undefined);
+        if (!ready) return;
+        // Bound to the profile that was confirmed, with only setup's own change to it: the
+        // launcher in the confirmed directory as its server command, and no server config.
+        // A saved profile that differs in anything else is not the machine that was set up.
+        const expected = profileBinding(setUpProfile(profile, inspection));
+        void profiles.list().then((views) => {
+          if (!live.current) return;
+          const saved = views.find((p) => p.id === profile.id);
+          if (saved && profileBinding(saved) === expected)
+            setSetUpNext({ id: saved.id, name: saved.name, binding: expected });
+          else unbound(profile);
+        });
+      },
     ).finally(() => live.current && setSettingUp(undefined));
   };
 
   return (
     <section className="orca-connection-stack" aria-labelledby="daemon-profiles-title">
-      <h3 id="daemon-profiles-title" className={textClass("label-strong")}>
+      <h3 ref={title} tabIndex={-1} id="daemon-profiles-title" className={textClass("label-strong")}>
         SSH profiles
       </h3>
       <Text style="caption" as="p">
@@ -454,6 +503,7 @@ export function ConnectionProfiles({
           draft={editing}
           disabled={disabled}
           settingUp={addingMachine}
+          focusFirst={adding}
           {...(profiles.tailnetMachines ? { tailnetMachines: profiles.tailnetMachines } : {})}
           cancel={() => {
             setEditing(undefined);
@@ -538,6 +588,21 @@ export function ConnectionProfiles({
           ))}
         </ul>
       )}
+      {setUpNext && !settingUp && (
+        <SetUpNext
+          name={setUpNext.name}
+          disabled={disabled}
+          connected={current === setUpNext.id}
+          {...(profiles.hostAgents
+            ? { showAgents: () => void stillBound(setUpNext).then((ok) => ok && setAgentsFor(setUpNext.id)) }
+            : {})}
+          connect={() => void stillBound(setUpNext).then((ok) => ok && connect(setUpNext.id))}
+          done={() => {
+            setSetUpNext(undefined);
+            title.current?.focus();
+          }}
+        />
+      )}
       {approval && (
         <div className="orca-connection-stack" role="alert">
           <Text style="caption" as="p">
@@ -565,6 +630,74 @@ export function ConnectionProfiles({
         </Text>
       )}
     </section>
+  );
+}
+
+/**
+ * What is left after "Add a machine" set a server up (#1233): its agents, its own configuration
+ * and this workspace's delegation to it. Each is the surface that already does it; this only
+ * puts them in order, so a new machine is never left half set up without saying what remains.
+ */
+function SetUpNext({
+  name,
+  disabled,
+  connected,
+  showAgents,
+  connect,
+  done,
+}: {
+  name: string;
+  disabled: boolean;
+  connected: boolean;
+  showAgents?: () => void;
+  connect(this: void): void;
+  done(this: void): void;
+}): JSX.Element {
+  return (
+    <div className="orca-connection-stack" role="group" aria-label={`Next steps for ${name}`}>
+      <Text style="label-strong" as="p">
+        Next steps for {name}
+      </Text>
+      <ol>
+        <li>
+          <Text style="caption" as="span">
+            Install and sign in the agents it should run{showAgents ? " (Agents, below)" : ""}. ORCA carries each pinned
+            agent from this computer.
+          </Text>
+        </li>
+        <li>
+          <Text style="caption" as="span">
+            Connect to it. Under Configuration, its pushed repositories and installed agents are offered for its own
+            configuration; save and apply them there.
+          </Text>
+        </li>
+        <li>
+          <Text style="caption" as="span">
+            To hand work to it from your own workspace, connect back to that daemon and add {name} under Configuration,
+            Remote daemons, then enroll it.
+          </Text>
+        </li>
+      </ol>
+      <div className="orca-dialog__actions">
+        {showAgents && (
+          <Button size="sm" disabled={disabled} onClick={showAgents}>
+            Agents
+          </Button>
+        )}
+        <Button
+          size="sm"
+          tone="primary"
+          disabled={disabled || connected}
+          disabledReason={connected ? "Already connected" : "Checking the daemon"}
+          onClick={connect}
+        >
+          Connect to {name}
+        </Button>
+        <Button size="sm" tone="ghost" onClick={done}>
+          Done
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -899,6 +1032,7 @@ function ProfileEditor({
   draft: initial,
   disabled,
   settingUp,
+  focusFirst,
   tailnetMachines,
   save,
   cancel,
@@ -907,12 +1041,19 @@ function ProfileEditor({
   disabled: boolean;
   /** Opened by Add a machine: only a machine ORCA can set up may be picked. */
   settingUp: boolean;
+  /** The dialog opened straight into this editor: its first field takes focus. */
+  focusFirst?: boolean;
   tailnetMachines?: RemoteProfilesBridge["tailnetMachines"];
   save(this: void, draft: Draft): void;
   cancel(this: void): void;
 }): JSX.Element {
   const [draft, setDraft] = useState(initial);
   const [tailnet, setTailnet] = useState<TailnetMachinesView>();
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusFirst) root.current?.querySelector<HTMLElement>("input, select")?.focus();
+    // Once, when the dialog opens into it.
+  }, []);
   // Only a new profile picks a machine; an edit keeps the node it is bound to.
   const picking = !initial.id && tailnetMachines !== undefined;
   useEffect(() => {
@@ -962,7 +1103,12 @@ function ProfileEditor({
     </ConfigField>
   );
   return (
-    <div className="orca-connection-stack" role="group" aria-label={initial.id ? "Edit profile" : "New profile"}>
+    <div
+      ref={root}
+      className="orca-connection-stack"
+      role="group"
+      aria-label={initial.id ? "Edit profile" : "New profile"}
+    >
       {picking && tailnet && tailnet.state !== "off" && tailnet.state !== "running" && (
         <Text style="caption" as="p">
           {TAILNET_STATE[tailnet.state]}

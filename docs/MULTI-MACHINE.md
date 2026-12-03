@@ -248,6 +248,12 @@ orca-cli remote add you@build-1 --tailnet --push-bundle --confirm CODE   # host 
 orca-cli remote enroll build-1 --tailnet                  # a remotes[] entry whose host is build-1 (setup 4)
 ```
 
+**In the app (#1233).** Machines' **Add a machine** opens the same setup in the connection
+dialog. When the machine is set up and this computer is signed in, the dialog lists what is left
+and offers each step: **Agents** installs and signs in agents there, **Connect** lets the
+Configuration surface give the server's own config its pushed repositories and installed agents,
+and Configuration's Remote daemons adds it to your workspace and enrolls it.
+
 **All of it in one command (#1233).** In your workspace, the same `remote add` carries on after
 the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) adds the machine
 to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in place (comments
