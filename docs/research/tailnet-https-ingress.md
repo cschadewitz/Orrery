@@ -1,8 +1,9 @@
 # Spike: tailnet HTTPS ingress to the daemon (#1232)
 
-Status: findings, 2026-12-03. Part of #1225. No code has changed. The recommendation below
-changes the daemon's transport contract (`docs/daemon-security.md`), so it needs the owner's
-decision before any implementation.
+Status: findings, 2026-12-03. Part of #1225. No code has changed. This note records a
+**design option only**: it approves no implementation and enables nothing. The option would
+change the daemon's transport contract (`docs/daemon-security.md`), so it needs the owner's
+explicit decision before any implementation.
 
 ## Question
 
@@ -14,10 +15,15 @@ user's own tailnet, without weakening the daemon's transport rules?
 Yes, on Linux hosts, with a **second, opt-in listener on a Unix socket** that only
 `tailscale serve` is configured to reach. The loopback API stays exactly as it is. Windows hosts
 cannot use this route today, because `tailscale serve` does not proxy to Unix sockets there.
+The option is conditional on a vetted, supported Tailscale release (see
+[Tailscale version requirement](#tailscale-version-requirement)); on any other version the
+ingress stays disabled.
 
 ## What `tailscale serve` actually does
 
-Read from the current Tailscale source (`ipn/ipnlocal/serve.go` on `main`, 2026-12):
+Read from the Tailscale source (`ipn/ipnlocal/serve.go` and `cmd/tailscale/cli/serve_v2.go`
+on `main`, 2026-12). This is `main` behavior, not a release guarantee: the implementation must
+re-check each row against the release it vets (next section).
 
 | Behavior | Finding |
 | --- | --- |
@@ -32,6 +38,37 @@ Read from the current Tailscale source (`ipn/ipnlocal/serve.go` on `main`, 2026-
 | WebSocket | Proxied (`httputil.ReverseProxy` handles `Upgrade`). `Authorization` and `Sec-WebSocket-Protocol` pass through, so both bearer forms keep working. |
 | Certificates | HTTPS needs MagicDNS and HTTPS certificates turned on for the tailnet. The certificate is public, so the machine's `<name>.<tailnet>.ts.net` appears in Certificate Transparency logs. A Tailscale Service (`--service svc:<name>`) publishes the service name instead, but needs a tagged host. |
 
+## Tailscale version requirement
+
+Serve's Unix-socket backends and its app-capability forwarding both had security fixes in
+2026. Tailscale's [security bulletins](https://tailscale.com/security-bulletins) and
+[changelog](https://tailscale.com/changelog) are the authority; the entries that bear on this
+design, as reported at the time of writing:
+
+| Bulletin | What it fixed | Fixed in |
+| --- | --- | --- |
+| TS-2026-005 | Serve's root-only check for filesystem targets did not cover Unix-socket proxy targets, so a non-root operator could proxy root-only sockets ([tailscale#19977](https://github.com/tailscale/tailscale/pull/19977), [#20378](https://github.com/tailscale/tailscale/pull/20378)). | 1.98.9 |
+| TS-2026-016 | `serve --tcp` to a Unix socket skipped the tailscaled-socket guard, and backend paths were resolved once, not on every dial ([#21966](https://github.com/tailscale/tailscale/pull/21966), [#21999](https://github.com/tailscale/tailscale/pull/21999)). | 1.104.4 |
+| TS-2026-017 | Over TLS with HTTP/2, one mount's `Tailscale-App-Capabilities` could be sent on a request to another mount ([#21931](https://github.com/tailscale/tailscale/pull/21931)). | 1.104.4 |
+
+Not yet tied to a release: [#22117](https://github.com/tailscale/tailscale/pull/22117) (merged
+2026-11-03) removes the sudo-operator allowance, so only root can configure a Unix-socket or
+path target.
+
+So the **minimum is 1.104.4**, and before any implementation the owner or implementer must
+confirm these rows against the official bulletin pages (this spike could only read them through
+secondary reports) and record the vetted version range in the implementation. Rules for the
+implementation:
+
+- The daemon and setup read the host's Tailscale version (`tailscale version --json`) and leave
+  the ingress listener **disabled** unless it is inside the vetted range. An unknown,
+  unparseable or newer-than-vetted version counts as unverified, with a message naming the
+  vetted range. Raising the range is a reviewed change, not a setting.
+- The app-capability gate must not be offered on a version below the TS-2026-017 fix, and the
+  generated serve command uses a single mount (`/`) so no cross-mount capability can apply.
+- A future bulletin touching Serve, Unix-socket backends or app capabilities lowers the range's
+  upper bound until it is re-vetted.
+
 ## Why the existing rules cannot simply list serve
 
 `tailscale serve` runs on the daemon's own host, so its peer address is `127.0.0.1`. Listing it
@@ -42,9 +79,18 @@ any local process could claim it. A separate listener avoids both problems.
 ## Recommended design
 
 1. **Separate listener.** `orca serve --tailnet-ingress <socket>` (Linux only) opens a second
-   HTTP server on a Unix socket in a `0700` directory, socket mode `0600`, alongside the
-   unchanged loopback listener. Same handlers, its own `TransportGate` profile. A stale socket
-   is replaced at start; the path is checked against the `sun_path` limit.
+   HTTP server on a Unix socket in a private directory, socket mode `0600`, alongside the
+   unchanged loopback listener. Same handlers, its own `TransportGate` profile. The path is
+   checked against the `sun_path` limit.
+   - **Directory check, fail closed.** The directory must already be a real directory (not a
+     symlink, checked with `lstat`), owned by the daemon's user and not group- or
+     world-accessible (`0700`); every parent up to the daemon's root must be owned by that user
+     or root and not group- or world-writable. Anything else refuses to start the ingress.
+   - **Stale socket, fail closed.** An existing entry at the socket path is removed only if
+     `lstat` shows a socket (not a symlink, file or directory) owned by the daemon's user,
+     and a connect attempt is refused (no live listener). Any other entry, or a socket that
+     still answers, refuses to start the ingress with a message naming the path. Never an
+     unconditional unlink.
 2. **Token mode only.** Refused at startup with `--unauthenticated-loopback`. Every request still
    needs a bearer credential and passes operation and resource authorization unchanged.
 3. **Ingress gate rules**, on that listener only:
@@ -90,6 +136,8 @@ root without a native addon. Not worth it for this boundary.
 
 ## Open decisions for the owner
 
+Nothing in this note is approved. Each item needs the owner's explicit decision.
+
 1. Approve the contract change: a second, Linux-only, token-only ingress listener with the
    rules above.
 2. App capability name. It must sit under a domain the project controls (Tailscale's
@@ -99,11 +147,16 @@ root without a native addon. Not worth it for this boundary.
 4. Scheduling. Nothing in 0.9.0 consumes this listener (no non-SSH client ships yet), so the
    recommendation is to file the implementation issues on the backlog.
 
+5. The vetted Tailscale version range (minimum 1.104.4, upper bound the newest release checked
+   against the bulletins).
+
 ## Proposed implementation issues (if approved)
 
-1. Daemon: Unix-socket tailnet ingress listener and its gate profile, with tests for every
-   refusal above and a `docs/daemon-security.md` section.
-2. CLI and setup: `--tailnet-ingress`, the optional capability name, the `tailscale serve`
-   command (run when root, shown otherwise), and a check that tailnet HTTPS is enabled.
+1. Daemon: Unix-socket tailnet ingress listener and its gate profile, with the fail-closed
+   directory and stale-socket checks, tests for every refusal above, and a
+   `docs/daemon-security.md` section.
+2. CLI and setup: `--tailnet-ingress`, the vetted-version check (ingress stays disabled
+   outside it), the optional capability name, the `tailscale serve` command (run when root,
+   shown otherwise), and a check that tailnet HTTPS is enabled.
 3. Clients: `https` connection profiles for a tailnet daemon in the desktop app (and later
    the companion), including the Certificate Transparency note in the docs.
