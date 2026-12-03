@@ -28,7 +28,7 @@
  * memory - only the chunk and the line being assembled across its boundary - which is what
  * lets a page of a multi-megabyte `agent.update` log cost a page's worth of reading.
  */
-import { mkdir, open, readdir, readFile, rename, rm, stat, truncate, type FileHandle } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, stat, truncate, type FileHandle } from "node:fs/promises";
 import { isUtf8 } from "node:buffer";
 import { dirname, join } from "node:path";
 import {
@@ -43,6 +43,7 @@ import {
   type JsonlParser,
   type Logger,
 } from "@orca/core";
+import { replaceFile } from "./durable-file.js";
 import { withFileLock, type FileLockOptions } from "./file-lock.js";
 
 export interface JsonlLogDirOptions {
@@ -288,7 +289,7 @@ export class JsonlLogDir {
           }
           // From here the old log's tail is stale whatever happens.
           this.tails.delete(key);
-          await rename(scratch, file);
+          await replaceFile(scratch, file);
           await this.syncDirectories();
           return true;
         },

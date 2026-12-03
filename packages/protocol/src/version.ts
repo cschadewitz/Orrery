@@ -253,14 +253,65 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
 /**
- * 2.15 is the rename to Orrery (0.9). `hello` and `operator.discover` add `orcaVersion`, the
+ * 2.15 (#1397) adds project memory's methods (`memory.list`, `memory.get` under `memory.read`;
+ * `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget` under
+ * `memory.write`) and the `memory.changed` notification. All behind the incubating flag
+ * `project-memory`: with it off a daemon lists none of them and answers them as unknown methods,
+ * so a 2.14 client sees nothing new, and a 2.15 client offers memory only to a daemon whose
+ * `hello.methods` lists them. A 2.14 client drops `memory.changed` as a method it does not know.
+ */
+/**
+ * 2.16 (#1401) adds the `agent.memory.marked` event: a mark an agent left on the record with
+ * ORCA's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
+ * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
+ */
+/**
+ * 2.17 (#1403) adds `memory.digest` (`memory.read`) and `memory.accept`, `memory.reject`,
+ * `memory.undo` (`memory.write`): admission's digest and a person's answers to proposals. Behind
+ * `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on.
+ */
+/**
+ * 2.18 (#1229) adds `remotes.binding` (a read under `config.read`): one remote as the operator
+ * reviews it, with a sha256 binding over its `remotes[]` entry, resolved credential file and
+ * credential id, enrollment record and pinned keys. `remotes.enroll` takes an optional `expect`
+ * with that binding and refuses a mismatch (`DELEGATION_REFUSED`, reason `remote-changed`) before
+ * any credential is read, saved or issued and before any tunnel opens. A 2.17 client never calls
+ * the new method, and the app sends `expect` only to a daemon whose `hello.methods` lists
+ * `remotes.binding`.
+ */
+/**
+ * 2.19 (#1237) adds remote pools to `agents.list`, behind the experimental flag `tailnet-hosts`:
+ * an optional `pools` (each pool's members, whether each is draining, and the session cap this
+ * daemon has learned for it) and an optional `sessionSlots.inUse.remotes` (slots held per
+ * remote). Optional fields on non-strict objects, sent only with the flag on and only to a caller
+ * that also holds `config.read` (they are configuration and this daemon's load): a 2.18 client
+ * strips them, and the app shows pools only from a daemon that sends them.
+ */
+/**
+ * 2.20 (#1404 part 2) adds optional `suggestions` and `suggestionsUnknown` to the
+ * `memory.digest` result (fields a 2.19 client strips) and `memory.declinePin` (`memory.write`).
+ * Behind `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on,
+ * and the app offers declining only to a daemon that lists it.
+ */
+/**
+ * 2.21 (#1229) adds `remotes.tailnetBinding` (a read under `config.read`, listed only with the
+ * experimental flag `tailnet-hosts`): `remotes.binding`'s answer plus the tailnet node a remote is
+ * bound to (`remotes[].tailnet`), so the app reads advertised host keys for that node, never for
+ * the name in `destination`. A daemon that can bind remotes refuses a bound one through
+ * `remotes.binding` and through `remotes.enroll` without `expect` (`DELEGATION_REFUSED`, reason
+ * `tailnet-bound`), so a 2.20 client cannot enroll a remote whose binding it cannot see; an
+ * unbound remote is unchanged. A 2.20 daemon answers the new method as unknown, and the app then
+ * reads `remotes.binding` (such a daemon has no bound remotes).
+ */
+/**
+ * 2.22 is the rename to Orrery (0.9). `hello` and `operator.discover` add `orcaVersion`, the
  * daemon's release under the product's new name, and keep sending it under the name before the
- * rename (legacy-wire.ts); readers take either, so a 2.14 peer still finds the field it requires.
+ * rename (legacy-wire.ts); readers take either, so a 2.21 peer still finds the field it requires.
  * The daemon also selects the socket subprotocol and reads the bearer prefix under their names
  * from before the rename. Additions by this file's rule; nothing sent before stops being sent.
  * 0.10 drops the old names, which is a major.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 15 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 22 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

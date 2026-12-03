@@ -57,6 +57,18 @@ import {
   type HostAgentPackage,
 } from "@orca/protocol/server-agents";
 import { hostRepositories, RepositoryRefused, type HostRepository } from "@orca/protocol/server-repository";
+import {
+  copyWorkflowFiles,
+  serverRoot,
+  WorkflowCopyRefused,
+  type WorkflowCopyResult,
+  type WorkflowFileCopy,
+} from "@orca/protocol/server-workflows";
+
+/** A refused workflow copy, as the sentence a connection refusal shows. */
+const workflowRefusal = (error: unknown): never => {
+  throw error instanceof WorkflowCopyRefused ? new ConnectionRefusal(error.message) : error;
+};
 
 /** What agent work was checked against when it began (#1236). */
 interface AgentTarget {
@@ -685,7 +697,9 @@ export class RemoteProfiles {
     const { id: requested, ...fields } = parsed.data;
     if (fields.tailnet) {
       if (!tailnetEnabled(this.deps.tailnet?.features))
-        throw new ConnectionRefusal("Machines from your tailnet are not available in this build.");
+        throw new ConnectionRefusal(
+          "Machines from your tailnet are turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+        );
       if (fields.jump)
         throw new ConnectionRefusal("A machine on your tailnet is reached directly, without a jump host.");
     }
@@ -919,7 +933,9 @@ export class RemoteProfiles {
   ): Promise<ServerSetupResult> {
     if (this.closed) throw new ConnectionRefusal("The app is closing.");
     if (options.pushBundle && !tailnetEnabled(this.deps.tailnet?.features))
-      throw new ConnectionRefusal("Setting up a server from this computer's copy is not available in this build.");
+      throw new ConnectionRefusal(
+        "Setting up a server from this computer's copy is turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+      );
     this.assertIdle(id, "editing");
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
@@ -1060,6 +1076,26 @@ export class RemoteProfiles {
   }
 
   /**
+   * The profile's managed server root (#1235), where copied workflows go. Read over a
+   * pinned-only connection, changing nothing; only with the `tailnet-hosts` flag on.
+   */
+  async workflowServerRoot(id: string): Promise<string> {
+    return this.agentWork(id, (target) =>
+      this.withAgentTunnel(target, (tunnel) => serverRoot(tunnel).catch(workflowRefusal)),
+    );
+  }
+
+  /**
+   * Put workflow and template files on the profile's managed server under `copied/` (#1235),
+   * over a pinned-only connection, never over a different file; only with `tailnet-hosts` on.
+   */
+  async copyWorkflowFiles(id: string, files: WorkflowFileCopy[]): Promise<WorkflowCopyResult> {
+    return this.agentWork(id, (target) =>
+      this.withAgentTunnel(target, (tunnel) => copyWorkflowFiles(tunnel, files).catch(workflowRefusal)),
+    );
+  }
+
+  /**
    * Install the agent's pinned packages on the profile's managed server from this computer
    * (#1236), and return the server config that runs it. Nothing is fetched or cached unless the
    * profile may take it, and the install goes only to the machine the profile named, with the
@@ -1141,7 +1177,9 @@ export class RemoteProfiles {
   private async agentWork<T>(id: string, work: (target: AgentTarget) => Promise<T>): Promise<T> {
     if (this.closed) throw new ConnectionRefusal("The app is closing.");
     if (!tailnetEnabled(this.deps.tailnet?.features))
-      throw new ConnectionRefusal("Agents on a server are not available in this build.");
+      throw new ConnectionRefusal(
+        "Agents on a server are turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+      );
     if (this.removing.has(id)) throw new ConnectionRefusal("That profile is being removed.");
     if (this.serverSetups.has(id)) throw new ConnectionRefusal("That profile's server is being set up.");
     if (this.agentLeases.has(id)) throw new ConnectionRefusal("Another agent action is running on that machine.");

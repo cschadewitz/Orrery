@@ -20,6 +20,33 @@ import { z } from "zod";
 
 export const REMOTES_LIST_METHOD = "remotes.list";
 export const REMOTES_ENROLL_METHOD = "remotes.enroll";
+/**
+ * `remotes.binding` (#1229, `config.read`): one remote as the daemon resolves it now, with an
+ * opaque `binding` over everything an enrollment of it would use (the whole `remotes[]` entry,
+ * its credential file and the public id of the credential on file there or in its enrollment,
+ * the enrollment record and the pins). `remotes.enroll` with that `expect` refuses, before any
+ * host is contacted or credential read, saved or issued, when the remote no longer resolves to
+ * the same binding: what the person reviewed is what is enrolled. A new method name in
+ * `hello.methods`: the app sends `expect` only to a daemon that lists it.
+ */
+export const REMOTES_BINDING_METHOD = "remotes.binding";
+
+/**
+ * `remotes.tailnetBinding` (#1229, protocol 2.21, `config.read`): `remotes.binding`'s answer, plus
+ * the tailnet node the remote is bound to (`remotes[].tailnet`), so a client that reads host keys
+ * from its own tailnet looks up that node, never the name in `destination`. Listed in
+ * `hello.methods` only with the experimental `tailnet-hosts` flag on. A remote bound to a node is
+ * reviewed only through this method: `remotes.binding` refuses it (`DELEGATION_REFUSED`, reason
+ * `tailnet-bound`), so a client that cannot see the binding never enrolls it, and `remotes.enroll`
+ * refuses it without an `expect`.
+ */
+export const REMOTES_TAILNET_BINDING_METHOD = "remotes.tailnetBinding";
+
+export const RemotesBindingParamsSchema = z.object({ id: z.string().min(1).max(200) }).strict();
+export type RemotesBindingParams = z.infer<typeof RemotesBindingParamsSchema>;
+
+/** `sha256:` and 64 hex digits. Says nothing a person reads; only compared. */
+const Binding = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
 export const RemotesListParamsSchema = z.object({}).strict();
 export type RemotesListParams = z.infer<typeof RemotesListParamsSchema>;
@@ -104,6 +131,13 @@ export const RemotesEnrollParamsSchema = z
     credential: z.string().max(4096).optional(),
     /** Have the remote issue a new credential even when the one issued earlier still serves. */
     rotate: z.boolean().optional(),
+    /**
+     * The `binding` `remotes.binding` answered for the remote the person reviewed (#1229). When
+     * the remote now resolves to another binding, enrollment refuses (`DELEGATION_REFUSED`,
+     * `details.reason` `remote-changed`) with nothing contacted, saved or issued. Sent only to
+     * a daemon that lists `remotes.binding`.
+     */
+    expect: Binding.optional(),
   })
   .strict()
   .refine((p) => !(p.credential !== undefined && p.rotate), {
@@ -120,3 +154,47 @@ export const RemotesEnrollResultSchema = z
   })
   .strict();
 export type RemotesEnrollResult = z.infer<typeof RemotesEnrollResultSchema>;
+
+export const RemotesBindingResultSchema = z
+  .object({
+    remote: RemoteViewSchema,
+    binding: Binding,
+  })
+  .strict();
+export type RemotesBindingResult = z.infer<typeof RemotesBindingResultSchema>;
+
+/**
+ * A tailnet node binding as `remotes.tailnetBinding` reports it: the stable node ID and the name
+ * that explains a refusal. The same shape as `@orca/protocol/remote-access`'s `TailnetBinding`,
+ * restated here because this module is read by the renderer, which may not load that one.
+ */
+const RemoteTailnetSchema = z
+  .object({
+    node: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    name: z.string().min(1).max(253),
+  })
+  .strict();
+
+export const RemotesTailnetBindingResultSchema = z
+  .object({
+    remote: RemoteViewSchema,
+    binding: Binding,
+    /** The node the remote is bound to; absent for a remote reached by `destination`'s host. */
+    tailnet: RemoteTailnetSchema.optional(),
+  })
+  .strict();
+export type RemotesTailnetBindingResult = z.infer<typeof RemotesTailnetBindingResultSchema>;
+
+/**
+ * The field edits that put a remote, and its pool membership, into a config document (#1233,
+ * #1229): `@orca/core`'s planner, re-exported here for the app's renderer, which may not import
+ * core (ADR 0008). The same edits the CLI and the daemon plan.
+ */
+export {
+  withRemote,
+  withDraining,
+  withoutPoolMember,
+  remoteIdFor,
+  type RemoteConfigEdit,
+  type RemoteConfigPlan,
+} from "@orca/core/schemas";

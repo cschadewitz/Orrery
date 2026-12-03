@@ -4,6 +4,7 @@ import type { DaemonConnectionBridge } from "../../../src/daemon-connection.js";
 import { hasUpdateDrafts } from "../update-drafts.js";
 import { Button, Text } from "../ui/index.js";
 import { ConnectionDialog } from "./dialog.js";
+import { takeConnectionIntent, type ConnectionIntent } from "./intent.js";
 
 export function ConnectionBoundary({
   bridge,
@@ -15,6 +16,7 @@ export function ConnectionBoundary({
   const [target, setTarget] = useState(() => bridge.read());
   const [active, setActive] = useState<number>();
   const [open, setOpen] = useState(false);
+  const [intent, setIntent] = useState<ConnectionIntent>();
   const [replace, setReplace] = useState(false);
   const old = useRef<HTMLDivElement>(null);
   const notice = useRef<HTMLDivElement>(null);
@@ -28,7 +30,10 @@ export function ConnectionBoundary({
   }, [active, bridge, target.epoch]);
   useEffect(() => {
     const off = bridge.subscribe(setTarget);
-    const show = bridge.onShow(() => setOpen(true));
+    const show = bridge.onShow(() => {
+      setIntent(takeConnectionIntent());
+      setOpen(true);
+    });
     setTarget(bridge.read());
     return () => {
       off();
@@ -76,7 +81,14 @@ export function ConnectionBoundary({
           </div>
         </div>
       )}
-      {open && <ConnectionDialog bridge={bridge} target={target} close={() => setOpen(false)} />}
+      {open && (
+        <ConnectionDialog
+          bridge={bridge}
+          target={target}
+          {...(intent ? { intent } : {})}
+          close={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

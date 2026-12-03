@@ -222,6 +222,18 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
             // Plan changes live on the context for the same reason: the plan journal is not
             // an event feed, and a daemon can serve one without the other.
             ...(opts.ctx.planSource ? { plans: opts.ctx.planSource } : {}),
+            // Project memory's change seam (#1397), present only with the flag on, and only
+            // the changes this caller may see: read as each lands, so a narrowed grant counts.
+            ...(opts.ctx.memory
+              ? {
+                  memory: opts.ctx.memory.changesFor(() => {
+                    const now = current();
+                    return now
+                      ? { principalId: now.id, ...(now.credentialId ? { credentialId: now.credentialId } : {}) }
+                      : undefined;
+                  }),
+                }
+              : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });

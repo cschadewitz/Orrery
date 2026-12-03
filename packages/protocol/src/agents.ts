@@ -108,6 +108,13 @@ export const SessionSlotsViewSchema = z.object({
     agents: z.record(z.string(), z.number().int().nonnegative()),
     /** Host id -> open sessions; hosts with none are left out. */
     hosts: z.record(z.string(), z.number().int().nonnegative()),
+    /**
+     * Remote id (`remotes[].id`) -> slots this daemon holds for sessions delegated there;
+     * remotes with none are left out (#1237, protocol 2.19). Sent only with the experimental flag
+     * `tailnet-hosts` on, and only to a caller that also holds `config.read`; absent otherwise and
+     * from an older daemon, which says nothing rather than zero.
+     */
+    remotes: z.record(z.string(), z.number().int().nonnegative()).optional(),
   }),
   /** Steps waiting for a slot right now (`step.waiting` on `agent-slot`). */
   queued: z.number().int().nonnegative(),
@@ -118,6 +125,33 @@ export const SessionSlotsViewSchema = z.object({
   teardownUnconfirmed: z.number().int().nonnegative().optional(),
 });
 export type SessionSlotsView = z.infer<typeof SessionSlotsViewSchema>;
+
+/**
+ * One member of a remote pool (#1237): a `remotes[].id`, whether it is draining, and the
+ * session cap this daemon queues against for it. The cap is the remote's own
+ * `limits.maxAgentSessions`, learned from its `hello` at a delegated session open. Until the
+ * remote has answered once since this daemon started, `capKnown` is false and no `cap` is
+ * sent: the daemon gives it one session at a time until then, which is not the remote's cap
+ * and is not reported as one. With `capKnown` true, no `cap` means the remote set none.
+ */
+export const RemotePoolMemberViewSchema = z.object({
+  id: z.string(),
+  /** `remotes[].name`, when the config gives one. Never a destination or a credential. */
+  name: z.string().optional(),
+  /** Listed under the pool's `draining`: given no new step, while work bound to it finishes. */
+  draining: z.boolean(),
+  cap: z.number().int().positive().optional(),
+  capKnown: z.boolean(),
+});
+export type RemotePoolMemberView = z.infer<typeof RemotePoolMemberViewSchema>;
+
+/** A configured pool (`pools[]`, #1237): its members in the order they are tried. */
+export const RemotePoolViewSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  members: z.array(RemotePoolMemberViewSchema),
+});
+export type RemotePoolView = z.infer<typeof RemotePoolViewSchema>;
 
 /**
  * The daemon-wide part of `SessionSlotsView`, for `hello`: the one cap, the open total and the
@@ -145,6 +179,13 @@ export const AgentsListResultSchema = z.object({
   claims: z.array(ClaimViewSchema),
   /** Session caps, use and queue depth (#873). Optional; absent from an older daemon. */
   sessionSlots: SessionSlotsViewSchema.optional(),
+  /**
+   * The active configuration's remote pools (#1237, protocol 2.19), in config order. Sent only
+   * with the experimental flag `tailnet-hosts` on (empty when none is configured); absent from
+   * an older daemon, with the flag off, or for a caller without `config.read` (they are
+   * configuration). Each member's use is `sessionSlots.inUse.remotes`.
+   */
+  pools: z.array(RemotePoolViewSchema).optional(),
   asOf: z.string(),
 });
 export type AgentsListResult = z.infer<typeof AgentsListResultSchema>;

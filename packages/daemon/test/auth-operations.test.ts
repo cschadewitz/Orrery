@@ -72,8 +72,17 @@ function everyAnsweredMethod(): string[] {
       throw new Error("inventory fixture must not execute");
     },
     remotes: present,
+    memory: present,
   };
-  return Object.keys(methodsFor(full));
+  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
+  const saved = process.env.ORCA_EXPERIMENTAL;
+  process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
+  try {
+    return Object.keys(methodsFor(full));
+  } finally {
+    if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
+    else process.env.ORCA_EXPERIMENTAL = saved;
+  }
 }
 
 describe("the operation inventory", () => {

@@ -1,6 +1,6 @@
 /** Nonsecret target contract shared by main, preload and the connection dialog. */
 import type { ConnectionState } from "@orca/design";
-import type { DisplayStatus, RunOperationsView, SessionSlotsSummary } from "@orca/protocol";
+import type { DisplayStatus, HostWorkflowsView, RunOperationsView, SessionSlotsSummary } from "@orca/protocol";
 
 export interface DaemonIdentity {
   workspaceId: string;
@@ -186,6 +186,17 @@ export interface HostRepositoryView {
   problem?: string;
 }
 
+export type { HostWorkflowOfferView, HostWorkflowTemplateView, HostWorkflowsView } from "@orca/protocol";
+
+/**
+ * What copying a workflow came to (#1235): the server paths that now hold exactly the offered
+ * bytes, and the ones that do not, with why. Only a complete copy may be listed in a draft.
+ */
+export interface HostWorkflowCopyView {
+  installed: string[];
+  notInstalled: { dest: string; reason: string }[];
+}
+
 /** One agent ORCA can put on a managed server (#1236), and its state there. */
 export interface HostAgentView {
   agent: string;
@@ -258,6 +269,22 @@ export interface RemoteProfilesBridge {
   hostAgents?(this: void, id: string): Promise<ProfileResult<HostAgentView[]>>;
   /** The repositories pushes put on the profile's managed server (#1235). Absent unless `tailnet-hosts` is on. */
   hostRepositories?(this: void, id: string): Promise<ProfileResult<HostRepositoryView[]>>;
+  /**
+   * This computer's workflows, offered to the connected managed server (#1235): read from the
+   * workspace this app's own daemon serves, checked against what the server has. Changes nothing.
+   * Absent unless `tailnet-hosts` is on.
+   */
+  hostWorkflows?(this: void, id: string): Promise<ProfileResult<HostWorkflowsView>>;
+  /**
+   * Copy one offered workflow, and the templates it needs that the server lacks, to the server's
+   * `copied/` directory, exactly as offered (`sha256`, `paths`). Checked again first; nothing is
+   * sent if anything differs. The server's config is not changed: that is the draft's.
+   */
+  copyHostWorkflow?(
+    this: void,
+    id: string,
+    request: { workflow: string; sha256: string; paths: string[] },
+  ): Promise<ProfileResult<HostWorkflowCopyView>>;
   /** Install the agent's pinned packages there from this computer; returns the server config that runs it. */
   installHostAgent?(this: void, id: string, agent: string): Promise<ProfileResult<{ settings: string }>>;
   /** Run the agent's own device-code sign-in there; resolves when it is signed in. */

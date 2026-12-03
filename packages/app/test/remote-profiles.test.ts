@@ -1674,7 +1674,7 @@ describe("setting a machine up as a managed server (#881)", () => {
     let fetching: () => void = () => {};
     const begun = new Promise<void>((resolve) => (fetching = resolve));
     const { profiles } = store(undefined, undefined, {
-      tailnet: { features: { env: { ORCA_INCUBATING: "tailnet-hosts" } } },
+      tailnet: { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } },
       courierFetch: () => {
         fetching();
         return new Promise((_resolve, reject) => (fail = reject));

@@ -11,6 +11,7 @@ import {
   planScheduleExecutor,
 } from "../plan/executors.js";
 import { NodeExecutorRegistry } from "./types.js";
+import { memoryConsolidateExecutor, memoryEvidenceExecutor } from "../memory/consolidation-run.js";
 
 export * from "./types.js";
 export {
@@ -26,20 +27,26 @@ export { loopExecutor, parallelExecutor, subworkflowExecutor, pausedByChildren, 
 
 /** All node types ORCA ships with, including the program-level and planning custom nodes. */
 export function builtinExecutors(): NodeExecutorRegistry {
-  return new NodeExecutorRegistry()
-    .register(startExecutor)
-    .register(endExecutor)
-    .register(setExecutor)
-    .register(agentExecutor)
-    .register(decisionExecutor)
-    .register(gateExecutor)
-    .register(loopExecutor)
-    .register(parallelExecutor)
-    .register(subworkflowExecutor)
-    .register(materializeWorkItemsExecutor)
-    .register(planRegisterExecutor)
-    .register(decisionMatrixExecutor)
-    .register(planScheduleExecutor)
-    .register(planDispatchExecutor)
-    .register(planAwaitExecutor);
+  return (
+    new NodeExecutorRegistry()
+      .register(startExecutor)
+      .register(endExecutor)
+      .register(setExecutor)
+      .register(agentExecutor)
+      .register(decisionExecutor)
+      .register(gateExecutor)
+      .register(loopExecutor)
+      .register(parallelExecutor)
+      .register(subworkflowExecutor)
+      .register(materializeWorkItemsExecutor)
+      .register(planRegisterExecutor)
+      .register(decisionMatrixExecutor)
+      .register(planScheduleExecutor)
+      .register(planDispatchExecutor)
+      .register(planAwaitExecutor)
+      // Unbound until a daemon with project memory binds them (`bindMemoryConsolidation`): they
+      // refuse to run, but a workflow naming them validates everywhere.
+      .register(memoryEvidenceExecutor(undefined))
+      .register(memoryConsolidateExecutor(undefined))
+  );
 }

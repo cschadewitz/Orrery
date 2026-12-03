@@ -99,8 +99,46 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
    * and must not be readable by other users.
    */
   credentialFile: z.string().min(1).optional(),
+  /**
+   * Bound to a node on this computer's tailnet (#1229, experimental flag `tailnet-hosts`): ssh
+   * dials that node's current Tailscale address, looked up from its stable node ID at each
+   * connect, instead of `destination`'s host (whose user is still used). A node that is gone,
+   * replaced or offline fails closed; it never falls back to the typed host. `name` is the
+   * MagicDNS name it had when bound, kept only to explain a refusal (default: `destination`'s
+   * host). Never with `jump`. Binding a remote, or binding it to another node, changes its
+   * route, so it is enrolled again.
+   */
+  tailnet: z
+    .object({
+      node: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "a Tailscale stable node ID"),
+      name: z.string().min(1).optional(),
+    })
+    .strict()
+    .optional(),
 }).strict();
 export type RemoteDaemonSpec = z.infer<typeof RemoteDaemonSpecSchema>;
+
+/**
+ * A named group of `remotes[]` that `type: orca-daemon` agents can target with `pool:` instead
+ * of one `profile:` (#1237, experimental flag `tailnet-hosts`), so adding a daemon host adds
+ * capacity without rewiring agents. Each member is a `remotes[].id`, enrolled as usual.
+ */
+export const RemotePoolSpecSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "use lowercase letters, digits and dashes"),
+    name: z.string().min(1).optional(),
+    /** The `remotes[].id` of each member, in the order they are tried. */
+    remotes: z.array(z.string().min(1)).min(1),
+    /**
+     * Members being drained before they leave the pool: each a `remotes` entry here. A
+     * draining member is given no new step; a step already bound to it (running, or a retry
+     * its delegation receipt sends back there) still goes to it, so it can finish. Kept as a
+     * list beside `remotes` rather than a member object so `remotes` stays plain ids.
+     */
+    draining: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+export type RemotePoolSpec = z.infer<typeof RemotePoolSpecSchema>;
 
 /** ACP tool kinds, mirrored here so policies do not depend on the SDK types. */
 export const ToolKindSchema = z.enum([
@@ -1149,6 +1187,11 @@ export const AgentSpecSchema = z
     command: z.string().default(""),
     /** `orca-daemon` only: the `remotes[].id` whose daemon runs this agent's steps. */
     profile: z.string().min(1).optional(),
+    /**
+     * `orca-daemon` only, instead of `profile`: the `pools[].id` whose members run this agent's
+     * steps (#1237, experimental flag `tailnet-hosts`).
+     */
+    pool: z.string().min(1).optional(),
     /** `orca-daemon` only: the workflow the remote daemon runs for each step. */
     workflow: z.string().min(1).optional(),
     /**
@@ -1317,16 +1360,29 @@ export const AgentSpecSchema = z
     if (agent.type === "acp") {
       if (agent.command.length === 0)
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
-      for (const key of ["profile", "workflow", "promptVar", "gitRef"] as const)
+      for (const key of ["profile", "pool", "workflow", "promptVar", "gitRef"] as const)
         if (agent[key] !== undefined)
           ctx.addIssue({ code: "custom", path: [key], message: `${key} applies only to type: orca-daemon` });
       return;
     }
-    if (agent.profile === undefined)
+    if (agent.profile === undefined && agent.pool === undefined)
       ctx.addIssue({
         code: "custom",
         path: ["profile"],
         message: "an orca-daemon agent needs the remote profile it delegates to",
+      });
+    if (agent.profile !== undefined && agent.pool !== undefined)
+      ctx.addIssue({
+        code: "custom",
+        path: ["pool"],
+        message: "an orca-daemon agent delegates to one remote profile or one pool, not both",
+      });
+    if (agent.pool !== undefined && agent.sessionMode === "per-run")
+      ctx.addIssue({
+        code: "custom",
+        path: ["sessionMode"],
+        message:
+          "a pool agent opens a session per step, so each step can go to a member with room and stay with it; use sessionMode: per-step",
       });
     if (agent.workflow === undefined)
       ctx.addIssue({

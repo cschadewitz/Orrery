@@ -32,6 +32,7 @@ import {
   INPUT_INVALIDATED,
   INPUT_OPENED,
   PLAN_CHANGED,
+  MEMORY_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -39,8 +40,13 @@ import {
   runsListCursor,
   type ArtifactView,
   type ClaimView,
+  type AgentsListResult,
   type HelloResult,
+  type ItemsListResult,
   type JournalListResult,
+  type PlanItemView,
+  type PlanJournalEntryView,
+  type PlansListResult,
   type OpenInputView,
   type NotificationMessage,
   type RunsGetResult,
@@ -66,12 +72,24 @@ import {
   authRequired,
   claimNotFound,
   inputNotFound,
+  planNotFound,
   runNotFound,
   workflowNotFound,
 } from "./errors.js";
 import { CAPABILITY_PERMISSIONS, OPERATIONS, type OperationSpec } from "./operations.js";
 import type { OwnershipStore } from "./ownership.js";
-import { PERMISSIONS, holds, isUnrestricted, workflowAllowed, type Principal } from "./principal.js";
+import {
+  PERMISSIONS,
+  PLAN_PERMISSIONS,
+  holds,
+  holdsPlan,
+  planAllowed,
+  plansRestricted,
+  runsUnrestricted,
+  workflowAllowed,
+  type Permission,
+  type Principal,
+} from "./principal.js";
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
@@ -169,7 +187,7 @@ class GuardListScope implements RunListScope {
   }
 
   async visible(runId: string): Promise<boolean> {
-    const ok = await this.runs.allows(this.principal, runId);
+    const ok = await this.runs.allows(this.principal, runId, "read");
     if (ok) this.allowed.add(runId);
     return ok;
   }
@@ -181,7 +199,7 @@ class GuardListScope implements RunListScope {
 
   /** Whether every run let through is still visible now, judged against one read of ownership. */
   stillAllowed(): Promise<boolean> {
-    return this.runs.allowsAll(this.principal, this.allowed);
+    return this.runs.allowsAll(this.principal, this.allowed, "read");
   }
 }
 
@@ -232,7 +250,7 @@ export class Authorizer {
       throw authForbidden();
     }
     const missing = [spec.permission, ...(spec.additionalPermissions ?? [])].find(
-      (permission) => permission !== null && !holds(principal, permission),
+      (permission) => permission !== null && !grants(principal, spec, permission),
     );
     if (missing) {
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", `missing-permission:${missing}`);
@@ -246,8 +264,8 @@ export class Authorizer {
       const spec = OPERATIONS[name];
       return (
         spec !== undefined &&
-        (!spec.permission || holds(principal, spec.permission)) &&
-        (spec.additionalPermissions ?? []).every((permission) => holds(principal, permission)) &&
+        (!spec.permission || grants(principal, spec, spec.permission)) &&
+        (spec.additionalPermissions ?? []).every((permission) => grants(principal, spec, permission)) &&
         (name !== "operator.artifact" || holds(principal, "runs.read")) &&
         (!name.startsWith("requests.") || holds(principal, "runs.start")) &&
         (!(name === "inputs.revise" || name === "inputs.replaceRevision") || holds(principal, "runs.control"))
@@ -361,24 +379,30 @@ export class Authorizer {
             this.deny(principal, meta, name, params, "AUTH_FORBIDDEN", "operation-not-inventoried");
             throw authForbidden();
           }
-          if (spec.permission && !holds(principal, spec.permission)) {
+          if (spec.permission && !grants(principal, spec, spec.permission)) {
             this.deny(principal, meta, name, params, "AUTH_FORBIDDEN", `missing-permission:${spec.permission}`);
             throw authForbidden();
           }
-          const listScope = isUnrestricted(principal.scope) ? undefined : new GuardListScope(this.runs, principal);
+          const listScope = runsUnrestricted(principal.scope) ? undefined : new GuardListScope(this.runs, principal);
           const invocation = bindPrincipal(
             {
               ...ctx,
               ...(listScope ? { listScope } : {}),
               readScope: {
                 // Restricted: only the named run, which `case "search"` authorizes first.
-                runs: isUnrestricted(principal.scope) ? "all" : "named",
+                runs: runsUnrestricted(principal.scope) ? "all" : "named",
                 artifacts: holds(principal, "artifacts.read"),
               },
               mutationActor: {
                 principalId: principal.id,
                 ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
               },
+              // A plan read that would look inside an item's run asks first (#366).
+              ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
+              // `plans.list` builds views only for plans in scope (#366); the guard filters again.
+              ...(plansRestricted(principal.scope)
+                ? { planScope: (plan: { id: string; key: string }) => planAllowed(principal.scope, plan) }
+                : {}),
               configurationAuthority: async (write, read = true, grant = false) => {
                 if (!this.currentPrincipal) throw authRequired();
                 const current = this.currentPrincipal(principal);
@@ -466,7 +490,8 @@ export class Authorizer {
     ctx: MethodContext,
     listScope?: GuardListScope,
   ): Promise<unknown> {
-    const restricted = !isUnrestricted(principal.scope);
+    // Restricted in its runs: a plan list alone narrows plans, which `plan` below checks.
+    const restricted = !runsUnrestricted(principal.scope);
     /* A restricted list is filtered inside the read model, through `listScope`, before any
        hidden run's log is read (#367). Visibility is judged before the reads that build the
        rows, so every run the scope let through is judged again after them, against one read
@@ -486,12 +511,25 @@ export class Authorizer {
       throw new Denied(visibilityMoved(), "list-visibility-changed");
     };
     if (name === "hello") return this.hello(principal, (await original(params)) as HelloResult);
+    // The second line behind `agents.list`'s own check (#1237): its pool fields are
+    // configuration, so a caller without `config.read` never receives them.
+    if (name === "agents.list" && !holds(principal, "config.read"))
+      return withoutPoolFields((await original(params)) as AgentsListResult);
 
     switch (spec.resource) {
       case "none":
-        if (name === "journal.list" && !holds(principal, "artifacts.read"))
-          return journalWithoutArtifacts((await original(params)) as JournalListResult);
         return original(params);
+
+      case "plan-list": {
+        const result = (await original(params)) as PlansListResult;
+        if (!plansRestricted(principal.scope)) return result;
+        // The model already skipped hidden plans (`planScope`); this is the second line, for a
+        // table that does not apply it.
+        return { ...result, plans: result.plans.filter((plan) => planAllowed(principal.scope, plan)) };
+      }
+
+      case "plan":
+        return this.plan(name, principal, params, original);
       case "subscription":
         return original(params);
 
@@ -505,7 +543,7 @@ export class Authorizer {
              for an authorization-scoped run catalog. */
           if (named === undefined) throw new Denied(authForbidden(), "search-needs-named-run");
           // A run the caller cannot see answers as one with no matches, never as a refusal.
-          if (!(await this.runs.allows(principal, named)))
+          if (!(await this.runs.allows(principal, named, "read")))
             return { hits: [], scannedRuns: 0, asOf: this.now().toISOString() };
         }
         const result = (await original(params)) as SearchResult;
@@ -521,7 +559,9 @@ export class Authorizer {
 
       case "run": {
         const runId = params.runId as string;
-        if (restricted && !(await this.runs.allows(principal, runId)))
+        // Reading a run may go through a borrowed audience; controlling or recovering it may not.
+        const access = spec.permission === "runs.read" || spec.permission === "artifacts.read" ? "read" : "act";
+        if (restricted && !(await this.runs.allows(principal, runId, access)))
           throw new Denied(runNotFound(runId), "run-not-visible");
         const result = await (restricted
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
@@ -577,7 +617,7 @@ export class Authorizer {
           params.artifactId !== undefined
             ? await this.resolver.artifactRun(params.artifactId as string)
             : (params.runId as string);
-        if (!runId || !(await this.runs.allows(principal, runId)))
+        if (!runId || !(await this.runs.allows(principal, runId, "read")))
           throw new Denied(artifactNotFound(params), "artifact-not-visible");
         return rethrowAs(original(params), "ARTIFACT_MISSING", () => artifactNotFound(params));
       }
@@ -638,6 +678,8 @@ export class Authorizer {
         // Operator capabilities name individual methods; every operation grant is required.
         if (c.startsWith("operator.") && OPERATIONS[c]?.permission)
           return this.permittedMethods(principal, [c]).length === 1;
+        // A plan-scoped principal is told about the plan methods it may call for its plans.
+        if (c === "plan.read" || c === "plan.write") return holdsPlan(principal, c);
         const needs = CAPABILITY_PERMISSIONS[c];
         return needs ? needs.some((p) => holds(principal, p)) : everything;
       }),
@@ -682,6 +724,88 @@ export class Authorizer {
     return original(params);
   }
 
+  /**
+   * The plan methods (#366). A plan outside a plan-scoped principal's scope is the not-found a
+   * plan that does not exist gets, by id or by key, before the model reads anything. Inside a
+   * visible plan, a principal is not shown the id of a run it could not read with `runs.read`
+   * (the grant and its run scope, both): an item's `runId` and `claim` are omitted, and the
+   * journal drops those ids from its entries and summaries. `schedule.explain` asks before it
+   * reads an item's run (`planRunVisible`). Plan structure - items, edges, risks, decisions - is the plan's, and
+   * a principal that may see the plan sees all of it (per-item access is not a goal).
+   */
+  private async plan(
+    name: string,
+    principal: Principal,
+    params: Params,
+    original: (p: Params) => unknown,
+  ): Promise<unknown> {
+    const planId = params.planId as string;
+    const redact = !seesEveryRun(principal);
+    if (plansRestricted(principal.scope) && !(await this.planVisible(principal, planId)))
+      throw new Denied(planNotFound(planId), "plan-not-visible");
+    let result = await original(params);
+    if (name === "journal.list") {
+      if (!holds(principal, "artifacts.read")) result = journalWithoutArtifacts(result as JournalListResult);
+      if (redact) result = await this.journalWithoutHiddenRuns(principal, result as JournalListResult);
+    }
+    if (name === "items.list" && redact) {
+      const page = result as ItemsListResult;
+      const items: PlanItemView[] = [];
+      for (const item of page.items) items.push(await this.itemWithoutHiddenRuns(principal, item));
+      result = { ...page, items };
+    }
+    return result;
+  }
+
+  /** Whether a plan, named by id or key, exists and is in the principal's plan scope. */
+  private async planVisible(principal: Principal, idOrKey: string): Promise<boolean> {
+    if (!plansRestricted(principal.scope)) return true;
+    let plan: { id: string; key: string } | undefined;
+    try {
+      plan = await this.resolver.plan?.(idOrKey);
+    } catch {
+      // A store this check cannot read is a plan it cannot vouch for.
+      return false;
+    }
+    return plan !== undefined && planAllowed(principal.scope, plan);
+  }
+
+  /** Whether the principal could read this run: `runs.read`, and the run in its run scope. */
+  private async seesRun(principal: Principal, runId: string): Promise<boolean> {
+    return holds(principal, "runs.read") && (await this.runs.allows(principal, runId, "read"));
+  }
+
+  private async itemWithoutHiddenRuns(principal: Principal, item: PlanItemView): Promise<PlanItemView> {
+    const { runId, claim, ...rest } = item;
+    return {
+      ...rest,
+      ...(claim && (await this.seesRun(principal, claim.runId)) ? { claim } : {}),
+      ...(runId !== undefined && (await this.seesRun(principal, runId)) ? { runId } : {}),
+    };
+  }
+
+  /**
+   * Every run id a journal page names, in `runId` fields wherever they sit (origins, entity
+   * origins, dispatch payloads, a work item and its updates) and in the summary a payload's
+   * JSON can carry. A hidden one's field is removed, and its text in a summary is replaced.
+   */
+  private async journalWithoutHiddenRuns(principal: Principal, page: JournalListResult): Promise<JournalListResult> {
+    const named = new Set<string>();
+    for (const entry of page.entries) collectRunIds(entry, named);
+    const hidden = new Set<string>();
+    for (const runId of named) if (!(await this.seesRun(principal, runId))) hidden.add(runId);
+    if (hidden.size === 0) return page;
+    return {
+      ...page,
+      entries: page.entries.map((entry) => {
+        const visible = withoutRunIds(entry, hidden) as PlanJournalEntryView;
+        let summary = visible.summary;
+        for (const runId of hidden) summary = summary.split(runId).join("(hidden run)");
+        return { ...visible, summary };
+      }),
+    };
+  }
+
   private async runsList(principal: Principal, params: Params, original: (p: Params) => unknown): Promise<unknown> {
     type Page = { runs: RunSummaryView[]; total: number; asOf: string; nextCursor?: string };
     const rows: RunSummaryView[] = [];
@@ -696,12 +820,15 @@ export class Authorizer {
       for (const row of last.runs) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
-        this.runs.learn(row.id, {
-          workflowId: row.workflowId,
-          parentRunId: row.parentRunId,
-          ...(row.dryRun ? { dryRun: true } : {}),
-          startedBy: row.startedBy?.principalId,
-        });
+        // A root nobody started may borrow its readers from another run (#1402), which only its
+        // `run.created` says; a row cannot, so such a root is resolved from its log instead.
+        if (row.parentRunId !== undefined || row.startedBy !== undefined)
+          this.runs.learn(row.id, {
+            workflowId: row.workflowId,
+            parentRunId: row.parentRunId,
+            ...(row.dryRun ? { dryRun: true } : {}),
+            startedBy: row.startedBy?.principalId,
+          });
         rows.push(row);
       }
       offset += last.runs.length;
@@ -754,7 +881,7 @@ export class Authorizer {
     };
     if (params.runId !== undefined) {
       const runId = params.runId as string;
-      if (!(await this.runs.allows(principal, runId))) {
+      if (!(await this.runs.allows(principal, runId, "read"))) {
         // The same answer a run with no artifacts - or no existence - gets.
         const page = (await original(params)) as Page;
         return { ...page, artifacts: [], total: 0 };
@@ -784,7 +911,8 @@ export class Authorizer {
 
   private async visible<T>(principal: Principal, rows: readonly T[], runOf: (row: T) => string): Promise<T[]> {
     const out: T[] = [];
-    for (const row of rows) if (await this.runs.allows(principal, runOf(row))) out.push(row);
+    // Only lists use it, so a read.
+    for (const row of rows) if (await this.runs.allows(principal, runOf(row), "read")) out.push(row);
     return out;
   }
 
@@ -801,16 +929,20 @@ export class Authorizer {
       if (!event?.type || artifactEvent(event.type)) return false;
     }
     if (RUN_NOTIFICATIONS.has(method))
-      return holds(principal, "runs.read") && (await this.runs.allows(principal, String(params.runId)));
+      return holds(principal, "runs.read") && (await this.runs.allows(principal, String(params.runId), "read"));
     switch (method) {
       case AGENT_CHANGED:
         return holds(principal, "agents.read");
       case CONFIG_CHANGED:
         return holds(principal, "config.read");
       case PLAN_CHANGED:
-        return holds(principal, "plan.read");
+        return holdsPlan(principal, "plan.read") && (await this.planVisible(principal, String(params.planId)));
       case WORKFLOWS_CHANGED:
         return holds(principal, "workflows.read") && workflowAllowed(principal.scope, String(params.id));
+      // Names no entry. Which changes reach this subscriber at all is decided before this, by
+      // whose entries they touched (`MemoryModel.changesFor`, #1397).
+      case MEMORY_CHANGED:
+        return holds(principal, "memory.read");
       default:
         return false;
     }
@@ -842,7 +974,7 @@ export class Authorizer {
       this.deny(principal, meta, "subscribe", { runId }, "AUTH_FORBIDDEN", "missing-permission:runs.read");
       throw authForbidden();
     }
-    if (await this.runs.allows(principal, runId)) return "replay";
+    if (await this.runs.allows(principal, runId, "read")) return "replay";
     this.deny(principal, meta, "subscribe", { runId }, "SUBSCRIPTION_SILENCED", "run-not-visible");
     return "silent";
   }
@@ -1005,4 +1137,50 @@ async function rethrowAs(value: unknown, code: string, canonical: () => OrcaErro
     if (isOrcaError(e) && e.code === code) throw canonical();
     throw e;
   }
+}
+
+/**
+ * Whether the principal has `permission` for this operation. The plan methods take a plan
+ * grant from a plan-scoped principal too (`holdsPlan`), because each checks its plan; every
+ * other operation asks `holds`, so a plan list never opens a workspace-wide plan path (#366).
+ */
+function grants(principal: Principal, spec: OperationSpec, permission: Permission): boolean {
+  if ((spec.resource === "plan" || spec.resource === "plan-list") && PLAN_PERMISSIONS.includes(permission))
+    return holdsPlan(principal, permission);
+  return holds(principal, permission);
+}
+
+/** Whether every run id is the principal's to see: `runs.read` over an unrestricted run scope. */
+function seesEveryRun(principal: Principal): boolean {
+  return holds(principal, "runs.read") && runsUnrestricted(principal.scope);
+}
+
+/** Every string under a `runId` key, at any depth. */
+function collectRunIds(value: unknown, into: Set<string>): void {
+  if (Array.isArray(value)) for (const v of value) collectRunIds(v, into);
+  else if (value && typeof value === "object")
+    for (const [key, v] of Object.entries(value)) {
+      if (key === "runId" && typeof v === "string") into.add(v);
+      else collectRunIds(v, into);
+    }
+}
+
+/** A copy with every `runId` field naming a hidden run removed. Nothing else changes. */
+function withoutRunIds(value: unknown, hidden: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map((v) => withoutRunIds(v, hidden));
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (key === "runId" && typeof v === "string" && hidden.has(v)) continue;
+    out[key] = withoutRunIds(v, hidden);
+  }
+  return out;
+}
+
+/** `agents.list` as a caller without `config.read` sees it: no `pools`, no `inUse.remotes`. */
+function withoutPoolFields(result: AgentsListResult): AgentsListResult {
+  const { pools: _pools, sessionSlots, ...rest } = result;
+  if (!sessionSlots) return rest;
+  const { remotes: _remotes, ...inUse } = sessionSlots.inUse;
+  return { ...rest, sessionSlots: { ...sessionSlots, inUse } };
 }
