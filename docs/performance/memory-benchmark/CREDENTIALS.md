@@ -1100,8 +1100,13 @@ next request of its run is running is under the next one's mark, and in the next
 by the harness's reading as well: the two records agree, and the cost is in its run, and so
 in its configuration and arm, and in the wrong request of it. One that arrives when no
 request is running is under the mark of the run alone, and where it cost anything the row
-does not hold. A gateway and its backends are one run's, so no call is marked with another
-run. Within a run that has agents of two providers the row does not say which proxy kept
+does not hold. One that arrives in a request and is priced only after that request's cost
+was read, because its body or its answer came late, keeps its cost under that request's
+mark, which was made when it arrived. The harness's reading has that cost in a later
+request, or in none where no request is read after it. So the two records do not agree and
+the row does not hold: with the cost in a later request the job's total is the same, the
+agreement of sums holds, and the cost still does not qualify. A gateway and its backends are
+one run's, so no call is marked with another run. Within a run that has agents of two providers the row does not say which proxy kept
 what of a request's cost, since the report has no cost of one provider. Like the spend it
 holds of a stand-in's proxy as it does of a provider's, and the job "Memory benchmark
 stand-in" requires that it holds of its own, of real agents' calls. And it asks nothing of a

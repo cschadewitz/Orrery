@@ -105,7 +105,11 @@
  * its run is running is under the next one's mark, and in the next one's cost by the
  * harness's reading as well: the two records agree, and the cost is in its run and in the
  * wrong request of it. One that arrives when no request is running is under the mark of the
- * run alone, and where it cost anything the row does not hold.
+ * run alone, and where it cost anything the row does not hold. And one that arrives in a
+ * request and is priced only after that request's cost was read, its body or its answer
+ * having come late, keeps its cost under that request's mark, while the harness's reading
+ * has it in a later request's cost or in none: the two records do not agree, and the row does
+ * not hold, whether or not the job's total is the same.
  *
  * And what a proxy's file says is the word of the account the proxy ran as, like every file
  * here: the row of the proxies' provider is that word read, and is no finding of this
