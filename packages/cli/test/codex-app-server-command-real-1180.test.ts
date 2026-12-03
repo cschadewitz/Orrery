@@ -164,7 +164,7 @@ describe.skipIf(!CODEX)("command steps against the real pinned Codex", () => {
       const stop = new AbortController();
       const running = s.runCommand!(["sh", "-c", "sleep 30; echo late > late.txt"], { signal: stop.signal });
       setTimeout(() => stop.abort("stopped by the test"), 500);
-      await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+      await expect(running).rejects.toMatchObject({ code: "CANCELLED", details: { cancel: "confirmed" } });
       await expect(s.runCommand!(["sh", "-c", "echo next"])).resolves.toMatchObject({
         outcome: "ran",
         stdout: "next\n",

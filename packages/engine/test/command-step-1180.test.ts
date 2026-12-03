@@ -15,6 +15,7 @@ import {
 } from "@orca/agents";
 import {
   FakeClock,
+  OrcaError,
   parseOrcaConfig,
   parseWorkflow,
   TemplateRegistry,
@@ -164,6 +165,78 @@ describe("a command step (#1180)", () => {
     expect(run.error?.message).toMatch(/only the codex-app-server driver can/);
     expect(prompts).toHaveLength(0);
   });
+
+  it.each([
+    ["confirmed", "cancelled"],
+    ["unconfirmed", "cancelled:unconfirmed"],
+  ] as const)(
+    "records on the stopped step whether the command's stop was %s, without running anything more",
+    async (cancel, stopReason) => {
+      const config = parseOrcaConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
+      const workflows = new WorkflowRegistry();
+      workflows.register(parseWorkflow(workflow));
+      const stores = memoryStores();
+      let started!: () => void;
+      const running = new Promise<void>((r) => (started = r));
+      let commands = 0;
+      const orchestrator = new Orchestrator({
+        stores,
+        agents: AgentRegistry.fromConfig(config),
+        workflows,
+        templates: new TemplateRegistry(),
+        workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+        sessionFactory: async (o: OpenSessionOptions) => {
+          let close!: () => void;
+          const closed = new Promise<void>((r) => (close = r));
+          const session: AgentSession = {
+            id: "sess_1",
+            agentId: o.agent.id,
+            hostId: o.host.id,
+            cwd: o.cwd,
+            acpSessionId: "acp",
+            closed,
+            terminated: closed,
+            configOptions: [],
+            setConfigOption: async () => [],
+            // A scripted command that runs until the step stops it, then reports the stop as the
+            // Codex session would: confirmed, or with Codex never saying the command ended.
+            runCommand: (_argv, options) => {
+              commands++;
+              started();
+              return new Promise<CommandResult>((_resolve, reject) =>
+                options?.signal?.addEventListener("abort", () =>
+                  reject(
+                    new OrcaError("CANCELLED", "stopped", {
+                      cancel,
+                      ...(cancel === "unconfirmed" ? { reason: "codex-cancel-unconfirmed" } : {}),
+                    }),
+                  ),
+                ),
+              );
+            },
+            prompt: async () => ({ stopReason: "end_turn" as const, durationMs: 1 }),
+            onUpdate: () => () => {},
+            cancel: async () => {},
+            close: async () => close(),
+          };
+          return session;
+        },
+      });
+      const runId = await orchestrator.startRun({ workflowId: "cmd" });
+      const done = orchestrator.run(runId);
+      await running;
+      await orchestrator.cancel(runId, "operator");
+      const state = await done;
+      expect(state.run.status).toBe("cancelled");
+      const step = state.stepOrder.map((id) => state.steps[id]!).find((x) => x.nodeId === "test")!;
+      expect(step.status).toBe("cancelled");
+      // The stopped step's own record says which it was; nothing else had to run to find out.
+      const events = await stores.events.read(runId);
+      const ended = events.filter((e) => e.type === "agent.turn.completed" && e.payload.stepRunId === step.id);
+      expect(ended.map((e) => (e.payload as { stopReason: string }).stopReason)).toEqual([stopReason]);
+      expect(commands).toBe(1);
+    },
+  );
 
   it("refuses a command step that would send a prompt, read inputs, write files or ask for more", () => {
     const check = (extra: string, command = "{ run: [make] }") =>

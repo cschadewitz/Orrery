@@ -861,7 +861,9 @@ test:
   run again: the command may have changed the workspace.
 - A command step sets no `prompt` or `template`, `inputs`, `produces`, `output` or `review`, and
   needs `completion.mode: turn-end`. `completion.timeoutMs` (or the agent's `turnTimeoutMs`)
-  bounds it, and a cancelled step stops it.
+  bounds it, and a cancelled step stops it. The stopped step's `agent.turn.completed` says
+  `cancelled` when the agent confirmed the command ended, or `cancelled:unconfirmed` when it may
+  still be running, in which case nothing more runs on that session.
 - Each stream keeps at most 1 MiB. A secret value the run's sessions read is redacted before the
   output is stored.
 - Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one, with

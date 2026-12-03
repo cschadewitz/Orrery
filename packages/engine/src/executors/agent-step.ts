@@ -683,6 +683,7 @@ export async function runCommandStep(
       },
     });
     let result: Awaited<ReturnType<NonNullable<AgentSession["runCommand"]>>>;
+    const commandStarted = ctx.clock.now();
     try {
       result = await session.runCommand(spec.command.run, {
         signal: ctx.signal,
@@ -698,6 +699,22 @@ export async function runCommandStep(
           deliverables: [],
         },
       });
+    } catch (error) {
+      // A stopped command: the step's record says whether Codex confirmed it ended, or whether
+      // it may still be running (#1180), before the cancel goes on.
+      if (error instanceof OrcaError && error.code === "CANCELLED" && error.details?.["cancel"] !== undefined) {
+        await recorder.flush();
+        await ctx.emit({
+          type: "agent.turn.completed",
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            stopReason: error.details["cancel"] === "confirmed" ? "cancelled" : "cancelled:unconfirmed",
+            durationMs: ctx.clock.now() - commandStarted,
+          },
+        });
+      }
+      throw error;
     } finally {
       await recorder.flush();
     }

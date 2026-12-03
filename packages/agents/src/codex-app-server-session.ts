@@ -2901,7 +2901,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             new Promise<false>((r) => (timer = setTimeout(() => r(false), cancelGraceMs))),
           ]);
           if (timer) clearTimeout(timer);
-          emit({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+          // Whether the stop was confirmed goes on the step's own record, not only on the session.
+          const cancel = ended ? "confirmed" : "unconfirmed";
+          emit({
+            sessionUpdate: "tool_call_update",
+            toolCallId,
+            status: "failed",
+            rawOutput: ended
+              ? { stopped: "confirmed" }
+              : { stopped: "unconfirmed", reason: "codex-cancel-unconfirmed", mayStillRun: true },
+          });
           if (!ended) {
             const error = new OrcaError(
               "AGENT_TRANSPORT",
@@ -2910,7 +2919,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             );
             breakSession(error);
           }
-          throw new OrcaError("CANCELLED", String(options.signal?.reason ?? "cancelled"));
+          throw new OrcaError(
+            "CANCELLED",
+            ended
+              ? String(options.signal?.reason ?? "cancelled")
+              : `${String(options.signal?.reason ?? "cancelled")}; Codex did not confirm the command ended, so it may still be running`,
+            { cancel, ...(ended ? {} : { reason: "codex-cancel-unconfirmed" }) },
+          );
         }
         answer = first;
       } catch (error) {

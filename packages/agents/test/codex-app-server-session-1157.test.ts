@@ -3844,14 +3844,18 @@ describe("command steps (#1180)", () => {
 
   it("terminates a command the step stops, and takes no prompt while one runs", async () => {
     const s = scriptedHost(executing(NO_ANSWER));
-    const session = await open(s.host, { agent: policy });
+    const updates: SessionUpdateEvent[] = [];
+    const session = await open(s.host, { agent: policy, onUpdate: (u) => updates.push(u) });
     const stop = new AbortController();
     const running = session.runCommand!(["make", "test"], { signal: stop.signal });
     await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(true));
     await expect(session.prompt("go")).rejects.toMatchObject({ code: "RUN_STATE" });
     await expect(session.runCommand!(["make", "test"])).rejects.toMatchObject({ code: "RUN_STATE" });
     stop.abort("stopped");
-    await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+    await expect(running).rejects.toMatchObject({ code: "CANCELLED", details: { cancel: "confirmed" } });
+    expect(updates.map((u) => u.raw)).toContainEqual(
+      expect.objectContaining({ sessionUpdate: "tool_call_update", rawOutput: { stopped: "confirmed" } }),
+    );
     const processId = s.peer.received.find((m) => m.method === "command/exec")!.params!["processId"];
     expect(s.peer.received.find((m) => m.method === "command/exec/terminate")?.params).toEqual({ processId });
     await session.close();
@@ -3864,7 +3868,11 @@ describe("command steps (#1180)", () => {
     const running = session.runCommand!(["make", "test"], { signal: stop.signal });
     await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(true));
     stop.abort("stopped");
-    await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+    await expect(running).rejects.toMatchObject({
+      code: "CANCELLED",
+      message: expect.stringMatching(/may still be running/) as string,
+      details: { cancel: "unconfirmed", reason: "codex-cancel-unconfirmed" },
+    });
     await expect(session.runCommand!(["make", "test"])).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
     await session.close();
   });
@@ -3992,7 +4000,11 @@ describe("command steps (#1180)", () => {
       const running = session.runCommand!(["make", "test"], { signal: stop.signal });
       await vi.waitFor(() => expect(pending).toBeDefined());
       stop.abort("stopped");
-      await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+      await expect(running).rejects.toMatchObject({
+        code: "CANCELLED",
+        message: expect.stringMatching(/may still be running/) as string,
+        details: { cancel: "unconfirmed", reason: "codex-cancel-unconfirmed" },
+      });
       await expect(session.runCommand!(["make", "test"])).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
       expect(s.peer.received.filter((m) => m.method === "command/exec")).toHaveLength(1);
       await session.close();
