@@ -195,31 +195,33 @@ const NETWORK_RULE = {
 };
 const fetchCall = (url: string, asks = true) => ({ name: "WebFetch", input: { url, prompt: "summarize" }, asks });
 
-describe("the judge's allow-once for Claude's fetches (#1146, #1147)", () => {
-  it("allows one fetch from the hook, leaves it to Claude's own check, and judges the next one again", async () => {
+describe("the judge's advice on Claude's fetches (#1146, #1147)", () => {
+  it("shows a covered fetch as advice only: the person decides, even when Claude would let it through", async () => {
     const network = fakeJudge();
     const { session, seen } = await open([NETWORK_RULE as unknown as PermissionRule], {
       judgePermission: fakeJudge(),
       judgeKinds: { network },
     });
     const first = await call(session, fetchCall("https://Docs.Example.com/guide?q=1"));
-    // The hook never answers `allow`: it gives no decision, and Claude's own ask is answered.
-    expect(first.answer).toMatchObject({ hook: null, behavior: "allow" });
-    expect(first.answer).not.toHaveProperty("updatedPermissions");
-    expect(seen.asked).toHaveLength(0);
+    // A verdict about a host bounds neither what the URL sends nor where a redirect leads: the
+    // hook asks, and the person (who declines here) decides, told what the judge said.
+    expect(first.answer).toMatchObject({ hook: "ask", behavior: "deny" });
+    expect(seen.asked).toHaveLength(1);
+    expect(seen.advice).toEqual([expect.objectContaining({ kind: "network", verdict: "covered", advisory: true })]);
     // The judge sees the host and protocol ORCA read, never the path, the query or Claude's prompt.
     const shown = network.mock.calls[0]![0];
     expect(shown.action).toMatchObject({ kind: "fetch", network: { host: "docs.example.com", protocol: "https" } });
     expect(JSON.stringify(shown)).not.toMatch(/guide|q=1|summarize/);
-    // Claude would have let it through by itself: the judge's allow is the only one.
+    // Claude would have let it through by itself: ORCA's hook still asks, so a person decides.
     const quiet = await call(session, fetchCall("https://docs.example.com/other", false));
-    expect(quiet.ran).toBe("ran");
+    expect(quiet.answer).toMatchObject({ hook: "ask", behavior: "deny" });
+    expect(quiet.ran).not.toBe("ran");
     expect(network).toHaveBeenCalledTimes(2);
-    expect(seen.decisions.map((d) => d.decision)).toEqual(["gate:judged", "judged", "gate:judged"]);
-    expect(seen.decisions[1]!.rule).toMatchObject({ basis: "judged", judge: { kind: "network", verdict: "covered" } });
+    expect(seen.decisions.map((d) => d.decision)).not.toContain("judged");
+    expect(seen.decisions.filter((d) => d.decision === "judged:advisory")).toHaveLength(2);
   });
 
-  it("asks the person, with the judge's note, when it does not allow", async () => {
+  it("asks the person, with the judge's note, when it does not recommend the fetch", async () => {
     const network = fakeJudge({ outcome: "no-match", verdict: "not-covered", reasonCode: "outside-criterion" });
     const { session, seen } = await open([NETWORK_RULE as unknown as PermissionRule], {
       judgePermission: fakeJudge(),

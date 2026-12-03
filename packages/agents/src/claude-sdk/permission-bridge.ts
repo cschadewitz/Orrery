@@ -274,12 +274,12 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * judge with its own disclosure grant, each off unless the owner turned it on:
    * - `edit`: advice on Claude's ask to write an existing file in the workspace; a person answers.
    * - `command`: advice on Claude's ask to run a command; a person answers.
-   * - `network`: allow once Claude's `WebFetch` of an http(s) URL (#1146, #1147), by a judged rule
-   *   about network hosts; the judge is shown the host and protocol, nothing else. The hook asks
-   *   the judge, and leaves an allowed call to Claude's own check.
-   * - `mcp`: allow once a call to a tool on one of ORCA's own in-process servers (#1149), by a
+   * - `network`: advice on Claude's ask to `WebFetch` an http(s) URL (#1146, #1147), by a judged
+   *   rule about network hosts; the judge is shown the host and protocol, nothing else. A person
+   *   answers: a host alone bounds neither what is sent nor where a redirect leads.
+   * - `mcp`: advice on a call to a tool on one of ORCA's own in-process servers (#1149), by a
    *   judged rule naming that server and tool; only when Claude reports the server's source as
-   *   `sdk` under one of `mcpServerNames`, never by a name alone.
+   *   `sdk` under one of `mcpServerNames`, never by a name alone. A person answers.
    */
   judgeKinds?:
     | {
@@ -315,9 +315,7 @@ interface McpGrant {
   server: string;
   tool: string;
   arguments: string;
-  grantedBy: "allow" | "ask:allow_once" | "judged";
-  /** With a judge's allow (#1149): whether the call is still eligible under a policy, at the handoff. */
-  stillCovered?: ((policy: PermissionPolicy) => boolean) | undefined;
+  grantedBy: "allow" | "ask:allow_once";
 }
 
 /** The SDK's `canUseTool` context, as far as the ask card shows it. */
@@ -411,10 +409,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   const editJudge = judged && o.judgeKinds?.edit ? o.judgeKinds.edit : undefined;
   const ownServers = new Set(o.mcpServerNames ?? []);
   /**
-   * The MCP class (#1149): a call to a tool on one of ORCA's own in-process servers, by a judged
-   * rule naming that server and tool. Eligible only when Claude says the server is the host's
-   * (`source: "sdk"`) and its name is one ORCA registered: a server from any other source keeps
-   * its call a person's to decide, whatever it is called.
+   * The MCP class (#1149): advice on a call to a tool on one of ORCA's own in-process servers, by
+   * a judged rule naming that server and tool. Asked only when Claude says the server is the
+   * host's (`source: "sdk"`) and its name is one ORCA registered. Advice only: that the call is
+   * routed to ORCA's server says nothing of what the tool does, so a person still decides.
    */
   const mcpJudge = judged && o.judgeKinds?.mcp ? o.judgeKinds.mcp : undefined;
   const judgeMcp = async (
@@ -437,8 +435,21 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     loaded: PermissionPolicy,
     call: PolicyCall,
     signal: AbortSignal,
+    ask: { toolInput: unknown; ctx: AskContext; inside: boolean },
   ): Promise<JudgedDecision | undefined> => {
     if (!judged) return undefined;
+    // A fetch (#1146) or a call to ORCA's own MCP server (#1149): the lane's verdict, shown as
+    // advice. A verdict about a host, or about where a call is routed, bounds neither what is sent
+    // nor where a redirect leads, nor what the tool does: it never allows on this route.
+    if (ask.inside && fetchTarget(call)) {
+      const operation = await judgeOperation(call, signal);
+      return operation?.judged ? { ...operation.judged, advisory: true } : undefined;
+    }
+    const mcp = mcpToolName(call.toolName ?? "");
+    if (ask.inside && mcp) {
+      const operation = await judgeMcp(call, mcp, ask.toolInput, ask.ctx.mcpServer, signal);
+      return operation?.judged ? { ...operation.judged, advisory: true } : undefined;
+    }
     if (call.kind === "execute" && commandAdvice) {
       const lane = await commandAdvice(loaded, call, scope, signal);
       return lane.judged?.kind === "command" ? lane.judged : undefined;
@@ -454,11 +465,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   };
 
   /**
-   * A judge's allow-once for one call the typed policy asks about only by default (#1146, #1147):
-   * the classes that may allow, each off unless the owner turned it on. Undefined when no class
-   * applies to the call; otherwise what the lane decided. The lane itself closes on any typed deny
-   * or ask rule that holds for the call, sends nothing holding a session secret, and reads the
-   * policy again after the verdict.
+   * The network class's advice on one call the typed policy asks about only by default (#1146):
+   * off unless the owner turned it on. Undefined when the class does not apply to the call;
+   * otherwise what the lane decided. The lane itself closes on any typed deny or ask rule that
+   * holds for the call, and sends nothing holding a session secret.
    */
   const networkJudge = judged && o.judgeKinds?.network ? o.judgeKinds.network : undefined;
   /** The network class (#1146): Claude's `WebFetch` of one http(s) URL, judged by its host alone. */
@@ -466,8 +476,6 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (call.toolName !== "WebFetch" || call.kind !== "fetch") return undefined;
     return webFetchTarget(call.input);
   };
-  const operationJudged = (call: PolicyCall): boolean =>
-    judged !== undefined && localHost && networkJudge !== undefined && fetchTarget(call) !== undefined;
   const judgeOperation = async (call: PolicyCall, signal: AbortSignal): Promise<JudgedOperation | undefined> => {
     const target = fetchTarget(call);
     if (!judged || !localHost || !networkJudge || !target) return undefined;
@@ -478,14 +486,6 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       signal,
     );
   };
-  /**
-   * What the hook's judge decided for one tool use (#1147), for `canUseTool` when Claude then
-   * asks: bound to the turn, the tool and the exact input, used once. An allow lets the hook leave
-   * the call to Claude's own check, and answers Claude's ask for it while the policy still asks
-   * only by default and the allowing rule still holds; anything else is the judge's note on the
-   * person's ask.
-   */
-  const judgedUses = new Map<string, { turnId: string; tool: string; input: string; operation: JudgedOperation }>();
 
   /**
    * The sandbox hosts the judge allowed for this Claude Code process (#1150), by host. Claude
@@ -712,28 +712,6 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     // To Claude's ask, so `canUseTool` decides it: a call Claude would let through by itself
     // still reaches ORCA's answerer.
     if (explained.decision === "ask") {
-      // A judge may allow this one call (#1147), and only one the hook saw running in the
-      // workspace, under a policy it could read whole: then the hook leaves it to Claude's own
-      // check, never answering `allow` itself, and Claude's ask, if it makes one, is answered by
-      // the same allow.
-      const operation =
-        toolUseId && inside && !seen.unreadable && operationJudged(call)
-          ? await judgeOperation(call, turn.signal).catch(() => undefined)
-          : undefined;
-      if (operation && toolUseId) {
-        for (const [id, entry] of judgedUses) if (entry.turnId !== turn.id) judgedUses.delete(id);
-        while (judgedUses.size >= WORKSPACE_SCOPE_LIMIT) judgedUses.delete(judgedUses.keys().next().value!);
-        judgedUses.set(toolUseId, {
-          turnId: turn.id,
-          tool: toolName,
-          input: JSON.stringify(hookInput.tool_input ?? null),
-          operation,
-        });
-      }
-      if (operation?.allowed && o.liveTurn()?.id === turn.id) {
-        record(call, toolUseId, "gate:judged", judgedRecord(operation.judged));
-        return gated({}, "allow", "judged");
-      }
       return gated(
         askClaude("ORCA's permission policy asks about this tool call."),
         "ask",
@@ -767,8 +745,6 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     // Taken before anything is awaited, so no other ask for this use can draw on it.
     const where = workspaceScope.get(toolUseId);
     workspaceScope.delete(toolUseId);
-    const judgedUse = judgedUses.get(toolUseId);
-    judgedUses.delete(toolUseId);
     const parent = o.parentOf(toolUseId);
     const reason = claudeLabel(ctx.decisionReason, MAX_CONTEXT);
     const call = describe(toolName, toolInput, {
@@ -810,54 +786,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       where.tool === toolName &&
       where.input === JSON.stringify(toolInput ?? null)
     );
-    // What the hook's judge said about this very use (#1147): its allow, or its note for the ask.
-    const sameUse =
-      judgedUse !== undefined &&
-      judgedUse.turnId === turn.id &&
-      judgedUse.tool === toolName &&
-      judgedUse.input === JSON.stringify(toolInput ?? null);
-    let judgedNote = sameUse ? judgedUse.operation.judged : undefined;
-    if (sameUse && judgedUse.operation.allowed) {
-      const allowed = judgedUse.operation;
-      // The policy as it is now: still asking, and asking only by default, with the allowing rule
-      // still there at the same revision. A deny wins; anything else goes to the person.
-      const now = await policy();
-      const typed = explainPermission(now, call, scope);
-      if (typed.decision === "deny")
-        return refuse("judged:denied-since", CLAUDE_SDK_DENIALS.changed, false, ruleOf(typed));
-      if (!personOnly && typed.decision === "ask" && allowed.stillCovered(now) && live()) {
-        record(call, toolUseId, "judged", judgedRecord(allowed.judged));
-        // This call only. No `updatedPermissions`: Claude remembers nothing, and asks again.
-        return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
-      }
-      // The allow no longer holds: the person decides, told only that it changed.
-      judgedNote = { ...allowed.judged, verdict: "changed-since" };
-    }
     const mcp = mcpToolName(toolName);
-    // A call to a tool on ORCA's own server (#1149): a judge may allow this one call, while the
-    // policy asks about it only by default. The relay checks the same allow again at the handoff.
-    if (mcp && !personOnly && !judgedNote) {
-      const operation = await judgeMcp(call, mcp, toolInput, ctx.mcpServer, invocation.signal).catch(() => undefined);
-      if (operation?.allowed && live()) {
-        const now = await policy();
-        const typed = explainPermission(now, call, scope);
-        if (typed.decision === "deny")
-          return refuse("judged:denied-since", CLAUDE_SDK_DENIALS.changed, false, ruleOf(typed));
-        if (typed.decision === "ask" && operation.stillCovered(now) && live()) {
-          record(call, toolUseId, "judged", judgedRecord(operation.judged));
-          for (const [id, g] of mcpGrants) if (g.turnId !== turn.id) mcpGrants.delete(id);
-          mcpGrants.set(toolUseId, {
-            turnId: turn.id,
-            ...mcp,
-            arguments: JSON.stringify(toolInput ?? null),
-            grantedBy: "judged",
-            stillCovered: operation.stillCovered,
-          });
-          return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
-        }
-        judgedNote = { ...operation.judged, verdict: "changed-since" };
-      } else if (operation?.judged) judgedNote = operation.judged;
-    }
     let resolved: Awaited<ReturnType<typeof resolvePermission>>;
     try {
       const loaded = await policy();
@@ -865,12 +794,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       // Only for a call a person will be asked about: advice decides nothing (#1146).
       const typed = explainPermission(decided, call, scope);
       const advice =
-        judgedNote ??
-        (o.askPermission && typed.decision === "ask"
-          ? await advise(decided, call, invocation.signal).catch(() => undefined)
-          : undefined);
-      if (advice && !judgedNote)
-        record(call, toolUseId, "judged:advisory", permissionRuleRecord({ ...typed, judged: advice }));
+        o.askPermission && typed.decision === "ask"
+          ? await advise(decided, call, invocation.signal, { toolInput, ctx, inside: !personOnly }).catch(
+              () => undefined,
+            )
+          : undefined;
+      if (advice) record(call, toolUseId, "judged:advisory", permissionRuleRecord({ ...typed, judged: advice }));
       resolved = await resolvePermission(decided, {
         request: askRequest(o.sessionId, toolUseId, call, toolInput, ctx),
         call,
@@ -1023,7 +952,6 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (!turn) return refuse("no-turn", "no live turn: ORCA relays tool calls only in one");
     const live = () => o.liveTurn()?.id === turn.id && !sessionSignal.aborted && !request.aborted;
     let grantedBy: McpGrant["grantedBy"] | undefined;
-    let stillCovered: McpGrant["stillCovered"];
     if (context?.toolUseId !== undefined) {
       const grant = mcpGrants.get(context.toolUseId);
       mcpGrants.delete(context.toolUseId);
@@ -1035,17 +963,13 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         grant.arguments === JSON.stringify(call.arguments ?? null)
       ) {
         grantedBy = grant.grantedBy;
-        stillCovered = grant.stillCovered;
       }
     }
     const decide = async (stage: string) => {
       const loaded = await policy();
       const now = explainPermission(loaded, policyCall, scope).decision;
       if (now === "deny") return refuse(`${stage}denied`, "ORCA's policy denies it");
-      // A judge's allow (#1149) holds only while the call passes its lane's whole first check again.
-      if (now === "ask" && grantedBy === "judged" && stillCovered?.(loaded) !== true)
-        return refuse(`${stage}judged-changed`, "ORCA's policy no longer lets the judge allow it");
-      if (now === "ask" && grantedBy !== "ask:allow_once" && grantedBy !== "judged")
+      if (now === "ask" && grantedBy !== "ask:allow_once")
         return refuse(`${stage}asks`, "ORCA's policy asks about it, and nobody was asked for this call");
       if (!live()) return refuse(`${stage}turn-ended`, "the turn ended before the tool call was sent");
     };
@@ -1269,11 +1193,6 @@ function bounded<T>(p: Promise<T>, ms: number): Promise<T> {
 
 function errorName(e: unknown): string {
   return e instanceof Error ? e.name : typeof e;
-}
-
-/** What decided a judge's allow (#701): the judged rule, as the ACP route records it. */
-function judgedRecord(judged: JudgedDecision): PermissionRuleRecord {
-  return permissionRuleRecord({ decision: "allow", basis: "judged", judged });
 }
 
 function ruleOf(explained: ReturnType<typeof explainPermission>): PermissionRuleRecord {
