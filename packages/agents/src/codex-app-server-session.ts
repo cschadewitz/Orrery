@@ -119,7 +119,7 @@ import {
 } from "./codex-app-server-mcp.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
-import { judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
+import { judgedLane, judgedMcpLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
 import {
   explainPermission,
   loadEffectivePermissionPolicy,
@@ -207,8 +207,15 @@ export interface OpenCodexAppServerSessionOptions {
    * - `network`: advice on the network access a command ask carries (#1184), by host and protocol, when the command
    *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and ORCA never accepts
    *   the host amendment Codex proposes.
+   * - `mcp`: an MCP tool call Codex asks about (#1185), on one of the agent's own servers that ORCA configured for
+   *   the thread and Codex reported ready on this connection: a judged rule with `mcp` naming that server and tool
+   *   may allow that one call once. The server is ORCA's configured identity, never only the name Codex reports.
    */
-  judgeKinds?: { command?: JudgePermission | undefined; network?: JudgePermission | undefined };
+  judgeKinds?: {
+    command?: JudgePermission | undefined;
+    network?: JudgePermission | undefined;
+    mcp?: JudgePermission | undefined;
+  };
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
   /**
@@ -369,6 +376,11 @@ interface Connection {
   mcpServers?: Record<string, Record<string, unknown>>;
   /** MCP servers ORCA did not configure that Codex reported starting on this connection (#1163). */
   foreignMcp?: string[];
+  /**
+   * ORCA's own MCP servers Codex reported `ready` on this connection (#1185): the servers whose identity the judge
+   * may key an allow on. A failed or cancelled start takes a name out.
+   */
+  readyMcp?: Set<string>;
 }
 
 /** Provider errors can carry private context: report only the failed recovery boundary, as the ACP route does. */
@@ -1588,6 +1600,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     opts.judgePermission && opts.judgeKinds?.network && opts.host.spec.type === "local"
       ? opts.judgeKinds.network
       : undefined;
+  /** The MCP judge (#1185): only alongside the read judge, only on this machine, and only when given its own. */
+  const mcpJudge =
+    opts.judgePermission && opts.judgeKinds?.mcp && opts.host.spec.type === "local" ? opts.judgeKinds.mcp : undefined;
+  /** ORCA's configured MCP servers by name: the identity an MCP judge keys on (#1185). */
+  const mcpConfigured = new Map(agent.mcpServers.map((server) => [server.name, server] as const));
   /** The network lane for one network effect: its typed answer is read from the effect as ORCA mapped it. */
   const networkLane = (judge: JudgePermission, effect: acp.RequestPermissionRequest) =>
     judgedNetworkLane({
@@ -1730,35 +1747,95 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       });
       return { allowed: false, judged: advice };
     };
-    /** Whether the judge was asked: a person's allow after that is checked for denies again. */
+    /**
+     * The MCP judge on an MCP tool call ask (#1185), keyed on ORCA's configured server identity: the server must be
+     * one ORCA configured for this thread, Codex must have reported it ready on this very connection, and no server
+     * ORCA did not configure may run there. Anything else is an unknown identity, and the judge is not asked.
+     */
+    const judgeMcp = async (policy: Awaited<ReturnType<typeof policyForAsk>>): Promise<JudgedOperation | undefined> => {
+      if (!mcpJudge || !mcpCall) return undefined;
+      const configured = mcpConfigured.get(mcpCall.server);
+      if (!configured || conn !== c || !c.readyMcp?.has(configured.name) || c.foreignMcp?.length) return undefined;
+      const effect = effects[0]!;
+      const op = await judgedMcpLane({
+        judge: mcpJudge,
+        reload: policyForAsk,
+        explain: (p) => explainPermission(p, effect, evalScope),
+        redact: (text) => redactSecretValues(text, values),
+      })(
+        policy,
+        // ORCA's own name for the server it configured; the tool and arguments of the call Codex started.
+        { server: configured.name, tool: mcpCall.tool, arguments: mcpCall.arguments, request: effect, ctx: evalScope },
+        invocation.signal,
+      );
+      if (op.allowed)
+        opts.onPermission?.({
+          toolCallId: effect.toolCall.toolCallId,
+          title,
+          decision: "judged",
+          rule: permissionRuleRecord({ decision: "allow", basis: "judged", judged: op.judged }),
+        });
+      else if (op.judged)
+        opts.onPermission?.({
+          toolCallId: effect.toolCall.toolCallId,
+          title,
+          decision: "judged:not-allowed",
+          rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: op.judged }),
+        });
+      return op;
+    };
+    /** A judge's allow of the MCP call (#1185), held to the policy at the handoff. The network judge only advises. */
+    let judgedAllow: Extract<JudgedOperation, { allowed: true }> | undefined;
+    /** Whether a judge was asked and did not allow: a person's allow after that is checked for denies again. */
     let judgeConsulted = false;
     /** Whether any effect is denied under `now`, a protected path included. */
     const anyDenied = (now: Awaited<ReturnType<typeof policyForAsk>>): boolean =>
       effects.some((effect) => explainPermission(now, effect, evalScope).decision === "deny");
+    /**
+     * Whether a judge's allow still settles the ask under `now`: `denied` when any effect is denied, `changed` when
+     * the judged effect is no longer covered or another effect is no longer allowed by an explicit typed rule.
+     */
+    const judgedHolds = (
+      now: Awaited<ReturnType<typeof policyForAsk>>,
+      allow: Extract<JudgedOperation, { allowed: true }>,
+      index: number,
+    ): "held" | "changed" | "denied" => {
+      if (anyDenied(now)) return "denied";
+      if (!allow.stillCovered(now)) return "changed";
+      return effects.every((effect, i) => i === index || explicitlyAllowed(explainPermission(now, effect, evalScope)))
+        ? "held"
+        : "changed";
+    };
     let accepted: boolean;
     try {
       const policy = await policyForAsk();
       if (effects.length === 1) {
         // One effect: decided as on the ACP route, the person shown it with Codex's context.
         const effect = effects[0]!;
-        // A network access alone (#1184): the judge's advice goes with the ask; the person decides.
-        const op = network?.effect === 0 ? await judgeNetwork(policy) : undefined;
-        const advice = op?.judged;
-        // The judge may have taken a while: the ask is decided on the policy as it is now.
-        const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
-          request: effect,
-          signal: invocation.signal,
-          ...(opts.askPermission
-            ? {
-                ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said ?? advice),
-              }
-            : {}),
-          scope: evalScope,
-          ...(judged ? { judged } : {}),
-        });
-        opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
-        accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
-        if (op) judgeConsulted = true;
+        // A network access alone (#1184): the judge's advice goes with the ask; the person decides. An MCP tool call
+        // (#1185): the judge may allow that one call once when the typed rules ask.
+        const op = network?.effect === 0 ? await judgeNetwork(policy) : mcpKey ? await judgeMcp(policy) : undefined;
+        if (op?.allowed) {
+          judgedAllow = op;
+          accepted = true;
+        } else {
+          const advice = op?.judged;
+          // The judge may have taken a while: the ask is decided on the policy as it is now.
+          const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
+            request: effect,
+            signal: invocation.signal,
+            ...(opts.askPermission
+              ? {
+                  ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said ?? advice),
+                }
+              : {}),
+            scope: evalScope,
+            ...(judged ? { judged } : {}),
+          });
+          opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
+          accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
+          if (op) judgeConsulted = true;
+        }
       } else {
         // Several effects, which Codex carries out as one: each is decided by the policy on its
         // own, any refused one declines them all, and a person is asked once, about all of them.
@@ -1821,6 +1898,37 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (judgeConsulted && accepted && anyDenied(await policyForAsk())) {
         opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
         accepted = false;
+      }
+      if (judgedAllow && accepted) {
+        const now = await policyForAsk();
+        const held = judgedHolds(now, judgedAllow, 0);
+        if (held === "denied") {
+          opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "judged:denied-since" });
+          accepted = false;
+        } else if (held === "changed") {
+          const changed: JudgedDecision = { ...judgedAllow.judged, verdict: "changed-since" };
+          opts.onPermission?.({
+            toolCallId: review.toolCall.toolCallId,
+            title,
+            decision: "judged:changed-since",
+            rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: changed }),
+          });
+          if (!opts.askPermission) accepted = false;
+          else {
+            const answer = await askPerson(changed);
+            opts.onPermission?.({
+              toolCallId: review.toolCall.toolCallId,
+              title,
+              decision:
+                answer === undefined ? "ask:cancelled" : `ask:${answer === "accept" ? "allow_once" : "reject_once"}`,
+            });
+            accepted = answer === "accept";
+            if (accepted && anyDenied(await policyForAsk())) {
+              opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
+              accepted = false;
+            }
+          }
+        }
       }
     } catch {
       return respond(turn.cancelReason ? "cancel" : "decline", "ask-failed", title);
@@ -2482,6 +2590,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             status: params.status as CodexMcpServerStatus["status"],
             ...(typeof params.error === "string" ? { error: redactSecretValues(params.error, values) } : {}),
           };
+          if (status.status === "ready") (c.readyMcp ??= new Set()).add(name);
+          else c.readyMcp?.delete(name);
           if (status.status === "failed") logger.warn("an MCP server failed to start", { ...status });
           else logger.debug("MCP server status", { ...status });
           opts.onMcpServerStatus?.(status);

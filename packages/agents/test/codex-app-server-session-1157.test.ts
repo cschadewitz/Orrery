@@ -3210,6 +3210,112 @@ describe("MCP servers ORCA configures (#1163)", () => {
     ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     expect(s.spawnAgent).not.toHaveBeenCalled();
   });
+
+  describe("the MCP judge, keyed on the server ORCA configured (#1185)", () => {
+    const MCP_RULE = {
+      match: {},
+      mcp: { server: "m", tool: "touch", arguments: ["file"] },
+      judge: { criterion: "Touching files under the workspace is fine." },
+    };
+    const covering = () =>
+      vi.fn(async (input: { rules: readonly { ruleId: string; ruleRevision: string }[] }) => ({
+        outcome: "allow" as const,
+        verdict: "covered" as const,
+        ruleId: input.rules[0]!.ruleId,
+        ruleRevision: input.rules[0]!.ruleRevision,
+        reasonCode: "matches-criterion" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+    /** A turn whose server `m` Codex reports ready (unless `ready` is false), then starts the call and asks twice. */
+    const run = async (opts: {
+      ready?: boolean;
+      rules?: unknown[];
+      server?: string;
+      mcp?: ReturnType<typeof covering>;
+    }) => {
+      const mcp = opts.mcp ?? covering();
+      const asked = vi.fn(async () => "decline");
+      const c = scripted(async (peer, ask) => {
+        if (opts.ready !== false)
+          peer.notify("mcpServer/startupStatus/updated", { name: "m", status: "ready", error: null });
+        const call = CALL({ server: opts.server ?? "m" });
+        started(peer, call);
+        await ask(ASK({ serverName: opts.server ?? "m" }));
+        await ask(ASK({ serverName: opts.server ?? "m" }));
+        finished(peer, call);
+      });
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withServers({ default: "ask", rules: opts.rules ?? [MCP_RULE] }),
+        askPermission: asked,
+        judgePermission: vi.fn(),
+        judgeKinds: { mcp },
+      });
+      await session.prompt("go");
+      await session.close();
+      return { answers: c.answers, mcp, asked };
+    };
+
+    it("allows a call once by a rule naming ORCA's server and tool, and judges nothing it cannot attribute", async () => {
+      const { answers, mcp, asked } = await run({});
+      // The first ask is the call's; a second ask for the same call is not attributed to it and is declined.
+      expect(answers).toEqual([ACCEPT, DECLINE]);
+      expect(mcp).toHaveBeenCalledTimes(1);
+      expect(mcp.mock.calls[0]![0]).toMatchObject({
+        action: { mcp: { server: "m", tool: "touch", arguments: '{"file":"x.txt"}' } },
+      });
+      expect(asked).not.toHaveBeenCalled();
+    });
+
+    it("gives no judged allow while Codex has not reported ORCA's server ready on this connection", async () => {
+      const { answers, mcp, asked } = await run({ ready: false });
+      expect(answers[0]).toEqual(DECLINE);
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(mcp).not.toHaveBeenCalled();
+    });
+
+    // What a judged allow grants (as Cal asked on #1643): inert request and response fixtures, showing ORCA's answer to
+    // Codex, not what Codex enforces. The answer is the elicitation's one-time `accept`, with no content and no `_meta`
+    // (nothing Codex would remember), for the one call already started with the arguments the judge saw.
+    it("answers only the one started call: each call is judged again, and an ask with no live call is never judged", async () => {
+      const mcp = covering();
+      const asked = vi.fn(async () => "decline");
+      const c = scripted(async (peer, ask) => {
+        peer.notify("mcpServer/startupStatus/updated", { name: "m", status: "ready", error: null });
+        for (const id of ["call_1", "call_2"]) {
+          const call = CALL({ id });
+          started(peer, call);
+          await ask(ASK());
+          finished(peer, call);
+        }
+        // No call is running: nothing to attribute the ask to.
+        await ask(ASK());
+      });
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withServers({ default: "ask", rules: [MCP_RULE] }),
+        askPermission: asked,
+        judgePermission: vi.fn(),
+        judgeKinds: { mcp },
+      });
+      await session.prompt("go");
+      await session.close();
+      expect(c.answers).toEqual([ACCEPT, ACCEPT, DECLINE]);
+      expect(c.answers[0]).toStrictEqual({ action: "accept", content: null, _meta: null });
+      expect(mcp).toHaveBeenCalledTimes(2);
+      expect(asked).not.toHaveBeenCalled();
+    });
+
+    it("leaves a call the rule does not name, or past a typed ask, to the person", async () => {
+      const other = await run({ rules: [{ ...MCP_RULE, mcp: { server: "m", tool: "other" } }] });
+      expect(other.answers[0]).toEqual(DECLINE);
+      expect(other.mcp).not.toHaveBeenCalled();
+      const restricted = await run({ rules: [MCP_RULE, { match: { titlePattern: "^m: " }, decision: "ask" }] });
+      expect(restricted.answers[0]).toEqual(DECLINE);
+      expect(restricted.mcp).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("whether a cancel ended the turn's commands (#1299)", () => {
