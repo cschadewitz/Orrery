@@ -637,6 +637,12 @@ off or on) is put back before the session reaches the next step. A setting that 
 back, with Claude Code's confirmation of the mode where it gives one, stops the session rather
 than hand it on.
 
+**Across a host-grant restart (#1150).** A session whose Claude Code is restarted after a revoked
+sandbox host grant keeps its live controls. The new Claude Code takes the step's permission mode
+and the MCP servers it turned off back, confirmed by it, or the session ends. A diagnostics read
+while no Claude Code runs starts none. A step's put-back with another Claude Code under it sets
+the step's model, effort, mode and servers on that one.
+
 Each control returns one line in ORCA's own words (for example `model switched to sonnet (was
 default)`) for the run log.
 

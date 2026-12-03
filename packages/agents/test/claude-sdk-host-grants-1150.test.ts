@@ -20,6 +20,9 @@ import { OrcaError, type PermissionRule, type SessionConfigOption } from "@orca/
 import {
   openClaudeSdkSession,
   type AgentSession,
+  type LiveControlScope,
+  type LiveSessionControl,
+  type LiveSessionControls,
   type ClaudeSdkSessionOptions,
   type FileCheckpoints,
   type FileEditObservation,
@@ -432,6 +435,23 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     expect(session.configOptions.map((o) => o.currentValue)).toEqual(["sonnet", "high"]);
   });
 
+  it("offers live controls through the restart, and a step's mode outlives it until its put-back (#1144)", async () => {
+    const { session } = await open({ judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } });
+    const live = session.liveControls!;
+    expect(live.kinds).toContain("permission-mode");
+    const checkpoint = live.checkpoint!();
+    await live.apply({ kind: "permission-mode", mode: "plan" });
+    expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+    configured.splice(0);
+    // The restarted Claude Code runs in the step's mode, not the default a new one starts in.
+    expect((JSON.parse(await say(session, "live")) as { mode: string }).mode).toBe("plan");
+    expect(await launches()).toHaveLength(2);
+    expect((await live.diagnostics()).permissionMode).toBe("plan");
+    const restored = await checkpoint.restore();
+    expect(restored.map((r) => r.kind)).toEqual(["permission-mode"]);
+    expect((JSON.parse(await say(session, "live")) as { mode: string }).mode).toBe("default");
+  });
+
   it("ends the session when the restarted Claude Code cannot take the model back", async () => {
     // Only a resumed Claude Code refuses model and effort changes.
     await writeFile(
@@ -681,5 +701,130 @@ describe("confirming a stopped Claude Code (#1150)", () => {
     expect(await confirmClaudeSdkStopped({ ...base, exited: Promise.reject(new Error("x")), probe: gone })).toBe(false);
     expect(gone).not.toHaveBeenCalled();
     expect(await confirmClaudeSdkStopped({ ...base, pid: undefined, probe: gone })).toBe(false);
+  });
+});
+
+/** Inert live controls: a model, a permission mode and servers turned off, and a checkpoint of them. */
+function inertLive(over: { refuseMode?: boolean } = {}) {
+  const settings = { model: "sonnet", mode: "default", off: new Set<string>() };
+  const applied: LiveSessionControl[] = [];
+  const controls: LiveSessionControls = {
+    kinds: ["model", "permission-mode", "mcp-enabled"],
+    diagnostics: vi.fn(async () => ({
+      model: settings.model,
+      permissionMode: settings.mode,
+      permissionModes: ["default", "plan"],
+      turnRunning: false,
+      models: [],
+      commands: [],
+      mcpServers: [],
+      tasks: [],
+      unavailable: [],
+    })),
+    apply: vi.fn(async (control: LiveSessionControl, scope?: LiveControlScope) => {
+      if (scope && !scope.held()) throw new OrcaError("RUN_STATE", "let go");
+      applied.push(control);
+      if (control.kind === "permission-mode") {
+        if (over.refuseMode) throw new OrcaError("AGENT_PROTOCOL", "refused");
+        settings.mode = control.mode;
+      } else if (control.kind === "mcp-enabled") {
+        if (control.enabled) settings.off.delete(control.server);
+        else settings.off.add(control.server);
+      } else if (control.kind === "model") settings.model = control.model;
+      return { record: `${control.kind} applied` };
+    }),
+    checkpoint: () => {
+      const saved = { ...settings, off: new Set(settings.off) };
+      return {
+        restore: () => {
+          const out = settings.mode !== saved.mode ? [{ kind: "permission-mode" as const, record: "mode back" }] : [];
+          Object.assign(settings, { ...saved, off: new Set(saved.off) });
+          return out;
+        },
+      };
+    },
+  };
+  return { controls, settings, applied };
+}
+
+describe("live controls across a restart, with inert sessions (#1144, #1150)", () => {
+  it("are offered by the wrapped session and reach the Claude Code running now", async () => {
+    const restart = claudeSdkRestartState(false);
+    const firstLive = inertLive();
+    const first = inertSession({ options: [option("model", "sonnet")] });
+    Object.assign(first.session, { liveControls: firstLive.controls });
+    const session = restart.wrap(first.session, async () => inertSession().session);
+    expect(session.liveControls?.kinds).toEqual(["model", "permission-mode", "mcp-enabled"]);
+    await session.liveControls!.apply({ kind: "permission-mode", mode: "plan" });
+    expect(firstLive.settings.mode).toBe("plan");
+    // A step that let go starts nothing and changes nothing.
+    await expect(
+      session.liveControls!.apply({ kind: "permission-mode", mode: "default" }, { held: () => false }),
+    ).rejects.toMatchObject({ code: "RUN_STATE" });
+    expect(firstLive.settings.mode).toBe("plan");
+  });
+
+  it("takes the step's mode and servers to the new Claude Code, reads nothing while it is stopped, and puts them back on it", async () => {
+    const restart = claudeSdkRestartState(false);
+    const firstLive = inertLive();
+    const nextLive = inertLive();
+    const first = inertSession({ options: [option("model", "sonnet")] });
+    const nextOptions = [option("model", "sonnet")];
+    const next = inertSession({ options: nextOptions });
+    Object.assign(first.session, { liveControls: firstLive.controls });
+    Object.assign(next.session, { liveControls: nextLive.controls });
+    (next.session.setConfigOption as ReturnType<typeof vi.fn>).mockImplementation(async (id: string, value: string) => {
+      const o = nextOptions.find((x) => x.id === id)!;
+      (o as { currentValue: string }).currentValue = value;
+      return nextOptions;
+    });
+    const reopen = vi.fn(async () => next.session);
+    const session = restart.wrap(first.session, reopen);
+    const live = session.liveControls!;
+    const checkpoint = live.checkpoint!();
+    await live.apply({ kind: "permission-mode", mode: "plan" });
+    await live.apply({ kind: "mcp-enabled", server: "tools", enabled: false });
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    // A read while no Claude Code runs starts none.
+    await expect(live.diagnostics()).rejects.toMatchObject({ code: "RUN_STATE" });
+    expect(reopen).not.toHaveBeenCalled();
+    await session.prompt("hello");
+    expect(nextLive.settings).toMatchObject({ mode: "plan", off: new Set(["tools"]) });
+    expect((await live.diagnostics()).permissionMode).toBe("plan");
+    // The step's put-back, with another Claude Code under it, sets the step's settings on that one.
+    (nextOptions[0] as { currentValue: string }).currentValue = "opus";
+    const restored = await checkpoint.restore();
+    expect(restored.map((r) => r.kind)).toEqual(["model", "permission-mode", "mcp-enabled"]);
+    expect(restored[0]!.record).toBe("model put back to sonnet (was opus) as its step ended");
+    expect(nextLive.settings).toMatchObject({ mode: "default", off: new Set() });
+    expect(nextOptions[0]!.currentValue).toBe("sonnet");
+  });
+
+  it("ends the session when the new Claude Code does not take the step's mode back", async () => {
+    const restart = claudeSdkRestartState(false);
+    const first = inertSession();
+    Object.assign(first.session, { liveControls: inertLive().controls });
+    const next = inertSession();
+    Object.assign(next.session, { liveControls: inertLive({ refuseMode: true }).controls });
+    const session = restart.wrap(first.session, async () => next.session);
+    await session.liveControls!.apply({ kind: "permission-mode", mode: "plan" });
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    expect(next.close).toHaveBeenCalled();
+    expect(next.prompt).not.toHaveBeenCalled();
+  });
+
+  it("uses the same Claude Code's own checkpoint when no restart came between", async () => {
+    const restart = claudeSdkRestartState(false);
+    const firstLive = inertLive();
+    const first = inertSession();
+    Object.assign(first.session, { liveControls: firstLive.controls });
+    const session = restart.wrap(first.session, async () => inertSession().session);
+    const checkpoint = session.liveControls!.checkpoint!();
+    await session.liveControls!.apply({ kind: "permission-mode", mode: "plan" });
+    expect(await checkpoint.restore()).toEqual([{ kind: "permission-mode", record: "mode back" }]);
+    expect(firstLive.settings.mode).toBe("default");
   });
 });

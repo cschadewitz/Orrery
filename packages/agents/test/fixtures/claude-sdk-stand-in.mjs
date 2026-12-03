@@ -368,7 +368,8 @@ async function turn(text) {
     ...(claim ? { executable: claim, claude_code_path: claim } : {}),
     tools: [],
     model: "stand-in",
-    permissionMode: "default",
+    // The mode it is in, as Claude Code reports it at each turn (#1144).
+    permissionMode: live.mode ?? "default",
   });
   switch (word) {
     case "call": {
