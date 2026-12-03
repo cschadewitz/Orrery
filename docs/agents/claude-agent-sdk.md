@@ -1,7 +1,31 @@
 # Claude through the Claude Agent SDK
 
-> **In progress, on `feature/claude-agent-sdk` only.** Nothing here is in a release, and it does
-> not reach `main` until the release gate (#1132) opens. Tracking: #1153.
+> **Experimental, off by default.** The Claude Agent SDK integration is not officially approved
+> by Anthropic. Use it at your own risk. ACP (`claude-agent-acp`) stays Claude's default route.
+> Tracking: #1153; release gate and default-driver decision: #1132.
+
+## 0. Turn it on
+
+An agent with `driver: claude-agent-sdk` is refused when its session opens, before anything about
+it runs, until you turn the experimental `claude-agent-sdk` feature on in `orca.config.yaml`:
+
+```yaml
+experimental:
+  claude-agent-sdk: true
+```
+
+The desktop app's Config review shows the warning above and asks you to accept it before it
+saves a change that turns the feature on; choosing "Claude through the Claude Agent SDK" in first
+run shows it too and writes this opt-in for you. The daemon names the warning in its log when it
+starts with the feature on.
+
+**Turning it on or off takes a daemon restart.** `experimental` is not one of the settings a
+running daemon reloads: Apply in the desktop app reports that a restart is needed, and the daemon
+keeps the setting it started with until it restarts. So a daemon that started with the feature
+on keeps opening `driver: claude-agent-sdk` sessions after you set it to `false` or remove it, until
+you restart it. `ORCA_EXPERIMENTAL=claude-agent-sdk` in the daemon's environment turns the feature on
+whatever the config says. To turn the route off, set it to `false` or remove it in the config,
+remove `claude-agent-sdk` from `ORCA_EXPERIMENTAL` if it is there, then restart the daemon.
 
 ORCA runs Claude over ACP today, through the `claude-agent-acp` adapter. `driver:
 claude-agent-sdk` is a second, opt-in way: ORCA drives the Claude Agent SDK itself, which lets it

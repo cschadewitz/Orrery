@@ -22,7 +22,8 @@ const GIB = 1024 ** 3;
  * as peak RSS (VmHWM) of `node tools/lint.js` with a 6144 MB heap on a host with no memory limit:
  * 5.2 GiB with one thread, 9.2 GiB with two, 12.3 GiB with three. That is about 1.3 GiB of base
  * cost (covered by RESERVE_BYTES) plus about 4 GiB per thread. At the old 3 GiB, a 12 GiB runner
- * was given three threads and the out-of-memory killer ended them.
+ * was given three threads and the out-of-memory killer ended them. With CI's 4608 MB heap, three
+ * threads peak at 11.1 GiB, about 3.35 GiB each above the base cost, so 4 GiB still holds.
  */
 export const THREAD_BYTES = 4 * GIB;
 /** Left for the main thread, the shell and the runner itself. */

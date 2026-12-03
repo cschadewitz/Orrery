@@ -22,10 +22,48 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function factoryWithSpy() {
+/** The owner's opt-in (`experimental: { claude-agent-sdk: true }`), on unless a test turns it off. */
+function factoryWithSpy(experimental: Record<string, boolean> = { "claude-agent-sdk": true }) {
   const open = vi.fn<(o: OpenSessionOptions) => Promise<AgentSession>>(() => Promise.reject(new Error("ACP opened")));
-  return { open, factory: makeSessionFactory({ configDir: dir, storeDir: ".orca" }, open) };
+  return {
+    open,
+    factory: makeSessionFactory({ configDir: dir, storeDir: ".orca", experimental: () => experimental }, open),
+  };
 }
+
+describe("session factory, driver: claude-agent-sdk, experimental flag off (#1132)", () => {
+  it("refuses the agent with the opt-in and the warning before anything about it runs", async () => {
+    const marker = join(dir, "ran");
+    const claude = join(dir, "claude");
+    await writeFile(claude, `#!/bin/sh\ntouch "${marker}"\n`);
+    await chmod(claude, 0o755);
+    const { open, factory } = factoryWithSpy({});
+    const agent = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: claude });
+    const opened = factory({ host: new LocalHost({ id: "local", type: "local" }), agent, cwd: dir });
+    await expect(opened).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      details: { agentId: "claude", feature: "claude-agent-sdk" },
+    });
+    await expect(opened).rejects.toThrow(/experimental: \{ claude-agent-sdk: true \}/);
+    await expect(opened).rejects.toThrow(/not officially approved by Anthropic\. Use it at your own risk\./);
+    expect(existsSync(marker)).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("opens with ORCA_EXPERIMENTAL naming the flag, as for any experimental flag", async () => {
+    const { factory } = factoryWithSpy({});
+    const agent = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: join(dir, "missing") });
+    vi.stubEnv("ORCA_EXPERIMENTAL", "claude-agent-sdk");
+    try {
+      // Past the flag: the launch checks run and refuse the missing claude instead.
+      await expect(
+        factory({ host: new LocalHost({ id: "local", type: "local" }), agent, cwd: dir }),
+      ).rejects.not.toMatchObject({ details: { feature: "claude-agent-sdk" } });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
 
 describe.runIf(process.platform !== "win32")("session factory, driver: claude-agent-sdk (#1118)", () => {
   it("checks the person's claude and opens a Claude Agent SDK session, without opening ACP", async () => {

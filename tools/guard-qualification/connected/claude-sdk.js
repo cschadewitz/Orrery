@@ -94,8 +94,10 @@ export function claudeSdkConnected(env) {
     await mkdir(join(world.root, "claude-config"), { recursive: true });
     world.orcaRecords ??= new Map();
     const answerer = world.withoutAnswerer ? undefined : askPermission;
-    return factory.makeSessionFactory({ configDir: world.configDir, storeDir: ".orca" }, () =>
-      Promise.reject(new Error("a driver: claude-agent-sdk agent was opened over ACP")),
+    return factory.makeSessionFactory(
+      // The experimental route the receipt covers is turned on, as its owner would (#1132).
+      { configDir: world.configDir, storeDir: ".orca", experimental: () => ({ "claude-agent-sdk": true }) },
+      () => Promise.reject(new Error("a driver: claude-agent-sdk agent was opened over ACP")),
     )({
       host: host ?? new factory.LocalHost({ id: "local", type: "local" }),
       agent: path.agent(world, extraEnv, command),

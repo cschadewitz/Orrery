@@ -301,9 +301,10 @@ jobs:
 
       # Single-threaded whatever the runner's ESLINT_CONCURRENCY says: each ESLint thread
       # builds its own typed-lint program, and a release check is worth more than its speed.
+      # Heap: live heap (about 3.9 GB) plus about 700 MB of headroom, as in ci.yml.
       - name: Lint
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=4608
           ESLINT_CONCURRENCY: "off"
         run: pnpm run lint
 

@@ -40,9 +40,10 @@ second. Peak working set and swap in use during the test step:
 | 16 | 12 GiB | 86 s | 6.6 GiB | none |
 | 20 | 12 GiB | 82 s | 7.4 GiB | none |
 
-Every run passed all tests, and the peak leaves about 4.6 GiB of room under the limit. An
-8 GiB limit also held 20 workers (7.5 GiB peak, no swap). Before the test helper change below, the same runs reached
-the 12 GiB limit and used 1.4 to 5.3 GiB of swap. The cause was the test fixtures. They
+Every run passed all tests, and the peak left about 4.6 GiB of room under that 12 GiB limit.
+The runners' limit is now 16 GiB, raised for lint (below). An 8 GiB limit also held 20 workers
+(7.5 GiB peak, no swap). Before the test helper change below, the same runs reached the 12 GiB
+limit and used 1.4 to 5.3 GiB of swap. The cause was the test fixtures. They
 replaced `fs.readSync` with `vi.spyOn`, which keeps the arguments of every call, buffers
 included, until the spy is restored. The code under test calls `readSync` in a tight
 loop, so each of the 15 scenario test files in `controlled-owned-read`,
@@ -58,6 +59,34 @@ neither did switching coverage off. Those settings do not reach ArrayBuffer memo
 Sampling `process.memoryUsage().arrayBuffers` in each test process does.
 
 Only `check` moves. `changes` and `pick runner` always run on GitHub-hosted runners.
+
+## Lint memory
+
+Typed lint (`pnpm run lint`) builds one TypeScript program from the root `tsconfig.json`,
+and every ESLint thread builds its own copy of it. Memory therefore grows with the thread
+count. Splitting files into separate runs does not reduce it, because each run builds the
+whole program. Measured with `NODE_OPTIONS=--max-old-space-size=4608`, the value `ci.yml`
+and `release-publish.yml` use (#1132):
+
+| Threads | Peak RSS | Lint wall time |
+| --- | --- | --- |
+| 1 | 4.55 GiB | 85 s |
+| 3 | 11.06 GiB | 50 s |
+
+The live heap after a full collection is about 3.9 GB, and the 4608 MB cap leaves about
+700 MB above it. The Claude Agent SDK and MCP SDK types added about 200 MB. At 6144 MB the
+live heap is the same, but V8 collects later: 3 threads peak at 12.3 GiB and finish about
+14 s sooner. At 4096 MB, lint runs out of heap.
+
+The runners have a 16 GiB memory limit and set `ESLINT_CONCURRENCY=3`. `tools/lint.js`
+budgets `THREAD_BYTES` (4 GiB) per thread plus a 1 GiB reserve, so 16 GiB fits 3 threads
+and 12 GiB fits 2. A fourth thread would peak near 14.3 GiB, too close to 16 GiB once the
+runner's own memory is added. The release check lints single-threaded.
+
+If lint memory grows, measure the live heap before raising the cap. Run
+`node --max-old-space-size=6144 --trace-gc node_modules/eslint/bin/eslint.js .` and take the
+largest size after a `Mark-Compact`. Set the cap to that plus about 700 MB, and raise
+`THREAD_BYTES` if a thread's peak RSS passes 4 GiB.
 
 ## Vitest file-order cache
 
