@@ -437,8 +437,27 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         ),
       decisionTimeoutMs,
     );
-  /** The roles each tool use is held to, as the hook found it (#1141); bounded like `workspaceScope`. */
+  /**
+   * The roles each tool use is held to, as the hook or Claude's ask placed it (#1141); bounded
+   * like `workspaceScope`. With roles defined, a use is only ever held to the session agent's
+   * rules alone when one of them positively placed its caller (`UNRESTRICTED`): a use with no
+   * entry here is held to every role's rules.
+   */
   const roleByToolUse = new Map<string, Held>();
+  const UNRESTRICTED: Held = { name: "", roles: [] };
+  const bind = (toolUseId: string | undefined, held: Held | undefined) => {
+    if (!toolUseId || !o.subagents) return;
+    roleByToolUse.delete(toolUseId);
+    while (roleByToolUse.size >= WORKSPACE_SCOPE_LIMIT) roleByToolUse.delete(roleByToolUse.keys().next().value!);
+    roleByToolUse.set(toolUseId, held ?? UNRESTRICTED);
+  };
+  /** The roles a use was bound to; with roles defined and nothing bound, every role. */
+  const boundRoles = (toolUseId: string | undefined): Held | undefined => {
+    if (!o.subagents) return undefined;
+    const held = toolUseId === undefined ? undefined : roleByToolUse.get(toolUseId);
+    if (held === UNRESTRICTED) return undefined;
+    return held ?? { name: CLAUDE_SDK_UNATTRIBUTED, roles: [...o.subagents.roles.values()] };
+  };
   /**
    * The roles a call is held to (#1141): one for a role subagent's call, none for the session
    * agent's own or a known other subagent's, and every role when ORCA cannot place the caller.
@@ -473,7 +492,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     return strictest;
   };
   const record = (call: PolicyCall, toolUseId: string | undefined, decision: string, rule?: PermissionRuleRecord) => {
-    const role = toolUseId ? roleByToolUse.get(toolUseId) : undefined;
+    // A call with roles active and no caller bound to it is logged as unattributed (#1141 review).
+    const role = boundRoles(toolUseId);
     o.onPermission?.({
       ...(toolUseId ? { toolCallId: toolUseId } : {}),
       title: call.title,
@@ -685,11 +705,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const toolUseId = hookInput.tool_use_id;
     // Which role subagent makes this call (#1141), settled first so every record names it.
     const role = roleOf(hookInput.agent_id, hookInput.agent_type);
-    if (toolUseId) {
-      roleByToolUse.delete(toolUseId);
-      while (roleByToolUse.size >= WORKSPACE_SCOPE_LIMIT) roleByToolUse.delete(roleByToolUse.keys().next().value!);
-      if (role) roleByToolUse.set(toolUseId, role);
-    }
+    bind(toolUseId, role);
     const gated = (out: HookJSONOutput, decision: Gated["decision"], rule: string): Gated => ({
       out,
       decision,
@@ -797,13 +813,14 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const parent = o.parentOf(toolUseId);
     // The roles this call is held to (#1141): as the hook found this very call, and from the id
     // Claude Code gives here. Two answers that differ place the caller nowhere: every role.
-    const hooked = roleByToolUse.get(toolUseId);
+    const bound = roleByToolUse.get(toolUseId);
+    const hooked = bound === UNRESTRICTED ? undefined : bound;
     const asked = typeof ctx.agentID === "string" && ctx.agentID !== "" ? roleOf(ctx.agentID, undefined) : hooked;
     const role =
       hooked !== undefined && asked !== undefined && hooked.name !== asked.name
         ? roleOf(undefined, CLAUDE_SDK_UNATTRIBUTED)
         : (asked ?? hooked ?? roleOf(undefined, undefined));
-    if (role) roleByToolUse.set(toolUseId, role);
+    bind(toolUseId, role);
     const reason = claudeLabel(ctx.decisionReason, MAX_CONTEXT);
     const call = describe(toolName, toolInput, {
       ...(parent ? { caller: { parentToolCallId: parent } } : {}),
@@ -1049,7 +1066,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         grantedBy = grant.grantedBy;
       }
     }
-    const role = context?.toolUseId ? roleByToolUse.get(context.toolUseId) : undefined;
+    // Only a use the hook or Claude's ask placed is held to fewer than every role (#1141 review).
+    const role = boundRoles(context?.toolUseId);
     const decide = async (stage: string) => {
       const now = (await explain(policyCall, role)).decision;
       if (now === "deny") return refuse(`${stage}denied`, "ORCA's policy denies it");

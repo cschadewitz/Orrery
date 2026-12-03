@@ -15,8 +15,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PermissionPolicySchema } from "@orca/core";
+import { PermissionPolicySchema, silentLogger } from "@orca/core";
 import {
+  CLAUDE_SDK_UNATTRIBUTED,
+  claudeSdkPermissionBridge,
   openClaudeSdkSession,
   type AgentSession,
   type ClaudeSdkSessionOptions,
@@ -233,5 +235,58 @@ describe("ORCA roles as Claude subagents (#1141)", () => {
     const { session } = await open();
     expect("stopSubagent" in session).toBe(false);
     expect(session.subagentTasks).toEqual([]);
+  });
+});
+
+/**
+ * The MCP relay's final authorization (#1141 review): with roles active, a relayed call no hook
+ * or ask bound to a caller is held to every role's rules too. A fake relay call stands in for
+ * the tool dispatch; nothing is sent to a server.
+ */
+describe("ORCA's MCP relay with role subagents (#1141)", () => {
+  const denyTouch = policy({ rules: [{ match: { titlePattern: "^tools: touch$" }, decision: "deny" }] });
+  const allowAllPolicy = policy({ default: "allow", rules: [] });
+  const relayBridge = (withRoles: boolean) => {
+    const decisions: { decision: string; subagent?: string }[] = [];
+    const bridge = claudeSdkPermissionBridge({
+      agent: { id: "claude-sdk", permissions: allowAllPolicy },
+      sessionId: "sess_x",
+      cwd: ws,
+      liveTurn: () => ({ id: "turn-1", signal: new AbortController().signal }),
+      parentOf: () => undefined,
+      loadPolicy: () => Promise.resolve({ default: "allow", rules: [] }),
+      onPermission: (info) =>
+        decisions.push({ decision: info.decision, ...(info.subagent ? { subagent: info.subagent } : {}) }),
+      ...(withRoles
+        ? {
+            subagents: {
+              roles: new Map([["reviewer", { role: "reviewer", agentId: "review-agent", permissions: denyTouch }]]),
+              taskType: () => undefined,
+              roleRunning: () => false,
+            },
+          }
+        : {}),
+      logger: silentLogger,
+    });
+    const call = { server: "tools", method: "tools/call" as const, tool: "touch", arguments: {} };
+    return { bridge, call, decisions };
+  };
+
+  it("holds a relayed call with no bound caller to every role's rules, and logs it unattributed", async () => {
+    const { bridge, call, decisions } = relayBridge(true);
+    const signal = new AbortController().signal;
+    await expect(bridge.authorizeMcp(call, signal, { toolUseId: "toolu_unbound" })).rejects.toThrow(/policy denies/);
+    await expect(bridge.authorizeMcp(call, signal)).rejects.toThrow(/policy denies/);
+    expect(decisions).toEqual([
+      { decision: "mcp:denied", subagent: CLAUDE_SDK_UNATTRIBUTED },
+      { decision: "mcp:denied", subagent: CLAUDE_SDK_UNATTRIBUTED },
+    ]);
+  });
+
+  it("allows the same relayed call when the session has no roles", async () => {
+    const { bridge, call, decisions } = relayBridge(false);
+    const dispatch = await bridge.authorizeMcp(call, new AbortController().signal, { toolUseId: "toolu_unbound" });
+    expect(() => dispatch.dispatch()).not.toThrow();
+    expect(decisions).toEqual([{ decision: "mcp:allow" }]);
   });
 });
