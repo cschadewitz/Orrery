@@ -45,7 +45,7 @@ export function codexAppServerSessionOptions(
   // outside Codex's sandbox, so it is not admitted for a step: nothing on this route invokes
   // the callback, and it is not carried. Codex's own reads and writes run inside its sandbox.
   if (options.authorizeCapabilityDelivery !== undefined) throw refuse("capability delivery");
-  // The driver's judge advises on commands and may allow a network access once (#1184); the rest is #1185-#1188.
+  // The driver's judge advises on commands and on network access (#1184); the rest is #1185-#1188.
   if (options.judgeKinds?.edit || options.judgeKinds?.mcp) throw refuse("a judge for edits or MCP calls", "#1187");
   const protectedPaths = options.protectedPaths;
   return {
@@ -78,7 +78,7 @@ export function codexAppServerSessionOptions(
       ? {
           judgeKinds: {
             ...(options.judgeKinds.command ? { command: options.judgeKinds.command } : {}),
-            // The network access a command ask carries, allowed once by host (#1184).
+            // Advice on the network access a command ask carries, by host (#1184).
             ...(options.judgeKinds.network ? { network: options.judgeKinds.network } : {}),
           },
         }

@@ -204,9 +204,9 @@ export interface OpenCodexAppServerSessionOptions {
   /**
    * The experimental classes this route reads, each used only alongside `judgePermission`:
    * - `command`: advice on a command ask; a person answers.
-   * - `network`: the network access a command ask carries (#1184): a judged rule with `network` may allow that one
-   *   access once, by host and protocol. Codex is answered `accept` for that ask, never the host amendment it
-   *   proposes, so its next access asks again. The command itself is never allowed by a judge.
+   * - `network`: advice on the network access a command ask carries (#1184), by host and protocol, when the command
+   *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and ORCA never accepts
+   *   the host amendment Codex proposes.
    */
   judgeKinds?: { command?: JudgePermission | undefined; network?: JudgePermission | undefined };
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
