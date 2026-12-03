@@ -26,12 +26,14 @@ const KIND_FLAGS: Record<Exclude<JudgeKind, "reads">, string> = {
   edits: "edits",
   mcpCalls: "mcp-calls",
   commands: "commands",
+  networkHosts: "network-hosts",
 };
 const KIND_WORDS: Record<JudgeKind, string> = {
   reads: "reads and searches",
   edits: "edits (advice only)",
   mcpCalls: "MCP tool calls",
   commands: "commands (advice only)",
+  networkHosts: "network hosts",
 };
 
 const BUDGET_UNSUPPORTED: Record<string, string> = {

@@ -156,6 +156,11 @@ const CLASS_NOTES: Readonly<Record<Exclude<PlainRuleActionClass, "read">, string
   command:
     "The action is a shell command the agent describes in `command`. Your answer is shown to the user as advice; " +
     "decide only whether the criterion covers this exact command.",
+  network:
+    "The action is one network access an agent asks for: `network.host` names the host and `network.protocol` the " +
+    "protocol. Nothing else about the access is known: not the path, the data sent, or the command it is for. " +
+    "Answer covered only when the criterion is about which hosts may be reached. If it depends on anything not " +
+    "shown, answer unsure with criterion-ambiguous.",
 });
 
 /** The system prompt for one class: the first rollout's for `read`, and for the others its schema and note. */
