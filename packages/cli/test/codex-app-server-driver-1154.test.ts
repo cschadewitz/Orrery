@@ -100,12 +100,22 @@ describe("every entry point refuses the session before anything starts", () => {
     expect(spawned).not.toHaveBeenCalled();
   });
 
-  it("the session factory, on another machine: local only for now", async () => {
+  it("the session factory, on an SSH host: refused until qualified, as on this machine (#1166)", async () => {
     const open = vi.fn();
     const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
     const ssh = new LocalHost({ id: "box", type: "ssh" } as never);
     await expect(factory({ host: ssh, agent: codex(), cwd: root })).rejects.toThrow(
-      /runs on ssh host box, and the driver runs only on ORCA's own machine for now \(#1166\)/,
+      /the route is not qualified yet \(#1165\)/,
+    );
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("the session factory, on any other host: refused", async () => {
+    const open = vi.fn();
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const other = new LocalHost({ id: "pod", type: "kubernetes" } as never);
+    await expect(factory({ host: other, agent: codex(), cwd: root })).rejects.toThrow(
+      /runs on kubernetes host pod, and the driver runs only on ORCA's own machine or an SSH host/,
     );
     expect(open).not.toHaveBeenCalled();
   });

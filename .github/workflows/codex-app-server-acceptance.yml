@@ -24,10 +24,13 @@ on:
       - packages/agents/src/codex-app-server-account.ts
       - packages/agents/src/codex-app-server-asks.ts
       - packages/agents/src/codex-app-server-mcp.ts
+      - packages/agents/src/codex-app-server-remote.ts
+      - packages/agents/src/hosts/ssh-host.ts
       - packages/agents/src/codex-image.ts
       - packages/agents/src/permissions.ts
       - packages/cli/src/codex-app-server-factory.ts
       - packages/cli/test/codex-app-server-installed-evidence-1165.test.ts
+      - packages/cli/test/codex-app-server-ssh-real-1166.test.ts
       - packages/cli/test/codex-model-stand-in.ts
       - packages/cli/test/codex-app-server-wire.ts
       - .github/workflows/codex-app-server-acceptance.yml
@@ -95,6 +98,26 @@ jobs:
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/acceptance.json"
+
+      # The same pinned Codex on an SSH host (#1166), over a real loopback sshd and the default
+      # `bash -lc` remote shell: the host checks the Codex package against ORCA's pins and binds
+      # the process it starts to it, a scripted turn runs, and close leaves nothing running there.
+      # Required here, so a missing or broken sshd fails.
+      - name: Install sshd
+        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+      - name: Run the SSH host case over a real sshd (#1166)
+        shell: bash
+        env:
+          ORCA_REQUIRE_SSHD: "1"
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/codex-app-server-ssh-real-1166.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/ssh.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected the SSH host case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/ssh.json"
 
       # The suite writes its record however the run ends; an incomplete one names what it lacks.
       - name: Show the evidence summary

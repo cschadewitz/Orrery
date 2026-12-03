@@ -36,7 +36,8 @@ guard. To use Codex today, use the ACP adapter (`codex-acp`) with no `driver`.
 - **Your own `codex login`.** ORCA never signs in, never refreshes a token and never reads
   Codex's credential files. Run `codex login` yourself. A Codex that reports no login is
   refused with "run `codex login`".
-- **ORCA's own machine.** The driver runs only on the daemon's host for now (#1166).
+- **ORCA's own machine, or an SSH host.** On an `ssh` host (#1166) see
+  [On an SSH host](#on-an-ssh-host). No other host type runs the driver.
 
 ```yaml
 agents:
@@ -107,6 +108,82 @@ signed in.
   tools with the thread: a resumed thread has the ones its first session declared, and ORCA
   refuses a call its own session did not admit. Codex's own shell reads still run in its
   sandbox, unasked.
+
+## On an SSH host
+
+An agent with this driver can name a `type: ssh` host (#1166). ORCA's driver stays in the
+daemon. Only `codex app-server` runs on that machine, started over the host's own SSH settings
+(identity file, port, login shell) the way the ACP route starts an agent there. Its protocol
+travels on the connection's stdin and stdout. It runs as your own login on that machine, with
+the Codex, `CODEX_HOME` and `codex login` found there. A Codex that is not signed in there is
+refused with "run `codex login`", as on ORCA's own machine.
+
+What the host needs: Linux, bash as the remote shell (the default `bash -lc`), `flock`
+(util-linux) and coreutils. A host without them is refused before Codex starts. `namei`
+(util-linux) is needed when a `bwrap` is on Codex's `PATH` there.
+
+**The same pins, checked there.** Before anything starts, the remote shell finds `command` on
+its login `PATH` and resolves it to the file itself. It then reports to ORCA:
+
+- that file's SHA-256 and inode;
+- the digest of each package file ORCA pins;
+- whether each `bwrap` on Codex's `PATH` there is root's alone;
+- the machine (`uname`).
+
+ORCA compares the report with the pins for that machine. On a mismatch nothing starts, and the
+refusal names the host. Otherwise the shell starts exactly the file it checked. Once that
+process runs, the shell checks `/proc/<pid>/exe` for the same inode and digest, and kills the
+process otherwise, before ORCA sends it anything. These are that host's own reports. They bind
+what runs to what was checked there. They are no defence against your account on that machine.
+
+**Nothing left running there.** Every process of a launch carries a marker in its environment,
+and a supervisor on the host keeps the launch's state under a lock in
+`~/.cache/orca/codex-app-server/`. ORCA sends a heartbeat. When it stops arriving, or ORCA's input
+ends, the host stops the launch by itself. Whenever the connection ends, ORCA also stops the
+launch over a new SSH connection, and counts Codex gone only once the host confirms that no
+marked process runs. A stop that cannot be confirmed (the host unreachable, say) ends the
+session, and is reported as `remote-cleanup-unconfirmed`.
+
+**Values stay out of argument lists.** ORCA writes the agent's `env` to the connection's stdin,
+and the remote shell sets it with shell builtins before Codex starts. No value appears in a
+process's arguments on either machine.
+
+Refused on an SSH host, before ssh runs:
+
+- **ORCA's pre-tool hook** (`nativeToolHook: experimental`). ORCA admits it against a process on
+  its own machine.
+- **Secret references** in `env` or in an MCP server's `env`. Set those values in the Codex
+  login's own environment there instead.
+
+**ORCA's protected files stay out of reach.** A session that can write (`workspace-write`) must
+show that its writable roots there (the working directory, that machine's `/tmp` and `$TMPDIR`)
+are apart from ORCA's own protected files, or it is refused:
+
+- When the host runs on ORCA's own kernel in ORCA's own mount namespace (an SSH login to the same
+  machine), paths mean the same files on both ends. The roots are then checked against the
+  protected paths exactly as on ORCA's own machine.
+- **Not supported yet: a session that can write on another machine.** When the host runs another
+  kernel, ORCA has no trusted evidence of where that machine's storage lives. A file system type
+  the host reports, or its mount table, does not show that a disk is not also mounted on ORCA's
+  machine (an iSCSI or shared block device, a VM's disk image on ORCA's own file system, a bind
+  of a network share). So ORCA refuses it rather than guess.
+- Anything else is refused too: the same kernel in another mount namespace (a container), or a
+  daemon that cannot read its own kernel and mount namespace (on Windows or macOS today).
+
+A `read-only` session writes nothing, so it runs on any qualified SSH host.
+
+```yaml
+hosts:
+  - id: build-box
+    type: ssh
+    host: build-box.example
+    user: you
+agents:
+  - id: codex
+    command: /home/you/.local/share/orca-agents/codex/0.171.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+    driver: codex-app-server
+    hostId: build-box
+```
 
 ## What it does not fix
 

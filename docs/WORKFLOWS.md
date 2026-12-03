@@ -525,7 +525,7 @@ Codex that needs a login and reports none is to be refused with "run `codex logi
 
 **Every session that asks for it is refused today**, before anything starts: the session driver
 exists and answers Codex's asks through ORCA's policy, but the route is not qualified yet
-(#1165), it runs only on ORCA's own machine (#1166), and config rejects it on an
+(#1165), it runs only on ORCA's own machine or an SSH host (#1166), and config rejects it on an
 `orca-daemon` agent and together with `nativeToolHook` or `codexExecGate`. The factory's
 options for it are mapped and tested: a session gets ORCA's permission files and protected
 paths, its answerer, judge advice on commands, resume and the run's secrets (each
