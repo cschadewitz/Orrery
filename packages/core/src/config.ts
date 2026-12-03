@@ -18,6 +18,28 @@ import {
   validateSecretReferences,
 } from "./model/agent.js";
 import { RiskMatrixInputSchema, SchedulingPolicySchema } from "./model/plan.js";
+import { FEATURES } from "./features.js";
+
+/**
+ * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
+ * by flag name: `experimental: { claude-agent-sdk: true }`. Each is off unless set to `true` here.
+ * A name that is not an experimental flag is refused, so a typo or an incubating flag (which only a
+ * developer's environment turns on) fails loudly instead of reading as on.
+ */
+export const ExperimentalOptInsSchema = z.record(
+  z.string().superRefine((name, ctx) => {
+    const flag = FEATURES.find((candidate) => candidate.name === name);
+    if (flag?.stage === "experimental" || flag?.stage === "stable") return;
+    const known = FEATURES.filter((candidate) => candidate.stage === "experimental").map((candidate) => candidate.name);
+    ctx.addIssue({
+      code: "custom",
+      message: flag
+        ? `"${name}" is ${flag.stage}, not experimental: it cannot be turned on from configuration`
+        : `"${name}" is not an experimental feature; known: ${known.join(", ") || "none"}`,
+    });
+  }),
+  z.boolean(),
+);
 
 export const WorkspaceProviderConfigSchema = z.discriminatedUnion("provider", [
   /** Use `root` (or the current directory) as-is for every run. */
@@ -209,6 +231,14 @@ export const OrcaConfigSchema = z
     humanInput: HumanInputConfigSchema.default({ mode: "pause" }),
     /** Plugin module specifiers (ESM) loaded at startup; see docs/EXTENSIBILITY.md. */
     plugins: z.array(z.string()).default([]),
+    /**
+     * Opt-ins to experimental features, by flag name, each off unless `true` (`ExperimentalOptInsSchema`).
+     * `claude-agent-sdk` lets agents with `driver: claude-agent-sdk` run; that integration is not
+     * officially approved by Anthropic and is used at your own risk. `codex-app-server` lets agents
+     * with `driver: codex-app-server` run. Read when each session opens, so an applied edit reaches
+     * the next session.
+     */
+    experimental: ExperimentalOptInsSchema.optional(),
     /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
     memory: z
       .object({

@@ -62,6 +62,14 @@ export {
 export type { PermissionPolicyFile, RecordedPermissionRule } from "@orca/core/schemas";
 
 /**
+ * Experimental opt-ins (`experimental:` in the config, packages/core/src/features.ts): the flags a
+ * candidate turns on that carry a warning, which an editor shows and has the person confirm before
+ * saving. Re-exported so a renderer reads the same list the daemon enforces.
+ */
+export { experimentalWarningsTurnedOn, featureWarning } from "@orca/core/schemas";
+export type { FeatureFlag } from "@orca/core/schemas";
+
+/**
  * The ten ACP tool kinds and the three decisions, as arrays rather than as a type.
  *
  * A form that edits a permission rule has to *draw* the choices, and a renderer may not
