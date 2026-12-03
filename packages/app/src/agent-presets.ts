@@ -47,13 +47,26 @@ export interface AgentDeviceSignIn {
    * the confirmation.
    */
   profile: { field: string; variable: string };
+  /**
+   * The field naming the executable the sign-in runs, when that is not the launch command:
+   * Codex launches its ACP adapter, but signs in with the Codex the adapter runs. Absent: the
+   * launch command itself (Copilot CLI). Either way, only a build that hashes to the pin runs.
+   */
+  program?: { field: string };
+  /**
+   * The sign-in clears what the profile already holds before it starts (Codex's `login` signs
+   * out first), so a cancelled or failed one would sign out an existing profile. The app then
+   * signs in only to an empty profile, and the person replaces an existing sign-in themselves.
+   */
+  emptyProfile?: true;
   /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
   origins: readonly string[];
   /**
    * The SHA-256 of the builds ORCA verified, by `<platform>-<arch>`. Main runs only a copy of
    * the executable that hashes to the one for this platform, so an agent ORCA has not pinned is
    * signed in by the person, never from the app (Copilot CLI's pin, the same as
-   * `COPILOT_CLI_VERIFIED_BUILDS` in @orca/agents, held to it by a test).
+   * `COPILOT_CLI_VERIFIED_BUILDS` in @orca/agents; Codex's, the image in
+   * `CODEX_HOOK_VERIFIED_PAIRS`; each held to it by a test).
    */
   verifiedSha256: Readonly<Record<string, string>>;
 }
@@ -158,10 +171,49 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     absoluteCommand: false,
     commandHelp: "The adapter on the daemon's PATH, or its absolute path.",
     install: "npm install -g @agentclientprotocol/codex-acp@2.9.0 @openai/codex@0.171.0",
-    fields: [],
-    signIn: () => "codex login",
+    fields: [
+      {
+        key: "CODEX_HOME",
+        label: "Codex home",
+        help: "A directory only ORCA's Codex uses, private to you, where Codex keeps its sign-in. Leave empty to use your own ~/.codex. To sign in from the app, give a new empty folder.",
+        kind: "path",
+        required: false,
+        placeholder: "/home/you/.local/share/orca-agents/codex-home",
+      },
+      {
+        key: "CODEX_PATH",
+        label: "Codex executable",
+        help: "The absolute path to the Codex 0.171.0 executable the adapter runs (in @openai/codex-linux-x64, vendor/x86_64-unknown-linux-musl/bin/codex). Leave empty for the one the adapter finds. Needed to sign in from the app.",
+        kind: "path",
+        required: false,
+        placeholder: "/path/to/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
+      },
+    ],
+    signIn: (_command, values) =>
+      values.CODEX_HOME?.trim() ? `CODEX_HOME=${shellWord(values.CODEX_HOME.trim())} codex login` : "codex login",
+    deviceSignIn: {
+      // Credentials in the home's auth.json, whatever another config layer says, so the only
+      // sign-in Codex clears first is one the empty home cannot hold.
+      args: ["-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"],
+      profile: { field: "CODEX_HOME", variable: "CODEX_HOME" },
+      program: { field: "CODEX_PATH" },
+      emptyProfile: true,
+      origins: ["https://auth.openai.com"],
+      verifiedSha256: {
+        // @openai/codex-linux-x64@0.171.0, vendor/x86_64-unknown-linux-musl/bin/codex.
+        "linux-x64": "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0",
+      },
+    },
     roles: ["builder", "reviewer"],
-    launch: (command) => ({ command, args: [], env: {} }),
+    launch: (command, values) => ({
+      command,
+      args: [],
+      env: withOptional(
+        withOptional({}, "CODEX_HOME", values.CODEX_HOME?.trim() || undefined),
+        "CODEX_PATH",
+        values.CODEX_PATH?.trim() || undefined,
+      ),
+    }),
   },
   {
     kind: "gemini",
@@ -466,6 +518,20 @@ export function agentChoiceProblems(
       problems.push(`${field.label} must be a secret's id, not a key.`);
   }
   return problems;
+}
+
+/**
+ * What is missing before the app can run `preset`'s own sign-in, beyond what saving needs: a
+ * field that is optional for the launch (Codex's home and executable) is needed to sign in from
+ * the app, since main runs only a named, pinned executable and writes only to a named profile.
+ */
+export function deviceSignInProblems(preset: AgentPreset, values: Readonly<Record<string, string>>): string[] {
+  const device = preset.deviceSignIn;
+  if (!device) return [];
+  const keys = [device.program?.field, device.profile.field].filter((key): key is string => key !== undefined);
+  return preset.fields
+    .filter((field) => keys.includes(field.key) && !field.required && !values[field.key]?.trim())
+    .map((field) => `${field.label} is needed to sign in from the app.`);
 }
 
 function absolute(path: string): boolean {

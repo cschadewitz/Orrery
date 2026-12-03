@@ -23,6 +23,7 @@ import { AGENT_DETECT_PRESETS, AGENT_DETECT_PRESET_IDS, type AgentDetectPreset }
 import {
   AGENT_PRESETS,
   agentChoiceProblems,
+  deviceSignInProblems,
   agentEntry,
   agentPreset,
   type AgentPreset,
@@ -743,7 +744,9 @@ function DeviceSignIn({
   );
   if (!bridge?.signIn) return null;
   // The same checks main makes before it starts anything.
-  const problems = agentChoiceProblems(preset, { id: preset.agentId, command, values, roles: [] }, []);
+  // What only the sign-in needs (Codex: its home and executable, optional for the launch) is said.
+  const needs = deviceSignInProblems(preset, values);
+  const problems = [...agentChoiceProblems(preset, { id: preset.agentId, command, values, roles: [] }, []), ...needs];
 
   const start = async () => {
     const mine = ++run.current;
@@ -854,6 +857,11 @@ function DeviceSignIn({
             <Text style="caption" as="p" className="orca-connect__note">
               Runs {label}&apos;s own sign-in on this computer and shows its code. {label} keeps what it signs in with;
               the app stores none of it.
+            </Text>
+          )}
+          {state.phase === "idle" && needs.length > 0 && (
+            <Text style="caption" as="p" className="orca-connect__note">
+              {needs.join(" ")}
             </Text>
           )}
         </>

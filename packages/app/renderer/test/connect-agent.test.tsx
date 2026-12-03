@@ -593,13 +593,45 @@ describe("Connect an agent: signing in from the app (#1372)", () => {
     const start = within(panel()).getByRole("button", { name: "Sign in to GitHub Copilot CLI" });
     expect(start.getAttribute("aria-disabled")).toBe("true");
     expect(start.getAttribute("title")).toMatch(/absolute path/);
-    // Neither Claude Code nor Codex has a build ORCA verified: the person signs them in.
-    for (const agent of [/Claude Code/, /^Codex/]) {
-      fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
-      fireEvent.click(within(panel()).getByRole("radio", { name: agent }));
-      next();
-      expect(within(panel()).queryByRole("group", { name: /Sign in to/ })).toBeNull();
-      expect(within(panel()).getByText("Then sign in yourself")).toBeTruthy();
-    }
+    // Claude Code has no build ORCA verified: the person signs it in.
+    fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(panel()).getByRole("radio", { name: /Claude Code/ }));
+    next();
+    expect(within(panel()).queryByRole("group", { name: /Sign in to/ })).toBeNull();
+    expect(within(panel()).getByText("Then sign in yourself")).toBeTruthy();
+  });
+
+  it("signs Codex in with its own executable and home, and says it needs both first", async () => {
+    studio.current = fakeStudio().port;
+    mount({ detect: async ({ command }) => ({ ok: true, result: { state: "found", path: command } }) });
+    const bridge = signInBridge();
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /^Codex/ }));
+    next();
+    const start = () => within(panel()).getByRole("button", { name: "Sign in to Codex" });
+    // Optional for the launch, needed to sign in from the app: the button says why it waits.
+    expect(start().getAttribute("aria-disabled")).toBe("true");
+    expect(
+      within(panel()).getByText(
+        "Codex home is needed to sign in from the app. Codex executable is needed to sign in from the app.",
+      ),
+    ).toBeTruthy();
+    expect(within(panel()).getByText("codex login")).toBeTruthy();
+    const CODEX = "/opt/codex/vendor/x86_64-unknown-linux-musl/bin/codex";
+    const HOME = "/home/me/.local/share/orca-agents/codex-home";
+    fireEvent.change(within(panel()).getByLabelText(/Codex executable/), { target: { value: CODEX } });
+    fireEvent.change(within(panel()).getByLabelText(/Codex home/), { target: { value: HOME } });
+    // The command to copy signs in to the same home.
+    expect(within(panel()).getByText(`CODEX_HOME=${HOME} codex login`)).toBeTruthy();
+    expect(within(panel()).getByText("Or sign in yourself")).toBeTruthy();
+    fireEvent.click(start());
+    expect(bridge.calls).toEqual([
+      { kind: "codex", command: "codex-acp", values: { CODEX_PATH: CODEX, CODEX_HOME: HOME } },
+    ]);
+    bridge.prompt({ agent: "codex", host: "auth.openai.com", code: "ABCD-EFGHI" });
+    expect(within(panel()).getByLabelText("Sign-in code").textContent).toBe("ABCD-EFGHI");
+    expect(within(panel()).getByText("auth.openai.com")).toBeTruthy();
+    await bridge.finish({ ok: true, result: null });
+    expect(within(panel()).getByText("Codex is signed in. Save and test checks the connection.")).toBeTruthy();
   });
 });

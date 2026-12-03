@@ -2,7 +2,7 @@
  * A local agent's own device-code sign-in, run from "Connect an agent" (#1372), against
  * stand-in executables:
  * - what the renderer sends cannot make main run anything: only a preset with a device sign-in
- *   (Codex has none: no build is pinned), only its own fields, only a pinned build, only after
+ *   (Copilot CLI, and Codex with the Codex its adapter runs), only its own fields, only a pinned build, only after
  *   the person's confirmation of that very executable, and then only a private copy whose own
  *   bytes hash to the pin, so a file changed after the check is refused;
  * - the profile the sign-in writes to is named in the confirmation, must be an existing private
@@ -130,14 +130,23 @@ describe("what the renderer sends", () => {
       undefined,
       "codex",
       { kind: "claude", command: "claude-agent-acp" },
-      // Codex has no build ORCA verified, so it is signed in by the person.
-      { kind: "codex", command: "codex-acp" },
       { kind: "custom", command: "/bin/sh" },
       { kind: "copilot", command: 42 },
       { kind: "copilot", command: "/c\0" },
       { kind: "copilot", command: "x".repeat(4097) },
     ])
       expect(parseLocalSignInRequest(params)).toEqual({ refused: "This agent cannot be signed in from the app." });
+    expect(
+      parseLocalSignInRequest({
+        kind: "codex",
+        command: "codex-acp",
+        values: { CODEX_HOME: "/h", CODEX_PATH: "/x/codex", PATH: "/evil" },
+      }),
+    ).toEqual({
+      preset: agentPreset("codex"),
+      command: "codex-acp",
+      values: { CODEX_HOME: "/h", CODEX_PATH: "/x/codex" },
+    });
     expect(parseLocalSignInRequest({ kind: "copilot", command: "/c", values: { COPILOT_HOME: ["/h"] } })).toEqual({
       refused: "Copilot profile is not a usable value.",
     });
@@ -356,6 +365,169 @@ describe.runIf(posix)("local agent sign-in", () => {
     // The verified copy ran, not the file at the path the person confirmed, and it is gone.
     const ranFrom = (await readFile(join(request.values.COPILOT_HOME, "ran-from"), "utf8")).trim();
     expect(ranFrom.startsWith(`${stageRoot}/`)).toBe(true);
+    expect(await staged()).toBe(0);
+  });
+
+  it("signs Codex in with the pinned Codex its home names, never the adapter it launches", async () => {
+    const adapterRan = join(dir, "codex-acp-ran");
+    const adapter = await script("codex-acp", `touch '${adapterRan}'`);
+    const codex = await script(
+      "codex",
+      [
+        'echo "$@" > "$CODEX_HOME/args"',
+        'echo "$0" > "$CODEX_HOME/ran-from"',
+        'echo "1. Open this link in your browser and sign in to your account"',
+        'echo "   https://auth.openai.com/codex/device"',
+        'echo "2. Enter this one-time code (expires in 15 minutes)"',
+        'echo "   ABCD-EFGHI"',
+        "sleep 0.3",
+        "exit 0",
+      ].join("\n"),
+    );
+    const real = agentPreset("codex");
+    const preset = {
+      ...real,
+      deviceSignIn: { ...real.deviceSignIn!, verifiedSha256: { "linux-x64": await sha256(codex) } },
+    };
+    const home = await mkdtemp(join(dir, "codex-home-"));
+    const prompts: unknown[] = [];
+    const opts = options();
+    await signInLocalAgent(
+      { preset, command: adapter, values: { CODEX_HOME: home, CODEX_PATH: codex } },
+      (prompt) => prompts.push(prompt),
+      new AbortController().signal,
+      opts,
+    );
+    expect(opts.plans).toEqual([
+      {
+        label: "Codex",
+        program: codex,
+        args: ["-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"],
+        profile: { variable: "CODEX_HOME", path: home },
+      },
+    ]);
+    expect(prompts.at(-1)).toEqual({ url: "https://auth.openai.com/codex/device", code: "ABCD-EFGHI" });
+    expect((await readFile(join(home, "args"), "utf8")).trim()).toBe(
+      '-c cli_auth_credentials_store="file" login --device-auth',
+    );
+    expect((await readFile(join(home, "ran-from"), "utf8")).trim().startsWith(`${stageRoot}/`)).toBe(true);
+    await expect(readFile(adapterRan)).rejects.toThrow();
+    expect(await staged()).toBe(0);
+
+    // Without its executable or home it is not started, nor when the executable is not the pin.
+    const confirm = vi.fn(async () => true);
+    const spawn = vi.fn();
+    const signal = new AbortController().signal;
+    await expect(
+      signInLocalAgent(
+        { preset, command: adapter, values: { CODEX_HOME: home } },
+        () => {},
+        signal,
+        options({ confirm, spawn }),
+      ),
+    ).rejects.toThrow("Codex executable is needed to sign in from the app.");
+    await expect(
+      signInLocalAgent(
+        { preset, command: adapter, values: { CODEX_PATH: codex } },
+        () => {},
+        signal,
+        options({ confirm, spawn }),
+      ),
+    ).rejects.toThrow("Codex home is needed to sign in from the app.");
+    await expect(
+      signInLocalAgent(
+        { preset: real, command: adapter, values: { CODEX_HOME: home, CODEX_PATH: codex } },
+        () => {},
+        signal,
+        options({ confirm, spawn }),
+      ),
+    ).rejects.toThrow(/is not the Codex build ORCA verified/);
+    // Only Linux x64 is pinned.
+    await expect(
+      signInLocalAgent(
+        { preset, command: adapter, values: { CODEX_HOME: home, CODEX_PATH: codex } },
+        () => {},
+        signal,
+        options({ confirm, spawn, platform: "darwin", arch: "arm64" }),
+      ),
+    ).rejects.toThrow(/is not the Codex build ORCA verified/);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("signs Codex in only to an empty home, so a cancelled or failed sign-in signs nothing out", async () => {
+    // As Codex's own login does, the stand-in signs out the home first, then waits or fails.
+    const codex = await script(
+      "codex-signs-out",
+      [
+        'rm -f "$CODEX_HOME/auth.json"',
+        'echo "https://auth.openai.com/codex/device"',
+        'echo "WXYZ-ABCDE"',
+        '[ "$FAIL" = 1 ] && exit 1',
+        "sleep 30",
+      ].join("\n"),
+    );
+    const real = agentPreset("codex");
+    const preset = {
+      ...real,
+      deviceSignIn: { ...real.deviceSignIn!, verifiedSha256: { "linux-x64": await sha256(codex) } },
+    };
+    const request = (home: string) => ({
+      preset,
+      command: "codex-acp",
+      values: { CODEX_HOME: home, CODEX_PATH: codex },
+    });
+    const signedIn = '{"auth_mode":"chatgpt"}';
+
+    // An existing sign-in, or anything else in the home: refused before asking, nothing runs.
+    const confirm = vi.fn(async () => true);
+    const spawn = vi.fn();
+    const existing = await mkdtemp(join(dir, "codex-signed-in-"));
+    await writeFile(join(existing, "auth.json"), signedIn);
+    const other = await mkdtemp(join(dir, "codex-configured-"));
+    await writeFile(join(other, "config.toml"), "");
+    for (const home of [existing, other])
+      await expect(
+        signInLocalAgent(request(home), () => {}, new AbortController().signal, options({ confirm, spawn })),
+      ).rejects.toThrow(/is not empty\. Its sign-in starts by signing out whatever the folder holds/);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await readFile(join(existing, "auth.json"), "utf8")).toBe(signedIn);
+
+    // A sign-in that appears while the person decides is refused right before the spawn.
+    const filled = await mkdtemp(join(dir, "codex-filled-"));
+    await expect(
+      signInLocalAgent(
+        request(filled),
+        () => {},
+        new AbortController().signal,
+        options({
+          spawn,
+          confirm: async () => {
+            await writeFile(join(filled, "auth.json"), signedIn);
+            return true;
+          },
+        }),
+      ),
+    ).rejects.toThrow(/changed after it was checked/);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await readFile(join(filled, "auth.json"), "utf8")).toBe(signedIn);
+
+    // On an empty home, cancelling or a failure leaves it as it was: nothing to sign out.
+    const fresh = await mkdtemp(join(dir, "codex-fresh-"));
+    const controller = new AbortController();
+    await expect(
+      signInLocalAgent(request(fresh), () => controller.abort(), controller.signal, options({ graceMs: 100 })),
+    ).rejects.toThrow(/sign-in was cancelled/);
+    process.env.FAIL = "1";
+    try {
+      await expect(signInLocalAgent(request(fresh), () => {}, new AbortController().signal, options())).rejects.toThrow(
+        /Codex was not signed in/,
+      );
+    } finally {
+      delete process.env.FAIL;
+    }
+    expect(await readdir(fresh)).toEqual([]);
     expect(await staged()).toBe(0);
   });
 

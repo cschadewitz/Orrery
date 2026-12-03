@@ -2,14 +2,15 @@
  * #1372 on the installed package: in **Connect an agent**, only an agent build ORCA verified is
  * signed in from the app, and nothing else is run.
  *
- * - Codex has no verified build, so it offers no in-app sign-in: its sign-in command is there to
- *   copy, and it still connects (the connection test passes).
  * - A GitHub Copilot CLI that is not the pinned build is refused before the person is asked:
  *   no confirmation dialog, and the executable never runs.
+ * - Codex's in-app sign-in waits for its home and executable, then refuses a Codex that is not
+ *   the pinned build in the same way; its command to copy names that home, and Codex still
+ *   connects with both given (the connection test passes).
  *
  * Codex needs an account, so `codex-acp` here starts ORCA's scripted ACP agent. The pinned
- * Copilot build cannot be stood in for (its SHA-256 is the check), so the sign-in that does run
- * is covered by the unit tests against real processes (`test/local-agent-sign-in.test.ts`).
+ * builds cannot be stood in for (their SHA-256 is the check), so the sign-in that does run is
+ * covered by the unit tests against real processes (`test/local-agent-sign-in.test.ts`).
  */
 import { test, expect } from "@playwright/test";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -53,6 +54,15 @@ test("signs in from the app only a verified build, and Codex still connects", as
     [`echo $$ >> '${ran}'`, "echo 'Open https://github.com/login/device and enter ABCD-1234'"].join("\n"),
   );
   const copilotHome = join(session.root, "agent-sign-in", "copilot-profile");
+  const codexRan = join(bin, "codex.ran");
+  const codex = join(bin, "codex");
+  await executable(
+    codex,
+    [`echo $$ >> '${codexRan}'`, "echo 'Open https://auth.openai.com/codex/device and enter ABCD-EFGHI'"].join("\n"),
+  );
+  const codexHome = join(session.root, "agent-sign-in", "codex-home");
+  await mkdir(codexHome, { mode: 0o700 });
+  await chmod(codexHome, 0o700);
 
   const launched = await launchInstalled(session, profile, "x11");
   const page = launched.page;
@@ -90,15 +100,26 @@ test("signs in from the app only a verified build, and Codex still connects", as
     expect(await launched.app.evaluate(() => (globalThis as { signInAsked?: string[] }).signInAsked ?? [])).toEqual([]);
     await expect(readFile(ran, "utf8")).rejects.toThrow();
 
-    // Codex: no in-app sign-in, its command to copy, and it connects.
+    // Codex: the in-app sign-in waits for its home and executable, refuses an unpinned Codex
+    // before anyone is asked, offers its command to copy, and Codex connects.
     await panel.getByRole("button", { name: "Back" }).click();
     await panel.getByRole("radio", { name: /^Codex/ }).check();
     await panel.getByRole("button", { name: "Next" }).click();
     await panel.getByLabel(/^Command/).fill(adapter);
     await panel.getByRole("button", { name: /Look for it|Recheck/ }).click();
     await expect(panel.getByText(`Found at ${adapter}`)).toBeVisible();
-    await expect(panel.getByRole("button", { name: /^Sign in to/ })).toHaveCount(0);
-    await expect(panel.getByText("Then sign in yourself")).toBeVisible();
+    const signInCodex = panel.getByRole("button", { name: "Sign in to Codex" });
+    await expect(signInCodex).toHaveAttribute("aria-disabled", "true");
+    await expect(panel.getByText(/Codex home is needed to sign in from the app/)).toBeVisible();
+    await panel.getByLabel(/Codex home/).fill(codexHome);
+    await panel.getByLabel(/Codex executable/).fill(codex);
+    await expect(panel.getByText(`CODEX_HOME=${codexHome} codex login`)).toBeVisible();
+    await signInCodex.click();
+    await expect(panel.getByText(/is not the Codex build ORCA verified/)).toBeVisible({ timeout: 30_000 });
+    await expect(panel.getByLabel("Sign-in code")).toHaveCount(0);
+    expect(await launched.app.evaluate(() => (globalThis as { signInAsked?: string[] }).signInAsked ?? [])).toEqual([]);
+    await expect(readFile(codexRan, "utf8")).rejects.toThrow();
+    await expect(panel.getByText("Or sign in yourself")).toBeVisible();
     await panel.getByRole("button", { name: "Next" }).click();
     await panel.getByRole("button", { name: "Next" }).click();
     await panel.getByRole("button", { name: "Save and test" }).click();

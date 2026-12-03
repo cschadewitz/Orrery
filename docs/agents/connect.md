@@ -28,12 +28,29 @@ profile itself an existing folder of yours with no access for anyone else. The a
 folder for it: make it yourself first (`mkdir -m 700 <profile>`). Right before Copilot starts,
 the app checks the profile again, and it must still be the folder you confirmed. Copilot is
 given that path and no other. For any other profile, run the sign-in yourself. The panel shows the code to enter and **Open sign-in page**, which opens the agent's
-page (only one on `github.com`) in your browser, and says when the agent reports it is signed
+page (only one on `github.com`, or `auth.openai.com` for Codex) in your browser, and says when the agent reports it is signed
 in. **Cancel sign-in**, leaving the step, closing the panel or a 15-minute timeout stops the
 sign-in's whole process group, and nothing it prints from then on is shown. The agent keeps its
 credential where it always does; the app stores and sends none, and keeps none of what the agent
-prints. This is not offered on Windows. Codex and the other agents are signed in by running
-their sign-in command yourself, since ORCA has no verified build of them to run.
+prints. This is not offered on Windows.
+
+Codex is signed in the same way, with `codex login --device-auth`, on Linux x64 only. Its
+adapter, `codex-acp`, is not what signs in: the Codex it runs is. So the in-app sign-in needs the
+two optional Codex fields: **Codex executable**, the absolute path to the Codex 0.171.0 binary
+(`@openai/codex-linux-x64`'s `vendor/x86_64-unknown-linux-musl/bin/codex`), which must hash to
+the image ORCA attests before every Codex session (`CODEX_HOOK_VERIFIED_PAIRS`), and **Codex
+home**, an existing private folder only ORCA's Codex uses, checked exactly as the Copilot
+profile is, and also empty. Codex's `login` signs out whatever the home holds before it starts,
+so a cancelled or failed sign-in would sign out an existing one: the app signs in only to a new
+empty folder, checked empty before the dialog and again right before Codex starts, and keeps the
+credential in that folder's `auth.json` (`-c cli_auth_credentials_store="file"`) whatever another
+Codex configuration says. To replace an existing sign-in, run `codex login` yourself. The app writes both into the agent's `env` (`CODEX_PATH`, `CODEX_HOME`), so the
+Codex that signed in, with the account it saved, is the one the adapter runs. Without them,
+Codex uses your own `~/.codex` and you sign it in yourself with `codex login`. ChatGPT may ask
+you to allow device code sign-in in its security settings first.
+
+The other agents are signed in by running their sign-in command yourself, since ORCA has no
+verified build of them to run, or (Claude Code) never signs them in.
 
 Each choice is the documented launch profile, listed here. `packages/app/src/agent-presets.ts`
 holds the same values, and `packages/app/test/agent-presets-docs.test.ts` fails if the two differ
@@ -70,7 +87,8 @@ The ACP adapter, `@agentclientprotocol/claude-agent-acp`. Its sign-in is Claude 
 ## Codex
 
 The ACP adapter, `@agentclientprotocol/codex-acp`, with the Codex it was verified with. Sign in
-with `codex login`.
+with `codex login`, or from the app with a Codex home and executable of its own
+([above](#connect-an-agent)), which add `CODEX_HOME` and `CODEX_PATH` to `env`.
 
 ```yaml
   - id: codex
