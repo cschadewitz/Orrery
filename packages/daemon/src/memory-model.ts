@@ -13,7 +13,10 @@ import { OrcaError, type MemoryEntry, type MemoryPlace, type MutationActor } fro
 import type { MemoryService, MemoryWrite } from "@orca/engine";
 import type { MemoryChangeSource } from "./subscriptions.js";
 import type {
+  MemoryAcceptParams,
   MemoryAddParams,
+  MemoryDigestParams,
+  MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetParams,
   MemoryForgetResult,
@@ -22,7 +25,9 @@ import type {
   MemoryListParams,
   MemoryListResult,
   MemoryPlaceKindParam,
+  MemoryRejectParams,
   MemorySupersedeParams,
+  MemoryUndoParams,
 } from "@orca/protocol";
 
 export interface MemoryModelOptions {
@@ -47,6 +52,11 @@ export interface MemoryModel {
   pin(params: MemoryLevelParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
   unpin(params: MemoryLevelParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
   forget(params: MemoryForgetParams, actor: MutationActor | undefined): Promise<MemoryForgetResult>;
+  /** What admission made active in a period, and what waits for a person (#1403). */
+  digest(params: MemoryDigestParams, actor: MutationActor | undefined): Promise<MemoryDigestResult>;
+  accept(params: MemoryAcceptParams, actor: MutationActor | undefined): Promise<MemoryEntryResult>;
+  reject(params: MemoryRejectParams, actor: MutationActor | undefined): Promise<MemoryForgetResult>;
+  undo(params: MemoryUndoParams, actor: MutationActor | undefined): Promise<MemoryForgetResult>;
   /**
    * The service's change seam for one subscriber, for `memory.changed`: only the changes that
    * can alter what `viewer` (read as each change lands) sees through `memory.list`. A change to
@@ -126,6 +136,33 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
       // Read before the forget: afterwards the entry's content, copies included, is gone.
       const before = await service.get(who, params.id).catch(() => undefined);
       const { forgotten, purged } = await service.forget(who, params.id);
+      return { forgotten, purged, remains: remainsOf(before), asOf: now() };
+    },
+    async digest(params, actor) {
+      const digest = await service.digest(required(actor), {
+        ...(params.since !== undefined ? { since: params.since } : {}),
+        ...(params.until !== undefined ? { until: params.until } : {}),
+      });
+      return { ...digest, admitted: [...digest.admitted], waiting: [...digest.waiting], asOf: now() };
+    },
+    async accept(params, actor) {
+      return result(
+        await service.accept(required(actor), params.id, {
+          ...secrets(),
+          ...(params.text !== undefined ? { text: params.text } : {}),
+        }),
+      );
+    },
+    async reject(params, actor) {
+      const who = required(actor);
+      const before = await service.get(who, params.id).catch(() => undefined);
+      const { forgotten, purged } = await service.reject(who, params.id);
+      return { forgotten, purged, remains: remainsOf(before), asOf: now() };
+    },
+    async undo(params, actor) {
+      const who = required(actor);
+      const before = await service.get(who, params.id).catch(() => undefined);
+      const { forgotten, purged } = await service.undo(who, params.id);
       return { forgotten, purged, remains: remainsOf(before), asOf: now() };
     },
     changesFor: (viewer) => ({

@@ -41,6 +41,7 @@
  */
 import {
   composeBrief,
+  MEMORY_ADMISSION_METHODS,
   type ConsolidationCheck,
   featureEnabled,
   memoryEntries,
@@ -56,6 +57,8 @@ import {
   systemClock,
   type Clock,
   type BriefOptions,
+  type MemoryAdmissionContext,
+  type MemoryAdmissionMethodName,
   type MemoryBrief,
   type MemoryEntry,
   type MemoryEvent,
@@ -148,6 +151,17 @@ export function daemonOwnerPeople(owner: string, principals: Iterable<string>): 
   return { personFor: (actor) => (set.has(actor.principalId) ? owner : undefined) };
 }
 
+/** What admission did (#1403): what became active, what waits and why, and whether it stopped. */
+export interface MemoryAdmissionResult {
+  /** Notes the journal holds as made active by this call. */
+  admitted: string[];
+  waiting: { entryId: string; reason: string }[];
+  /** Notes whose activation was attempted but whose outcome could not be read back. */
+  uncertain?: string[];
+  /** Why it stopped before the end, when it did. */
+  stopped?: string;
+}
+
 /** A pin's or unpin's options: its reason, redacted with `secrets` like an entry's text. */
 export interface MemoryLevelOptions extends MemoryAppendOptions {
   reason?: string;
@@ -201,6 +215,19 @@ const refuse = (reason: string, message: string, details: Record<string, unknown
  * One change the service made: when, and the owners of the entries it touched. In-process only:
  * the owners decide who hears of it and never leave the daemon (#1397).
  */
+/** The period a digest covers by default: a week (#1403). */
+export const MEMORY_DIGEST_PERIOD_MS = 7 * 24 * 3600_000;
+
+/** What was learned in a period (`MemoryService.digest`). */
+export interface MemoryDigest {
+  readonly since: string;
+  readonly until: string;
+  /** Notes the admission policy made active then, newest last; `entry` is absent once forgotten. */
+  readonly admitted: readonly { entryId: string; at: string; entry?: MemoryEntry; undoable: boolean }[];
+  /** Proposals still waiting for a person. */
+  readonly waiting: readonly MemoryEntry[];
+}
+
 export interface MemoryChange {
   at: string;
   owners: MemoryOwner[];
@@ -246,6 +273,11 @@ export class MemoryService {
    * root with no actor, a delegated root, or a principal that is nobody.
    */
   async personForRun(runId: string): Promise<string | undefined> {
+    return (await this.ownerOfRun(runId))?.person;
+  }
+
+  /** The person run `runId` works for, with the verified principal of its root run (#1403). */
+  private async ownerOfRun(runId: string): Promise<{ person: string; principal: string } | undefined> {
     const seen = new Set<string>();
     let current = runId;
     for (let depth = 0; depth < MAX_RUN_DEPTH; depth++) {
@@ -268,7 +300,8 @@ export class MemoryService {
         sealed.payload.actor?.principalId !== created.payload.actor?.principalId
       )
         return undefined;
-      return this.personOf(sealed.payload.actor);
+      const person = this.personOf(sealed.payload.actor);
+      return person === undefined ? undefined : { person, principal: sealed.payload.actor!.principalId };
     }
     return undefined;
   }
@@ -368,10 +401,13 @@ export class MemoryService {
   async consolidationReader(
     runId: string,
     place: MemorySessionPlace,
-  ): Promise<{ person: string; entries: MemoryEntry[]; writable: (entry: MemoryEntry) => boolean } | undefined> {
+  ): Promise<
+    { person: string; principal: string; entries: MemoryEntry[]; writable: (entry: MemoryEntry) => boolean } | undefined
+  > {
     this.open();
-    const person = await this.personForRun(runId);
-    if (person === undefined) return undefined;
+    const owner = await this.ownerOfRun(runId);
+    if (owner === undefined) return undefined;
+    const { person, principal } = owner;
     const scoped = selectMemory(
       await this.entriesFor(person),
       { person, place },
@@ -380,6 +416,7 @@ export class MemoryService {
     // Overridden entries are still notes the person has: a candidate repeating one adds nothing.
     return {
       person,
+      principal,
       entries: [...scoped.entries, ...scoped.overridden.map((item) => item.entry)],
       // A consolidation writes to the workspace journal only: a user's note placed everywhere is
       // kept in their home, where it can be neither replaced nor confirmed by one.
@@ -578,7 +615,221 @@ export class MemoryService {
     const person = this.requirePerson(actor);
     const target = await this.find(entryId);
     this.mayChangeOwner(person, target.owner, entryId);
-    return this.addEntry(actor, write, [entryId], options, target.journalId, target.owner);
+    return this.addEntry(actor, write, [entryId], options, target.journalId, [target.owner]);
+  }
+
+  /**
+   * Admit, by the owner's chosen admission method (#1403, `memory.admission`), the proposals a
+   * consolidation just wrote: each the method admits becomes active, recorded as its policy's
+   * (`origin.kind: policy`) and undoable from the digest; the rest wait for a person. One
+   * activation per note, each under the journal's lock after `options.guard`.
+   *
+   * It never throws for a stop partway (a pause, a change of method, consolidation turned off, a
+   * failed write): it returns what is known. `admitted` holds only activations the journal
+   * confirms; `stopped` says why it stopped; the rest are in `waiting`. A write that failed in a
+   * way that leaves its outcome unknown is re-read from the journal, and only when that read fails
+   * too is the note reported in `uncertain`. A proposal that is no longer one (a person acted
+   * first) is left alone.
+   */
+  async admit(
+    proposed: readonly string[],
+    context: MemoryAdmissionContext,
+    options: MemoryAppendOptions & { consolidationRunId: string; method: MemoryAdmissionMethodName },
+  ): Promise<MemoryAdmissionResult> {
+    this.open();
+    const workspace = this.options.workspace;
+    const method = MEMORY_ADMISSION_METHODS[options.method];
+    const admitted: string[] = [];
+    const waiting: { entryId: string; reason: string }[] = [];
+    const uncertain: string[] = [];
+    const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    for (const [index, entryId] of proposed.entries()) {
+      let refusedByGuard = false;
+      try {
+        const entry = (await this.journal.state(workspace)).entries[entryId];
+        if (!entry) continue;
+        const decision = await Promise.resolve(method.decide(entry, context));
+        if (!decision.admit || !("policy" in method)) {
+          waiting.push({ entryId, reason: decision.admit ? "the method names no policy" : decision.reason });
+          continue;
+        }
+        const guard = options.guard;
+        await this.append(
+          workspace,
+          {
+            type: "memory.activated",
+            origin: { kind: "policy", policy: method.policy, runId: options.consolidationRunId },
+            payload: { entryId },
+          },
+          guard
+            ? {
+                guard: () => {
+                  try {
+                    guard();
+                  } catch (error) {
+                    refusedByGuard = true;
+                    throw error;
+                  }
+                },
+              }
+            : {},
+          [entry.owner],
+        );
+        admitted.push(entryId);
+      } catch (error) {
+        const stopped = message(error);
+        // Refused before the write: nothing was written. Otherwise ask the journal what it holds.
+        if (refusedByGuard) waiting.push({ entryId, reason: `admission stopped: ${stopped}` });
+        else
+          try {
+            const written = (await this.journal.read(workspace)).some(
+              (event) =>
+                event.type === "memory.activated" &&
+                event.payload.entryId === entryId &&
+                event.origin.kind === "policy" &&
+                event.origin.runId === options.consolidationRunId,
+            );
+            if (written) admitted.push(entryId);
+            else waiting.push({ entryId, reason: `admission stopped: ${stopped}` });
+          } catch {
+            uncertain.push(entryId);
+          }
+        for (const rest of proposed.slice(index + 1))
+          waiting.push({ entryId: rest, reason: `admission stopped: ${stopped}` });
+        return { admitted, waiting, ...(uncertain.length ? { uncertain } : {}), stopped };
+      }
+    }
+    return { admitted, waiting };
+  }
+
+  /**
+   * A person accepts a proposal (#1403): it becomes active with trust `confirmed` and the person
+   * recorded, and replaces the note it names, if any. With `text` in other words, the person's
+   * wording is kept instead (trust `stated`): one new note that supersedes the proposal and the note
+   * it names, in a single journal event, so an interrupted accept changes neither. Only a person,
+   * over a proposal that is theirs or shared, and a replaced note they may change too.
+   */
+  async accept(
+    actor: MutationActor,
+    entryId: string,
+    options: MemoryAppendOptions & { text?: string } = {},
+  ): Promise<MemoryEntry> {
+    const person = this.requirePerson(actor);
+    const target = await this.find(entryId);
+    this.mayChangeOwner(person, target.owner, entryId);
+    const entry = target.entry!;
+    if (entry.status !== "proposed")
+      refuse("not-proposed", `entry ${entryId} is ${entry.status}, not a proposal`, { entryId });
+    const owners: MemoryOwner[] = [target.owner];
+    if (entry.replaces !== undefined) {
+      const replaced = (await this.journalState(target.journalId)).entries[entry.replaces];
+      if (!replaced || (replaced.status !== "active" && replaced.status !== "stale"))
+        refuse("replaced-gone", `the note ${entry.replaces} it would replace is no longer active; reject it instead`, {
+          entryId,
+        });
+      this.mayChangeOwner(person, replaced!.owner, entry.replaces);
+      owners.push(replaced!.owner);
+    }
+    const text = options.text?.trim();
+    if (text && text !== entry.text)
+      return this.addEntry(
+        actor,
+        {
+          kind: entry.kind,
+          text,
+          ...(entry.why !== undefined ? { why: entry.why } : {}),
+          ...(entry.topic !== undefined ? { topic: entry.topic } : {}),
+          owner: entry.owner.kind === "user" ? "user" : "shared",
+          place: entry.place,
+          visibility: entry.visibility,
+        },
+        entry.replaces !== undefined ? [entryId, entry.replaces] : [entryId],
+        options,
+        target.journalId,
+        owners,
+      );
+    await this.append(
+      target.journalId,
+      { type: "memory.activated", origin: this.origin(actor), payload: { entryId } },
+      options.guard ? { guard: options.guard } : {},
+      owners,
+    );
+    return (await this.find(entryId)).entry!;
+  }
+
+  /** A person rejects a proposal (#1403): it is forgotten, and its text purged. */
+  async reject(actor: MutationActor, entryId: string): Promise<{ forgotten: boolean; purged: number }> {
+    const person = this.requirePerson(actor);
+    const target = await this.find(entryId, { forgotten: true });
+    this.mayChangeOwner(person, target.owner, entryId);
+    if (target.live && target.entry!.status !== "proposed")
+      refuse("not-proposed", `entry ${entryId} is ${target.entry!.status}, not a proposal`, { entryId });
+    return this.forget(actor, entryId);
+  }
+
+  /**
+   * Undo an admission the policy made (#1403): the note is forgotten and its text purged, so it is
+   * gone from the next brief. Only a person, over their own note, and only while it is still the
+   * policy's: a note a person has since accepted, changed or replaced is theirs to forget.
+   */
+  async undo(actor: MutationActor, entryId: string): Promise<{ forgotten: boolean; purged: number }> {
+    const person = this.requirePerson(actor);
+    const target = await this.find(entryId);
+    this.mayChangeOwner(person, target.owner, entryId);
+    const entry = target.entry!;
+    const admission = (await this.journalEvents(target.journalId)).findLast(
+      (event) => event.type === "memory.activated" && event.payload.entryId === entryId,
+    );
+    if (entry.status !== "active" || admission?.origin.kind !== "policy")
+      refuse("not-admitted", `entry ${entryId} was not admitted by the policy, or is no longer as it admitted it`, {
+        entryId,
+      });
+    return this.forget(actor, entryId);
+  }
+
+  /**
+   * What was learned for `actor` in a period (#1403): the notes the admission policy made active,
+   * each with whether it can still be undone, and the proposals still waiting for a person. Read
+   * when asked; ORCA has no clock of its own to send it weekly.
+   */
+  async digest(actor: MutationActor, options: { since?: string; until?: string } = {}): Promise<MemoryDigest> {
+    this.open();
+    const person = this.personOf(actor);
+    const until = options.until ?? this.clock.isoNow();
+    const since = options.since ?? new Date(Date.parse(until) - MEMORY_DIGEST_PERIOD_MS).toISOString();
+    const workspace = this.options.workspace;
+    const state = await this.journal.state(workspace);
+    const mine = (owner: MemoryOwner) => owner.kind === "shared" || owner.principal === person;
+    const admitted: { entryId: string; at: string; entry?: MemoryEntry; undoable: boolean }[] = [];
+    // Who owns each entry, from its add: a purge keeps the owner, so a forgotten admission is
+    // shown only to whom the note was shown before.
+    const owners = new Map<string, MemoryOwner>();
+    for (const event of await this.journal.read(workspace)) {
+      if (event.type === "memory.added") owners.set(event.payload.entry.id, event.payload.entry.owner);
+      else if (event.type === "memory.consolidated")
+        for (const added of event.payload.entries) owners.set(added.id, added.owner);
+      else if (event.type === "memory.redacted") {
+        const payload = event.payload;
+        if (payload.was === "memory.added") owners.set(payload.entry.id, payload.entry.owner);
+        else if (payload.was === "memory.consolidated")
+          for (const added of payload.entries) owners.set(added.id, added.owner);
+      }
+      if (event.type !== "memory.activated" || event.origin.kind !== "policy") continue;
+      if (event.at < since || event.at > until) continue;
+      const entry = state.entries[event.payload.entryId];
+      const owner = entry?.owner ?? owners.get(event.payload.entryId);
+      if (owner === undefined || !mine(owner)) continue;
+      admitted.push({
+        entryId: event.payload.entryId,
+        at: event.at,
+        ...(entry ? { entry } : {}),
+        undoable: entry?.status === "active",
+      });
+    }
+    const waiting = memoryEntries(state).filter(
+      (entry) => entry.status === "proposed" && mine(entry.owner) && entry.createdAt <= until,
+    );
+    return { since, until, admitted, waiting };
   }
 
   /** Move an entry to L3, the pinned core. Only a person. `reason` is redacted like an entry's text. */
@@ -642,7 +893,7 @@ export class MemoryService {
     supersedes: string[],
     options: MemoryAppendOptions,
     sameJournalAs?: string,
-    replacedOwner?: MemoryOwner,
+    replacedOwners: MemoryOwner[] = [],
   ): Promise<MemoryEntry> {
     this.open();
     const person = this.personOf(actor);
@@ -696,7 +947,7 @@ export class MemoryService {
       { type: "memory.added", origin: entry.origin, payload: { entry } },
       options,
       // A replacement also changes the replaced entry's status, which its owner's readers see.
-      replacedOwner ? [owner, replacedOwner] : [owner],
+      [owner, ...replacedOwners],
     );
     return (event as Extract<MemoryEvent, { type: "memory.added" }>).payload.entry;
   }
@@ -760,13 +1011,21 @@ export class MemoryService {
       if (entry) return { entry, owner: entry.owner, journalId: id, live: true };
       if (!options.forgotten || !state.forgotten[entryId]) return undefined;
       for (const event of await read()) {
-        const added =
+        // An entry is added alone, or among a consolidation's proposals (#1402), whole or redacted.
+        const added: { id: string; owner: MemoryOwner }[] =
           event.type === "memory.added"
-            ? event.payload.entry
-            : event.type === "memory.redacted" && event.payload.was === "memory.added"
-              ? event.payload.entry
-              : undefined;
-        if (added?.id === entryId) return { owner: added.owner, journalId: id, live: false };
+            ? [event.payload.entry]
+            : event.type === "memory.consolidated"
+              ? event.payload.entries
+              : event.type === "memory.redacted"
+                ? event.payload.was === "memory.added"
+                  ? [event.payload.entry]
+                  : event.payload.was === "memory.consolidated"
+                    ? event.payload.entries
+                    : []
+                : [];
+        const found = added.find((entry) => entry.id === entryId);
+        if (found) return { owner: found.owner, journalId: id, live: false };
       }
       return undefined;
     };
@@ -787,6 +1046,14 @@ export class MemoryService {
       if (there) return there;
     }
     return refuse("not-found", `no memory entry ${entryId}`, { entryId });
+  }
+
+  private async journalState(journalId: string): Promise<MemoryState> {
+    return journalId.startsWith("home:") ? (await this.openHome()).state() : this.journal.state(journalId);
+  }
+
+  private async journalEvents(journalId: string): Promise<MemoryEvent[]> {
+    return journalId.startsWith("home:") ? (await this.openHome()).read() : this.journal.read(journalId);
   }
 
   private async append(

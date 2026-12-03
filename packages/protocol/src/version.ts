@@ -265,7 +265,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * ORCA's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
  * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 16 };
+/**
+ * 2.17 (#1403) adds `memory.digest` (`memory.read`) and `memory.accept`, `memory.reject`,
+ * `memory.undo` (`memory.write`): admission's digest and a person's answers to proposals. Behind
+ * `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 17 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

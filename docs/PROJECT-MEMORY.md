@@ -30,6 +30,10 @@ say so and change nothing.
 | `orca memory supersede <id> <text> --kind <kind> [...]` | Replace an entry with a new one in the same owner and place kind. |
 | `orca memory pin <id> [--reason text]` / `unpin` | Move an entry into or out of the pinned core every brief starts with. |
 | `orca memory forget <id> [--yes]` | Forget an entry and purge its text from ORCA's store. Asks first; says where copies may remain (agent transcripts, backups). |
+| `orca memory digest [--since t] [--until t] [--json]` | What ORCA made active on its own in a period (default the last seven days), each with whether it can still be undone, and the proposals waiting for you. |
+| `orca memory accept <id> [<your wording>]` | Accept a proposal: it becomes active with trust `confirmed`. With your own wording, the accepted note is replaced by it (trust `stated`). |
+| `orca memory reject <id>` | Reject a proposal: it is forgotten and its text purged. |
+| `orca memory undo <id>` | Undo a note the admission policy made active: it is forgotten and its text purged. |
 
 Kinds: `preference`, `convention`, `lesson`, `person`, `rationale`, `context`.
 
@@ -180,6 +184,61 @@ shown; it is not a spend cap, and nothing yet enforces one per request.
 - **It counts.** A consolidation run is a run like any other: it counts against the session
   limit and is admitted under the active configuration.
 
+## Admission
+
+How a learned note becomes active is yours to choose, with `memory.admission` (#1403):
+
+- `ask` (the default): never on its own. Every note consolidation learns waits for you to accept or
+  reject it.
+- `auto`: the admission policy (`admission-v1`) makes active the narrowest notes, those you said as
+  worded at least twice, right after the consolidation that learned them. You can undo each from
+  the digest. Every rule must hold:
+  - it is a proposal that ORCA learned (trust `inferred`), at L1;
+  - it is one person's own note, private, kept at the narrowest place it was learned at (the
+    repository when memory knows one, else the workspace);
+  - it changes no other note: it names none it would replace, copies none, supersedes none;
+  - it is not about a person (`kind: person`);
+  - it rests on at least two different actions of its owner in the request's record, each in the
+    record exactly once, with the verified actor of the run that works for them (another person's
+    answer is never taken as the owner's), and what they typed in each is the note's text itself:
+    only case, spacing and a final full stop may differ. Nothing is stripped to make it match, so
+    a question ("Use pnpm, not npm?"), a negation ("No. Use pnpm, not npm."), wording they quoted
+    rather than said, a qualifier ("…, except on Windows") or a note ORCA worded itself waits. A
+    choice among a gate's options with no words of your own holds none.
+
+  A note that cites an agent's mark, a failure ORCA recorded or a request taken from an issue
+  always waits, so text planted in a repository file or a web page can never become active without
+  a person.
+
+`auto` applies only while both the configuration a consolidation run was admitted under and the
+live one choose it, checked again before each activation: switching back to `ask` stops admissions
+already under way. Notes made active before the stop stay active and undoable; the consolidation
+run's output lists exactly those, the rest as waiting, and any whose write could not be read back
+as uncertain. Each choice is one method in `MEMORY_ADMISSION_METHODS`
+(`packages/core/src/memory/admission.ts`), so another way to decide, such as asking the judge, is
+a new method and a new value of `memory.admission`.
+
+The `auto` policy is code, not a model: the rules above are the rules applied, and the first that
+fails is the reason the note waits. Everything else waits for a person, and some things are never the
+policy's: pinning, sharing and changing a note's owner. An admission is recorded with the policy's
+name and the consolidation run that made it.
+
+- **The digest.** `orca memory digest` lists what the policy made active in the period, and the
+  proposals waiting for you. You see shared notes and your own only. ORCA has no schedule of its
+  own for it yet: the digest is made when you ask for it.
+- **Undo.** `orca memory undo <id>` forgets a note the policy admitted, while it is still active
+  as the policy admitted it (not since replaced or forgotten). Once undone, the digest still
+  lists it, without its text, to whoever it was shown to before. A note a person made active
+  cannot be undone this way; forget it instead.
+- **Accept and reject.** Only a person answers a proposal, and only one they may change (a shared
+  note, or their own). Accepting makes it active with trust `confirmed`, recording who accepted
+  it; a proposal that names a note it would replace replaces it then, and is refused if that note
+  is gone. Accepting in your own words keeps yours instead (trust `stated`): one write that replaces the
+  proposal and the note it named, so an interrupted accept changes neither. Rejecting forgets it.
+- **Pausing learning.** `memory.learningPaused: true` stops consolidation, and so admission, from
+  starting or writing, checked again at the write like `memory.consolidate.enabled`. Nothing
+  already in memory changes; the digest, accept, reject and undo still work.
+
 ## Configuration
 
 ```yaml
@@ -187,6 +246,8 @@ memory:
   repo: https://github.com/acme/widgets   # the repository repo entries here belong to
   privateEntries: false                   # whether private entries reach agent sessions
   briefTokens: 1500                       # a step's brief, pinned core included
+  learningPaused: false                   # stop learning: no consolidation, so no admission
+  admission: ask                          # ask (a person accepts every learned note) or auto
   search: false                           # whether steps may call memory_search mid-turn
   marks: false                            # whether steps may leave marks and propose notes
   consolidate:
@@ -203,6 +264,9 @@ Protocol 2.15 adds `memory.list`, `memory.get`, `memory.add`, `memory.supersede`
 `memory.pin`, `memory.unpin`, `memory.forget` and the `memory.changed` notification
 (`packages/protocol/src/memory.ts`). A daemon lists them in `hello.methods` only with the flag
 on, and a `--read-only` daemon lists the two reads only.
+
+Protocol 2.17 adds `memory.digest` (a read) and `memory.accept`, `memory.reject` and
+`memory.undo` (writes, a person only), listed and refused the same way.
 
 `memory.changed` carries only `subscriptionId` and a time. A subscriber hears of a change only
 when it touched an entry they can see: a shared entry, or one of their own person's. A change to
