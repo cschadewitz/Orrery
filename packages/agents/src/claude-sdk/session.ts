@@ -512,27 +512,33 @@ async function openClaudeSdkProcess(
   const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
   /**
    * Who takes the session's audit trail (#1145): tool results, denials, config changes,
-   * subagents, prompts and compactions. Kept with the tool calls, so observed only when they are.
+   * subagents, prompts and compactions, kept with the tool calls, so reported only when they are.
+   * Denials, settings changes and compactions also reach the run's timeline as notices, always.
    */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
   /** The files Claude's edit tools change, read before and after each edit (#1139). */
   const edits = options.fileCheckpoints ? fileEditObserver({ cwd, logger }) : undefined;
-  const audit = telemetry
-    ? claudeSdkAuditHooks({
-        report: (r) => {
-          for (const l of reportListeners)
-            try {
-              l(r);
-            } catch (error) {
-              logger.warn("a diagnostics listener failed", { error: errorName(error) });
-            }
-        },
-        turnId: () => activeTurn?.id,
-        secretValues: options.secretValues,
-        onDropped: (count) =>
-          logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
-      })
-    : undefined;
+  // `emit` is defined further down, once the session's listeners are; a notice before then is dropped.
+  let noticeSink: (update: acp.SessionUpdate) => void = () => undefined;
+  const audit = claudeSdkAuditHooks({
+    ...(telemetry
+      ? {
+          report: (r: AgentReportInput) => {
+            for (const l of reportListeners)
+              try {
+                l(r);
+              } catch (error) {
+                logger.warn("a diagnostics listener failed", { error: errorName(error) });
+              }
+          },
+        }
+      : {}),
+    notice: (update) => noticeSink(update),
+    turnId: () => activeTurn?.id,
+    secretValues: options.secretValues,
+    onDropped: (count) =>
+      logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
+  });
   // Read once at start: whether Claude Code is told this session takes retry offers at all.
   const fallbackOfferDeclared = options.modelFallbackOffer
     ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
@@ -640,15 +646,15 @@ async function openClaudeSdkProcess(
         ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
         : {}),
       // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145).
-      // The edit observers (#1139) run after it, and decide nothing either.
+      // The edit observers (#1139) run beside it, and decide nothing either.
       hooks: {
-        ...audit?.hooks,
+        ...audit.hooks,
         PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }, ...(edits?.hooks.PreToolUse ?? [])],
         ...(edits
           ? {
-              PostToolUse: [...(audit?.hooks.PostToolUse ?? []), ...(edits.hooks.PostToolUse ?? [])],
+              PostToolUse: [...(audit.hooks.PostToolUse ?? []), ...(edits.hooks.PostToolUse ?? [])],
               PostToolUseFailure: [
-                ...(audit?.hooks.PostToolUseFailure ?? []),
+                ...(audit.hooks.PostToolUseFailure ?? []),
                 ...(edits.hooks.PostToolUseFailure ?? []),
               ],
             }
@@ -688,7 +694,7 @@ async function openClaudeSdkProcess(
       await relayClosed;
       // The last reports and lines the hooks recorded are handed over before the session counts
       // as closed.
-      audit?.flush();
+      audit.flush();
       await telemetry?.finish();
       resolveClosed();
     })());
@@ -874,6 +880,8 @@ async function openClaudeSdkProcess(
       }
     }
   };
+  // The audit hooks' timeline notices (#1145) go out as the session's own updates.
+  noticeSink = emit;
 
   const settle = (turn: ActiveTurn, outcome: TurnResult | Error) => {
     if (activeTurn !== turn) return;

@@ -27,6 +27,7 @@ import type { AgentUpdateParams, RunsEventsResult } from "@orca/protocol";
 import { counted } from "../../ui/count.js";
 
 type OrcaEvent = RunsEventsResult["events"][number];
+type AgentUpdateSummary = AgentUpdateParams["updates"][number];
 
 /**
  * `decision.resolved.source` for a gate a policy settled with nobody asked.
@@ -95,6 +96,7 @@ export function toEntries(events: readonly OrcaEvent[], names: ReadonlyMap<strin
     const previous = entries[entries.length - 1];
     if (
       event.type === "agent.update" &&
+      !isNotice(event.payload.update) &&
       previous?.kind === "agent.update" &&
       previous.stepRunId === event.payload.stepRunId
     ) {
@@ -114,8 +116,31 @@ export function toEntries(events: readonly OrcaEvent[], names: ReadonlyMap<strin
   return entries;
 }
 
+/**
+ * An agent's notice (#1145): something the agent says happened beside its output, such as
+ * Claude Code denying a call itself, its settings changing or the conversation being
+ * compacted. It is an `agent.update` in the log, but a row of its own here, never folded into
+ * a run of output.
+ */
+export const AGENT_NOTICE_KIND = "agent.notice";
+const isNotice = (update: AgentUpdateSummary): boolean => update.kind === "notice";
+const noticeSummary = (subject: string, update: AgentUpdateSummary): string =>
+  `${subject}, ${update.text ?? "agent notice"}`;
+
 /** One event as one row. */
 export function toEntry(event: OrcaEvent, names: ReadonlyMap<string, string>): TimelineEntry {
+  if (event.type === "agent.update" && isNotice(event.payload.update)) {
+    return {
+      eventId: event.id,
+      seq: event.seq,
+      fromSeq: event.seq,
+      at: event.at,
+      kind: AGENT_NOTICE_KIND,
+      summary: noticeSummary(subjectOf(event, names), event.payload.update),
+      stepRunId: event.payload.stepRunId,
+      count: 1,
+    };
+  }
   const stepRunId = stepOf(event);
   const auto = event.type === "decision.resolved" && event.payload.source === AUTO_GATE_SOURCE;
   const status = statusOf(event);
@@ -150,6 +175,48 @@ export function agentUpdateEntry(params: AgentUpdateParams, names: ReadonlyMap<s
     stepRunId: params.stepRunId,
     count: params.updates.length,
   };
+}
+
+/**
+ * One `agent.update` notification as rows: each notice its own row (#1145), and each run of
+ * output between them one row, the way {@link toEntries} draws the same events from a page.
+ * The n-th update's sequence number is `fromSeq + n`.
+ */
+export function agentUpdateEntries(params: AgentUpdateParams, names: ReadonlyMap<string, string>): TimelineEntry[] {
+  const subject = names.get(params.stepRunId) ?? params.stepRunId;
+  const rows: TimelineEntry[] = [];
+  let start = -1;
+  const close = (end: number) => {
+    if (start < 0) return;
+    rows.push({
+      seq: params.fromSeq + end,
+      fromSeq: params.fromSeq + start,
+      at: params.at,
+      kind: "agent.update",
+      summary: updatesSummary(subject, end - start + 1),
+      stepRunId: params.stepRunId,
+      count: end - start + 1,
+    });
+    start = -1;
+  };
+  params.updates.forEach((update, i) => {
+    if (!isNotice(update)) {
+      if (start < 0) start = i;
+      return;
+    }
+    close(i - 1);
+    rows.push({
+      seq: params.fromSeq + i,
+      fromSeq: params.fromSeq + i,
+      at: params.at,
+      kind: AGENT_NOTICE_KIND,
+      summary: noticeSummary(subject, update),
+      stepRunId: params.stepRunId,
+      count: 1,
+    });
+  });
+  close(params.updates.length - 1);
+  return rows;
 }
 
 /**
