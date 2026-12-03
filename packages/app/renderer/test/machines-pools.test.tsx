@@ -80,13 +80,17 @@ let fake: FakeBridge;
 let h: Harness;
 let fleet: FleetBridge;
 let epoch: number;
-let pushConnection: ((snapshot: DaemonTargetSnapshot) => void) | undefined;
+const listeners = new Set<(snapshot: DaemonTargetSnapshot) => void>();
+const pushConnection = (snapshot: DaemonTargetSnapshot): void => {
+  for (const listener of [...listeners]) listener(snapshot);
+};
 const teardown: (() => void)[] = [];
 
 beforeEach(() => {
   fake = installBridge();
   teardown.push(fake.install());
   epoch = 1;
+  listeners.clear();
   fleet = {
     read: () => SNAPSHOT,
     subscribe: () => () => {},
@@ -96,10 +100,11 @@ beforeEach(() => {
   };
   const connection = {
     read: () => ({ epoch, url: "http://127.0.0.1:1", source: "bundled", environmentOverride: false }),
+    // Every subscriber hears a move, as the real bridge does: the surface has more than one.
     subscribe: (listener: (snapshot: DaemonTargetSnapshot) => void) => {
-      pushConnection = listener;
+      listeners.add(listener);
       return () => {
-        pushConnection = undefined;
+        listeners.delete(listener);
       };
     },
     show: vi.fn(),
@@ -226,7 +231,7 @@ describe("pools on the Machines surface (#1237)", () => {
     expect(screen.queryByText("Pools")).toBeNull();
     // The new connection is read in its turn, and what it says is shown.
     await act(async () => {
-      pushConnection?.({ epoch: 2, url: "http://127.0.0.1:2", source: "bundled", environmentOverride: false });
+      pushConnection({ epoch: 2, url: "http://127.0.0.1:2", source: "bundled", environmentOverride: false });
     });
     expect(within(section("This computer")).getByRole("list", { name: "Pools" })).toBeTruthy();
   });
