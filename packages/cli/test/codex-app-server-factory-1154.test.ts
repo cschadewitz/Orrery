@@ -46,6 +46,7 @@ describe("the factory's Codex app-server options", () => {
   it("carries every option ORCA's runs give a session, with ORCA's files bound", () => {
     const fns = {
       askPermission: vi.fn(),
+      askElicitation: vi.fn(),
       authorizeSecretUse: vi.fn(),
       judgePermission: vi.fn(),
       command: vi.fn(),
@@ -64,6 +65,7 @@ describe("the factory's Codex app-server options", () => {
       secrets: { sources: [] } as never,
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
+      askElicitation: fns.askElicitation,
       permissionFiles: ["/cfg/orca.permissions.json"],
       protectedPaths,
       judgePermission: fns.judgePermission,
@@ -91,6 +93,7 @@ describe("the factory's Codex app-server options", () => {
       secrets: { sources: [] },
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
+      askElicitation: fns.askElicitation,
       permissionFiles: ["/cfg/orca.permissions.json"],
       policyProtectedPaths: protectedPaths,
       protectedPaths: ["/cfg/orca.yaml", "/cfg/.orca", "/cfg/keys"],
@@ -219,6 +222,8 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));
+    // and so does the answerer of the agent's questions (#1170)
+    expect(mapped!.askElicitation).toEqual(expect.any(Function));
     expect(mapped!.thread).toEqual({ approvalPolicy: "on-request", sandbox: "workspace-write" });
   });
 });
