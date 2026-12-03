@@ -46,6 +46,7 @@ describe("the factory's Codex app-server options", () => {
   it("carries every option ORCA's runs give a session, with ORCA's files bound", () => {
     const fns = {
       askPermission: vi.fn(),
+      askElicitation: vi.fn(),
       authorizeSecretUse: vi.fn(),
       judgePermission: vi.fn(),
       command: vi.fn(),
@@ -64,6 +65,7 @@ describe("the factory's Codex app-server options", () => {
       secrets: { sources: [] } as never,
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
+      askElicitation: fns.askElicitation,
       permissionFiles: ["/cfg/orca.permissions.json"],
       protectedPaths,
       judgePermission: fns.judgePermission,
@@ -91,6 +93,7 @@ describe("the factory's Codex app-server options", () => {
       secrets: { sources: [] },
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
+      askElicitation: fns.askElicitation,
       permissionFiles: ["/cfg/orca.permissions.json"],
       policyProtectedPaths: protectedPaths,
       protectedPaths: ["/cfg/orca.yaml", "/cfg/.orca", "/cfg/keys"],
@@ -157,6 +160,46 @@ describe("the factory's Codex app-server options", () => {
     expect(review).not.toHaveProperty("recordFsOperation");
   });
 
+  it("reports Codex's usage limits as the agent's, every bucket known so far (#1179)", () => {
+    const reported: unknown[] = [];
+    const mapped = codexAppServerSessionOptions(
+      base({
+        onUsageLimits: (l) => reported.push(l),
+        clock: { now: () => 0, isoNow: () => "2026-12-03T10:00:00.000Z" },
+      }),
+      "1.2.3",
+    );
+    const bucket = (limitId: string | null, usedPercent: number, limitName: string | null = null) => ({
+      limitId,
+      limitName,
+      primary: { usedPercent, windowDurationMins: 300, resetsAt: 1_796_299_200 },
+      secondary: limitId === null ? { usedPercent: 10, windowDurationMins: 10_080, resetsAt: null } : null,
+      planType: "pro",
+      rateLimitReachedType: null,
+    });
+    mapped.onRateLimits!(bucket(null, 42));
+    mapped.onRateLimits!(bucket("gpt-5.5-codex", 70, "GPT-5.5-Codex"));
+    mapped.onRateLimits!(bucket(null, 88));
+    expect(reported.at(-1)).toEqual({
+      observedAt: "2026-12-03T10:00:00.000Z",
+      plan: "pro",
+      windows: [
+        { name: "5-hour window", usedPercent: 88, windowDurationMins: 300, resetsAt: "2026-12-03T12:00:00.000Z" },
+        { name: "weekly window", usedPercent: 10, windowDurationMins: 10_080, resetsAt: null },
+        {
+          name: "GPT-5.5-Codex 5-hour window",
+          usedPercent: 70,
+          windowDurationMins: 300,
+          resetsAt: "2026-12-03T12:00:00.000Z",
+        },
+      ],
+    });
+    // What Codex reported no longer holds (a new account or process): the agent has none.
+    mapped.onRateLimits!(null);
+    expect(reported.at(-1)).toBeNull();
+    expect(codexAppServerSessionOptions(base(), "1.2.3")).not.toHaveProperty("onRateLimits");
+  });
+
   it("carries the agent's own MCP servers to the session (#1163)", () => {
     const servers = [{ name: "m", command: "m", args: ["--x"], env: { K: { secret: "s" } } }];
     const mapped = codexAppServerSessionOptions(base({ agent: agent({ mcpServers: servers }) }), "1.2.3");
@@ -219,6 +262,8 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));
+    // and so does the answerer of the agent's questions (#1170)
+    expect(mapped!.askElicitation).toEqual(expect.any(Function));
     expect(mapped!.thread).toEqual({ approvalPolicy: "on-request", sandbox: "workspace-write" });
   });
 });

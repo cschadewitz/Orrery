@@ -6,8 +6,15 @@
  * The factory does not call it while it refuses the route (`codexAppServerRefused`,
  * "session-factory"); enabling the route is routing to it.
  */
-import { OrcaError } from "@orca/core";
-import { ENV_SECRET_DELIVERY, type OpenCodexAppServerSessionOptions, type OpenSessionOptions } from "@orca/agents";
+import { OrcaError, systemClock } from "@orca/core";
+import {
+  codexAgentUsageLimits,
+  codexLimitBucket,
+  ENV_SECRET_DELIVERY,
+  type CodexRateLimits,
+  type OpenCodexAppServerSessionOptions,
+  type OpenSessionOptions,
+} from "@orca/agents";
 
 /** The thread policy every factory session runs with: Codex asks before acting outside a workspace-write sandbox. */
 export const CODEX_FACTORY_THREAD = { approvalPolicy: "on-request", sandbox: "workspace-write" } as const;
@@ -64,6 +71,8 @@ export function codexAppServerSessionOptions(
     ...(options.secrets !== undefined ? { secrets: options.secrets } : {}),
     ...(options.authorizeSecretUse ? { authorizeSecretUse: options.authorizeSecretUse } : {}),
     ...(options.askPermission ? { askPermission: options.askPermission } : {}),
+    // Codex's questions and MCP servers' forms go to a person, as on the ACP route (#1170).
+    ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
     ...(options.permissionFiles ? { permissionFiles: options.permissionFiles } : {}),
     // The asks are checked against all of them; no writable root of the thread may overlap one
     // the agent may not write.
@@ -95,5 +104,26 @@ export function codexAppServerSessionOptions(
     ...(options.onSessionContinuity ? { onSessionContinuity: options.onSessionContinuity } : {}),
     ...(options.exitGraceMs !== undefined ? { exitGraceMs: options.exitGraceMs } : {}),
     ...(options.cancelGraceMs !== undefined ? { cancelGraceMs: options.cancelGraceMs } : {}),
+    ...(options.onUsageLimits ? { onRateLimits: usageLimitsReporter(options.onUsageLimits, options.clock) } : {}),
+  };
+}
+
+/**
+ * The session's usage-limit reports, one bucket at a time, as the agent's usage limits (#1179):
+ * every bucket known so far, and `null` once Codex's reports no longer hold.
+ */
+function usageLimitsReporter(
+  report: NonNullable<OpenSessionOptions["onUsageLimits"]>,
+  clock: OpenSessionOptions["clock"],
+): NonNullable<OpenCodexAppServerSessionOptions["onRateLimits"]> {
+  const buckets = new Map<string, CodexRateLimits>();
+  return (limits) => {
+    if (limits === null) {
+      buckets.clear();
+      report(null);
+      return;
+    }
+    buckets.set(codexLimitBucket(limits), limits);
+    report(codexAgentUsageLimits([...buckets.values()], (clock ?? systemClock).isoNow()));
   };
 }

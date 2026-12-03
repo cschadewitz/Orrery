@@ -137,6 +137,19 @@ export function stdioLineTransport(
   };
 }
 
+/**
+ * A result whose authority lasts only while `valid()` holds: the client settles it at the moment
+ * it writes the answer, sending `value` if `valid()` still holds and `fallback` otherwise, so
+ * nothing that retires the ask between the handler's return and the write can let `value` out.
+ */
+export class CodexGuardedResult {
+  constructor(
+    readonly value: unknown,
+    readonly fallback: unknown,
+    readonly valid: () => boolean,
+  ) {}
+}
+
 export interface CodexAppServerClientOptions {
   /** Per-request limit, unless the call gives its own. Default 30 s. */
   requestTimeoutMs?: number;
@@ -154,7 +167,12 @@ export interface CodexAppServerClientOptions {
    * Asks from Codex. Return the result, or throw `CodexRpcError` for an error answer (any other
    * throw is answered as an internal error). Absent: every ask is answered "not handled".
    */
-  onServerRequest?: (method: string, params: unknown) => Promise<unknown>;
+  onServerRequest?: (method: string, params: unknown, request: { id: string | number }) => Promise<unknown>;
+  /**
+   * For tests: called with a handled ask's method once its handler returned, before a guarded
+   * result (`CodexGuardedResult`) is settled and written.
+   */
+  beforeAnswerWrite?: (method: string) => void;
   /** Notifications from Codex. */
   onNotification?: (method: string, params: unknown) => void;
   /** Called once when the connection ends, with the reason. */
@@ -342,7 +360,7 @@ export class CodexAppServerClient {
       reply = { id, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `ORCA does not handle ${method}` } };
     } else {
       try {
-        reply = { id, result: await handler(method, params) };
+        reply = { id, result: await handler(method, params, { id }) };
       } catch (error) {
         reply =
           error instanceof CodexRpcError
@@ -358,6 +376,19 @@ export class CodexAppServerClient {
       }
     }
     if (this.closedWith) return;
+    if (reply.result instanceof CodexGuardedResult) {
+      const guarded = reply.result;
+      this.options.beforeAnswerWrite?.(method);
+      if (this.closedWith) return;
+      // Settled here, synchronously with the write: nothing runs between the check and the send.
+      let valid: boolean;
+      try {
+        valid = guarded.valid();
+      } catch {
+        valid = false;
+      }
+      reply = { id, result: valid ? guarded.value : guarded.fallback };
+    }
     try {
       this.write(reply);
     } catch (error) {

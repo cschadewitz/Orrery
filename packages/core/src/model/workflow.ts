@@ -401,8 +401,19 @@ export interface WorkflowDefinition extends WorkflowGraph {
    * A subworkflow reference runs under its own workflow's scope.
    */
   capabilities?: CapabilityScope | undefined;
+  /**
+   * Hold an agent step before it starts while a usage window of its agent's login has less than
+   * `holdBelowPercentLeft` percent left (#1179): the person is asked, and the step starts on their
+   * say. Only agents that report their limits (the Codex app-server driver) are ever held.
+   */
+  usageLimits?: WorkflowUsageLimits | undefined;
   meta?: Record<string, unknown>;
 }
+
+export const WorkflowUsageLimitsSchema = z.object({
+  holdBelowPercentLeft: z.number().gt(0).max(100),
+});
+export type WorkflowUsageLimits = z.infer<typeof WorkflowUsageLimitsSchema>;
 
 export const WorkflowDefinitionSchema: z.ZodType<WorkflowDefinition> = z.lazy(() =>
   z.object({
@@ -414,6 +425,7 @@ export const WorkflowDefinitionSchema: z.ZodType<WorkflowDefinition> = z.lazy(()
     inputs: z.record(z.string(), z.string()).default({}),
     inputSchema: WorkflowInputSchemaSchema.optional(),
     capabilities: CapabilityScopeSchema.optional(),
+    usageLimits: WorkflowUsageLimitsSchema.optional(),
     meta: z.record(z.string(), z.unknown()).optional(),
     start: z.string().min(1),
     nodes: z.record(z.string().regex(/^[A-Za-z0-9_-]+$/), NodeDefSchema),
