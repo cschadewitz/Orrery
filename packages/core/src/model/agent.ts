@@ -201,11 +201,36 @@ export const JudgedMcpToolSchema = z.strictObject({
 });
 export type JudgedMcpTool = z.infer<typeof JudgedMcpToolSchema>;
 
+/** Longest host name a judged network rule may list (DNS's own limit). */
+export const JUDGED_NETWORK_HOST_MAX = 253;
+
+/**
+ * The network access a judged rule is about (#1184 / #1150, experimental `networkHosts` class): one host an agent
+ * asks to reach, as ORCA's own facts about the ask (host and protocol), never a URL path or the command around it.
+ * `hosts`, when given, is an exact allow-list of host names the judge may be asked about at all; a host outside
+ * it is never sent. A covered verdict allows that one access once, never a standing host grant.
+ */
+export const JudgedNetworkSchema = z.strictObject({
+  hosts: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(JUDGED_NETWORK_HOST_MAX)
+        .regex(/^[A-Za-z0-9.:[\]-]+$/, { message: "a host is a bare host name or address, without scheme or path" }),
+    )
+    .min(1)
+    .max(64)
+    .optional(),
+});
+export type JudgedNetwork = z.infer<typeof JudgedNetworkSchema>;
+
 export const JudgedPermissionRuleSchema = z
   .strictObject({
     match: PermissionRuleSchema.shape.match,
     judge: JudgeCriterionSchema,
     mcp: JudgedMcpToolSchema.optional(),
+    network: JudgedNetworkSchema.optional(),
   })
   .refine((rule) => rule.match.command === undefined, {
     // Commands need verified effect evidence before a judge may allow one (#703).
@@ -219,6 +244,20 @@ export const JudgedPermissionRuleSchema = z
     {
       // The tool is named by `mcp`; a path, title or scope would only be the agent's words.
       message: "a judged MCP rule names its server and tool in `mcp`, and its match is empty or { kind: other }",
+      path: ["match"],
+    },
+  )
+  .refine((rule) => rule.network === undefined || rule.mcp === undefined, {
+    message: "a judged rule is about an MCP tool or network access, not both",
+    path: ["network"],
+  })
+  .refine(
+    (rule) =>
+      rule.network === undefined ||
+      Object.entries(rule.match).every(([k, v]) => v === undefined || (k === "kind" && v === "fetch")),
+    {
+      // The host is ORCA's fact about the ask; a path, title or scope would only be the agent's words.
+      message: "a judged network rule's match is empty or { kind: fetch }: the host is judged from `network`",
       path: ["match"],
     },
   );
@@ -423,6 +462,8 @@ export type JudgedPolicyRule = {
   ruleRevision: string;
   /** A rule about one relayed MCP tool (#701): only the MCP lane considers it. */
   mcp?: JudgedMcpTool | undefined;
+  /** A rule about network access (#1184): only the network lane considers it. */
+  network?: JudgedNetwork | undefined;
 };
 
 /**
@@ -473,7 +514,7 @@ export type JudgedDecision = {
    * The experimental class the judge was asked about (#701 per-kind switches); absent for a read
    * or search. `edit` and `mcp` allows rest on ORCA's own facts about the operation.
    */
-  kind?: "edit" | "mcp" | "command" | undefined;
+  kind?: "edit" | "mcp" | "command" | "network" | undefined;
   /** True when the verdict is a recommendation shown to the person, never an allow (`command`). */
   advisory?: boolean | undefined;
 };
@@ -553,6 +594,7 @@ export const SidecarJudgedPermissionRuleSchema = z
     decision: z.undefined({ error: "a rule has a `decision` or a `judge`, not both" }).optional(),
     // A saved rule is for reads and searches only; an MCP tool rule is written in the config.
     mcp: z.undefined({ error: "a saved judged rule cannot name an MCP tool" }).optional(),
+    network: z.undefined({ error: "a saved judged rule cannot be about network access" }).optional(),
     /** ISO-8601 instant the rule was saved. */
     addedAt: z.string().optional(),
     /** As on a typed rule: when it stops deciding. Absent: until removed. */

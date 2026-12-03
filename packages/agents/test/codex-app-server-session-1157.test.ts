@@ -4,7 +4,9 @@
  * given), how a turn's items become ACP updates and its end a stop reason, cancel, asks
  * declined until #1159, config options, close, and the host handle's one-reader rule.
  */
-import { realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
@@ -2091,6 +2093,330 @@ describe("asks through ORCA's policy (#1159)", () => {
     await next.close();
   });
 
+  describe("the network judge: advice on one access, by host (#1184)", () => {
+    const NETWORK_RULE = {
+      match: { kind: "fetch" },
+      network: { hosts: ["registry.npmjs.org"] },
+      judge: { criterion: "May fetch packages from the npm registry." },
+    };
+    const covering = () =>
+      vi.fn(async (input: { rules: readonly { ruleId: string; ruleRevision: string }[] }) => ({
+        outcome: "allow" as const,
+        verdict: "covered" as const,
+        ruleId: input.rules[0]!.ruleId,
+        ruleRevision: input.rules[0]!.ruleRevision,
+        reasonCode: "matches-criterion" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+    const npm = (over: Record<string, unknown> = {}) =>
+      COMMAND({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" }, ...over });
+    const commandAllowed = (rules: unknown[] = [NETWORK_RULE]) => ({
+      default: "ask",
+      rules: [{ match: { kind: "execute" }, decision: "allow" }, ...rules],
+    });
+
+    it("gives a covered verdict to the person as advice; the answer Codex gets is the person's, and each access is judged", async () => {
+      const network = covering();
+      const decisions: { decision: string; rule?: { basis?: string; judged?: unknown } }[] = [];
+      const said: unknown[] = [];
+      const c = asking(() => [
+        { method: "item/commandExecution/requestApproval", params: npm() },
+        { method: "item/commandExecution/requestApproval", params: npm({ itemId: "call_2" }) },
+      ]);
+      const s = scriptedHost(c.table);
+      const answers = ["decline", "accept"];
+      const askPermission = vi.fn(async (_req: unknown, _inv: unknown, judged?: unknown) => {
+        said.push(judged);
+        return answers.shift()!;
+      });
+      const session = await open(s.host, {
+        agent: withPolicy(commandAllowed()),
+        askPermission,
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+        onPermission: (info) => decisions.push(info),
+      });
+      await session.prompt("go");
+      // The person's answers, as given: the covered verdict allowed nothing by itself.
+      expect(c.answers).toEqual([{ decision: "decline" }, { decision: "accept" }]);
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(network.mock.calls[0]![0]).toMatchObject({
+        action: { kind: "fetch", network: { host: "registry.npmjs.org", protocol: "https" }, locations: [] },
+      });
+      // Nothing about the command reaches the network judge.
+      expect(JSON.stringify(network.mock.calls[0]![0])).not.toContain("cat src");
+      expect(askPermission).toHaveBeenCalledTimes(2);
+      expect(said).toEqual([
+        expect.objectContaining({ kind: "network", verdict: "covered", advisory: true }),
+        expect.objectContaining({ kind: "network", verdict: "covered", advisory: true }),
+      ]);
+      expect(decisions.filter((d) => d.decision === "judged")).toEqual([]);
+      expect(decisions.filter((d) => d.decision === "judged:advice")).toHaveLength(2);
+      await session.close();
+    });
+
+    // What a covered verdict grants (Cal on #1643): nothing. These are inert request and response fixtures; they show
+    // ORCA's answer to Codex, not what Codex enforces at execution.
+    it("never answers Codex from the verdict: with nobody to ask a covered access is declined, and no answer carries an amendment", async () => {
+      for (const params of [npm(), npm({ command: null, commandActions: null })]) {
+        const network = covering();
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        expect(network).toHaveBeenCalledTimes(1);
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        await session.close();
+      }
+      for (const answer of ["accept", "decline"]) {
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          askPermission: async () => answer,
+          judgePermission: vi.fn(),
+          judgeKinds: { network: covering() },
+        });
+        await session.prompt("go");
+        // Exactly the one-time decision: never Codex's execpolicy or network-policy amendment.
+        expect(c.answers).toEqual([{ decision: answer }]);
+        expect(Object.keys(c.answers[0] as object)).toEqual(["decision"]);
+        await session.close();
+      }
+    });
+
+    it("leaves the access to the person, with the judge's view, when the judge does not cover it", async () => {
+      const network = vi.fn(async () => ({
+        outcome: "no-match" as const,
+        verdict: "unsure" as const,
+        reasonCode: "criterion-ambiguous" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+      const said: unknown[] = [];
+      const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy(commandAllowed()),
+        askPermission: async (_req, _inv, judged) => (said.push(judged), "accept"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "accept" }]);
+      expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "unsure" })]);
+      await session.close();
+    });
+
+    it("never allows the command itself: a command a person decides is asked about without the judge", async () => {
+      const network = covering();
+      const asked: acp.RequestPermissionRequest[] = [];
+      const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy({ default: "ask", rules: [NETWORK_RULE] }),
+        askPermission: async (req) => (asked.push(req), "decline"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "decline" }]);
+      expect(asked).toHaveLength(1);
+      expect(network).not.toHaveBeenCalled();
+      await session.close();
+    });
+
+    it("changes nothing with the switch off, a host the rule does not list, or a typed restriction", async () => {
+      for (const [policy, kinds, params] of [
+        [commandAllowed(), {}, npm()],
+        [
+          commandAllowed(),
+          { network: covering() },
+          npm({ networkApprovalContext: { host: "evil.example", protocol: "https" } }),
+        ],
+        [commandAllowed([{ match: { kind: "fetch" }, decision: "ask" }, NETWORK_RULE]), { network: covering() }, npm()],
+      ] as const) {
+        const asked = vi.fn(async () => "decline");
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(policy),
+          askPermission: asked,
+          judgePermission: vi.fn(),
+          judgeKinds: kinds,
+        });
+        await session.prompt("go");
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        expect(asked).toHaveBeenCalledTimes(1);
+        if ("network" in kinds) expect(kinds.network).not.toHaveBeenCalled();
+        await session.close();
+      }
+    });
+
+    it("asks the person when a typed ask appears while the judge decides", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
+      const sidecar = join(dir, "orca.permissions.json");
+      writeFileSync(sidecar, JSON.stringify({ version: 4, agents: {} }));
+      try {
+        const judge = covering();
+        const network = vi.fn(async (input: Parameters<typeof judge>[0]) => {
+          writeFileSync(
+            sidecar,
+            JSON.stringify({
+              version: 4,
+              agents: { codex: { rules: [{ match: { kind: "fetch" }, decision: "ask" }] } },
+            }),
+          );
+          return judge(input);
+        });
+        const said: unknown[] = [];
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          permissionFiles: [sidecar],
+          askPermission: async (_req, _inv, judged) => (said.push(judged), "decline"),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        expect(network).toHaveBeenCalledTimes(1);
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "changed-since" })]);
+        await session.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    describe("policy changes during the ask (Cal on #1643): ORCA's answers only, inert fixtures", () => {
+      const FETCH_DENY = { match: { kind: "fetch" }, decision: "deny" };
+      /** A sidecar ORCA reads on every ask, and a writer that replaces its rules for the agent. */
+      const sidecar = (rules: unknown[]) => {
+        const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
+        const file = join(dir, "orca.permissions.json");
+        const write = (next: unknown[]) =>
+          writeFileSync(file, JSON.stringify({ version: 4, agents: { codex: { rules: next } } }));
+        write(rules);
+        return { file, write, done: () => rmSync(dir, { recursive: true, force: true }) };
+      };
+      /** One ask; the judge (covering) runs `duringJudge`, the person runs `duringPerson` and answers `answer`. */
+      const askOnce = async (o: {
+        params: Record<string, unknown>;
+        policy: Record<string, unknown>;
+        file: string;
+        duringJudge?: () => void;
+        duringPerson?: () => void;
+        answer?: string;
+      }) => {
+        const judge = covering();
+        const network = vi.fn(async (input: Parameters<typeof judge>[0]) => (o.duringJudge?.(), judge(input)));
+        const said: unknown[] = [];
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: o.params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(o.policy),
+          permissionFiles: [o.file],
+          askPermission: async (_req, _inv, judged) => (said.push(judged), o.duringPerson?.(), o.answer ?? "accept"),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        await session.close();
+        return { answers: c.answers, said, network };
+      };
+
+      // The command's allow is the config's (a sidecar never allows a command), so it holds for the whole ask; the
+      // sidecar, read again on every check, is where a restriction appears meanwhile.
+      const CONFIG = { default: "ask", rules: [{ match: { kind: "execute" }, decision: "allow" }, NETWORK_RULE] };
+      const FETCH_ASK = { match: { kind: "fetch" }, decision: "ask" };
+
+      it("refuses the bundle when a typed deny appears while the judge decides, asking nobody", async () => {
+        const side = sidecar([]);
+        try {
+          const r = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_DENY]),
+          });
+          expect(r.network).toHaveBeenCalledTimes(1);
+          expect(r.answers).toEqual([{ decision: "decline" }]);
+          expect(r.said).toEqual([]);
+        } finally {
+          side.done();
+        }
+      });
+
+      it("refuses a network-only ask denied while the judge decided, asking nobody", async () => {
+        const side = sidecar([]);
+        try {
+          const r = await askOnce({
+            params: npm({ command: null, commandActions: null }),
+            policy: { default: "ask", rules: [NETWORK_RULE] },
+            file: side.file,
+            duringJudge: () => side.write([FETCH_DENY]),
+          });
+          expect(r.network).toHaveBeenCalledTimes(1);
+          expect(r.answers).toEqual([{ decision: "decline" }]);
+          expect(r.said).toEqual([]);
+        } finally {
+          side.done();
+        }
+      });
+
+      it("asks the person when a typed ask appears meanwhile, and refuses a deny that comes while they are asked", async () => {
+        const side = sidecar([]);
+        try {
+          const asked = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_ASK]),
+          });
+          expect(asked.answers).toEqual([{ decision: "accept" }]);
+          expect(asked.said).toEqual([expect.objectContaining({ kind: "network", verdict: "changed-since" })]);
+          side.write([]);
+          const denied = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_ASK]),
+            duringPerson: () => side.write([FETCH_DENY, FETCH_ASK]),
+          });
+          expect(denied.said).toHaveLength(1);
+          expect(denied.answers).toEqual([{ decision: "decline" }]);
+        } finally {
+          side.done();
+        }
+      });
+    });
+
+    it("asks the person about a network-only ask, with the judge's advice", async () => {
+      const network = covering();
+      const said: unknown[] = [];
+      const c = asking(() => [
+        { method: "item/commandExecution/requestApproval", params: npm({ command: null, commandActions: null }) },
+      ]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy({ default: "ask", rules: [NETWORK_RULE] }),
+        askPermission: async (_req, _inv, judged) => (said.push(judged), "accept"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "accept" }]);
+      expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "covered", advisory: true })]);
+      await session.close();
+    });
+  });
+
   it("declines a patch when any one change is refused, a deletion or either side of a move", async () => {
     const patchOf = (changes: unknown[]): Ask => ({
       method: "item/fileChange/requestApproval",
@@ -3794,6 +4120,201 @@ describe("Codex's own code review (#1176)", () => {
       message: expect.stringMatching(/exitedReviewMode item without its review/) as string,
     });
     await session.close();
+  });
+});
+
+describe("a person's guidance into a running turn (#1174)", () => {
+  const GUIDE = (text: string) => `A person sent you this guidance while you work: ${text}`;
+  /** A turn that runs until `finish()`, answering turn/start at once or only on `answerStart()`. */
+  const longTurn = (opts: { steer?: "accept" | "refuse"; holdStart?: boolean } = {}) => {
+    let finish!: () => void;
+    let answerStart!: () => void;
+    const table: Record<string, Responder> = {
+      ...BASE,
+      ...(opts.steer === "accept" ? { "turn/steer": () => ({ turnId: "turn_1" }) } : {}),
+      "turn/start": (msg, peer) => {
+        finish = () =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        answerStart = () => peer.say({ id: msg.id, result: { turn: { id: "turn_1", status: "inProgress" } } });
+        if (opts.holdStart) return NO_ANSWER;
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    };
+    return { table, finish: () => finish(), answerStart: () => answerStart() };
+  };
+  const texts = (peer: Peer, method: string) =>
+    peer.received
+      .filter((m) => m.method === method)
+      .map((m) => (m.params as { input: { text: string }[] }).input.map((i) => i.text));
+
+  it("steers the running turn with the person's words, bound to that turn", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(session.steer!("  look at the failing test first ")).resolves.toEqual({ outcome: "steered" });
+    const steer = s.peer.received.find((m) => m.method === "turn/steer")!;
+    expect(steer.params).toEqual({
+      threadId: "thr_1",
+      expectedTurnId: "turn_1",
+      input: [{ type: "text", text: GUIDE("look at the failing test first"), text_elements: [] }],
+    });
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("waits for turn/start's answer to bind the steer to the turn's id", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    const steered = session.steer!("smaller diff please");
+    await settle();
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    t.answerStart();
+    await expect(steered).resolves.toEqual({ outcome: "steered" });
+    expect(s.peer.received.find((m) => m.method === "turn/steer")!.params).toMatchObject({
+      expectedTurnId: "turn_1",
+    });
+    t.finish();
+    await turn;
+    await session.close();
+  });
+
+  it("holds the words for the next prompt when Codex will not steer the turn", async () => {
+    const t = longTurn({ steer: "refuse" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("first");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(session.steer!("use the fixture")).resolves.toMatchObject({ outcome: "next-prompt" });
+    t.finish();
+    await turn;
+    const next = session.prompt("second");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")[1]).toEqual([GUIDE("use the fixture"), "second"]);
+    await session.close();
+  });
+
+  it("holds the words for the next prompt when no turn is running", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    await expect(session.steer!("then add a test")).resolves.toEqual({
+      outcome: "next-prompt",
+      reason: "no turn is running",
+    });
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    t.finish();
+    await turn;
+    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("then add a test"), "go"]);
+    await session.close();
+  });
+
+  it("sends and holds nothing for a call cancelled before it starts, idle or with a turn running", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const cancelled = AbortSignal.abort("the person closed the box");
+    // Idle: nothing is held for the next prompt.
+    await expect(session.steer!("then add a test", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    // A turn running: nothing reaches it.
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")).toEqual([["go"], ["again"]]);
+    await session.close();
+  });
+
+  it("sends nothing once cancelled while it waits for the turn's id", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    const ac = new AbortController();
+    const steered = session.steer!("smaller diff please", { signal: ac.signal });
+    await settle();
+    ac.abort();
+    await expect(steered).rejects.toMatchObject({ code: "CANCELLED" });
+    t.answerStart();
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    await session.close();
+  });
+
+  it("holds no second copy when Codex's answer does not confirm the turn, or a refusal comes after the cancel", async () => {
+    for (const answer of [{ turnId: "turn_other" }, {}, null]) {
+      const t = longTurn();
+      const s = scriptedHost({ ...t.table, "turn/steer": () => answer });
+      const session = await open(s.host);
+      const turn = session.prompt("go");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+      await settle();
+      await expect(session.steer!("look here")).resolves.toMatchObject({ outcome: "unknown" });
+      t.finish();
+      await turn;
+      const next = session.prompt("again");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+      t.finish();
+      await next;
+      // The unconfirmed words may have reached the turn: they are not sent again.
+      expect(texts(s.peer, "turn/start")[1], JSON.stringify(answer)).toEqual(["again"]);
+      await session.close();
+    }
+    // Refused, but only after the caller cancelled: the call ends cancelled and holds nothing.
+    const ac = new AbortController();
+    const t = longTurn();
+    const s = scriptedHost({
+      ...t.table,
+      "turn/steer": (msg, peer) => {
+        ac.abort();
+        setImmediate(() => peer.say({ id: msg.id, error: { code: -32600, message: "not steerable" } }));
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: ac.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")[1]).toEqual(["again"]);
+    await session.close();
+  });
+
+  it("refuses empty words and a closed session", async () => {
+    const s = scriptedHost(longTurn().table);
+    const session = await open(s.host);
+    await expect(session.steer!("   ")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await session.close();
+    await expect(session.steer!("anything")).rejects.toMatchObject({ code: "RUN_STATE" });
   });
 });
 

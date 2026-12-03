@@ -53,6 +53,7 @@ import {
   type ElicitationForm,
   type JudgedDecision,
   type Logger,
+  type PermissionExplanation,
   type SecretsConfig,
   type SessionConfigOption,
 } from "@orca/core";
@@ -131,9 +132,11 @@ import {
 } from "./codex-app-server-mcp.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
-import { judgedLane } from "./judged-lane.js";
+import { judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
 import {
+  explainPermission,
   loadEffectivePermissionPolicy,
+  permissionRuleRecord,
   resolvePermission,
   type PermissionRuleRecord,
   type ProtectedPaths,
@@ -177,6 +180,7 @@ import {
   type CodeReviewTarget,
   type PromptOptions,
   type SessionUpdateEvent,
+  type SteerResult,
   type TurnDeliverable,
   type TurnResult,
 } from "./session.js";
@@ -219,9 +223,16 @@ export interface OpenCodexAppServerSessionOptions {
   permissionFiles?: readonly string[];
   /** ORCA's own files, which no ask Codex makes may reach whatever the policy says (C4-01). */
   policyProtectedPaths?: ProtectedPaths;
-  /** The judge for plain-language rules: command advice only, as on the ACP route (#701). */
+  /** The judge for plain-language rules: command advice, as on the ACP route (#701). */
   judgePermission?: JudgePermission;
-  judgeKinds?: { command?: JudgePermission | undefined };
+  /**
+   * The experimental classes this route reads, each used only alongside `judgePermission`:
+   * - `command`: advice on a command ask; a person answers.
+   * - `network`: advice on the network access a command ask carries (#1184), by host and protocol, when the command
+   *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and ORCA never accepts
+   *   the host amendment Codex proposes.
+   */
+  judgeKinds?: { command?: JudgePermission | undefined; network?: JudgePermission | undefined };
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
   /**
@@ -356,6 +367,19 @@ export const CODEX_RECOVERY_LIMITS: CodexRecoveryLimits = {
   windowMs: 5 * 60_000,
   backoffMs: [0, 1_000, 2_000, 4_000],
 };
+
+/**
+ * An allow by an explicit typed rule a person wrote (the config or the sidecar), not the fallthrough or ORCA's default
+ * rules: the only allow a judge's allow of another effect of the same ask may be bundled with (Cal on #1643).
+ */
+function explicitlyAllowed(explained: PermissionExplanation): boolean {
+  return (
+    explained.decision === "allow" &&
+    explained.basis === "rule" &&
+    explained.origin !== undefined &&
+    explained.origin.layer !== "default"
+  );
+}
 
 /** One app-server process and ORCA's connection to it. */
 interface Connection {
@@ -1012,6 +1036,11 @@ export function codexFileDiffReports(
   return out;
 }
 
+/** What the model is told when a person sends guidance into its turn (#1174). */
+export function personGuidance(text: string): string {
+  return `A person sent you this guidance while you work: ${text}`;
+}
+
 /** What the model is told when a person declined an ask and wrote why (#1174). */
 export function declineNote(title: string, note: string): string {
   return `A person declined ${title ? `"${title}"` : "your request"} and wrote this note: ${note}`;
@@ -1588,6 +1617,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           reads: false,
         })
       : undefined;
+  /** The network judge (#1184): only alongside the read judge, only on this machine, and only when given its own. */
+  const networkJudge =
+    opts.judgePermission && opts.judgeKinds?.network && opts.host.spec.type === "local"
+      ? opts.judgeKinds.network
+      : undefined;
+  /** The network lane for one network effect: its typed answer is read from the effect as ORCA mapped it. */
+  const networkLane = (judge: JudgePermission, effect: acp.RequestPermissionRequest) =>
+    judgedNetworkLane({
+      judge,
+      reload: policyForAsk,
+      explain: (p) => explainPermission(p, effect, evalScope),
+      redact: (text) => redactSecretValues(text, values),
+    });
   /**
    * Codex's command, file change or permission ask on `c`, decided by ORCA's policy (#1159) and
    * answered once: `accept`, `decline` or `cancel`, never anything Codex would remember. Only an
@@ -1694,29 +1736,73 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         );
       }).catch(askFailed);
     };
+    /**
+     * The network judge on the ask's network effect (#1184), asked only when it alone stands between the ask and an
+     * allow. ADVICE ONLY on this route (Cal on #1643): Codex's `accept` answers the whole ask, and nothing here shows
+     * that what it grants at execution is limited to the reported host and protocol, or that the host may receive
+     * the request's data. So even a covered verdict is shown to the person as a recommendation, and the person
+     * decides; the judge's answer never becomes Codex's. Records what it said.
+     */
+    const network = mapping.network;
+    const judgeNetwork = async (
+      policy: Awaited<ReturnType<typeof policyForAsk>>,
+    ): Promise<Extract<JudgedOperation, { allowed: false }> | undefined> => {
+      if (!networkJudge || !network) return undefined;
+      const effect = effects[network.effect]!;
+      const op = await networkLane(networkJudge, effect)(
+        policy,
+        { host: network.host, protocol: network.protocol, request: effect, ctx: evalScope },
+        invocation.signal,
+      );
+      if (!op.judged) return undefined;
+      const advice: JudgedDecision = { ...op.judged, advisory: true };
+      opts.onPermission?.({
+        toolCallId: effect.toolCall.toolCallId,
+        title: effect.toolCall.title ?? "",
+        decision: "judged:advice",
+        rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: advice }),
+      });
+      return { allowed: false, judged: advice };
+    };
+    /** Whether the judge was asked: a person's allow after that is checked for denies again. */
+    let judgeConsulted = false;
+    /** Whether any effect is denied under `now`, a protected path included. */
+    const anyDenied = (now: Awaited<ReturnType<typeof policyForAsk>>): boolean =>
+      effects.some((effect) => explainPermission(now, effect, evalScope).decision === "deny");
     let accepted: boolean;
     try {
       const policy = await policyForAsk();
       if (effects.length === 1) {
         // One effect: decided as on the ACP route, the person shown it with Codex's context.
         const effect = effects[0]!;
-        const { response, decision, rule } = await resolvePermission(policy, {
+        // A network access alone (#1184): the judge's advice goes with the ask; the person decides.
+        const op = network?.effect === 0 ? await judgeNetwork(policy) : undefined;
+        const advice = op?.judged;
+        // The judge may have taken a while: the ask is decided on the policy as it is now.
+        const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
           request: effect,
           signal: invocation.signal,
           ...(opts.askPermission
-            ? { ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said) }
+            ? {
+                ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said ?? advice),
+              }
             : {}),
           scope: evalScope,
           ...(judged ? { judged } : {}),
         });
         opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
         accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
+        if (op) judgeConsulted = true;
       } else {
         // Several effects, which Codex carries out as one: each is decided by the policy on its
         // own, any refused one declines them all, and a person is asked once, about all of them.
         let needsPerson = false;
         let refused = false;
-        for (const effect of effects) {
+        /** Whether the network effect asks a person while every other effect is allowed: the judge's case. */
+        let networkAsks = false;
+        /** Whether an effect other than the network access is allowed by anything but an explicit typed rule. */
+        let othersImplicit = false;
+        for (const [i, effect] of effects.entries()) {
           const { decision, rule } = await resolvePermission(policy, {
             request: effect,
             signal: invocation.signal,
@@ -1728,16 +1814,34 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             decision,
             ...(rule ? { rule } : {}),
           });
-          if (decision === "ask:no-answerer") needsPerson = true;
-          else if (decision !== "allow") refused = true;
+          if (decision === "ask:no-answerer") {
+            if (network?.effect === i && networkJudge) networkAsks = true;
+            else needsPerson = true;
+          } else if (decision !== "allow") refused = true;
+          else if (network?.effect !== i && !explicitlyAllowed(explainPermission(policy, effect, evalScope)))
+            othersImplicit = true;
         }
+        // The judge is asked only when the network access alone is left for the person: every other effect allowed by
+        // an explicit typed rule (Cal on #1643), never about a command a person decides or one only the fallthrough
+        // allows. Its view goes with the ask as advice.
+        let advice: JudgedDecision | undefined;
+        if (!refused && !needsPerson && networkAsks && !othersImplicit) {
+          const op = await judgeNetwork(policy);
+          // The judge may have taken a while: a typed deny of any effect since then refuses the whole ask.
+          if (anyDenied(await policyForAsk())) refused = true;
+          else {
+            needsPerson = true;
+            advice = op?.judged;
+            judgeConsulted = op !== undefined;
+          }
+        } else if (networkAsks) needsPerson = true;
         if (refused) accepted = false;
         else if (!needsPerson) accepted = true;
         else if (!opts.askPermission) {
           opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:no-answerer" });
           accepted = false;
         } else {
-          const answer = await askPerson();
+          const answer = await askPerson(advice);
           opts.onPermission?.({
             toolCallId: review.toolCall.toolCallId,
             title,
@@ -1746,6 +1850,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           });
           accepted = answer === "accept";
         }
+      }
+      // A person's allow after the judge was consulted: a typed deny since then still refuses the whole ask.
+      if (judgeConsulted && accepted && anyDenied(await policyForAsk())) {
+        opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
+        accepted = false;
       }
     } catch {
       return respond(turn.cancelReason ? "cancel" : "decline", "ask-failed", title);
@@ -1980,35 +2089,66 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
-   * Hands the turn a person's reason for a decline with `turn/steer`, bound to that turn's id.
-   * A turn that ended, or that Codex will not steer (a review or a compaction: Codex answers with
-   * an error), gets it with the next prompt instead. A steer whose outcome is unknown (no answer
-   * in time, the connection ended) may have reached the turn, so it is not sent again: the note
-   * stays in the run log beside the answer, and the miss is logged.
+   * Hands the turn a person's words with `turn/steer`, bound to that turn's id (#1174). A turn
+   * that ended, or that Codex will not steer (a review or a compaction: Codex answers with an
+   * error), gets them with the next prompt instead. A steer whose outcome is unknown (no answer
+   * in time, the connection ended) may have reached the turn, so it is not sent again: the miss
+   * is logged and reported.
    */
-  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) => {
-    const later = (why: string) => {
-      logger.info("a person's decline note goes with the next prompt", { agentId: agent.id, why });
-      undelivered.push({ text });
-    };
-    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken()) return later("the turn ended");
-    c.client
-      .request("turn/steer", {
+  /**
+   * Holds a person's words for the next prompt (#1174), unless `stopped` (the caller's own check
+   * of its cancel and of the session) says the call ended first: then nothing is held.
+   */
+  const holdForNext = (text: string, why: string, stopped?: () => OrcaError | undefined): SteerResult => {
+    const stop = stopped?.();
+    if (stop) throw stop;
+    logger.info("a person's words go with the next prompt", { agentId: agent.id, why });
+    undelivered.push({ text });
+    return { outcome: "next-prompt", reason: why };
+  };
+  const steerTurn = async (
+    c: Connection,
+    turn: ActiveTurn,
+    turnId: string,
+    text: string,
+    stopped?: () => OrcaError | undefined,
+  ): Promise<SteerResult> => {
+    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken())
+      return holdForNext(text, "the turn ended", stopped);
+    // The last check before the words go out: a call cancelled by now sends nothing.
+    const stop = stopped?.();
+    if (stop) throw stop;
+    let answer: unknown;
+    try {
+      answer = await c.client.request("turn/steer", {
         threadId,
         expectedTurnId: turnId,
         input: [{ type: "text", text, text_elements: [] }],
-      })
-      .then(
-        () => logger.debug("steered the turn with a person's decline note", { agentId: agent.id }),
-        (error: unknown) => {
-          if (error instanceof CodexRpcError) return later(error.message);
-          logger.warn("whether a person's decline note reached the turn is unknown; it is not sent again", {
-            agentId: agent.id,
-            why: error instanceof Error ? error.message : "steer failed",
-          });
-        },
-      );
+      });
+    } catch (error) {
+      // Codex refused: the words did not reach the turn.
+      if (error instanceof CodexRpcError) return holdForNext(text, error.message, stopped);
+      const why = error instanceof Error ? error.message : "steer failed";
+      logger.warn("whether a person's words reached the turn is unknown; they are not sent again", {
+        agentId: agent.id,
+        why,
+      });
+      return { outcome: "unknown", reason: why };
+    }
+    // Only an answer naming the very turn the steer was bound to confirms it. Anything else may
+    // still have reached a turn, so the words are not held for another copy.
+    if (isObject(answer) && answer.turnId === turnId) {
+      logger.debug("steered the turn with a person's words", { agentId: agent.id });
+      return { outcome: "steered" };
+    }
+    logger.warn("Codex answered a steer without naming the turn; whether the words reached it is unknown", {
+      agentId: agent.id,
+    });
+    return { outcome: "unknown", reason: "Codex's answer did not name the turn" };
   };
+  /** A person's reason for a decline: the run log already has it beside the answer. */
+  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) =>
+    void steerTurn(c, turn, turnId, text).catch(() => undefined);
 
   /**
    * What ORCA's own tools (#1173) see of the session on connection `c`: its thread, the live
@@ -3512,6 +3652,57 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return configOptions;
       }),
 
+    steer: (text, options = {}) =>
+      redacted(async (): Promise<SteerResult> => {
+        const words = text.trim();
+        if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+        const signal = options.signal;
+        /** The caller's cancel and the session, checked again before each thing the call changes. */
+        const stopped = (): OrcaError | undefined => {
+          if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
+          if (broken) return broken;
+          if (closing) return new OrcaError("RUN_STATE", "the session is closed");
+          if (cancelNotCarriedOut || unsettled.size)
+            return new OrcaError(
+              "RUN_STATE",
+              `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
+              { agentId: agent.id },
+            );
+          return undefined;
+        };
+        const stop = stopped();
+        if (stop) throw stop;
+        const guidance = personGuidance(words);
+        const turn = active;
+        // No turn is running: the words go first in the next one.
+        if (!turn || turn.cancelReason || turn.review)
+          return holdForNext(
+            guidance,
+            !turn
+              ? "no turn is running"
+              : turn.review
+                ? "a code review turn takes no guidance"
+                : "the turn was cancelled",
+            stopped,
+          );
+        // Before turn/start answers there is no turn id to bind the steer to: wait for it.
+        if (!turn.turnId) {
+          let onAbort: (() => void) | undefined;
+          const aborted = new Promise<never>((_, reject) => {
+            onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
+            signal?.addEventListener("abort", onAbort, { once: true });
+          });
+          aborted.catch(() => undefined);
+          try {
+            await Promise.race([turn.turnIdKnown, aborted]);
+          } finally {
+            if (onAbort) signal?.removeEventListener("abort", onAbort);
+          }
+        }
+        const c = conn;
+        if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped);
+        return steerTurn(c, turn, turn.turnId, guidance, stopped);
+      }),
     cancel: async () => requestCancel("cancel requested"),
 
     close: () => redacted(terminate),

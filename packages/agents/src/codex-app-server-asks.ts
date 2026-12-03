@@ -53,7 +53,16 @@ export interface CodexAskTarget {
  * them: every effect, so the answer covers all of them.
  */
 export type CodexAskMapping =
-  | { target: CodexAskTarget; effects: acp.RequestPermissionRequest[]; review: acp.RequestPermissionRequest }
+  | {
+      target: CodexAskTarget;
+      effects: acp.RequestPermissionRequest[];
+      review: acp.RequestPermissionRequest;
+      /**
+       * The network access a command ask carries (`networkApprovalContext`, #1184): its host and protocol as
+       * Codex's structured field names them, and the index of its own effect in `effects`.
+       */
+      network?: { host: string; protocol: string; effect: number };
+    }
   | { target: CodexAskTarget | undefined; refused: string };
 
 /** An MCP tool call item Codex started and has not finished, as ORCA read it from `item/started`. */
@@ -205,11 +214,18 @@ function commandAsk(sessionId: string, p: Record<string, unknown>, target: Codex
         rawInput: { url: `${network.protocol}://${network.host}` },
       }),
     );
-  return mapped(sessionId, target, effects, command ? `${command}, with network access to ${network?.host}` : "", [
-    str(p.reason),
-    cwd ? `in ${cwd}` : undefined,
-    actionLines.length ? `Codex reads it as: ${actionLines.join("; ")}` : undefined,
-  ]);
+  const result = mapped(
+    sessionId,
+    target,
+    effects,
+    command ? `${command}, with network access to ${network?.host}` : "",
+    [
+      str(p.reason),
+      cwd ? `in ${cwd}` : undefined,
+      actionLines.length ? `Codex reads it as: ${actionLines.join("; ")}` : undefined,
+    ],
+  );
+  return network && "effects" in result ? { ...result, network: { ...network, effect: effects.length - 1 } } : result;
 }
 
 /**
