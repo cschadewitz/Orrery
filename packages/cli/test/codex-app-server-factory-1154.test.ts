@@ -126,6 +126,11 @@ describe("the factory's Codex app-server options", () => {
       expect(error.message).toMatch(why);
       expect(error.message).toMatch(/ORCA refuses the session rather than run it without; remove driver/);
     }
+    // the network judge is carried, alone or with command advice (#1184)
+    const network = vi.fn();
+    expect(
+      codexAppServerSessionOptions(base({ judgePermission: vi.fn(), judgeKinds: { network } }), "1.2.3").judgeKinds,
+    ).toEqual({ network });
     // an empty list is no directory
     expect(() => codexAppServerSessionOptions(base({ additionalDirectories: [] }), "1.2.3")).not.toThrow();
   });

@@ -46,7 +46,7 @@ export function codexAppServerSessionOptions(
   // nothing on this route could invoke it; an executor here needs its own authorization and
   // audit first (#1173).
   if (options.authorizeCapabilityDelivery !== undefined) throw refuse("capability delivery");
-  // The driver's judge advises on commands only (#1184-#1188 for the rest).
+  // The driver's judge advises on commands and may allow a network access once (#1184); the rest is #1185-#1188.
   if (options.judgeKinds?.edit || options.judgeKinds?.mcp) throw refuse("a judge for edits or MCP calls", "#1187");
   const protectedPaths = options.protectedPaths;
   return {
@@ -75,7 +75,15 @@ export function codexAppServerSessionOptions(
         }
       : {}),
     ...(options.judgePermission ? { judgePermission: options.judgePermission } : {}),
-    ...(options.judgeKinds?.command ? { judgeKinds: { command: options.judgeKinds.command } } : {}),
+    ...(options.judgeKinds?.command || options.judgeKinds?.network
+      ? {
+          judgeKinds: {
+            ...(options.judgeKinds.command ? { command: options.judgeKinds.command } : {}),
+            // The network access a command ask carries, allowed once by host (#1184).
+            ...(options.judgeKinds.network ? { network: options.judgeKinds.network } : {}),
+          },
+        }
+      : {}),
     ...(options.onPermission ? { onPermission: options.onPermission } : {}),
     // Run-level redaction: every secret value the app-server is given, before it says anything.
     ...(options.onSecretValues ? { onSecretValues: options.onSecretValues } : {}),

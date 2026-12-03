@@ -104,4 +104,4 @@ signed in.
   Codex (`ptrace`, `/proc/<pid>/mem`) and change what it does. Holding a program apart from
   your own user takes process isolation, which ORCA plans with its 0.9 sandbox holder, not a
   launch check (#1286).
-- **The judge advises on commands only** on this driver ([plain-language rules](../plain-language-rules.md#codex)).
+- **The judge advises on commands, and may allow a network access once** on this driver ([plain-language rules](../plain-language-rules.md#codex)). With `networkHosts` on, a rule with `network` can allow the network access a command ask carries: ORCA answers that ask `accept`, never the host amendment Codex proposes, so the next access asks again. The judge is asked only when the command itself is already allowed by a typed rule; it never allows a command.

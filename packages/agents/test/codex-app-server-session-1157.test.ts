@@ -4,7 +4,9 @@
  * given), how a turn's items become ACP updates and its end a stop reason, cancel, asks
  * declined until #1159, config options, close, and the host handle's one-reader rule.
  */
-import { realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
@@ -2056,6 +2058,180 @@ describe("asks through ORCA's policy (#1159)", () => {
     expect(asked).toHaveLength(1);
     expect(JSON.stringify(asked[0]!.toolCall.content)).toContain("Network access to example.com (https)");
     await next.close();
+  });
+
+  describe("the network judge: one access allowed once by host (#1184)", () => {
+    const NETWORK_RULE = {
+      match: { kind: "fetch" },
+      network: { hosts: ["registry.npmjs.org"] },
+      judge: { criterion: "May fetch packages from the npm registry." },
+    };
+    const covering = () =>
+      vi.fn(async (input: { rules: readonly { ruleId: string; ruleRevision: string }[] }) => ({
+        outcome: "allow" as const,
+        verdict: "covered" as const,
+        ruleId: input.rules[0]!.ruleId,
+        ruleRevision: input.rules[0]!.ruleRevision,
+        reasonCode: "matches-criterion" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+    const npm = (over: Record<string, unknown> = {}) =>
+      COMMAND({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" }, ...over });
+    const commandAllowed = (rules: unknown[] = [NETWORK_RULE]) => ({
+      default: "ask",
+      rules: [{ match: { kind: "execute" }, decision: "allow" }, ...rules],
+    });
+
+    it("allows the access once with an accept, never Codex's host amendment, and judges the next access again", async () => {
+      const network = covering();
+      const decisions: { decision: string; rule?: { basis?: string } }[] = [];
+      const c = asking(() => [
+        { method: "item/commandExecution/requestApproval", params: npm() },
+        { method: "item/commandExecution/requestApproval", params: npm({ itemId: "call_2" }) },
+      ]);
+      const s = scriptedHost(c.table);
+      const askPermission = vi.fn(async () => "decline");
+      const session = await open(s.host, {
+        agent: withPolicy(commandAllowed()),
+        askPermission,
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+        onPermission: (info) => decisions.push(info),
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "accept" }, { decision: "accept" }]);
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(network.mock.calls[0]![0]).toMatchObject({
+        action: { kind: "fetch", network: { host: "registry.npmjs.org", protocol: "https" }, locations: [] },
+      });
+      // Nothing about the command reaches the network judge.
+      expect(JSON.stringify(network.mock.calls[0]![0])).not.toContain("cat src");
+      expect(askPermission).not.toHaveBeenCalled();
+      expect(decisions.filter((d) => d.decision === "judged")).toHaveLength(2);
+      expect(decisions.find((d) => d.decision === "judged")?.rule).toMatchObject({ basis: "judged" });
+      await session.close();
+    });
+
+    it("leaves the access to the person, with the judge's view, when the judge does not cover it", async () => {
+      const network = vi.fn(async () => ({
+        outcome: "no-match" as const,
+        verdict: "unsure" as const,
+        reasonCode: "criterion-ambiguous" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+      const said: unknown[] = [];
+      const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy(commandAllowed()),
+        askPermission: async (_req, _inv, judged) => (said.push(judged), "accept"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "accept" }]);
+      expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "unsure" })]);
+      await session.close();
+    });
+
+    it("never allows the command itself: a command a person decides is asked about without the judge", async () => {
+      const network = covering();
+      const asked: acp.RequestPermissionRequest[] = [];
+      const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy({ default: "ask", rules: [NETWORK_RULE] }),
+        askPermission: async (req) => (asked.push(req), "decline"),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "decline" }]);
+      expect(asked).toHaveLength(1);
+      expect(network).not.toHaveBeenCalled();
+      await session.close();
+    });
+
+    it("changes nothing with the switch off, a host the rule does not list, or a typed restriction", async () => {
+      for (const [policy, kinds, params] of [
+        [commandAllowed(), {}, npm()],
+        [
+          commandAllowed(),
+          { network: covering() },
+          npm({ networkApprovalContext: { host: "evil.example", protocol: "https" } }),
+        ],
+        [commandAllowed([{ match: { kind: "fetch" }, decision: "ask" }, NETWORK_RULE]), { network: covering() }, npm()],
+      ] as const) {
+        const asked = vi.fn(async () => "decline");
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(policy),
+          askPermission: asked,
+          judgePermission: vi.fn(),
+          judgeKinds: kinds,
+        });
+        await session.prompt("go");
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        expect(asked).toHaveBeenCalledTimes(1);
+        if ("network" in kinds) expect(kinds.network).not.toHaveBeenCalled();
+        await session.close();
+      }
+    });
+
+    it("asks the person when a typed ask appears while the judge decides", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
+      const sidecar = join(dir, "orca.permissions.json");
+      writeFileSync(sidecar, JSON.stringify({ version: 4, agents: {} }));
+      try {
+        const judge = covering();
+        const network = vi.fn(async (input: Parameters<typeof judge>[0]) => {
+          writeFileSync(
+            sidecar,
+            JSON.stringify({
+              version: 4,
+              agents: { codex: { rules: [{ match: { kind: "fetch" }, decision: "ask" }] } },
+            }),
+          );
+          return judge(input);
+        });
+        const said: unknown[] = [];
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          permissionFiles: [sidecar],
+          askPermission: async (_req, _inv, judged) => (said.push(judged), "decline"),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        expect(network).toHaveBeenCalledTimes(1);
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "changed-since" })]);
+        await session.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("allows a network-only ask once", async () => {
+      const network = covering();
+      const c = asking(() => [
+        { method: "item/commandExecution/requestApproval", params: npm({ command: null, commandActions: null }) },
+      ]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withPolicy({ default: "ask", rules: [NETWORK_RULE] }),
+        judgePermission: vi.fn(),
+        judgeKinds: { network },
+      });
+      await session.prompt("go");
+      expect(c.answers).toEqual([{ decision: "accept" }]);
+      await session.close();
+    });
   });
 
   it("declines a patch when any one change is refused, a deletion or either side of a move", async () => {
