@@ -21,6 +21,14 @@ for every session that it is experimental and not qualified (#1165). An agent on
 an SSH host included, is still refused with the flag on. It claims no support tier and
 is not a guard. The ACP adapter (`codex-acp`) with no `driver` stays the default way to run Codex.
 
+**Turning it on or off takes a daemon restart.** `experimental` is not one of the settings a
+running daemon reloads: Apply in the desktop app reports that a restart is needed, and the daemon
+keeps the setting it started with until it restarts. So a daemon that started with the feature
+on keeps opening `driver: codex-app-server` sessions after you set it to `false` or remove it, until
+you restart it. `ORCA_EXPERIMENTAL=codex-app-server` in the daemon's environment turns the feature on
+whatever the config says. To turn the route off, set it to `false` or remove it in the config,
+remove `codex-app-server` from `ORCA_EXPERIMENTAL` if it is there, then restart the daemon.
+
 ## What it needs
 
 - **Codex 0.171.0, the native binary, on Linux x64.** ORCA compares the executable's SHA-256

@@ -334,9 +334,10 @@ export const NATIVE_TOOL_HOOK_EXPERIMENTAL =
 export function makeSessionFactory(
   layout: OrcaFileLayout & {
     /**
-     * The owner's experimental opt-ins (`experimental:` in the config), read at each open so an
-     * applied edit reaches the next session. Absent: none, so every experimental route is off
-     * unless `ORCA_EXPERIMENTAL` names it.
+     * The owner's experimental opt-ins (`experimental:` in the config), read from the active
+     * generation at each open. `experimental` is not a reloadable field, so an edit to it applies
+     * only when the daemon restarts. Absent: none, so every experimental route is off unless
+     * `ORCA_EXPERIMENTAL` names it.
      */
     experimental?: (() => Readonly<Record<string, boolean>> | undefined) | undefined;
   },
