@@ -183,9 +183,10 @@ export interface SessionOrigin {
   pool?: string;
   /**
    * With `pool`: throws `DELEGATION_REFUSED` (reason `member-draining`) once the member picked
-   * for this open has begun draining (#1237). The delegating session calls it immediately
-   * before it submits new work to the member, and refuses the step there if it throws, with
-   * nothing sent. Never set for a bound retry.
+   * for this open has begun draining (#1237). The delegating session asks it immediately
+   * before the first admission of new work is written to the member (for a protected task,
+   * after its hello), and refuses the step there if it throws, with nothing sent. Never set
+   * for a bound retry.
    */
   checkPick?: () => void;
   /**
