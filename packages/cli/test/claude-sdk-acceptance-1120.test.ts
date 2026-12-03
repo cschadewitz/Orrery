@@ -281,8 +281,9 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
       agentExtra: Record<string, unknown> = {},
       configDir = join(root, "orca"),
     ): Promise<AgentSession> => {
-      const factory = makeSessionFactory({ configDir, storeDir: ".orca" }, () =>
-        Promise.reject(new Error("ACP opened")),
+      const factory = makeSessionFactory(
+        { configDir, storeDir: ".orca", experimental: () => ({ "claude-agent-sdk": true }) },
+        () => Promise.reject(new Error("ACP opened")),
       );
       const agent = AgentSpecSchema.parse({
         id: "claude",
@@ -489,8 +490,9 @@ edges: [{from: s, to: work}, {from: work, to: end}]
 `),
         ),
         templates: new TemplateRegistry(),
-        sessionFactory: makeSessionFactory({ configDir: join(root, "orca"), storeDir: ".orca" }, () =>
-          Promise.reject(new Error("ACP opened")),
+        sessionFactory: makeSessionFactory(
+          { configDir: join(root, "orca"), storeDir: ".orca", experimental: () => ({ "claude-agent-sdk": true }) },
+          () => Promise.reject(new Error("ACP opened")),
         ),
         workspaceProvider: new LocalWorkspaceProvider(join(root, "runs-1122")),
         liveInput: { port, executionSignal: () => new AbortController().signal },
@@ -569,8 +571,9 @@ edges: [{from: s, to: work}, {from: work, to: end}]
 `),
         ),
         templates: new TemplateRegistry(),
-        sessionFactory: makeSessionFactory({ configDir: join(root, "orca"), storeDir: ".orca" }, () =>
-          Promise.reject(new Error("ACP opened")),
+        sessionFactory: makeSessionFactory(
+          { configDir: join(root, "orca"), storeDir: ".orca", experimental: () => ({ "claude-agent-sdk": true }) },
+          () => Promise.reject(new Error("ACP opened")),
         ),
         workspaceProvider: new LocalWorkspaceProvider(join(root, "runs-1135")),
         liveInput: { port, executionSignal: () => new AbortController().signal },
