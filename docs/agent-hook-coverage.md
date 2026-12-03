@@ -72,7 +72,7 @@ Experimental, held on its feature branch until Anthropic's OK (#1132). Setup and
 | Glob and Grep | Denied: a search can reach a protected folder below where it starts. Claude Code 2.1.332 has no Grep tool and refuses it before any hook runs | installed |
 | MCP servers | ORCA runs them in process and serves them to Claude Code by name; a server starts only after the session is admitted, and a call reaches it only with the grant `canUseTool` gave that call | installed (relay checks unit-tested) |
 | Which Claude Code runs | With `nativeToolHook: experimental`, the `claude` file must be the pinned image, ORCA runs its own read-only copy of those bytes, and the running process's image is checked again before any work | installed (another image of the same version refused) |
-| Outside the hook | What a shell command touches beyond its own text; ORCA's protected-path rules and Claude's sandbox still apply | by design |
+| Outside the hook | What a shell command touches beyond its own text. With `claudeCode.sandbox` on, Claude Code's OS sandbox bounds it with the rules ORCA sets per agent (#1136): writes only in the workspace and the agent's `writePaths`, never ORCA's protected paths; network only to `allowedDomains`, every other host refused with nobody asked (strict allowlist; a `SandboxNetworkAccess` ask that still arrives is denied, since Claude Code would keep an allowed host for its whole session, #1150). Without the sandbox, only ORCA's protected-path rules on the command's own text apply | installed on Linux (sandbox rules); by design without the sandbox |
 
 ## Codex (`@agentclientprotocol/codex-acp` 2.9.0, Codex 0.171.0)
 
