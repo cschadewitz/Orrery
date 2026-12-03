@@ -190,4 +190,11 @@ export type RemotesTailnetBindingResult = z.infer<typeof RemotesTailnetBindingRe
  * #1229): `@orca/core`'s planner, re-exported here for the app's renderer, which may not import
  * core (ADR 0008). The same edits the CLI and the daemon plan.
  */
-export { withRemote, remoteIdFor, type RemoteConfigEdit, type RemoteConfigPlan } from "@orca/core/schemas";
+export {
+  withRemote,
+  withDraining,
+  withoutPoolMember,
+  remoteIdFor,
+  type RemoteConfigEdit,
+  type RemoteConfigPlan,
+} from "@orca/core/schemas";
