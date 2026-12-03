@@ -67,6 +67,7 @@ import { holds, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
+import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import type { JudgeKeyState } from "@orca/protocol";
 import {
   HostResourceReadModel,
@@ -102,6 +103,11 @@ export interface DaemonOptions extends MethodContext {
    * Given only by a daemon that may write its workspace (never `--read-only`).
    */
   remotesSource?: RemotesSource;
+  /**
+   * Project memory's methods and `memory.changed` (#1397): given only while the
+   * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
+   */
+  memorySource?: MemoryModelOptions;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -760,6 +766,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     };
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
+  if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {

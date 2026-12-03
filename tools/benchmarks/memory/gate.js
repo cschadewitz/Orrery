@@ -20,9 +20,11 @@
  * `evaluateGate` is the two together, and there is no way to ask it for the arithmetic alone.
  *
  * **No report counts today.** A valid report of the report's schema as it is names a reason
- * against its cost, whatever it is (report.js, "Evidence": nothing shows the proxies' counts
- * to be the gateway's), and a report that says otherwise is not a valid one. So `evaluateGate`
- * passes on no history, and that is held by a test and not only by this sentence.
+ * against its cost, whatever it is (report.js, "The proxies' rows": nothing shows that each
+ * run cost what the proxies measured for that run's calls, and the gate compares the cost of
+ * one arm with another's), and a report that says otherwise is not a valid one. So
+ * `evaluateGate` passes on no history, and that is held by a test and not only by this
+ * sentence.
  *
  * A comparison is between rows, not between sets. Within a report, a configuration's two arms
  * must each have exactly one run per task and seed, and the two runs of a task and seed must be

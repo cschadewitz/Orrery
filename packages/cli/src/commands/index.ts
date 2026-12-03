@@ -88,6 +88,7 @@ import {
   loadWorkflows,
   OrcaError,
   repoIdentity,
+  MEMORY_BRIEF_BUDGET_TOKENS,
   type OrcaConfig,
   type RunState,
   consoleLogger,
@@ -98,6 +99,8 @@ import {
   PausingHumanInput,
   PlanService,
   createMemoryService,
+  briefScope,
+  configuredGenerationSecrets,
   autoHumanInput,
   builtinExecutors,
   createRevisionRuntime,
@@ -123,6 +126,7 @@ import { recoveryCommand } from "./recovery.js";
 import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
+import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrcaVersion } from "../version.js";
@@ -593,6 +597,12 @@ export const commands: Record<string, Command> = {
         detach();
       }
     },
+  },
+
+  memory: {
+    help: MEMORY_HELP,
+    usage: MEMORY_USAGE,
+    run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
   },
 
   plan: {
@@ -1135,6 +1145,25 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: () => openUserMemoryHome(memoryHome, DAEMON_OWNER_PERSON) } : {}),
   });
+  // Each agent step's brief (#1396): the workspace identity, and the repo only as the owner
+  // configured it, never the checkout's remote; scoped by the run's admitted settings and the
+  // live ones together.
+  const memoryService = app.memory;
+  app.orchestrator.memoryBrief = memoryService
+    ? (step) => {
+        // Never wider than the run was admitted with, nor than the workspace allows now.
+        const scope = briefScope(
+          workspaceId,
+          step.run,
+          app.generations.effectiveConfig().memory,
+          MEMORY_BRIEF_BUDGET_TOKENS,
+        );
+        return memoryService.briefForRun(step.runId, scope.place, {
+          allowPrivate: scope.allowPrivate,
+          budgetTokens: scope.budgetTokens,
+        });
+      }
+    : undefined;
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
@@ -1256,6 +1285,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             admitted: () => app.firstRunWriter?.check() ?? true,
           },
         }),
+    // Project memory's methods (#1397), only when the flag constructed its service. The repo is
+    // the one the owner's configuration names; writes are redacted with the configured secrets.
+    ...(app.memory
+      ? {
+          memorySource: {
+            service: app.memory,
+            workspace: workspaceId,
+            repo: () => repoIdentity(app.generations.effectiveConfig().memory?.repo),
+            secrets: () => configuredGenerationSecrets(app.generations.current),
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {

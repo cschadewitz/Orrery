@@ -66,6 +66,19 @@
  * says as well whether the proxy is a stand-in (`standIn`), which holds no key and whose calls
  * no provider billed.
  *
+ * **What a call was for.** A caller may say, in the header `MARK_HEADER`, what a call is for:
+ * a mark, which is lower-case names joined by `/` (`isMark`). The proxy does not know what a
+ * mark means and sends it nowhere: the header is not among the ones it forwards. It keeps,
+ * for each mark, how many calls that named it were forwarded and what their whole answers
+ * cost by their usage (`marks`), and the same for the calls that named none (`unmarked`), in
+ * the way and at the moments it keeps them for each model (`models`). So the costs under
+ * `marks` and `unmarked` add up to the costs under `models`, and the calls to the calls. A
+ * reservation that was kept as spend is under no mark, as it is under no model: it is no
+ * measured cost. Which mark a call names is its caller's word. What the calls of a mark cost
+ * is measured here. A call that names something that is no mark, or names a mark twice, is
+ * not forwarded (400), and neither is one that would be the first of more than `MAX_MARKS`
+ * marks (400): what this proxy keeps and writes after every call is bounded.
+ *
  * **Closing.** `close()` first stops taking work: a call that comes then, or that was waiting
  * for room, is refused (`closing`) and counted as refused. A call that was already forwarded
  * is let run to its end, since what it cost is not known before. `closed: true` is written
@@ -97,6 +110,15 @@ const MAX_BODY_BYTES = 32 * 1024 * 1024;
 export const CLOSE_SETTLE_MS = 30 * 1000;
 /** How long a provider may be silent, before its answer begins or between two parts of it. */
 export const UPSTREAM_IDLE_MS = 15 * 60 * 1000;
+
+/** The header in which a caller says what a call is for. It is read here and never sent on. */
+export const MARK_HEADER = "x-orca-bench-mark";
+/** How many marks a proxy keeps a count for. A call that would be the first of one more is refused. */
+export const MAX_MARKS = 4096;
+const MAX_MARK_LENGTH = 512;
+const MARK = /^[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*$/;
+/** Whether `value` is a mark: lower-case names of letters, digits and `-`, joined by `/`. */
+export const isMark = (value) => typeof value === "string" && value.length <= MAX_MARK_LENGTH && MARK.test(value);
 
 /** The price fields of a model, in whole millionths of a dollar per million tokens. */
 const PRICE_FIELDS = ["input", "output", "cacheRead", "cacheWrite5m", "cacheWrite1h"];
@@ -497,7 +519,10 @@ async function start({
     spentMicroUsd: 0,
     reservedMicroUsd: 0,
     models: {},
+    unmarked: { calls: 0, costMicroUsd: 0 },
   };
+  /** The same for each mark that a forwarded call named. */
+  const marks = new Map();
   let stopped = null;
   /** `close()` was called: no more work is taken. */
   let closing = false;
@@ -521,6 +546,7 @@ async function start({
     // A model whose single call can never fit under this ceiling is never called.
     neverFits: Object.keys(prices).filter((model) => worstCaseMicroUsd(prices[model]) > ceilingMicroUsd),
     ...structuredClone(totals),
+    marks: Object.fromEntries([...marks].map(([mark, each]) => [mark, { ...each }])),
   });
   const save = () => {
     if (stateFile) writeFileSync(stateFile, `${JSON.stringify(state(), null, 2)}\n`, { mode: 0o600 });
@@ -533,6 +559,9 @@ async function start({
   const fits = (worst) => totals.spentMicroUsd + totals.reservedMicroUsd + worst <= ceilingMicroUsd;
   const whyStopped = () => ["stopped", `the ${provider} proxy has stopped forwarding: ${stopped}`];
   const whyClosing = () => ["closing", `the ${provider} proxy is closing and forwards nothing more`];
+  /** Whether a call that names `mark`, or none, can be counted: its mark is kept, or there is room for one more. */
+  const keeps = (mark) => mark === null || marks.has(mark) || marks.size < MAX_MARKS;
+  const whyTooMany = () => ["too-many-marks", `the ${provider} proxy keeps a count for ${MAX_MARKS} marks and no more`];
   const whyNoRoom = () => [
     SPEND_CEILING,
     `the call's worst case does not fit under the run's ${provider} spend ceiling`,
@@ -570,12 +599,15 @@ async function start({
    * Forward one call and settle when the provider's answer has been read to its end. `worst` is
    * what is reserved for it, or null for a path that is not billed.
    */
-  function forward({ path, worst, model, headers, body, res }) {
+  function forward({ path, worst, model, mark, headers, body, res }) {
     return new Promise((settle) => {
       const billed = worst !== null;
       totals.forwarded++;
       const perModel = (totals.models[model] ??= { calls: 0, costMicroUsd: 0, tokens: {} });
       perModel.calls++;
+      if (mark !== null && !marks.has(mark)) marks.set(mark, { calls: 0, costMicroUsd: 0 });
+      const perMark = mark === null ? totals.unmarked : marks.get(mark);
+      perMark.calls++;
       let callerGone = false;
       res.on("close", () => (callerGone = true));
       let done = false;
@@ -587,7 +619,10 @@ async function start({
           if (cost === null) stopped ??= unknown;
           else if (cost > worst) stopped ??= `model ${model} was billed more than its pinned limits and prices allow`;
           settleReservation(worst, cost === null ? worst : cost);
-          if (cost !== null) perModel.costMicroUsd += cost;
+          if (cost !== null) {
+            perModel.costMicroUsd += cost;
+            perMark.costMicroUsd += cost;
+          }
         }
         settle();
       };
@@ -696,6 +731,13 @@ async function start({
         req.resume();
         return refuse(res, 404, "not-forwarded", "this proxy does not forward that method and path");
       }
+      // What the call is said to be for. A header that came twice is read as one value that
+      // no mark has the shape of.
+      const mark = req.headers[MARK_HEADER] ?? null;
+      if (mark !== null && !isMark(mark)) {
+        req.resume();
+        return refuse(res, 400, "bad-request", `${MARK_HEADER} does not name a mark`);
+      }
       const received = await bodyOf(req);
       if (received === null) return refuse(res, 400, "bad-request", "the body is too large");
       let parsed;
@@ -729,7 +771,8 @@ async function start({
         if (stopped) return refuse(res, 403, ...whyStopped());
         // A proxy that is closing takes no more work. (A billed call is told so where it asks for room.)
         if (closing) return refuse(res, 403, ...whyClosing());
-        await forward({ path: pathname + query, worst: null, model, headers, body: received, res });
+        if (!keeps(mark)) return refuse(res, 400, ...whyTooMany());
+        await forward({ path: pathname + query, worst: null, model, mark, headers, body: received, res });
         return save();
       }
 
@@ -770,7 +813,13 @@ async function start({
         settleReservation(worst, 0);
         return save();
       }
-      await forward({ path: pathname + query, worst, model, headers, body, res });
+      // Nor is a call that would be the first of one mark too many. From here to where the call
+      // is counted nothing else runs, so the marks are never more than that.
+      if (!keeps(mark)) {
+        settleReservation(worst, 0);
+        return refuse(res, 400, ...whyTooMany());
+      }
+      await forward({ path: pathname + query, worst, model, mark, headers, body, res });
       save();
     } catch {
       if (!res.headersSent) refusal(res, 500, "proxy-error", `the ${provider} proxy failed`);

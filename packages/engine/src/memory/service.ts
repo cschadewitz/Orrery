@@ -40,6 +40,7 @@
  * With the flag off nothing constructs this (`createMemoryService` returns `undefined`).
  */
 import {
+  composeBrief,
   featureEnabled,
   memoryEntries,
   MemoryKindSchema,
@@ -47,10 +48,13 @@ import {
   MemoryTopicSchema,
   MemoryVisibilitySchema,
   newId,
+  repoIdentity,
   OrcaError,
   selectMemory,
   systemClock,
   type Clock,
+  type BriefOptions,
+  type MemoryBrief,
   type MemoryEntry,
   type MemoryEvent,
   type MemoryEventInput,
@@ -72,6 +76,48 @@ import {
   type MemoryJournal,
   type UserMemoryHome,
 } from "@orca/store";
+
+/** A configuration's `memory` settings, as far as the brief reads them. */
+export interface MemoryBriefConfig {
+  readonly repo?: string | undefined;
+  readonly privateEntries?: boolean | undefined;
+  readonly briefTokens?: number | undefined;
+}
+
+/** Composes the project memory brief for one agent step (#1396). */
+export type MemoryBriefSource = (step: {
+  runId: string;
+  stepRunId: string;
+  nodeId: string;
+  /**
+   * The `memory` settings of the configuration generation the run was admitted under, when it
+   * was admitted under one (`{}` when that generation set none). Absent: the run has none.
+   */
+  run?: { memory?: MemoryBriefConfig | undefined } | undefined;
+}) => Promise<MemoryBrief | undefined>;
+
+/**
+ * What a step's brief may cover, from the run's admitted settings and the live ones: never wider
+ * than either. A repo only when both name the same repository; private entries only when both
+ * allow them; the smaller budget. A run with no admitted settings gets no repo and no private
+ * entries, so a configuration changed after admission narrows a brief and never widens it.
+ */
+export function briefScope(
+  workspace: string,
+  run: { memory?: MemoryBriefConfig | undefined } | undefined,
+  live: MemoryBriefConfig | undefined,
+  defaultBudget: number,
+): { place: MemorySessionPlace; allowPrivate: boolean; budgetTokens: number } {
+  const admitted = run?.memory;
+  const runRepo = repoIdentity(admitted?.repo);
+  const liveRepo = repoIdentity(live?.repo);
+  const repo = runRepo !== undefined && runRepo === liveRepo ? runRepo : undefined;
+  return {
+    place: repo === undefined ? { workspace } : { workspace, repo },
+    allowPrivate: admitted?.privateEntries === true && live?.privateEntries === true,
+    budgetTokens: Math.min(admitted?.briefTokens ?? defaultBudget, live?.briefTokens ?? defaultBudget),
+  };
+}
 
 /**
  * Maps a verified actor to the person it works for. Configuration, so per-person memory is
@@ -141,6 +187,15 @@ const refuse = (reason: string, message: string, details: Record<string, unknown
   throw new OrcaError("MEMORY_INVALID", message, { reason, ...details });
 };
 
+/**
+ * One change the service made: when, and the owners of the entries it touched. In-process only:
+ * the owners decide who hears of it and never leave the daemon (#1397).
+ */
+export interface MemoryChange {
+  at: string;
+  owners: MemoryOwner[];
+}
+
 /** Constructs the service only with project memory on and a store that keeps a memory journal. */
 export function createMemoryService(
   options: Omit<MemoryServiceOptions, "journal"> & { journal: MemoryJournal | undefined },
@@ -154,6 +209,7 @@ export class MemoryService {
   private readonly clock: Clock;
   private home: Promise<UserMemoryHome> | undefined;
   private closed = false;
+  private readonly listeners = new Set<(change: MemoryChange) => void>();
 
   constructor(private readonly options: MemoryServiceOptions) {
     if (claimed.has(options.journal))
@@ -213,11 +269,64 @@ export class MemoryService {
     return selectMemory(await this.entriesFor(person), { person, place });
   }
 
+  /**
+   * The brief for a step of run `runId` in `place` (#1396): what the run may be told
+   * (`forRun`), composed under the step's budget.
+   */
+  async briefForRun(
+    runId: string,
+    place: MemorySessionPlace,
+    options: Omit<BriefOptions, "now"> = {},
+  ): Promise<MemoryBrief | undefined> {
+    const scoped = await this.forRun(runId, place);
+    return composeBrief(scoped.entries, { ...options, now: this.clock.isoNow() });
+  }
+
   /** The current entries of the workspace journal and, for the home's person, the home's. */
   async entriesFor(person: string | undefined): Promise<MemoryEntry[]> {
     const entries = memoryEntries(await this.journal.state(this.options.workspace));
     const home = person !== undefined ? await this.homeFor(person, false) : undefined;
     return home ? [...entries, ...memoryEntries(await home.state())] : entries;
+  }
+
+  /**
+   * Every entry `actor` may see, whatever its status or place: shared entries, and its person's
+   * own. Another person's entries are never listed, and nobody sees shared entries only (#1397).
+   */
+  async list(actor: MutationActor): Promise<MemoryEntry[]> {
+    this.open();
+    const person = this.personOf(actor);
+    return (await this.entriesFor(person))
+      .filter((entry) => entry.owner.kind === "shared" || entry.owner.principal === person)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
+  }
+
+  /** One entry `actor` may see, or `not-found`: another person's entry is not found either. */
+  async get(actor: MutationActor, entryId: string): Promise<MemoryEntry> {
+    const found = (await this.list(actor)).find((entry) => entry.id === entryId);
+    return found ?? refuse("not-found", `no memory entry ${entryId}`, { entryId });
+  }
+
+  /**
+   * Called after each change this service makes (an add, a level move, a forget, a purge), with
+   * when it was made and whose entries it touched. The owners are for deciding who may hear of
+   * it (`sees`); they are never sent on: a listener re-reads what its reader may see.
+   */
+  onChange(listener: (change: MemoryChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /**
+   * Whether `change` can alter what `actor` sees through `list` (#1397): it touched a shared
+   * entry, or one of the actor's person's own. Another person's change is not even an event to
+   * them: hearing that one happened, and when, is itself something about that person's memory.
+   */
+  sees(actor: MutationActor | undefined, change: MemoryChange): boolean {
+    const person = this.personOf(actor);
+    return change.owners.some(
+      (owner) => owner.kind === "shared" || (person !== undefined && owner.principal === person),
+    );
   }
 
   /**
@@ -238,7 +347,7 @@ export class MemoryService {
     const person = this.requirePerson(actor);
     const target = await this.find(entryId);
     this.mayChangeOwner(person, target.owner, entryId);
-    return this.addEntry(actor, write, [entryId], options, target.journalId);
+    return this.addEntry(actor, write, [entryId], options, target.journalId, target.owner);
   }
 
   /** Move an entry to L3, the pinned core. Only a person. `reason` is redacted like an entry's text. */
@@ -261,15 +370,16 @@ export class MemoryService {
     this.mayChangeOwner(person, target.owner, entryId);
     let forgotten = false;
     if (target.live) {
-      await this.append(target.journalId, {
-        type: "memory.forgotten",
-        origin: this.origin(actor),
-        payload: { entryId },
-      });
+      await this.append(
+        target.journalId,
+        { type: "memory.forgotten", origin: this.origin(actor), payload: { entryId } },
+        {},
+        [target.owner],
+      );
       forgotten = true;
     }
     // Idempotent: a forget whose purge failed is finished by asking again.
-    return { forgotten, purged: await this.purge(target.journalId, entryId) };
+    return { forgotten, purged: await this.purge(target.journalId, entryId, target.owner) };
   }
 
   private async moveLevel(
@@ -291,6 +401,7 @@ export class MemoryService {
         payload: { entryId, from: target.entry!.level, to, reason },
       },
       options,
+      [target.owner],
     );
   }
 
@@ -300,6 +411,7 @@ export class MemoryService {
     supersedes: string[],
     options: MemoryAppendOptions,
     sameJournalAs?: string,
+    replacedOwner?: MemoryOwner,
   ): Promise<MemoryEntry> {
     this.open();
     const person = this.personOf(actor);
@@ -352,6 +464,8 @@ export class MemoryService {
       journalId,
       { type: "memory.added", origin: entry.origin, payload: { entry } },
       options,
+      // A replacement also changes the replaced entry's status, which its owner's readers see.
+      replacedOwner ? [owner, replacedOwner] : [owner],
     );
     return (event as Extract<MemoryEvent, { type: "memory.added" }>).payload.entry;
   }
@@ -444,14 +558,36 @@ export class MemoryService {
     return refuse("not-found", `no memory entry ${entryId}`, { entryId });
   }
 
-  private async append(journalId: string, input: MemoryEventInput, options: MemoryAppendOptions = {}) {
-    if (journalId.startsWith("home:")) return (await this.openHome()).append(input, options);
-    return this.journal.append(journalId, input, options);
+  private async append(
+    journalId: string,
+    input: MemoryEventInput,
+    options: MemoryAppendOptions,
+    owners: MemoryOwner[],
+  ) {
+    const event = journalId.startsWith("home:")
+      ? await (await this.openHome()).append(input, options)
+      : await this.journal.append(journalId, input, options);
+    this.changed(owners);
+    return event;
   }
 
-  private async purge(journalId: string, entryId: string): Promise<number> {
-    if (journalId.startsWith("home:")) return (await this.openHome()).purge(entryId);
-    return this.journal.purge(journalId, entryId);
+  private async purge(journalId: string, entryId: string, owner: MemoryOwner): Promise<number> {
+    const purged = journalId.startsWith("home:")
+      ? await (await this.openHome()).purge(entryId)
+      : await this.journal.purge(journalId, entryId);
+    if (purged) this.changed([owner]);
+    return purged;
+  }
+
+  private changed(owners: MemoryOwner[]): void {
+    const change: MemoryChange = { at: this.clock.isoNow(), owners };
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(change);
+      } catch {
+        // A listener's failure is its own: the change is made and stays made.
+      }
+    }
   }
 
   /** The home of `person`, when one is configured and it is theirs. */

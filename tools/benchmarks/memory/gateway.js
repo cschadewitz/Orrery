@@ -10,6 +10,16 @@
  * different ways or not at all; the model's own usage figures, read here, are the one measure
  * they share.
  *
+ * **Which request a call is counted against.** The one that was running when the call arrived
+ * here: when its request line and headers had been read, before any of its body. That is
+ * read once and kept for the call, so a call whose body is still arriving when the next
+ * request begins, or whose answer comes after it, stays the earlier request's: in the counts
+ * here, in what the leak detector is shown, and in what a backend is told (`requestIndex`),
+ * which is what a hosted backend marks the call with for the provider's proxy. It says when a
+ * call arrived, and is no proof of what caused it: a call that an agent makes for one
+ * request's work and that first arrives here after that request has ended is counted against
+ * whatever is running then, the next request or none.
+ *
  * **What the tokens are, and are not.** They keep the routes apart for callers that hold only
  * their own token: a call cannot land on another agent's backend by mistake, and a caller with
  * no token gets nothing. They are not a boundary between the agents of a run. Every agent's
@@ -77,6 +87,9 @@ export async function startGateway({ backends, observe = () => {} }) {
       return refuse(401, "missing or wrong gateway token for this route");
     const backend = backends[match[1]];
     if (req.method !== "POST") return refuse(404, "not a gateway route");
+    // The request that is running as the call arrives, before any of its body is read. What
+    // is running when the body has arrived, or when the answer has, may be another.
+    const at = requestIndex;
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
@@ -94,7 +107,6 @@ export async function startGateway({ backends, observe = () => {} }) {
           return refuse(400, "the body is not JSON");
         }
         const agentId = match[1];
-        const at = requestIndex;
         observe({ requestIndex: at, agentId, place: "prompt", text: sent });
         const gone = new AbortController();
         const left = () => {

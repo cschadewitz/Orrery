@@ -92,11 +92,25 @@ import type { Maintenance } from "./maintenance.js";
 import { OrcaError, type MutationActor } from "@orca/core";
 import {
   REMOTES_ENROLL_METHOD,
+  MEMORY_ADD_METHOD,
+  MEMORY_FORGET_METHOD,
+  MEMORY_GET_METHOD,
+  MEMORY_LIST_METHOD,
+  MEMORY_PIN_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_UNPIN_METHOD,
+  MemoryAddParamsSchema,
+  MemoryForgetParamsSchema,
+  MemoryGetParamsSchema,
+  MemoryLevelParamsSchema,
+  MemoryListParamsSchema,
+  MemorySupersedeParamsSchema,
   REMOTES_LIST_METHOD,
   RemotesEnrollParamsSchema,
   RemotesListParamsSchema,
 } from "@orca/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
+import type { MemoryModel } from "./memory-model.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -310,6 +324,12 @@ export interface MethodContext {
    * route a first-run app workspace admits. Absent on a `--read-only` daemon.
    */
   remotes?: RemotesModel;
+  /**
+   * Project memory (#1397), present only while the `project-memory` flag is on: its two reads
+   * always, its writes only beside `control` (never `--read-only`). Each call names the actor
+   * the guard bound to it, never one from the params.
+   */
+  memory?: MemoryModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1039,6 +1059,39 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: RemotesEnrollParamsSchema,
       handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),
     };
+  }
+  if (ctx.memory) {
+    const memory = ctx.memory;
+    table[MEMORY_LIST_METHOD] = {
+      params: MemoryListParamsSchema,
+      handle: (p: z.infer<typeof MemoryListParamsSchema>, call) => memory.list(p, call.mutationActor),
+    };
+    table[MEMORY_GET_METHOD] = {
+      params: MemoryGetParamsSchema,
+      handle: (p: z.infer<typeof MemoryGetParamsSchema>, call) => memory.get(p, call.mutationActor),
+    };
+    if (ctx.control) {
+      table[MEMORY_ADD_METHOD] = {
+        params: MemoryAddParamsSchema,
+        handle: (p: z.infer<typeof MemoryAddParamsSchema>, call) => memory.add(p, call.mutationActor),
+      };
+      table[MEMORY_SUPERSEDE_METHOD] = {
+        params: MemorySupersedeParamsSchema,
+        handle: (p: z.infer<typeof MemorySupersedeParamsSchema>, call) => memory.supersede(p, call.mutationActor),
+      };
+      table[MEMORY_PIN_METHOD] = {
+        params: MemoryLevelParamsSchema,
+        handle: (p: z.infer<typeof MemoryLevelParamsSchema>, call) => memory.pin(p, call.mutationActor),
+      };
+      table[MEMORY_UNPIN_METHOD] = {
+        params: MemoryLevelParamsSchema,
+        handle: (p: z.infer<typeof MemoryLevelParamsSchema>, call) => memory.unpin(p, call.mutationActor),
+      };
+      table[MEMORY_FORGET_METHOD] = {
+        params: MemoryForgetParamsSchema,
+        handle: (p: z.infer<typeof MemoryForgetParamsSchema>, call) => memory.forget(p, call.mutationActor),
+      };
+    }
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

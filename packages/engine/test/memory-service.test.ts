@@ -8,7 +8,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrcaError } from "@orca/core";
 import { memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
-import { createMemoryService, daemonOwnerPeople, MemoryService, type MemoryWrite } from "../src/index.js";
+import {
+  briefScope,
+  createMemoryService,
+  daemonOwnerPeople,
+  MemoryService,
+  type MemoryChange,
+  type MemoryWrite,
+} from "../src/index.js";
 
 const WORKSPACE = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
 const OWNER = "local-owner";
@@ -379,6 +386,33 @@ describe("review fixes (#1395)", () => {
   });
 });
 
+describe("who hears of a change (#1397)", () => {
+  it("names the owners each change touched, and only those may hear of it", async () => {
+    const memory = service(sealedStores());
+    const changes: MemoryChange[] = [];
+    memory.onChange((change) => changes.push(change));
+    const mine = await memory.add(owner, note("mine", { owner: "user" }));
+    await memory.pin(owner, mine.id);
+    const shared = await memory.add(owner, note("shared"));
+    // Replacing a person's own entry with a shared one changes what both may see.
+    await memory.supersede(owner, mine.id, note("now shared"));
+    await memory.forget(owner, shared.id);
+    const self = { kind: "user", principal: OWNER } as const;
+    expect(changes.map((change) => change.owners)).toEqual([
+      [self],
+      [self],
+      [{ kind: "shared" }],
+      [{ kind: "shared" }, self],
+      [{ kind: "shared" }],
+      [{ kind: "shared" }],
+    ]);
+    // `client` is nobody: it hears only of changes touching a shared entry.
+    expect(changes.map((change) => memory.sees(client, change))).toEqual([false, false, true, true, true, true]);
+    expect(changes.every((change) => memory.sees(owner, change))).toBe(true);
+    expect(memory.sees(undefined, changes[0]!)).toBe(false);
+  });
+});
+
 describe("where an entry is kept", () => {
   let dir: string;
   beforeEach(async () => {
@@ -463,5 +497,39 @@ describe("one writer, and only with the flag on", () => {
     });
     expect(made).toBeInstanceOf(MemoryService);
     made!.close();
+  });
+});
+
+describe("briefScope (#1396)", () => {
+  const A = "https://github.com/acme/a";
+  const B = "https://github.com/acme/b";
+  const scope = (run: Parameters<typeof briefScope>[1], live: Parameters<typeof briefScope>[2]) =>
+    briefScope(WORKSPACE, run, live, 1500);
+
+  it("is never wider than what the run was admitted with, nor than the live settings", () => {
+    // Same repo both times: that repo.
+    expect(scope({ memory: { repo: A } }, { repo: A }).place).toEqual({
+      workspace: WORKSPACE,
+      repo: "github.com/acme/a",
+    });
+    // The owner repointed the workspace after admission: neither repo.
+    expect(scope({ memory: { repo: A } }, { repo: B }).place).toEqual({ workspace: WORKSPACE });
+    // A repo added after admission is not the run's.
+    expect(scope({ memory: {} }, { repo: A }).place).toEqual({ workspace: WORKSPACE });
+    // A run admitted under no generation gets no repo.
+    expect(scope(undefined, { repo: A }).place).toEqual({ workspace: WORKSPACE });
+    // A repo the live settings dropped is gone.
+    expect(scope({ memory: { repo: A } }, undefined).place).toEqual({ workspace: WORKSPACE });
+  });
+
+  it("allows private entries only when both allow them, and takes the smaller budget", () => {
+    expect(scope({ memory: { privateEntries: true } }, { privateEntries: true }).allowPrivate).toBe(true);
+    // A private opt-in after admission does not reach the run.
+    expect(scope({ memory: {} }, { privateEntries: true }).allowPrivate).toBe(false);
+    expect(scope({ memory: { privateEntries: true } }, { privateEntries: false }).allowPrivate).toBe(false);
+    expect(scope(undefined, { privateEntries: true }).allowPrivate).toBe(false);
+    expect(scope({ memory: { briefTokens: 800 } }, { briefTokens: 4000 }).budgetTokens).toBe(800);
+    expect(scope({ memory: { briefTokens: 4000 } }, { briefTokens: 600 }).budgetTokens).toBe(600);
+    expect(scope(undefined, undefined).budgetTokens).toBe(1500);
   });
 });

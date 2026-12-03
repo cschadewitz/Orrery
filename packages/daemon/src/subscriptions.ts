@@ -32,6 +32,7 @@ import {
   CONFIG_CHANGED,
   WORKFLOWS_CHANGED,
   PLAN_CHANGED,
+  MEMORY_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
@@ -110,6 +111,11 @@ export interface PlanChangeSource {
   subscribe(listener: (entry: PlanJournalEntry) => void): () => void;
 }
 
+/** What a subscription needs to push `memory.changed`: the memory service's change seam. */
+export interface MemoryChangeSource {
+  onChange(listener: (change: { at: string }) => void): () => void;
+}
+
 /** Where a subscription's frames go. The socket writes them; a test collects them. */
 export type SendNotification = (message: NotificationMessage) => void;
 
@@ -136,6 +142,12 @@ export interface SubscriptionOptions {
    * it, so a run screen would only be woken by work it is not showing.
    */
   plans?: PlanChangeSource | undefined;
+  /**
+   * Project memory changes (#1397), when this daemon keeps project memory (flag on). Store-wide
+   * subscriptions only, like `plan.changed`; the frame names no entry. The socket hands in a
+   * source already narrowed to the subscriber (`MemoryModel.changesFor`).
+   */
+  memory?: MemoryChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -167,6 +179,7 @@ export class Subscription {
   private detachAgents: (() => void) | undefined;
   private detachConfig: (() => void) | undefined;
   private detachPlans: (() => void) | undefined;
+  private detachMemory: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrcaEvent[] | undefined;
@@ -254,6 +267,13 @@ export class Subscription {
         });
       });
 
+    // Memory is not a run's either (#1397). Nothing to replay; `memory.list` is the answer.
+    if (runId === undefined && this.opts.memory)
+      this.detachMemory = this.opts.memory.onChange((change) => {
+        if (this.stopped) return;
+        this.emit({ method: MEMORY_CHANGED, params: { subscriptionId: this.id, at: change.at } });
+      });
+
     let replayed = 0;
     let through = -1;
     if (runId !== undefined && since !== undefined) {
@@ -286,6 +306,8 @@ export class Subscription {
     this.detachConfig = undefined;
     this.detachPlans?.();
     this.detachPlans = undefined;
+    this.detachMemory?.();
+    this.detachMemory = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

@@ -290,6 +290,17 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       promptHash: z.string(),
       promptPreview: z.string(),
       followUp: z.number().int().nonnegative(),
+      /**
+       * What project memory gave this turn (#1396): the entries' ids and revisions and the
+       * brief's hash, never its text. Present only for a turn with project memory on (incubating
+       * flag `project-memory`) and a brief to give.
+       */
+      memory: z
+        .object({
+          entries: z.array(z.object({ id: z.string(), revision: z.string() })),
+          hash: z.string(),
+        })
+        .optional(),
     }),
   ),
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),

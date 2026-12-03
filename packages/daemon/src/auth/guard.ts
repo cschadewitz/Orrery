@@ -32,6 +32,7 @@ import {
   INPUT_INVALIDATED,
   INPUT_OPENED,
   PLAN_CHANGED,
+  MEMORY_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -927,6 +928,10 @@ export class Authorizer {
         return holdsPlan(principal, "plan.read") && (await this.planVisible(principal, String(params.planId)));
       case WORKFLOWS_CHANGED:
         return holds(principal, "workflows.read") && workflowAllowed(principal.scope, String(params.id));
+      // Names no entry. Which changes reach this subscriber at all is decided before this, by
+      // whose entries they touched (`MemoryModel.changesFor`, #1397).
+      case MEMORY_CHANGED:
+        return holds(principal, "memory.read");
       default:
         return false;
     }
