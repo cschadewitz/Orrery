@@ -36,7 +36,27 @@ describe("Codex asks as permission requests", () => {
     };
     expect(m).toEqual({
       target: TARGET,
-      effects: [effect],
+      effects: [
+        {
+          // The neutral call the policy decides (#1155): the ask's, with what Codex says beyond it.
+          call: {
+            title: "ls",
+            kind: "execute",
+            input: { command: "ls", cwd: "/w" },
+            locations: [],
+            reason: "look around",
+            context: {
+              cwd: "/w",
+              commandActions: [
+                { type: "listFiles", command: "ls", path: "/w" },
+                { type: "search", command: "rg x", query: "x" },
+                { type: "unknown", command: "make" },
+              ],
+            },
+          },
+          request: effect,
+        },
+      ],
       review: {
         ...effect,
         toolCall: {
@@ -62,12 +82,14 @@ describe("Codex asks as permission requests", () => {
     });
     expect(both).toMatchObject({
       effects: [
-        { toolCall: { kind: "execute", rawInput: { command: "ls" } } },
+        { request: { toolCall: { kind: "execute", rawInput: { command: "ls" } } } },
         {
-          toolCall: {
-            kind: "fetch",
-            title: "Network access to example.com (https)",
-            rawInput: { url: "https://example.com" },
+          request: {
+            toolCall: {
+              kind: "fetch",
+              title: "Network access to example.com (https)",
+              rawInput: { url: "https://example.com" },
+            },
           },
         },
       ],
@@ -78,7 +100,7 @@ describe("Codex asks as permission requests", () => {
       command: null,
       networkApprovalContext: { host: "example.com", protocol: "https" },
     });
-    expect(net).toMatchObject({ effects: [{ toolCall: { kind: "fetch" } }] });
+    expect(net).toMatchObject({ effects: [{ request: { toolCall: { kind: "fetch" } } }] });
   });
 
   it("decides each change of a patch by its own effect, both sides of a move included", () => {
@@ -97,12 +119,12 @@ describe("Codex asks as permission requests", () => {
     );
     expect(file).toMatchObject({
       effects: [
-        { toolCall: { kind: "move", locations: [{ path: "/w/a" }, { path: "/w/b" }] } },
-        { toolCall: { kind: "edit", title: "Write /w/b", locations: [{ path: "/w/b" }] } },
-        { toolCall: { kind: "delete", title: "Delete /w/a", locations: [{ path: "/w/a" }] } },
-        { toolCall: { kind: "delete", title: "Delete /w/c", locations: [{ path: "/w/c" }] } },
-        { toolCall: { kind: "edit", title: "Add /w/d" } },
-        { toolCall: { kind: "edit", title: "Edit /w/e" } },
+        { request: { toolCall: { kind: "move", locations: [{ path: "/w/a" }, { path: "/w/b" }] } } },
+        { request: { toolCall: { kind: "edit", title: "Write /w/b", locations: [{ path: "/w/b" }] } } },
+        { request: { toolCall: { kind: "delete", title: "Delete /w/a", locations: [{ path: "/w/a" }] } } },
+        { request: { toolCall: { kind: "delete", title: "Delete /w/c", locations: [{ path: "/w/c" }] } } },
+        { request: { toolCall: { kind: "edit", title: "Add /w/d" } } },
+        { request: { toolCall: { kind: "edit", title: "Edit /w/e" } } },
       ],
       review: {
         toolCall: {
@@ -137,7 +159,7 @@ describe("Codex asks as permission requests", () => {
           reason: null,
           permissions,
         }),
-      ).toEqual({
+      ).toMatchObject({
         target: TARGET,
         refused: "a grant for the rest of the turn, which ORCA's one-call policy cannot decide",
       });

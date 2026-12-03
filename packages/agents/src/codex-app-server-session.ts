@@ -51,6 +51,7 @@ import {
   type Clock,
   type JudgedDecision,
   type Logger,
+  type PermissionExplanation,
   type SecretsConfig,
   type SessionConfigOption,
 } from "@orca/core";
@@ -105,6 +106,7 @@ import {
   isCodexPolicyAsk,
   codexEnvironmentForeign,
   codexEnvironmentProblem,
+  type CodexAskEffect,
   type CodexAskOutcome,
   type CodexMcpCall,
   type CodexPolicyAsk,
@@ -116,11 +118,29 @@ import {
   codexMcpStartupProblem,
   type CodexMcpServerStatus,
 } from "./codex-app-server-mcp.js";
+import {
+  codexListedModels,
+  codexLiveHooks,
+  codexLiveMcpServers,
+  codexLiveModelChoices,
+  codexVisibleModels,
+  type CodexListedModel,
+} from "./codex-app-server-live-controls.js";
+import type {
+  LiveControlScope,
+  LiveSettingRestored,
+  LiveSessionControl,
+  LiveSessionControlOutcome,
+  LiveSessionControls,
+  LiveSessionDiagnostics,
+} from "./live-controls.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
-import { judgedLane } from "./judged-lane.js";
+import { judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
 import {
+  explainPermission,
   loadEffectivePermissionPolicy,
+  permissionRuleRecord,
   resolvePermission,
   type PermissionRuleRecord,
   type ProtectedPaths,
@@ -196,9 +216,16 @@ export interface OpenCodexAppServerSessionOptions {
   permissionFiles?: readonly string[];
   /** ORCA's own files, which no ask Codex makes may reach whatever the policy says (C4-01). */
   policyProtectedPaths?: ProtectedPaths;
-  /** The judge for plain-language rules: command advice only, as on the ACP route (#701). */
+  /** The judge for plain-language rules: command advice, as on the ACP route (#701). */
   judgePermission?: JudgePermission;
-  judgeKinds?: { command?: JudgePermission | undefined };
+  /**
+   * The experimental classes this route reads, each used only alongside `judgePermission`:
+   * - `command`: advice on a command ask; a person answers.
+   * - `network`: advice on the network access a command ask carries (#1184), by host and protocol, when the command
+   *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and ORCA never accepts
+   *   the host amendment Codex proposes.
+   */
+  judgeKinds?: { command?: JudgePermission | undefined; network?: JudgePermission | undefined };
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
   /**
@@ -328,6 +355,19 @@ export const CODEX_RECOVERY_LIMITS: CodexRecoveryLimits = {
   windowMs: 5 * 60_000,
   backoffMs: [0, 1_000, 2_000, 4_000],
 };
+
+/**
+ * An allow by an explicit typed rule a person wrote (the config or the sidecar), not the fallthrough or ORCA's default
+ * rules: the only allow a judge's allow of another effect of the same ask may be bundled with (Cal on #1643).
+ */
+function explicitlyAllowed(explained: PermissionExplanation): boolean {
+  return (
+    explained.decision === "allow" &&
+    explained.basis === "rule" &&
+    explained.origin !== undefined &&
+    explained.origin.layer !== "default"
+  );
+}
 
 /** One app-server process and ORCA's connection to it. */
 interface Connection {
@@ -1560,6 +1600,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           reads: false,
         })
       : undefined;
+  /** The network judge (#1184): only alongside the read judge, only on this machine, and only when given its own. */
+  const networkJudge =
+    opts.judgePermission && opts.judgeKinds?.network && opts.host.spec.type === "local"
+      ? opts.judgeKinds.network
+      : undefined;
+  /** The network lane for one network effect: its typed answer is read from the effect as ORCA mapped it. */
+  const networkLane = (judge: JudgePermission, effect: CodexAskEffect) =>
+    judgedNetworkLane({
+      judge,
+      reload: policyForAsk,
+      explain: (p) => explainPermission(p, effect.call, evalScope),
+      redact: (text) => redactSecretValues(text, values),
+    });
   /**
    * Codex's command, file change or permission ask on `c`, decided by ORCA's policy (#1159) and
    * answered once: `accept`, `decline` or `cancel`, never anything Codex would remember. Only an
@@ -1666,50 +1719,120 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         );
       }).catch(askFailed);
     };
+    /**
+     * The network judge on the ask's network effect (#1184), asked only when it alone stands between the ask and an
+     * allow. ADVICE ONLY on this route (Cal on #1643): Codex's `accept` answers the whole ask, and nothing here shows
+     * that what it grants at execution is limited to the reported host and protocol, or that the host may receive
+     * the request's data. So even a covered verdict is shown to the person as a recommendation, and the person
+     * decides; the judge's answer never becomes Codex's. Records what it said.
+     */
+    const network = mapping.network;
+    const judgeNetwork = async (
+      policy: Awaited<ReturnType<typeof policyForAsk>>,
+    ): Promise<Extract<JudgedOperation, { allowed: false }> | undefined> => {
+      if (!networkJudge || !network) return undefined;
+      const effect = effects[network.effect]!;
+      const op = await networkLane(networkJudge, effect)(
+        policy,
+        { host: network.host, protocol: network.protocol, request: effect.call, ctx: evalScope },
+        invocation.signal,
+      );
+      if (!op.judged) return undefined;
+      const advice: JudgedDecision = { ...op.judged, advisory: true };
+      opts.onPermission?.({
+        toolCallId: effect.request.toolCall.toolCallId,
+        title: effect.call.title,
+        decision: "judged:advice",
+        rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: advice }),
+      });
+      return { allowed: false, judged: advice };
+    };
+    /** Whether the judge was asked: a person's allow after that is checked for denies again. */
+    let judgeConsulted = false;
+    /** Whether any effect is denied under `now`, a protected path included. */
+    const anyDenied = (now: Awaited<ReturnType<typeof policyForAsk>>): boolean =>
+      effects.some((effect) => explainPermission(now, effect.call, evalScope).decision === "deny");
     let accepted: boolean;
     try {
       const policy = await policyForAsk();
       if (effects.length === 1) {
-        // One effect: decided as on the ACP route, the person shown it with Codex's context.
+        // One effect: its neutral call decided as on the ACP route (#1155), the person shown it
+        // with Codex's context.
         const effect = effects[0]!;
-        const { response, decision, rule } = await resolvePermission(policy, {
-          request: effect,
+        // A network access alone (#1184): the judge's advice goes with the ask; the person decides.
+        const op = network?.effect === 0 ? await judgeNetwork(policy) : undefined;
+        const advice = op?.judged;
+        // The judge may have taken a while: the ask is decided on the policy as it is now.
+        const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
+          request: effect.request,
+          call: effect.call,
           signal: invocation.signal,
           ...(opts.askPermission
-            ? { ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said) }
+            ? {
+                ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said ?? advice),
+              }
             : {}),
           scope: evalScope,
           ...(judged ? { judged } : {}),
         });
-        opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
+        opts.onPermission?.({
+          toolCallId: effect.request.toolCall.toolCallId,
+          title,
+          decision,
+          ...(rule ? { rule } : {}),
+        });
         accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
+        if (op) judgeConsulted = true;
       } else {
         // Several effects, which Codex carries out as one: each is decided by the policy on its
         // own, any refused one declines them all, and a person is asked once, about all of them.
         let needsPerson = false;
         let refused = false;
-        for (const effect of effects) {
+        /** Whether the network effect asks a person while every other effect is allowed: the judge's case. */
+        let networkAsks = false;
+        /** Whether an effect other than the network access is allowed by anything but an explicit typed rule. */
+        let othersImplicit = false;
+        for (const [i, effect] of effects.entries()) {
           const { decision, rule } = await resolvePermission(policy, {
-            request: effect,
+            request: effect.request,
+            call: effect.call,
             signal: invocation.signal,
             scope: evalScope,
           });
           opts.onPermission?.({
-            toolCallId: effect.toolCall.toolCallId,
-            title: effect.toolCall.title ?? "",
+            toolCallId: effect.request.toolCall.toolCallId,
+            title: effect.call.title,
             decision,
             ...(rule ? { rule } : {}),
           });
-          if (decision === "ask:no-answerer") needsPerson = true;
-          else if (decision !== "allow") refused = true;
+          if (decision === "ask:no-answerer") {
+            if (network?.effect === i && networkJudge) networkAsks = true;
+            else needsPerson = true;
+          } else if (decision !== "allow") refused = true;
+          else if (network?.effect !== i && !explicitlyAllowed(explainPermission(policy, effect.call, evalScope)))
+            othersImplicit = true;
         }
+        // The judge is asked only when the network access alone is left for the person: every other effect allowed by
+        // an explicit typed rule (Cal on #1643), never about a command a person decides or one only the fallthrough
+        // allows. Its view goes with the ask as advice.
+        let advice: JudgedDecision | undefined;
+        if (!refused && !needsPerson && networkAsks && !othersImplicit) {
+          const op = await judgeNetwork(policy);
+          // The judge may have taken a while: a typed deny of any effect since then refuses the whole ask.
+          if (anyDenied(await policyForAsk())) refused = true;
+          else {
+            needsPerson = true;
+            advice = op?.judged;
+            judgeConsulted = op !== undefined;
+          }
+        } else if (networkAsks) needsPerson = true;
         if (refused) accepted = false;
         else if (!needsPerson) accepted = true;
         else if (!opts.askPermission) {
           opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:no-answerer" });
           accepted = false;
         } else {
-          const answer = await askPerson();
+          const answer = await askPerson(advice);
           opts.onPermission?.({
             toolCallId: review.toolCall.toolCallId,
             title,
@@ -1718,6 +1841,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           });
           accepted = answer === "accept";
         }
+      }
+      // A person's allow after the judge was consulted: a typed deny since then still refuses the whole ask.
+      if (judgeConsulted && accepted && anyDenied(await policyForAsk())) {
+        opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
+        accepted = false;
       }
     } catch {
       return respond(turn.cancelReason ? "cancel" : "decline", "ask-failed", title);
@@ -3025,8 +3153,173 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }, cancelGraceMs);
   };
 
+  /**
+   * Live controls and diagnostics (#1181). On Codex's stable protocol a model or effort switch
+   * applies from the next turn (`turn/start` carries it). No control here reaches the approval
+   * policy, the approvals reviewer or the sandbox: those stay what `policyParams` set. There is
+   * no MCP reload: Codex's `config/mcpServer/reload` reads its config at the call and starts any
+   * server added there, and ORCA cannot bind that config to what it admitted (Cal, PR 1639).
+   */
+  const LIVE_PART_MS = 5_000;
+  const liveConnection = (): Connection => {
+    if (broken) throw broken;
+    if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+    const c = conn;
+    if (!c || c.client.closed || restarting)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: the Codex app-server is restarting; try again once it runs`,
+        {
+          agentId: agent.id,
+        },
+      );
+    return c;
+  };
+  /**
+   * After an await: the control still applies to the connection it was asked on. A session that
+   * broke, closed or restarted meanwhile takes no change from it (#1181, Cal on PR 1639).
+   */
+  const stillOn = (c: Connection, scope: LiveControlScope | undefined) => {
+    if (scope && !scope.held())
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was changed`, {
+        agentId: agent.id,
+      });
+    if (conn !== c || c.client.closed || broken || closing)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: the session changed while the control was read; nothing was changed`,
+        {
+          agentId: agent.id,
+        },
+      );
+  };
+  /** Codex's models, read now; a list Codex cannot give is a refusal that quotes nothing Codex said. */
+  const listModels = async (c: Connection): Promise<CodexListedModel[]> => {
+    try {
+      return codexListedModels(await c.client.request("model/list", {}, { timeoutMs: LIVE_PART_MS }));
+    } catch {
+      throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex did not list its models`, { agentId: agent.id });
+    }
+  };
+  /** One page-bounded read of ORCA's MCP servers on the thread. */
+  const listMcpServers = async (c: Connection) => {
+    const servers: LiveSessionDiagnostics["mcpServers"] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const answer: unknown = await c.client.request(
+        "mcpServerStatus/list",
+        { threadId, detail: "toolsAndAuthOnly", ...(cursor ? { cursor } : {}) },
+        { timeoutMs: LIVE_PART_MS },
+      );
+      servers.push(...codexLiveMcpServers(answer, mcpNames));
+      const next = isObject(answer) ? answer.nextCursor : undefined;
+      if (typeof next !== "string" || !next) break;
+      cursor = next;
+    }
+    return servers;
+  };
+  const liveControls: LiveSessionControls = {
+    kinds: ["model", "effort"],
+    diagnostics: () =>
+      redacted(async (): Promise<LiveSessionDiagnostics> => {
+        const c = liveConnection();
+        const [models, servers, hooks] = await Promise.allSettled([
+          listModels(c),
+          mcpNames.size ? listMcpServers(c) : Promise.resolve([]),
+          c.client.request("hooks/list", { threadId }, { timeoutMs: LIVE_PART_MS }),
+        ]);
+        const unavailable: LiveSessionDiagnostics["unavailable"] = [];
+        if (models.status === "rejected") unavailable.push("models");
+        if (servers.status === "rejected") unavailable.push("mcpServers");
+        if (hooks.status === "rejected") unavailable.push("hooks");
+        const listed = models.status === "fulfilled" ? models.value : [];
+        const current = listed.find((m) => m.model === model);
+        return {
+          ...(model ? { model } : {}),
+          ...(effort ? { effort } : {}),
+          permissionModes: [],
+          turnRunning: active !== undefined,
+          models: codexLiveModelChoices(codexVisibleModels(listed, model)),
+          commands: [],
+          mcpServers: servers.status === "fulfilled" ? servers.value : [],
+          tasks: [],
+          ...(current?.efforts.length ? { efforts: [...current.efforts] } : {}),
+          ...(hooks.status === "fulfilled" ? { hooks: codexLiveHooks(hooks.value) } : {}),
+          settingsApply: "next-turn",
+          unavailable,
+        };
+      }),
+    checkpoint: () => {
+      const before = { model, effort, configOptions };
+      return {
+        restore: () => {
+          const restored: LiveSettingRestored[] = [];
+          if (model !== before.model)
+            restored.push({
+              kind: "model",
+              record: `model put back to ${before.model ?? "Codex's default"} for the next step`,
+            });
+          if (effort !== before.effort)
+            restored.push({
+              kind: "effort",
+              record: before.effort
+                ? `reasoning effort put back to ${before.effort} for the next step`
+                : "reasoning effort left to Codex again for the next step",
+            });
+          if (restored.length) {
+            model = before.model;
+            effort = before.effort;
+            configOptions = before.configOptions;
+            logger.info("Codex model and effort put back for the next step", { model, effort });
+          }
+          return restored;
+        },
+      };
+    },
+    apply: (control: LiveSessionControl, scope?: LiveControlScope) =>
+      redacted(async (): Promise<LiveSessionControlOutcome> => {
+        const c = liveConnection();
+        const refuse = (message: string, details: Record<string, unknown> = {}) =>
+          new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: ${message}`, { agentId: agent.id, ...details });
+        switch (control.kind) {
+          case "model": {
+            const listed = codexVisibleModels(await listModels(c), model);
+            stillOn(c, scope);
+            const chosen =
+              typeof control.model === "string" ? listed.find((m) => m.model === control.model) : undefined;
+            if (!chosen) throw refuse("Codex does not offer that model", { control: "model" });
+            const from = model;
+            model = chosen.model;
+            // An effort the new model does not take would fail the next turn: it runs on the model's default.
+            let note = "";
+            if (effort && !chosen.efforts.includes(effort)) {
+              effort = chosen.defaultEffort ?? null;
+              note = effort ? `; reasoning effort set to its default, ${effort}` : "; reasoning effort left to Codex";
+            }
+            configOptions = configOptionsFrom(listed, model, effort);
+            logger.info("Codex model switched", { from, to: model });
+            return { record: `model switched to ${model} from the next turn${note}` };
+          }
+          case "effort": {
+            const listed = await listModels(c);
+            stillOn(c, scope);
+            const efforts = listed.find((m) => m.model === model)?.efforts ?? [];
+            if (typeof control.effort !== "string" || !efforts.includes(control.effort))
+              throw refuse("the current model does not take that reasoning effort", { control: "effort" });
+            effort = control.effort;
+            configOptions = configOptionsFrom(codexVisibleModels(listed, model), model, effort);
+            logger.info("Codex reasoning effort switched", { effort });
+            return { record: `reasoning effort switched to ${effort} from the next turn` };
+          }
+          default:
+            throw refuse("Codex sessions do not take that control", { control: "unsupported" });
+        }
+      }),
+  };
+
   const session: AgentSession = {
     id,
+    liveControls,
     agentId: agent.id,
     hostId: opts.host.id,
     cwd: opts.cwd,
@@ -3357,32 +3650,23 @@ async function readConfigOptions(
   effort: string | null,
   logger: Logger,
 ): Promise<SessionConfigOption[]> {
-  let models: { model: string; displayName: string; description: string; hidden: boolean; efforts: string[] }[] = [];
+  let models: CodexListedModel[] = [];
   try {
-    const answer = await client.request("model/list", {}, { timeoutMs: 10_000 });
-    const data = isObject(answer) && Array.isArray(answer.data) ? answer.data : [];
-    models = data.filter(isObject).flatMap((m) =>
-      typeof m.model === "string"
-        ? [
-            {
-              model: m.model,
-              displayName: typeof m.displayName === "string" ? m.displayName : m.model,
-              description: typeof m.description === "string" ? m.description : "",
-              hidden: m.hidden === true,
-              efforts: Array.isArray(m.supportedReasoningEfforts)
-                ? m.supportedReasoningEfforts.flatMap((e) =>
-                    isObject(e) && typeof e.reasoningEffort === "string" ? [e.reasoningEffort] : [],
-                  )
-                : [],
-            },
-          ]
-        : [],
-    );
+    models = codexListedModels(await client.request("model/list", {}, { timeoutMs: 10_000 }));
   } catch (error) {
     logger.warn("Codex did not list its models", { error: (error as Error).message });
   }
+  return configOptionsFrom(models, model, effort);
+}
+
+/** The model and reasoning-effort options from Codex's listed models; only the current model when none are listed. */
+function configOptionsFrom(
+  models: readonly CodexListedModel[],
+  model: string | undefined,
+  effort: string | null,
+): SessionConfigOption[] {
   if (!model) return [];
-  const visible = models.filter((m) => !m.hidden || m.model === model);
+  const visible = codexVisibleModels(models, model);
   if (!visible.some((m) => m.model === model))
     visible.unshift({ model, displayName: model, description: "", hidden: false, efforts: [] });
   const options: SessionConfigOption[] = [

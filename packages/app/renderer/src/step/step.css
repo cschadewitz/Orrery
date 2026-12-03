@@ -177,3 +177,40 @@
 .orca-recovery__report--failed {
   color: var(--status-failed);
 }
+
+/* A running step's live agent session (#1144): the recovery section's layout. */
+.orca-live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.orca-live__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.orca-live__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orca-live__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+.orca-live__control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.orca-live__report--failed {
+  color: var(--status-failed);
+}

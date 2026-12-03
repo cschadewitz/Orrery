@@ -6,6 +6,7 @@
  * the engine, the stores or the transports.
  */
 export * from "./version.js";
+export * from "./live-sessions.js";
 export * from "./errors.js";
 export * from "./envelope.js";
 export * from "./handshake.js";

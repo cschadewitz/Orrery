@@ -244,11 +244,14 @@ export interface OpenSessionOptions {
    * - `mcp`: relayed MCP tool calls the typed rules ask about, by a rule naming that exact tool;
    *   a covered verdict allows that one call once, while the call stays eligible.
    * - `command`: advisory only; the verdict is recorded with the ask, and a person answers.
+   * - `network`: network access an agent asks for (#1184, #1150), judged from host and protocol and allowed once.
+   *   Not read on this route: ACP asks carry no host ORCA can read as its own fact.
    */
   judgeKinds?: {
     edit?: JudgePermission | undefined;
     mcp?: JudgePermission | undefined;
     command?: JudgePermission | undefined;
+    network?: JudgePermission | undefined;
   };
   /**
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is
