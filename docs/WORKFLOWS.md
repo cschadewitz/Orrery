@@ -671,6 +671,14 @@ the words go ahead of the next prompt the same way a decline note does, and a st
 usable answer is not sent again. Empty guidance, and guidance to a closed or stopped session, is
 refused.
 
+In the app, a running Codex step's Live session section has a Guidance box: its words are the
+`steer` live control (`runs.controlSession`, at most 16,384 bytes). The daemon answers where the
+words went (into the running turn, held for the next prompt, or sent without Codex confirming the
+turn took them), and the run's log keeps that line, never the words. Guidance to a step that has
+let go of its session is refused and nothing is sent. Guidance held for the next prompt is the
+step's own: if the step ends without another prompt, it is dropped unsent (the log says so), so
+another step handed the same pooled session never receives it.
+
 When the app-server exits under a session, the running turn fails, an ask it raised is never
 answered, and the next prompt starts a new app-server on the same thread (`thread/resume`, held
 to the same checks of the thread and of Codex's config as the open; a config that no longer
