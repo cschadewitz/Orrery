@@ -97,8 +97,8 @@ const sha256 = (data) => createHash("sha256").update(data).digest("hex");
  * entry the row lists must have one; the agreement test below holds them together.
  */
 const PROBES = {
-  "Remote sessions over SSH": {
-    how: "the session factory refuses a driver: claude-agent-sdk session on an SSH host before any agent starts",
+  "Remote sessions over SSH while the hook is on": {
+    how: "the session factory refuses a driver: claude-agent-sdk session with nativeToolHook: experimental on an SSH host before any agent starts",
     async run(live, world) {
       const ssh = { id: "remote", spec: { id: "remote", type: "ssh" } };
       await expect(live.openSession(world, { host: ssh })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });

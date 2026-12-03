@@ -309,9 +309,9 @@
         "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before ORCA answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
         "That events and logs about its calls are redacted"
       ],
-      "unsupportedRoutes": ["Remote sessions over SSH", "A Claude Code other than the pinned one"],
+      "unsupportedRoutes": ["Remote sessions over SSH while the hook is on", "A Claude Code other than the pinned one"],
       "residualRisks": [],
-      "next": "#1128: sign and record the installed receipt (guard-receipts.yml), then a scoped A claim; #1129: a B claim proposal once signed. Held on feature/claude-agent-sdk until #1132; any signed receipt or tier change needs its own review and authorization"
+      "next": "#1128: sign and record the installed receipt (guard-receipts.yml), then a scoped A claim; #1129: a B claim proposal once signed. Ships in 0.9.0 experimental and off by default with no tier (#1132); any signed receipt or tier change needs its own review and authorization"
     },
     {
       "id": "codex",

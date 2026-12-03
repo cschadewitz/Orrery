@@ -34,7 +34,7 @@ acceptance suite passes; none yet).
 
 | Agent (pinned) | Tier | In short |
 | --- | --- | --- |
-| Claude Code through the Claude Agent SDK (`driver: claude-agent-sdk`, held on the feature branch), Linux x64 | **Fail-closed, in process** | ORCA's hook is a `PreToolUse` callback in the daemon for every call, MCP and subagent calls included; a failure while deciding denies, and `onFailure: "block"` is required of Claude Code. With `nativeToolHook: experimental` ORCA hashes the `claude` it started and refuses one not pinned for the SDK and Claude Code version (0.3.332 with 2.1.332). See [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md). |
+| Claude Code through the Claude Agent SDK (`driver: claude-agent-sdk`, experimental and off by default, no support tier), Linux x64 | **Fail-closed, in process** | ORCA's hook is a `PreToolUse` callback in the daemon for every call, MCP and subagent calls included; a failure while deciding denies, and `onFailure: "block"` is required of Claude Code. With `nativeToolHook: experimental` ORCA hashes the `claude` it started and refuses one not pinned for the SDK and Claude Code version (0.3.332 with 2.1.332). See [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md). |
 | Claude ACP adapter 0.109.1 running Claude Code 2.1.330 (the image the session's runtime process runs), Linux x64 | **Fail-closed** | Every built-in tool and MCP tool is hooked; a hook that cannot start, crashes, times out or answers garbage blocks. ORCA's `ask` reaches ORCA as a permission request. |
 | Codex ACP adapter 2.9.0 running Codex 0.171.0 (the image the process the adapter started runs), Linux x64 | **Deny-enforced, opened only after a probe** | Shell, patches, MCP tools and image reads are hooked; ORCA's deny and ask both block. Codex lets a call through when its hook runner fails, so ORCA checks the hook is trusted and blocks before the session opens. Typed stdin and hosted search are outside. |
 | Gemini CLI 0.70.0 (`gemini --acp`), Linux | **No hook; approval tested** | `nativeToolHook: experimental` is refused. Shell calls and edits ask ORCA, answered with Gemini's one-time option. The read-only tools the suite ran (`list_directory`, `glob`, `read_file`), Gemini's own session and saved grants, and YOLO in a trusted workspace ran without asking ORCA; other routes are listed as unverified. |
@@ -57,9 +57,16 @@ acceptance suite passes; none yet).
 
 ## Claude through the Claude Agent SDK (`driver: claude-agent-sdk`, SDK 0.3.332, Claude Code 2.1.332)
 
-Experimental, held on its feature branch until Anthropic's OK (#1132). Setup and limits:
-[agents/claude-agent-sdk.md](agents/claude-agent-sdk.md). Acceptance:
+Experimental in 0.9.0 and off by default: an agent with this driver is refused until the owner
+turns on `experimental: { claude-agent-sdk: true }` (#1132). The integration is not officially
+approved by Anthropic and is used at your own risk, and it has no formal support tier (#1128).
+Setup and limits: [agents/claude-agent-sdk.md](agents/claude-agent-sdk.md). Acceptance:
 `packages/cli/test/claude-sdk-acceptance-1120.test.ts`, run by `claude-sdk-acceptance.yml`.
+
+The rows below are the session on the daemon's own computer, where they were observed. On an
+SSH host (#1130) the same in-process hook, `canUseTool` and MCP relay run in the daemon, but the
+pinned-image check does not: the session factory refuses `nativeToolHook: experimental` there,
+so the "Which Claude Code runs" row is local only.
 
 | What | Behaviour | Known by |
 | --- | --- | --- |
@@ -71,7 +78,7 @@ Experimental, held on its feature branch until Anthropic's OK (#1132). Setup and
 | Outside the workspace | A call the rules allow outside the workspace (and `additionalDirectories`), or one that does not say where it runs, is asked about, and only a person can allow it | installed |
 | Glob and Grep | Denied: a search can reach a protected folder below where it starts. Claude Code 2.1.332 has no Grep tool and refuses it before any hook runs | installed |
 | MCP servers | ORCA runs them in process and serves them to Claude Code by name; a server starts only after the session is admitted, and a call reaches it only with the grant `canUseTool` gave that call | installed (relay checks unit-tested) |
-| Which Claude Code runs | With `nativeToolHook: experimental`, the `claude` file must be the pinned image, ORCA runs its own read-only copy of those bytes, and the running process's image is checked again before any work | installed (another image of the same version refused) |
+| Which Claude Code runs (local only) | With `nativeToolHook: experimental`, the `claude` file must be the pinned image, ORCA runs its own read-only copy of those bytes, and the running process's image is checked again before any work | installed (another image of the same version refused) |
 | Outside the hook | What a shell command touches beyond its own text. With `claudeCode.sandbox` on, Claude Code's OS sandbox bounds it with the rules ORCA sets per agent (#1136): writes only in the workspace and the agent's `writePaths`, never ORCA's protected paths; network only to `allowedDomains`, every other host refused unasked when there is no judge and nobody to ask, or the session has role subagents (strict allowlist). Claude Code keeps an allowed host for its whole session, so a host is allowed for that Claude Code process only: by the judge's `networkHosts` kind where a judged rule covers it, otherwise by a person on an "Allow for this Claude session" card. Each grant is rechecked against the policy at every call, ask and prompt and every 2 s in a turn; once it no longer holds (for a person's, a typed `deny` now names the host) ORCA kills Claude Code and resumes the transcript in a new one (#1150). Without the sandbox, only ORCA's protected-path rules on the command's own text apply | installed on Linux (sandbox rules); by design without the sandbox |
 
 ## Codex (`@agentclientprotocol/codex-acp` 2.9.0, Codex 0.171.0)
