@@ -121,7 +121,8 @@ describe("the factory's Codex app-server options", () => {
       [{ relayMcpServers: () => true }, /relayed MCP servers/],
       [{ requireEmbeddedContext: () => new Error("x") }, /embedded context/],
       [{ authorizeCapabilityDelivery: vi.fn() }, /capability delivery/],
-      [{ judgeKinds: { edit: vi.fn() } }, /judge for edits/],
+      [{ judgeKinds: { edit: vi.fn() } }, /judge for edits or MCP calls/],
+      [{ judgeKinds: { mcp: vi.fn() } }, /judge for edits or MCP calls/],
     ];
     for (const [more, why] of cases) {
       const error = refusal(base(more));
@@ -134,11 +135,6 @@ describe("the factory's Codex app-server options", () => {
     expect(
       codexAppServerSessionOptions(base({ judgePermission: vi.fn(), judgeKinds: { network } }), "1.2.3").judgeKinds,
     ).toEqual({ network });
-    // and the MCP judge (#1185)
-    const mcp = vi.fn();
-    expect(
-      codexAppServerSessionOptions(base({ judgePermission: vi.fn(), judgeKinds: { mcp } }), "1.2.3").judgeKinds,
-    ).toEqual({ mcp });
     // an empty list is no directory
     expect(() => codexAppServerSessionOptions(base({ additionalDirectories: [] }), "1.2.3")).not.toThrow();
   });
