@@ -98,8 +98,8 @@
  * cost: that the cost of each run's requests is what the proxies measured for that run's
  * calls. The gate compares the cost of one configuration and arm with another's, and `spend`
  * is an agreement of sums over the whole job: two arms whose costs were taken for each
- * other's add up to the same. A proxy's state has no cost of one run, so nothing can judge
- * it, and the row holds in no valid report: one that says it does makes a claim with nothing
+ * other's add up to the same. Nothing reads what a proxy measured for one run's calls yet
+ * (its `marks`, provider-proxy.js), so nothing judges the row, and it holds in no valid report: one that says it does makes a claim with nothing
  * behind it, and is not a valid report. Every valid report therefore names a reason against
  * its cost (`no-boundary-check` without evidence, `no-cost-by-run` with it), and none
  * qualifies for the gate, which counts only valid reports all of whose figures qualify

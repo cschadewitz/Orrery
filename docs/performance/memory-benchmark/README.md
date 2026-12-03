@@ -604,14 +604,15 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     request that was started, in a run with an agent, says what it cost; the requests' costs
     are, in all, exactly what the proxies spent in all; and each proxy spent no less than the
     runs of its provider alone cost and no more than the runs with an agent of its provider
-    did. It is an agreement of sums: a proxy's last state has no cost of one request
+    did. It is an agreement of sums: what a proxy measured for one request's calls is not read
     ([CREDENTIALS.md](CREDENTIALS.md), "The proxies' spend").
   - `no-cost-by-run` (cost) is named in every qualified report today. Its row, the split,
     is that the cost of each run's requests is what the proxies measured for that run's
     calls. The gate compares the cost of one configuration and arm with another's, and an
     agreement of sums over the whole job does not show that: two arms whose costs were taken
-    for each other's add up to the same. A proxy's state has no cost of one run, so nothing
-    judges the row, and no cost qualifies.
+    for each other's add up to the same. A proxy keeps what the calls that were marked for
+    each request cost, and nothing reads that yet, so nothing judges the row, and no cost
+    qualifies.
   - `no-provider-proxy` (cost) is named where the proxies are not shown to have been the
     providers' own, which hold a key, and not stand-ins, which hold none and whose calls no
     provider billed. The row holds where each proxy that is judged (the same ones as for the

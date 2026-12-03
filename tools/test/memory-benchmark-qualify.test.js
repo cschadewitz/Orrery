@@ -992,8 +992,8 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' spend in a qualified rep
     expect(alone(moved(2 * A_CALL - 1))).toBe(true);
     expect(alone(moved(0))).toBe(true);
     // What the row does not say: within a run that has agents of both, which proxy measured
-    // what. A proxy's last state has no cost of one run, and the report no cost of one
-    // provider, so a dollar moved between the two proxies there is not found by the files.
+    // what. The row reads no cost of one run from a proxy's state, and the report has no cost
+    // of one provider, so a dollar moved between the two proxies there is not found by it.
     expect(measured(moved(ANTHROPIC + 1))).toBe(true);
     expect(measured(moved(2 * A_CALL))).toBe(true);
     expect(measured(moved(ANTHROPIC + OPENAI))).toBe(true);
