@@ -7,9 +7,9 @@
  * takes a canary and no key, and the tests look for the canary everywhere it must not be.
  */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open as openFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   MARK_HEADER,
   MAX_MARKS,
+  NEXT_STATE,
   PROVIDERS,
   STAND_IN_CANARY,
   STAND_IN_CANARY_ENV,
@@ -1393,6 +1394,36 @@ describe("memory benchmark: the provider proxy", () => {
     await until(() => proxy.state().answered === 1);
     await until(() => proxy.state().reservedMicroUsd === 0);
     expect(await written()).toMatchObject({ closed: false, forwarded: 1, answered: 1, spentMicroUsd: USAGE_COST });
+  });
+
+  it("puts each state in the file's place whole, so that a reader finds one state there or the next", async () => {
+    const upstream = await provider(() => ({ body: { usage: USAGE } }));
+    const stateFile = join(scratch, "state-whole.json");
+    const proxy = await proxyFor(upstream, { stateFile });
+    // A reader that has the file open, as one that is reading it while the proxy runs has.
+    const first = await readFile(stateFile, "utf8");
+    const reader = await openFile(stateFile, "r");
+    try {
+      expect((await reader.stat()).nlink).toBe(1);
+      expect((await call(proxy)).status).toBe(200);
+      // The file by its name holds the next state. What the reader has open is no longer the
+      // file of that name, and is still the state it was, to its last byte: nothing was
+      // written into it.
+      expect(JSON.parse(await readFile(stateFile, "utf8"))).toEqual(proxy.state());
+      expect(proxy.state().forwarded).toBe(1);
+      expect((await reader.stat()).nlink).toBe(0);
+      expect(await reader.readFile("utf8")).toBe(first);
+      expect(JSON.parse(first)).toMatchObject({ forwarded: 0, closed: false });
+    } finally {
+      await reader.close();
+    }
+    // Nothing is left beside the file, while the proxy runs or once it is closed.
+    expect(existsSync(`${stateFile}${NEXT_STATE}`)).toBe(false);
+    expect((await stat(stateFile)).mode & 0o777).toBe(0o600);
+    expect(await proxy.close()).toBe(true);
+    expect(existsSync(`${stateFile}${NEXT_STATE}`)).toBe(false);
+    expect(JSON.parse(await readFile(stateFile, "utf8"))).toMatchObject({ forwarded: 1, closed: true });
+    expect((await stat(stateFile)).mode & 0o777).toBe(0o600);
   });
 
   it("says it is no stand-in where it is the provider's own, which a stand-in cannot say", async () => {

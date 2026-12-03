@@ -137,7 +137,10 @@ once per provider by the workflow's account, in the only step whose `env:` names
   can have US-only inference as its default, which is billed at 1.1 times the standard price
   (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01), so a call that names no
   place is not a call at the pinned price.
-- It logs counts and totals. It never logs a header or a body.
+- It logs counts and totals. It never logs a header or a body. Where it is given a state file
+  it writes them there after every call, and replaces the file whole each time: the state is
+  written beside the file and moved over it. So the harness, which reads the file while the
+  proxy runs, reads one state or the next and never part of one.
 - It keeps what the calls of each run's requests cost, by its own measure. A caller may say
   what a call is for in one header (`x-orca-bench-mark`): a mark, which is lower-case names
   joined by `/`. The proxy sends the header nowhere, since it is not on the list it forwards,
