@@ -279,7 +279,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * fields, sent only when the owner turns a kind on; the app that reads them ships with the
  * daemon (ADR 0008).
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 64 };
+/**
+ * 2.66 (#1140, held feature/claude-agent-sdk, protocol block 2.60+; 2.65 is another thread's)
+ * adds an optional `forkedFrom` on a step view (`runs.get`): the earlier step run whose agent
+ * session this attempt's session forked, and which end of it. An optional field an older client
+ * strips; the app that reads it ships with the daemon (ADR 0008).
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 66 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

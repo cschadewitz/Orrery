@@ -564,7 +564,7 @@ export interface StepFork {
   /** The session factory's `fork`; absent when the source step began with no history. */
   open?: { sessionId: string; at?: string; sourceCwd: string; sourceAdditionalDirectories: readonly string[] };
   /** `agent.session.opened`'s `fork`. */
-  record: { fromStepRunId: string; fromSessionId: string; at?: string; empty?: true };
+  record: { fromStepRunId: string; fromSessionId: string; at?: string; point: "start" | "end"; empty?: true };
 }
 
 export class Orchestrator {
@@ -3362,6 +3362,7 @@ export class Orchestrator {
         fromStepRunId: sourceStep.id,
         fromSessionId: sessionId,
         ...(at ? { at } : {}),
+        point: fork.at,
         ...(empty ? { empty: true as const } : {}),
       },
     };

@@ -317,6 +317,8 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
           fromStepRunId: z.string(),
           fromSessionId: z.string(),
           at: z.string().optional(),
+          /** Which end of that step the fork kept history up to, as the workflow asked (#1140). */
+          point: z.enum(["start", "end"]).optional(),
           empty: z.literal(true).optional(),
         })
         .optional(),
