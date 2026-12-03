@@ -22,7 +22,8 @@ agents:
       retainDays: 30    # 1 to 365, default 30
 ```
 
-`toolCalls: keep` without an installed hook records nothing. An `orca-daemon` agent cannot
+`toolCalls: keep` without an installed hook records no tool calls (an agent on the Codex
+app-server driver still has its own reports kept, below). An `orca-daemon` agent cannot
 keep tool calls: its remote daemon's own agents do the work, so keep them there.
 
 ## What a record holds
@@ -46,6 +47,28 @@ gets.
 Coverage is the hook's coverage. A call the hook does not see (see
 `docs/agent-hook-coverage.md`: for example Codex `write_stdin`, or a provider's hosted
 search) has no record, and no record implies one.
+
+## What an agent reports itself (Codex app-server driver)
+
+An agent on the experimental Codex app-server driver (`driver: codex-app-server`, held, #1189)
+also announces things beside its tool calls, and with `toolCalls: keep` ORCA keeps them in the
+same place (#1182). Each one is a record with `source: agent-reported` and a `report`:
+
+- `hook-run`: every hook run Codex finished (`hook/completed`), whichever hook it was: its
+  `event` (`preToolUse`, `permissionRequest`, `postToolUse`, ...), `status` (`completed`,
+  `failed`, `blocked`, `stopped`), `statusMessage`, `handler` (the hook's file as Codex names
+  it) and `durationMs`. `possibleFailOpen: true` marks a `preToolUse` or `permissionRequest` hook that
+  failed or was stopped, as Codex reports it: the hook supplied no decision, a possible fail-open.
+  The record says only what Codex reported about the hook; whether the call it was about then ran
+  is not shown by it, and is that call's own outcome.
+- `file-diff`: one per file of a change Codex applied (a completed `fileChange` item): its
+  `itemId`, `path`, `change` (`add`, `delete`, `update`) and `diff`, cut to 8,000 characters.
+
+ORCA stamps where each record belongs, as for tool calls, and its ids are
+`<sessionId>:report:<seq>`, so they never collide with the session's tool-call ids. Every text is
+redacted and cut to its bound (`AGENT_REPORT_LIMITS`). This needs no installed hook: the records
+come from Codex's own notifications. They are what Codex says, never evidence that a guard held.
+`orca-cli diagnostics tool-calls export` lists them with the tool calls.
 
 ## How records reach the store
 

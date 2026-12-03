@@ -146,6 +146,7 @@ import {
 import {
   summarizeUpdate,
   withStartupTermination,
+  type AgentReportInput,
   type AgentSession,
   type PromptOptions,
   type SessionUpdateEvent,
@@ -759,6 +760,53 @@ interface ActiveTurn {
   fail: (error: Error) => void;
 }
 
+/** The hook events whose hook decides a call: a failure there leaves the call without its decision (#1182). */
+const DECIDING_HOOK_EVENTS: ReadonlySet<string> = new Set(["preToolUse", "permissionRequest"]);
+const HOOK_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "blocked", "stopped"]);
+
+/** A finished hook run from Codex's `hook/completed` (#1182), or undefined when it cannot be read. */
+export function codexHookRunReport(params: Record<string, unknown>): AgentReportInput | undefined {
+  const run = params.run;
+  if (!isObject(run) || typeof run.eventName !== "string" || typeof run.status !== "string") return undefined;
+  if (!HOOK_RUN_STATUSES.has(run.status)) return undefined;
+  const status = run.status as "completed" | "failed" | "blocked" | "stopped";
+  const out: AgentReportInput = {
+    kind: "hook-run",
+    event: run.eventName,
+    status,
+    possibleFailOpen: DECIDING_HOOK_EVENTS.has(run.eventName) && (status === "failed" || status === "stopped"),
+  };
+  if (typeof params.turnId === "string") out.turnId = params.turnId;
+  if (typeof run.statusMessage === "string") out.statusMessage = run.statusMessage;
+  if (typeof run.sourcePath === "string") out.handler = run.sourcePath;
+  if (typeof run.durationMs === "number" && Number.isFinite(run.durationMs) && run.durationMs >= 0)
+    out.durationMs = run.durationMs;
+  return out;
+}
+
+/** One report per file of a change Codex applied (#1182). */
+export function codexFileDiffReports(
+  item: { id: string; changes?: unknown },
+  turnId: string | undefined,
+): AgentReportInput[] {
+  if (!Array.isArray(item.changes)) return [];
+  const out: AgentReportInput[] = [];
+  for (const change of item.changes as unknown[]) {
+    if (!isObject(change) || typeof change.path !== "string" || typeof change.diff !== "string") continue;
+    const kind = isObject(change.kind) ? change.kind.type : undefined;
+    if (kind !== "add" && kind !== "delete" && kind !== "update") continue;
+    out.push({
+      kind: "file-diff",
+      ...(turnId !== undefined ? { turnId } : {}),
+      itemId: item.id,
+      path: change.path,
+      change: kind,
+      diff: change.diff,
+    });
+  }
+  return out;
+}
+
 /** What the model is told when a person declined an ask and wrote why (#1174). */
 export function declineNote(title: string, note: string): string {
   return `A person declined ${title ? `"${title}"` : "your request"} and wrote this note: ${note}`;
@@ -1050,6 +1098,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const emit = (update: acp.SessionUpdate) => {
     const e = event(update);
     for (const l of listeners) l(e);
+  };
+  /** Who takes the hook runs and file diffs Codex reports (#1182): diagnostics, never a decision. */
+  const reportListeners = new Set<(report: AgentReportInput) => void>();
+  const report = (r: AgentReportInput) => {
+    for (const l of reportListeners) {
+      try {
+        l(r);
+      } catch (error) {
+        logger.warn("a diagnostics listener failed", { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
   };
 
   /** Codex sent something the pinned protocol does not allow: the connection ends, and the session with it. */
@@ -1444,6 +1503,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       case "thread/environment/connected":
         check(codexEnvironmentProblem(params));
         return;
+      case "hook/completed": {
+        // Diagnostics only (#1182): a run ORCA cannot read is not reported, and ends nothing.
+        const r = codexHookRunReport(params);
+        if (r) report(r);
+        else logger.debug("Codex reported a hook run ORCA cannot read", { agentId: agent.id });
+        return;
+      }
       case "item/agentMessage/delta":
         check(isString(params.itemId) && isString(params.delta) ? undefined : "a delta without its item id and text");
         active?.streamed.add(params.itemId as string);
@@ -1523,6 +1589,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             if (typeof params.turnId === "string") active.earlyAnswers.set(params.turnId, item.text);
           } else if (params.turnId === active.turnId) active.finalAnswer = item.text;
         }
+        // Each file of a change Codex applied, as diagnostics (#1182).
+        if (method === "item/completed" && item.type === "fileChange" && item.status === "completed")
+          for (const r of codexFileDiffReports(item, typeof params.turnId === "string" ? params.turnId : undefined))
+            report(r);
         const update = codexItemUpdate(item, method === "item/started" ? "started" : "completed");
         if (update) emit(update);
         return;
@@ -2528,6 +2598,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     onUpdate(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+    onReport(listener) {
+      reportListeners.add(listener);
+      return () => void reportListeners.delete(listener);
     },
 
     get configOptions() {

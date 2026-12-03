@@ -106,6 +106,82 @@ export const ToolCallTelemetrySchema = z.object({
 });
 export type ToolCallTelemetry = z.infer<typeof ToolCallTelemetrySchema>;
 
+/** Bounds on what an agent-reported record keeps (#1182). Longer text is cut, and says so. */
+export const AGENT_REPORT_LIMITS = {
+  turnId: 200,
+  event: 64,
+  handler: 500,
+  statusMessage: 500,
+  itemId: 200,
+  path: 1_000,
+  diff: 8_000,
+} as const;
+
+/**
+ * What the agent itself reported, beside a tool call (#1182): a hook run Codex announced
+ * (`hook/completed`), or one file's diff from a change Codex applied (a completed `fileChange`
+ * item). Diagnostic only, like every record here: it is what the agent says, never evidence a
+ * guard held.
+ */
+export const AgentReportSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("hook-run"),
+    turnId: TelemetryTextSchema.optional(),
+    /** Codex's hook event (`preToolUse`, `permissionRequest`, ...). */
+    event: TelemetryTextSchema,
+    status: z.enum(["completed", "failed", "blocked", "stopped"]),
+    statusMessage: TelemetryTextSchema.optional(),
+    /** The hook's command or file, as Codex names it. */
+    handler: TelemetryTextSchema.optional(),
+    durationMs: z.number().nonnegative().optional(),
+    /**
+     * A deciding hook (pre-tool or permission) that Codex reports failed or stopped, so it
+     * supplied no decision: a possible fail-open. This record does not show whether the call it
+     * was about then ran; that is the tool call's own outcome, kept apart.
+     */
+    possibleFailOpen: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("file-diff"),
+    turnId: TelemetryTextSchema.optional(),
+    itemId: TelemetryTextSchema,
+    path: TelemetryTextSchema,
+    change: z.enum(["add", "delete", "update"]),
+    /** Redacted, cut to `AGENT_REPORT_LIMITS.diff`. */
+    diff: TelemetryTextSchema,
+  }),
+]);
+export type AgentReport = z.infer<typeof AgentReportSchema>;
+
+/** One stored agent-reported record (#1182), kept beside a session's tool-call records. */
+export const AgentReportTelemetrySchema = z.object({
+  v: z.literal(1),
+  /** `<sessionId>:report:<seq>`: apart from the session's tool-call ids. */
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  sessionId: z.string().min(1),
+  stepRunId: z.string().min(1).optional(),
+  agentId: z.string().min(1),
+  /** ORCA's per-session order of the agent's reports. */
+  seq: z.number().int().nonnegative(),
+  /** Always `agent-reported`: the content is what the agent says, not what ORCA saw. */
+  source: z.literal("agent-reported"),
+  receivedAt: z.string(),
+  expiresAt: z.string(),
+  report: AgentReportSchema,
+});
+export type AgentReportTelemetry = z.infer<typeof AgentReportTelemetrySchema>;
+
+/**
+ * How much a session's agent-reported diagnostics may hold in memory waiting for the store
+ * (#1182): reports past either bound are dropped, and counted, never queued.
+ */
+export const AGENT_REPORT_BUFFER = { records: 500, chars: 1_000_000 } as const;
+
+/** Any stored diagnostics record: a hook's tool-call record, or an agent's own report. */
+export const DiagnosticsRecordSchema = z.union([ToolCallTelemetrySchema, AgentReportTelemetrySchema]);
+export type DiagnosticsRecord = z.infer<typeof DiagnosticsRecordSchema>;
+
 /** `value` cut to `max` characters, with the length it had. */
 export function telemetryText(value: string, max: number): TelemetryText {
   return { text: value.length > max ? value.slice(0, max) : value, length: value.length };

@@ -282,8 +282,15 @@ function trustedHere(path: string): boolean {
 }
 
 describe("resolveMcpServerCommand", () => {
-  // Nothing under the shared temp directory is a trusted executable: /tmp is world-writable.
+  // Nothing under a world-writable directory is a trusted executable.
   const found = (path: string, trusted = false) => ({ path, trusted });
+  /** A directory under a world-writable one, as under /tmp, whatever mode the temp directory has. */
+  const sharedTempDir = async (prefix: string) => {
+    const shared = await mkdtemp(join(tmpdir(), "orca-mcp-shared-"));
+    dirs.push(shared);
+    await chmod(shared, 0o1777);
+    return mkdtemp(join(shared, prefix));
+  };
   const missing = { reason: "missing" };
 
   it("resolves a command to the executable file the agent is handed, or refuses it", async () => {
@@ -332,7 +339,7 @@ describe("resolveMcpServerCommand", () => {
       );
     }
     // A file under a world-writable directory.
-    const dir = await mkdtemp(join(tmpdir(), "orca-mcp-trust-"));
+    const dir = await sharedTempDir("orca-mcp-trust-");
     dirs.push(dir);
     await writeFile(join(dir, "tool"), "#!/bin/sh\n");
     await chmod(join(dir, "tool"), 0o755);
@@ -381,7 +388,7 @@ describe("resolveMcpServerCommand", () => {
   it.each(["sh", "bash", "dash"].filter((sh) => spawnSync(sh, ["-c", "true"]).status === 0))(
     "resolves on an SSH host with one quiet command on that host only (%s -x)",
     async (shell) => {
-      const dir = await mkdtemp(join(tmpdir(), "orca-mcp-ssh-"));
+      const dir = await sharedTempDir("orca-mcp-ssh-");
       dirs.push(dir);
       await writeFile(join(dir, "tool"), "#!/bin/sh\n");
       await chmod(join(dir, "tool"), 0o755);

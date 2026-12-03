@@ -1224,6 +1224,87 @@ describe("a turn", () => {
     await session.close();
   });
 
+  it("reports hook runs and applied file diffs as diagnostics, a failed pre-tool hook as a possible fail-open (#1182)", async () => {
+    const hookRun = (run: Record<string, unknown>) => ({
+      id: "h1",
+      eventName: "preToolUse",
+      handlerType: "command",
+      executionMode: "sync",
+      scope: "turn",
+      sourcePath: "/h/.codex/hooks/check.sh",
+      source: "user",
+      displayOrder: 0,
+      status: "completed",
+      statusMessage: null,
+      startedAt: 1,
+      completedAt: 2,
+      durationMs: 5,
+      entries: [],
+      ...run,
+    });
+    const s = scriptedHost(
+      turnPlaying((peer, turnId) => {
+        peer.notify("hook/started", { threadId: "thr_1", turnId, run: hookRun({ status: "running" }) });
+        peer.notify("hook/completed", {
+          threadId: "thr_1",
+          turnId,
+          run: hookRun({ status: "failed", statusMessage: "hook exited 1" }),
+        });
+        peer.notify("hook/completed", { threadId: "thr_1", turnId, run: hookRun({ eventName: "postToolUse" }) });
+        // One ORCA cannot read is skipped, and the session goes on.
+        peer.notify("hook/completed", { threadId: "thr_1", turnId, run: { status: "completed" } });
+        const change = {
+          type: "fileChange",
+          id: "p1",
+          changes: [
+            { path: "/w/a.txt", kind: { type: "add" }, diff: "+a\n" },
+            { path: "/w/b.txt", kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-b\n+c\n" },
+          ],
+          status: "completed",
+        };
+        peer.notify("item/completed", { threadId: "thr_1", turnId, item: change });
+        // A change that was not applied has no diff to report.
+        peer.notify("item/completed", { threadId: "thr_1", turnId, item: { ...change, id: "p2", status: "declined" } });
+      }),
+    );
+    const session = await open(s.host);
+    const reports: unknown[] = [];
+    const stop = session.onReport!((r) => reports.push(r));
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(reports).toEqual([
+      {
+        kind: "hook-run",
+        turnId: "turn_1",
+        event: "preToolUse",
+        status: "failed",
+        statusMessage: "hook exited 1",
+        handler: "/h/.codex/hooks/check.sh",
+        durationMs: 5,
+        possibleFailOpen: true,
+      },
+      {
+        kind: "hook-run",
+        turnId: "turn_1",
+        event: "postToolUse",
+        status: "completed",
+        handler: "/h/.codex/hooks/check.sh",
+        durationMs: 5,
+        possibleFailOpen: false,
+      },
+      { kind: "file-diff", turnId: "turn_1", itemId: "p1", path: "/w/a.txt", change: "add", diff: "+a\n" },
+      {
+        kind: "file-diff",
+        turnId: "turn_1",
+        itemId: "p1",
+        path: "/w/b.txt",
+        change: "update",
+        diff: "@@ -1 +1 @@\n-b\n+c\n",
+      },
+    ]);
+    stop();
+    await session.close();
+  });
+
   it("reports a message, a command and a patch as ACP updates, then end_turn", async () => {
     const cmd = {
       type: "commandExecution",
