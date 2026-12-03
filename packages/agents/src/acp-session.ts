@@ -194,7 +194,8 @@ export interface OpenSessionOptions {
   askElicitation?: (
     form: ElicitationForm,
     invocation: PermissionInvocation,
-    about: { toolCallId?: string },
+    /** `judged`: the judge's advice on the form (#1152), where a route asks one; never an answer. */
+    about: { toolCallId?: string; judged?: JudgedDecision },
   ) => Promise<ElicitationAnswer | undefined>;
   /** Explicit opt-in only. Loading context never restores a pending tool callback. */
   resumeSessionId?: string;

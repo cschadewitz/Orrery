@@ -79,6 +79,7 @@ import {
   type AgentSession,
   type FileCheckpoints,
   type PromptOptions,
+  type TurnContext,
   type SessionUpdateEvent,
   type TurnResult,
 } from "../session.js";
@@ -185,6 +186,8 @@ export interface ClaudeSdkSessionOptions {
    */
   judgePermission?: ClaudeSdkPermissionBridgeOptions["judgePermission"];
   judgeKinds?: ClaudeSdkPermissionBridgeOptions["judgeKinds"];
+  /** Where the session's prompts come from, when not from this daemon (#1152): see the bridge's. */
+  incomingPrompts?: ClaudeSdkPermissionBridgeOptions["incomingPrompts"];
   /** Each permission decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -262,6 +265,8 @@ interface ActiveTurn {
   lastCall?: CallSample;
   /** The retry on another model a person picked in this turn, not yet reported (#1135). */
   approvedFallback?: { from: string; to: string };
+  /** The workflow step this turn is for, when a step started it: its task and deliverables (#1151). */
+  step?: TurnContext | undefined;
 }
 
 /**
@@ -547,7 +552,7 @@ async function openClaudeSdkProcess(
     onDropped: (count) =>
       logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
   });
-  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog } = claudeSdkPermissionBridge({
+  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, promptSubmitted } = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
     agent: options.agent,
@@ -560,7 +565,13 @@ async function openClaudeSdkProcess(
     onPermission: options.onPermission,
     liveTurn: () =>
       activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
-        ? { id: activeTurn.id, signal: activeTurn.abort.signal }
+        ? {
+            id: activeTurn.id,
+            signal: activeTurn.abort.signal,
+            ...(activeTurn.step
+              ? { step: { task: activeTurn.step.task, deliverables: activeTurn.step.deliverables } }
+              : {}),
+          }
         : undefined,
     parentOf: (toolUseId) => parents.get(toolUseId),
     onAskFailed: (turnId, error) => failAsk(turnId, error),
@@ -587,6 +598,7 @@ async function openClaudeSdkProcess(
       ? {
           judgePermission: options.judgePermission,
           judgeKinds: options.judgeKinds,
+          ...(options.incomingPrompts ? { incomingPrompts: options.incomingPrompts } : {}),
           mcpServerNames: (options.mcpServers ?? []).map((m) => m.name),
           redact: (text: string) => redactSecretValues(text, [...(options.secretValues ?? [])]),
         }
@@ -622,7 +634,15 @@ async function openClaudeSdkProcess(
       exitGraceMs,
     });
   }
-  const callbacks = { preToolUse, canUseTool, auditHooks: audit.hooks, userDialog, editHooks: edits?.hooks };
+  // The judge's advice on a prompt from elsewhere (#1152) observes beside the audit hooks, and
+  // answers nothing; a prewarmed process forwards it as it does theirs.
+  const auditHooks = promptSubmitted
+    ? {
+        ...audit.hooks,
+        UserPromptSubmit: [...(audit.hooks.UserPromptSubmit ?? []), { hooks: [promptSubmitted] }],
+      }
+    : audit.hooks;
+  const callbacks = { preToolUse, canUseTool, auditHooks, userDialog, editHooks: edits?.hooks };
   /** The session's query: started here, or, for a spare, the claim's (made once it is attested). */
   let q: Query | undefined = spare
     ? undefined
@@ -1212,7 +1232,14 @@ async function openClaudeSdkProcess(
       const content = claudeContent(promptInput);
       let turn!: ActiveTurn;
       const done = new Promise<TurnResult>((resolve, reject) => {
-        turn = { id: randomUUID(), abort: new AbortController(), started: clock.now(), resolve, reject };
+        turn = {
+          id: randomUUID(),
+          abort: new AbortController(),
+          started: clock.now(),
+          resolve,
+          reject,
+          ...(promptOptions.turn ? { step: promptOptions.turn } : {}),
+        };
       });
       activeTurn = turn;
       const onAbort = () => requestCancel(`aborted: ${String(promptOptions.signal?.reason ?? "cancelled")}`);

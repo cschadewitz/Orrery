@@ -166,6 +166,11 @@ export interface SessionOrigin {
    * `generationId` is. A session's plain-rule judge is prepared from these, never from boot config.
    */
   review?: OrcaConfig["review"];
+  /**
+   * Set when the run's prompts come from elsewhere (#1152): `delegation`, a run another daemon
+   * created here (`run.origin`). A session may have the judge advise on such a prompt.
+   */
+  incoming?: "delegation";
   /** Aborts when the run is cancelled, so work done to open the session stops with it. */
   signal?: AbortSignal;
 }
@@ -2615,15 +2620,17 @@ export class Orchestrator {
    */
   private sessionOrigin(rc: RunContext): SessionOrigin {
     const generation = this.contextGenerations.get(rc);
+    const incoming = rc.state.run.origin ? { incoming: "delegation" as const } : {};
     return generation
       ? {
           runId: rc.id,
           generationId: generation.snapshot.id,
           remotes: generation.snapshot.config.remotes,
           review: generation.snapshot.config.review,
+          ...incoming,
           signal: rc.abort.signal,
         }
-      : { runId: rc.id, signal: rc.abort.signal };
+      : { runId: rc.id, ...incoming, signal: rc.abort.signal };
   }
 
   private interruptedChild(rc: RunContext, step: StepRun, branch: string | undefined): string | undefined {
@@ -3429,7 +3436,12 @@ export class Orchestrator {
             options: [],
             elicitation: form,
             agent: { id: agent.id, hostId: host.spec.id },
-            context: { elicitation: form, ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}) },
+            // The judge's advice on the form (#1152), where the person answers it: never an answer.
+            context: {
+              elicitation: form,
+              ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}),
+              ...(about.judged ? { judge: askJudgeNote(about.judged) } : {}),
+            },
             onRequested: () => {
               pendingAsks++;
             },
