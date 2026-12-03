@@ -155,3 +155,36 @@
   outline: var(--stroke-focus) solid var(--border-focus);
   outline-offset: var(--stroke-focus);
 }
+
+/* ---------- the agents on a managed server (#1236) ---------- */
+
+/* The group's heading and its one action, on one line. */
+.orca-machine__group-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* A row gives its chip a column (rule 9): wide enough for the longest state word. */
+.orca-machine__agent-state {
+  display: inline-flex;
+  flex: none;
+  width: 18ch;
+}
+/* type: label-strong or mono-strong. The card's name, as Agents shows it. */
+.orca-machine__agent-name {
+  flex: none;
+  max-width: 24ch;
+}
+/* type: caption. Kind, id and version. */
+.orca-machine__agent-about {
+  flex: none;
+  max-width: 32ch;
+  color: var(--ink-secondary);
+}
+/* type: mono-id. The command its entry runs, verbatim: the part of the row that gives way, cut
+   at its end (rule 8). */
+.orca-machine__agent-command {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-tertiary);
+}

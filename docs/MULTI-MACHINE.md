@@ -417,8 +417,13 @@ settings. Any other agent with that id, including one you configured yourself, i
 Config says why: remove or rename it to add the installed one. Review, save and
 apply it as with any other change (#1235).
 
-> **Coming.** Showing which agents are installed and signed in on each machine in Machines
-> (#1236). Until then, use `orca-cli remote agent status`.
+The Machines surface shows the same status for each connected machine that ORCA set up (its
+profile's host key pinned and its server command the managed launcher): every agent with its
+name, kind and command as the Agents surface shows them, the version installed, and whether it is
+signed in. It reads it once while the surface is open, over the same pinned connection as
+**Agents**, and again on **Check again**; nothing is read in the background. A status that could
+not be read (the machine is busy with another agent action, say) says unknown and why, and a
+reading is dropped as soon as the app connects elsewhere or the profile is edited.
 
 ### Delegating to it, and pools
 
