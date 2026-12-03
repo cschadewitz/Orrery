@@ -986,15 +986,16 @@ async function openClaudeSdkProcess(
         } catch (e) {
           throw liveRefusal(`Claude Code refused permission mode ${control.mode}`, { sdkError: errorName(e) });
         }
-        const now = answered ?? control.mode;
-        if (!(LIVE_PERMISSION_MODES as readonly string[]).includes(now)) {
-          // Claude Code says it runs in a mode ORCA never offers. Until Claude Code itself
-          // confirms `default` again, nothing more runs: no turn starts, and a running one is
+        // Only Claude Code's answer naming a mode says which mode is on: an answer with no mode
+        // confirms nothing, not even the one asked for (#1144 review).
+        if (answered === undefined || !(LIVE_PERMISSION_MODES as readonly string[]).includes(answered)) {
+          // Claude Code runs in a mode ORCA never offers, or one nobody knows. Until Claude Code
+          // itself confirms `default`, nothing more runs: no turn starts, and a running one is
           // interrupted. Only an answer naming `default` is that confirmation; an answer with no
-          // mode, another mode, or a failure is none, and the session is stopped (#1144 review).
+          // mode, another mode, or a failure is none, and the session is stopped.
           modeFenced = true;
           permissionMode = undefined;
-          if (activeTurn) requestCancel("Claude Code reported a permission mode ORCA does not offer");
+          if (activeTurn) requestCancel("Claude Code did not confirm a permission mode ORCA offers");
           let confirmed: string | undefined;
           try {
             confirmed = (await q.setPermissionMode("default"))?.mode;
@@ -1004,14 +1005,11 @@ async function openClaudeSdkProcess(
           if (confirmed !== "default") {
             const stopped = new OrcaError(
               "AGENT_TRANSPORT",
-              `agent ${options.agent.id}: Claude Code took a permission mode ORCA does not offer and did not confirm it left it; the session was stopped`,
+              `agent ${options.agent.id}: Claude Code did not confirm a permission mode ORCA offers; the session was stopped`,
             );
-            logger.warn(
-              "Claude Code did not confirm leaving a permission mode ORCA does not offer; stopping the session",
-              {
-                agentId: options.agent.id,
-              },
-            );
+            logger.warn("Claude Code did not confirm a permission mode ORCA offers; stopping the session", {
+              agentId: options.agent.id,
+            });
             ended ??= stopped;
             if (activeTurn) settle(activeTurn, stopped);
             void terminate();
@@ -1020,11 +1018,13 @@ async function openClaudeSdkProcess(
           permissionMode = "default";
           modeFenced = false;
           throw liveRefusal(
-            `Claude Code answered permission mode ${control.mode} with another mode; it confirmed it is back to default`,
+            `Claude Code did not confirm permission mode ${control.mode}; it confirmed it is back to default`,
           );
         }
-        permissionMode = now;
-        return { record: `permission mode set to ${now} (was ${before ?? "unknown"})` };
+        permissionMode = answered;
+        if (answered !== control.mode)
+          throw liveRefusal(`Claude Code answered permission mode ${control.mode} with ${answered}`);
+        return { record: `permission mode set to ${answered} (was ${before ?? "unknown"})` };
       }
       case "stop-task": {
         if (!tasks.has(control.taskId))

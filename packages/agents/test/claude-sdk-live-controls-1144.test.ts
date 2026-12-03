@@ -181,6 +181,29 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
       expect((await refusal(live.diagnostics())).code).toBe("AGENT_TRANSPORT");
     });
 
+  it("takes a first answer with no mode as no confirmation, and goes on only once default is confirmed", async () => {
+    const session = await open({ STAND_IN_MODE_ANSWER: "none", STAND_IN_MODE_RECOVERY: "confirm" });
+    const live = controls(session);
+    expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_PROTOCOL");
+    expect((await live.diagnostics()).permissionMode).toBe("default");
+    expect((await said(session, "live")).mode).toBe("default");
+  });
+
+  it("stops the session when neither the first answer nor the recovery names a mode", async () => {
+    const session = await open({ STAND_IN_MODE_ANSWER: "none", STAND_IN_MODE_RECOVERY: "none" });
+    const live = controls(session);
+    expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_TRANSPORT");
+    expect((await refusal(session.prompt("hello there"))).code).toBe("AGENT_TRANSPORT");
+  });
+
+  it("records the allowed mode Claude Code names, and refuses when it is not the one asked for", async () => {
+    const session = await open({ STAND_IN_MODE_ANSWER: "default" });
+    const live = controls(session);
+    expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_PROTOCOL");
+    expect((await live.diagnostics()).permissionMode).toBe("default");
+    expect((await said(session, "live")).mode).toBe("default");
+  });
+
   it("interrupts a running turn while it puts a disallowed mode back", async () => {
     const session = await open({ STAND_IN_MODE_ANSWER: "bypassPermissions", STAND_IN_MODE_RECOVERY: "confirm" });
     const live = controls(session);
