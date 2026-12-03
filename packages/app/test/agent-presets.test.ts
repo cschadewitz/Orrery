@@ -138,7 +138,10 @@ describe("agent presets", () => {
   it("signs Codex in with the Codex the adapter runs, into the home the launch gives it (#1372)", () => {
     const codex = agentPreset("codex");
     const device = codex.deviceSignIn!;
-    expect([...device.args]).toEqual(["login", "--device-auth"]);
+    // Signed in to the home's own file store, and only to an empty home, since it signs out first.
+    expect([...device.args]).toEqual(["-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"]);
+    expect(device.emptyProfile).toBe(true);
+    expect(agentPreset("copilot").deviceSignIn!.emptyProfile).toBeUndefined();
     expect(device.profile).toEqual({ field: "CODEX_HOME", variable: "CODEX_HOME" });
     expect(device.program).toEqual({ field: "CODEX_PATH" });
     // The same origin a managed server's Codex sign-in accepts.

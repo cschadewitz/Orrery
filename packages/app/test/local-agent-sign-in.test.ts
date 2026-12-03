@@ -402,12 +402,14 @@ describe.runIf(posix)("local agent sign-in", () => {
       {
         label: "Codex",
         program: codex,
-        args: ["login", "--device-auth"],
+        args: ["-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"],
         profile: { variable: "CODEX_HOME", path: home },
       },
     ]);
     expect(prompts.at(-1)).toEqual({ url: "https://auth.openai.com/codex/device", code: "ABCD-EFGHI" });
-    expect((await readFile(join(home, "args"), "utf8")).trim()).toBe("login --device-auth");
+    expect((await readFile(join(home, "args"), "utf8")).trim()).toBe(
+      '-c cli_auth_credentials_store="file" login --device-auth',
+    );
     expect((await readFile(join(home, "ran-from"), "utf8")).trim().startsWith(`${stageRoot}/`)).toBe(true);
     await expect(readFile(adapterRan)).rejects.toThrow();
     expect(await staged()).toBe(0);
@@ -451,6 +453,82 @@ describe.runIf(posix)("local agent sign-in", () => {
     ).rejects.toThrow(/is not the Codex build ORCA verified/);
     expect(confirm).not.toHaveBeenCalled();
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("signs Codex in only to an empty home, so a cancelled or failed sign-in signs nothing out", async () => {
+    // As Codex's own login does, the stand-in signs out the home first, then waits or fails.
+    const codex = await script(
+      "codex-signs-out",
+      [
+        'rm -f "$CODEX_HOME/auth.json"',
+        'echo "https://auth.openai.com/codex/device"',
+        'echo "WXYZ-ABCDE"',
+        '[ "$FAIL" = 1 ] && exit 1',
+        "sleep 30",
+      ].join("\n"),
+    );
+    const real = agentPreset("codex");
+    const preset = {
+      ...real,
+      deviceSignIn: { ...real.deviceSignIn!, verifiedSha256: { "linux-x64": await sha256(codex) } },
+    };
+    const request = (home: string) => ({
+      preset,
+      command: "codex-acp",
+      values: { CODEX_HOME: home, CODEX_PATH: codex },
+    });
+    const signedIn = '{"auth_mode":"chatgpt"}';
+
+    // An existing sign-in, or anything else in the home: refused before asking, nothing runs.
+    const confirm = vi.fn(async () => true);
+    const spawn = vi.fn();
+    const existing = await mkdtemp(join(dir, "codex-signed-in-"));
+    await writeFile(join(existing, "auth.json"), signedIn);
+    const other = await mkdtemp(join(dir, "codex-configured-"));
+    await writeFile(join(other, "config.toml"), "");
+    for (const home of [existing, other])
+      await expect(
+        signInLocalAgent(request(home), () => {}, new AbortController().signal, options({ confirm, spawn })),
+      ).rejects.toThrow(/is not empty\. Its sign-in starts by signing out whatever the folder holds/);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await readFile(join(existing, "auth.json"), "utf8")).toBe(signedIn);
+
+    // A sign-in that appears while the person decides is refused right before the spawn.
+    const filled = await mkdtemp(join(dir, "codex-filled-"));
+    await expect(
+      signInLocalAgent(
+        request(filled),
+        () => {},
+        new AbortController().signal,
+        options({
+          spawn,
+          confirm: async () => {
+            await writeFile(join(filled, "auth.json"), signedIn);
+            return true;
+          },
+        }),
+      ),
+    ).rejects.toThrow(/changed after it was checked/);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await readFile(join(filled, "auth.json"), "utf8")).toBe(signedIn);
+
+    // On an empty home, cancelling or a failure leaves it as it was: nothing to sign out.
+    const fresh = await mkdtemp(join(dir, "codex-fresh-"));
+    const controller = new AbortController();
+    await expect(
+      signInLocalAgent(request(fresh), () => controller.abort(), controller.signal, options({ graceMs: 100 })),
+    ).rejects.toThrow(/sign-in was cancelled/);
+    process.env.FAIL = "1";
+    try {
+      await expect(signInLocalAgent(request(fresh), () => {}, new AbortController().signal, options())).rejects.toThrow(
+        /Codex was not signed in/,
+      );
+    } finally {
+      delete process.env.FAIL;
+    }
+    expect(await readdir(fresh)).toEqual([]);
+    expect(await staged()).toBe(0);
   });
 
   it("says the sign-in failed without repeating what the agent printed", async () => {

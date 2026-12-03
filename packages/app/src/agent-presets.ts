@@ -53,6 +53,12 @@ export interface AgentDeviceSignIn {
    * launch command itself (Copilot CLI). Either way, only a build that hashes to the pin runs.
    */
   program?: { field: string };
+  /**
+   * The sign-in clears what the profile already holds before it starts (Codex's `login` signs
+   * out first), so a cancelled or failed one would sign out an existing profile. The app then
+   * signs in only to an empty profile, and the person replaces an existing sign-in themselves.
+   */
+  emptyProfile?: true;
   /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
   origins: readonly string[];
   /**
@@ -169,7 +175,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       {
         key: "CODEX_HOME",
         label: "Codex home",
-        help: "A directory only ORCA's Codex uses, private to you, where Codex keeps its sign-in. Leave empty to use your own ~/.codex. Needed to sign in from the app.",
+        help: "A directory only ORCA's Codex uses, private to you, where Codex keeps its sign-in. Leave empty to use your own ~/.codex. To sign in from the app, give a new empty folder.",
         kind: "path",
         required: false,
         placeholder: "/home/you/.local/share/orca-agents/codex-home",
@@ -186,9 +192,12 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     signIn: (_command, values) =>
       values.CODEX_HOME?.trim() ? `CODEX_HOME=${shellWord(values.CODEX_HOME.trim())} codex login` : "codex login",
     deviceSignIn: {
-      args: ["login", "--device-auth"],
+      // Credentials in the home's auth.json, whatever another config layer says, so the only
+      // sign-in Codex clears first is one the empty home cannot hold.
+      args: ["-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"],
       profile: { field: "CODEX_HOME", variable: "CODEX_HOME" },
       program: { field: "CODEX_PATH" },
+      emptyProfile: true,
       origins: ["https://auth.openai.com"],
       verifiedSha256: {
         // @openai/codex-linux-x64@0.171.0, vendor/x86_64-unknown-linux-musl/bin/codex.

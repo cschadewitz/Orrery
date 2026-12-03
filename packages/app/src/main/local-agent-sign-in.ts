@@ -22,7 +22,9 @@
  *   confirmation. It must already exist (the app creates no folder for it: the person makes it
  *   private themselves), and it is checked again right before the spawn, after the executable
  *   is staged, and must still be the very folder checked before the yes. Anything else is
- *   refused, and the agent is given only that checked path.
+ *   refused, and the agent is given only that checked path. A sign-in that signs out first
+ *   (Codex) is given only an empty profile, checked empty both times, so a cancelled or failed
+ *   one cannot sign out an existing profile.
  *
  * The agent prints a link and a code; only a link on one of the preset's origins is taken (the
  * same reader as a managed server's sign-in, #1236), and the output is otherwise neither kept
@@ -37,7 +39,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import type { Stats } from "node:fs";
-import { chmod, lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
@@ -178,6 +180,7 @@ async function pathProblem(dir: string, what: string): Promise<string | undefine
 export async function checkProfile(
   path: string,
   label: string,
+  empty = false,
 ): Promise<{ dev: number; ino: number } | { refused: string }> {
   const what = `${label} ${path}`;
   if (!isAbsolute(path) || resolve(path) !== path)
@@ -197,7 +200,17 @@ export async function checkProfile(
   if (info.mode & 0o077)
     return { refused: `${what} can be opened by other users. Make it private to you (chmod 700) and try again.` };
   const problem = await pathProblem(dirname(path), what);
-  return problem ? { refused: problem } : { dev: info.dev, ino: info.ino };
+  if (problem) return { refused: problem };
+  // A sign-in that clears the profile first (Codex) gets only an empty one: nothing to lose.
+  if (empty) {
+    const entries = await readdir(path).catch((error: unknown) => errorCode(error));
+    if (typeof entries === "string") return { refused: `${what} cannot be read (${entries}).` };
+    if (entries.length > 0)
+      return {
+        refused: `${what} is not empty. Its sign-in starts by signing out whatever the folder holds, so the app signs in only to a new empty folder. Give one, private to you, or run the sign-in yourself.`,
+      };
+  }
+  return { dev: info.dev, ino: info.ino };
 }
 
 /**
@@ -242,7 +255,7 @@ export async function signInLocalAgent(
   const profileLabel = preset.fields.find((field) => field.key === device.profile.field)?.label ?? "Profile";
   const home = values[device.profile.field] ?? "";
   const check = options.checkProfile ?? checkProfile;
-  const before = await check(home, profileLabel);
+  const before = await check(home, profileLabel, device.emptyProfile === true);
   if ("refused" in before) throw new ConnectionRefusal(`${before.refused} ${preset.label} was not signed in.`);
   const cancelled = () => new ConnectionRefusal(`${preset.label}'s sign-in was cancelled.`);
   if (signal.aborted) throw cancelled();
@@ -264,7 +277,7 @@ export async function signInLocalAgent(
   try {
     // The destination the person confirmed, and no other: checked again right before the spawn,
     // and still the very folder checked before the yes.
-    const now = await check(home, profileLabel);
+    const now = await check(home, profileLabel, device.emptyProfile === true);
     if ("refused" in now || now.dev !== before.dev || now.ino !== before.ino)
       throw new ConnectionRefusal(
         `${profileLabel} ${home} changed after it was checked, so ${preset.label} was not signed in. Try again.`,

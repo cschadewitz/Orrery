@@ -40,7 +40,11 @@ two optional Codex fields: **Codex executable**, the absolute path to the Codex 
 (`@openai/codex-linux-x64`'s `vendor/x86_64-unknown-linux-musl/bin/codex`), which must hash to
 the image ORCA attests before every Codex session (`CODEX_HOOK_VERIFIED_PAIRS`), and **Codex
 home**, an existing private folder only ORCA's Codex uses, checked exactly as the Copilot
-profile is. The app writes both into the agent's `env` (`CODEX_PATH`, `CODEX_HOME`), so the
+profile is, and also empty. Codex's `login` signs out whatever the home holds before it starts,
+so a cancelled or failed sign-in would sign out an existing one: the app signs in only to a new
+empty folder, checked empty before the dialog and again right before Codex starts, and keeps the
+credential in that folder's `auth.json` (`-c cli_auth_credentials_store="file"`) whatever another
+Codex configuration says. To replace an existing sign-in, run `codex login` yourself. The app writes both into the agent's `env` (`CODEX_PATH`, `CODEX_HOME`), so the
 Codex that signed in, with the account it saved, is the one the adapter runs. Without them,
 Codex uses your own `~/.codex` and you sign it in yourself with `codex login`. ChatGPT may ask
 you to allow device code sign-in in its security settings first.
