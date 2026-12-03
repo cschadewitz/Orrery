@@ -21,6 +21,9 @@
  * `STAND_IN_MCP_EARLY=<server>` lists that in-process MCP server's tools as initialize arrives,
  * before answering it (as Claude Code may), and logs the answer as `{ mcp }`.
  * `STAND_IN_MCP_ON_END=<server>` lists them once its input has ended.
+ * Observe-only hooks the SDK registers beside `PreToolUse` (#1145) are called as Claude Code
+ * would: `UserPromptSubmit` at each prompt, `PostToolUse` / `PostToolUseFailure` after each tool,
+ * and the rest from the `audit` script; a tool whose input has `fail` fails with that text.
  * `STAND_IN_CLAIM=<path>` makes it claim to be that program: its process title (so its
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
@@ -117,6 +120,21 @@ const MODELS = [
 let flagsOk = process.env.STAND_IN_FLAGS_OK === undefined ? Infinity : Number(process.env.STAND_IN_FLAGS_OK);
 
 let hookId;
+/** The callback id the SDK registered for each other hook event, when it registered one. */
+const eventHooks = {};
+/** Call the hook registered for `event`, if any, and log its answer as `{ hook: event, answer }`. */
+async function fire(event, input, toolUseId) {
+  const id = eventHooks[event];
+  if (!id) return undefined;
+  const answer = await ask({
+    subtype: "hook_callback",
+    callback_id: id,
+    ...(toolUseId ? { tool_use_id: toolUseId } : {}),
+    input: { hook_event_name: event, session_id: SESSION, transcript_path: "", cwd: process.cwd(), ...input },
+  });
+  log({ hook: event, answer });
+  return answer;
+}
 /** The dialog kinds the SDK declared at initialize. */
 let dialogKinds = [];
 let nextRequest = 0;
@@ -215,6 +233,21 @@ async function tool(id, name, input, asks = false, extra = {}, parent = null, cw
     toolResult(id, answer.message ?? "allowed", answer.behavior !== "allow");
     return answer.behavior;
   }
+  if (typeof input?.fail === "string") {
+    await fire(
+      "PostToolUseFailure",
+      { tool_name: name, tool_input: input, tool_use_id: id, error: input.fail, duration_ms: 3 },
+      id,
+    );
+    toolResult(id, input.fail, true);
+    return "failed";
+  }
+  const response = { stdout: `ran ${name}`, input };
+  await fire(
+    "PostToolUse",
+    { tool_name: name, tool_input: input, tool_response: response, tool_use_id: id, duration_ms: 2 },
+    id,
+  );
   toolResult(id, `ran ${name}`, false);
   return "ran";
 }
@@ -222,6 +255,7 @@ async function tool(id, name, input, asks = false, extra = {}, parent = null, cw
 async function turn(text) {
   const word = text.split(/\s+/)[0];
   interrupted = undefined;
+  await fire("UserPromptSubmit", { prompt: text, source: "sdk" });
   out({
     type: "system",
     subtype: "init",
@@ -249,6 +283,35 @@ async function turn(text) {
         c.cwd ?? process.cwd(),
       );
       assistant([{ type: "text", text: JSON.stringify({ ran, answer: lastAnswer ?? null }) }]);
+      return result();
+    }
+    case "audit": {
+      // `audit <secret>`: one tool that runs and one that fails, both carrying the word, then
+      // every other audited event once (#1145).
+      const secret = text.split(/\s+/)[1] ?? "";
+      const ok = await tool("au1", "Bash", { command: `echo ${secret}` });
+      const failed = await tool("au2", "Bash", { command: "false", fail: `exit 1: ${secret}` });
+      await fire(
+        "PermissionDenied",
+        { tool_name: "Bash", tool_input: { command: "rm -rf /" }, tool_use_id: "au3", reason: `classifier: ${secret}` },
+        "au3",
+      );
+      await fire("ConfigChange", {
+        source: "project_settings",
+        file_path: join(process.cwd(), ".claude", "settings.json"),
+      });
+      await fire("FileChanged", { file_path: join(process.cwd(), ".envrc"), event: "change" });
+      await fire("SubagentStart", { agent_id: "sub-1", agent_type: "general-purpose" });
+      await fire("SubagentStop", {
+        agent_id: "sub-1",
+        agent_type: "general-purpose",
+        stop_hook_active: false,
+        agent_transcript_path: "",
+        last_assistant_message: secret,
+      });
+      await fire("PreCompact", { trigger: "manual", custom_instructions: null });
+      await fire("PostCompact", { trigger: "manual", compact_summary: `summary ${secret}` });
+      assistant([{ type: "text", text: JSON.stringify({ ok, failed }) }]);
       return result();
     }
     case "history":
@@ -535,6 +598,9 @@ lines.on("line", (line) => {
       if (process.env.STAND_IN_MCP_EARLY) void mcpList(process.env.STAND_IN_MCP_EARLY);
       if (startup === "silent" || (resumed && process.env.STAND_IN_RESUME_SILENT)) return;
       hookId = req.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
+      for (const [event, matchers] of Object.entries(req.hooks ?? {}))
+        if (event !== "PreToolUse" && matchers?.[0]?.hookCallbackIds?.[0])
+          eventHooks[event] = matchers[0].hookCallbackIds[0];
       dialogKinds = req.supportedDialogKinds ?? [];
       // Stops reading its input once it has answered, so whatever is sent next backs up.
       if (process.env.STAND_IN_DEAF)
