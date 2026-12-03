@@ -37,10 +37,25 @@
  *
  * Only on ORCA's own machine: on an SSH host (#1130) the files Claude works on are there, and
  * ORCA would read its own instead, so the session is refused (`claudeSdkOrcaReadRefusal`).
+ *
+ * **`report_deliverable` and `update_plan`** are on every session of this route. Claude tells
+ * ORCA through them what the step asked of it, and both show on the step as the run records it:
+ *
+ * - `report_deliverable` names one of this turn's deliverables (by its name or its path, as the
+ *   prompt's deliverables block lists them) once its file is written. ORCA checks that it is one
+ *   of them and that the file is there, says so on the step (a notice, `Deliverable reported`),
+ *   and tells Claude. It changes nothing: the step still collects and checks every deliverable
+ *   when the turn ends, as before, so a report is never taken as a deliverable that is valid.
+ * - `update_plan` replaces the step's plan with the entries given, as Claude Code's own
+ *   `TodoWrite` does (both become the same `plan` update).
+ *
+ * Both answer only in a live turn, and neither touches a file or is a call the policy is asked
+ * about. Claude's text in them is bounded before it reaches the step.
  */
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type * as acp from "@agentclientprotocol/sdk";
 import { describeError, OrcaError, type Logger, type PermissionPolicy } from "@orca/core";
 import { isAbsolute, relative } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -49,12 +64,21 @@ import { isHostFileMissing, type AgentHost } from "../host.js";
 import { resolveOwnedFsTarget } from "../owned-fs-gate.js";
 import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound } from "../owned-fs-io.js";
 import { protectedPathFor, type PermissionRuleRecord, type ProtectedPaths } from "../permissions.js";
+import type { TurnDeliverable } from "../session.js";
 
 /** The in-process server's name: Claude's tools from it are `mcp__orca__<tool>`. */
 export const ORCA_SDK_SERVER = "orca";
 export const ORCA_READ_TOOL = "read_file";
 /** The name Claude calls ORCA's read by. */
 export const CLAUDE_ORCA_READ = `mcp__${ORCA_SDK_SERVER}__${ORCA_READ_TOOL}`;
+export const ORCA_DELIVERABLE_TOOL = "report_deliverable";
+export const ORCA_PLAN_TOOL = "update_plan";
+/** The names Claude calls ORCA's step tools by. */
+export const CLAUDE_ORCA_DELIVERABLE = `mcp__${ORCA_SDK_SERVER}__${ORCA_DELIVERABLE_TOOL}`;
+export const CLAUDE_ORCA_PLAN = `mcp__${ORCA_SDK_SERVER}__${ORCA_PLAN_TOOL}`;
+/** Most entries a plan holds, and most characters of one entry or of a deliverable's note. */
+export const ORCA_PLAN_MAX_ENTRIES = 50;
+export const ORCA_TEXT_MAX = 500;
 /** Claude Code's own tool that ORCA's read replaces. */
 export const CLAUDE_NATIVE_READ = "Read";
 /** Lines read when Claude names no `limit`, as Claude Code's `Read`. */
@@ -89,12 +113,38 @@ export const ORCA_READ_REFUSALS = {
   failed: "ORCA could not read the file.",
 } as const;
 
+/** What Claude is told by the step tools. Fixed text, apart from the names ORCA itself gave the step. */
+export const ORCA_STEP_REFUSALS = {
+  noTurn: "ORCA takes this only during a live turn.",
+  badPlan: `ORCA did not take the plan: entries must be 1 to ${ORCA_PLAN_MAX_ENTRIES} items, each with content (at most ${ORCA_TEXT_MAX} characters) and status pending, in_progress or completed.`,
+  badReport: `ORCA did not take the report: deliverable must name one of this step's deliverables, and note be at most ${ORCA_TEXT_MAX} characters.`,
+  noDeliverables: "This step asks for no deliverables, so there is nothing to report.",
+  failed: "ORCA could not check the deliverable.",
+} as const;
+
+/** What the step tools see of the session: its live turn, that turn's deliverables, and the step's record. */
+export interface OrcaStepToolsOptions {
+  liveTurn: () => { id: string } | undefined;
+  /** This turn's deliverables, as the step gave them (`PromptOptions.turn`); none outside a step. */
+  deliverables: () => readonly TurnDeliverable[];
+  /** Whether a deliverable's file is there now, on the agent's host. */
+  exists: (path: string) => Promise<boolean>;
+  /** Puts an update on the step, as the session's own updates are. */
+  emit: (update: acp.SessionUpdate) => void;
+  logger: Logger;
+}
+
 /** What the permission bridge decided for one read (`authorizeRead`). */
 export interface OrcaReadAuthorization {
   /** The live turn it was authorized in. */
   turnId: string;
-  /** `allow` by the policy, or `ask:allow_once` by a person. */
+  /** `allow` by the policy, `judged` by a plain-language rule (#1148), or `ask:allow_once` by a person. */
   decision: string;
+  /**
+   * A judged read (#1148): the opened file must still have a single hard link, so no other name of it
+   * can sit outside the directories or under a protected path, as when the judge was shown it.
+   */
+  singleLink?: true | undefined;
   rule?: PermissionRuleRecord | undefined;
   /** Whether `policy`, read again just before the I/O, still lets this read through. */
   stillAllowed: (policy: PermissionPolicy) => boolean;
@@ -121,6 +171,8 @@ export interface OrcaReadOptions {
     resolved: string,
     toolUseId: string | undefined,
     signal: AbortSignal,
+    /** The existing file the read is bound to: only a read of this very file may be judged (#1148). */
+    binding?: { readonly identity: string; readonly exists: boolean },
   ) => Promise<OrcaReadAuthorization>;
   /** The policy as it is now, for the check in the step that starts the I/O. */
   currentPolicy: () => Promise<PermissionPolicy>;
@@ -163,30 +215,172 @@ const READ_DESCRIPTION =
   `number) and limit read part of a longer file. Lines longer than ${ORCA_READ_LINE_MAX} characters are cut. ` +
   "The result numbers each line, cat -n style, starting at 1; the numbers are not part of the file.";
 
+const PLAN_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    entries: {
+      type: "array",
+      minItems: 1,
+      maxItems: ORCA_PLAN_MAX_ENTRIES,
+      items: {
+        type: "object",
+        properties: {
+          content: { type: "string", maxLength: ORCA_TEXT_MAX, description: "What this step of the plan does" },
+          status: { type: "string", enum: ["pending", "in_progress", "completed"] },
+          priority: { type: "string", enum: ["high", "medium", "low"] },
+        },
+        required: ["content", "status"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["entries"],
+  additionalProperties: false,
+} as const;
+
+const DELIVERABLE_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    deliverable: {
+      type: "string",
+      description: "The deliverable's name, or its exact path, as the deliverables block in the task lists it",
+    },
+    note: { type: "string", maxLength: ORCA_TEXT_MAX, description: "One or two sentences on what it holds" },
+  },
+  required: ["deliverable"],
+  additionalProperties: false,
+} as const;
+
 /** Claude's view of ORCA's own tools: one in-process server, `orca`, with the tools it is given. */
-export function claudeSdkOrcaServer(o: { read?: OrcaReadOptions | undefined }): McpSdkServerConfigWithInstance {
+export function claudeSdkOrcaServer(o: {
+  read?: OrcaReadOptions | undefined;
+  step?: OrcaStepToolsOptions | undefined;
+}): McpSdkServerConfigWithInstance {
   const instance = new McpServer({ name: ORCA_SDK_SERVER, version: "1" }, { capabilities: { tools: {} } });
   const read = o.read ? orcaRead(o.read) : undefined;
+  const step = o.step;
   instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: read
-      ? [
-          {
-            name: ORCA_READ_TOOL,
-            description: READ_DESCRIPTION,
-            inputSchema: READ_INPUT_SCHEMA as unknown as { type: "object" },
-            annotations: { readOnlyHint: true, openWorldHint: false },
-          },
-        ]
-      : [],
+    tools: [
+      ...(read
+        ? [
+            {
+              name: ORCA_READ_TOOL,
+              description: READ_DESCRIPTION,
+              inputSchema: READ_INPUT_SCHEMA as unknown as { type: "object" },
+              annotations: { readOnlyHint: true, openWorldHint: false },
+            },
+          ]
+        : []),
+      ...(step
+        ? [
+            {
+              name: ORCA_DELIVERABLE_TOOL,
+              description:
+                "Tells ORCA that one of this step's deliverables is written. Name it as the task's deliverables block " +
+                "does, by name or exact path, once its file is in place. ORCA checks the file is there and shows the " +
+                "report on the step; every deliverable is still checked when your turn ends.",
+              inputSchema: DELIVERABLE_INPUT_SCHEMA as unknown as { type: "object" },
+              annotations: { readOnlyHint: true, openWorldHint: false },
+            },
+            {
+              name: ORCA_PLAN_TOOL,
+              description:
+                "Replaces the plan ORCA shows on this step with these entries, in order. Keep one entry in_progress " +
+                "while you work on it, and send the whole plan each time.",
+              inputSchema: PLAN_INPUT_SCHEMA as unknown as { type: "object" },
+              annotations: { readOnlyHint: true, openWorldHint: false },
+            },
+          ]
+        : []),
+    ],
   }));
   instance.server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
     const meta = request.params._meta as Record<string, unknown> | undefined;
     const toolUseId = typeof meta?.[TOOL_USE_META] === "string" ? meta[TOOL_USE_META] : undefined;
-    if (request.params.name === ORCA_READ_TOOL && read) return read(request.params.arguments, toolUseId, extra.signal);
-    return refusal(`ORCA has no tool named ${JSON.stringify(String(request.params.name).slice(0, 64))}.`);
+    const name = request.params.name;
+    if (name === ORCA_READ_TOOL && read) return read(request.params.arguments, toolUseId, extra.signal);
+    if (name === ORCA_PLAN_TOOL && step) return updatePlan(step, request.params.arguments);
+    if (name === ORCA_DELIVERABLE_TOOL && step) return reportDeliverable(step, request.params.arguments);
+    return refusal(`ORCA has no tool named ${JSON.stringify(String(name).slice(0, 64))}.`);
   });
   return { type: "sdk", name: ORCA_SDK_SERVER, instance };
 }
+
+/** `update_plan`: the step's plan, replaced whole, as `TodoWrite` replaces it. */
+function updatePlan(o: OrcaStepToolsOptions, args: unknown): CallToolResult {
+  if (!o.liveTurn()) return refusal(ORCA_STEP_REFUSALS.noTurn);
+  const raw = (args as { entries?: unknown } | null | undefined)?.entries;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > ORCA_PLAN_MAX_ENTRIES)
+    return refusal(ORCA_STEP_REFUSALS.badPlan);
+  const entries: acp.PlanEntry[] = [];
+  for (const e of raw as unknown[]) {
+    const entry = e as { content?: unknown; status?: unknown; priority?: unknown } | null;
+    if (
+      typeof entry?.content !== "string" ||
+      entry.content.trim() === "" ||
+      entry.content.length > ORCA_TEXT_MAX ||
+      !PLAN_STATUSES.has(entry.status as string) ||
+      (entry.priority !== undefined && !PLAN_PRIORITIES.has(entry.priority as string))
+    )
+      return refusal(ORCA_STEP_REFUSALS.badPlan);
+    entries.push({
+      content: entry.content,
+      status: entry.status as acp.PlanEntryStatus,
+      priority: (entry.priority as acp.PlanEntryPriority | undefined) ?? "medium",
+    });
+  }
+  o.emit({ sessionUpdate: "plan", entries });
+  const done = entries.filter((e) => e.status === "completed").length;
+  return { content: [{ type: "text", text: `Plan updated: ${entries.length} entries, ${done} completed.` }] };
+}
+
+/** `report_deliverable`: one of this turn's deliverables, said on the step once its file is there. */
+async function reportDeliverable(o: OrcaStepToolsOptions, args: unknown): Promise<CallToolResult> {
+  if (!o.liveTurn()) return refusal(ORCA_STEP_REFUSALS.noTurn);
+  const a = args as { deliverable?: unknown; note?: unknown } | null | undefined;
+  const asked = a?.deliverable;
+  const note = a?.note;
+  if (typeof asked !== "string" || (note !== undefined && (typeof note !== "string" || note.length > ORCA_TEXT_MAX)))
+    return refusal(ORCA_STEP_REFUSALS.badReport);
+  const all = o.deliverables();
+  if (all.length === 0) return refusal(ORCA_STEP_REFUSALS.noDeliverables);
+  const wanted = asked.trim();
+  const found = all.find((d) => d.path === wanted) ?? all.find((d) => d.name !== undefined && d.name === wanted);
+  if (!found)
+    return refusal(
+      `${ORCA_STEP_REFUSALS.badReport} This step's deliverables: ${all.map((d) => d.name ?? d.path).join(", ")}.`,
+    );
+  const label = found.name ?? found.path;
+  let there: boolean;
+  try {
+    there = await o.exists(found.path);
+  } catch (error) {
+    o.logger.warn("ORCA could not check a reported deliverable", { error: describeError(error) });
+    return refusal(ORCA_STEP_REFUSALS.failed);
+  }
+  // The turn may have ended while the host was asked: nothing is said on a step after it.
+  if (!o.liveTurn()) return refusal(ORCA_STEP_REFUSALS.noTurn);
+  if (!there) return refusal(`Nothing is at ${found.path} yet. Write the deliverable there first, then report it.`);
+  const text = typeof note === "string" ? note.trim() : "";
+  o.emit({
+    sessionUpdate: "notice",
+    severity: "info",
+    title: `Deliverable reported: ${label}`,
+    ...(text ? { description: text } : {}),
+    _meta: { orca: { deliverableReported: { path: found.path, ...(found.name ? { name: found.name } : {}) } } },
+  });
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Reported ${label} (${found.path}). ORCA checks every deliverable when your turn ends.`,
+      },
+    ],
+  };
+}
+
+const PLAN_STATUSES: ReadonlySet<string> = new Set(["pending", "in_progress", "completed"]);
+const PLAN_PRIORITIES: ReadonlySet<string> = new Set(["high", "medium", "low"]);
 
 /**
  * Why a session cannot have ORCA's read, or undefined when it can: only where ORCA reads the
@@ -197,7 +391,6 @@ export function claudeSdkOrcaReadRefusal(
   o: {
     remoteHostId?: string | undefined;
     host?: Pick<AgentHost, "fs"> | undefined;
-    mcpServers: readonly { name: string }[];
     /** Whether the session records each read before its I/O (`recordFsOperation`). */
     recorded: boolean;
   },
@@ -221,13 +414,6 @@ export function claudeSdkOrcaReadRefusal(
       `agent ${agentId} has claudeCode.read: orca, and this session has no record of ORCA's file reads; ` +
         `ORCA reads nothing it has not first recorded.`,
       { agentId },
-    );
-  if (o.mcpServers.some((s) => s.name === ORCA_SDK_SERVER))
-    return new OrcaError(
-      "CONFIG_INVALID",
-      `agent ${agentId} has claudeCode.read: orca and an MCP server named "${ORCA_SDK_SERVER}", the name of ORCA's own tools ` +
-        `on this route. Rename that server.`,
-      { agentId, server: ORCA_SDK_SERVER },
     );
   return undefined;
 }
@@ -274,7 +460,7 @@ function orcaRead(o: OrcaReadOptions) {
     // The policy and its people: the bridge records each decision it reaches.
     let authorized: OrcaReadAuthorization;
     try {
-      authorized = await o.authorize(path, target.asWritten, toolUseId, signal);
+      authorized = await o.authorize(path, target.asWritten, toolUseId, signal, binding);
     } catch (error) {
       if (error instanceof OrcaReadRefused) return refusal(error.message);
       o.logger.warn("ORCA could not decide Claude's read; refusing it", { error: describeError(error) });
@@ -327,7 +513,10 @@ function orcaRead(o: OrcaReadOptions) {
     }
     let content: string;
     try {
-      content = await bound.read(binding, { maxBytes: ORCA_READ_MAX_FILE_BYTES });
+      content = await bound.read(binding, {
+        maxBytes: ORCA_READ_MAX_FILE_BYTES,
+        ...(authorized.singleLink ? { singleLink: true } : {}),
+      });
     } catch (error) {
       if (error instanceof OwnedFsNotDispatched) {
         await outcome("not-dispatched");

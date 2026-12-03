@@ -72,6 +72,8 @@ import { ORCA_CLIENT_INFO } from "../acp-session.js";
 import { checkClaudeSdkMcpServers, claudeSdkMcpServers } from "./mcp-servers.js";
 import {
   CLAUDE_NATIVE_READ,
+  CLAUDE_ORCA_DELIVERABLE,
+  CLAUDE_ORCA_PLAN,
   CLAUDE_ORCA_READ,
   ORCA_SDK_SERVER,
   claudeSdkOrcaReadRefusal,
@@ -88,6 +90,7 @@ import {
   type FileCheckpoints,
   type PromptOptions,
   type SessionUpdateEvent,
+  type TurnDeliverable,
   type TurnResult,
 } from "../session.js";
 import {
@@ -189,7 +192,8 @@ export interface ClaudeSdkSessionOptions {
   outputSchema?: Record<string, unknown> | undefined;
   /**
    * The plain-language rule judge prepared for this session (#701), and its experimental classes
-   * (#1146, #1147), as on the ACP route: see the bridge's options. Omitted, no judge is asked.
+   * (#1146, #1147), as on the ACP route: see the bridge's options. With `orcaRead`, it also judges
+   * the reads ORCA performs itself (#1148). Omitted, no judge is asked.
    */
   judgePermission?: ClaudeSdkPermissionBridgeOptions["judgePermission"];
   judgeKinds?: ClaudeSdkPermissionBridgeOptions["judgeKinds"];
@@ -279,6 +283,8 @@ interface ActiveTurn {
   rejectedInTurn?: boolean;
   /** This turn's last main-loop call, for its usage. */
   lastCall?: CallSample;
+  /** What the step asked this turn to deliver (`PromptOptions.turn`), for `report_deliverable` (#1142). */
+  deliverables: readonly TurnDeliverable[];
   /** The retry on another model a person picked in this turn, not yet reported (#1135). */
   approvedFallback?: { from: string; to: string };
 }
@@ -435,7 +441,6 @@ async function openClaudeSdkProcess(
     const refused = claudeSdkOrcaReadRefusal(options.agent.id, {
       remoteHostId: remote?.hostId,
       host: options.host,
-      mcpServers: options.mcpServers ?? [],
       recorded: options.recordFsOperation !== undefined,
     });
     if (refused) throw refused;
@@ -577,6 +582,12 @@ async function openClaudeSdkProcess(
     onDropped: (count) =>
       logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
   });
+  /**
+   * ORCA's step tools (#1142), on ORCA's machine or the SSH host Claude runs on, where deliverables
+   * are checked. Registered when Claude Code starts, so not for an agent that keeps prewarmed
+   * spares (#1143): a spare is started before any session's tools exist.
+   */
+  const stepHost = options.spares && options.spares.count > 0 ? undefined : options.host;
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -623,7 +634,14 @@ async function openClaudeSdkProcess(
       : {}),
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     // ORCA's own tools (#1142) decide what they do when they run.
-    ...(orcaRead ? { orcaTools: new Set([CLAUDE_ORCA_READ]) } : {}),
+    ...(stepHost || orcaRead
+      ? {
+          orcaTools: new Set([
+            ...(stepHost ? [CLAUDE_ORCA_DELIVERABLE, CLAUDE_ORCA_PLAN] : []),
+            ...(orcaRead ? [CLAUDE_ORCA_READ] : []),
+          ]),
+        }
+      : {}),
     logger,
   });
   const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog } = bridge;
@@ -655,26 +673,40 @@ async function openClaudeSdkProcess(
       exitGraceMs,
     });
   }
-  // ORCA's own tools (#1142): only what the agent turned on; none, no server.
-  const orcaServer = orcaRead
-    ? claudeSdkOrcaServer({
-        read: {
-          roots: [cwd, ...(options.additionalDirectories ?? [])],
-          protectedPaths: options.protectedPaths,
-          host: options.host!,
-          admitted: ready,
-          liveTurn: () =>
-            activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
-              ? { id: activeTurn.id }
-              : undefined,
-          authorize: bridge.authorizeRead,
-          currentPolicy: bridge.currentPolicy,
-          recordFsOperation: options.recordFsOperation,
-          onRefused: options.onPermission,
-          logger,
-        },
-      })
-    : undefined;
+  // ORCA's own tools (#1142): the step tools wherever there is a host to check deliverables on,
+  // and the read only when the agent turned it on.
+  const orcaLive = () =>
+    activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted ? { id: activeTurn.id } : undefined;
+  const orcaServer =
+    stepHost || orcaRead
+      ? claudeSdkOrcaServer({
+          ...(stepHost
+            ? {
+                step: {
+                  liveTurn: orcaLive,
+                  deliverables: () => activeTurn?.deliverables ?? [],
+                  exists: (path: string) => stepHost.fs.exists(path),
+                  emit: (update: acp.SessionUpdate) => emit(update),
+                  logger,
+                },
+              }
+            : {}),
+          read: orcaRead
+            ? {
+                roots: [cwd, ...(options.additionalDirectories ?? [])],
+                protectedPaths: options.protectedPaths,
+                host: options.host!,
+                admitted: ready,
+                liveTurn: orcaLive,
+                authorize: bridge.authorizeRead,
+                currentPolicy: bridge.currentPolicy,
+                recordFsOperation: options.recordFsOperation,
+                onRefused: options.onPermission,
+                logger,
+              }
+            : undefined,
+        })
+      : undefined;
   const callbacks = { preToolUse, canUseTool, auditHooks: audit.hooks, userDialog, editHooks: edits?.hooks };
   /** The session's query: started here, or, for a spare, the claim's (made once it is attested). */
   let q: Query | undefined = spare
@@ -1274,7 +1306,14 @@ async function openClaudeSdkProcess(
       const content = claudeContent(promptInput);
       let turn!: ActiveTurn;
       const done = new Promise<TurnResult>((resolve, reject) => {
-        turn = { id: randomUUID(), abort: new AbortController(), started: clock.now(), resolve, reject };
+        turn = {
+          id: randomUUID(),
+          abort: new AbortController(),
+          started: clock.now(),
+          deliverables: promptOptions.turn?.deliverables ?? [],
+          resolve,
+          reject,
+        };
       });
       activeTurn = turn;
       const onAbort = () => requestCancel(`aborted: ${String(promptOptions.signal?.reason ?? "cancelled")}`);
@@ -1435,6 +1474,8 @@ const TOOL_KINDS: Record<string, acp.ToolKind> = {
   WebFetch: "fetch",
   WebSearch: "fetch",
   TodoWrite: "think",
+  [CLAUDE_ORCA_READ]: "read",
+  [CLAUDE_ORCA_PLAN]: "think",
 };
 
 /** The ACP session updates one SDK message stands for. `tools` remembers tool names by id. */

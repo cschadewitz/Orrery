@@ -481,7 +481,8 @@ export function makeSessionFactory(
         // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
         ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
-        // The plain-language rule judge the daemon prepared for this session (#701, #1146).
+        // The plain-language rule judge the daemon prepared for this session (#701, #1146); it also
+        // judges the reads ORCA performs itself (#1148).
         ...(options.judgePermission
           ? { judgePermission: options.judgePermission, judgeKinds: options.judgeKinds }
           : {}),
