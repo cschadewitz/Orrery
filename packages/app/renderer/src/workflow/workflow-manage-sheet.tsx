@@ -2,22 +2,25 @@
  * Rename or delete a workflow (#1378). Both are reviewed before anything is written: the sheet
  * shows what the daemon found (what refers to the workflow, or what a rename rewrites, what it
  * could not check, and unpublished drafts) and what this computer keeps (launches retained for
- * this workspace that name it, `workflow-manage.ts`). The action is offered only while nothing
- * holds it back, and it names exactly the review shown: the daemon refuses it if anything that
- * review covered has changed, and the retained launches are read again just before it is sent.
+ * this workspace that name it). The action is offered only while nothing holds it back, and it
+ * names only the review shown, which main holds with the daemon target it was read on
+ * (`src/main/workflow-manage.ts`): main refuses it on another target, the daemon refuses it if
+ * anything that review covered has changed, and main reads the retained launches again, fenced
+ * against this desktop's launches of the workflow, just before it is sent.
  *
  * Deleting refuses while anything refers to the workflow; renaming rewrites those references in
  * the same change. Past runs keep the definition they started on either way.
  */
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
-import type { RetainedLaunch } from "../../../src/configuration-launch-contract.js";
+import type { WorkflowManagePending, WorkflowManageReview } from "../../../src/workflow-manage-contract.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
 import { launchUrl } from "../route-table.js";
+import { counted } from "../ui/count.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 import { workflowIdProblem } from "./new-workflow.js";
-import { readPendingLaunches, referenceLabel, uncheckedLabel } from "./workflow-manage.js";
+import { referenceLabel, uncheckedLabel } from "./workflow-manage.js";
 
 export interface WorkflowManageSheetProps {
   mode: "rename" | "delete";
@@ -37,10 +40,12 @@ type Review =
   | { phase: "error"; message: string }
   | {
       phase: "ready";
+      /** Main's handle on this review; spent by an act, so a second one needs a new review. */
+      reviewId: string | undefined;
       daemon: WorkflowDeleteResult | WorkflowRenameResult;
       /** The new id this review is for (rename). */
       newId?: string;
-      pending: { ok: true; launches: RetainedLaunch[] } | { ok: false; message: string };
+      pending: WorkflowManagePending;
     };
 
 export function WorkflowManageSheet({
@@ -86,27 +91,26 @@ export function WorkflowManageSheet({
       : undefined;
 
   const load = useCallback(async () => {
-    const bridge = window.orca.workflowDrafts;
+    const bridge = window.orca.workflowManage;
     if (!bridge) return;
     setReview({ phase: "loading" });
     setError(undefined);
     const forId = newId;
-    const [daemon, pending] = await Promise.all([
-      mode === "delete"
-        ? bridge.call("workflowDrafts.deleteWorkflow", { workflowId: workflow.id, validateOnly: true })
-        : bridge.call("workflowDrafts.renameWorkflow", { workflowId: workflow.id, newId: forId, validateOnly: true }),
-      readPendingLaunches(workflow.id),
-    ]);
+    const reviewed = await bridge.review(
+      mode === "delete" ? { mode, workflowId: workflow.id } : { mode, workflowId: workflow.id, newId: forId },
+    );
     if (!live.current) return;
-    if (!daemon.ok) {
-      setReview({ phase: "error", message: daemon.error.message || daemon.error.code });
+    if (!reviewed.ok) {
+      setReview({ phase: "error", message: reviewed.error.message || reviewed.error.code });
       return;
     }
+    const result: WorkflowManageReview = reviewed.result;
     setReview({
       phase: "ready",
-      daemon: daemon.result,
+      reviewId: result.reviewId,
+      daemon: result.daemon,
       ...(mode === "rename" ? { newId: forId } : {}),
-      pending: pending.ok ? { ok: true, launches: pending.pending } : pending,
+      pending: result.pending,
     });
   }, [mode, newId, workflow.id]);
 
@@ -123,39 +127,26 @@ export function WorkflowManageSheet({
   const pendingLaunches = ready?.pending.ok ? ready.pending.launches : [];
 
   const act = async () => {
-    const bridge = window.orca.workflowDrafts;
-    if (!bridge || !ready || blocks.length || busy) return;
+    const bridge = window.orca.workflowManage;
+    const reviewId = ready?.reviewId;
+    if (!bridge || !ready || reviewId === undefined || blocks.length || busy) return;
     setBusy(true);
     setError(undefined);
-    // Read again just before sending: a launch retained since the review holds it back.
-    const pending = await readPendingLaunches(workflow.id);
-    if (!live.current) return;
-    if (!pending.ok || pending.pending.length) {
-      setBusy(false);
-      setReview({ ...ready, pending: pending.ok ? { ok: true, launches: pending.pending } : pending });
-      return;
-    }
-    const result =
-      mode === "delete"
-        ? await bridge.call("workflowDrafts.deleteWorkflow", {
-            workflowId: workflow.id,
-            expectedSourceRevision: (ready.daemon as WorkflowDeleteResult).sourceRevision,
-          })
-        : await bridge.call("workflowDrafts.renameWorkflow", {
-            workflowId: workflow.id,
-            newId: ready.newId!,
-            reviewToken: (ready.daemon as WorkflowRenameResult).reviewToken,
-          });
+    // Main binds this to the reviewed target and reads the retained launches again first.
+    const result = await bridge.act(reviewId);
     if (!live.current) return;
     setBusy(false);
+    // The review is spent whatever came back: acting again needs a new one.
+    setReview({
+      ...ready,
+      reviewId: undefined,
+      ...(result.ok && !result.result.done ? { pending: result.result.pending } : {}),
+    });
     if (!result.ok) {
-      setError(
-        result.error.code === "CONFIG_STALE"
-          ? `${result.error.message} Choose Review again.`
-          : result.error.message || result.error.code,
-      );
+      setError(`${result.error.message || result.error.code} Choose Review again.`);
       return;
     }
+    if (!result.result.done) return;
     announce(mode === "delete" ? `Deleted ${workflow.name}.` : `Renamed ${workflow.id} to ${ready.newId}.`);
     onDone(mode === "delete" ? undefined : ready.newId);
   };
@@ -258,7 +249,7 @@ export function WorkflowManageSheet({
           <Button onClick={onClose} disabled={busy} disabledReason="Waiting for the daemon">
             Cancel
           </Button>
-          {mode === "rename" && (
+          {(mode === "rename" || ready) && (
             <Button
               type={ready ? "button" : "submit"}
               disabled={busy || idProblem !== undefined}
@@ -272,8 +263,14 @@ export function WorkflowManageSheet({
             <Button
               type="submit"
               tone={mode === "delete" ? "danger" : "primary"}
-              disabled={busy || blocks.length > 0}
-              disabledReason={blocks.length ? "Resolve what holds it back first" : "Waiting for the daemon"}
+              disabled={busy || blocks.length > 0 || ready.reviewId === undefined}
+              disabledReason={
+                blocks.length
+                  ? "Resolve what holds it back first"
+                  : ready.reviewId === undefined
+                    ? "Choose Review again"
+                    : "Waiting for the daemon"
+              }
             >
               {busy
                 ? mode === "delete"
@@ -295,7 +292,7 @@ export function blockers(
   mode: "rename" | "delete",
   review: {
     daemon: WorkflowDeleteResult | WorkflowRenameResult;
-    pending: { ok: true; launches: RetainedLaunch[] } | { ok: false; message: string };
+    pending: WorkflowManagePending;
   },
 ): string[] {
   const out: string[] = [];
@@ -311,14 +308,14 @@ export function blockers(
     out.push(
       review.daemon.drafts === 1
         ? "Somebody has an unpublished draft of it. Publish or discard it first."
-        : `${review.daemon.drafts} unpublished drafts of it are open. Publish or discard them first.`,
+        : `${counted(review.daemon.drafts, "unpublished draft")} of it are open. Publish or discard them first.`,
     );
   if (!review.pending.ok) out.push(review.pending.message);
   else if (review.pending.launches.length)
     out.push(
       review.pending.launches.length === 1
         ? "A launch of it is waiting on this computer. Recover or abandon it in Launch work first."
-        : `${review.pending.launches.length} launches of it are waiting on this computer. Recover or abandon them in Launch work first.`,
+        : `${counted(review.pending.launches.length, "launch", "launches")} of it are waiting on this computer. Recover or abandon them in Launch work first.`,
     );
   return out;
 }

@@ -33,6 +33,7 @@ import type { DiagnosticsResult } from "../diagnostics-contract.js";
 import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeError } from "./admission-intents.js";
 import { RecoveryIntentController, RecoveryIntents, recoveryTarget } from "./recovery-intents.js";
 import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
+import { WorkflowManage } from "./workflow-manage.js";
 import type { LaunchReview, PreflightParams } from "../configuration-launch-contract.js";
 import { RunsAdmitResultSchema, ServerPathSchema, discoveredOperations } from "@orca/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
@@ -486,6 +487,11 @@ const guided = new GuidedLaunchAdapter(intentJournal, () => {
     assertCurrent: () => workspace.assertEpoch(target.epoch),
   };
 });
+// Workflow rename and delete (#1378): reviewed and sent on the guided launch's verified target,
+// with the final retained-launch check fenced against guided submits of the same workflow.
+const workflowManage = new WorkflowManage(() => guided.manageConnection(), guided.controller);
+handle("orca:workflowManage.review", (request: unknown) => workflowManage.review(request));
+handle("orca:workflowManage.act", (reviewId: unknown) => workflowManage.act(reviewId));
 handle("orca:guidedLaunch.snapshot", () => guided.snapshot());
 handle("orca:guidedLaunch.preflight", (params: PreflightParams) => guided.preflight(params));
 handle("orca:guidedLaunch.submit", (review: LaunchReview) => guided.controller.submit(review));

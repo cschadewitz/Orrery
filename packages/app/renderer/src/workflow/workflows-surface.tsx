@@ -69,8 +69,10 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   const stream = useNotifications();
   const editing = useMethodPresent("workflowDrafts.open") && window.orca.workflowDrafts !== undefined;
   const creating = useMethodPresent("workflowDrafts.create") && editing;
-  const renaming = useMethodPresent("workflowDrafts.renameWorkflow") && editing;
-  const deleting = useMethodPresent("workflowDrafts.deleteWorkflow") && editing;
+  // Main holds the review to the target it was read on; an app without that seam offers neither.
+  const managing = window.orca.workflowManage !== undefined;
+  const renaming = useMethodPresent("workflowDrafts.renameWorkflow") && editing && managing;
+  const deleting = useMethodPresent("workflowDrafts.deleteWorkflow") && editing && managing;
   /** The Rename or Delete sheet, when open. */
   const [manage, setManage] = useState<{ mode: "rename" | "delete"; id: string; name: string } | undefined>(undefined);
   const [created, setCreated] = useState<WorkflowDraftListNewResult | undefined>(undefined);

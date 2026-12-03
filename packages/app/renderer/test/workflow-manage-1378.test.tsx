@@ -1,17 +1,19 @@
 // @vitest-environment happy-dom
 /**
- * Renaming and deleting a workflow in the app (#1378): which retained launches hold it back,
- * what the sheet says, and that each act names exactly the review it showed. The daemon half is
+ * Renaming and deleting a workflow in the app (#1378): what the sheet says, and that each act
+ * names only the review main holds for it. Main's binding to the reviewed target and its fenced
+ * retained-launch check are `packages/app/test/workflow-manage-main.test.ts`; the daemon half is
  * `packages/daemon/test/workflow-delete-1378.test.ts` and `workflow-rename-1378.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
 import type { OrcaBridge } from "../../src/bridge.js";
+import type { WorkflowManageRequest } from "../../src/workflow-manage-contract.js";
 import type { RetainedLaunch } from "../../src/configuration-launch-contract.js";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import { blockers } from "../src/workflow/workflow-manage-sheet.js";
-import { pendingLaunches, readPendingLaunches, referenceLabel } from "../src/workflow/workflow-manage.js";
+import { referenceLabel } from "../src/workflow/workflow-manage.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
 
@@ -23,49 +25,14 @@ afterEach(() => {
 });
 
 const here = { workspaceId: "ws-here", instanceId: "i", epoch: 1 };
-const elsewhere = { workspaceId: "ws-other", instanceId: "i", epoch: 1 };
-const launch = (workflowId: string, target = here): RetainedLaunch => ({
+const launch = (workflowId: string, target: RetainedLaunch["target"] = here): RetainedLaunch => ({
   intentId: `intent-${workflowId}-${target.workspaceId}`,
   mode: "direct",
   workflowId,
   target,
 });
 
-describe("retained launches that hold a rename or delete back", () => {
-  it("counts only this workspace's launches of this workflow", () => {
-    const all = [launch("ai-sdlc"), launch("ai-sdlc", elsewhere), launch("other")];
-    expect(pendingLaunches(all, "ws-here", "ai-sdlc")).toEqual([launch("ai-sdlc")]);
-    // Another workspace with the same workflow id does not hold this one back.
-    expect(pendingLaunches([launch("ai-sdlc", elsewhere)], "ws-here", "ai-sdlc")).toEqual([]);
-  });
-
-  it("fails closed when the launches or the workspace cannot be read", async () => {
-    const fake = installBridge();
-    teardown.push(fake.install());
-    const snapshot = vi.fn(async () => ({ ok: true, result: { target: here } }));
-    const retained = vi.fn(async () => ({ ok: true, result: [launch("ai-sdlc", elsewhere)] }));
-    fake.bridge.guidedLaunch = { snapshot, retained } as unknown as NonNullable<OrcaBridge["guidedLaunch"]>;
-    expect(await readPendingLaunches("ai-sdlc")).toEqual({ ok: true, pending: [] });
-
-    retained.mockResolvedValueOnce({
-      ok: false,
-      error: { code: "PROTECTED_STORAGE", message: "Keyring locked" },
-    } as never);
-    expect(await readPendingLaunches("ai-sdlc")).toMatchObject({
-      ok: false,
-      message: expect.stringMatching(/Keyring locked/),
-    });
-
-    // No workspace to compare with: a launch naming the workflow may be this workspace's.
-    snapshot.mockResolvedValue({ ok: false, error: { code: "UNAVAILABLE", message: "x" } } as never);
-    expect(await readPendingLaunches("ai-sdlc")).toMatchObject({ ok: false });
-    expect(await readPendingLaunches("unnamed")).toEqual({ ok: true, pending: [] });
-
-    // An app without protected launches keeps none to strand.
-    delete fake.bridge.guidedLaunch;
-    expect(await readPendingLaunches("ai-sdlc")).toEqual({ ok: true, pending: [] });
-  });
-
+describe("what holds a rename or delete back", () => {
   it("says what holds an act back, in words", () => {
     const daemon: WorkflowDeleteResult = {
       deleted: false,
@@ -103,6 +70,8 @@ async function openList(options: {
   rename?: Partial<WorkflowRenameResult>;
   retained?: RetainedLaunch[];
   methods?: boolean;
+  /** Leave main's seam out, as an app that cannot bind a review would. */
+  seam?: boolean;
 }) {
   const fake = installBridge({ deepLink: "orca://workflows" });
   teardown.push(fake.install());
@@ -122,107 +91,147 @@ async function openList(options: {
   });
   draftBridge(fake);
   const inner = fake.bridge.workflowDrafts!.call.bind(fake.bridge.workflowDrafts);
-  const call = vi.fn(async (method: string, params: Record<string, unknown>) => {
-    if (method === "workflowDrafts.listNew")
-      return { ok: true, result: { target: { folder: "workflows", covered: true }, drafts: [] } };
-    if (method === "workflowDrafts.deleteWorkflow") {
-      const result: WorkflowDeleteResult = {
-        deleted: params.validateOnly !== true,
-        path: "workflows/ai-sdlc.yaml",
-        sourceRevision: REVISION,
-        usedBy: [],
-        unchecked: [],
-        drafts: 0,
-        ...options.remove,
-      };
-      return { ok: true, result };
-    }
-    if (method === "workflowDrafts.renameWorkflow") {
-      const result: WorkflowRenameResult = {
-        renamed: params.validateOnly !== true,
-        path: "workflows/ai-sdlc.yaml",
-        newPath: `workflows/${String(params.newId)}.yaml`,
-        updates: ["setting:program.itemWorkflow"],
-        unchecked: [],
-        drafts: 0,
-        reviewToken: TOKEN,
-        ...options.rename,
-      };
-      return { ok: true, result };
-    }
-    return inner(method as never, params as never);
+  fake.bridge.workflowDrafts = {
+    call: vi.fn(async (method: string, params: unknown) =>
+      method === "workflowDrafts.listNew"
+        ? { ok: true, result: { target: { folder: "workflows", covered: true }, drafts: [] } }
+        : inner(method as never, params as never),
+    ),
+    starters: vi.fn(async () => []),
+  } as unknown as WorkflowDraftBridge;
+  // Main's seam, as the renderer sees it: a review id, then an act naming only that id.
+  const daemonFor = (request: WorkflowManageRequest, done: boolean) =>
+    request.mode === "delete"
+      ? ({
+          deleted: done,
+          path: "workflows/ai-sdlc.yaml",
+          sourceRevision: REVISION,
+          usedBy: [],
+          unchecked: [],
+          drafts: 0,
+          ...options.remove,
+        } satisfies WorkflowDeleteResult)
+      : ({
+          renamed: done,
+          path: "workflows/ai-sdlc.yaml",
+          newPath: `workflows/${request.newId}.yaml`,
+          updates: ["setting:program.itemWorkflow"],
+          unchecked: [],
+          drafts: 0,
+          reviewToken: TOKEN,
+          ...options.rename,
+        } satisfies WorkflowRenameResult);
+  const requests = new Map<string, WorkflowManageRequest>();
+  let next = 0;
+  const review = vi.fn(async (request: WorkflowManageRequest) => {
+    const reviewId = `review-${++next}`;
+    requests.set(reviewId, request);
+    return {
+      ok: true as const,
+      result: {
+        reviewId,
+        target: here,
+        daemon: daemonFor(request, false),
+        pending: { ok: true as const, launches: options.retained ?? [] },
+      },
+    };
   });
-  fake.bridge.workflowDrafts = { call, starters: vi.fn(async () => []) } as unknown as WorkflowDraftBridge;
-  const retained = vi.fn(async () => ({ ok: true, result: options.retained ?? [] }));
-  fake.bridge.guidedLaunch = {
-    snapshot: vi.fn(async () => ({ ok: true, result: { target: here } })),
-    retained,
-  } as unknown as NonNullable<OrcaBridge["guidedLaunch"]>;
+  const actOn = vi.fn<NonNullable<OrcaBridge["workflowManage"]>["act"]>(async (reviewId) => ({
+    ok: true,
+    result: { done: true, result: daemonFor(requests.get(reviewId)!, true) },
+  }));
+  if (options.seam !== false) fake.bridge.workflowManage = { review, act: actOn };
   const h = harness();
   teardown.push(h.dispose);
   renderChrome(h);
-  return { fake, call, retained };
+  return { fake, review, actOn };
 }
 
 const row = async (id: string) => (await screen.findByText(id, { selector: ".orca-id" })).closest("tr")!;
 
 describe("the Workflows list's Rename and Delete", () => {
-  it("are absent where the daemon does not serve them", async () => {
+  it("are absent where the daemon does not serve them, or main cannot bind a review", async () => {
     await openList({ methods: false });
-    const r = await row("ai-sdlc");
+    let r = await row("ai-sdlc");
     expect(within(r).queryByRole("button", { name: "Delete" })).toBeNull();
     expect(within(r).queryByRole("button", { name: "Rename" })).toBeNull();
+    cleanup();
+    await openList({ seam: false });
+    r = await row("ai-sdlc");
+    expect(within(r).queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
-  it("deletes against the reviewed revision", async () => {
-    const { call } = await openList({});
+  it("deletes by naming only the review main holds", async () => {
+    const { review, actOn } = await openList({});
     fireEvent.click(await within(await row("ai-sdlc")).findByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(/Deletes workflows\/ai-sdlc.yaml/);
+    expect(review).toHaveBeenCalledWith({ mode: "delete", workflowId: "ai-sdlc" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete workflow" }));
-    await waitFor(() =>
-      expect(call).toHaveBeenCalledWith("workflowDrafts.deleteWorkflow", {
-        workflowId: "ai-sdlc",
-        expectedSourceRevision: REVISION,
-      }),
-    );
+    await waitFor(() => expect(actOn).toHaveBeenCalledWith("review-1"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("holds a delete back while something uses the workflow, naming it", async () => {
-    const { call } = await openList({ remove: { usedBy: ["setting:program.itemWorkflow"] } });
+    const { actOn } = await openList({ remove: { usedBy: ["setting:program.itemWorkflow"] } });
     fireEvent.click(await within(await row("ai-sdlc")).findByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(/program.itemWorkflow setting uses it/);
     const button = within(dialog).getByRole("button", { name: "Delete workflow" });
     expect(button.getAttribute("aria-disabled") === "true" || (button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(button);
-    expect(call.mock.calls.filter(([m, p]) => m === "workflowDrafts.deleteWorkflow" && !p.validateOnly)).toEqual([]);
+    expect(actOn).not.toHaveBeenCalled();
   });
 
   it("holds an act back while a launch for this workspace is retained, and offers Launch work", async () => {
-    const { call } = await openList({ retained: [launch("ai-sdlc")] });
+    const { actOn } = await openList({ retained: [launch("ai-sdlc")] });
     fireEvent.click(await within(await row("ai-sdlc")).findByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(/A launch of it is waiting on this computer/);
     expect(within(dialog).getByRole("button", { name: "Open Launch work" })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete workflow" }));
-    expect(call.mock.calls.filter(([m, p]) => m === "workflowDrafts.deleteWorkflow" && !p.validateOnly)).toEqual([]);
+    expect(actOn).not.toHaveBeenCalled();
   });
 
-  it("reads retained launches again just before deleting, and stops on one that appeared", async () => {
-    const { call, retained } = await openList({});
+  it("shows a launch main found at the final check, and needs a new review", async () => {
+    const { actOn } = await openList({});
     fireEvent.click(await within(await row("ai-sdlc")).findByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText(/Deletes workflows\/ai-sdlc.yaml/);
-    retained.mockResolvedValue({ ok: true, result: [launch("ai-sdlc")] });
+    actOn.mockResolvedValueOnce({
+      ok: true,
+      result: { done: false, pending: { ok: true, launches: [launch("ai-sdlc")] } },
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete workflow" }));
     await within(dialog).findByText(/A launch of it is waiting on this computer/);
-    expect(call.mock.calls.filter(([m, p]) => m === "workflowDrafts.deleteWorkflow" && !p.validateOnly)).toEqual([]);
+    expect(within(dialog).getByRole("button", { name: "Review again" })).toBeTruthy();
   });
 
-  it("renames after a review, naming its token, and lists what it updates", async () => {
-    const { call } = await openList({ retained: [launch("ai-sdlc", elsewhere)] });
+  it("says to review again when main refuses a changed target, and does not act twice on one review", async () => {
+    const { actOn } = await openList({});
+    fireEvent.click(await within(await row("ai-sdlc")).findByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/Deletes workflows\/ai-sdlc.yaml/);
+    actOn.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "AGENT_TRANSPORT",
+        message: "The connected daemon or workspace changed since this review. Review again.",
+      },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete workflow" }));
+    await within(dialog).findByText(/changed since this review/);
+    const button = within(dialog).getByRole("button", { name: "Delete workflow" });
+    fireEvent.click(button);
+    expect(actOn).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review again" }));
+    await waitFor(() => expect(within(dialog).queryByText(/changed since this review/)).toBeNull());
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Delete workflow" }));
+    await waitFor(() => expect(actOn).toHaveBeenLastCalledWith("review-2"));
+  });
+
+  it("renames after a review, naming that review, and lists what it updates", async () => {
+    const { review, actOn } = await openList({});
     fireEvent.click(await within(await row("ai-sdlc")).findByRole("button", { name: "Rename" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(/^New id/), { target: { value: "pipeline" } });
@@ -230,18 +239,13 @@ describe("the Workflows list's Rename and Delete", () => {
     await waitFor(() =>
       expect(dialog.textContent).toContain("Moves workflows/ai-sdlc.yaml to workflows/pipeline.yaml"),
     );
+    expect(review).toHaveBeenCalledWith({ mode: "rename", workflowId: "ai-sdlc", newId: "pipeline" });
     expect(within(dialog).getByText("The program.itemWorkflow setting")).toBeTruthy();
     // A changed id needs a new review before it can be sent.
     fireEvent.change(within(dialog).getByLabelText(/^New id/), { target: { value: "pipeline-two" } });
     expect(within(dialog).queryByRole("button", { name: "Rename" })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/^New id/), { target: { value: "pipeline" } });
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Rename" })));
-    await waitFor(() =>
-      expect(call).toHaveBeenCalledWith("workflowDrafts.renameWorkflow", {
-        workflowId: "ai-sdlc",
-        newId: "pipeline",
-        reviewToken: TOKEN,
-      }),
-    );
+    await waitFor(() => expect(actOn).toHaveBeenCalledWith("review-1"));
   });
 });

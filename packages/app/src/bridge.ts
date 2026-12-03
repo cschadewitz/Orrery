@@ -294,6 +294,7 @@ export interface AlertActivation {
 }
 
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "./guided-launch-bridge.js";
+import type { WorkflowManageOutcome, WorkflowManageRequest, WorkflowManageReview } from "./workflow-manage-contract.js";
 export interface OrcaBridge {
   firstRun?: FirstRunBridge;
   macUpdates?: {
@@ -368,6 +369,14 @@ export interface OrcaBridge {
     resolve(review: LaunchReview): Promise<BridgeResult<RetainedLaunch | undefined>>;
     recover(params: { id: string; action: "inspect" | "reconcile" }): Promise<BridgeResult<LaunchResponse>>;
     abandon(id: string): Promise<BridgeResult<{ abandoned: boolean }>>;
+  };
+  /**
+   * Rename or delete a workflow (#1378): a review held in main, bound to the target it was read
+   * on, and an act that names only that review. Absent where this app cannot bind one.
+   */
+  workflowManage?: {
+    review(request: WorkflowManageRequest): Promise<BridgeResult<WorkflowManageReview>>;
+    act(reviewId: string): Promise<BridgeResult<WorkflowManageOutcome>>;
   };
   diagnostics?: DiagnosticsBridge;
   /** Coherent launch reads; absence is an ordinary unavailable app seam. */
