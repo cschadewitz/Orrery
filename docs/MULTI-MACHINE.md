@@ -353,11 +353,15 @@ serve terminates TLS with the tailnet's certificate and proxies to it. The loopb
 profiles are unchanged, and every request still needs an ORCA credential. The rules are in
 [daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
 
-Needs the `tailnet-hosts` flag, Tailscale 1.104.4 or a later 1.104.x on the host (other releases
-are not vetted yet, and `orca serve` refuses to open the ingress on them), and MagicDNS with
-HTTPS certificates turned on for your tailnet.
+Needs the `tailnet-hosts` flag, a running `tailscaled` on the host that is a release build of
+1.104.4 or a later 1.104.x with the `tailscale` CLI on the same release (other releases are not
+vetted yet; `orca serve` checks the running daemon with `tailscale version --daemon --json` and
+refuses to open the ingress otherwise), and MagicDNS with HTTPS certificates turned on for your
+tailnet.
 
-On the host:
+On the host, first check what Serve and Funnel already do. The command below takes over HTTPS
+port 443 on this machine: if `tailscale serve status` or `tailscale funnel status` shows anything
+on 443 that is not this daemon, stop and resolve that first rather than replacing it.
 
 ```sh
 mkdir -m 0700 -p ~/.orca-ingress
@@ -372,17 +376,27 @@ On the client, connect to `https://<machine>.<tailnet>.ts.net` as a URL connecti
 credential in a file named by `ORCA_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL
 ([daemon connection](daemon-connection.md)).
 
-Optionally let the tailnet policy say which devices may even try, with an app capability under a
-domain you control. Start the daemon with `--tailnet-app-capability example.com/cap/orca` (the
-printed serve command then adds `--accept-app-caps`), and grant it in the policy:
+Three separate things let a client in, and each is needed:
+
+1. **Network access (tailnet policy).** A grant that lets the client devices reach TCP 443 on the
+   host. Keep it to a narrow, named group rather than everyone in the tailnet.
+2. **Optional app capability (tailnet policy).** A second grant that tells serve which of those
+   devices carry a capability under a domain you control. It gives no network access by itself.
+   Start the daemon with `--tailnet-app-capability example.com/cap/orca` (the printed serve
+   command then adds `--accept-app-caps`) and the daemon refuses requests without it.
+3. **The ORCA credential.** Always required. Tailnet membership and the capability only narrow
+   who may try; they never replace the credential.
 
 ```json
+"groups": { "group:orca-clients": ["you@example.com"] },
+"tagOwners": { "tag:orca-server": ["you@example.com"] },
 "grants": [
-  { "src": ["autogroup:member"], "dst": ["tag:orca-server"], "app": { "example.com/cap/orca": [{}] } }
+  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "ip": ["tcp:443"] },
+  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "app": { "example.com/cap/orca": [{}] } }
 ]
 ```
 
-The capability never replaces the credential. Things to know:
+Things to know:
 
 - The machine's `*.ts.net` name appears in public Certificate Transparency logs once serve gets
   a certificate for it. Name the machine accordingly.
