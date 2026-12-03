@@ -11,7 +11,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, openClaudeSdkSession, type OpenSessionOptions } from "@orca/agents";
 import { parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry, type OrcaEvent } from "@orca/core";
 import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
@@ -46,8 +46,11 @@ beforeEach(async () => {
   claude = join(dir, "claude");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
+  // Role subagents are incubating until verified against the real Claude Code.
+  vi.stubEnv("ORCA_INCUBATING", "role-subagents");
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -128,6 +131,17 @@ describe("ORCA roles as Claude subagents through a run (#1141)", () => {
     const work = Object.values(state.steps).find((s) => s.nodeId === "work")!;
     expect(work.error).toMatchObject({ code: "CONFIG_INVALID" });
     expect(work.error?.message).toMatch(/no agent fills that role/);
+    expect(opened).toHaveLength(0);
+  });
+
+  it("starts no session for a step with role subagents while they are incubating", async () => {
+    vi.stubEnv("ORCA_INCUBATING", "");
+    const { o, opened } = orchestrator("reviewer");
+    const state = await o.startAndRun({ workflowId: "delegating" });
+    expect(state.run.status).toBe("failed");
+    const work = Object.values(state.steps).find((s) => s.nodeId === "work")!;
+    expect(work.error).toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(work.error?.message).toMatch(/incubating/);
     expect(opened).toHaveLength(0);
   });
 });

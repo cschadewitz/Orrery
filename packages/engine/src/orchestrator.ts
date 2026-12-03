@@ -3376,6 +3376,13 @@ export class Orchestrator {
     step: StepRun,
     defs: NonNullable<AgentNode["subagents"]>,
   ): OpenSessionSubagent[] {
+    // Dark until role subagents are verified against the real Claude Code (#1141).
+    if (!featureEnabled("role-subagents"))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `step ${step.nodeId} gives its agent roles as subagents, which is incubating (ORCA_INCUBATING=role-subagents)`,
+        { stepRunId: step.id },
+      );
     const registry = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
     return defs.map((d) => {
       let filled: AgentSpec;

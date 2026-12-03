@@ -1321,7 +1321,9 @@ nodes:
 ### Roles as subagents of a step's agent
 
 An agent step can hand its agent ORCA roles as subagents that run inside its own session (#1141,
-held branch `feature/claude-agent-sdk`), for lighter work that does not need a session of its own:
+held branch `feature/claude-agent-sdk`), for lighter work that does not need a session of its own.
+It is incubating: the step is refused with `NOT_SUPPORTED` unless the daemon runs with
+`ORCA_INCUBATING=role-subagents`, until it is verified against the real Claude Code:
 
 ```yaml
 nodes:
@@ -1354,7 +1356,8 @@ nodes:
 - **Stopping one.** The session lists the role subagents it started (`subagentTasks`) and stops
   one with `stopSubagent(taskId)` (Claude Code's `stopTask`); the turn that started it keeps
   running. There is no app or daemon control for it yet.
-- **A session of its own.** A step with `subagents` does not take or leave a pooled session.
+- **A session of its own.** A step with `subagents` does not take or leave a pooled session, and
+  never starts on a prewarmed Claude Code: the roles are sent when Claude Code starts.
 - **Which agents.** Only `driver: claude-agent-sdk`. Any other agent refuses the step with
   `NOT_SUPPORTED` before anything starts. Each role is defined once per step; names are letters,
   digits, `-` and `_`.
