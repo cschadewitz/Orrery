@@ -113,6 +113,13 @@ export const RemotePoolSpecSchema = z
     name: z.string().min(1).optional(),
     /** The `remotes[].id` of each member, in the order they are tried. */
     remotes: z.array(z.string().min(1)).min(1),
+    /**
+     * Members being drained before they leave the pool: each a `remotes` entry here. A
+     * draining member is given no new step; a step already bound to it (running, or a retry
+     * its delegation receipt sends back there) still goes to it, so it can finish. Kept as a
+     * list beside `remotes` rather than a member object so `remotes` stays plain ids.
+     */
+    draining: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type RemotePoolSpec = z.infer<typeof RemotePoolSpecSchema>;

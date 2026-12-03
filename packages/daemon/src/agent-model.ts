@@ -80,7 +80,10 @@ export class AgentModel {
     const registry = this.registry;
     const agents = registry.listHealth().map((h) => agentView(h, registry));
     const claims = this.reads ? (await this.reads.claimsList({})).claims : [];
-    return { agents, claims, sessionSlots: this.orc.sessionSlots.view(), asOf: this.clock.isoNow() };
+    const { inUse, ...slots } = this.orc.sessionSlots.view();
+    // Per-remote use (#1237, draining) is not part of the wire shape yet: leave it out.
+    const { remotes: _perRemote, ...wireInUse } = inUse;
+    return { agents, claims, sessionSlots: { ...slots, inUse: wireInUse }, asOf: this.clock.isoNow() };
   }
 
   /** The daemon-wide part of the session slots, for `hello` (#873). */

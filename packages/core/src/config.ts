@@ -236,6 +236,19 @@ export const OrcaConfigSchema = z
          */
         marks: z.boolean().default(false),
         /**
+         * Pause learning (#1403): no consolidation and no admission while on, so nothing new is
+         * learned or made active; what memory holds is still read, briefed and searched.
+         */
+        learningPaused: z.boolean().default(false),
+        /**
+         * How a learned note becomes active (#1403): `ask` (default), a person accepts every one;
+         * `auto`, the admission policy makes the narrowest ones active, those their owner said word
+         * for word in two different actions (undoable from the digest). One name per method in
+         * `MEMORY_ADMISSION_METHODS` (memory/admission.ts), which must name exactly these; it applies
+         * only while the run's admitted configuration agrees.
+         */
+        admission: z.enum(["ask", "auto"]).default("ask"),
+        /**
          * Consolidation (#1402): after a request ends, a built-in workflow reads its record and
          * proposes notes for the person it worked for. It spends an agent turn per request, so it
          * is off unless the owner opts in. It runs only in the daemon that owns the workspace.
@@ -301,6 +314,22 @@ export const OrcaConfigSchema = z
             message: `remote ${member} is listed twice in pool ${pool.id}`,
           });
         members.add(member);
+      });
+      const draining = new Set<string>();
+      pool.draining?.forEach((member, j) => {
+        if (!members.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is not a member of pool ${pool.id}, so it cannot be draining there`,
+          });
+        if (draining.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is listed twice under draining in pool ${pool.id}`,
+          });
+        draining.add(member);
       });
     });
     config.agents.forEach((agent, i) => {

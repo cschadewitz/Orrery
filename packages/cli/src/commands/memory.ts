@@ -9,6 +9,10 @@
  *   memory pin <id> [--reason text]           move an entry into the pinned core
  *   memory unpin <id> [--reason text]
  *   memory forget <id> [--yes]                forget it and purge its text from ORCA's store
+ *   memory digest [--since t] [--until t]     what was learned in a period, and what waits for you
+ *   memory accept <id> [<your wording>]       accept a proposal (#1403)
+ *   memory reject <id>                        reject a proposal: it is forgotten
+ *   memory undo <id>                          undo a note the admission policy made active
  *
  * Every command goes through the running daemon (`orca serve`), the one writer of project
  * memory, which decides who you are from the credential this CLI presents (the workspace's local
@@ -20,8 +24,13 @@ import { featureEnabled, MemoryStatusSchema, OrcaError, type MemoryEntry } from 
 import {
   HELLO_METHOD,
   helloOffer,
+  MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
+  MEMORY_DIGEST_METHOD,
   MEMORY_FORGET_METHOD,
+  MEMORY_REJECT_METHOD,
+  MEMORY_UNDO_METHOD,
+  MemoryDigestResultSchema,
   MEMORY_GET_METHOD,
   MEMORY_LIST_METHOD,
   MEMORY_PIN_METHOD,
@@ -36,7 +45,7 @@ import { daemonCall } from "../daemon-client.js";
 import { ORCA_VERSION, type CommandContext } from "./index.js";
 
 export const MEMORY_HELP =
-  "memory <list|show|add|supersede|pin|unpin|forget> ...  Project memory (incubating, flag project-memory): what ORCA remembers for agent sessions here. Through the running daemon.";
+  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo> ...  Project memory (incubating, flag project-memory): what ORCA remembers for agent sessions here. Through the running daemon.";
 
 export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory here and on the daemon.
 
@@ -47,7 +56,16 @@ export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory he
   memory pin <id> [--reason text]
   memory unpin <id> [--reason text]
   memory forget <id> [--yes]
+  memory digest [--since <iso time>] [--until <iso time>] [--json]
+  memory accept <id> [<your own wording>]
+  memory reject <id>
+  memory undo <id>
 
+The digest lists what ORCA learned and made active on its own in the period (default the last
+seven days), each with its id to undo, and the proposals waiting for you to accept or reject.
+ORCA has no clock of its own yet: the digest is made when you ask for it.
+Notes are made active on their own only with memory.admission: auto in the workspace config;
+with the default, ask, every learned note waits for you.
 Kinds: preference, convention, lesson, person, rationale, context.
 --mine makes it your own entry (only the daemon owner has one); otherwise it is shared.
 --place defaults to project (this workspace); repo needs memory.repo in the workspace config.
@@ -239,6 +257,59 @@ export async function memoryCommand(ctx: CommandContext, url: string): Promise<n
         ctx.out("It may remain where ORCA cannot reach:");
         for (const line of result.remains) ctx.out(`  - ${line}`);
       }
+      return 0;
+    }
+    case "digest": {
+      const since = str(ctx, "since"),
+        until = str(ctx, "until");
+      const digest = MemoryDigestResultSchema.parse(
+        await (
+          await connect(ctx, url)
+        )(MEMORY_DIGEST_METHOD, {
+          ...(since ? { since } : {}),
+          ...(until ? { until } : {}),
+        }),
+      );
+      if (json) {
+        ctx.out(JSON.stringify(digest, null, 2));
+        return 0;
+      }
+      ctx.out(`Learned ${digest.since} to ${digest.until}:`);
+      if (!digest.admitted.length) ctx.out("  nothing was made active on its own");
+      for (const item of digest.admitted)
+        ctx.out(
+          item.entry
+            ? `  ${item.undoable ? "" : "(no longer undoable) "}${entryLine(item.entry)}`
+            : `  ${item.entryId}  undone or forgotten`,
+        );
+      if (digest.admitted.some((item) => item.undoable)) ctx.out("Undo one with: orca memory undo <id>");
+      ctx.out(`Waiting for you (${digest.waiting.length}):`);
+      for (const entry of digest.waiting) ctx.out(`  ${entryLine(entry)}`);
+      if (digest.waiting.length)
+        ctx.out("Answer with: orca memory accept <id> [your wording] | orca memory reject <id>");
+      return 0;
+    }
+    case "accept": {
+      const id = need(args[0], "the id of the proposal");
+      const text = args.slice(1).join(" ").trim();
+      const { entry } = MemoryEntryResultSchema.parse(
+        await (
+          await connect(ctx, url)
+        )(MEMORY_ACCEPT_METHOD, { id, ...(text ? { text } : {}) }),
+      );
+      show(entry, "accepted");
+      return 0;
+    }
+    case "reject":
+    case "undo": {
+      const id = need(args[0], sub === "reject" ? "the id of the proposal" : "the id of the note");
+      const result = MemoryForgetResultSchema.parse(
+        await (
+          await connect(ctx, url)
+        )(sub === "reject" ? MEMORY_REJECT_METHOD : MEMORY_UNDO_METHOD, { id }),
+      );
+      if (json) ctx.out(JSON.stringify(result, null, 2));
+      else ctx.out(`${sub === "reject" ? "rejected" : "undid"} ${id}: it is forgotten and its text purged`);
       return 0;
     }
     default:

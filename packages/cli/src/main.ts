@@ -34,6 +34,8 @@ const OPTIONS = {
   "workflow-version": { type: "string" },
   "expected-workflow-revision": { type: "string" },
   "trusted-proxy": { type: "string", multiple: true },
+  "tailnet-ingress": { type: "string" },
+  "tailnet-app-capability": { type: "string" },
   "allow-origin": { type: "string", multiple: true },
   "unauthenticated-loopback": { type: "boolean" },
   preset: { type: "string" },

@@ -33,6 +33,7 @@ import {
   type CustomNode,
   type OrcaConfig,
   type Logger,
+  type MemoryAdmissionMethodName,
   type MemoryEntry,
   type MemoryEvidence,
   type MemorySessionPlace,
@@ -49,7 +50,7 @@ import {
   type StepOutcome,
 } from "../executors/types.js";
 import { requestEvidence, type RequestEvidence } from "./consolidation.js";
-import { briefScope, type MemoryService } from "./service.js";
+import { briefScope, type MemoryAdmissionResult, type MemoryService } from "./service.js";
 
 /** The launch var naming the request a consolidation run consolidates. */
 export const MEMORY_CONSOLIDATION_VAR = "consolidation";
@@ -68,6 +69,8 @@ export interface MemoryConsolidationSettings {
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly evidenceChars: number;
+  /** How learned notes become active (#1403): `auto` only while both configurations choose it. */
+  readonly admission: MemoryAdmissionMethodName;
 }
 
 /**
@@ -91,14 +94,19 @@ export function consolidationSettings(
   admitted?: AdmittedMemory,
 ): MemoryConsolidationSettings | undefined {
   const now = live?.consolidate;
-  if (!now?.enabled) return undefined;
+  // Paused learning (#1403) stops consolidation and admission, and leaves memory on.
+  if (!now?.enabled || live?.learningPaused === true) return undefined;
   const then = admitted ? admitted.memory?.consolidate : now;
   if (!then?.enabled) return undefined;
+  const chosen: MemoryAdmissionMethodName = live?.admission ?? "ask";
   return {
     workflow: now.workflow,
     agent: now.agent,
     model: now.model,
     evidenceChars: Math.min(now.evidenceChars, then.evidenceChars),
+    // The narrower method: `ask` unless both choose the same other one (an older admitted
+    // configuration, which had no choice, asks).
+    admission: chosen === (admitted ? (admitted.memory?.admission ?? "ask") : chosen) ? chosen : "ask",
   };
 }
 
@@ -259,7 +267,7 @@ export function memoryConsolidateExecutor(
       } catch (error) {
         return refused(error);
       }
-      const { programRunId, reader, evidence, place, admitted } = checked;
+      const { programRunId, reader, evidence, place, admitted, settings } = checked;
       const vars = (await ctx.evalContext()).vars as Record<string, unknown> | undefined;
       const shownKey = (vars?.[MEMORY_RECORD_VAR] as { key?: unknown } | undefined)?.key;
       if (shownKey !== evidence.evidence.key)
@@ -287,21 +295,43 @@ export function memoryConsolidateExecutor(
           dropped: check.dropped.length,
         });
       try {
+        // Under the journal's lock, just before each write: still wanted, by the admitted and the
+        // live configuration both (learning not paused), and still for the same place.
+        const guard = () => {
+          if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "the consolidation was cancelled");
+          if (!source!.settings(admitted))
+            throw new OrcaError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
+          if (!samePlace(source!.place(admitted), place))
+            throw new OrcaError("RUN_STATE", "memory's place changed before the write");
+        };
         const written = await source!.memory.consolidate(programRunId, place, check, {
           agentId: answer!.producedBy.agentId ?? MEMORY_CONSOLIDATOR_ROLE,
           consolidationRunId: ctx.run.id,
           key: evidence.evidence.key,
-          // Under the journal's lock, just before the write: still wanted, by the admitted and the
-          // live configuration both, and still for the same place.
-          guard: () => {
-            if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "the consolidation was cancelled");
-            if (!source!.settings(admitted))
-              throw new OrcaError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
-            if (!samePlace(source!.place(admitted), place))
-              throw new OrcaError("RUN_STATE", "memory's place changed before the write");
-          },
+          guard,
         });
-        return completed({ data: { ...written, dropped: [...check.dropped] } });
+        // Admission (#1403): what the owner's method admits becomes active now; the rest waits for
+        // a person. The method is the one the run began with, and still the same at each
+        // activation. Admission never throws for a stop partway (learning paused, the method
+        // changed): its result says what is active, what waits, and what could not be read back.
+        const method = settings.admission;
+        const admitGuard = () => {
+          guard();
+          if (source!.settings(admitted)?.admission !== method)
+            throw new OrcaError("NOT_SUPPORTED", "memory admission changed before the write");
+        };
+        const admission: MemoryAdmissionResult = written.proposed.length
+          ? await source!.memory.admit(
+              written.proposed,
+              {
+                place,
+                evidence: evidence.evidence.items,
+                owner: { person: reader.person, principal: reader.principal },
+              },
+              { consolidationRunId: ctx.run.id, guard: admitGuard, method },
+            )
+          : { admitted: [], waiting: [] };
+        return completed({ data: { ...written, dropped: [...check.dropped], admission } });
       } catch (error) {
         return refused(error);
       }

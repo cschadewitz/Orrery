@@ -298,6 +298,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.pin": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.unpin": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.forget": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.digest": { permission: "memory.read", resource: "none" },
+  "memory.accept": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.reject": { permission: "memory.write", resource: "none", audit: "mutation" },
+  "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
