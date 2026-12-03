@@ -1339,6 +1339,14 @@ export const AgentSpecSchema = z
      *   hit ends the step with `AGENT_CAP_REACHED`, the cap and the usage so far. With
      *   `sessionMode: per-step` a session is one step; with `per-run` the budget spans the
      *   steps that share the session. A step's `limits` can lower them for that step.
+     * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
+     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
+     *   record a digest of each such file before and after the edit, so that an operator can
+     *   restore an interrupted step's files (`runs.restoreFiles`) to what they held when the
+     *   step started, but only while every one still holds what Claude's last edit left.
+     *   Reviewing the step never touches a file. Files a shell command or another tool changed
+     *   are not copied and are not put back; the restore says which calls those were. Off by
+     *   default: the copies cost disk and time on every edit.
      */
     claudeCode: z
       .object({
@@ -1351,6 +1359,7 @@ export const AgentSpecSchema = z
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
         maxTurns: z.number().int().positive().optional(),
         maxBudgetUsd: z.number().positive().finite().optional(),
+        fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
       .strict()
       .refine(
@@ -1459,6 +1468,14 @@ export const AgentSpecSchema = z
             path: ["claudeCode", key],
             message: `claudeCode.${key} applies only to driver: claude-agent-sdk`,
           });
+      // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
+      if (agent.claudeCode?.fileCheckpoints === "on")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "fileCheckpoints"],
+          message:
+            "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
+        });
     }
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")

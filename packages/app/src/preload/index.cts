@@ -387,6 +387,7 @@ const bridge: OrcaBridge = {
     start: (params) => call("orca:runs.start", params),
     recovery: (params) => call("orca:runs.recovery", params),
     reviewEffect: (params) => call("orca:runs.reviewEffect", params),
+    restoreFiles: (params) => call("orca:runs.restoreFiles", params),
   },
   inputs: {
     revise: (params) => call("orca:inputs.revise", params),
