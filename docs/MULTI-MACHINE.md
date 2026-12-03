@@ -566,15 +566,6 @@ the host (`--push-bundle` is Linux only for now), and registers the scheduled ta
   moves it to boot.
 - A setup directory whose path has a space is refused for now.
 
-**WSL 2 instead.** If you would rather not turn on the OpenSSH Server, a Linux distribution in
-WSL 2 on that machine can be the host instead, through the Linux path above: install Tailscale
-inside the distribution and run `sudo tailscale up --ssh` there, so it joins your tailnet as a
-machine of its own. The Linux setup needs a systemd user manager, so turn systemd on in the
-distribution (`[boot]` `systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`). The
-distribution runs only while WSL does: Windows does not start it at boot or keep it running
-when idle, and ORCA does not either, so the daemon there is up only while you keep WSL running.
-ORCA's own Windows host checks do not cover this route.
-
 ## How this is tested
 
 The **Two daemons** workflow (`.github/workflows/two-daemons.yml`) runs on every pull
