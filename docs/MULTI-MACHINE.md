@@ -408,13 +408,17 @@ part of the incubating `tailnet-hosts` flag: without it, a pool agent's step is 
 nothing is sent. Pools work for any enrolled remote, on a tailnet or not.
 
 **Check mode and unattended steps.** Your daemon logs in to a worker with nobody watching, so it
-cannot show a check-mode approval link the way the app and `remote add` do. A delegated step
-whose login needs approval waits for it. Approving a login from this computer (in the app, or
-with `tailscale ssh` here) covers this computer's logins to that host for the check period your
-policy sets (12 hours by default), and the daemon's logins come from this computer too. For a
-worker that should take steps at any hour, the choice is yours to make in your policy: for
-example, an `accept` rule from only your own devices to only that host's tag and account. ORCA
-never changes it.
+cannot show a check-mode approval link the way the app and `remote add` do, and ORCA does not
+promise that a delegated step whose login needs approval waits for it: the step can fail with a
+refused or broken connection instead. Before you rely on a worker, approve a login yourself from
+this computer, to that machine, as the account in its `remotes:` entry (connect to its profile
+in the app, or `tailscale ssh you@build-1` here), then retry any step that failed. Under a rule
+with a check period (12 hours by default), that approval also covers this computer's later
+logins to that machine and account until the period ends; the daemon's logins come from this
+computer too. Under a rule that checks every time (`checkPeriod: always`), no approval carries
+over, so unattended delegation to that machine cannot work. For a worker that should take steps
+at any hour, the choice is yours to make in your policy: for example, an `accept` rule from only
+your own devices to only that host's tag and account. ORCA never changes it.
 
 > **Coming.** Enrolling from the tailnet list in the app's Config › Remote daemons (#1229);
 > adding a set-up host to a pool from the app, and showing pool membership and use in Machines
