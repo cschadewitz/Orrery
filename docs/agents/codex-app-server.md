@@ -90,6 +90,26 @@ signed in.
   (`features.default_mode_request_user_input`). A question that asks for a secret is never
   shown, and a non-blocking question that is not answered in time (Codex's `autoResolutionMs`,
   or two minutes) is answered with nothing. ORCA's rules and the judge never answer either.
+- **Your plan's usage limits on the agent's card, and a usage hold** (#1179). For a ChatGPT
+  login, the usage windows Codex reports (`account/rateLimits/read` at open, then
+  `account/rateLimits/updated`) become the agent's: the Agents surface shows each window's used
+  share and reset time, and a workflow with `usageLimits.holdBelowPercentLeft` holds a step while
+  a window is below it, until the person says to start
+  ([WORKFLOWS.md](../WORKFLOWS.md#usage-holds-usagelimits)).
+- **The step's task as Codex's goal** (#1178, experimental, off unless a step sets
+  `goal: true`). Codex 0.171.0 keeps a goal on a thread and, while it is active, takes turns on
+  its own until the model marks it done. A step that opts in sets its task as
+  the goal (`thread/goal/set`, active) and takes each turn Codex starts on its own as the step's
+  next, until the goal is no longer active; then ORCA pauses and clears it (`thread/goal/clear`)
+  and waits for Codex to confirm both. Goal changes show in the step's output
+  ([WORKFLOWS.md](../WORKFLOWS.md#codex-goals-goal-experimental)). ORCA starts Codex with `features.goals`
+  set to the step's choice and refuses a session whose Codex reports otherwise. A turn Codex
+  starts that is not the running step's is interrupted and its asks declined, and with goals on,
+  a turn after the step ended, or a goal not confirmed cleared, stops the session. This reacts
+  to a turn Codex has already started: it does not stop Codex starting one, so work the model
+  begins in it before the interrupt (a command inside the sandbox that needs no ask) can still
+  run. With goals off, the model is offered no goal tools, and a goal Codex reports
+  anyway ends the session.
 - **ORCA's own tools inside Codex** (#1173). Every step's session (not a review's) gives Codex
   two tools under the name `orca`, the same ones the Claude Agent SDK route offers (#1142):
   `orca.update_plan` replaces the plan the step shows, and `orca.report_deliverable` says on the
@@ -200,13 +220,6 @@ agents:
     driver: codex-app-server
     hostId: build-box
 ```
-
-- **Your plan's usage limits on the agent's card, and a usage hold** (#1179). For a ChatGPT
-  login, the usage windows Codex reports (`account/rateLimits/read` at open, then
-  `account/rateLimits/updated`) become the agent's: the Agents surface shows each window's used
-  share and reset time, and a workflow with `usageLimits.holdBelowPercentLeft` holds a step while
-  a window is below it, until the person says to start
-  ([WORKFLOWS.md](../WORKFLOWS.md#usage-holds-usagelimits)).
 
 ## What it does not fix
 

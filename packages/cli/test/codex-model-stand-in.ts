@@ -6,7 +6,10 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-export type Step = { tool: string; namespace?: string; args?: Record<string, unknown>; input?: string };
+export type Step =
+  | { tool: string; namespace?: string; args?: Record<string, unknown>; input?: string; say?: undefined }
+  /** A message that ends the turn; the script goes on in the next turn on the same prompt (#1178). */
+  | { say: string; tool?: undefined };
 
 /**
  * A Responses endpoint that plays the `SCRIPT:` in the latest prompt: step k after k tool
@@ -109,14 +112,35 @@ export function modelStandIn(): Promise<ModelStandIn> {
       }
       const outputs = input
         .slice(from)
-        .filter((i) => i.type === "function_call_output" || i.type === "custom_tool_call_output");
+        .filter((i) => i.type === "function_call_output" || i.type === "custom_tool_call_output")
+        // Only outputs of calls the model made: Codex adds a call-less one of its own to a goal's
+        // continuation turn, the objective it holds (#1178).
+        .filter((i) => typeof (i as { call_id?: unknown }).call_id === "string");
+      // A `say` step the script already played counts as a step played (#1178).
+      const said = new Set(script.flatMap((st) => (st.say !== undefined ? [st.say] : [])));
+      const sayings = input
+        .slice(from)
+        .filter(
+          (i) =>
+            i.type === "message" &&
+            i.role === "assistant" &&
+            Array.isArray(i.content) &&
+            (i.content as { text?: unknown }[]).some((c) => typeof c.text === "string" && said.has(c.text)),
+        ).length;
       const lastOut = outputs.length ? JSON.stringify(outputs[outputs.length - 1]!.output ?? "") : "";
       if (outputs.length) seen.push(lastOut.slice(0, 2000));
       const sid = /session ID (\d+)/.exec(lastOut)?.[1] ?? "0";
-      const step = script[outputs.length];
+      const step = script[outputs.length + sayings];
       const id = `resp_${++n}`;
       let item: Record<string, unknown>;
-      if (step) {
+      if (step?.say !== undefined)
+        item = {
+          type: "message",
+          id: `msg_${n}`,
+          role: "assistant",
+          content: [{ type: "output_text", text: step.say }],
+        };
+      else if (step) {
         const custom = request.tools?.find((t) => t.name === step.tool)?.type === "custom";
         item = custom
           ? { type: "custom_tool_call", id: `ctc_${n}`, call_id: `call_${n}`, name: step.tool, input: step.input ?? "" }

@@ -65,7 +65,16 @@ describe("the session flags", () => {
       'approvals_reviewer="user"',
       "-c",
       'sandbox_mode="read-only"',
+      // thread goals off (#1178)
+      "-c",
+      "features.goals=false",
     ]);
+  });
+
+  it("turn thread goals on only for a session that asks for them (#1178)", () => {
+    expect(
+      codexSessionFlags({ approvalPolicy: "on-request", sandbox: "workspace-write", goals: true }).slice(-2),
+    ).toEqual(["-c", "features.goals=true"]);
   });
 });
 
@@ -152,6 +161,27 @@ describe("checking Codex's effective config", () => {
       config: configRead({ approvals_reviewer: null }, { origins: { approvals_reviewer: undefined } }),
     });
     expect(error.message).toContain('Codex would run with approvals_reviewer = nothing, not ORCA\'s "user"');
+  });
+
+  it("refuses a Codex that would run with thread goals on, whichever layer turns them on (#1178)", () => {
+    for (const features of [{ goals: true }, {}, undefined, "goals"]) {
+      const error = refusal({ config: configRead({}, { config: { features } }) });
+      expect(error.code).toBe("NOT_SUPPORTED");
+      expect(error.message).toContain("Codex would run with thread goals on");
+      expect(error.details).toMatchObject({ setting: "features.goals" });
+    }
+  });
+
+  it("passes thread goals on for a goals session, and refuses one whose Codex runs with them off (#1178)", () => {
+    const GOALS: CodexThreadPolicy = { approvalPolicy: "on-request", sandbox: "workspace-write", goals: true };
+    const on = { features: { goals: true, memories: false } };
+    expect(() => check({ config: configRead({}, { config: on }) }, GOALS)).not.toThrow();
+    for (const features of [{ goals: false }, {}, undefined]) {
+      const error = refusal({ config: configRead({}, { config: { features } }) }, GOALS);
+      expect(error.code).toBe("NOT_SUPPORTED");
+      expect(error.message).toContain("Codex would run with thread goals off");
+      expect(error.details).toMatchObject({ setting: "features.goals" });
+    }
   });
 
   it("refuses an MCP server in force, by name only, and passes a disabled one", () => {
