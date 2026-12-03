@@ -62,7 +62,16 @@ export interface CodexAskTarget {
  * record: nothing decides it, and the refusal stands whatever the policy would say of it.
  */
 export type CodexAskMapping =
-  | { target: CodexAskTarget; effects: CodexAskEffect[]; review: acp.RequestPermissionRequest }
+  | {
+      target: CodexAskTarget;
+      effects: CodexAskEffect[];
+      review: acp.RequestPermissionRequest;
+      /**
+       * The network access a command ask carries (`networkApprovalContext`, #1184): its host and protocol as
+       * Codex's structured field names them, and the index of its own effect in `effects`.
+       */
+      network?: { host: string; protocol: string; effect: number };
+    }
   | { target: CodexAskTarget | undefined; refused: string; call?: PolicyCall };
 
 /**
@@ -314,11 +323,18 @@ function commandAsk(sessionId: string, p: Record<string, unknown>, target: Codex
         account,
       ),
     );
-  return mapped(sessionId, target, effects, command ? `${command}, with network access to ${network?.host}` : "", [
-    str(p.reason),
-    cwd ? `in ${cwd}` : undefined,
-    actionLines.length ? `Codex reads it as: ${actionLines.join("; ")}` : undefined,
-  ]);
+  const result = mapped(
+    sessionId,
+    target,
+    effects,
+    command ? `${command}, with network access to ${network?.host}` : "",
+    [
+      str(p.reason),
+      cwd ? `in ${cwd}` : undefined,
+      actionLines.length ? `Codex reads it as: ${actionLines.join("; ")}` : undefined,
+    ],
+  );
+  return network && "effects" in result ? { ...result, network: { ...network, effect: effects.length - 1 } } : result;
 }
 
 /**
