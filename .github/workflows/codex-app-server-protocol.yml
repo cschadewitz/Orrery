@@ -8,7 +8,9 @@
 # CODEX_ACP_VERSION), and through an app-server killed mid-turn and a thread resumed in a new
 # session (#1158), and through Codex's asks answered by ORCA's policy, one call at a time
 # (#1159), through the approval policy Codex still supports (#1269), and with the session
-# factory's options and ORCA's files bound as it binds them (#1154). It needs no account, key or secret. A weekly run sees a change
+# factory's options and ORCA's files bound as it binds them (#1154), with Codex subagents under
+# the step (#1183), and through Codex's own code review in a read-only session that starts none
+# of the agent's MCP servers while an ordinary session does (#1176). It needs no account, key or secret. A weekly run sees a change
 # behind the pin.
 #
 # CODEX_VERSION is the version in CODEX_APP_SERVER_PINNED (packages/agents/src/
@@ -44,6 +46,8 @@ on:
       - packages/cli/test/codex-app-server-image-real-1162.test.ts
       - packages/cli/test/codex-app-server-hook-real-1161.test.ts
       - packages/cli/test/codex-app-server-mcp-real-1163.test.ts
+      - packages/cli/test/codex-app-server-subagents-real-1183.test.ts
+      - packages/cli/test/codex-app-server-review-real-1176.test.ts
       - packages/cli/src/codex-app-server-factory.ts
       - packages/cli/test/codex-model-stand-in.ts
       - tools/codex-protocol.mjs
@@ -149,6 +153,8 @@ jobs:
             packages/cli/test/codex-app-server-image-real-1162.test.ts \
             packages/cli/test/codex-app-server-hook-real-1161.test.ts \
             packages/cli/test/codex-app-server-mcp-real-1163.test.ts \
+            packages/cli/test/codex-app-server-subagents-real-1183.test.ts \
+            packages/cli/test/codex-app-server-review-real-1176.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/protocol.json"
           # The suites skip their Codex tests without ORCA_CODEX_BIN; here every test has to have run.
           node -e '
