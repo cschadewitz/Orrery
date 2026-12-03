@@ -13,7 +13,7 @@
  *
  * **What a call is said to be for.** A backend that is given a run (`run`, the run's key)
  * names, with every call it hands over, the run and the benchmark request the call was made
- * in, as the gateway attributes it: a mark (`markOf`), in the header the proxy reads it from
+ * in, as the gateway attributes it: a mark (mark.js `markOf`), in the header the proxy reads it from
  * and sends nowhere (`MARK_HEADER`). A call made while no request was running names the run
  * alone. The agent chooses none of it: its own header of that name is not sent on, like every
  * header that is not on the provider's list. The proxy keeps what the calls of each mark cost
@@ -71,6 +71,7 @@
 import { once } from "node:events";
 import { request } from "node:http";
 
+import { markOf } from "./mark.js";
 import { MARK_HEADER, PROVIDERS, UPSTREAM_IDLE_MS, isMark } from "./provider-proxy.js";
 
 const MAX_ANSWER_BYTES = 64 * 1024 * 1024;
@@ -132,15 +133,6 @@ function read(rules, answer) {
     usage: rules.whole.body(answer.body) === null ? metered(rules, rules.bodyUsage(answer.body)) : undefined,
   };
 }
-
-/**
- * What a call is marked as for a proxy: the run it was made in, by the run's key (`{ task,
- * configuration, arm, seed }`), and the id of the request it was made in, or the run alone
- * where `request` is null. Every part is a lower-case id or a whole number, so the parts are
- * read back from a mark without doubt.
- */
-export const markOf = ({ task, configuration, arm, seed }, request = null) =>
-  [task, configuration, arm, String(seed), ...(request === null ? [] : [request])].join("/");
 
 /**
  * A backend for the agents of one provider. `socketPath` is the socket file of that provider's

@@ -94,16 +94,15 @@
  * without a job, without a run that has an agent, or where the file of the proxy of a provider
  * a run has an agent of is not there.
  *
- * `split` is not judged by anything yet (`UNJUDGED_ROWS`). It is the row of what each run
- * cost: that the cost of each run's requests is what the proxies measured for that run's
- * calls. The gate compares the cost of one configuration and arm with another's, and `spend`
- * is an agreement of sums over the whole job: two arms whose costs were taken for each
- * other's add up to the same. Nothing reads what a proxy measured for one run's calls yet
- * (its `marks`, provider-proxy.js), so nothing judges the row, and it holds in no valid report: one that says it does makes a claim with nothing
- * behind it, and is not a valid report. Every valid report therefore names a reason against
- * its cost (`no-boundary-check` without evidence, `no-cost-by-run` with it), and none
- * qualifies for the gate, which counts only valid reports all of whose figures qualify
- * (gate.js).
+ * `split` is the row of what each run cost. The gate compares the cost of one configuration
+ * and arm with another's, and `spend` is an agreement of sums over the whole job: two arms
+ * whose costs were taken for each other's add up to the same. `split` is judged by holding
+ * what those states say the proxies measured for the calls that were marked with each request
+ * (their `marks`, provider-proxy.js) against what that request says it cost, and whether it
+ * holds is qualify.js's to say as well. What a report alone shows of it is checked here, and
+ * is what is checked for `spend` and one more: it does not hold where two requests of the
+ * report make the same mark (mark.js), because what a proxy kept for that mark is then the
+ * cost of neither.
  *
  * `REPORT_SHAPE` is the schema, as data: a type name, `oneOf(...)` literals, `listOf(shape)`, or
  * an object of fields; a field ending in `?` may be null. `validateReport` checks a report
@@ -111,8 +110,9 @@
  */
 import { JOB_SHAPE, jobProblems } from "./job.js";
 import { LEAK_PLACES } from "./leaks.js";
+import { markOf } from "./mark.js";
 
-export const REPORT_SCHEMA_VERSION = 10;
+export const REPORT_SCHEMA_VERSION = 11;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -138,8 +138,6 @@ export const EVIDENCE_FILES = {
   report: "report.json",
 };
 export const EVIDENCE_ROWS = [...Object.keys(EVIDENCE_FILES), "counts", "spend", "split", "provider"];
-/** The rows nothing judges yet. Such a row holds in no valid report. */
-export const UNJUDGED_ROWS = ["split"];
 /**
  * The state file of each provider's proxy, by the name it has among a job's evidence files.
  * The providers are the ones a proxy can be started for (provider-proxy.js `PROVIDERS`).
@@ -403,8 +401,7 @@ export function runVersions(run) {
  * each of qualify.js's reasons is named exactly when its row did not hold, and
  * `no-boundary-check` exactly when one of `BOUNDARY_ROWS` did not. A row holds only among
  * files of one job, so no row holds where the evidence names no job. A row of the proxies'
- * that is judged holds only where the report has what it is judged from, and a row of
- * `UNJUDGED_ROWS` does not hold at all (the header, "The proxies' rows").
+ * holds only where the report has what it is judged from (the header, "The proxies' rows").
  */
 function evidenceProblems(report) {
   const problems = [];
@@ -454,14 +451,17 @@ function evidenceProblems(report) {
     problems.push(
       "report.evidence.holds.spend: the row holds only among files of one job, where a run has an agent, every request that was started in a run with an agent says what it cost, and the file of the proxy of each provider a run has an agent of is there",
     );
+  // The proxies' spend, run by run: the same, and each request has a mark of its own to be held by.
+  const marks = report.runs.flatMap((run) => run.requests.map((request) => markOf(run.key, request.id)));
+  if (evidence.holds.split && !(costed && new Set(marks).size === marks.length))
+    problems.push(
+      "report.evidence.holds.split: the row holds only among files of one job, where a run has an agent, every request that was started in a run with an agent says what it cost, no two requests make the same mark, and the file of the proxy of each provider a run has an agent of is there",
+    );
   // The proxies' provider: what each of those proxies' files says the proxy was.
   if (evidence.holds.provider && !proxies)
     problems.push(
       "report.evidence.holds.provider: the row holds only among files of one job, where a run has an agent and the file of the proxy of each provider it has an agent of is there",
     );
-  for (const row of UNJUDGED_ROWS)
-    if (evidence.holds[row])
-      problems.push(`report.evidence.holds.${row}: nothing judges that row yet, so it does not hold`);
   for (const reason of QUALIFY_REASONS) {
     const { row } = DIAGNOSTIC_REASONS[reason];
     if (named.has(reason) === evidence.holds[row])

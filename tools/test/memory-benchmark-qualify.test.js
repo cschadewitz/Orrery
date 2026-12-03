@@ -33,6 +33,7 @@ import {
   render,
   scheduled,
 } from "../benchmarks/memory/qualify.js";
+import { markOf } from "../benchmarks/memory/mark.js";
 import { EVIDENCE_FILES, PROXY_FILES, stamp, totalsOf, validateReport } from "../benchmarks/memory/report.js";
 import {
   ALL_HOLD,
@@ -42,14 +43,15 @@ import {
   NO_PROXY,
   PROXIES_HOLD,
   PROXY_REASONS,
-  UNJUDGED,
   content,
   contentWithProxies,
   contentWithStandIns,
   costReasons,
   filesOf,
   gate,
+  keyOf,
   lockSha256,
+  markAt,
   proxyState,
   requestThatCost,
   runWith,
@@ -81,6 +83,9 @@ const COUNTS_SHOWN =
 /** What a report is told that says its proxies' spend was compared and does not show what from. */
 const SPEND_SHOWN =
   "report.evidence.holds.spend: the row holds only among files of one job, where a run has an agent, every request that was started in a run with an agent says what it cost, and the file of the proxy of each provider a run has an agent of is there";
+/** What a report is told that says its proxies' spend was compared run by run and does not show what from. */
+const SPLIT_SHOWN =
+  "report.evidence.holds.split: the row holds only among files of one job, where a run has an agent, every request that was started in a run with an agent says what it cost, no two requests make the same mark, and the file of the proxy of each provider a run has an agent of is there";
 /** What a report is told that says its proxies were the providers' own and does not show what from. */
 const PROVIDER_SHOWN =
   "report.evidence.holds.provider: the row holds only among files of one job, where a run has an agent and the file of the proxy of each provider it has an agent of is there";
@@ -401,7 +406,7 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
     ]);
     const claims = (report) => {
       report.evidence.holds.provider = true;
-      Object.assign(report, stamp(["no-count-comparison", "no-cost-comparison", UNJUDGED]));
+      Object.assign(report, stamp(["no-count-comparison", "no-cost-comparison", "no-cost-by-run"]));
     };
     expect(changed(claims)).toEqual([PROVIDER_SHOWN]);
     // Nor does the row of the proxies' spend, said either way.
@@ -412,14 +417,12 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
     expect(
       changed((report) => {
         report.evidence.holds.spend = true;
-        Object.assign(report, stamp(["no-count-comparison", UNJUDGED, "no-provider-proxy"]));
+        Object.assign(report, stamp(["no-count-comparison", "no-cost-by-run", "no-provider-proxy"]));
       }),
     ).toEqual([SPEND_SHOWN]);
-    // The row of the split is judged by nothing, and holds in no valid report: said to hold,
-    // it is a problem with the reason still named and with it taken off.
-    const NOT_JUDGED = "report.evidence.holds.split: nothing judges that row yet, so it does not hold";
+    // Nor does the row of the split, said either way.
     expect(changed((report) => void (report.evidence.holds.split = true))).toEqual([
-      NOT_JUDGED,
+      SPLIT_SHOWN,
       "report.diagnostic: no-cost-by-run is named exactly when the row of split did not hold",
     ]);
     expect(
@@ -427,7 +430,7 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
         report.evidence.holds.split = true;
         Object.assign(report, stamp(["no-count-comparison", "no-cost-comparison", "no-provider-proxy"]));
       }),
-    ).toEqual([NOT_JUDGED]);
+    ).toEqual([SPLIT_SHOWN]);
     // The row of the counts does not hold of files that hold no proxy's state, said either way.
     expect(changed((report) => void (report.evidence.holds.counts = true))).toEqual([
       COUNTS_SHOWN,
@@ -462,7 +465,7 @@ describe.skipIf(!hasJq)("memory benchmark: the qualified report", () => {
 });
 
 describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified report", () => {
-  /** Every row that is judged holding, the proxies' among them. */
+  /** Every row holding, the proxies' among them. */
   const WITH_COUNTS = { ...ALL_HOLD, ...PROXIES_HOLD };
   /** The qualified report of the files in which every row holds, after `change`. It is a valid report. */
   const compared = (change = () => {}, job = JOB) => {
@@ -474,9 +477,9 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified re
   };
   /**
    * Whether the row of the counts holds after `change`, with every row of a file as it was and
-   * each of the cost's three reasons named exactly where its row does not hold. The rows of
-   * the proxies' spend and provider are their own tests' to say (below): a change that takes
-   * a proxy's file away takes all three rows.
+   * each of the cost's four reasons named exactly where its row does not hold. The proxies'
+   * other rows are their own tests' to say (below): a change that takes a proxy's file away
+   * takes all four rows.
    */
   const counted = (change) => {
     const report = compared(change);
@@ -486,20 +489,20 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified re
   };
   const fails = (change) => counted(change) === false;
 
-  it("holds where each proxy counted exactly the calls the runs handed to it, and qualifies no cost", () => {
+  it("holds where each proxy counted exactly the calls the runs handed to it", () => {
     const made = contentWithProxies();
     const report = qualify({ files: filesOf(made), gate, lockSha256 });
     expect(validateReport(report)).toEqual([]);
     expect(report.evidence.holds).toEqual(WITH_COUNTS);
-    // Each proxy says it was its provider's own as well, and measured what the requests say
-    // in all. What is named against the cost is the one row nothing judges, and it does not qualify.
-    expect(report.diagnostic).toEqual({ cost: [UNJUDGED], leaks: [], grades: [] });
-    expect(report.qualifies).toEqual({ cost: false, leaks: true, grades: true });
+    // Each proxy says it was its provider's own as well, and measured what the requests say,
+    // in all and request by request: nothing is named against the cost, and it qualifies.
+    expect(report.diagnostic).toEqual({ cost: [], leaks: [], grades: [] });
+    expect(report.qualifies).toEqual({ cost: true, leaks: true, grades: true });
     // The counts hold of stand-ins the same.
     const standIns = qualify({ files: filesOf(contentWithStandIns()), gate, lockSha256 });
     expect(validateReport(standIns)).toEqual([]);
     expect(standIns.evidence.holds).toEqual({ ...WITH_COUNTS, provider: false });
-    expect(standIns.diagnostic).toEqual({ cost: [UNJUDGED, "no-provider-proxy"], leaks: [], grades: [] });
+    expect(standIns.diagnostic).toEqual({ cost: ["no-provider-proxy"], leaks: [], grades: [] });
     expect(standIns.qualifies).toEqual({ cost: false, leaks: true, grades: true });
     for (const name of Object.values(PROXY_FILES))
       expect(report.evidence.files[name]).toBe(
@@ -535,7 +538,7 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified re
     const report = compared(() => {}, { ...JOB, event: "pull_request" });
     expect(report.evidence.holds).toEqual({ ...WITH_COUNTS, job: false });
     const fence = ["not-the-scheduled-job"];
-    expect(report.diagnostic).toEqual({ cost: [UNJUDGED, ...fence], leaks: fence, grades: fence });
+    expect(report.diagnostic).toEqual({ cost: fence, leaks: fence, grades: fence });
     expect(report.qualifies).toEqual({ cost: false, leaks: false, grades: false });
   });
 
@@ -703,9 +706,9 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified re
       change(report);
       return validateReport(report);
     };
-    // All three rows are judged from the proxies' files, the counts from the runs' calls as
-    // well, and the spend from the requests' costs as well.
-    const BOTH = [COUNTS_SHOWN, SPEND_SHOWN, PROVIDER_SHOWN];
+    // All four rows are judged from the proxies' files, the counts from the runs' calls as
+    // well, and the spend and the split from the requests' costs as well.
+    const BOTH = [COUNTS_SHOWN, SPEND_SHOWN, SPLIT_SHOWN, PROVIDER_SHOWN];
     expect(changed(() => {})).toEqual([]);
     expect(changed((report) => void (report.evidence.files["proxy-openai.json"] = null))).toEqual(BOTH);
     expect(changed((report) => void (report.runs[0].calls = { anthropic: report.runs[0].calls.anthropic }))).toEqual([
@@ -714,13 +717,17 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified re
     expect(changed((report) => void (report.runs = []))).toEqual(BOTH);
     expect(changed((report) => void (report.runs = [runWith({})]))).toEqual(BOTH);
     expect(changed((report) => void (report.evidence.job = null))).toEqual(expect.arrayContaining(BOTH));
-    // A request that was started and does not say what it cost is the spend's alone to miss.
+    // A request that was started and does not say what it cost is the spend's and the split's to miss.
     expect(
       changed((report) => {
         report.runs[1].requests[0].costMicroUsd = null;
         report.runs[1].totals = totalsOf(report.runs[1].requests);
       }),
-    ).toEqual([SPEND_SHOWN]);
+    ).toEqual([SPEND_SHOWN, SPLIT_SHOWN]);
+    // And two requests that make the same mark are the split's alone: a request of each of two
+    // runs of one key, or two requests of one run that have one id.
+    expect(changed((report) => void (report.runs[1].key = keyOf(0)))).toEqual([SPLIT_SHOWN]);
+    expect(changed((report) => void (report.runs[0].requests[1].id = "r0"))).toEqual([SPLIT_SHOWN]);
     // Each row is held to it by itself: with the others said not to hold, and their reasons named.
     const only = (row) => (report) => {
       const others = Object.keys(PROXY_REASONS).filter((other) => other !== row);
@@ -730,6 +737,7 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' counts in a qualified re
     };
     expect(changed(only("counts"))).toEqual([COUNTS_SHOWN]);
     expect(changed(only("spend"))).toEqual([SPEND_SHOWN]);
+    expect(changed(only("split"))).toEqual([SPLIT_SHOWN]);
     expect(changed(only("provider"))).toEqual([PROVIDER_SHOWN]);
     // A provider no proxy is started for has no file, whatever it is called.
     for (const provider of ["local", "toString", "__proto__"])
@@ -770,21 +778,19 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' spend in a qualified rep
     const { spend } = report.evidence.holds;
     expect({ ...report.evidence.holds, ...PROXIES_HOLD }).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD });
     expect(report.diagnostic).toEqual({ cost: costReasons(report.evidence.holds), leaks: [], grades: [] });
-    // Whatever the three rows say: the fourth is judged by nothing, and no cost qualifies.
-    expect(report.diagnostic.cost).toContain(UNJUDGED);
-    expect(report.qualifies).toEqual({ cost: false, leaks: true, grades: true });
     return spend;
   };
   const fails = (change) => measured(change) === false;
   /**
-   * Whether, after `change`, the spend is the one row that does not hold: the same job, the
-   * same proxies, the same counts of calls, and a cost that is not the same. The cost then
-   * names that row's reason beside the one every report names.
+   * Whether, after `change`, the spend does not hold where the counts and the proxies'
+   * provider do: the same job, the same proxies, the same counts of calls, and a cost that is
+   * not the same. The cost then names that row's reason. Whether the row of the split holds
+   * with it is that row's own tests' to say (below): most of what is changed here is read by both.
    */
   const alone = (change) => {
     const report = judged(change);
-    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD, spend: false });
-    expect(report.diagnostic).toEqual({ cost: ["no-cost-comparison", UNJUDGED], leaks: [], grades: [] });
+    expect({ ...report.evidence.holds, split: true }).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD, spend: false });
+    expect(report.diagnostic).toEqual({ cost: costReasons(report.evidence.holds), leaks: [], grades: [] });
     expect(report.qualifies).toEqual({ cost: false, leaks: true, grades: true });
     return true;
   };
@@ -806,12 +812,8 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' spend in a qualified rep
     expect(measured(() => {})).toBe(true);
     const report = judged();
     expect(report.evidence.holds).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD });
-    expect(report.diagnostic.cost).toEqual([UNJUDGED]);
+    expect(report.diagnostic.cost).toEqual([]);
     expect(render(report)).toContain("  holds          the proxies' spend (proxy-anthropic.json, proxy-openai.json)\n");
-    // The row nothing judges is said not to hold, by the same proxies' files.
-    expect(render(report)).toContain(
-      "  does not hold  the proxies' spend, run by run (proxy-anthropic.json, proxy-openai.json)\n",
-    );
     // What was measured is the same whatever the proxy was: a stand-in's is compared the same way.
     expect(measured((made) => void (made.proxies.openai.standIn = true))).toBe(true);
     // And whatever the calls were: the counts are the other row's.
@@ -908,7 +910,7 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' spend in a qualified rep
       const report = judged(change);
       expect([String(change), report.evidence.holds]).toEqual([
         String(change),
-        { ...ALL_HOLD, ...PROXIES_HOLD, counts: false, spend: false },
+        { ...ALL_HOLD, ...PROXIES_HOLD, counts: false, spend: false, split: false },
       ]);
     }
   });
@@ -993,7 +995,8 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' spend in a qualified rep
     expect(alone(moved(0))).toBe(true);
     // What the row does not say: within a run that has agents of both, which proxy measured
     // what. The row reads no cost of one run from a proxy's state, and the report has no cost
-    // of one provider, so a dollar moved between the two proxies there is not found by it.
+    // of one provider, so a dollar moved between the two proxies there is not found by it. It
+    // is found by the row of the split, which reads what each proxy kept under its marks.
     expect(measured(moved(ANTHROPIC + 1))).toBe(true);
     expect(measured(moved(2 * A_CALL))).toBe(true);
     expect(measured(moved(ANTHROPIC + OPENAI))).toBe(true);
@@ -1041,6 +1044,343 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' spend in a qualified rep
   });
 });
 
+describe.skipIf(!hasJq)("memory benchmark: the proxies' spend, run by run, in a qualified report", () => {
+  /** The qualified report of the files in which every row holds, after `change`. It is a valid report. */
+  const judged = (change = () => {}, job = JOB) => {
+    const made = contentWithProxies(job);
+    change(made);
+    const report = qualify({ files: filesOf(made), gate, lockSha256 });
+    expect(validateReport(report)).toEqual([]);
+    return report;
+  };
+  /**
+   * Whether the row holds after `change`, with every row of a file as it was and each of the
+   * cost's reasons named exactly where its row does not hold. The proxies' other rows are
+   * their own tests' to say (above and below).
+   */
+  const kept = (change) => {
+    const report = judged(change);
+    expect({ ...report.evidence.holds, ...PROXIES_HOLD }).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD });
+    expect(report.diagnostic).toEqual({ cost: costReasons(report.evidence.holds), leaks: [], grades: [] });
+    return report.evidence.holds.split;
+  };
+  const fails = (change) => kept(change) === false;
+  /**
+   * Whether, after `change`, the split is the one row that does not hold: the same job, the
+   * same proxies, the same counts of calls and the same costs in all, so that the cost names
+   * this row's reason and no other.
+   */
+  const alone = (change) => {
+    const report = judged(change);
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD, split: false });
+    expect(report.diagnostic).toEqual({ cost: ["no-cost-by-run"], leaks: [], grades: [] });
+    expect(report.qualifies).toEqual({ cost: false, leaks: true, grades: true });
+    return true;
+  };
+  /** The proxy of `provider` kept `costMicroUsd` under `mark`, for `calls` calls. */
+  const keeps = (made, provider, mark, costMicroUsd, calls = 1) =>
+    void (made.proxies[provider].marks[mark] = { calls, costMicroUsd });
+  /** The proxy of `provider` spent `spent`, and measured as much for its one model. */
+  const spends = (made, provider, spent) => {
+    made.proxies[provider].spentMicroUsd = spent;
+    made.proxies[provider].models[`${provider}-model-1`].costMicroUsd = spent;
+  };
+  /** The request `index` of `run` cost `cost`, and the run's totals say so. */
+  const costs = (run, index, cost) => {
+    run.requests[index].costMicroUsd = cost;
+    run.totals = totalsOf(run.requests);
+  };
+  /** What the two proxies of the files spent: seven calls and three. */
+  const ANTHROPIC = 7 * A_CALL;
+  const OPENAI = 3 * A_CALL;
+
+  it("holds where each request cost exactly what the proxies kept for the calls that named it", () => {
+    expect(kept(() => {})).toBe(true);
+    const report = judged();
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD });
+    expect(report.diagnostic).toEqual({ cost: [], leaks: [], grades: [] });
+    expect(report.qualifies).toEqual({ cost: true, leaks: true, grades: true });
+    expect(render(report)).toContain(
+      "  holds          the proxies' spend, run by run (proxy-anthropic.json, proxy-openai.json)\n",
+    );
+    // What was kept is the same whatever the proxy was: a stand-in's is read the same way.
+    expect(kept((made) => void (made.proxies.openai.standIn = true))).toBe(true);
+    // And whatever the calls were, and what the models' answers cost: those are the other rows'.
+    const miscounted = judged((made) => void (made.proxies.anthropic.forwarded += 1));
+    expect(miscounted.evidence.holds).toMatchObject({ counts: false, spend: true, split: true });
+    const mismeasured = judged((made) => void (made.proxies.anthropic.models["anthropic-model-1"].costMicroUsd += 1));
+    expect(mismeasured.evidence.holds).toMatchObject({ counts: true, spend: false, split: true });
+    // A mark under which nothing was measured leaves no cost over: calls that cost nothing,
+    // made while no request was running, or in a run or a request the report does not have.
+    // Nor do calls that named no mark and cost nothing.
+    expect(kept((made) => keeps(made, "anthropic", markAt(1), 0, 2))).toBe(true);
+    expect(kept((made) => keeps(made, "openai", markAt(7, 0), 0))).toBe(true);
+    expect(kept((made) => keeps(made, "openai", markAt(1, 1), 0))).toBe(true);
+    expect(kept((made) => void (made.proxies.openai.unmarked = { calls: 3, costMicroUsd: 0 }))).toBe(true);
+    // A proxy nobody called, which kept nothing, changes nothing. One that measured is judged.
+    const one = (openai) => (made) => {
+      made.report.runs = [runWith({ anthropic: 7 }, 0, [ANTHROPIC])];
+      made.proxies.anthropic = proxyState("anthropic", 7, JOB, { [markAt(0, 0)]: 7 });
+      made.proxies.openai = openai;
+    };
+    expect(kept(one(undefined))).toBe(true);
+    expect(kept(one(proxyState("openai", 0)))).toBe(true);
+    expect(fails(one(proxyState("openai", 1)))).toBe(true);
+    expect(fails(one("{"))).toBe(true);
+  });
+
+  it("does not hold where the costs of two runs are taken for each other's, and every sum is the same", () => {
+    // Two arms of one task, configuration and seed, whose agents call one provider. The proxy
+    // kept what the calls of each cost under each one's mark.
+    const arms = (baseline, candidate) => (made) => {
+      const other = runWith({ anthropic: 2 }, 0, [candidate]);
+      other.key = { ...other.key, arm: "agent-memory" };
+      other.arm = { ...other.arm, id: "agent-memory" };
+      made.report.runs = [runWith({ anthropic: 5 }, 0, [baseline]), other];
+      made.proxies = {
+        anthropic: proxyState("anthropic", 7, JOB, { [markAt(0, 0)]: 5, [markOf(other.key, "r0")]: 2 }),
+      };
+    };
+    expect(kept(arms(5 * A_CALL, 2 * A_CALL))).toBe(true);
+    // The report says each arm cost what the other did. The job's cost, the proxy's spend and
+    // its counts are what they were, and no other row finds it.
+    expect(alone(arms(2 * A_CALL, 5 * A_CALL))).toBe(true);
+    // The same in the files as they are, between the two runs' first requests: said by the
+    // report, and said by the proxy.
+    expect(
+      alone((made) => {
+        costs(made.report.runs[0], 0, 2 * A_CALL);
+        costs(made.report.runs[1], 0, 5 * A_CALL);
+      }),
+    ).toBe(true);
+    expect(
+      alone((made) => {
+        keeps(made, "anthropic", markAt(0, 0), 2 * A_CALL, 2);
+        keeps(made, "anthropic", markAt(1, 0), 5 * A_CALL, 5);
+      }),
+    ).toBe(true);
+    // Each request is held by itself: a millionth of a dollar that one request of a run says
+    // too many and another of the same run too few is found, though no run's cost is changed by it.
+    expect(
+      alone((made) => {
+        costs(made.report.runs[0], 0, 5 * A_CALL + 1);
+        costs(made.report.runs[0], 1, 3 * A_CALL - 1);
+      }),
+    ).toBe(true);
+  });
+
+  it("does not hold where a proxy measured anything that is no request's", () => {
+    /** One call more at the proxy of `provider`, which cost `A_CALL` and is kept under `mark`. */
+    const another = (provider, mark) => (made) => {
+      made.proxies[provider].forwarded += 1;
+      made.proxies[provider].answered += 1;
+      spends(made, provider, made.proxies[provider].spentMicroUsd + A_CALL);
+      keeps(made, provider, mark, A_CALL);
+    };
+    // Under the mark of a run alone (a call made while no request was running), of a run the
+    // report does not have, of a request its run does not have, and under something that is
+    // no mark of a run at all. The proxy's spend is what it kept under its marks, and every
+    // request of the report cost what was kept under its own.
+    for (const mark of [markAt(1), markAt(0), markAt(7, 0), markAt(1, 1), "another-caller", "__proto__"])
+      expect([mark, fails(another("anthropic", mark))]).toEqual([mark, true]);
+    // Under no mark: with the spend that much more, and with the spend as it was.
+    expect(
+      fails((made) => {
+        made.proxies.openai.forwarded += 1;
+        spends(made, "openai", OPENAI + A_CALL);
+        made.proxies.openai.unmarked = { calls: 1, costMicroUsd: A_CALL };
+      }),
+    ).toBe(true);
+    expect(fails((made) => void (made.proxies.openai.unmarked = { calls: 1, costMicroUsd: A_CALL }))).toBe(true);
+    // At the proxy of a provider the request's run has no agent of. The second run's agents
+    // are of one provider, and the other's proxy kept half of what its request cost: every
+    // sum is the same, the request's own among them, and no other row finds it.
+    expect(
+      alone((made) => {
+        keeps(made, "anthropic", markAt(1, 0), A_CALL);
+        spends(made, "anthropic", ANTHROPIC - A_CALL);
+        keeps(made, "openai", markAt(1, 0), A_CALL);
+        spends(made, "openai", OPENAI + A_CALL);
+      }),
+    ).toBe(true);
+    // Nor for a run with no agent, whose request says the cost that a proxy kept under its mark.
+    expect(
+      fails((made) => {
+        made.report.runs.push(runWith({}, 2, [A_CALL]));
+        another("openai", markAt(2, 0))(made);
+      }),
+    ).toBe(true);
+    // What a proxy says it spent is what it kept under its marks, and no more: a millionth
+    // more, and a reservation that was kept as spend, which is under no mark.
+    expect(fails((made) => spends(made, "anthropic", ANTHROPIC + 1))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.spentMicroUsd += 10_560_000))).toBe(true);
+    expect(fails((made) => spends(made, "openai", OPENAI - 1))).toBe(true);
+    for (const spent of [String(ANTHROPIC), ANTHROPIC + 0.5, -ANTHROPIC, null, [ANTHROPIC], true])
+      expect([spent, fails((made) => void (made.proxies.anthropic.spentMicroUsd = spent))]).toEqual([spent, true]);
+    expect(fails((made) => void delete made.proxies.anthropic.spentMicroUsd)).toBe(true);
+    // What the row does not say: within a run that has agents of both providers, which proxy
+    // kept what of a request's cost. The report has no cost of one provider, so a call's cost
+    // moved from one proxy to the other under the same request's mark is not found by it.
+    expect(
+      kept((made) => {
+        keeps(made, "anthropic", markAt(0, 0), 4 * A_CALL, 4);
+        spends(made, "anthropic", ANTHROPIC - A_CALL);
+        keeps(made, "openai", markAt(0, 0), A_CALL);
+        spends(made, "openai", OPENAI + A_CALL);
+      }),
+    ).toBe(true);
+  });
+
+  it("asks what a proxy kept as the counts it writes", () => {
+    for (const marks of [null, [], "none", 0])
+      expect([marks, fails((made) => void (made.proxies.anthropic.marks = marks))]).toEqual([marks, true]);
+    expect(fails((made) => void delete made.proxies.anthropic.marks)).toBe(true);
+    for (const each of [null, 5 * A_CALL, String(5 * A_CALL), [{ calls: 5, costMicroUsd: 5 * A_CALL }]])
+      expect([each, fails((made) => void (made.proxies.anthropic.marks[markAt(0, 0)] = each))]).toEqual([each, true]);
+    for (const cost of [String(5 * A_CALL), 5 * A_CALL + 0.5, -5 * A_CALL, null, undefined, [5 * A_CALL]])
+      expect([cost, fails((made) => keeps(made, "anthropic", markAt(0, 0), cost, 5))]).toEqual([cost, true]);
+    // What is not a count is not 0: under the mark of a request that cost nothing, and under
+    // a mark that is no request's.
+    const free = (made) => {
+      made.report.runs.push(runWith({ anthropic: 0 }, 2, [0]));
+    };
+    expect(kept(free)).toBe(true);
+    for (const mark of [markAt(2, 0), markAt(2)])
+      for (const cost of [null, false, "", "0", [], undefined])
+        expect([
+          mark,
+          cost,
+          fails((made) => {
+            free(made);
+            keeps(made, "anthropic", mark, cost, 0);
+          }),
+        ]).toEqual([mark, cost, true]);
+    // Nor is what was kept under no mark, said another way or not said.
+    for (const unmarked of [null, [], 0, {}, { calls: 0 }, { calls: 0, costMicroUsd: "0" }, { costMicroUsd: null }])
+      expect([unmarked, fails((made) => void (made.proxies.openai.unmarked = unmarked))]).toEqual([unmarked, true]);
+    expect(fails((made) => void delete made.proxies.openai.unmarked)).toBe(true);
+    // Each by itself, and not only their sum: two proxies' costs under one request's mark, one
+    // of which is no count, that add up to what the request says. Each proxy's spend is what
+    // it kept under its marks.
+    expect(
+      fails((made) => {
+        keeps(made, "anthropic", markAt(0, 0), 6 * A_CALL, 6);
+        spends(made, "anthropic", ANTHROPIC + A_CALL);
+        keeps(made, "openai", markAt(0, 0), -A_CALL);
+        spends(made, "openai", OPENAI - A_CALL);
+      }),
+    ).toBe(true);
+    // The largest whole number that is exact is still compared. A cost past it is not: two
+    // proxies' costs that are each exact, and a sum of them that is not.
+    const most = Number.MAX_SAFE_INTEGER;
+    const huge = (said, anthropic, openai) => (made) => {
+      made.report.runs = [runWith({ anthropic: 1, openai: 1 }, 0, [said])];
+      for (const [provider, cost] of Object.entries({ anthropic, openai })) {
+        made.proxies[provider] = proxyState(provider, 1, JOB, { [markAt(0, 0)]: 1 });
+        keeps(made, provider, markAt(0, 0), cost);
+        spends(made, provider, cost);
+      }
+    };
+    expect(kept(huge(most, most - 1, 1))).toBe(true);
+    expect(fails(huge(most + 1, most, 1))).toBe(true);
+    expect(fails(huge(most + 1, most, 2))).toBe(true);
+  });
+
+  it("holds each request by a mark of its own, and takes none that does not say its cost for one that cost nothing", () => {
+    // Two runs of one key. The first says its request cost nothing and the second says what
+    // the proxy kept under the mark the two make: what was kept is the cost of neither.
+    for (const order of [(runs) => runs, (runs) => runs.reverse()])
+      expect(
+        alone((made) => {
+          made.report.runs = order([runWith({ anthropic: 0 }, 0, [0]), runWith({ anthropic: 7 }, 0, [ANTHROPIC])]);
+          made.proxies = { anthropic: proxyState("anthropic", 7, JOB, { [markAt(0, 0)]: 7 }) };
+        }),
+      ).toBe(true);
+    // The same of two requests of one run that have one id.
+    expect(
+      alone((made) => {
+        const run = runWith({ anthropic: 7 }, 0, [0, ANTHROPIC]);
+        run.requests[1].id = "r0";
+        made.report.runs = [run];
+        made.proxies = { anthropic: proxyState("anthropic", 7, JOB, { [markAt(0, 0)]: 7 }) };
+      }),
+    ).toBe(true);
+    // A request that ran, with no cost, and a proxy that kept nothing under its mark: nobody
+    // measured it, and it is not counted as 0.
+    expect(
+      fails((made) => {
+        made.report.runs[1] = runWith({ anthropic: 2 }, 1, [null]);
+        delete made.proxies.anthropic.marks[markAt(1, 0)];
+        spends(made, "anthropic", 5 * A_CALL);
+      }),
+    ).toBe(true);
+    // Nor one that failed. A request that was not run made no call and has no cost to say.
+    const broken = (cost) => (made) => {
+      const requests = [2 * A_CALL, cost, null].map(requestThatCost);
+      Object.assign(requests[1], { status: "error", success: null, firstTry: null });
+      Object.assign(requests[2], { status: "not-run", success: null, firstTry: null });
+      made.report.runs[1] = {
+        ...withRequests(requests, { anthropic: 2 }, 1),
+        status: "incomplete",
+        failure: { request: "r1", reason: "request-error", message: "it broke" },
+      };
+    };
+    expect(kept(broken(0))).toBe(true);
+    expect(fails(broken(null))).toBe(true);
+    // But what a proxy kept under the mark of a request that was not run is no request's cost.
+    expect(
+      fails((made) => {
+        broken(0)(made);
+        keeps(made, "anthropic", markAt(1, 2), A_CALL);
+        spends(made, "anthropic", ANTHROPIC + A_CALL);
+      }),
+    ).toBe(true);
+    // A run with no agent called no proxy: its requests say no cost, or that they cost
+    // nothing. One that says more says a cost no proxy kept.
+    expect(kept((made) => void made.report.runs.push(runWith({}, 2, [null])))).toBe(true);
+    expect(kept((made) => void made.report.runs.push(runWith({}, 2, [0])))).toBe(true);
+    expect(fails((made) => void made.report.runs.push(runWith({}, 2, [1])))).toBe(true);
+  });
+
+  it("is read from a proxy's last state in this job, of its own provider, and from no other", () => {
+    // A state that is missing, not to be read, of another job or of another provider.
+    expect(fails((made) => void (made.proxies.openai = undefined))).toBe(true);
+    expect(fails((made) => void (made.proxies = undefined))).toBe(true);
+    for (const written of ["{", "null", "[]", "7"])
+      expect([written, fails((made) => void (made.proxies.openai = written))]).toEqual([written, true]);
+    expect(fails((made) => void (made.proxies.anthropic.job = { ...JOB, runAttempt: "2" }))).toBe(true);
+    expect(fails((made) => void (made.proxies.anthropic.job = null))).toBe(true);
+    expect(fails((made) => void (made.proxies.openai = proxyState("anthropic", 3)))).toBe(true);
+    // A proxy that stopped, was not closed, or has a call waiting or something reserved, is
+    // not read for what it kept at all.
+    for (const change of [
+      (made) => void (made.proxies.openai.stopped = "an answer had no usage in it"),
+      (made) => void (made.proxies.openai.reservedMicroUsd = 400),
+      (made) => void (made.proxies.openai.waiting = 1),
+      (made) => void (made.proxies.openai.closed = false),
+    ])
+      expect([String(change), fails(change)]).toEqual([String(change), true]);
+    // The report the marks are held against has to be this job's, and the files of a job at all.
+    expect(judged((made) => void (made.report.job = { ...JOB, runAttempt: "2" })).evidence.holds.split).toBe(false);
+    expect(judged((made) => void (made.job = undefined)).evidence.holds.split).toBe(false);
+    // No run, or none with an agent: there is no request the proxies would have kept a cost for.
+    for (const runs of [[], [runWith({})]])
+      expect(
+        fails((made) => {
+          made.report.runs = runs;
+          made.proxies = { anthropic: proxyState("anthropic", 0), openai: proxyState("openai", 0) };
+        }),
+      ).toBe(true);
+  });
+
+  it("is fenced by the job like every row", () => {
+    const report = judged(() => {}, { ...JOB, event: "pull_request" });
+    expect(report.evidence.holds).toEqual({ ...ALL_HOLD, job: false, ...PROXIES_HOLD });
+    expect(report.diagnostic.cost).toEqual(["not-the-scheduled-job"]);
+    expect(report.qualifies).toEqual({ cost: false, leaks: false, grades: false });
+  });
+});
+
 describe.skipIf(!hasJq)("memory benchmark: the proxies' provider in a qualified report", () => {
   /** The qualified report of the files in which every row holds, after `change`. It is a valid report. */
   const judged = (change = () => {}, job = JOB) => {
@@ -1052,16 +1392,13 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' provider in a qualified 
   };
   /**
    * Whether the row holds after `change`, with every row of a file as it was and each of the
-   * cost's reasons named exactly where its row does not hold. No cost qualifies either way:
-   * the row of the split is judged by nothing.
+   * cost's reasons named exactly where its row does not hold.
    */
   const own = (change) => {
     const report = judged(change);
     const { provider } = report.evidence.holds;
     expect({ ...report.evidence.holds, ...PROXIES_HOLD }).toEqual({ ...ALL_HOLD, ...PROXIES_HOLD });
     expect(report.diagnostic).toEqual({ cost: costReasons(report.evidence.holds), leaks: [], grades: [] });
-    expect(report.diagnostic.cost).toContain(UNJUDGED);
-    expect(report.qualifies).toEqual({ cost: false, leaks: true, grades: true });
     return provider;
   };
   const fails = (change) => own(change) === false;
@@ -1074,6 +1411,7 @@ describe.skipIf(!hasJq)("memory benchmark: the proxies' provider in a qualified 
 
   it("holds where every proxy says, in this job's files, that it was its provider's own", () => {
     expect(own(() => {})).toBe(true);
+    expect(judged().qualifies).toEqual({ cost: true, leaks: true, grades: true });
     expect(render(judged())).toContain(
       "  holds          the proxies are the providers' own (proxy-anthropic.json, proxy-openai.json)\n",
     );
@@ -1212,6 +1550,7 @@ describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
     expect(ran.stdout).toContain("  holds          boundary.json\n");
     expect(ran.stdout).toContain("  does not hold  the proxies' counts (no proxy's file is there)\n");
     expect(ran.stdout).toContain("  does not hold  the proxies' spend (no proxy's file is there)\n");
+    expect(ran.stdout).toContain("  does not hold  the proxies' spend, run by run (no proxy's file is there)\n");
     expect(ran.stdout).toContain("  does not hold  the proxies are the providers' own (no proxy's file is there)\n");
     expect(ran.stdout).toContain(
       "  cost: diagnostic (no-count-comparison, no-cost-comparison, no-cost-by-run, no-provider-proxy)\n  leaks: qualifies\n  grades: qualifies\n",
@@ -1231,10 +1570,11 @@ describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
       "  holds          the proxies are the providers' own (proxy-anthropic.json, proxy-openai.json)\n",
     );
     expect(counted.stdout).toContain(
-      "  does not hold  the proxies' spend, run by run (proxy-anthropic.json, proxy-openai.json)\n",
+      "  holds          the proxies' spend, run by run (proxy-anthropic.json, proxy-openai.json)\n",
     );
-    expect(counted.stdout).toContain("  cost: diagnostic (no-cost-by-run)\n  leaks: qualifies\n  grades: qualifies\n");
-    // And of stand-ins the counts and the spend hold and the last row does not, by the same program.
+    expect(counted.stdout).toContain("  cost: qualifies\n  leaks: qualifies\n  grades: qualifies\n");
+    // And of stand-ins the counts and the spend hold, the spend run by run as well, and the
+    // last row does not, by the same program.
     const standIns = contentWithStandIns();
     const stood = run("--evidence", directory("job-with-stand-ins", standIns), "--out", join(scratch, "stood.json"));
     expect([stood.status, stood.stderr]).toEqual([0, ""]);
@@ -1244,9 +1584,12 @@ describe.skipIf(!hasJq)("memory benchmark: qualify.js", () => {
     expect(stood.stdout).toContain("  holds          the proxies' counts (proxy-anthropic.json, proxy-openai.json)\n");
     expect(stood.stdout).toContain("  holds          the proxies' spend (proxy-anthropic.json, proxy-openai.json)\n");
     expect(stood.stdout).toContain(
+      "  holds          the proxies' spend, run by run (proxy-anthropic.json, proxy-openai.json)\n",
+    );
+    expect(stood.stdout).toContain(
       "  does not hold  the proxies are the providers' own (proxy-anthropic.json, proxy-openai.json)\n",
     );
-    expect(stood.stdout).toContain("  cost: diagnostic (no-cost-by-run, no-provider-proxy)\n");
+    expect(stood.stdout).toContain("  cost: diagnostic (no-provider-proxy)\n");
     // It does not write over what is there.
     const again = run("--evidence", dir, "--out", out);
     expect([again.status, again.stdout, again.stderr]).toEqual([
@@ -1346,7 +1689,7 @@ describe.skipIf(!hasJq)("memory benchmark: a qualified report made again from it
     const made = contentWithProxies();
     const report = qualify({ files: filesOf(made), gate, lockSha256 });
     expect(report.evidence.holds).toMatchObject(PROXIES_HOLD);
-    expect(report.diagnostic.cost).toEqual([UNJUDGED]);
+    expect(report.qualifies).toEqual({ cost: true, leaks: true, grades: true });
     expect(again(artifact(made))).toEqual({ report });
     // The same report, beside a proxy's file that was changed afterwards, or without one.
     const changed = contentWithProxies();
@@ -1383,42 +1726,59 @@ describe.skipIf(!hasJq)("memory benchmark: a qualified report made again from it
     // digests of those very files: it is valid, and it is not what the files give.
     const byHand = structuredClone(honest);
     byHand.evidence.holds.provider = true;
-    Object.assign(byHand, stamp([UNJUDGED]));
+    Object.assign(byHand, stamp([]));
     expect(validateReport(byHand)).toEqual([]);
     expect(again(artifact(standIns, { report: bytesOf(byHand) }))).toEqual(DIFFERENT);
   });
 
   it("does not take a report's word for what its requests cost", () => {
     // The providers' own proxies, the same job and the same counts of calls, and a proxy that
-    // measured a millionth of a dollar more than the requests say. The report those files
-    // give says the spend does not hold, and is the report of its artifact.
+    // measured a millionth of a dollar more than the requests say, under one request's mark.
+    // The report those files give says that neither the spend nor the split holds, and is the
+    // report of its artifact.
     const dearer = contentWithProxies();
     dearer.proxies.anthropic.spentMicroUsd += 1;
     dearer.proxies.anthropic.models["anthropic-model-1"].costMicroUsd += 1;
+    dearer.proxies.anthropic.marks[markAt(0, 0)].costMicroUsd += 1;
     const honest = again(artifact(dearer)).report;
-    expect(honest.evidence.holds).toMatchObject({ ...PROXIES_HOLD, spend: false });
-    expect(honest.diagnostic.cost).toEqual(["no-cost-comparison", UNJUDGED]);
+    expect(honest.evidence.holds).toMatchObject({ ...PROXIES_HOLD, spend: false, split: false });
+    expect(honest.diagnostic.cost).toEqual(["no-cost-comparison", "no-cost-by-run"]);
     // The report that says it held, which the files give where the proxy measured what the
     // requests say, is a valid report and is not the report of these files.
     const claims = qualify({ files: filesOf(contentWithProxies()), gate, lockSha256 });
     expect(validateReport(claims)).toEqual([]);
-    expect(claims.evidence.holds.spend).toBe(true);
+    expect(claims.evidence.holds).toMatchObject({ spend: true, split: true });
+    expect(claims.qualifies.cost).toBe(true);
     expect(again(artifact(dearer, { report: bytesOf(claims) }))).toEqual(DIFFERENT);
-    // Nor is one made by hand of these files' own report, with the row said to hold.
+    // Nor is one made by hand of these files' own report, with the rows said to hold.
     const byHand = structuredClone(honest);
-    byHand.evidence.holds.spend = true;
-    Object.assign(byHand, stamp([UNJUDGED]));
+    Object.assign(byHand.evidence.holds, { spend: true, split: true });
+    Object.assign(byHand, stamp([]));
     expect(validateReport(byHand)).toEqual([]);
     expect(again(artifact(dearer, { report: bytesOf(byHand) }))).toEqual(DIFFERENT);
-    // And a report that says its cost qualifies is not a valid one, of any files.
-    const qualifying = structuredClone(claims);
-    qualifying.evidence.holds.split = true;
-    Object.assign(qualifying, stamp([]));
-    expect(qualifying.qualifies).toEqual({ cost: true, leaks: true, grades: true });
-    expect(validateReport(qualifying)).toEqual([
-      "report.evidence.holds.split: nothing judges that row yet, so it does not hold",
-    ]);
-    expect(again(artifact(contentWithProxies(), { report: bytesOf(qualifying) }))).toEqual(DIFFERENT);
+  });
+
+  it("does not take a report's word for which of its runs cost what", () => {
+    // The same job, proxies, counts of calls and costs in all, and the costs of two runs
+    // taken for each other's: the first requests of the two runs, which called one provider.
+    // Every sum is what it was, so the spend holds, and the report those files give says
+    // that the split does not.
+    const swapped = contentWithProxies();
+    const [first, second] = swapped.report.runs;
+    [first.requests[0].costMicroUsd, second.requests[0].costMicroUsd] = [2 * A_CALL, 5 * A_CALL];
+    for (const run of [first, second]) run.totals = totalsOf(run.requests);
+    const honest = again(artifact(swapped)).report;
+    expect(honest.evidence.holds).toMatchObject({ ...PROXIES_HOLD, split: false });
+    expect(honest.diagnostic.cost).toEqual(["no-cost-by-run"]);
+    expect(honest.qualifies).toEqual({ cost: false, leaks: true, grades: true });
+    // Made by hand of these files' own report, with the row said to hold: it is a valid
+    // report that says its cost qualifies, and it is not the report of these files.
+    const byHand = structuredClone(honest);
+    byHand.evidence.holds.split = true;
+    Object.assign(byHand, stamp([]));
+    expect(validateReport(byHand)).toEqual([]);
+    expect(byHand.qualifies.cost).toBe(true);
+    expect(again(artifact(swapped, { report: bytesOf(byHand) }))).toEqual(DIFFERENT);
   });
 
   it("gives no report where the one in the artifact is not the one its files give", () => {

@@ -22,7 +22,8 @@ import { childBundle } from "@orca/testing/child-bundle";
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
 import { ceilingReached, refusedForCeiling, runBenchmark } from "../benchmarks/memory/harness.js";
-import { countProblems, eventsOf, hostedBackend, markOf } from "../benchmarks/memory/hosted-backend.js";
+import { countProblems, eventsOf, hostedBackend } from "../benchmarks/memory/hosted-backend.js";
+import { markOf } from "../benchmarks/memory/mark.js";
 import {
   MARK_HEADER,
   SPEND_CEILING,
