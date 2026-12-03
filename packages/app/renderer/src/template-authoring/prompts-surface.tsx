@@ -14,6 +14,8 @@
  *
  * **Delete (#1378)** is offered for the saved template selected, where the daemon serves
  * `templates.delete` and `templates.publish`: a reviewed sheet (`delete-template-sheet.tsx`).
+ * **Rename (#1606)** sits beside it where the daemon serves `templates.rename`: a reviewed sheet
+ * (`rename-template-sheet.tsx`) that updates every step and template using it.
  */
 import { useEffect, useState, useSyncExternalStore, type JSX } from "react";
 import { Button, StateView, Text, textClass } from "../ui/index.js";
@@ -24,6 +26,7 @@ import { TemplateStudioSurface } from "./surface.js";
 import { useStepVariables } from "./use-step-variables.js";
 import { NewTemplateSheet } from "./new-template-sheet.js";
 import { DeleteTemplateSheet } from "./delete-template-sheet.js";
+import { RenameTemplateSheet } from "./rename-template-sheet.js";
 import "./prompts.css";
 
 export interface PromptsSurfaceProps {
@@ -73,11 +76,14 @@ function Prompts({
   const [sheet, setSheet] = useState<{ from?: string } | undefined>(undefined);
   /** The Delete sheet (#1378), for the saved template it was opened on. */
   const [removing, setRemoving] = useState<{ key: string; id: string } | undefined>(undefined);
+  /** The Rename sheet (#1606), for the saved template it was opened on. */
+  const [renaming, setRenaming] = useState<{ key: string; id: string } | undefined>(undefined);
   const live = window.orca.connection.read();
   const deletable =
     live.state === "live" &&
     live.methods?.includes("templates.delete") === true &&
     live.methods.includes("templates.publish");
+  const renamable = live.state === "live" && live.methods?.includes("templates.rename") === true;
   // Why New template is unavailable here, or undefined when it can be offered.
   const createReason =
     studio.controller.ports.create === undefined || state.base.createTarget === undefined
@@ -154,6 +160,31 @@ function Prompts({
         {`Delete ${selected.id}`}
       </Button>
     ) : null;
+  // Beside Delete, under the same conditions: a saved template, no open draft.
+  const renameButton =
+    renamable && selected !== undefined && !selected.draft ? (
+      <Button
+        size="sm"
+        tone="ghost"
+        onClick={() => setRenaming({ key: selected.key, id: selected.id })}
+        disabled={deleteReason !== undefined}
+        {...(deleteReason !== undefined ? { disabledReason: deleteReason } : {})}
+      >
+        {`Rename ${selected.id}`}
+      </Button>
+    ) : null;
+  const renameView =
+    renaming !== undefined ? (
+      <RenameTemplateSheet
+        studio={studio}
+        template={renaming}
+        onClose={() => setRenaming(undefined)}
+        onRenamed={(id) => {
+          setRenaming(undefined);
+          onOpen(promptsUrl(id));
+        }}
+      />
+    ) : null;
   const deleteView =
     removing !== undefined ? (
       <DeleteTemplateSheet
@@ -174,9 +205,10 @@ function Prompts({
     <>
       <div className="orca-prompts">
         <nav className="orca-prompts__list" aria-label="Prompt templates">
-          {(newButton !== null || deleteButton !== null) && (
+          {(newButton !== null || renameButton !== null || deleteButton !== null) && (
             <div className="orca-prompts__actions">
               {newButton}
+              {renameButton}
               {deleteButton}
             </div>
           )}
@@ -217,6 +249,7 @@ function Prompts({
         </div>
       </div>
       {sheetView}
+      {renameView}
       {deleteView}
     </>
   );

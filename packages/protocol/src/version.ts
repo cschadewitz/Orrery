@@ -333,7 +333,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * workflows' steps, in one reviewed change and one generation. A new method name in
  * `hello.methods`: an older client never calls it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 40 };
+/**
+ * 2.41 (#1606) adds `templates.rename` (a `config.write` command): rename a saved prompt
+ * template's id and rewrite every use of it, the steps that select it and the partial includes
+ * of it, in one reviewed change and one generation. A new method name in `hello.methods`: an
+ * older client never calls it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 41 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -1,14 +1,16 @@
 /** File-backed template authoring over the config writer lock; never reads protected run material. */
 import { randomUUID } from "node:crypto";
-import { link, lstat, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, matchesGlob, posix, relative, resolve, sep } from "node:path";
-import { isScalar, parseDocument } from "yaml";
+import { link, lstat, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
+import { basename, dirname, extname, isAbsolute, join, matchesGlob, posix, relative, resolve, sep } from "node:path";
+import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import {
   expandPatterns,
   OrcaError,
   parseOrcaConfig,
   parsePromptTemplate,
   parseWorkflow,
+  renamePartial,
   renderTemplate,
   sha256,
   templateReferences,
@@ -33,10 +35,12 @@ import {
   type TemplateCreateResult,
   type TemplateDeleteParams,
   type TemplateDeleteResult,
+  type TemplateRenameParams,
+  type TemplateRenameResult,
   type TemplatePublicationParams,
   type TemplateAssignmentParams,
 } from "@orca/protocol";
-import { coveredBy, templateCreateTarget } from "./workflow-drafts.js";
+import { coveredBy, nextWorkflowVersion, templateCreateTarget } from "./workflow-drafts.js";
 
 type Diagnostic = TemplateSourceReview["errors"][number];
 type Source = { key: string; path: string; text: string; revision: string; template?: PromptTemplate };
@@ -67,6 +71,9 @@ function invalid(message: string): never {
 }
 const assetKey = (path: string) => sha256(resolve(path));
 const EMPTY = sha256("");
+/** The most bytes of one workflow draft file read to check it for uses (a draft's own bound). */
+const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+const RENAME_STALE = "The prompt templates changed since this review. Review the rename again.";
 
 /** Canonical graph paths include inline graphs and decision-agent instruction choices. */
 function selections(
@@ -687,6 +694,342 @@ export class TemplateAuthoringService {
       return { written: true, path, usedBy: [], unchecked: [], snapshot };
     });
   }
+  /**
+   * Rename a saved template's id (#1606), updating every use of it in the same reviewed change:
+   * each workflow step and decision-agent source that selects it (published at its next
+   * version), every `{{> id}}` include of it in another template or in a workflow's own text,
+   * and its own front matter. The file moves to `<newId>.md` in the same templates folder when
+   * it was named for its id and that folder exists and is configured; otherwise it keeps its
+   * name. `validateOnly` is the review; the rename names its `reviewToken`. Refused while a
+   * configured source does not parse, while the new id is taken, or while a use cannot be
+   * rewritten exactly (one shared through a YAML alias with other text). One generation is
+   * activated, and every file is put back if activation refuses it. Unpublished workflow drafts
+   * are named, never rewritten.
+   */
+  async rename(params: TemplateRenameParams, authorize: () => Promise<void>): Promise<TemplateRenameResult> {
+    return this.options.exclusive(async () => {
+      await authorize();
+      const loaded = await this.loaded(params.target);
+      this.fence(loaded, params);
+      const plan = await this.renamePlan(loaded, params);
+      if (params.validateOnly) {
+        await authorize();
+        return plan.review;
+      }
+      if (plan.review.reviewToken !== params.reviewToken) refuse(RENAME_STALE);
+      renamable(plan.review);
+      for (const path of [...plan.files.map((file) => file.path), plan.newPath]) await this.writable(path);
+      await authorize();
+      // The final guard: the same fence, the same bytes, the same review.
+      const current = await this.loaded(params.target);
+      this.fence(current, params);
+      const again = await this.renamePlan(current, params);
+      if (again.review.reviewToken !== params.reviewToken) refuse(RENAME_STALE);
+      renamable(again.review);
+
+      /* Every write, with what was there before (undefined: nothing), undone newest first and
+         only while the bytes on disk are still the ones this rename wrote. */
+      const written: { path: string; text: string; previous: string | undefined }[] = [];
+      const removed: { path: string; text: string }[] = [];
+      const restore = async (cause: unknown): Promise<never> => {
+        const left: string[] = [];
+        for (const item of removed.reverse()) {
+          try {
+            await atomicSource(item.path, item.text, true);
+          } catch (error) {
+            if ((error as { code?: string }).code !== "EEXIST")
+              left.push(`${this.display(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+          }
+        }
+        for (const item of written.reverse()) {
+          try {
+            if ((await this.present(item.path)) !== item.text) continue;
+            if (item.previous === undefined) await unlink(item.path);
+            else await atomicSource(item.path, item.previous, false);
+          } catch (error) {
+            left.push(`${this.display(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+          }
+        }
+        await this.options.changed().catch(() => {});
+        if (left.length)
+          throw new OrcaError(
+            "CONFIG_INVALID",
+            `Renaming failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
+          );
+        throw cause;
+      };
+      let apply: ConfigApplyResult;
+      try {
+        for (const file of again.files) {
+          if (file.path === again.source.path && again.newPath !== again.source.path) {
+            // Moved: the new file is created exclusively, then the old one goes.
+            await atomicSource(again.newPath, file.next, true).catch((error: unknown) => {
+              if ((error as { code?: string }).code === "EEXIST")
+                invalid(`A file is already at ${again.review.newPath}. Choose another id.`);
+              throw error;
+            });
+            written.push({ path: again.newPath, text: file.next, previous: undefined });
+            await unlink(file.path);
+            removed.push({ path: file.path, text: file.text });
+          } else {
+            await atomicSource(file.path, file.next, false);
+            written.push({ path: file.path, text: file.next, previous: file.text });
+          }
+        }
+        // The renamed template's history follows it to its new file, and is put back with the rest.
+        if (again.newPath !== again.source.path) {
+          const history = await this.rekeyedHistory(again.source.key, assetKey(again.newPath));
+          if (history) {
+            await this.writable(history.path);
+            await atomicSource(history.path, history.text, false);
+            written.push(history);
+          }
+        }
+        await this.options.changed();
+        apply = await this.options.applyLocked(
+          {
+            expectedRevision: current.view.config.revision,
+            expectedGeneration: current.snapshot.generation,
+            validateOnly: false,
+          },
+          async () => {
+            await authorize();
+            for (const item of written)
+              if ((await this.present(item.path)) !== item.text)
+                refuse(`${this.display(item.path)} changed during activation.`);
+            for (const item of removed)
+              if ((await this.present(item.path)) !== undefined)
+                refuse(`${this.display(item.path)} came back during activation.`);
+          },
+        );
+      } catch (error) {
+        return restore(error);
+      }
+      if (apply.outcome === "invalid") {
+        const first = apply.validation.errors[0];
+        return restore(
+          new OrcaError(
+            "CONFIG_INVALID",
+            first
+              ? `Activation refused the renamed template: ${first.path}: ${first.message}`
+              : "Activation refused the renamed template.",
+          ),
+        );
+      }
+      // Activation is recorded as Apply records it, for the templates this rename wrote.
+      const after = await this.loaded(params.target);
+      if (apply.outcome === "applied")
+        await this.recordHistory(
+          after.sources
+            .filter((source) => written.some((item) => resolve(item.path) === resolve(source.path)))
+            .map((source) => ({
+              key: source.key,
+              revision: source.revision,
+              generation: apply.status.activeGeneration,
+              at: new Date().toISOString(),
+            })),
+        );
+      await authorize();
+      return { ...again.review, renamed: true, apply, snapshot: after.snapshot };
+    });
+  }
+  /** The bytes at `path`, or undefined when nothing is there. */
+  private async present(path: string): Promise<string | undefined> {
+    try {
+      return await this.text(path);
+    } catch (error) {
+      if (["ENOENT", "ENOTDIR"].includes((error as { code?: string }).code ?? "")) return undefined;
+      throw error;
+    }
+  }
+  /**
+   * The rename's review and every file it writes, with the bytes each was read as. Throws
+   * `CONFIG_INVALID` for what no review can resolve: a new id that is taken or the same, a
+   * template that does not parse, a pack variant it would strand or adopt, a file at the new path.
+   */
+  private async renamePlan(
+    loaded: Loaded,
+    params: TemplateRenameParams,
+  ): Promise<{
+    review: TemplateRenameResult;
+    source: Source;
+    newPath: string;
+    files: { path: string; text: string; next: string }[];
+  }> {
+    const source = loaded.sources.find((item) => item.key === params.key);
+    if (!source || source.revision !== params.expectedSourceRevision) refuse(RENAME_STALE);
+    if (!source.template) invalid("This prompt template does not parse. Repair its front matter first.");
+    const id = source.template.id;
+    const { newId } = params;
+    if (newId === id) invalid("The new id is the same as the old one.");
+    const taken = loaded.sources.find((item) => item.template?.id === newId);
+    if (taken) invalid(`Template ID ${newId} already exists in ${this.display(taken.path)}. Choose another ID.`);
+    // A pack variant is `<pack>/<id>`: renaming the base would strand it, and a variant of the new id would adopt this one.
+    const variantOf = (base: string) =>
+      loaded.sources
+        .map((item) => item.template?.id)
+        .filter(
+          (other): other is string => !!other && other.includes("/") && other.slice(other.indexOf("/") + 1) === base,
+        );
+    const stranded = variantOf(id);
+    if (stranded.length)
+      invalid(
+        `${stranded.join(", ")} ${stranded.length === 1 ? "is a pack variant" : "are pack variants"} of ${id} and would no longer override it. Rename or delete ${stranded.length === 1 ? "it" : "them"} first.`,
+      );
+    const adopted = variantOf(newId);
+    if (adopted.length)
+      invalid(
+        `${adopted.join(", ")} would become ${adopted.length === 1 ? "a pack variant" : "pack variants"} of ${newId}. Choose another ID.`,
+      );
+    const unchecked = this.uses(loaded, source.key).unchecked;
+    const updates: string[] = [];
+    const files: { path: string; text: string; next: string }[] = [];
+    const sources = loaded.sources.map((item) => ({ ...item }));
+    const workflows = [...loaded.workflows];
+    // Rewrites are only worked out once nothing is unchecked; the refusal names what is.
+    if (!unchecked.length) {
+      for (const [index, item] of workflows.entries()) {
+        const rewrite = rewriteWorkflowUses(item.text, id, newId, item.path, this.display(item.path));
+        if (!rewrite) continue;
+        updates.push(...rewrite.uses);
+        files.push({ path: item.path, text: item.text, next: rewrite.text });
+        workflows[index] = { ...item, text: rewrite.text, workflow: parseWorkflow(rewrite.text, item.path) };
+      }
+      for (const [index, item] of sources.entries()) {
+        if (item.key === source.key || !item.template || !templateReferences(item.template.body).includes(id)) continue;
+        const next = rewriteIncludes(item.text, id, newId, this.display(item.path));
+        updates.push(`template:${item.template.id}`);
+        files.push({ path: item.path, text: item.text, next });
+        sources[index] = { key: item.key, path: item.path, text: next, revision: sha256(next) };
+      }
+    }
+    const next = withId(source.text, id, newId, this.display(source.path));
+    files.push({ path: source.path, text: source.text, next });
+    const newPath = await this.renameTarget(loaded, source.path, id, newId);
+    const own = sources.findIndex((item) => item.key === source.key);
+    sources[own] = { key: assetKey(newPath), path: newPath, text: next, revision: sha256(next) };
+    // The catalog as it will be: still exactly valid, every use of the old id gone.
+    if (!unchecked.length) {
+      const errors = catalogDiagnostics(sources, workflows);
+      if (errors.length)
+        invalid(`The renamed catalog would not be valid: ${errors[0]!.message} Repair it before renaming.`);
+      if (
+        sources.some((item) => item.template && templateReferences(item.template.body).includes(id)) ||
+        workflows.some((item) => selections(item.workflow).some((choice) => choice.templateId === id))
+      )
+        invalid(`Could not rewrite every use of ${id}. Change them by hand first.`);
+    }
+    const drafts = await this.draftsUsing(loaded, id);
+    const path = this.display(source.path);
+    const shownNew = this.display(newPath);
+    const reviewToken = sha256(
+      JSON.stringify([
+        loaded.snapshot.catalogRevision,
+        loaded.snapshot.generation,
+        source.key,
+        source.revision,
+        id,
+        newId,
+        path,
+        shownNew,
+        updates,
+        unchecked,
+        drafts,
+      ]),
+    );
+    return {
+      review: {
+        renamed: false,
+        id,
+        newId,
+        path,
+        newPath: shownNew,
+        updates,
+        unchecked,
+        drafts,
+        reviewToken,
+        snapshot: loaded.snapshot,
+      },
+      source,
+      newPath,
+      files,
+    };
+  }
+  /**
+   * Where the renamed template is saved: `<newId><ext>` under the same templates folder when the
+   * file is named for its id (`<folder>/<id><ext>`), the new file's folder already exists as a
+   * real folder (none is made) and a configured pattern takes the new path; else its own file.
+   * A file already at that path refuses the rename.
+   */
+  private async renameTarget(loaded: Loaded, path: string, id: string, newId: string): Promise<string> {
+    const ext = extname(path);
+    const named = join(...id.split("/")) + ext;
+    if (!path.endsWith(`${sep}${named}`)) return path;
+    const root = path.slice(0, path.length - named.length);
+    const moveTo = join(root, ...newId.split("/")) + ext;
+    const config = parseOrcaConfig(loaded.view.config.parsed);
+    if (!coveredBy(config.templates, this.display(moveTo), this.options.baseDir)) return path;
+    const folder = await lstat(dirname(moveTo)).catch(() => undefined);
+    if (!folder?.isDirectory() || folder.isSymbolicLink()) return path;
+    if (await lstat(moveTo).catch(() => undefined))
+      invalid(`A file is already at ${this.display(moveTo)}. Choose another ID.`);
+    return moveTo;
+  }
+  /**
+   * The workflows whose unpublished drafts name `id` (a step's template, an include, a starter
+   * template) or cannot be read to check, sorted. Drafts live in `.drafts/` beside each
+   * configured workflow's folder and in `.drafts/new/`. Read only to name them.
+   */
+  private async draftsUsing(loaded: Loaded, id: string): Promise<string[]> {
+    const dirs = new Set<string>([
+      join(this.options.baseDir, ".drafts", "new"),
+      ...[...loaded.workflows.map((item) => item.path), ...loaded.unparsedWorkflows].map((path) =>
+        join(dirname(path), ".drafts"),
+      ),
+    ]);
+    const found = new Set<string>();
+    let seen = 0;
+    for (const dir of dirs) {
+      const names = await readdir(dir).catch(() => [] as string[]);
+      for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
+        if (++seen > 500) invalid("Too many workflow drafts to search.");
+        const workflowId = name.slice(0, name.lastIndexOf("@") > 0 ? name.lastIndexOf("@") : -".json".length);
+        try {
+          const stat = await lstat(join(dir, name));
+          if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_DRAFT_BYTES) throw new Error("unbounded");
+          const record = JSON.parse(await readFile(join(dir, name), "utf8")) as {
+            text?: unknown;
+            templates?: { id?: unknown }[];
+          };
+          if (typeof record.text !== "string") throw new Error("no text");
+          // A draft is always YAML text, whatever its workflow file is.
+          const workflow = parseWorkflow(record.text, `${workflowId}.yaml`);
+          if (
+            selections(workflow).some((choice) => choice.templateId === id) ||
+            stringsIn(workflow).some((value) => renamePartial(value, id, id).count > 0) ||
+            (record.templates ?? []).some((template) => template?.id === id)
+          )
+            found.add(workflowId);
+        } catch {
+          found.add(`${workflowId} (could not be read)`);
+        }
+      }
+    }
+    return [...found].sort();
+  }
+  /** The history file with the renamed template's rows moved to its new file's key, or undefined when it has none. */
+  private async rekeyedHistory(
+    from: string,
+    to: string,
+  ): Promise<{ path: string; text: string; previous: string } | undefined> {
+    const path = this.historyPath();
+    const previous = await this.present(path);
+    if (previous === undefined) return undefined;
+    const history = await this.historyEntries();
+    if (!history.some((entry) => entry.key === from)) return undefined;
+    const text = JSON.stringify(history.map((entry) => (entry.key === from ? { ...entry, key: to } : entry))) + "\n";
+    return { path, text, previous };
+  }
   async publish(params: TemplatePublicationParams, authorize: () => Promise<void>): Promise<ConfigApplyResult> {
     return this.options.exclusive(async () => {
       let reviewed: Source[] = [];
@@ -832,6 +1175,141 @@ export async function atomicSource(path: string, text: string, create: boolean):
   } finally {
     await unlink(temp).catch(() => {});
   }
+}
+
+/** Refuses a rename that cannot be checked completely: a configured source that does not parse. */
+function renamable(review: TemplateRenameResult): void {
+  if (review.unchecked.length)
+    invalid(
+      `Could not check ${review.unchecked.join(", ")} for uses of this template, because ${review.unchecked.length === 1 ? "it does" : "they do"} not parse. Repair ${review.unchecked.length === 1 ? "it" : "them"} first, then rename.`,
+    );
+}
+
+/** Every string value in parsed data, at any depth. */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value && typeof value === "object") return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+/** `value` with every string's partial includes of `id` renamed, at any depth: what a rewrite must produce. */
+function renamedIn(value: unknown, id: string, newId: string): unknown {
+  if (typeof value === "string") return renamePartial(value, id, newId).text;
+  if (Array.isArray(value)) return value.map((item) => renamedIn(item, id, newId));
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renamedIn(item, id, newId)]));
+  return value;
+}
+
+/** The step a YAML path is inside, named as `selections` names it, or the dotted path outside any step. */
+function stepAt(path: (string | number)[]): string {
+  const at = path.lastIndexOf("nodes");
+  if (at < 0 || at + 1 >= path.length) return path.join(".");
+  return path
+    .slice(0, at + 2)
+    .filter((part) => part !== "nodes" && part !== "graph")
+    .join("::");
+}
+
+/**
+ * A workflow's source with every use of template `id` renamed to `newId`, comments kept, at its
+ * next version, and the uses it rewrote (`workflow:step`, `text:workflow:step`); undefined when it
+ * has none. Refused unless the result parses to exactly the workflow with those uses renamed: a
+ * use shared through a YAML alias with other text cannot be rewritten alone.
+ */
+function rewriteWorkflowUses(
+  text: string,
+  id: string,
+  newId: string,
+  path: string,
+  shown: string,
+): { text: string; uses: string[] } | undefined {
+  const before = parseWorkflow(text, path);
+  const chosen = selections(before).filter((choice) => choice.templateId === id);
+  const document = parseDocument(text);
+  if (document.errors.length) invalid(`${shown} does not parse.`);
+  const original: unknown = document.toJS();
+  const included = new Set<string>();
+  const walk = (node: unknown, at: (string | number)[]) => {
+    if (isScalar(node)) {
+      if (typeof node.value !== "string") return;
+      const renamed = renamePartial(node.value, id, newId);
+      if (!renamed.count) return;
+      node.value = renamed.text;
+      included.add(`text:${before.id}:${stepAt(at)}`);
+    } else if (isMap(node)) {
+      for (const pair of node.items)
+        walk(pair.value, [...at, isScalar(pair.key) ? String(pair.key.value) : String(pair.key)]);
+    } else if (isSeq(node)) node.items.forEach((item, index) => walk(item, [...at, index]));
+  };
+  walk(document.contents, []);
+  if (!chosen.length && !included.size) return undefined;
+  for (const choice of chosen) document.setIn([...choice.path, "template"], newId);
+  const version = nextWorkflowVersion(before.version);
+  document.set("version", version);
+  const next = document.toString();
+  // Exactly what was asked for and nothing more: the old data, includes renamed, each chosen
+  // template field set, the version counted up.
+  const expected = renamedIn(original, id, newId) as Record<string, unknown>;
+  for (const choice of chosen) {
+    let at: unknown = expected;
+    for (const part of choice.path) at = (at as Record<string | number, unknown>)[part];
+    (at as Record<string, unknown>).template = newId;
+  }
+  expected.version = version;
+  let after: unknown;
+  try {
+    parseWorkflow(next, path);
+    after = parseDocument(next).toJS();
+  } catch {
+    after = undefined;
+  }
+  if (!isDeepStrictEqual(after, expected))
+    invalid(
+      `${shown} uses ${id} through a YAML alias or in a way that cannot be rewritten alone. Change it by hand first.`,
+    );
+  return { text: next, uses: [...chosen.map((choice) => `${before.id}:${choice.nodeId}`), ...included] };
+}
+
+const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+/** A template's source with its body's `{{> id}}` includes renamed, the front matter kept byte for byte. */
+function rewriteIncludes(text: string, id: string, newId: string, shown: string): string {
+  const head = FRONT_MATTER.exec(text)?.[0] ?? "";
+  const renamed = renamePartial(text.slice(head.length), id, newId);
+  const next = head + renamed.text;
+  const before = parsePromptTemplate(text);
+  let after: PromptTemplate | undefined;
+  try {
+    after = parsePromptTemplate(next);
+  } catch {
+    after = undefined;
+  }
+  if (!renamed.count || !isDeepStrictEqual(after, { ...before, body: renamePartial(before.body, id, newId).text }))
+    invalid(`Could not rewrite the includes of ${id} in ${shown}. Change them by hand first.`);
+  return next;
+}
+
+/** A template's source with its front matter `id` replaced in place, everything else kept byte for byte. */
+function withId(text: string, id: string, newId: string, shown: string): string {
+  const match = FRONT_MATTER.exec(text);
+  if (!match) invalid(`${shown} has no front matter to carry the new ID.`);
+  const document = parseDocument(match[1]!);
+  const idNode = document.get("id", true);
+  if (document.errors.length || !isScalar(idNode) || idNode.value !== id || !idNode.range)
+    invalid(`The ID in ${shown} is not a plain value that can be rewritten. Change it by hand first.`);
+  const start = match[0].indexOf(match[1]!);
+  const next = text.slice(0, start + idNode.range[0]) + JSON.stringify(newId) + text.slice(start + idNode.range[1]);
+  let after: PromptTemplate | undefined;
+  try {
+    after = parsePromptTemplate(next);
+  } catch {
+    after = undefined;
+  }
+  if (!isDeepStrictEqual(after, { ...parsePromptTemplate(text), id: newId }))
+    invalid(`Could not rewrite the ID in ${shown}. Change it by hand first.`);
+  return next;
 }
 
 /** A use as people read it: `workflow:step` becomes "step S of workflow W", `template:id` "template id". */

@@ -47,6 +47,7 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "templates.delete",
   "workflowDrafts.deleteWorkflow",
   "workflowDrafts.renameWorkflow",
+  "templates.rename",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

@@ -149,6 +149,61 @@ export const TemplateDeleteResultSchema = z.object({
   unchecked: z.array(z.string()),
   snapshot: TemplateCatalogSchema,
 });
+/**
+ * Protocol 2.41 (#1606): rename a saved prompt template's id, updating everything that names it
+ * in the same reviewed change: each workflow step and decision-agent source that selects it
+ * (that workflow is published at its next version), every `{{> id}}` partial include of it in
+ * other templates and in workflow text, and its own front matter. `validateOnly` is the review
+ * and returns the `reviewToken` the rename must name. The rename activates one configuration
+ * generation and puts every file back if activation refuses it.
+ */
+export const TemplateRenameParamsSchema = z
+  .strictObject({
+    target: identity,
+    expectedCatalogRevision: revision,
+    expectedConfigGeneration: z.string().min(1),
+    key: z.string().min(1),
+    expectedSourceRevision: revision,
+    newId: z.string().max(128).regex(TEMPLATE_CREATE_ID),
+    reviewToken: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    validateOnly: z.boolean().optional(),
+  })
+  .refine((p) => p.validateOnly === true || p.reviewToken !== undefined, {
+    message: "reviewToken is required to rename",
+    path: ["reviewToken"],
+  });
+export const TemplateRenameResultSchema = z.object({
+  renamed: z.boolean(),
+  id: z.string(),
+  newId: z.string(),
+  /**
+   * The file now, and where the renamed template is saved: `<newId>.md` in the same templates
+   * folder when the file is named for its id, that folder exists and a configured pattern takes
+   * it, else the same file. Both relative to the configuration directory, `/`-separated.
+   */
+  path: z.string(),
+  newPath: z.string(),
+  /**
+   * What the rename rewrites: `workflow:step` for a step or decision-agent source that selects
+   * it, `template:id` for a template that includes it, `text:workflow:step` for a partial include
+   * of it in a workflow's own text (an inline prompt, a question). Uses of `usedBy`'s shapes.
+   */
+  updates: z.array(z.string()),
+  /** As a delete's: configured workflows and templates that do not parse. A rename is refused while any remain. */
+  unchecked: z.array(z.string()),
+  /**
+   * Workflows with an unpublished draft that names this template, or that could not be read to
+   * check. The rename does not rewrite drafts; reconcile them after it.
+   */
+  drafts: z.array(z.string()),
+  /** Binds the rename to this review: the catalog, the generation and every finding above. */
+  reviewToken: z.string(),
+  apply: ConfigApplyResultSchema.optional(),
+  snapshot: TemplateCatalogSchema,
+});
 export const TemplatePublicationParamsSchema = z.strictObject({
   target: identity,
   expectedCatalogRevision: revision,
@@ -193,6 +248,8 @@ export const TEMPLATE_METHOD_CONTRACTS = {
   "templates.history": { params: TemplateHistoryParamsSchema, result: TemplateHistoryResultSchema },
   /** Protocol 2.37 (#1378): delete a template nothing uses. */
   "templates.delete": { params: TemplateDeleteParamsSchema, result: TemplateDeleteResultSchema },
+  /** Protocol 2.41 (#1606): rename a template and every use of it. */
+  "templates.rename": { params: TemplateRenameParamsSchema, result: TemplateRenameResultSchema },
 } as const;
 export type TemplateCatalog = z.infer<typeof TemplateCatalogSchema>;
 export type TemplateSourceCandidate = z.infer<typeof TemplateCandidateSchema>;
@@ -203,5 +260,7 @@ export type TemplateCreateParams = z.infer<typeof TemplateCreateParamsSchema>;
 export type TemplateCreateResult = z.infer<typeof TemplateCreateResultSchema>;
 export type TemplateDeleteParams = z.infer<typeof TemplateDeleteParamsSchema>;
 export type TemplateDeleteResult = z.infer<typeof TemplateDeleteResultSchema>;
+export type TemplateRenameParams = z.infer<typeof TemplateRenameParamsSchema>;
+export type TemplateRenameResult = z.infer<typeof TemplateRenameResultSchema>;
 export type TemplatePublicationParams = z.infer<typeof TemplatePublicationParamsSchema>;
 export type TemplateAssignmentParams = z.infer<typeof TemplateAssignmentParamsSchema>;
