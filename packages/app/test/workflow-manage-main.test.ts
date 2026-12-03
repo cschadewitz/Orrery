@@ -9,8 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LaunchReview } from "../src/configuration-launch-contract.js";
-import { AdmissionIntents, type IntentEncryption } from "../src/main/admission-intents.js";
+import {
+  AdmissionIntentController,
+  AdmissionIntents,
+  type IntentConnection,
+  type IntentEncryption,
+} from "../src/main/admission-intents.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "../src/main/guided-launch.js";
+import { WorkflowLaunchFence } from "../src/main/workflow-launch-fence.js";
 import { WorkflowManage, type WorkflowManageConnection } from "../src/main/workflow-manage.js";
 
 const dirs: string[] = [];
@@ -86,7 +92,21 @@ function fixture() {
     settled: vi.fn(async () => false),
     recover: vi.fn(),
   };
-  const controller = new GuidedLaunchController(journal, async () => guided);
+  const fence = new WorkflowLaunchFence();
+  const controller = new GuidedLaunchController(journal, async () => guided, fence);
+  // The palette's Start or recover a run, over the same journal and fence.
+  const admit = vi.fn<IntentConnection["admit"]>(async () => ({
+    state: "accepted",
+    operationId: "operation",
+    admissionId: "admission",
+    runId: "run",
+  }));
+  let paletteScope = scope;
+  const palette = new AdmissionIntentController(
+    journal,
+    async () => ({ scope: paletteScope, assertCurrent() {}, admit }),
+    fence,
+  );
   /** What the daemon is asked, and a hook to hold the change open. */
   const call = vi.fn(async (method: string, raw: unknown, _result?: unknown): Promise<unknown> => {
     const p = raw as { validateOnly?: boolean; newId?: string };
@@ -110,7 +130,7 @@ function fixture() {
     };
   });
   let connection: WorkflowManageConnection = { scope, target, assertCurrent() {}, client: { call } as never };
-  const manage = new WorkflowManage(async () => connection, controller);
+  const manage = new WorkflowManage(async () => connection, journal, fence);
   const mutations = () => call.mock.calls.filter(([, p]) => (p as { validateOnly?: boolean }).validateOnly !== true);
   return {
     journal,
@@ -119,6 +139,11 @@ function fixture() {
     review,
     send,
     controller,
+    palette,
+    admit,
+    paletteIn(next: typeof scope) {
+      paletteScope = next;
+    },
     call,
     mutations,
     manage,
@@ -133,7 +158,7 @@ describe("workflow rename and delete in main (#1378)", () => {
     const f = fixture();
     const reviewed = await f.manage.review({ mode: "delete", workflowId: "ai-sdlc" });
     expect(reviewed.target).toEqual(f.target);
-    expect(reviewed.pending).toEqual({ ok: true, launches: [] });
+    expect(reviewed.pending).toEqual({ ok: true, launches: [], runIntents: [] });
     expect(await f.manage.act(reviewed.reviewId)).toMatchObject({ done: true, result: { deleted: true } });
     expect(f.mutations()).toEqual([
       ["workflowDrafts.deleteWorkflow", { workflowId: "ai-sdlc", expectedSourceRevision: REVISION }, expect.anything()],
@@ -184,7 +209,7 @@ describe("workflow rename and delete in main (#1378)", () => {
     expect(f.mutations()).toEqual([]);
     // Another workflow's launch, or this one's in another scope, holds nothing back.
     const scoped = await f.manage.review({ mode: "delete", workflowId: "other" });
-    expect(scoped.pending).toEqual({ ok: true, launches: [] });
+    expect(scoped.pending).toEqual({ ok: true, launches: [], runIntents: [] });
   });
 
   it("refuses a local submit of the workflow while the change is being made", async () => {
@@ -226,6 +251,63 @@ describe("workflow rename and delete in main (#1378)", () => {
     // Once sent it is a retained launch, which a new review shows.
     const again = await f.manage.review({ mode: "delete", workflowId: "ai-sdlc" });
     expect(again.pending).toMatchObject({ ok: true, launches: [{ workflowId: "ai-sdlc" }] });
+  });
+
+  it("holds the change back on a palette run retained for this scope, and not for another", async () => {
+    const f = fixture();
+    // Another workspace's palette run of the same id: that workspace's, not this one's.
+    f.paletteIn({ ...f.scope, workspaceId: "00000000-0000-4000-8000-000000000003" });
+    f.admit.mockResolvedValueOnce({ state: "prepared", operationId: "operation", admissionId: "admission" });
+    await expect(f.palette.start("ai-sdlc")).rejects.toThrow(/unresolved/);
+    const elsewhere = await f.manage.review({ mode: "delete", workflowId: "ai-sdlc" });
+    expect(elsewhere.pending).toEqual({ ok: true, launches: [], runIntents: [] });
+    await expect(f.manage.act(elsewhere.reviewId)).resolves.toMatchObject({ done: true });
+
+    // This scope's palette run, retained since the review, is found at the final check.
+    const g = fixture();
+    const reviewed = await g.manage.review({ mode: "rename", workflowId: "ai-sdlc", newId: "pipeline" });
+    g.admit.mockResolvedValueOnce({ state: "prepared", operationId: "operation", admissionId: "admission" });
+    await expect(g.palette.start("ai-sdlc")).rejects.toThrow(/unresolved/);
+    const outcome = await g.manage.act(reviewed.reviewId);
+    expect(outcome).toMatchObject({
+      done: false,
+      pending: { ok: true, launches: [], runIntents: [{ workflowId: "ai-sdlc" }] },
+    });
+    // Only the intent's id and workflow leave main: never its key.
+    expect(JSON.stringify(outcome)).not.toMatch(/idempotencyKey|principalId/);
+    expect(g.mutations()).toEqual([]);
+  });
+
+  it("refuses a palette start of the workflow while the change is being made, and the change while one is in flight", async () => {
+    const f = fixture();
+    const reviewed = await f.manage.review({ mode: "delete", workflowId: "ai-sdlc" });
+    const held = gate();
+    const inner = f.call.getMockImplementation()!;
+    f.call.mockImplementation(async (method, raw, result) => {
+      if ((raw as { validateOnly?: boolean }).validateOnly !== true) await held.wait;
+      return inner(method, raw, result);
+    });
+    const acting = f.manage.act(reviewed.reviewId);
+    await settle();
+    await expect(f.palette.start("ai-sdlc")).rejects.toThrow(/being renamed or deleted/);
+    held.open();
+    await acting;
+    expect(f.admit).not.toHaveBeenCalled();
+    expect(await f.journal.list(f.scope)).toEqual([]);
+
+    const g = fixture();
+    const second = await g.manage.review({ mode: "delete", workflowId: "ai-sdlc" });
+    const admitting = gate();
+    g.admit.mockImplementationOnce(async () => {
+      await admitting.wait;
+      return { state: "accepted", operationId: "operation", admissionId: "admission", runId: "run" };
+    });
+    const starting = g.palette.start("ai-sdlc");
+    await settle();
+    await expect(g.manage.act(second.reviewId)).rejects.toThrow(/being submitted/);
+    admitting.open();
+    await starting;
+    expect(g.mutations()).toEqual([]);
   });
 
   it("fails closed when the retained launches cannot be read", async () => {

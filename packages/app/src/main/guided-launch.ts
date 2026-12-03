@@ -8,6 +8,7 @@ import {
   type IntentScope,
 } from "./admission-intents.js";
 import { parseGuidedReview } from "./guided-intent-contract.js";
+import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface GuidedIntentConnection {
   readonly scope: IntentScope;
@@ -64,58 +65,17 @@ export class GuidedLaunchController {
   /** Retained launches whose end is being confirmed with the daemon (#1019). */
   private readonly settling = new Set<string>();
   private readonly pending = new Map<string, Promise<{ intent: RetainedLaunch; response: LaunchResponse }>>();
-  /** Submits in flight, by workflow id, from their first line to their last (#1378). */
-  private readonly submitting = new Map<string, number>();
-  /** Workflows being renamed or deleted from this desktop: a submit of one is refused meanwhile (#1378). */
-  private readonly managing = new Set<string>();
   constructor(
     private readonly journal: AdmissionIntents,
     private readonly connect: () => Promise<GuidedIntentConnection>,
+    /** Shared with the palette's starts and with workflow rename and delete (#1378). */
+    private readonly fence: WorkflowLaunchFence = new WorkflowLaunchFence(),
   ) {}
   async submit(raw: LaunchReview): Promise<{ intent: RetainedLaunch; response: LaunchResponse }> {
     const generation = this.generation;
     const review = parseGuidedReview(raw);
-    // Checked and counted before the first await, so it and `withoutLaunchOf` exclude each other.
-    if (this.managing.has(review.workflowId))
-      throw new Error(
-        "This workflow is being renamed or deleted on this computer. Review the launch again after that.",
-      );
-    const id = review.workflowId;
-    this.submitting.set(id, (this.submitting.get(id) ?? 0) + 1);
-    try {
-      return await this.submitReviewed(generation, review);
-    } finally {
-      const left = (this.submitting.get(id) ?? 1) - 1;
-      if (left > 0) this.submitting.set(id, left);
-      else this.submitting.delete(id);
-    }
-  }
-  /**
-   * Run `work` with this scope's retained launches of `workflowId`, while no guided submit of that
-   * workflow is in flight here and none can start (#1378). A rename or delete is held back by a
-   * launch retained for it, and this is where that is decided: the launches are read in the
-   * journal's queue after every write already made, and a submit that would retain a new one is
-   * refused until `work` has finished. Keyed by workflow id alone, so a submit of the same id
-   * for another workspace on this desktop waits too, which costs a retry and strands nothing.
-   */
-  async withoutLaunchOf<T>(
-    scope: IntentScope,
-    workflowId: string,
-    work: (pending: RetainedLaunch[]) => Promise<T>,
-  ): Promise<T> {
-    if (this.submitting.has(workflowId))
-      throw new Error("A launch of this workflow is being submitted on this computer. Review again once it is sent.");
-    if (this.managing.has(workflowId)) throw new Error("This workflow is already being renamed or deleted.");
-    this.managing.add(workflowId);
-    try {
-      return await work(await this.retainedOf(scope, workflowId));
-    } finally {
-      this.managing.delete(workflowId);
-    }
-  }
-  /** This scope's retained launches of `workflowId`, unfenced: for a review, not a decision. */
-  async retainedOf(scope: IntentScope, workflowId: string): Promise<RetainedLaunch[]> {
-    return (await this.journal.guidedList(scope)).filter((launch) => launch.workflowId === workflowId);
+    // Counted before the first await, so a rename or delete of the workflow excludes it (#1378).
+    return this.fence.launch(review.workflowId, () => this.submitReviewed(generation, review));
   }
   private async submitReviewed(
     generation: number,

@@ -6,9 +6,10 @@
  * one captured connection, and is kept here with the target it was read from. Acting takes only
  * the review's id: it refuses unless the connection now is the same target (endpoint, principal,
  * workspace, instance and epoch), so a switch to another daemon refuses even when that daemon has
- * the same workflow at the same revision. The final retained-launch check and the daemon call run
- * inside `GuidedLaunchController.withoutLaunchOf`, so no guided submit of the workflow on this
- * desktop can retain a launch between that check and the change.
+ * the same workflow at the same revision. The retained launches are both kinds this desktop keeps
+ * in its intent journal: Launch work's guided intents and the palette's run intents. The final
+ * check and the daemon call run inside `WorkflowLaunchFence.change`, so no launch of the workflow
+ * from either path on this desktop can retain an intent between that check and the change.
  */
 import { randomUUID } from "node:crypto";
 import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
@@ -21,8 +22,8 @@ import type {
   WorkflowManageRequest,
   WorkflowManageReview,
 } from "../workflow-manage-contract.js";
-import type { IntentScope } from "./admission-intents.js";
-import type { GuidedLaunchController } from "./guided-launch.js";
+import type { AdmissionIntents, IntentScope } from "./admission-intents.js";
+import type { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface WorkflowManageConnection {
   readonly scope: IntentScope;
@@ -64,7 +65,8 @@ export class WorkflowManage {
   private readonly held = new Map<string, Held>();
   constructor(
     private readonly connect: () => Promise<WorkflowManageConnection>,
-    private readonly launches: Pick<GuidedLaunchController, "withoutLaunchOf" | "retainedOf">,
+    private readonly journal: Pick<AdmissionIntents, "guidedList" | "list">,
+    private readonly fence: WorkflowLaunchFence,
   ) {}
 
   async review(raw: unknown): Promise<WorkflowManageReview> {
@@ -106,8 +108,10 @@ export class WorkflowManage {
     if (!sameBinding(held, connection))
       throw new Error("The connected daemon or workspace changed since this review. Review again.");
     const { request } = held;
-    return this.launches.withoutLaunchOf(connection.scope, request.workflowId, async (launches) => {
-      if (launches.length) return { done: false, pending: { ok: true, launches } };
+    return this.fence.change(request.workflowId, async () => {
+      // Read here, in the journal's queue after every write already made, with no launch of it running.
+      const pending = await this.retained(connection.scope, request.workflowId);
+      if (pending.launches.length || pending.runIntents.length) return { done: false, pending };
       connection.assertCurrent();
       const result =
         request.mode === "delete"
@@ -124,10 +128,19 @@ export class WorkflowManage {
     });
   }
 
+  private async retained(scope: IntentScope, workflowId: string) {
+    const [guided, runs] = await Promise.all([this.journal.guidedList(scope), this.journal.list(scope)]);
+    return {
+      ok: true as const,
+      launches: guided.filter((launch) => launch.workflowId === workflowId),
+      runIntents: runs.filter((intent) => intent.workflowId === workflowId),
+    };
+  }
+
   /** Fails closed: launches that cannot be read hold the change back with the reason. */
   private async pending(scope: IntentScope, workflowId: string): Promise<WorkflowManagePending> {
     try {
-      return { ok: true, launches: await this.launches.retainedOf(scope, workflowId) };
+      return await this.retained(scope, workflowId);
     } catch (error) {
       return {
         ok: false,

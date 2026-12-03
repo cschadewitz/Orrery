@@ -42,19 +42,25 @@ describe("what holds a rename or delete back", () => {
       unchecked: ["workflow:fan:each", "workflows/broken.yaml"],
       drafts: 1,
     };
-    expect(blockers("delete", { daemon, pending: { ok: true, launches: [launch("ai-sdlc")] } })).toEqual([
+    expect(
+      blockers("delete", {
+        daemon,
+        pending: { ok: true, launches: [launch("ai-sdlc")], runIntents: [{ id: "run-intent", workflowId: "ai-sdlc" }] },
+      }),
+    ).toEqual([
       "The program.itemWorkflow setting uses it. Point it at another workflow first.",
       "Step items of program uses it. Point it at another workflow first.",
       "Step each of fan picks its workflow when it runs, so it cannot be checked.",
       "workflows/broken.yaml does not parse, so it cannot be checked.",
       "Somebody has an unpublished draft of it. Publish or discard it first.",
       "A launch of it is waiting on this computer. Recover or abandon it in Launch work first.",
+      "A run of it started from the command palette is waiting on this computer. Recover it with Start or recover a run, or abandon it with Abandon retained run intent, first.",
     ]);
     // A rename rewrites its uses rather than being held back by them.
     expect(
       blockers("rename", {
         daemon: { ...daemon, usedBy: undefined, unchecked: [], drafts: 0 } as unknown as WorkflowRenameResult,
-        pending: { ok: true, launches: [] },
+        pending: { ok: true, launches: [], runIntents: [] },
       }),
     ).toEqual([]);
     expect(referenceLabel("workflow:program:items::inner")).toBe("Step items::inner of program");
@@ -132,7 +138,7 @@ async function openList(options: {
         reviewId,
         target: here,
         daemon: daemonFor(request, false),
-        pending: { ok: true as const, launches: options.retained ?? [] },
+        pending: { ok: true as const, launches: options.retained ?? [], runIntents: [] },
       },
     };
   });
@@ -200,7 +206,7 @@ describe("the Workflows list's Rename and Delete", () => {
     await within(dialog).findByText(/Deletes workflows\/ai-sdlc.yaml/);
     actOn.mockResolvedValueOnce({
       ok: true,
-      result: { done: false, pending: { ok: true, launches: [launch("ai-sdlc")] } },
+      result: { done: false, pending: { ok: true, launches: [launch("ai-sdlc")], runIntents: [] } },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete workflow" }));
     await within(dialog).findByText(/A launch of it is waiting on this computer/);

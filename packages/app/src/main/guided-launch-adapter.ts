@@ -24,6 +24,7 @@ import type {
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "../guided-launch-bridge.js";
 import { AdmissionIntents } from "./admission-intents.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "./guided-launch.js";
+import type { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 import type { WorkflowManageConnection } from "./workflow-manage.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
 import { observePreparedCheckout } from "./guided-checkout.js";
@@ -67,8 +68,9 @@ export class GuidedLaunchAdapter {
   constructor(
     private readonly journal: AdmissionIntents,
     private readonly capture: () => GuidedConnectionCapture,
+    fence?: WorkflowLaunchFence,
   ) {
-    this.controller = new GuidedLaunchController(journal, () => this.connection());
+    this.controller = new GuidedLaunchController(journal, () => this.connection(), fence);
   }
   private async current() {
     const original = this.capture();

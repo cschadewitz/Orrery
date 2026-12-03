@@ -311,11 +311,20 @@ export function blockers(
         : `${counted(review.daemon.drafts, "unpublished draft")} of it are open. Publish or discard them first.`,
     );
   if (!review.pending.ok) out.push(review.pending.message);
-  else if (review.pending.launches.length)
-    out.push(
-      review.pending.launches.length === 1
-        ? "A launch of it is waiting on this computer. Recover or abandon it in Launch work first."
-        : `${counted(review.pending.launches.length, "launch", "launches")} of it are waiting on this computer. Recover or abandon them in Launch work first.`,
-    );
+  else {
+    if (review.pending.launches.length)
+      out.push(
+        review.pending.launches.length === 1
+          ? "A launch of it is waiting on this computer. Recover or abandon it in Launch work first."
+          : `${counted(review.pending.launches.length, "launch", "launches")} of it are waiting on this computer. Recover or abandon them in Launch work first.`,
+      );
+    // Started from the command palette: recovered by starting it again there, or abandoned there.
+    if (review.pending.runIntents.length)
+      out.push(
+        review.pending.runIntents.length === 1
+          ? "A run of it started from the command palette is waiting on this computer. Recover it with Start or recover a run, or abandon it with Abandon retained run intent, first."
+          : `${counted(review.pending.runIntents.length, "run")} of it started from the command palette are waiting on this computer. Recover them with Start or recover a run, or abandon them with Abandon retained run intent, first.`,
+      );
+  }
   return out;
 }
