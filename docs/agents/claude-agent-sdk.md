@@ -422,6 +422,20 @@ the command when the log kept it). Git-level rollback is not done. Off by defaul
 copies cost disk and time on every edit; an agent over ACP, or whose Claude Code runs on an SSH
 host, refuses the setting, since ORCA could not read the files there.
 
+### Typed step results
+
+A workflow step with `output` ([typed step results](../WORKFLOWS.md#typed-step-results-output),
+#1137) asks Claude for its final answer as JSON of the given shape. ORCA passes the schema as
+the SDK's `outputFormat`, Claude Code makes Claude end the turn with an answer of that shape,
+and ORCA checks it again and records it as the step's JSON artifact.
+
+- Claude Code takes the schema only when it starts, so such a step gets a session of its own,
+  opened with its schema and closed with the step, even under `sessionMode: per-run`, where
+  the run's idle shared session is closed first (as for a step with `secretEnv`). That session
+  refuses a prompt for another schema, or for none.
+- Claude Code asks Claude again a few times when the answer does not match. When it gives up,
+  the step fails with `ARTIFACT_INVALID`, and so does an answer ORCA's own check refuses.
+
 ### Model and effort
 
 The session offers the models your Claude Code lists itself (its own aliases such as

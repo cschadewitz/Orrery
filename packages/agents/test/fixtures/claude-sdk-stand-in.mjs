@@ -21,6 +21,10 @@
  * `STAND_IN_MCP_EARLY=<server>` lists that in-process MCP server's tools as initialize arrives,
  * before answering it (as Claude Code may), and logs the answer as `{ mcp }`.
  * `STAND_IN_MCP_ON_END=<server>` lists them once its input has ended.
+ * The output schema a query passes (`outputFormat`, #1137) is kept: `typed <json>` ends the turn
+ * with `<json>` as its `structured_output` (none without a schema), `typed-refused <json>` the same
+ * with a refusal stop reason, `typed-give-up` as Claude
+ * Code does when its own retries for a matching answer run out, and `schema` reports the schema.
  * Observe-only hooks the SDK registers beside `PreToolUse` (#1145) are called as Claude Code
  * would: `UserPromptSubmit` at each prompt, `PostToolUse` / `PostToolUseFailure` after each tool,
  * and the rest from the `audit` script; a tool whose input has `fail` fails with that text.
@@ -149,6 +153,7 @@ async function fire(event, input, toolUseId) {
 }
 /** The dialog kinds the SDK declared at initialize. */
 let dialogKinds = [];
+let outputSchema;
 let nextRequest = 0;
 const pending = new Map();
 let interrupted;
@@ -380,6 +385,35 @@ async function turn(text) {
     case "config":
       assistant([{ type: "text", text: JSON.stringify(state) }]);
       return result();
+    case "schema":
+      assistant([{ type: "text", text: JSON.stringify(outputSchema ?? null) }]);
+      return result(outputSchema ? { structured_output: {} } : {});
+    case "typed":
+      assistant([{ type: "tool_use", id: `so${nextRequest++}`, name: "StructuredOutput", input: {} }]);
+      return result(outputSchema ? { structured_output: JSON.parse(text.slice("typed ".length)) } : {});
+    case "typed-refused":
+      // A refusal that still carries a schema-valid object (#1137 review).
+      return result({
+        stop_reason: "refusal",
+        ...(outputSchema ? { structured_output: JSON.parse(text.slice("typed-refused ".length)) } : {}),
+      });
+    case "typed-give-up":
+      return out({
+        type: "result",
+        subtype: "error_max_structured_output_retries",
+        is_error: true,
+        stop_reason: null,
+        session_id: SESSION,
+        uuid: `r${nextRequest++}`,
+        duration_ms: 1,
+        duration_api_ms: 1,
+        num_turns: 5,
+        total_cost_usd: 0,
+        usage: {},
+        modelUsage: {},
+        permission_denials: [],
+        errors: ["SENTINEL-7c1e-cli-text"],
+      });
     case "hello":
       assistant([{ type: "thinking", thinking: "thinking about it", signature: "" }]);
       assistant([{ type: "text", text: `you said: ${text}` }]);
@@ -643,6 +677,7 @@ lines.on("line", (line) => {
       for (const [event, matchers] of Object.entries(req.hooks ?? {}))
         eventHooks[event] = (matchers ?? []).map((m) => ({ matcher: m.matcher, ids: m.hookCallbackIds ?? [] }));
       dialogKinds = req.supportedDialogKinds ?? [];
+      outputSchema = req.jsonSchema ?? (flag("--json-schema") ? JSON.parse(flag("--json-schema")) : undefined);
       // Stops reading its input once it has answered, so whatever is sent next backs up.
       if (process.env.STAND_IN_DEAF)
         setImmediate(() => {

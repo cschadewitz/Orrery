@@ -21,6 +21,11 @@ import { describeConfigOptions } from "./config-options.js";
 export interface TurnResult {
   stopReason: acp.StopReason;
   durationMs: number;
+  /**
+   * The agent's final answer for a turn that asked for a shape (`PromptOptions.outputSchema`,
+   * #1172): the text of its last message, unparsed. Absent when the turn gave none.
+   */
+  finalAnswer?: string;
 }
 
 export interface SessionUpdateEvent {
@@ -45,6 +50,11 @@ export interface PromptOptions {
    * `fileCheckpoints` takes it; any other session ignores it.
    */
   fileCheckpoint?: string;
+  /**
+   * A JSON Schema the turn's final answer must match (#1172). Only a session with
+   * `structuredOutput` takes it; the caller still checks the answer.
+   */
+  outputSchema?: Record<string, unknown>;
 }
 
 /** Which files winding back to a checkpoint would put back, as Claude Code said (#1139). */
@@ -218,6 +228,11 @@ export interface AgentSession {
    * transport that does not report it, which is treated as not accepted.
    */
   readonly promptCapabilities?: { readonly embeddedContext: boolean };
+  /**
+   * The session can ask the agent for a final answer of a given shape and returns it as
+   * `TurnResult.finalAnswer` (#1172). Absent: a prompt with `outputSchema` is refused.
+   */
+  readonly structuredOutput?: boolean;
   /**
    * The spool this session's native pre-tool hook writes tool-call telemetry to (#1000), when
    * the agent keeps it (`diagnostics.toolCalls: keep`) and the hook is installed, or the
