@@ -108,6 +108,15 @@ export function declinedWith(note: string | undefined): string {
   return `${CLAUDE_SDK_DENIALS.declined} Their note: ${cut}`;
 }
 
+/**
+ * Claude Code's sandbox asking whether a sandboxed command may reach a host off its allowlist
+ * (#1136). ORCA sets a strict allowlist, so Claude Code should never ask; if it does, the ask is
+ * denied unasked: Claude Code would keep an allowed host for the rest of its session, past any
+ * later change to ORCA's policy, so interactive host grants are held until their lifecycle and
+ * revocation are decided (#1150).
+ */
+export const CLAUDE_SANDBOX_NETWORK_ASK = "SandboxNetworkAccess";
+
 /** Tools that touch nothing outside Claude's own session state. */
 const STATE_ONLY_TOOLS: ReadonlySet<string> = new Set(["TodoWrite"]);
 
@@ -140,6 +149,8 @@ export const CLAUDE_SDK_DENIALS = {
   /** Claude's question, asked, with no answer (the run went unattended, or the ask was retired). */
   questionUnanswered: "Nobody answered the question.",
   /** Claude's plan (#1135) is longer than a person is shown whole. */
+  sandboxNetwork:
+    "ORCA allows sandboxed commands only the hosts on the agent's sandbox allowlist; this host is not on it, and nobody is asked.",
   planTooLong: `The plan is longer than ORCA shows a person whole (${CLAUDE_PLAN_REVIEW_LIMIT} characters), so nobody was asked to approve it. Keep planning, and ask again with a shorter plan.`,
 } as const;
 
@@ -576,6 +587,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       return { behavior: "deny" as const, message, ...(interrupt ? { interrupt: true } : {}), toolUseID: toolUseId };
     };
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
+    // Never a rule's or a person's to allow (#1136 review): see `CLAUDE_SANDBOX_NETWORK_ASK`.
+    if (toolName === CLAUDE_SANDBOX_NETWORK_ASK)
+      return refuse("deny:sandbox-network", CLAUDE_SDK_DENIALS.sandboxNetwork);
     const turn = o.liveTurn();
     if (!turn || ctx.signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
     if (toolName === CLAUDE_ASK_USER_QUESTION) return question(toolInput, toolUseId, turn, ctx.signal, refuse);
