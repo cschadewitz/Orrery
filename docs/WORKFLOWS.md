@@ -834,24 +834,22 @@ fix:
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
 
-## Codex goals (`goal`)
+## Codex goals (`goal`, experimental)
 
-A Codex app-server agent's step (`driver: codex-app-server`, held, #1189) works on its task as
-Codex's thread goal (#1178). ORCA sets the step's task, as its template rendered it, as the
-goal, and Codex keeps taking turns on its own, inside the step, until the model marks the goal
-done (or blocked). The step's result is the last turn's.
+A Codex app-server agent's step (`driver: codex-app-server`, held, #1189) can opt in to working
+on its task as Codex's thread goal (#1178). ORCA sets the step's task, as its template rendered
+it, as the goal, and Codex keeps taking turns on its own, inside the step, until the model marks
+the goal done (or blocked). The step's result is the last turn's.
 
 ```yaml
 build:
   type: agent
   agent: { role: coder }
   prompt: "Make the failing parser tests pass"
-  # goal: false   # one turn, as for any other agent
+  goal: true   # experimental; off unless set
 ```
 
-- On by default. Off by default for an agent that coordinates: one that fills the `coordinator`
-  or `orchestrator` role, or a step that picks its agent by one of those roles. `goal: true` or
-  `goal: false` on the step decides either way.
+- Off unless the step sets `goal: true`. Read the limits below before turning it on.
 - Each turn Codex takes on its own is the step's: its asks go through the agent's policy, the
   step's timeout covers all of them, and cancelling the step stops the turn that runs.
 - The step ends when the goal is no longer active after a turn (done, blocked, or a usage or
@@ -863,7 +861,7 @@ build:
   turn outside the step (after it ended, or beside its running turn) is interrupted and its asks
   declined, but the model may already have begun it, and any command that runs without asking
   (inside Codex's sandbox) may run before the interrupt lands. ORCA cannot stop Codex from
-  starting such a turn; set `goal: false` where that matters.
+  starting such a turn, which is why goals are experimental and off by default.
 - A task that holds a value the run protects (a sensitive launch input or a secret, #363) is not
   set as a goal; the step still clears any goal the model made.
 - Goals are a session setting (`features.goals`), so a step whose setting differs from the
@@ -886,7 +884,9 @@ usageLimits:
 
 - The question names the window, how much is left and when it resets. **Start the step now**
   (`start`) starts it; **Stop the step** (`stop`) fails it with `CANCELLED`, and it is not retried.
-  A run in pause mode parks on the question and asks once: the resumed attempt takes the answer.
+  A run in pause mode parks on the question and asks once: the resumed attempt takes the answer,
+  before it looks at the usage again (a stop holds even when the window has reset meanwhile). The
+  answer serves only the next attempt of that step, for the same agent and threshold.
   An unattended run (`humanInput: auto`) answers `start`, as it passes a gate.
 - The limits are the last ones the agent's sessions reported, kept for the agent (the Agents
   surface shows them on its card). Only the Codex app-server driver reports them today, and only

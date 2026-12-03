@@ -3083,11 +3083,10 @@ export class Orchestrator {
     // `secret` launch inputs the step hands its agent as environment variables (#363).
     const secretEnv = this.stepSecretEnv(rc, step, agent);
     const readOnly = opening.readOnly === true;
-    // Codex works on the step's task as its thread goal (#1178): the step's setting, or on unless
-    // the agent coordinates (a code review sets none). Goals are a session flag, so a pooled
-    // session serves only steps with the same setting.
-    const goals =
-      agent.driver === "codex-app-server" && !readOnly && (opening.goal ?? !coordinatesRun(agent.roles, selector));
+    // Codex works on the step's task as its thread goal (#1178): experimental, only where the
+    // step opts in (a code review sets none). Goals are a session flag, so a pooled session
+    // serves only steps with the same setting.
+    const goals = agent.driver === "codex-app-server" && !readOnly && opening.goal === true;
     // A pooled session carries the servers it was opened with, and its goal setting.
     const sessionShape = goals ? `${capabilities.key}\0goals` : capabilities.key;
     // A step that hands its agent a secret gets a process of its own, opened for that step
@@ -3795,13 +3794,4 @@ function skillBlocks(skills: DeliveredSkill[]): acp.ContentBlock[] {
       },
     })),
   );
-}
-
-/** Roles whose agent runs the work rather than doing it: their Codex steps set no goal by default (#1178). */
-const COORDINATING_ROLES: ReadonlySet<string> = new Set(["coordinator", "orchestrator"]);
-
-/** Whether the step's agent coordinates (#1178): it fills a coordinating role, or was chosen by one. */
-export function coordinatesRun(roles: readonly string[], selector: AgentSelector): boolean {
-  if (typeof selector === "object" && "role" in selector && COORDINATING_ROLES.has(selector.role)) return true;
-  return roles.some((r) => COORDINATING_ROLES.has(r));
 }

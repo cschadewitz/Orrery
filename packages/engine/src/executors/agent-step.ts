@@ -51,7 +51,7 @@ export interface AgentTurnSpec {
   vars: Record<string, unknown>;
   /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
   output?: StepOutput;
-  /** Whether Codex works on the step's task as its thread goal (#1178); absent, ORCA decides by role. */
+  /** Codex works on the step's task as its thread goal (#1178, experimental); off unless true. */
   goal?: boolean;
 }
 

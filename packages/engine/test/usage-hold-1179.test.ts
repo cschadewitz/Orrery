@@ -10,6 +10,8 @@ import { AgentRegistry, type AgentSession, type AgentUsageLimits, type OpenSessi
 import { FakeClock, parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
 import { memoryStores } from "@orca/store";
+import { heldAttemptAnswer } from "../src/executors/usage-hold.js";
+import type { StepContext } from "../src/executors/types.js";
 
 const NOW = Date.parse("2026-12-03T10:00:00.000Z");
 
@@ -131,6 +133,19 @@ describe("a workflow's usage hold (#1179)", () => {
     expect(attempts.filter((s) => s.status === "failed")).toHaveLength(1);
   });
 
+  it("keeps a person's stop when the window has reset by the time the run resumes", async () => {
+    const { orchestrator, prompts, agents } = setup(HOLD, limits(95));
+    const { run } = await orchestrator.startAndRun({ workflowId: "held" });
+    const state = await orchestrator.getState(run.id);
+    const [request] = Object.values(state.humanInputs).filter((h) => h.answer === undefined);
+    await orchestrator.answer(request!.id, "stop", run.id);
+    // The login has plenty left again before the run resumes: the person's stop still holds.
+    agents.health.recordUsageLimits("codex", limits(5));
+    const resumed = await orchestrator.resume(run.id);
+    expect(resumed.run.status).toBe("failed");
+    expect(prompts).toEqual(["first"]);
+  });
+
   it("holds a code review step too, before its session opens", async () => {
     const { orchestrator, prompts } = setup(HOLD, limits(90), true, "review: { target: uncommitted-changes }");
     const { run } = await orchestrator.startAndRun({ workflowId: "held" });
@@ -151,5 +166,75 @@ describe("a workflow's usage hold (#1179)", () => {
     const { run } = await orchestrator.startAndRun({ workflowId: "held" });
     expect(run.status, JSON.stringify(run.error)).toBe("completed");
     expect(prompts).toEqual(["first", "second"]);
+  });
+});
+
+describe("which recorded answer a held step's attempt takes (#1179)", () => {
+  const HOLD_CTX = { usageHold: { agentId: "codex", holdBelowPercentLeft: 20 } };
+  type Step = { id: string; nodeId: string; attempt: number; status: string };
+  const ctx = (
+    order: Step[],
+    current: string,
+    inputs: { stepRunId: string; answer?: string; context: Record<string, unknown> }[],
+  ) =>
+    ({
+      nodeId: order.find((s) => s.id === current)!.nodeId,
+      step: order.find((s) => s.id === current)!,
+      run: {
+        state: {
+          stepOrder: order.map((s) => s.id),
+          steps: Object.fromEntries(order.map((s) => [s.id, s])),
+          humanInputs: Object.fromEntries(inputs.map((h, i) => [`h${i}`, h])),
+        },
+      },
+    }) as unknown as StepContext;
+
+  it("finds this node's previous attempt across another node's steps in between", () => {
+    const order: Step[] = [
+      { id: "a1", nodeId: "second", attempt: 1, status: "cancelled" },
+      { id: "b1", nodeId: "other", attempt: 1, status: "cancelled" },
+      { id: "b2", nodeId: "other", attempt: 2, status: "running" },
+      { id: "a2", nodeId: "second", attempt: 2, status: "running" },
+    ];
+    const answers = [
+      { stepRunId: "b1", answer: "start", context: HOLD_CTX },
+      { stepRunId: "a1", answer: "stop", context: HOLD_CTX },
+    ];
+    expect(heldAttemptAnswer(ctx(order, "a2", answers), "codex", 20)).toBe("stop");
+    expect(heldAttemptAnswer(ctx(order, "b2", answers), "codex", 20)).toBe("start");
+  });
+
+  it("takes no answer of another hold, an earlier attempt, or an attempt that was not cancelled", () => {
+    const at = (prevStatus: string, attempts: [number, number]) => [
+      { id: "a1", nodeId: "second", attempt: attempts[0], status: prevStatus },
+      { id: "a2", nodeId: "second", attempt: attempts[1], status: "running" },
+    ];
+    const start = [{ stepRunId: "a1", answer: "start", context: HOLD_CTX }];
+    expect(heldAttemptAnswer(ctx(at("cancelled", [1, 2]), "a2", start), "codex", 20)).toBe("start");
+    // another agent or threshold
+    expect(heldAttemptAnswer(ctx(at("cancelled", [1, 2]), "a2", start), "other", 20)).toBeUndefined();
+    expect(heldAttemptAnswer(ctx(at("cancelled", [1, 2]), "a2", start), "codex", 30)).toBeUndefined();
+    // not the attempt right before (a later visit), or one that ran and failed
+    expect(heldAttemptAnswer(ctx(at("cancelled", [1, 1]), "a2", start), "codex", 20)).toBeUndefined();
+    expect(heldAttemptAnswer(ctx(at("failed", [1, 2]), "a2", start), "codex", 20)).toBeUndefined();
+    // a permission answer of that attempt is no answer to the hold
+    expect(
+      heldAttemptAnswer(
+        ctx(at("cancelled", [1, 2]), "a2", [{ stepRunId: "a1", answer: "start", context: {} }]),
+        "codex",
+        20,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("uses a start at most once: the attempt after the one that started takes nothing", () => {
+    const order: Step[] = [
+      { id: "a1", nodeId: "second", attempt: 1, status: "cancelled" },
+      { id: "a2", nodeId: "second", attempt: 2, status: "cancelled" },
+      { id: "a3", nodeId: "second", attempt: 3, status: "running" },
+    ];
+    const start = [{ stepRunId: "a1", answer: "start", context: HOLD_CTX }];
+    expect(heldAttemptAnswer(ctx(order, "a2", start), "codex", 20)).toBe("start");
+    expect(heldAttemptAnswer(ctx(order, "a3", start), "codex", 20)).toBeUndefined();
   });
 });

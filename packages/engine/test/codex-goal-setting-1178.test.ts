@@ -1,13 +1,12 @@
 /**
- * The step setting for Codex goals (#1178): an agent step of a `codex-app-server` agent opens its
- * session with goals on, unless the step sets `goal: false` or its agent coordinates (fills the
- * `coordinator` or `orchestrator` role, or was chosen by one); a step can turn them on for such an
- * agent. Goals are a session flag, so a pooled session serves only steps with the same setting.
+ * The step setting for Codex goals (#1178, experimental): an agent step of a `codex-app-server`
+ * agent opens its session with goals on only when the step sets `goal: true`, whatever the agent's
+ * roles. Goals are a session flag, so a pooled session serves only steps with the same setting.
  */
 import { describe, expect, it } from "vitest";
 import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orca/agents";
 import { parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { coordinatesRun, LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
+import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
 import { memoryStores } from "@orca/store";
 
 const workflow = `
@@ -77,30 +76,18 @@ function setup() {
 }
 
 describe("the Codex goal setting (#1178)", () => {
-  it("is on for agent steps, off for coordinating agents, and the step's own setting wins", async () => {
+  it("is off unless the step sets goal: true, and a pooled session serves only its own setting", async () => {
     const { orchestrator, opened } = setup();
     const { run } = await orchestrator.startAndRun({ workflowId: "goals" });
     expect(run.status, JSON.stringify(run.error)).toBe("completed");
     expect(opened).toEqual([
-      { agent: "builder", goals: true },
-      // chosen by the orchestrator role
-      { agent: "planner", goals: false },
-      // fills the coordinator role
-      { agent: "lead", goals: false },
-      // turned on by the step: the pooled goals-off session does not serve it
-      { agent: "lead", goals: true },
-      // turned off by the step
+      // no setting: off
       { agent: "builder", goals: false },
-      // back on: a new session, since the pooled one runs with goals off
-      { agent: "builder", goals: true },
+      { agent: "planner", goals: false },
+      { agent: "lead", goals: false },
+      // opted in: the pooled goals-off session does not serve it
+      { agent: "lead", goals: true },
+      // goal: false and the next step without a setting share the pooled builder session
     ]);
-  });
-
-  it("names a coordinating agent by its roles or the role that chose it", () => {
-    expect(coordinatesRun(["coder"], "builder")).toBe(false);
-    expect(coordinatesRun(["coder", "orchestrator"], "builder")).toBe(true);
-    expect(coordinatesRun(["coordinator"], { id: "lead" })).toBe(true);
-    expect(coordinatesRun(["coder"], { role: "orchestrator" })).toBe(true);
-    expect(coordinatesRun(["coder"], { role: "coder" })).toBe(false);
   });
 });

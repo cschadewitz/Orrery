@@ -87,13 +87,13 @@ signed in.
   a window is below it, until the person says to start
   ([WORKFLOWS.md](../WORKFLOWS.md#usage-holds-usagelimits)).
 
-- **The step's task as Codex's goal** (#1178). Codex 0.171.0 keeps a goal on a thread and, while
-  it is active, takes turns on its own until the model marks it done. A step sets its task as
+- **The step's task as Codex's goal** (#1178, experimental, off unless a step sets
+  `goal: true`). Codex 0.171.0 keeps a goal on a thread and, while it is active, takes turns on
+  its own until the model marks it done. A step that opts in sets its task as
   the goal (`thread/goal/set`, active) and takes each turn Codex starts on its own as the step's
   next, until the goal is no longer active; then ORCA pauses and clears it (`thread/goal/clear`)
-  and waits for Codex to confirm both. Goal changes show in the step's output. Coordinating
-  agents' steps, and any step with `goal: false`, run with goals off
-  ([WORKFLOWS.md](../WORKFLOWS.md#codex-goals-goal)). ORCA starts Codex with `features.goals`
+  and waits for Codex to confirm both. Goal changes show in the step's output
+  ([WORKFLOWS.md](../WORKFLOWS.md#codex-goals-goal-experimental)). ORCA starts Codex with `features.goals`
   set to the step's choice and refuses a session whose Codex reports otherwise. A turn Codex
   starts that is not the running step's is interrupted and its asks declined, and with goals on,
   a turn after the step ended, or a goal not confirmed cleared, stops the session. This reacts

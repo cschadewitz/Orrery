@@ -137,7 +137,7 @@ export interface StepContext {
   /**
    * Obtain an ACP session for an agent (honours sessionMode). `readOnly` (#1176): a session of
    * the step's own that cannot write, for a code review step; refused by a factory that has none.
-   * `goal` (#1178): the step's own goal setting; absent, ORCA decides by the agent's roles.
+   * `goal` (#1178, experimental): the step opts in to a Codex thread goal; off unless true.
    */
   openSession(
     selector: import("@orca/core").AgentSelector,
