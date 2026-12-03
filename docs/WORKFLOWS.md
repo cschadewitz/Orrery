@@ -663,6 +663,14 @@ answer (it timed out, or the connection ended) may have reached the turn, so the
 again; it stays in the run log beside the answer, and the session logs the miss. A note beside an
 allow is not sent. Only a live answer carries a note to the session.
 
+A person can also send guidance into a Codex turn while it runs (#1174; the session's
+`steer`): the words go in with `turn/steer`, bound to the running turn's id, as "A person sent
+you this guidance while you work: …". A steer sent before `turn/start` has answered waits for
+the turn's id. With no turn running, a cancelled or code review turn, or a steer Codex refuses,
+the words go ahead of the next prompt the same way a decline note does, and a steer with no
+usable answer is not sent again. Empty guidance, and guidance to a closed or stopped session, is
+refused.
+
 When the app-server exits under a session, the running turn fails, an ask it raised is never
 answered, and the next prompt starts a new app-server on the same thread (`thread/resume`, held
 to the same checks of the thread and of Codex's config as the open; a config that no longer
