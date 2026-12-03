@@ -113,7 +113,9 @@ import {
   MemoryLevelParamsSchema,
   MemoryListParamsSchema,
   MemorySupersedeParamsSchema,
+  REMOTES_BINDING_METHOD,
   REMOTES_LIST_METHOD,
+  RemotesBindingParamsSchema,
   RemotesEnrollParamsSchema,
   RemotesListParamsSchema,
 } from "@orca/protocol";
@@ -1063,6 +1065,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   if (ctx.remotes) {
     const remotes = ctx.remotes;
     table[REMOTES_LIST_METHOD] = { params: RemotesListParamsSchema, handle: async () => remotes.list() };
+    table[REMOTES_BINDING_METHOD] = {
+      params: RemotesBindingParamsSchema,
+      handle: async (p: z.infer<typeof RemotesBindingParamsSchema>) => remotes.binding(p),
+    };
     table[REMOTES_ENROLL_METHOD] = {
       params: RemotesEnrollParamsSchema,
       handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),

@@ -270,7 +270,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `memory.undo` (`memory.write`): admission's digest and a person's answers to proposals. Behind
  * `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 17 };
+/**
+ * 2.18 (#1229) adds `remotes.binding` (a read under `config.read`): one remote as the operator
+ * reviews it, with a sha256 binding over its `remotes[]` entry, resolved credential file and
+ * credential id, enrollment record and pinned keys. `remotes.enroll` takes an optional `expect`
+ * with that binding and refuses a mismatch (`DELEGATION_REFUSED`, reason `remote-changed`) before
+ * any credential is read, saved or issued and before any tunnel opens. A 2.17 client never calls
+ * the new method, and the app sends `expect` only to a daemon whose `hello.methods` lists
+ * `remotes.binding`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 18 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

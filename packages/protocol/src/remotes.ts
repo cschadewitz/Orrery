@@ -20,6 +20,22 @@ import { z } from "zod";
 
 export const REMOTES_LIST_METHOD = "remotes.list";
 export const REMOTES_ENROLL_METHOD = "remotes.enroll";
+/**
+ * `remotes.binding` (#1229, `config.read`): one remote as the daemon resolves it now, with an
+ * opaque `binding` over everything an enrollment of it would use (the whole `remotes[]` entry,
+ * its credential file and the public id of the credential on file there or in its enrollment,
+ * the enrollment record and the pins). `remotes.enroll` with that `expect` refuses, before any
+ * host is contacted or credential read, saved or issued, when the remote no longer resolves to
+ * the same binding: what the person reviewed is what is enrolled. A new method name in
+ * `hello.methods`: the app sends `expect` only to a daemon that lists it.
+ */
+export const REMOTES_BINDING_METHOD = "remotes.binding";
+
+export const RemotesBindingParamsSchema = z.object({ id: z.string().min(1).max(200) }).strict();
+export type RemotesBindingParams = z.infer<typeof RemotesBindingParamsSchema>;
+
+/** `sha256:` and 64 hex digits. Says nothing a person reads; only compared. */
+const Binding = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
 export const RemotesListParamsSchema = z.object({}).strict();
 export type RemotesListParams = z.infer<typeof RemotesListParamsSchema>;
@@ -104,6 +120,13 @@ export const RemotesEnrollParamsSchema = z
     credential: z.string().max(4096).optional(),
     /** Have the remote issue a new credential even when the one issued earlier still serves. */
     rotate: z.boolean().optional(),
+    /**
+     * The `binding` `remotes.binding` answered for the remote the person reviewed (#1229). When
+     * the remote now resolves to another binding, enrollment refuses (`DELEGATION_REFUSED`,
+     * `details.reason` `remote-changed`) with nothing contacted, saved or issued. Sent only to
+     * a daemon that lists `remotes.binding`.
+     */
+    expect: Binding.optional(),
   })
   .strict()
   .refine((p) => !(p.credential !== undefined && p.rotate), {
@@ -120,3 +143,18 @@ export const RemotesEnrollResultSchema = z
   })
   .strict();
 export type RemotesEnrollResult = z.infer<typeof RemotesEnrollResultSchema>;
+
+export const RemotesBindingResultSchema = z
+  .object({
+    remote: RemoteViewSchema,
+    binding: Binding,
+  })
+  .strict();
+export type RemotesBindingResult = z.infer<typeof RemotesBindingResultSchema>;
+
+/**
+ * The field edits that put a remote, and its pool membership, into a config document (#1233,
+ * #1229): `@orca/core`'s planner, re-exported here for the app's renderer, which may not import
+ * core (ADR 0008). The same edits the CLI and the daemon plan.
+ */
+export { withRemote, remoteIdFor, type RemoteConfigEdit, type RemoteConfigPlan } from "@orca/core/schemas";

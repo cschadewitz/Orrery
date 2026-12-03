@@ -279,6 +279,8 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // credential ids and pinned fingerprints, never a token; enrolling pins host keys and saves or
   // has the remote issue a credential beside the config, which is a configuration write.
   "remotes.list": { permission: "config.read", resource: "none" },
+  // One remote with the binding an enrollment of it is checked against (#1229): no token either.
+  "remotes.binding": { permission: "config.read", resource: "none" },
   "remotes.enroll": {
     permission: "config.write",
     additionalPermissions: ["config.read"],
