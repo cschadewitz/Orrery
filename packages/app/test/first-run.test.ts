@@ -390,6 +390,8 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
         unknown
       >;
       expect(config.agents).toEqual([{ id: "claude", driver: "claude-agent-sdk" }]);
+      // Picking the experimental route, after its warning, is the owner's opt-in (#1132).
+      expect(config.experimental).toEqual({ "claude-agent-sdk": true });
       expect((await new FirstRunSetup(f.deps).status()).state).toBe("prepared");
       await expect(readFile(ran)).rejects.toThrow();
       // The marker can fire: run under the same PATH, the fake leaves it.
@@ -414,6 +416,7 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
         unknown
       >;
       expect(config.agents).toEqual([{ id: "claude", command: "claude-agent-acp" }]);
+      expect(config.experimental).toBeUndefined();
     });
     it("refuses the SDK driver when claude is gone by the time setup writes", async () => {
       const f = await rig();

@@ -278,6 +278,9 @@ export class FirstRunSetup {
         version: 1,
         storeDir: ".orca",
         agents: FIRST_RUN_AGENTS[agent],
+        // The Claude Agent SDK route is experimental and off by default (#1132): choosing it here,
+        // after first run shows its warning, is the owner's opt-in.
+        ...(agent === "claude-sdk" ? { experimental: { "claude-agent-sdk": true } } : {}),
         roles: {},
         plugins: [],
         hosts: [{ id: "local", type: "local" }],

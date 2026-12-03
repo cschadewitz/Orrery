@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { CHROME_GLYPHS } from "@orca/design";
+import { featureWarning } from "@orca/protocol";
 import type { OrcaBridge, WorkspaceSnapshot } from "../../../src/bridge.js";
 import type { FirstRunAgentChoice, FirstRunBridge, FirstRunStatus } from "../../../src/first-run-contract.js";
 import { AgentPreflightReview } from "./agent-preflight-review.js";
@@ -484,7 +485,7 @@ const AGENT_CHOICES: Record<FirstRunAgentChoice, { label: string; note: string }
   },
   "claude-sdk": {
     label: "Claude through the Claude Agent SDK (experimental)",
-    note: "Runs your own claude, found on PATH here, with your own sign-in: bring your own Claude subscription or API key, one subscription per person. ORCA never signs you in and does not check the sign-in now; a session refuses a claude that is not signed in. Work through the SDK draws from your plan's usage limits.",
+    note: `${featureWarning("claude-agent-sdk")} Choosing it turns on the experimental claude-agent-sdk feature. Runs your own claude, found on PATH here, with your own sign-in: bring your own Claude subscription or API key, one subscription per person. ORCA never signs you in and does not check the sign-in now; a session refuses a claude that is not signed in. Work through the SDK draws from your plan's usage limits.`,
   },
   none: {
     label: "No agent yet",

@@ -1,6 +1,15 @@
 // The feature flag registry (packages/core/src/features.ts, docs/WORKSTREAMS.md).
 import { describe, expect, it } from "vitest";
-import { FEATURES, featureRegistry, type FeatureFlag } from "../src/features.js";
+import {
+  FEATURES,
+  experimentalOptIns,
+  experimentalWarningsTurnedOn,
+  featureEnabled,
+  featureRegistry,
+  featureWarning,
+  type FeatureFlag,
+} from "../src/features.js";
+import { parseOrcaConfig } from "../src/config.js";
 
 const planner: FeatureFlag = { name: "planner-v2", stage: "incubating", issue: 1, summary: "the new planner" };
 const flags: FeatureFlag[] = [
@@ -54,5 +63,48 @@ describe("the feature flag registry", () => {
   it("holds a well-formed product list, with no incubating flag on by default", () => {
     const product = featureRegistry(FEATURES);
     for (const flag of product.atStage("incubating")) expect(product.enabled(flag.name, { env: {} })).toBe(false);
+  });
+
+  it("keeps the Claude Agent SDK and Codex app-server routes experimental and off by default (#1132, #1168)", () => {
+    for (const name of ["claude-agent-sdk", "codex-app-server"]) {
+      expect(FEATURES.find((flag) => flag.name === name)?.stage).toBe("experimental");
+      expect(featureEnabled(name, { env: {} })).toBe(false);
+      expect(featureEnabled(name, { env: { ORCA_INCUBATING: "all" } })).toBe(false);
+      expect(featureEnabled(name, { env: {}, optIns: { [name]: true } })).toBe(true);
+    }
+    expect(featureWarning("claude-agent-sdk")).toBe(
+      "The Claude Agent SDK integration is not officially approved by Anthropic. Use it at your own risk.",
+    );
+    expect(featureWarning("codex-app-server")).toBe("");
+  });
+});
+
+describe("experimental opt-ins in the configuration", () => {
+  it("reads only true values under the experimental section", () => {
+    expect(experimentalOptIns({ experimental: { "claude-agent-sdk": true, "codex-app-server": false } })).toEqual({
+      "claude-agent-sdk": true,
+    });
+    expect(experimentalOptIns({})).toEqual({});
+    expect(experimentalOptIns(undefined)).toEqual({});
+    expect(experimentalOptIns({ experimental: ["claude-agent-sdk"] })).toEqual({});
+    expect(experimentalOptIns({ experimental: { "claude-agent-sdk": "yes" } })).toEqual({});
+  });
+
+  it("names the warned flags a change turns on, and nothing already on or without a warning", () => {
+    const on = { experimental: { "claude-agent-sdk": true, "codex-app-server": true } };
+    expect(experimentalWarningsTurnedOn({}, on).map((flag) => flag.name)).toEqual(["claude-agent-sdk"]);
+    expect(experimentalWarningsTurnedOn(on, on)).toEqual([]);
+    expect(experimentalWarningsTurnedOn(on, {})).toEqual([]);
+    expect(experimentalWarningsTurnedOn(undefined, { experimental: { "codex-app-server": true } })).toEqual([]);
+  });
+
+  it("accepts experimental flags in orca.config.yaml and refuses incubating or unknown names", () => {
+    expect(parseOrcaConfig({ experimental: { "claude-agent-sdk": true } }).experimental).toEqual({
+      "claude-agent-sdk": true,
+    });
+    expect(parseOrcaConfig({}).experimental).toBeUndefined();
+    expect(() => parseOrcaConfig({ experimental: { "project-memory": true } })).toThrow(/incubating, not experimental/);
+    expect(() => parseOrcaConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
+    expect(() => parseOrcaConfig({ experimental: { "claude-agent-sdk": "yes" } })).toThrow();
   });
 });

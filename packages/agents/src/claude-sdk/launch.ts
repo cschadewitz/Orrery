@@ -27,11 +27,35 @@ import { spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, resolve as resolvePath, sep } from "node:path";
-import { CLAUDE_SDK_DEFAULT_COMMAND, OrcaError, isSecretRef, literalEnv, type AgentSpec } from "@orca/core";
+import {
+  CLAUDE_SDK_DEFAULT_COMMAND,
+  OrcaError,
+  featureWarning,
+  isSecretRef,
+  literalEnv,
+  type AgentSpec,
+} from "@orca/core";
 
 /** True for an agent ORCA drives through the Claude Agent SDK rather than ACP. */
 export function claudeSdkRequested(agent: Pick<AgentSpec, "type" | "driver">): boolean {
   return agent.type === "acp" && agent.driver === "claude-agent-sdk";
+}
+
+/** The experimental flag the Claude Agent SDK route sits behind (packages/core/src/features.ts). */
+export const CLAUDE_SDK_FLAG = "claude-agent-sdk";
+
+/**
+ * The refusal for a `driver: claude-agent-sdk` agent while the experimental `claude-agent-sdk`
+ * flag is off (the default): nothing is looked up, started or read before it.
+ */
+export function claudeSdkNotEnabled(agentId: string): OrcaError {
+  return new OrcaError(
+    "NOT_SUPPORTED",
+    `agent ${agentId} has driver: claude-agent-sdk, which is experimental and off. ` +
+      `To turn it on, set experimental: { ${CLAUDE_SDK_FLAG}: true } in orca.config.yaml. ` +
+      featureWarning(CLAUDE_SDK_FLAG),
+    { agentId, feature: CLAUDE_SDK_FLAG },
+  );
 }
 
 /** The refusal for a `driver: claude-agent-sdk` agent that reached the ACP session opener. */

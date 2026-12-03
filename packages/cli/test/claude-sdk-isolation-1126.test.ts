@@ -46,8 +46,9 @@ afterEach(async () => {
 });
 
 const factory = () =>
-  makeSessionFactory({ configDir: join(dir, "orca"), storeDir: ".orca" }, () =>
-    Promise.reject(new Error("ACP opened")),
+  makeSessionFactory(
+    { configDir: join(dir, "orca"), storeDir: ".orca", experimental: () => ({ "claude-agent-sdk": true }) },
+    () => Promise.reject(new Error("ACP opened")),
   );
 const agent = () =>
   AgentSpecSchema.parse({
