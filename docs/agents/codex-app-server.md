@@ -88,6 +88,14 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
+- **Command steps** (#1180). A step with `command` runs one command with Codex's `command/exec`,
+  in the sandbox ORCA checked when the thread started, without a model turn. It is sent only on
+  an explicit allow (a rule you wrote, or a person's one-time allow); a deny wins, and a default
+  or a judge alone sends nothing. Its exit code and output are recorded as an artifact. A
+  command the step stops is terminated; unless Codex answers with the command's final result
+  within the cancel grace, ORCA runs nothing further on that session. On the exec gate route a
+  command step is refused, since `command/exec` runs on Codex's own executor, not the gate.
+  See [WORKFLOWS.md](../WORKFLOWS.md#command-steps-command).
 - **Codex's questions and MCP servers' forms reach a person** (#1170). Codex's
   `request_user_input` and a form one of the agent's MCP servers asks for during a call are shown
   as a question card, as on the ACP route ([agent questions](../agent-questions.md)). Where

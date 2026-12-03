@@ -879,6 +879,43 @@ fix:
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
 
+## Command steps (`command`)
+
+An agent step can run one command in the agent's own sandbox, without a model turn (#1180):
+install, build, test or verify, under the same sandbox the agent's commands run in. ORCA's
+permission rules decide the command first, as they would the agent's own command (matched by
+`kind: execute` and its command line as the title). It runs only on an explicit allow: a rule
+you wrote in the config or recorded in the permission sidecar, or a person's one-time allow. A
+deny always wins. When the rules say ask, or the only allow is the policy's `default`, a
+built-in default rule or a judge's recommendation, a person is asked; with nobody to ask, the
+command does not run. ORCA records
+`{ exitCode, stdout, stderr }` as an `application/json` artifact of `command.kind` (default
+`command`) named `command.name` (default: the node id), which the next step reads as
+`inputs.<name>.data.exitCode` and so on.
+
+```yaml
+test:
+  type: agent
+  agent: { role: coder }
+  command: { run: [pnpm, test] }      # argv: no shell unless you name one, e.g. [sh, -c, "..."]
+```
+
+- `run` is an argv vector, taken literally: no templating, and no shell unless it names one.
+- A command that is not allowed fails the step with `COMMAND_DENIED`, before it runs. One that
+  exits non-zero fails the step with `COMMAND_FAILED`, after its output is recorded. Neither is
+  run again: the command may have changed the workspace.
+- A command step sets no `prompt` or `template`, `inputs`, `produces`, `output` or `review`, and
+  needs `completion.mode: turn-end`. `completion.timeoutMs` (or the agent's `turnTimeoutMs`)
+  bounds it, and a cancelled step stops it. The stopped step's `agent.turn.completed` says
+  `cancelled` when the agent confirmed the command ended, or `cancelled:unconfirmed` when it may
+  still be running, in which case nothing more runs on that session.
+- Each stream keeps at most 1 MiB. A secret value the run's sessions read is redacted before the
+  output is stored.
+- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one, with
+  Codex's `command/exec` in the sandbox ORCA checked when the thread started. On any other agent,
+  and on the exec gate route (`codexExecGate`, #1171), where `command/exec` would bypass ORCA's
+  gate, the step fails with `NOT_SUPPORTED` before anything runs.
+
 ## Usage holds (`usageLimits`)
 
 A workflow can hold an agent step before it starts while its agent's login is low on usage

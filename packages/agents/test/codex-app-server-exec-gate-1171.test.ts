@@ -436,6 +436,20 @@ describe("a session on the gate", () => {
     expect(s.spawned).not.toHaveBeenCalled();
   });
 
+  it("refuses a command step (#1180): command/exec would run on Codex's own executor, not the gate", async () => {
+    const s = scriptedHost({ ...BASE, "command/exec": () => ({ exitCode: 0, stdout: "", stderr: "" }) });
+    const askPermission = vi.fn(async () => "accept");
+    const session = await open(s.host, { askPermission });
+    await expect(session.runCommand!(["true"])).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      details: { reason: "codex-gate-command" },
+    });
+    // Refused before ORCA's policy is asked and before anything reaches Codex.
+    expect(askPermission).not.toHaveBeenCalled();
+    expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+    await session.close();
+  });
+
   it("refuses the route on an SSH host (#1166): the gate listens on this machine's loopback", async () => {
     const ssh = new SshHost(
       HostSpecSchema.parse({

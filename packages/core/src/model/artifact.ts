@@ -155,6 +155,24 @@ export const StepReviewSchema = z.discriminatedUnion("target", [
 ]);
 export type StepReview = z.infer<typeof StepReviewSchema>;
 
+/**
+ * A command step (#1180): the agent's own sandbox runs `run` (an argv vector, no shell unless
+ * it names one) without a model turn, once ORCA's policy allows it as it would the agent's
+ * command. The engine records `{ exitCode, stdout, stderr }` as an artifact of `kind` (default
+ * `command`), named `name` (default: the node id), with media type `application/json`; a
+ * command that exits non-zero fails the step after that. Only drivers that run one take it
+ * (`codex-app-server`).
+ */
+export const StepCommandSchema = z.object({
+  run: z
+    .array(z.string())
+    .min(1)
+    .refine((argv) => argv[0] !== "", "the command's first word is the program to run"),
+  kind: ArtifactKindSchema.default("command"),
+  name: z.string().min(1).optional(),
+});
+export type StepCommand = z.infer<typeof StepCommandSchema>;
+
 /** Why `schema` cannot be a step's output schema, or undefined when it can. */
 export function stepOutputSchemaProblem(schema: Record<string, unknown>): string | undefined {
   if (schema.type !== "object") return "the output schema's root must be 'type: object'";
