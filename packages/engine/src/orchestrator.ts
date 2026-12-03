@@ -3072,7 +3072,7 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
-    opening: { readOnly?: boolean; goal?: boolean } = {},
+    opening: { readOnly?: boolean } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
@@ -3086,18 +3086,14 @@ export class Orchestrator {
     const capabilities = this.stepCapabilities(rc, step, agent);
     // `secret` launch inputs the step hands its agent as environment variables (#363).
     const secretEnv = this.stepSecretEnv(rc, step, agent);
-    const readOnly = opening.readOnly === true;
-    // Codex works on the step's task as its thread goal (#1178): experimental, only where the
-    // step opts in (a code review sets none). Goals are a session flag, so a pooled session
-    // serves only steps with the same setting.
-    const goals = agent.driver === "codex-app-server" && !readOnly && opening.goal === true;
-    // A pooled session carries the servers it was opened with, and its goal setting.
-    const sessionShape = goals ? `${capabilities.key}\0goals` : capabilities.key;
+    // A pooled session carries the servers it was opened with.
+    const sessionShape = capabilities.key;
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
     // takes a pooled session nor leaves its own in the pool for the next step.
     // A code review step's session cannot write (#1176): it is opened for the step alone, so
     // no pooled writable session runs the review, and the read-only one serves no later step.
+    const readOnly = opening.readOnly === true;
     const pooling = agent.sessionMode === "per-run" && !secretEnv && !readOnly;
     // Asked at every open, pooled or not: a revoked grant stops the next step (#337).
     const delivered = await this.deliverCatalog(rc, step, agent, host, capabilities);
@@ -3238,7 +3234,6 @@ export class Orchestrator {
             }
           : {}),
         ...(readOnly ? { readOnly: true } : {}),
-        ...(goals ? { goals: true } : {}),
         origin: this.sessionOrigin(rc),
         cwd: rc.workspace.cwd,
         logger: rc.logger,

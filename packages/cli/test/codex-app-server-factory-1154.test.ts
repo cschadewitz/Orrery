@@ -254,7 +254,6 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));
-    // goals are off unless the step opts in (#1178)
     expect(mapped!.thread).toEqual({ approvalPolicy: "on-request", sandbox: "workspace-write" });
   });
 });

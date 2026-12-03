@@ -164,6 +164,7 @@ import {
   type CodeReviewTarget,
   type PromptOptions,
   type SessionUpdateEvent,
+  type SteerResult,
   type TurnDeliverable,
   type TurnResult,
 } from "./session.js";
@@ -245,8 +246,6 @@ export interface OpenCodexAppServerSessionOptions {
   requestTimeoutMs?: number;
   /** Overrides `agent.cancelGraceMs`. */
   cancelGraceMs?: number;
-  /** Overrides `CODEX_GOAL_CONTINUE_MS` (#1178). */
-  goalContinueMs?: number;
   /** Called once with the token usage Codex last reported, whenever it changes. */
   onTokenUsage?: (usage: ThreadTokenUsage) => void;
   /**
@@ -440,8 +439,6 @@ export const CODEX_SESSION_METHODS = [
   "hooks/list",
   "account/rateLimits/read",
   "mcpServerStatus/list",
-  "thread/goal/set",
-  "thread/goal/clear",
 ] as const;
 
 /** The notifications the session reads; anything else Codex sends is ignored. */
@@ -459,8 +456,6 @@ const HANDLED_NOTIFICATIONS = new Set([
   "account/rateLimits/updated",
   "thread/environment/connected",
   "mcpServer/startupStatus/updated",
-  "thread/goal/updated",
-  "thread/goal/cleared",
 ]);
 
 /** What ORCA takes from a subagent's thread (#1183): its turns and items, never its message deltas or plan. */
@@ -896,101 +891,11 @@ export function codexTokenUsageProblem(usage: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * A thread goal reported while ORCA runs Codex with goals turned off (#1178): Codex did not keep
- * to the session's flags, and an active goal has Codex start turns of its own, so the session ends.
- */
-const GOALS_NOT_OFF = "a thread goal, although ORCA runs Codex with goals turned off";
-
-/** The statuses a Codex thread goal can have (#1178). */
-const GOAL_STATUSES: ReadonlySet<string> = new Set([
-  "active",
-  "paused",
-  "blocked",
-  "usageLimited",
-  "budgetLimited",
-  "complete",
-]);
-
-/** The longest goal objective Codex 0.171.0 accepts. */
-export const CODEX_GOAL_MAX_CHARS = 4000;
-
-/**
- * How long a step whose goal is still active waits for Codex to take its next turn (#1178).
- * Codex 0.171.0 starts it within milliseconds of the last; past this the step ends, and a turn
- * Codex starts after that is not the step's.
- */
-export const CODEX_GOAL_CONTINUE_MS = 10_000;
-
-/** A thread goal as ORCA reads it from Codex (#1178). */
-export interface CodexGoal {
-  objective: string;
-  status: string;
-}
-
-/** What is wrong with a `ThreadGoal` Codex sent, for the fields ORCA reads; undefined when nothing is. */
-export function codexGoalProblem(goal: unknown): string | undefined {
-  if (!isObject(goal) || typeof goal.objective !== "string" || typeof goal.status !== "string")
-    return "a goal without its objective and status";
-  if (!GOAL_STATUSES.has(goal.status)) return "a goal with an unknown status";
-  return undefined;
-}
-
-/**
- * The goal objective for a step's task (#1178): the task as its template rendered it, trimmed,
- * and cut to what Codex accepts. Undefined for an empty task, which sets no goal.
- */
-export function codexGoalObjective(task: string): string | undefined {
-  const t = task.trim();
-  if (!t) return undefined;
-  return t.length > CODEX_GOAL_MAX_CHARS ? `${t.slice(0, CODEX_GOAL_MAX_CHARS - 1)}\u2026` : t;
-}
-
-/**
- * A goal change as a line of the run (#1178): what Codex holds as its goal, never a change to
- * ORCA's plan. `null` is a cleared goal.
- */
-export function codexGoalEvent(sessionId: string, goal: CodexGoal | null, at: number): SessionUpdateEvent {
-  const text = goal ? `Codex goal (${goal.status}): ${goal.objective}\n` : "Codex goal cleared\n";
-  return {
-    sessionId,
-    // An ACP client upstream sees it as the agent's thinking; ORCA records it as a goal line.
-    raw: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } },
-    summary: { kind: "goal_update", title: "Codex goal", text },
-    at,
-  };
-}
-
-/** How a turn Codex started on its own and ORCA stopped is held among the unsettled work (#1178). */
-const ownTurnKey = (turnId: string) => `${turnId}\0(turn of Codex's own)`;
-
 interface ActiveTurn {
   /** Codex's turn id, once `turn/start` answers. */
   turnId?: string;
   /** Turns Codex finished while `turn/start` had not answered yet; dropped with the turn. */
   finishedEarly: Map<string, unknown>;
-  /**
-   * Turns Codex started on the thread while `turn/start` had not answered yet, with the root
-   * each names: all but this turn and those under it are stopped once it answers (#1178).
-   */
-  startedEarly: Map<string, string | null>;
-  /** This turn and the turns Codex runs under it (their root is this turn): the asks ORCA answers. */
-  ownTurns: Set<string>;
-  /** The step ended: a turn Codex starts from now on is not the step's. */
-  ended?: boolean;
-  /**
-   * Goal mode (#1178): the step's latest turn ended while its goal may still be active, and the
-   * step waits for Codex to take the next turn on its own. That turn becomes the step's.
-   */
-  between?: boolean;
-  /** The turn Codex took on its own while the step waited (#1178), not yet taken up by the step. */
-  continued?: string;
-  /** Wakes the step's wait for Codex's next turn (#1178): a turn started, or a cancel. */
-  wakeContinue?: () => void;
-  /** The step's goal being set (#1178); settles either way. */
-  goalSet?: Promise<void>;
-  /** Settles with the step's current turn as Codex ended it. */
-  current: Promise<unknown>;
   /** Agent message items that streamed deltas, so their completion does not repeat the text. */
   streamed: Set<string>;
   /** The text of the turn's last completed agent message that is not commentary (#1172). */
@@ -1077,6 +982,11 @@ export function codexFileDiffReports(
     });
   }
   return out;
+}
+
+/** What the model is told when a person sends guidance into its turn (#1174). */
+export function personGuidance(text: string): string {
+  return `A person sent you this guidance while you work: ${text}`;
 }
 
 /** What the model is told when a person declined an ask and wrote why (#1174). */
@@ -1368,14 +1278,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * model ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
    */
   let undelivered: { text: string }[] = [];
-  /**
-   * Thread goals on (#1178): each step's task is Codex's goal, and Codex takes turns on its own
-   * until it is done. Those turns are the step's; at the step's end ORCA pauses and clears the
-   * goal, and a session where that is not confirmed takes no further prompt.
-   */
-  const goalsOn = opts.thread.goals === true;
-  /** The thread's goal as Codex last reported it (#1178); null for none. */
-  let goal: CodexGoal | null = null;
   /** Set once the session cannot take another prompt: Codex may still be running a turn. */
   let broken: OrcaError | undefined;
   /** The account the session started on, which every later answer is compared to. */
@@ -1446,35 +1348,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     summary: summarizeUpdate(update),
     at: clock.now(),
   });
-  const emitEvent = (e: SessionUpdateEvent) => {
+  const emit = (update: acp.SessionUpdate) => {
+    const e = event(update);
     for (const l of listeners) l(e);
-  };
-  const emit = (update: acp.SessionUpdate) => emitEvent(event(update));
-  /**
-   * Interrupt a turn Codex started on the session's thread on its own (#1178): no step asked for
-   * it, so nothing of it is ORCA's to let run. Its asks are declined, as for any turn but the live one.
-   */
-  const stopOwnTurn = (c: Connection | undefined, turnId: string) => {
-    if (cancelledTurns.has(turnId)) return;
-    cancelledTurns.add(turnId);
-    // Held until Codex reports it ended: the session takes no prompt while it may still run.
-    unsettled.add(ownTurnKey(turnId));
-    logger.warn("Codex started a turn no step asked for; ORCA stops it", { agentId: agent.id });
-    emit({
-      sessionUpdate: "agent_thought_chunk",
-      content: { type: "text", text: "Codex started a turn of its own; ORCA stopped it\n" },
-    });
-    if (c) void c.client.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
-    // With goals on, a turn outside every step means the goal outlived its step: the session stops.
-    if (goalsOn && (!active || active.ended))
-      breakSession(
-        new OrcaError(
-          "AGENT_PROTOCOL",
-          `agent ${agent.id}: Codex started a turn outside any step, so its goal outlived the step; ` +
-            `ORCA stops the session and takes no further prompt on it`,
-          { agentId: agent.id, reason: "codex-goal-outside-step" },
-        ),
-      );
   };
   /** Who takes the hook runs and file diffs Codex reports (#1182): diagnostics, never a decision. */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
@@ -1712,9 +1588,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const sub = from !== threadId ? subagents.get(from) : undefined;
     if (from !== threadId && (!sub?.turnId || sub.rootTurnId !== turn.turnId))
       return respond("decline", "not-the-live-turn");
-    // The thread's own ask is about the live turn only, never a turn Codex started on its own (#1178).
-    if (from === threadId && isObject(params) && typeof params.turnId === "string" && !turn.ownTurns.has(params.turnId))
-      return respond("decline", "not-the-live-turn");
     const askTurn = sub?.turnId ?? turn.turnId;
     // A subagent's ask is bound to that very subagent turn: it is answered with an allow only
     // while that turn still runs, for this turn, and was not stopped.
@@ -1865,35 +1738,66 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
-   * Hands the turn a person's reason for a decline with `turn/steer`, bound to that turn's id.
-   * A turn that ended, or that Codex will not steer (a review or a compaction: Codex answers with
-   * an error), gets it with the next prompt instead. A steer whose outcome is unknown (no answer
-   * in time, the connection ended) may have reached the turn, so it is not sent again: the note
-   * stays in the run log beside the answer, and the miss is logged.
+   * Hands the turn a person's words with `turn/steer`, bound to that turn's id (#1174). A turn
+   * that ended, or that Codex will not steer (a review or a compaction: Codex answers with an
+   * error), gets them with the next prompt instead. A steer whose outcome is unknown (no answer
+   * in time, the connection ended) may have reached the turn, so it is not sent again: the miss
+   * is logged and reported.
    */
-  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) => {
-    const later = (why: string) => {
-      logger.info("a person's decline note goes with the next prompt", { agentId: agent.id, why });
-      undelivered.push({ text });
-    };
-    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken()) return later("the turn ended");
-    c.client
-      .request("turn/steer", {
+  /**
+   * Holds a person's words for the next prompt (#1174), unless `stopped` (the caller's own check
+   * of its cancel and of the session) says the call ended first: then nothing is held.
+   */
+  const holdForNext = (text: string, why: string, stopped?: () => OrcaError | undefined): SteerResult => {
+    const stop = stopped?.();
+    if (stop) throw stop;
+    logger.info("a person's words go with the next prompt", { agentId: agent.id, why });
+    undelivered.push({ text });
+    return { outcome: "next-prompt", reason: why };
+  };
+  const steerTurn = async (
+    c: Connection,
+    turn: ActiveTurn,
+    turnId: string,
+    text: string,
+    stopped?: () => OrcaError | undefined,
+  ): Promise<SteerResult> => {
+    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken())
+      return holdForNext(text, "the turn ended", stopped);
+    // The last check before the words go out: a call cancelled by now sends nothing.
+    const stop = stopped?.();
+    if (stop) throw stop;
+    let answer: unknown;
+    try {
+      answer = await c.client.request("turn/steer", {
         threadId,
         expectedTurnId: turnId,
         input: [{ type: "text", text, text_elements: [] }],
-      })
-      .then(
-        () => logger.debug("steered the turn with a person's decline note", { agentId: agent.id }),
-        (error: unknown) => {
-          if (error instanceof CodexRpcError) return later(error.message);
-          logger.warn("whether a person's decline note reached the turn is unknown; it is not sent again", {
-            agentId: agent.id,
-            why: error instanceof Error ? error.message : "steer failed",
-          });
-        },
-      );
+      });
+    } catch (error) {
+      // Codex refused: the words did not reach the turn.
+      if (error instanceof CodexRpcError) return holdForNext(text, error.message, stopped);
+      const why = error instanceof Error ? error.message : "steer failed";
+      logger.warn("whether a person's words reached the turn is unknown; they are not sent again", {
+        agentId: agent.id,
+        why,
+      });
+      return { outcome: "unknown", reason: why };
+    }
+    // Only an answer naming the very turn the steer was bound to confirms it. Anything else may
+    // still have reached a turn, so the words are not held for another copy.
+    if (isObject(answer) && answer.turnId === turnId) {
+      logger.debug("steered the turn with a person's words", { agentId: agent.id });
+      return { outcome: "steered" };
+    }
+    logger.warn("Codex answered a steer without naming the turn; whether the words reached it is unknown", {
+      agentId: agent.id,
+    });
+    return { outcome: "unknown", reason: "Codex's answer did not name the turn" };
   };
+  /** A person's reason for a decline: the run log already has it beside the answer. */
+  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) =>
+    void steerTurn(c, turn, turnId, text).catch(() => undefined);
 
   /**
    * What ORCA's own tools (#1173) see of the session on connection `c`: its thread, the live
@@ -2097,54 +2001,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         if (update) emit(sub ? codexSubagentUpdate(update, sub) : update);
         return;
       }
-      case "thread/goal/updated": {
-        if (!goalsOn) throw new PayloadProblem(GOALS_NOT_OFF);
-        check(codexGoalProblem(params.goal));
-        const g = params.goal as CodexGoal;
-        goal = { objective: g.objective, status: g.status };
-        emitEvent(codexGoalEvent(threadId, goal, clock.now()));
-        return;
-      }
-      case "thread/goal/cleared":
-        if (!goalsOn) throw new PayloadProblem(GOALS_NOT_OFF);
-        if (goal !== null) emitEvent(codexGoalEvent(threadId, null, clock.now()));
-        goal = null;
-        return;
       case "turn/started": {
-        if (!sub) {
-          // Only ORCA's prompts start turns on this thread: one Codex started on its own (as it
-          // does for an active thread goal, which ORCA turns off, #1178) is stopped.
-          const turn = params.turn;
-          check(isObject(turn) && isString(turn.id) && turn.id ? undefined : "a turn without its id");
-          const t = turn as { id: string; rootTurnId?: unknown };
-          const root = typeof t.rootTurnId === "string" ? t.rootTurnId : null;
-          // Codex runs some of a turn's work as turns of its own under it (an inline review's),
-          // naming the step's turn as their root; those are the step's while its turn runs.
-          if (!active || active.ended) stopOwnTurn(conn, t.id);
-          else if (active.turnId === undefined) active.startedEarly.set(t.id, root);
-          else if (active.between) {
-            // Goal mode (#1178): the turn Codex takes on its own while the step waits for it is
-            // the step's next turn, bound now so none of its events is missed.
-            active.between = false;
-            active.turnId = t.id;
-            active.ownTurns.add(t.id);
-            active.asks = new AbortController();
-            delete active.finalAnswer;
-            const next = active;
-            next.current = new Promise((resolve) => (next.done = resolve));
-            next.current.catch(() => undefined);
-            next.continued = t.id;
-            next.wakeContinue?.();
-          } else if (
-            active.ownTurns.has(t.id) ||
-            // A turn under the step's (a review's, #1176); with a goal (#1178) each of the step's
-            // turns is taken up on its own, after the one before it ended.
-            (root !== null && active.ownTurns.has(root) && !(goalsOn && !active.review))
-          )
-            active.ownTurns.add(t.id);
-          else stopOwnTurn(conn, t.id);
-          return;
-        }
+        // Only a subagent's turn is followed (#1183); this thread's own turn is known from turn/start.
+        if (!sub) return;
         const turn = params.turn;
         check(isObject(turn) && isString(turn.id) && turn.id ? undefined : "a turn without its id");
         const t = turn as { id: string; rootTurnId?: unknown };
@@ -2210,15 +2069,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           for (const wake of commandWaiters) wake();
           return;
         }
-        // A turn ORCA stopped is settled once Codex reports it ended (#1178).
-        if (unsettled.delete(ownTurnKey(turnId))) for (const wake of commandWaiters) wake();
         if (!active) return;
         if (active.turnId === turnId) {
           // Ended: no ask of it is answered from now on, before the prompt even settles.
           active.asks.abort();
-          // Goal mode (#1178): Codex may take the step's next turn on its own; the step decides.
-          if (goalsOn && !active.review && !active.cancelReason) active.between = true;
-          else active.ended = true;
           active.done(turn);
         }
         // Only while this session's turn/start is still unanswered: its turn may finish first,
@@ -2866,7 +2720,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   void readRateLimits(conn);
 
   const cancelGraceMs = opts.cancelGraceMs ?? agent.cancelGraceMs;
-  const goalContinueMs = opts.goalContinueMs ?? CODEX_GOAL_CONTINUE_MS;
   let terminating: Promise<void> | undefined;
   /**
    * Close: unsubscribe from the thread while the live connection is up, stop a replacement
@@ -3138,8 +2991,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     for (const key of openCommands) turn.cancelOwned.add(key);
     // An ask a person is answering is answered `cancel` now (#1159).
     turn.asks.abort();
-    // A step waiting for Codex's next turn on its goal ends now (#1178).
-    turn.wakeContinue?.();
     // Still waiting on an account re-read: no turn was started, and none will be.
     if (turn.waking) {
       turn.waking();
@@ -3172,71 +3023,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       turn.fail(err);
       breakSession(err);
     }, cancelGraceMs);
-  };
-
-  /**
-   * Set the step's task as the thread's goal, active (#1178): Codex works on it, taking turns on
-   * its own until it marks it done. A goal Codex refuses leaves the step to its one turn.
-   */
-  const setGoal = async (c: Connection, objective: string) => {
-    try {
-      await c.client.request("thread/goal/set", { threadId, objective, status: "active", origin: "user" });
-    } catch (error) {
-      const why = error instanceof CodexRpcError ? error.message : "no usable answer";
-      logger.warn("Codex did not take the step's goal", { agentId: agent.id, why });
-      emit({
-        sessionUpdate: "agent_thought_chunk",
-        content: { type: "text", text: `Codex did not take the step's goal (${why})\n` },
-      });
-    }
-  };
-
-  /**
-   * Goal mode (#1178): wait for the turn Codex takes on its own after the step's last one, while
-   * the goal is active. Ends on that turn, a cancel, or after `CODEX_GOAL_CONTINUE_MS`.
-   */
-  const waitForNextTurn = async (turn: ActiveTurn) => {
-    if (turn.continued !== undefined || turn.cancelReason) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await new Promise<void>((resolve) => {
-        turn.wakeContinue = resolve;
-        timer = setTimeout(resolve, goalContinueMs);
-      });
-    } finally {
-      delete turn.wakeContinue;
-      clearTimeout(timer);
-    }
-  };
-
-  /**
-   * The step's goal ends with it (#1178): paused, then cleared, each confirmed by Codex. Until
-   * both are, Codex could take a turn of its own after the step, so a session where either is
-   * not confirmed stops and takes no further prompt.
-   */
-  const endGoal = async () => {
-    const fail = (why: string) =>
-      breakSession(
-        new OrcaError(
-          "AGENT_PROTOCOL",
-          `agent ${agent.id}: Codex did not confirm that the step's goal was paused and cleared (${why}); ` +
-            `ORCA stops the session and takes no further prompt on it`,
-          { agentId: agent.id, reason: "codex-goal-not-cleared" },
-        ),
-      );
-    const c = conn;
-    if (!c || c.client.closed) return fail("the app-server is gone");
-    try {
-      if (goal !== null && goal.status === "active")
-        await c.client.request("thread/goal/set", { threadId, status: "paused", origin: "user" });
-      const cleared = await c.client.request("thread/goal/clear", { threadId, origin: "user" });
-      if (!isObject(cleared) || typeof cleared.cleared !== "boolean") return fail("an answer without `cleared`");
-      // The run shows the goal gone now; Codex's own report of it, which may come later, adds nothing.
-      if (goal !== null) emitEvent(codexGoalEvent(threadId, null, clock.now()));
-      goal = null;
-    } catch (error) {
-      return fail(error instanceof Error ? error.message : "no usable answer");
-    }
   };
 
   const session: AgentSession = {
@@ -3299,43 +3085,31 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         // Only limits Codex reports during this turn can name the window a failure ran into.
         const limitsAtStart = limitSeq;
         limitReports = [];
+        let turn!: ActiveTurn;
         let knowTurnId!: () => void;
         const turnIdKnown = new Promise<void>((r) => (knowTurnId = r));
-        let failNow!: (error: Error) => void;
-        const failed = new Promise<never>((_, reject) => (failNow = reject));
-        failed.catch(() => undefined);
-        // Goal mode (#1178): a goal turn has no review, and its task is Codex's goal.
-        const goalTurn = goalsOn && !review;
-        const objective =
-          goalTurn && options.turn && !options.turn.sensitive ? codexGoalObjective(options.turn.task) : undefined;
-        /** The step's goal was paused and cleared at its end, or the step has none (#1178). */
-        let goalEnded = !goalTurn;
-        const turn: ActiveTurn = {
-          current: Promise.resolve(),
-          done: () => undefined,
-          fail: (error) => {
-            turn.failed = true;
-            failNow(error);
-          },
-          finishedEarly: new Map(),
-          startedEarly: new Map(),
-          ownTurns: new Set(),
-          earlyAnswers: new Map(),
-          ...(review ? { review: true } : {}),
-          reviews: new Map(),
-          streamed: new Set(),
-          asks: new AbortController(),
-          turnIdKnown,
-          knowTurnId,
-          fileChanges: new Map(),
-          mcpCalls: new Map(),
-          deliverables: options.turn?.deliverables ?? [],
-          cancelOwned: new Set(),
-          cancelEnded: new Map(),
-        };
-        turn.current = new Promise((resolve) => (turn.done = resolve));
-        // A step's turns end one after another (goal mode, #1178); a failure ends them all.
-        const ended = () => Promise.race([turn.current, failed]);
+        const ended = new Promise<unknown>((resolve, reject) => {
+          turn = {
+            done: resolve,
+            fail: (error) => {
+              turn.failed = true;
+              reject(error);
+            },
+            finishedEarly: new Map(),
+            earlyAnswers: new Map(),
+            ...(review ? { review: true } : {}),
+            reviews: new Map(),
+            streamed: new Set(),
+            asks: new AbortController(),
+            turnIdKnown,
+            knowTurnId,
+            fileChanges: new Map(),
+            mcpCalls: new Map(),
+            deliverables: options.turn?.deliverables ?? [],
+            cancelOwned: new Set(),
+            cancelEnded: new Map(),
+          };
+        });
         /** turn/start's outcome is unknown: Codex may be running the turn, so the session stops. */
         const unknownStart = (what: string) => {
           const error = new OrcaError(
@@ -3347,6 +3121,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           breakSession(error);
           return error;
         };
+        ended.catch(() => undefined);
         active = turn;
         const onAbort = () => requestCancel(`aborted: ${String(options.signal?.reason ?? "cancelled")}`);
         options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -3405,7 +3180,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           try {
             // Before turn/start answers, `ended` can only fail (the cancel grace, the connection
             // ending), and then the caller settles without waiting on the answer.
-            answer = await Promise.race([start, failed]);
+            answer = await Promise.race([start, ended]);
           } catch (error) {
             if (turn.failed) throw error;
             // Codex answered with an error: it did not start the turn, and the session goes on.
@@ -3438,57 +3213,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               });
               stopSubagentTurn(c, sub);
             }
-          // A turn Codex started on its own while turn/start was unanswered is stopped now (#1178).
-          turn.ownTurns.add(turnId);
-          // With a goal (#1178) only the turns the step takes up one by one are its own.
-          for (const [other, root] of turn.startedEarly)
-            if (other === turnId || (!goalTurn && root === turnId)) turn.ownTurns.add(other);
-            else stopOwnTurn(c, other);
-          turn.startedEarly.clear();
           const early = turn.earlyAnswers.get(turnId);
           if (early !== undefined) turn.finalAnswer = early;
           turn.earlyAnswers.clear();
           turn.knowTurnId();
-          // The step's task as Codex's goal (#1178), set while its first turn runs: an active goal
-          // on an idle thread has Codex start a turn at once, and that turn is the step's next.
-          if (objective !== undefined && !turn.cancelReason) turn.goalSet = setGoal(c, objective);
           if (turn.finishedEarly.has(turnId)) {
-            const early = turn.finishedEarly.get(turnId);
-            if (goalTurn && !turn.cancelReason) turn.between = true;
-            else turn.ended = true;
-            turn.done(early);
+            turn.done(turn.finishedEarly.get(turnId));
           } else if (turn.cancelReason) {
             void c.client.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
             for (const sub of subagentsOf(turnId)) stopSubagentTurn(c, sub);
           }
-          let finished = await ended();
+          const finished = await ended;
           // No subagent works on past the step it worked for (#1183).
-          await settleSubagents(turn.turnId);
-          // Goal mode (#1178): while the goal is active, the turn Codex takes on its own is the
-          // step's next, until the goal is done or a turn does not complete.
-          let cancelledBetween = false;
-          if (goalTurn) {
-            while (!turn.cancelReason && isObject(finished) && finished.status === "completed") {
-              if (turn.goalSet) await turn.goalSet;
-              if (turn.continued === undefined && goal?.status === "active") await waitForNextTurn(turn);
-              if (turn.cancelReason) break;
-              if (turn.continued === undefined) break;
-              delete turn.continued;
-              finished = await ended();
-              await settleSubagents(turn.turnId);
-            }
-            cancelledBetween = turn.between === true && turn.cancelReason !== undefined;
-            // From here a turn Codex starts is not the step's.
-            turn.between = false;
-            turn.ended = true;
-            if (turn.goalSet) await turn.goalSet;
-            if (turn.grace) clearTimeout(turn.grace);
-            await endGoal();
-            goalEnded = true;
-          }
-          const stopReason = cancelledBetween
-            ? "cancelled"
-            : codexStopReason(agent.id, finished, limitsSince(limitsAtStart));
+          await settleSubagents(turnId);
+          const stopReason = codexStopReason(agent.id, finished, limitsSince(limitsAtStart));
           if (stopReason !== "cancelled")
             return {
               stopReason,
@@ -3506,18 +3244,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           turn.finishedEarly.clear();
           turn.asks.abort();
           turn.knowTurnId();
-          // A goal step that ended any other way (a failure) leaves the goal unconfirmed: the
-          // session stops, since Codex could go on working on it (#1178).
-          turn.ended = true;
-          if (!goalEnded && turn.turnId !== undefined)
-            breakSession(
-              new OrcaError(
-                "AGENT_PROTOCOL",
-                `agent ${agent.id}: the step ended before its goal was paused and cleared; ` +
-                  `ORCA stops the session and takes no further prompt on it`,
-                { agentId: agent.id, reason: "codex-goal-not-cleared" },
-              ),
-            );
           active = undefined;
         }
       }),
@@ -3560,6 +3286,57 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return configOptions;
       }),
 
+    steer: (text, options = {}) =>
+      redacted(async (): Promise<SteerResult> => {
+        const words = text.trim();
+        if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+        const signal = options.signal;
+        /** The caller's cancel and the session, checked again before each thing the call changes. */
+        const stopped = (): OrcaError | undefined => {
+          if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
+          if (broken) return broken;
+          if (closing) return new OrcaError("RUN_STATE", "the session is closed");
+          if (cancelNotCarriedOut || unsettled.size)
+            return new OrcaError(
+              "RUN_STATE",
+              `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
+              { agentId: agent.id },
+            );
+          return undefined;
+        };
+        const stop = stopped();
+        if (stop) throw stop;
+        const guidance = personGuidance(words);
+        const turn = active;
+        // No turn is running: the words go first in the next one.
+        if (!turn || turn.cancelReason || turn.review)
+          return holdForNext(
+            guidance,
+            !turn
+              ? "no turn is running"
+              : turn.review
+                ? "a code review turn takes no guidance"
+                : "the turn was cancelled",
+            stopped,
+          );
+        // Before turn/start answers there is no turn id to bind the steer to: wait for it.
+        if (!turn.turnId) {
+          let onAbort: (() => void) | undefined;
+          const aborted = new Promise<never>((_, reject) => {
+            onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
+            signal?.addEventListener("abort", onAbort, { once: true });
+          });
+          aborted.catch(() => undefined);
+          try {
+            await Promise.race([turn.turnIdKnown, aborted]);
+          } finally {
+            if (onAbort) signal?.removeEventListener("abort", onAbort);
+          }
+        }
+        const c = conn;
+        if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped);
+        return steerTurn(c, turn, turn.turnId, guidance, stopped);
+      }),
     cancel: async () => requestCancel("cancel requested"),
 
     close: () => redacted(terminate),

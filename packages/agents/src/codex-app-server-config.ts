@@ -40,11 +40,6 @@ export interface CodexThreadPolicy {
   /** The only policy Codex 0.171.0 still supports that asks before acting outside the sandbox. */
   approvalPolicy: "on-request";
   sandbox: "read-only" | "workspace-write";
-  /**
-   * Thread goals on (#1178): Codex works on each step's task as its goal, taking turns on its own
-   * until it is done, and the session keeps those turns inside the step. Absent, goals are off.
-   */
-  goals?: boolean;
 }
 
 /** The config keys ORCA sets, with the value each must have. */
@@ -60,14 +55,7 @@ const policyKeys = (policy: CodexThreadPolicy) =>
  * Each value is a TOML basic string.
  */
 export function codexSessionFlags(policy: CodexThreadPolicy): string[] {
-  return [
-    ...policyKeys(policy).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]),
-    // Thread goals (#1178): with an active goal Codex starts turns of its own on an idle thread.
-    // On only for a session that keeps those turns inside its steps; off, the model has no goal
-    // tools and Codex keeps none.
-    "-c",
-    `features.goals=${policy.goals === true}`,
-  ];
+  return policyKeys(policy).flatMap(([key, value]) => ["-c", `${key}=${JSON.stringify(value)}`]);
 }
 
 /** Where a config value came from, as Codex names its layers. */
@@ -280,21 +268,6 @@ export function codexConfigCheck(
     throw refuse(
       `Codex would run with web_search = ${shown("web_search", read.config.web_search)}, not "disabled", which ORCA's hook needs`,
       { setting: "web_search", value: detail("web_search", read.config.web_search) },
-    );
-
-  // Thread goals as the session set them, whatever a lower layer says (#1178): on where the
-  // session keeps goal turns inside its steps, off everywhere else.
-  const features = read.config.features;
-  const goals = policy.goals === true;
-  if (!isObject(features) || features.goals !== goals)
-    throw new OrcaError(
-      "NOT_SUPPORTED",
-      goals
-        ? `agent ${agentId}: Codex would run with thread goals off, though the step works on its task as Codex's goal; ` +
-            `ORCA runs Codex with features.goals = true and refuses the session.`
-        : `agent ${agentId}: Codex would run with thread goals on, which start turns outside ORCA's steps; ` +
-            `ORCA runs Codex with features.goals = false and refuses the session.`,
-      { agentId, setting: "features.goals" },
     );
 
   const mcp = read.config.mcp_servers;

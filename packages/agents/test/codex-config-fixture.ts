@@ -23,18 +23,16 @@ export const configRead = (
     ...policy,
   };
   return {
-    // Thread goals are off by ORCA's session flag (#1178), as Codex reports its features table.
-    config: { ...flags, features: { goals: false, memories: false }, mcp_servers: {}, ...more.config },
+    config: { ...flags, mcp_servers: {}, ...more.config },
     origins: {
       approval_policy: SESSION_FLAGS,
       approvals_reviewer: SESSION_FLAGS,
       sandbox_mode: SESSION_FLAGS,
-      "features.goals": SESSION_FLAGS,
       ...more.origins,
     },
     layers: more.layers ?? [
       // as the real Codex answers: no disabledReason at all on a layer in force
-      { name: { type: "sessionFlags" }, version: "sha256:flags", config: { ...flags, features: { goals: false } } },
+      { name: { type: "sessionFlags" }, version: "sha256:flags", config: flags },
       {
         name: { type: "user", file: "/home/u/.codex/config.toml", profile: null },
         version: "v",
