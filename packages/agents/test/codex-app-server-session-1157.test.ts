@@ -2217,6 +2217,109 @@ describe("asks through ORCA's policy (#1159)", () => {
       }
     });
 
+    describe("policy changes during the ask (Cal on #1643): inert request and response fixtures only", () => {
+      const FETCH_DENY = { match: { kind: "fetch" }, decision: "deny" };
+      /** A sidecar ORCA reads on every ask, and a writer that replaces its rules for the agent. */
+      const sidecar = (rules: unknown[]) => {
+        const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
+        const file = join(dir, "orca.permissions.json");
+        const write = (next: unknown[]) =>
+          writeFileSync(file, JSON.stringify({ version: 4, agents: { codex: { rules: next } } }));
+        write(rules);
+        return { file, write, done: () => rmSync(dir, { recursive: true, force: true }) };
+      };
+      /** One ask; the judge (covering) runs `duringJudge`, the person runs `duringPerson` and answers `answer`. */
+      const askOnce = async (o: {
+        params: Record<string, unknown>;
+        policy: Record<string, unknown>;
+        file: string;
+        duringJudge?: () => void;
+        duringPerson?: () => void;
+        answer?: string;
+      }) => {
+        const judge = covering();
+        const network = vi.fn(async (input: Parameters<typeof judge>[0]) => (o.duringJudge?.(), judge(input)));
+        const said: unknown[] = [];
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: o.params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(o.policy),
+          permissionFiles: [o.file],
+          askPermission: async (_req, _inv, judged) => (said.push(judged), o.duringPerson?.(), o.answer ?? "accept"),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        await session.close();
+        return { answers: c.answers, said, network };
+      };
+
+      // The command's allow is the config's (a sidecar never allows a command), so it holds for the whole ask; the
+      // sidecar, read again on every check, is where a restriction appears meanwhile.
+      const CONFIG = { default: "ask", rules: [{ match: { kind: "execute" }, decision: "allow" }, NETWORK_RULE] };
+      const FETCH_ASK = { match: { kind: "fetch" }, decision: "ask" };
+
+      it("refuses the bundle when a typed deny appears while the judge decides, asking nobody", async () => {
+        const side = sidecar([]);
+        try {
+          const r = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_DENY]),
+          });
+          expect(r.network).toHaveBeenCalledTimes(1);
+          expect(r.answers).toEqual([{ decision: "decline" }]);
+          expect(r.said).toEqual([]);
+        } finally {
+          side.done();
+        }
+      });
+
+      it("refuses a network-only ask denied while the judge decided, asking nobody", async () => {
+        const side = sidecar([]);
+        try {
+          const r = await askOnce({
+            params: npm({ command: null, commandActions: null }),
+            policy: { default: "ask", rules: [NETWORK_RULE] },
+            file: side.file,
+            duringJudge: () => side.write([FETCH_DENY]),
+          });
+          expect(r.network).toHaveBeenCalledTimes(1);
+          expect(r.answers).toEqual([{ decision: "decline" }]);
+          expect(r.said).toEqual([]);
+        } finally {
+          side.done();
+        }
+      });
+
+      it("asks the person when a typed ask appears meanwhile, and refuses a deny that comes while they are asked", async () => {
+        const side = sidecar([]);
+        try {
+          const asked = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_ASK]),
+          });
+          expect(asked.answers).toEqual([{ decision: "accept" }]);
+          expect(asked.said).toEqual([expect.objectContaining({ kind: "network", verdict: "changed-since" })]);
+          side.write([]);
+          const denied = await askOnce({
+            params: npm(),
+            policy: CONFIG,
+            file: side.file,
+            duringJudge: () => side.write([FETCH_ASK]),
+            duringPerson: () => side.write([FETCH_DENY, FETCH_ASK]),
+          });
+          expect(denied.said).toHaveLength(1);
+          expect(denied.answers).toEqual([{ decision: "decline" }]);
+        } finally {
+          side.done();
+        }
+      });
+    });
+
     it("allows a network-only ask once", async () => {
       const network = covering();
       const c = asking(() => [

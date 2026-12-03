@@ -51,6 +51,7 @@ import {
   type Clock,
   type JudgedDecision,
   type Logger,
+  type PermissionExplanation,
   type SecretsConfig,
   type SessionConfigOption,
 } from "@orca/core";
@@ -298,6 +299,19 @@ export const CODEX_RECOVERY_LIMITS: CodexRecoveryLimits = {
   windowMs: 5 * 60_000,
   backoffMs: [0, 1_000, 2_000, 4_000],
 };
+
+/**
+ * An allow by an explicit typed rule a person wrote (the config or the sidecar), not the fallthrough or ORCA's default
+ * rules: the only allow a judge's allow of another effect of the same ask may be bundled with (Cal on #1643).
+ */
+function explicitlyAllowed(explained: PermissionExplanation): boolean {
+  return (
+    explained.decision === "allow" &&
+    explained.basis === "rule" &&
+    explained.origin !== undefined &&
+    explained.origin.layer !== "default"
+  );
+}
 
 /** One app-server process and ORCA's connection to it. */
 interface Connection {
@@ -1612,8 +1626,29 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         });
       return op;
     };
-    /** A judge's allow of the network access, held to the policy at the handoff. */
+    /** A judge's allow of the network access, held to the policy at the handoff, and the effect it is for. */
     let judgedAllow: Extract<JudgedOperation, { allowed: true }> | undefined;
+    const judgedEffect = network?.effect ?? 0;
+    /** Whether a judge was asked and did not allow: whatever then allows the ask is checked for denies again. */
+    let judgeConsulted = false;
+    /** Whether any effect is denied under `now`, a protected path included. */
+    const anyDenied = (now: Awaited<ReturnType<typeof policyForAsk>>): boolean =>
+      effects.some((effect) => explainPermission(now, effect, evalScope).decision === "deny");
+    /**
+     * Whether a judge's allow still settles the ask under `now`: `denied` when any effect is denied, `changed` when
+     * the judged effect is no longer covered or another effect is no longer allowed by an explicit typed rule.
+     */
+    const judgedHolds = (
+      now: Awaited<ReturnType<typeof policyForAsk>>,
+      allow: Extract<JudgedOperation, { allowed: true }>,
+      index: number,
+    ): "held" | "changed" | "denied" => {
+      if (anyDenied(now)) return "denied";
+      if (!allow.stillCovered(now)) return "changed";
+      return effects.every((effect, i) => i === index || explicitlyAllowed(explainPermission(now, effect, evalScope)))
+        ? "held"
+        : "changed";
+    };
     let accepted: boolean;
     try {
       const policy = await policyForAsk();
@@ -1627,7 +1662,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           accepted = true;
         } else {
           const advice = op?.judged;
-          const { response, decision, rule } = await resolvePermission(policy, {
+          // The judge may have taken a while: what it did not allow is decided on the policy as it is now.
+          const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
             request: effect,
             signal: invocation.signal,
             ...(opts.askPermission
@@ -1640,6 +1676,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           });
           opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
           accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
+          if (op) judgeConsulted = true;
         }
       } else {
         // Several effects, which Codex carries out as one: each is decided by the policy on its
@@ -1648,6 +1685,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         let refused = false;
         /** Whether the network effect asks a person while every other effect is allowed: the judge's case. */
         let networkAsks = false;
+        /** Whether an effect other than the network access is allowed by anything but an explicit typed rule. */
+        let othersImplicit = false;
         for (const [i, effect] of effects.entries()) {
           const { decision, rule } = await resolvePermission(policy, {
             request: effect,
@@ -1664,15 +1703,21 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             if (network?.effect === i && networkJudge) networkAsks = true;
             else needsPerson = true;
           } else if (decision !== "allow") refused = true;
+          else if (network?.effect !== i && !explicitlyAllowed(explainPermission(policy, effect, evalScope)))
+            othersImplicit = true;
         }
-        // The judge is asked only when its allow would settle the ask: never about a command a person decides.
+        // The judge is asked only when its allow would settle the ask: every other effect allowed by an explicit typed
+        // rule (Cal on #1643), never a command a person decides or one only the fallthrough allows.
         let advice: JudgedDecision | undefined;
-        if (!refused && !needsPerson && networkAsks) {
+        if (!refused && !needsPerson && networkAsks && !othersImplicit) {
           const op = await judgeNetwork(policy);
           if (op?.allowed) judgedAllow = op;
+          // The judge may have taken a while: a typed deny of any effect since then refuses the whole ask.
+          else if (anyDenied(await policyForAsk())) refused = true;
           else {
             needsPerson = true;
             advice = op?.judged;
+            judgeConsulted = op !== undefined;
           }
         } else if (networkAsks) needsPerson = true;
         if (refused) accepted = false;
@@ -1691,26 +1736,44 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           accepted = answer === "accept";
         }
       }
-      // At the handoff: a judge's allow holds only while its whole first check still passes on the policy as it is
-      // now. Otherwise a person decides, or, with nobody to ask, the ask is declined.
-      if (judgedAllow && accepted && !judgedAllow.stillCovered(await policyForAsk())) {
-        const changed: JudgedDecision = { ...judgedAllow.judged, verdict: "changed-since" };
-        opts.onPermission?.({
-          toolCallId: review.toolCall.toolCallId,
-          title,
-          decision: "judged:changed-since",
-          rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: changed }),
-        });
-        if (!opts.askPermission) accepted = false;
-        else {
-          const answer = await askPerson(changed);
+      // At the handoff (Cal on #1643), every effect is checked again on the policy as it is now: a typed deny of any
+      // one refuses the whole ask; the judged effect must still be covered and every other effect still allowed by an
+      // explicit typed rule, or a person decides (with nobody to ask, the ask is declined). After a person's answer
+      // the denies are checked once more.
+      // A person's allow after the judge was consulted: a typed deny since then still refuses the whole ask.
+      if (judgeConsulted && accepted && anyDenied(await policyForAsk())) {
+        opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
+        accepted = false;
+      }
+      if (judgedAllow && accepted) {
+        const now = await policyForAsk();
+        const held = judgedHolds(now, judgedAllow, judgedEffect);
+        if (held === "denied") {
+          opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "judged:denied-since" });
+          accepted = false;
+        } else if (held === "changed") {
+          const changed: JudgedDecision = { ...judgedAllow.judged, verdict: "changed-since" };
           opts.onPermission?.({
             toolCallId: review.toolCall.toolCallId,
             title,
-            decision:
-              answer === undefined ? "ask:cancelled" : `ask:${answer === "accept" ? "allow_once" : "reject_once"}`,
+            decision: "judged:changed-since",
+            rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: changed }),
           });
-          accepted = answer === "accept";
+          if (!opts.askPermission) accepted = false;
+          else {
+            const answer = await askPerson(changed);
+            opts.onPermission?.({
+              toolCallId: review.toolCall.toolCallId,
+              title,
+              decision:
+                answer === undefined ? "ask:cancelled" : `ask:${answer === "accept" ? "allow_once" : "reject_once"}`,
+            });
+            accepted = answer === "accept";
+            if (accepted && anyDenied(await policyForAsk())) {
+              opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
+              accepted = false;
+            }
+          }
         }
       }
     } catch {
