@@ -286,6 +286,12 @@ export interface EnrollOptions {
   hostKeys?: readonly string[];
   /** The same for the jump host, when the profile has one. */
   jumpHostKeys?: readonly string[];
+  /**
+   * Runs first once the enrollment lock is held, before anything is read, sent or issued: the
+   * caller's check that what it decided on before the lock still holds (#1229). A throw refuses
+   * there, with nothing changed.
+   */
+  locked?: () => void;
   /** Test seam: the tunnel over a pin file. */
   tunnel?: (knownHostsFile: string, pinnedOnly: boolean) => SshTunnel;
   /** Test seam: runs just before the new generation commits; a throw interrupts enrollment there. */
@@ -510,6 +516,7 @@ export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> 
     );
   const unlock = lockEnrollment(options.file, id, options.issue !== undefined);
   try {
+    options.locked?.();
     return await enrollLocked(options, refuse);
   } finally {
     unlock();

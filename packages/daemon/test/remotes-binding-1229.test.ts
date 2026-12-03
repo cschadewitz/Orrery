@@ -5,7 +5,7 @@
  * parsed, saved or issued, nothing written. The tunnel seam throws, and the principal (asked only
  * when the remote is to issue a credential) is counted.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,7 +21,7 @@ afterEach(() => {
 const KEY = `SHA256:${"A".repeat(43)}`;
 const token = (id: string) => `orca1.${id}.${"s".repeat(43)}`;
 
-function source(remotes: RemoteDaemonSpec[]) {
+function source(remotes: RemoteDaemonSpec[], onCredentialCheck?: RemotesSource["onCredentialCheck"]) {
   const dir = mkdtempSync(join(tmpdir(), "orca-remotes-binding-"));
   dirs.push(dir);
   const config = {
@@ -43,6 +43,7 @@ function source(remotes: RemoteDaemonSpec[]) {
       tunnels++;
       throw new Error("no tunnel may be opened");
     },
+    ...(onCredentialCheck ? { onCredentialCheck } : {}),
   };
   return {
     dir,
@@ -147,5 +148,66 @@ describe("remotes.enroll with a stale binding (#1229)", () => {
       /no tunnel may be opened/,
     );
     expect(s.contacted().tunnels).toBe(1);
+  });
+});
+
+/**
+ * Every file under auth/remotes with its contents, but for the enrollment's own lock: taken while
+ * the hook runs under it, it must be gone again afterwards, which the final snapshot shows.
+ */
+function snapshot(dir: string, lock = false): Record<string, string> {
+  const at = join(dir, "auth", "remotes");
+  return Object.fromEntries(
+    readdirSync(at)
+      .filter((name) => lock || !name.endsWith(".lock"))
+      .sort()
+      .map((name) => [name, readFileSync(join(at, name), "utf8")]),
+  );
+}
+
+describe("remotes.enroll when the credential source changes after the binding is verified (#1229)", () => {
+  const credentialFile = (dir: string) => join(dir, "auth", "remotes", "build-box.token");
+  const changes: [string, boolean, (dir: string) => void][] = [
+    ["the saved credential is swapped", true, (dir) => saveCredential(dir, "mnopqrstuvwx")],
+    ["the saved credential is deleted", true, (dir) => rmSync(credentialFile(dir))],
+    ["a credential is saved where none was", false, (dir) => saveCredential(dir, "mnopqrstuvwx")],
+  ];
+  it.each(
+    (["verified", "locked"] as const).flatMap((stage) =>
+      changes
+        // Where none was saved the remote is to issue one, and its principal is asked before the
+        // lock: that case is covered where it changes before the principal is asked.
+        .filter(([, saved]) => stage === "verified" || saved)
+        .map(([what, saved, change]) => [stage, what, saved, change] as const),
+    ),
+  )("refuses inertly at %s when %s", async (stage, _, saved, change) => {
+    let after: Record<string, string> | undefined;
+    const s = source([spec()], (at) => {
+      if (at !== stage) return;
+      change(s.dir);
+      after = snapshot(s.dir);
+    });
+    mkdirSync(join(s.dir, "auth", "remotes"), { recursive: true });
+    if (saved) saveCredential(s.dir, "abcdefghijkl");
+    const reviewed = s.model.binding({ id: "build-box" }).binding;
+    await expect(s.model.enroll({ id: "build-box", expect: reviewed, hostKeys: [KEY] })).rejects.toMatchObject({
+      code: "DELEGATION_REFUSED",
+      details: { reason: "remote-changed", id: "build-box" },
+    });
+    expect(after).toBeDefined();
+    expect(s.contacted()).toEqual({ principals: 0, tunnels: 0 });
+    // Nothing written, saved, rotated or left behind (no lock, no generation file, no record).
+    expect(snapshot(s.dir, true)).toEqual(after);
+  });
+
+  it("goes on when the source is unchanged through the lock", async () => {
+    const stages: string[] = [];
+    const s = source([spec()], (at) => stages.push(at));
+    saveCredential(s.dir, "abcdefghijkl");
+    const reviewed = s.model.binding({ id: "build-box" }).binding;
+    await expect(s.model.enroll({ id: "build-box", expect: reviewed, hostKeys: [KEY] })).rejects.toThrow(
+      /no tunnel may be opened/,
+    );
+    expect(stages).toEqual(["verified", "locked"]);
   });
 });

@@ -50,7 +50,43 @@ export interface RemotesSource {
   admitted: () => boolean;
   /** Test seam: the enrolling tunnel. */
   tunnel?: (knownHostsFile: string, pinnedOnly: boolean) => SshTunnel;
+  /**
+   * Test seam (#1229): runs once the reviewed binding is verified (`"verified"`), and again
+   * under the enrollment lock just before the credential is resolved there again (`"locked"`).
+   */
+  onCredentialCheck?: (stage: "verified" | "locked") => void;
 }
+
+/**
+ * Which credential an enrollment would use, from one read (#1229): one a pasted enrollment
+ * saved in its own generation file, else the one at the configured credential path, else none,
+ * so the remote is to issue one. With each, the file it is in and its public id (or what is
+ * there instead). Never the secret.
+ */
+interface CredentialResolution {
+  source: "pasted" | "saved" | "to-issue";
+  /** The configured credential path, resolved. */
+  file: string;
+  /** What that file holds: `id:<credential id>`, `none`, `unreadable` or `invalid`. */
+  saved: string;
+  /** The pasted generation's credential: `id:<credential id>` or `none`. */
+  pasted: string;
+}
+
+function resolveCredential(files: { credentialFile: string; enrollmentFile: string }): CredentialResolution {
+  const token = pastedToken(files.enrollmentFile);
+  const pasted = token === undefined ? "none" : `id:${credentialIdOf(token)}`;
+  const saved = credentialIdentity(files.credentialFile);
+  return {
+    source: pasted !== "none" ? "pasted" : saved !== "none" ? "saved" : "to-issue",
+    file: files.credentialFile,
+    saved,
+    pasted,
+  };
+}
+
+const sameResolution = (a: CredentialResolution, b: CredentialResolution) =>
+  a.source === b.source && a.file === b.file && a.saved === b.saved && a.pasted === b.pasted;
 
 export interface RemotesModel {
   list(): RemotesListResult;
@@ -155,14 +191,14 @@ export function remotesModel(source: RemotesSource): RemotesModel {
    * credential file resolves and the public id of the credential there, the credential a pasted
    * enrollment saved, what the enrollment record says, and the pins. Any change gives another.
    */
-  const bindingOf = (remote: RemoteDaemonSpec): string => {
+  const bindingOf = (
+    remote: RemoteDaemonSpec,
+    credential: CredentialResolution = resolveCredential(remoteFiles(source.configDir, remote)),
+  ): string => {
     const files = remoteFiles(source.configDir, remote);
-    const pasted = pastedToken(files.enrollmentFile);
     const shape = canonical({
       remote,
-      credentialFile: files.credentialFile,
-      credential: credentialIdentity(files.credentialFile),
-      pasted: pasted === undefined ? "none" : `id:${credentialIdOf(pasted)}`,
+      credential,
       enrollment: enrollmentView(remote, files.enrollmentFile),
       pinned: pinFingerprints(files.knownHostsFile),
       jumpPinned: remote.jump ? pinFingerprints(`${files.knownHostsFile}.jump`) : [],
@@ -197,22 +233,29 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       const config = source.config();
       const remote = config.remotes.find((r) => r.id === params.id);
       if (!remote) throw unknown(params.id);
-      // The remote the person reviewed (#1229): checked before anything is parsed, saved,
-      // issued or contacted. Enrollment then uses this resolved entry throughout.
-      if (params.expect !== undefined && bindingOf(remote) !== params.expect)
-        throw new OrcaError(
+      const files = remoteFiles(source.configDir, remote);
+      const changed = () =>
+        new OrcaError(
           "DELEGATION_REFUSED",
           `Remote ${remote.id} changed since you reviewed it (its entry, credential, enrollment or pinned keys). Nothing was sent to it; review it again and enroll.`,
           { reason: "remote-changed", id: remote.id },
         );
-      const bound =
-        params.expect !== undefined
-          ? credentialIdentity(remoteFiles(source.configDir, remote).credentialFile)
-          : undefined;
+      // Which credential this enrollment uses, read once (#1229): the binding is verified over
+      // exactly this resolution, the choice between a saved, a pasted and an issued credential
+      // is made from it, and it must still hold before the remote is asked to issue and again
+      // under the enrollment lock, before anything is sent.
+      const resolved = resolveCredential(files);
+      // The remote the person reviewed: checked before anything is parsed, saved, issued or
+      // contacted. Enrollment then uses this resolved entry throughout.
+      const reviewed = params.expect !== undefined;
+      if (reviewed && bindingOf(remote, resolved) !== params.expect) throw changed();
+      source.onCredentialCheck?.("verified");
+      const stillResolved = () => {
+        if (reviewed && !sameResolution(resolveCredential(files), resolved)) throw changed();
+      };
       if (params.credential !== undefined && params.rotate)
         throw new OrcaError("CONFIG_INVALID", "A saved credential cannot be combined with issuing a new one.");
       const profile = remoteProfile(remote);
-      const files = remoteFiles(source.configDir, remote);
       const workflows = delegatedWorkflows(config, remote.id);
       // A pasted credential stays in memory: enrollment proves it under its lock and saves it in
       // a generation file of its own only on the way to its commit, so a refusal leaves the
@@ -234,13 +277,13 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       // remote issues it. Which one is on file is only looked at here to choose between using it
       // and issuing; the credential itself is read by enrollment under its lock, so another
       // enrollment that finishes first cannot leave this one proving a generation it replaced.
-      const onFile =
-        token === undefined &&
-        !rotate &&
-        (pastedToken(files.enrollmentFile) !== undefined || existsSync(files.credentialFile));
+      // Decided from the one resolution read above, never from another look at the files.
+      const onFile = token === undefined && !rotate && resolved.source !== "to-issue";
       const issue = token === undefined && !onFile;
       const warnings: string[] = [];
       if (!source.admitted()) throw fenced();
+      // Before the issuing principal is asked or the lock is taken: still that resolution.
+      stillResolved();
       await enrollRemote({
         remote,
         profile,
@@ -255,15 +298,14 @@ export function remotesModel(source: RemotesSource): RemotesModel {
             : {
                 stored: {
                   configured: () => {
-                    if (!existsSync(files.credentialFile)) return undefined;
+                    // Read under the enrollment lock. With a reviewed binding, what is there
+                    // (or not) must be what was resolved: a file that disappeared refuses here
+                    // like one whose credential changed, rather than reading as "none on file".
+                    const present = existsSync(files.credentialFile);
+                    if (reviewed && !present && resolved.saved !== "none") throw changed();
+                    if (!present) return undefined;
                     const token = readRemoteCredential(remote, files.credentialFile);
-                    // Read under the enrollment lock: still the credential that was reviewed.
-                    if (bound !== undefined && `id:${credentialIdOf(token)}` !== bound)
-                      throw new OrcaError(
-                        "DELEGATION_REFUSED",
-                        `The credential saved for remote ${remote.id} changed since you reviewed it. Nothing was sent; review it again and enroll.`,
-                        { reason: "remote-changed", id: remote.id },
-                      );
+                    if (reviewed && `id:${credentialIdOf(token)}` !== resolved.saved) throw changed();
                     return token;
                   },
                 },
@@ -271,6 +313,12 @@ export function remotesModel(source: RemotesSource): RemotesModel {
         hostKeys: params.hostKeys ?? [],
         jumpHostKeys: params.jumpHostKeys ?? [],
         warn: (message) => warnings.push(message),
+        // First under the lock, before any ssh or issuance: the credential resolution is still
+        // the reviewed one (source, file and ids, including a file that appeared or went).
+        locked: () => {
+          source.onCredentialCheck?.("locked");
+          stillResolved();
+        },
         // The commit itself happens only while this daemon still holds the workspace's fence.
         beforeCommit: () => {
           if (!source.admitted()) throw fenced();
