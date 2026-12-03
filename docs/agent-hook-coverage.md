@@ -84,7 +84,7 @@ replaces the hook, which runs before them.
 | Agent's own `CODEX_CONFIG` sets hooks | Refused: ORCA does not reorder somebody else's hooks | installed |
 | Adapter runs another Codex (`CODEX_PATH`) | Refused before the session is created: ORCA finds the Codex app-server among the agent's own processes and hashes the image it runs, accepting only the digest pinned for the adapter (`CODEX_HOOK_VERIFIED_PAIRS`). Nothing it finds is executed | installed (0.170.0 refused) |
 
-### On the Codex app-server driver (#1161, refused for now)
+### On the Codex app-server driver (#1161, developer and test only)
 
 The same hook, with the same command, fail-closed line, trust hash, probe and context file, also
 goes into a Codex that ORCA starts itself as `codex app-server` (`driver: codex-app-server`). There is no adapter
@@ -102,17 +102,28 @@ session if any fails:
 
 The driver does **not** fix the hook route's known weakness: Codex's own hook runner still lets a
 call through when a hook fails to run, as in the table above, and the fail-closed line narrows
-that in the same way. No tier or scoped claim changes. The session factory still refuses the driver,
-so this route is reached only by tests until qualification (#1165). Whatever the hook sees of them,
-the driver's MCP tool calls are decided through its asks (#1163): Codex asks about every one,
-and ORCA answers each through its policy as `<server>: <tool>`.
+that in the same way. No tier or scoped claim changes.
+
+**This hook route is developer and test evidence only.** In 0.9.0 the driver opens only on the
+daemon's own computer, and only after the owner turns on `experimental: { codex-app-server: true }`
+([the driver guide](agents/codex-app-server.md)). Even then, the agent schema refuses
+`nativeToolHook: experimental` or `on` together with `driver: codex-app-server`, so no supported
+session runs ORCA's native hook on this driver; only tests reach it (#1165).
+
+What a supported session does use is Codex's own approval asks, which are a different route from
+ORCA's native hook: Codex sends an ask before a call it is configured to ask about, and ORCA
+answers it through the agent's policy. The driver's MCP tool calls are decided this way (#1163):
+Codex asks about every one, and ORCA answers each as `<server>: <tool>`. The next section is the
+evidence for these asks.
 
 ### Evidence for the Codex app-server driver's asks (#1165)
 
 [`codex-app-server-acceptance.yml`](../.github/workflows/codex-app-server-acceptance.yml) runs
 the pinned Codex 0.171.0 as `codex app-server`, in sessions opened with the factory's options for
 the driver and with Codex's native protections as the driver sets them (`on-request`, reviewer
-`user`, `workspace-write`, every MCP call asked). It never gives an approval itself: every allow
+`user`, `workspace-write`, every MCP call asked). These are Codex's approval asks, not ORCA's
+native hook. Rows marked *developer/test only* cover a setup that 0.9.0 does not support: they
+record what the code does, not something an owner can turn on. It never gives an approval itself: every allow
 is a configured ORCA rule, and an ask put to a person is declined. Each case records ORCA's
 decision, Codex's decision (what it asked about) and the observed effect on the workspace apart,
 and the record is uploaded unsigned. **It is evidence, not a tier**: Codex stays at `none`, and
@@ -128,9 +139,9 @@ no claim is made on this route until Cal agrees one on #1026.
 | verified | Unknown pin | A Codex build ORCA has not verified is refused before it is started (#1162) |
 | verified | Unmanaged config | Codex's own config that sets another approval policy, or adds an MCP server, is refused before a thread starts (#1160, #1163) |
 | known limitation | Calls Codex runs in its sandbox | Codex does not ask about a command it runs inside its sandbox, so ORCA's rule is never consulted (`sandboxed-unasked`). The sandbox, not ORCA, bounds those calls |
-| known limitation | The optional hook on this driver | Keeps Codex's fail-open hook runner, as above |
+| known limitation (developer/test only) | ORCA's native hook on this driver | Keeps Codex's fail-open hook runner, as above. The agent schema refuses `nativeToolHook` with this driver, so a supported session never runs it |
 | known limitation | Cancel during a command | Codex's `turn/interrupt` ends the turn as `interrupted` without always stopping a command it started: on the GitHub-hosted runner the allowed command ran on and Codex reported it `completed` 4 s later. ORCA does not take `interrupted` as proof (#1299): it waits up to the cancel grace for Codex to report each command in flight ended, reports the turn's `cancel` as `confirmed`, `unconfirmed` or `not-carried-out`, and takes no further prompt on the session while a command lacks a report that it ended, or at all once Codex reported one it was asked to stop as completed. Closing the session is not counted as stopping it |
-| verified | SSH hosts | A scripted turn runs on an SSH host over a real loopback sshd, the host's Codex checked against the pins and bound to the process started there, and close leaves nothing running there (#1166, a separate case in the same workflow). ORCA's hook and secret references are refused there |
+| verified (developer/test only) | SSH hosts | Not supported in 0.9.0: the session factory refuses this driver on any host but the daemon's own computer, flag on or not. A scripted turn runs on an SSH host over a real loopback sshd, the host's Codex checked against the pins and bound to the process started there, and close leaves nothing running there (#1166, a separate case in the same workflow). ORCA's hook and secret references are refused there |
 | not yet verified | A real model | The stand-in plays scripted calls only; a real model may make calls in shapes it does not |
 | not yet verified | Typed input to a running command | Codex's `writeStdin` asks are declined when sent, and none was observed under `on-request` |
 
