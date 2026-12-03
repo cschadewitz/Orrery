@@ -40,9 +40,8 @@
  *   cannot be read, its store and config cannot be written;
  * - with the agent's sandbox rules (#1136): a write path is writable to sandboxed commands while
  *   the rest outside the workspace is not, and one holding ORCA's store is refused; an allowed
- *   host is reached, another host's network ask reaches ORCA (a rule's deny answers it unasked,
- *   a person's decline keeps it unreached, a person's allow reaches it), and with
- *   `unknownHosts: deny` no other host is reached or asked about;
+ *   host is reached, and no other host is reached or asked about, with the rules or with
+ *   `sandbox: on` alone (interactive host grants are held);
  * - an ORCA-run MCP server is served to Claude in process (#1125): the person is asked about the
  *   tool call once, ORCA's relay runs the real server, and a checkout's `.mcp.json` does not load;
  * - with `nativeToolHook: experimental` the pinned Claude Code is attested and opens (#1124), and
@@ -801,7 +800,7 @@ edges: [{from: s, to: work}, {from: work, to: end}]
       ).rejects.toThrow(/protected path/);
     });
 
-    it("lets sandboxed commands reach only allowed hosts; another host's ask reaches ORCA (#1136)", async () => {
+    it("lets sandboxed commands reach only allowed hosts, asking nobody about another (#1136)", async () => {
       const hits: string[] = [];
       const target = createServer((req, res) => {
         hits.push(req.url ?? "");
@@ -809,13 +808,18 @@ edges: [{from: s, to: work}, {from: work, to: end}]
       });
       await new Promise<void>((r) => target.listen(0, "127.0.0.1", () => r()));
       const port = (target.address() as AddressInfo).port;
-      const asked: { title: string; host: unknown; option: string }[] = [];
-      let answer: "allow" | "reject" = "reject";
+      const asked: string[] = [];
+      const person: Partial<Parameters<ReturnType<typeof makeSessionFactory>>[0]> = {
+        // Would allow anything it were asked: a host still off the allowlist proves nobody was.
+        askPermission: (request) => {
+          asked.push(request.toolCall.title ?? "");
+          return Promise.resolve(request.options.find((o) => o.kind === "allow_once")!.optionId);
+        },
+      };
       const permissions = {
         rules: [
           { match: { kind: "execute", titlePattern: "orca-1136" }, decision: "allow" },
-          // ORCA's policy sees the host: a rule denies this one before anyone is asked.
-          { match: { kind: "fetch", titlePattern: "^Connect to denied\\.localhost$" }, decision: "deny" },
+          { match: { kind: "fetch" }, decision: "allow" },
         ],
       };
       const ran = join(workspace, "net-ran.txt");
@@ -831,66 +835,29 @@ edges: [{from: s, to: work}, {from: work, to: end}]
             },
           })}`,
         );
-      const person: Partial<Parameters<ReturnType<typeof makeSessionFactory>>[0]> = {
-        askPermission: (request) => {
-          const option = request.options.find((o) => o.kind === (answer === "allow" ? "allow_once" : "reject_once"))!;
-          asked.push({
-            title: request.toolCall.title ?? "",
-            host: (request.toolCall.rawInput as { host?: unknown } | undefined)?.host,
-            option: option.name,
-          });
-          return Promise.resolve(option.optionId);
-        },
-      };
       try {
         let session = await open(person, permissions, {
-          claudeCode: {
-            settingSources: [],
-            sandbox: { network: { allowedDomains: ["127.0.0.1"], unknownHosts: "ask" } },
-          },
+          claudeCode: { settingSources: [], sandbox: { network: { allowedDomains: ["127.0.0.1"] } } },
         });
         try {
           await fetchVia(session, "127.0.0.1", "listed");
           expect(hits).toContain("/listed");
-          expect(asked).toEqual([]);
-          // Not on the allowlist: Claude Code's sandbox asks, ORCA asks the person, who declines.
-          await fetchVia(session, "localhost", "declined");
-          expect(hits).not.toContain("/declined");
-          expect(asked).toEqual([{ title: "SandboxNetworkAccess", host: "localhost", option: "Reject" }]);
-          // A rule's deny answers without asking anyone.
-          await fetchVia(session, "denied.localhost", "denied");
-          expect(hits).not.toContain("/denied");
-          expect(asked).toHaveLength(1);
-          // Allowed by the person: reached, and Claude Code remembers the host for the session.
-          answer = "allow";
-          await fetchVia(session, "localhost", "allowed");
-          expect(hits).toContain("/allowed");
-          expect(asked.at(-1)).toEqual({
-            title: "SandboxNetworkAccess",
-            host: "localhost",
-            option: "Allow this host for the session",
-          });
+          // Off the allowlist: refused by the sandbox, and nobody is asked to grant it.
+          await fetchVia(session, "localhost", "unlisted");
+          expect(hits).not.toContain("/unlisted");
         } finally {
           await session.close();
         }
-        // unknownHosts: deny refuses every other host, asking nobody.
-        const before = asked.length;
-        session = await open(person, permissions, {
-          claudeCode: {
-            settingSources: [],
-            sandbox: { network: { allowedDomains: ["127.0.0.1"], unknownHosts: "deny" } },
-          },
-        });
+        // sandbox: on alone allows no host, and asks nobody either.
+        session = await open(person, permissions, { claudeCode: { settingSources: [], sandbox: "on" } });
         try {
-          await fetchVia(session, "localhost", "strict");
-          expect(hits).not.toContain("/strict");
-          expect(asked).toHaveLength(before);
-          await fetchVia(session, "127.0.0.1", "strict-listed");
-          expect(hits).toContain("/strict-listed");
+          await fetchVia(session, "127.0.0.1", "on-only");
+          expect(hits).not.toContain("/on-only");
         } finally {
           await session.close();
         }
-        expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(6);
+        expect(asked).toEqual([]);
+        expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
       } finally {
         target.close();
       }

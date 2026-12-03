@@ -1182,10 +1182,11 @@ const SandboxPathSchema = z
  *   session's `additionalDirectories`), which are all they may write when left out. A path that
  *   is or holds one of ORCA's protected paths (its config, its store, its credentials) is
  *   refused when the session opens, as is any on an SSH host, where ORCA cannot check it.
- * - `network.allowedDomains`: hosts sandboxed commands may reach without asking. Any other host
- *   is asked about (`network.unknownHosts: ask`, the default): the ask reaches ORCA's policy, a
- *   rule may deny it, and only a person may allow it, for the rest of that Claude session
- *   (Claude Code remembers the host). `unknownHosts: deny` refuses every other host unasked.
+ * - `network.allowedDomains`: the only hosts sandboxed commands may reach. Every other host is
+ *   refused, and nobody is asked (Claude Code's strict allowlist): a host a person allowed
+ *   would stay allowed for the rest of the Claude session, out of ORCA's reach if its policy
+ *   changed, so interactive host grants are held on this route until their lifecycle is
+ *   decided (#1150).
  * - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
  *   Linux's sandbox cannot tell sockets apart by path and keeps every one closed.
  *
@@ -1198,7 +1199,6 @@ export const ClaudeSandboxRulesSchema = z
     network: z
       .object({
         allowedDomains: z.array(SandboxDomainSchema).max(256).optional(),
-        unknownHosts: z.enum(["ask", "deny"]).optional(),
         allowUnixSockets: z.array(SandboxPathSchema).max(32).optional(),
       })
       .strict()
@@ -1323,7 +1323,7 @@ export const AgentSpecSchema = z
      *   `settingSources: []`, since Claude Code merges sandbox exceptions from every settings
      *   file it loads. With `driver: claude-agent-sdk` it may instead be the sandbox's rules for
      *   this agent (#1136), which turn it on: `writePaths` the sandbox may write beside the
-     *   workspace, and `network` (`allowedDomains`, `unknownHosts`, `allowUnixSockets`); see
+     *   workspace, and `network` (`allowedDomains`, `allowUnixSockets`); see
      *   `ClaudeSandboxRulesSchema`.
      * - `modelFallbackOffer` (`driver: claude-agent-sdk` only, #1135): whether Claude Code's
      *   offer to retry a flagged turn on another model is put to a person. `on` shows each

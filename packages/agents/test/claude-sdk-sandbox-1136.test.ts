@@ -54,7 +54,7 @@ describe("the agent's sandbox rules (#1136)", () => {
   it("are accepted in config as rules that turn the sandbox on, with settingSources: []", () => {
     const rules = {
       writePaths: ["/var/cache/build"],
-      network: { allowedDomains: ["registry.npmjs.org", "*.github.com"], unknownHosts: "deny" },
+      network: { allowedDomains: ["registry.npmjs.org", "*.github.com"] },
     };
     const ok = parse({ settingSources: [], sandbox: rules });
     expect(ok.success).toBe(true);
@@ -72,6 +72,8 @@ describe("the agent's sandbox rules (#1136)", () => {
       expect(parse({ settingSources: [], sandbox: { network: { allowedDomains: [host] } } }).success, host).toBe(true);
     expect(parse({ settingSources: [], sandbox: { writePaths: ["relative/dir"] } }).success).toBe(false);
     expect(parse({ settingSources: [], sandbox: { network: { anything: true } } }).success).toBe(false);
+    // No interactive host grants on this route (#1136 review): there is no "ask" to choose.
+    expect(parse({ settingSources: [], sandbox: { network: { unknownHosts: "ask" } } }).success).toBe(false);
   });
 
   it("reach Claude Code's sandbox beside ORCA's protected paths, every command still asked", () => {
@@ -79,7 +81,6 @@ describe("the agent's sandbox rules (#1136)", () => {
       writePaths: ["/var/cache/build"],
       network: {
         allowedDomains: ["registry.npmjs.org"],
-        unknownHosts: "deny",
         allowUnixSockets: ["/var/run/docker.sock"],
       },
     });
@@ -99,11 +100,11 @@ describe("the agent's sandbox rules (#1136)", () => {
         allowUnixSockets: ["/var/run/docker.sock"],
       },
     });
-    // Unknown hosts are asked about by default: no strict allowlist.
+    // Every other host is refused unasked, with rules or with sandbox: on alone.
     expect(claudeSandboxSettings(undefined, { network: { allowedDomains: ["a.com"] } })).toMatchObject({
-      network: { allowedDomains: ["a.com"] },
+      network: { allowedDomains: ["a.com"], strictAllowlist: true },
     });
-    expect(claudeSandboxSettings(undefined, { network: { unknownHosts: "ask" } })).not.toHaveProperty("network");
+    expect(claudeSandboxSettings(undefined)).toMatchObject({ network: { strictAllowlist: true } });
     // The rules on the SDK route are the same settings.
     expect(
       claudeSdkSettingOptions({ settingSources: [], sandbox: { network: { allowedDomains: ["a.com"] } } }, guards()),
@@ -174,67 +175,32 @@ describe("whether the sandbox can start here (#1136)", () => {
   });
 });
 
-describe("Claude Code's network asks reach ORCA's policy (#1136)", () => {
+describe("Claude Code's network asks are held (#1136 review)", () => {
   const ctx = (toolUseID: string) => ({ signal: new AbortController().signal, toolUseID, suggestions: [] }) as never;
 
-  function bridge(permissions: ConfiguredPermissionPolicy, answer?: string) {
-    const asked: { title: string; options: string[] }[] = [];
+  it("denies a host ask unasked, whatever a rule or the answerer would say", async () => {
+    const asked: string[] = [];
     const b = claudeSdkPermissionBridge({
-      agent: { id: "claude-sdk", permissions },
+      agent: {
+        id: "claude-sdk",
+        permissions: { default: "allow", rules: [{ match: { kind: "fetch" }, decision: "allow" }] },
+      },
       sessionId: "sess_x",
       cwd: ws,
       protectedPaths: guards(),
       liveTurn: () => ({ id: "turn-1", signal: new AbortController().signal }),
       parentOf: () => undefined,
       logger: silentLogger,
-      ...(answer !== undefined
-        ? {
-            askPermission: async (req) => {
-              asked.push({ title: req.toolCall.title ?? "", options: req.options.map((o) => o.name) });
-              return answer;
-            },
-          }
-        : {}),
+      askPermission: async (req) => {
+        asked.push(req.toolCall.title ?? "");
+        return "allow";
+      },
     });
-    return { ...b, asked };
-  }
-
-  it("a rule's deny refuses the host before anyone is asked", async () => {
-    const b = bridge(
-      { rules: [{ match: { kind: "fetch", titlePattern: "^Connect to .*\\.evil\\.example$" }, decision: "deny" }] },
-      "allow",
-    );
-    const out = await b.canUseTool(CLAUDE_SANDBOX_NETWORK_ASK, { host: "x.evil.example" }, ctx("n1"));
-    expect(out).toMatchObject({ behavior: "deny", message: CLAUDE_SDK_DENIALS.policy });
-    expect(b.asked).toEqual([]);
-  });
-
-  it("a rule's allow does not allow a host: a person decides, and is told the allow lasts the session", async () => {
-    const permissions: ConfiguredPermissionPolicy = {
-      default: "allow",
-      rules: [{ match: { kind: "fetch" }, decision: "allow" }],
-    };
-    // Nobody to ask: refused.
-    expect(
-      await bridge(permissions).canUseTool(CLAUDE_SANDBOX_NETWORK_ASK, { host: "a.com" }, ctx("n2")),
-    ).toMatchObject({
+    expect(await b.canUseTool(CLAUDE_SANDBOX_NETWORK_ASK, { host: "a.com" }, ctx("n1"))).toEqual({
       behavior: "deny",
-      message: CLAUDE_SDK_DENIALS.noAnswerer,
+      message: CLAUDE_SDK_DENIALS.sandboxNetwork,
+      toolUseID: "n1",
     });
-    // A person allows it, for this ask, with nothing for Claude Code to remember from ORCA.
-    const yes = bridge(permissions, "allow");
-    const out = await yes.canUseTool(CLAUDE_SANDBOX_NETWORK_ASK, { host: "a.com" }, ctx("n3"));
-    expect(out).toEqual({ behavior: "allow", updatedInput: { host: "a.com" }, toolUseID: "n3" });
-    // Titled as Claude's ACP adapter titles it, so one rule reads it alike on both routes; the
-    // host is in the call's input and in Claude Code's own description on the card.
-    expect(yes.asked).toEqual([
-      { title: "SandboxNetworkAccess", options: ["Allow this host for the session", "Reject"] },
-    ]);
-    // A person declines it.
-    const no = bridge(permissions, "reject");
-    expect(await no.canUseTool(CLAUDE_SANDBOX_NETWORK_ASK, { host: "a.com" }, ctx("n4"))).toMatchObject({
-      behavior: "deny",
-      message: CLAUDE_SDK_DENIALS.declined,
-    });
+    expect(asked).toEqual([]);
   });
 });

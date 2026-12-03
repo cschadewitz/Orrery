@@ -75,9 +75,12 @@ export function claudeSandboxSettings(
   const readOnly = [...(protectedPaths?.readOnly ?? [])];
   const allowWrite = [...(rules?.writePaths ?? [])];
   const net = rules?.network;
+  // A host off the allowlist is refused, never asked about (#1136 review): Claude Code keeps a
+  // host a person allowed for the rest of its session, past any later change to ORCA's policy,
+  // so interactive host grants are held until their lifecycle is decided (#1150).
   const network = {
     ...(net?.allowedDomains?.length ? { allowedDomains: [...net.allowedDomains] } : {}),
-    ...(net?.unknownHosts === "deny" ? { strictAllowlist: true } : {}),
+    strictAllowlist: true,
     ...(net?.allowUnixSockets?.length ? { allowUnixSockets: [...net.allowUnixSockets] } : {}),
   };
   return {
@@ -94,7 +97,7 @@ export function claudeSandboxSettings(
           },
         }
       : {}),
-    ...(Object.keys(network).length ? { network } : {}),
+    network,
   };
 }
 

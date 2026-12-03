@@ -288,7 +288,8 @@ ORCA starts Claude with a fixed setup:
     route.
 - **Claude Code's command sandbox** with `claudeCode.sandbox: on` (#1134): Bash runs in Claude
   Code's OS sandbox (bubblewrap and socat on Linux, Seatbelt on macOS) with the same settings as
-  on the ACP route, and the session fails to start without it. Sandboxed commands cannot read
+  on the ACP route, and the session fails to start without it. Sandboxed commands reach no
+  host unless the agent's sandbox rules list it (below). Sandboxed commands cannot read
   ORCA's credentials or private paths, and cannot write its store or config, even inside the
   workspace. Every command is still decided by ORCA. It needs `settingSources: []`, written
   out. **On an SSH host this is unverified:** the sandbox runs on that machine's Claude Code,
@@ -310,15 +311,13 @@ ORCA starts Claude with a fixed setup:
     lies inside or holds one of ORCA's protected paths (its config, its store, its credentials,
     links followed) refuses the session, and so does any on an SSH host, where ORCA cannot check
     it.
-  - `network.allowedDomains`: hosts sandboxed commands reach without asking (`example.com`, or
-    `*.example.com` for every host under it; no scheme, port or path).
-  - `network.unknownHosts`: `ask` (the default) or `deny`. With `ask`, a command reaching
-    another host makes Claude Code ask (`SandboxNetworkAccess`). The ask reaches ORCA's policy
-    as a `fetch` call titled `Connect to <host>` (and `SandboxNetworkAccess`, the title Claude's
-    ACP adapter gives it), so a rule may deny or ask about it, but only a person may allow it,
-    never a rule. **A person's allow holds for the rest of that Claude session**: Claude Code
-    remembers the host whatever ORCA answers, and the card says so ("Allow this host for the
-    session"). With `deny`, any other host is refused and nobody is asked.
+  - `network.allowedDomains`: the only hosts sandboxed commands may reach (`example.com`, or
+    `*.example.com` for every host under it; no scheme, port or path). Every other host is
+    refused and nobody is asked (Claude Code's strict allowlist), with these rules and with
+    `sandbox: on` alone, on both routes. Interactive host grants are held: Claude Code keeps a
+    host a person allowed for the rest of its session, past any later change to ORCA's policy,
+    so a `SandboxNetworkAccess` ask that still reaches ORCA is denied unasked until the grant's
+    lifecycle and revocation are decided (#1150).
   - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
     Linux's sandbox cannot tell sockets apart by path and keeps them all closed.
   - Commands are still asked about (`autoAllowBashIfSandboxed` stays off), none may leave the
@@ -338,7 +337,6 @@ ORCA starts Claude with a fixed setup:
         writePaths: [/var/cache/my-build]
         network:
           allowedDomains: [registry.npmjs.org, "*.github.com"]
-          unknownHosts: ask
 ```
 - **Only ORCA's MCP servers** (`--strict-mcp-config`): the agent's own `mcpServers`, run by ORCA
   (see below). A checkout's `.mcp.json` and your own Claude MCP config are not loaded.

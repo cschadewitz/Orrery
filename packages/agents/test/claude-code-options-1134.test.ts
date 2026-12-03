@@ -65,12 +65,15 @@ describe("claudeCodeOptions", () => {
         // The whole store, agent areas included: an exception beneath a deny does not hold.
         denyWrite: ["/cfg/orca.yaml", "/cfg/.orca", "/cfg/auth", "/cfg/.orca/private-execution"],
       },
+      // A host off the (empty) allowlist is refused, never asked about (#1136 review).
+      network: { strictAllowlist: true },
     });
     expect(claudeSandboxSettings(undefined)).toEqual({
       enabled: true,
       failIfUnavailable: true,
       autoAllowBashIfSandboxed: false,
       allowUnsandboxedCommands: false,
+      network: { strictAllowlist: true },
     });
   });
 });
