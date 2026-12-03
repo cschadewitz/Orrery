@@ -136,6 +136,21 @@ describe("workflow version pinning (#179)", () => {
     });
   }
 
+  it("a run of a workflow since deleted (#1378) still reads, resumes and completes on its pinned graph", async () => {
+    const stores = memoryStores();
+    const { runId, queryId } = await park(stores);
+    // The workflow's file is gone: the registry has another workflow and no 'pinned' at all.
+    const second = make(V2.replace("id: pinned", "id: other").replace("name: pinned", "name: other"), stores);
+    const pinned = await second.definitionFor("pinned", "1", true);
+    expect(pinned).toMatchObject({ id: "pinned", version: "1" });
+    expect(Object.keys(pinned.nodes)).toContain("extra");
+    await second.breakLease(runId, { force: true }).catch(() => undefined);
+    await second.answer(queryId, "go", runId);
+    const state = await second.resume(runId);
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    expect(nodes(state).slice(-3)).toEqual(["first:completed", "extra:completed", "done:completed"]);
+  });
+
   it("refuses an answer before effects when its recorded workflow is unavailable", async () => {
     const stores = memoryStores();
     const { runId, queryId } = await park(stores);

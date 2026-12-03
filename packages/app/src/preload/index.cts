@@ -225,6 +225,10 @@ const bridge: OrcaBridge = {
           },
         }),
   },
+  workflowManage: {
+    review: (request) => call("orca:workflowManage.review", request),
+    act: (reviewId) => call("orca:workflowManage.act", reviewId),
+  },
   guidedLaunch: {
     snapshot: () => call("orca:guidedLaunch.snapshot"),
     preflight: (params) => call("orca:guidedLaunch.preflight", params),

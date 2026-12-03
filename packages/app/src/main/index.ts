@@ -33,6 +33,8 @@ import type { DiagnosticsResult } from "../diagnostics-contract.js";
 import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeError } from "./admission-intents.js";
 import { RecoveryIntentController, RecoveryIntents, recoveryTarget } from "./recovery-intents.js";
 import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
+import { WorkflowManage } from "./workflow-manage.js";
+import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 import type { LaunchReview, PreflightParams } from "../configuration-launch-contract.js";
 import { RunsAdmitResultSchema, ServerPathSchema, discoveredOperations } from "@orca/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
@@ -453,39 +455,54 @@ const intentDiscovery = z.object({
   operations: z.array(z.string()),
 });
 const intentJournal = new AdmissionIntents(join(app.getPath("userData"), "admission-intents.enc"), safeStorage);
-const intents = new AdmissionIntentController(intentJournal, async () => {
-  const captured = client();
-  const target = workspace.connectionTarget;
-  const found = await captured.call("operator.discover", {}, intentDiscovery);
-  workspace.assertEpoch(target.epoch);
-  if (
-    !discoveredOperations(found).includes("runs.admit") ||
-    !target.identity ||
-    found.target.workspaceId !== target.identity.workspaceId ||
-    found.target.instanceId !== target.identity.instanceId
-  )
-    throw new Error(
-      "The authenticated daemon target changed or retry admission is unavailable. Refresh before retrying.",
-    );
-  return {
-    scope: {
-      target: target.source === "bundled" ? `bundled:${workspace.snapshot.path}` : daemonEndpoint(target.url),
-      principalId: found.principalId,
-      workspaceId: found.target.workspaceId,
-    },
-    assertCurrent: () => workspace.assertEpoch(target.epoch),
-    admit: (params) => captured.call("runs.admit", params, RunsAdmitResultSchema),
-  };
-});
-const guided = new GuidedLaunchAdapter(intentJournal, () => {
-  const target = workspace.connectionTarget;
-  return {
-    client: client(),
-    target,
-    workspace: workspace.snapshot,
-    assertCurrent: () => workspace.assertEpoch(target.epoch),
-  };
-});
+// Launches from Launch work and from the palette, and a workflow rename or delete, exclude each other (#1378).
+const launchFence = new WorkflowLaunchFence();
+const intents = new AdmissionIntentController(
+  intentJournal,
+  async () => {
+    const captured = client();
+    const target = workspace.connectionTarget;
+    const found = await captured.call("operator.discover", {}, intentDiscovery);
+    workspace.assertEpoch(target.epoch);
+    if (
+      !discoveredOperations(found).includes("runs.admit") ||
+      !target.identity ||
+      found.target.workspaceId !== target.identity.workspaceId ||
+      found.target.instanceId !== target.identity.instanceId
+    )
+      throw new Error(
+        "The authenticated daemon target changed or retry admission is unavailable. Refresh before retrying.",
+      );
+    return {
+      scope: {
+        target: target.source === "bundled" ? `bundled:${workspace.snapshot.path}` : daemonEndpoint(target.url),
+        principalId: found.principalId,
+        workspaceId: found.target.workspaceId,
+      },
+      assertCurrent: () => workspace.assertEpoch(target.epoch),
+      admit: (params) => captured.call("runs.admit", params, RunsAdmitResultSchema),
+    };
+  },
+  launchFence,
+);
+const guided = new GuidedLaunchAdapter(
+  intentJournal,
+  () => {
+    const target = workspace.connectionTarget;
+    return {
+      client: client(),
+      target,
+      workspace: workspace.snapshot,
+      assertCurrent: () => workspace.assertEpoch(target.epoch),
+    };
+  },
+  launchFence,
+);
+// Workflow rename and delete (#1378): reviewed and sent on the guided launch's verified target,
+// with the final check of both kinds of retained launch fenced against launches of the workflow.
+const workflowManage = new WorkflowManage(() => guided.manageConnection(), intentJournal, launchFence);
+handle("orca:workflowManage.review", (request: unknown) => workflowManage.review(request));
+handle("orca:workflowManage.act", (reviewId: unknown) => workflowManage.act(reviewId));
 handle("orca:guidedLaunch.snapshot", () => guided.snapshot());
 handle("orca:guidedLaunch.preflight", (params: PreflightParams) => guided.preflight(params));
 handle("orca:guidedLaunch.submit", (review: LaunchReview) => guided.controller.submit(review));

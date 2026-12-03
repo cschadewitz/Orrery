@@ -24,6 +24,8 @@ import type {
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "../guided-launch-bridge.js";
 import { AdmissionIntents } from "./admission-intents.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "./guided-launch.js";
+import type { WorkflowLaunchFence } from "./workflow-launch-fence.js";
+import type { WorkflowManageConnection } from "./workflow-manage.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
 import { observePreparedCheckout } from "./guided-checkout.js";
 import { verifyFirstRunSampleAssets } from "./first-run/sample-assets.js";
@@ -66,8 +68,9 @@ export class GuidedLaunchAdapter {
   constructor(
     private readonly journal: AdmissionIntents,
     private readonly capture: () => GuidedConnectionCapture,
+    fence?: WorkflowLaunchFence,
   ) {
-    this.controller = new GuidedLaunchController(journal, () => this.connection());
+    this.controller = new GuidedLaunchController(journal, () => this.connection(), fence);
   }
   private async current() {
     const original = this.capture();
@@ -265,6 +268,23 @@ export class GuidedLaunchAdapter {
     const checkout = await this.checkout(current, result.expectedConfigGeneration);
     current.captured.assertCurrent();
     return { preflight: result, checkout };
+  }
+  /**
+   * The verified target a workflow rename or delete is reviewed and sent on (#1378): the same
+   * captured connection, scope and target a guided launch uses, so the two are fenced in one journal.
+   */
+  async manageConnection(): Promise<WorkflowManageConnection> {
+    const { captured, found, scope } = await this.current();
+    return {
+      scope,
+      target: {
+        workspaceId: found.target.workspaceId,
+        instanceId: found.target.instanceId,
+        epoch: captured.target.epoch,
+      },
+      assertCurrent: () => captured.assertCurrent(),
+      client: captured.client,
+    };
   }
   private async connection(): Promise<GuidedIntentConnection> {
     const current = await this.current();

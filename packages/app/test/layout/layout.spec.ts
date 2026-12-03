@@ -335,6 +335,40 @@ test("#1112 #1200 #1366 Launch work: facts on their own lines, a menu inside its
   await expect(trigger).toBeVisible({ timeout: 30_000 });
   await shot("1200-launch-work");
 
+  // At 1280x800 the page is taller than the window: it scrolls in its own pane, with the
+  // heading in view when it opens and its last row reachable by scrolling, not cut off.
+  await frame(1280, 800);
+  const route = page.getByLabel("Launch work workspace");
+  const fit = await route.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const heading = [...el.querySelectorAll("h1, h2, h3")].find((h) => h.textContent?.trim() === "Launch work");
+    const before = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    const scrolled = el.scrollTop;
+    const last = el.lastElementChild!.getBoundingClientRect();
+    el.scrollTop = before;
+    return {
+      top: box.top,
+      bottom: box.bottom,
+      window: window.innerHeight,
+      overflow: getComputedStyle(el).overflowY,
+      headingTop: heading?.getBoundingClientRect().top ?? -1,
+      tall: el.scrollHeight > el.clientHeight,
+      scrolled,
+      lastBottom: last.bottom,
+    };
+  });
+  await shot("1366-launch-work-800");
+  expect(fit.top).toBeGreaterThanOrEqual(0);
+  expect(fit.bottom).toBeLessThanOrEqual(fit.window + 0.5);
+  expect(fit.overflow).toBe("auto");
+  expect(fit.headingTop, "heading in view when it opens").toBeGreaterThanOrEqual(fit.top - 0.5);
+  if (fit.tall) {
+    expect(fit.scrolled, "the wheel has somewhere to go").toBeGreaterThan(0);
+    expect(fit.lastBottom, "last row reachable").toBeLessThanOrEqual(fit.bottom + 0.5);
+  }
+  await frame(...LARGE);
+
   // The workflow menu opens inside the pane that scrolls it, and its long names are cut, not spilled.
   await trigger.scrollIntoViewIfNeeded();
   await trigger.click();

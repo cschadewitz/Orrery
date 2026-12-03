@@ -13,6 +13,7 @@ import { launchUrl, resolveRoute } from "../src/route-table.js";
 import { fakeBridge } from "./fake-bridge.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 import { harness, renderChrome } from "./harness.js";
+import { installDesignSystem, installSurfaceStyles, resolved } from "./themes.js";
 
 /* These tests model a build that can collect diagnostics; Config draws none in one that cannot (#1356). */
 const build = vi.hoisted(() => ({ diagnostics: true }));
@@ -308,6 +309,25 @@ async function preview() {
   await screen.findByRole("checkbox", { name: /I reviewed the configured permission policy/ });
 }
 describe("mounted guided launch route", () => {
+  it("scrolls Launch work in its own pane, bounded by the window, with one scroller (#1366)", async () => {
+    installDesignSystem();
+    installSurfaceStyles();
+    setup({ prepared: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    const route = screen.getByLabelText("Launch work workspace");
+    const pane = document.querySelector<HTMLElement>(".orca-main")!;
+    const scrolls = (el: Element) => ["auto", "scroll"].includes(resolved(el, "overflow-y"));
+    // The route is the scroller, and it takes the pane's height rather than growing past it.
+    expect(scrolls(route)).toBe(true);
+    expect(["0", "0px"]).toContain(resolved(route, "min-height"));
+    expect(resolved(route, "flex-grow")).toBe("1");
+    for (let box = route.parentElement; box && box !== pane; box = box.parentElement)
+      expect(resolved(box, "min-height"), box.className).not.toBe("auto");
+    // Nothing inside it scrolls on its own, so the wheel always moves the whole page.
+    expect([...route.querySelectorAll("*")].filter(scrolls).map((el) => el.className)).toEqual([]);
+  });
+
   it("never replaces an unsent draft with work in it from a Launch link, and asks first (#1373)", async () => {
     const f = setup({ prepared: true, another: true });
     await enter();
