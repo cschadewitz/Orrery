@@ -247,10 +247,10 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         run: pnpm run format:check
 
-      # Typed lint runs before the build, so it reads every package's sources: one thread peaks
-      # near 4 GiB on the Claude SDK branch, past a 4096 MB heap.
       - name: Lint
         if: needs.changes.outputs.code != 'false'
+        # Typed lint builds one TypeScript program for the whole repository; with the Claude Agent
+        # SDK and Codex app-server routes in, its peak passed 4 GiB and the heap ran out (#1132).
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm run lint

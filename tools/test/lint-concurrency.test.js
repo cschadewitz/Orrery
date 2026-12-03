@@ -13,17 +13,17 @@ it("stays single-threaded unless threads are requested, without a note", () => {
 it("honours a request the memory holds, and says what it chose", () => {
   expect(chooseConcurrency("4", { cores: 32, memory: memory(64, "machine memory") })).toEqual({
     concurrency: "4",
-    note: "lint: ESLINT_CONCURRENCY=4 asks for 4 thread(s); 64.0 GiB (machine memory) fits 21; using --concurrency 4",
+    note: "lint: ESLINT_CONCURRENCY=4 asks for 4 thread(s); 64.0 GiB (machine memory) fits 12; using --concurrency 4",
   });
   // "auto" is half the cores.
   expect(chooseConcurrency("auto", { cores: 16, memory: memory(64) }).concurrency).toBe("8");
 });
 
 it("caps threads at what the process limit fits", () => {
-  // A 12 GiB limit holds three 3 GiB threads after the 1 GiB reserve; auto on 22 cores asks for 11.
+  // A 12 GiB limit holds two 5 GiB threads after the 1 GiB reserve; auto on 22 cores asks for 11.
   expect(chooseConcurrency("auto", { cores: 22, memory: memory(12) })).toEqual({
-    concurrency: "3",
-    note: "lint: ESLINT_CONCURRENCY=auto asks for 11 thread(s); 12.0 GiB (process limit) fits 3; using --concurrency 3",
+    concurrency: "2",
+    note: "lint: ESLINT_CONCURRENCY=auto asks for 11 thread(s); 12.0 GiB (process limit) fits 2; using --concurrency 2",
   });
   // Room for one thread only means ESLint's single-threaded default.
   expect(chooseConcurrency("8", { cores: 32, memory: memory(4) }).concurrency).toBe("off");
