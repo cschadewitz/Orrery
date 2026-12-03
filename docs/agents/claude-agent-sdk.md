@@ -288,7 +288,8 @@ ORCA starts Claude with a fixed setup:
     route.
 - **Claude Code's command sandbox** with `claudeCode.sandbox: on` (#1134): Bash runs in Claude
   Code's OS sandbox (bubblewrap and socat on Linux, Seatbelt on macOS) with the same settings as
-  on the ACP route, and the session fails to start without it. Sandboxed commands cannot read
+  on the ACP route, and the session fails to start without it. On this route sandboxed commands
+  reach no host unless the agent's sandbox rules list it (below). Sandboxed commands cannot read
   ORCA's credentials or private paths, and cannot write its store or config, even inside the
   workspace. Every command is still decided by ORCA. It needs `settingSources: []`, written
   out. **On an SSH host this is unverified:** the sandbox runs on that machine's Claude Code,
@@ -301,6 +302,42 @@ ORCA starts Claude with a fixed setup:
     claudeCode:
       settingSources: []
       sandbox: on
+```
+- **The sandbox's rules per agent** (#1136): `sandbox` may instead be the rules ORCA sets for
+  this agent, which turn the sandbox on as `sandbox: on` does. Linux is observed against the
+  pinned Claude Code (`claude-sdk-acceptance-1120.test.ts`); macOS is not tested.
+  - `writePaths`: absolute directories sandboxed commands may write beside the workspace (and
+    `additionalDirectories`). Left out, the workspace is all they may write. A path that is,
+    lies inside or holds one of ORCA's protected paths (its config, its store, its credentials,
+    links followed) refuses the session, and so does any on an SSH host, where ORCA cannot check
+    it.
+  - `network.allowedDomains`: the only hosts sandboxed commands may reach (`example.com`, or
+    `*.example.com` for every host under it; no scheme, port or path). Every other host is
+    refused and nobody is asked (Claude Code's strict allowlist), with these rules and with
+    `sandbox: on` alone, on this route (the ACP route's `sandbox: on` keeps Claude Code's own
+    network behaviour, unchanged). Interactive host grants are held: Claude Code keeps a
+    host a person allowed for the rest of its session, past any later change to ORCA's policy,
+    so a `SandboxNetworkAccess` ask that still reaches ORCA is denied unasked until the grant's
+    lifecycle and revocation are decided (#1150).
+  - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
+    Linux's sandbox cannot tell sockets apart by path and keeps them all closed.
+  - Commands are still asked about (`autoAllowBashIfSandboxed` stays off), none may leave the
+    sandbox, and only this route takes the rules: the ACP route refuses them.
+
+  Before Claude Code starts, ORCA checks the sandbox can run here: on Linux `bwrap` and `socat`
+  on the `PATH` Claude Code gets, on macOS `/usr/bin/sandbox-exec`. Missing, the session is
+  refused with `NOT_SUPPORTED` and what is missing. Claude Code refuses it at startup too
+  (`failIfUnavailable`), which is the only check on an SSH host.
+
+```yaml
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      settingSources: []
+      sandbox:
+        writePaths: [/var/cache/my-build]
+        network:
+          allowedDomains: [registry.npmjs.org, "*.github.com"]
 ```
 - **Only ORCA's MCP servers** (`--strict-mcp-config`): the agent's own `mcpServers`, run by ORCA
   (see below). A checkout's `.mcp.json` and your own Claude MCP config are not loaded.
@@ -333,6 +370,20 @@ or a turn timeout, interrupts Claude; a turn that has not ended within the agent
 `cancelGraceMs` after that is failed and the process stopped. Claude's text, thinking, tool calls
 and results, and its to-do list (as a plan) show in the run like any other agent's. Errors name
 what happened, never text Claude printed.
+
+### Typed step results
+
+A workflow step with `output` ([typed step results](../WORKFLOWS.md#typed-step-results-output),
+#1137) asks Claude for its final answer as JSON of the given shape. ORCA passes the schema as
+the SDK's `outputFormat`, Claude Code makes Claude end the turn with an answer of that shape,
+and ORCA checks it again and records it as the step's JSON artifact.
+
+- Claude Code takes the schema only when it starts, so such a step gets a session of its own,
+  opened with its schema and closed with the step, even under `sessionMode: per-run`, where
+  the run's idle shared session is closed first (as for a step with `secretEnv`). That session
+  refuses a prompt for another schema, or for none.
+- Claude Code asks Claude again a few times when the answer does not match. When it gives up,
+  the step fails with `ARTIFACT_INVALID`, and so does an answer ORCA's own check refuses.
 
 ### Model and effort
 

@@ -9,7 +9,10 @@ import {
   toolCallBody,
   type AgentOwnMemoryRecord,
   type AgentUpdateSummary,
+  type ReportJson,
+  type ReportOmission,
   type SessionConfigOption,
+  type TelemetryOmitted,
   type ToolCallBody,
 } from "@orca/core";
 import type { HookTelemetrySource } from "./hook-telemetry.js";
@@ -19,6 +22,11 @@ import { describeConfigOptions } from "./config-options.js";
 export interface TurnResult {
   stopReason: acp.StopReason;
   durationMs: number;
+  /**
+   * The agent's final answer for a turn that asked for a shape (`PromptOptions.outputSchema`,
+   * #1172): the text of its last message, unparsed. Absent when the turn gave none.
+   */
+  finalAnswer?: string;
 }
 
 export interface SessionUpdateEvent {
@@ -37,6 +45,11 @@ export interface PromptOptions {
    * same turn never starts a second remote run, and records it as the remote run's origin.
    */
   turn?: TurnContext;
+  /**
+   * A JSON Schema the turn's final answer must match (#1172). Only a session with
+   * `structuredOutput` takes it; the caller still checks the answer.
+   */
+  outputSchema?: Record<string, unknown>;
 }
 
 /** What a step tells its session about the turn (see `PromptOptions.turn`). */
@@ -78,6 +91,63 @@ export interface TurnDeliverable {
   required: boolean;
 }
 
+/**
+ * Something the agent itself reported beside its tool calls (#1182), as the session saw it:
+ * unbounded and unredacted. The engine bounds, redacts and stores it as diagnostics.
+ */
+export type AgentReportInput =
+  | {
+      kind: "hook-run";
+      turnId?: string;
+      event: string;
+      status: "completed" | "failed" | "blocked" | "stopped";
+      statusMessage?: string;
+      handler?: string;
+      durationMs?: number;
+      /**
+       * A deciding hook Codex reports failed or stopped: it supplied no decision. Whether the
+       * call then ran is not shown here.
+       */
+      possibleFailOpen: boolean;
+    }
+  | {
+      kind: "file-diff";
+      turnId?: string;
+      itemId: string;
+      path: string;
+      change: "add" | "delete" | "update";
+      diff: string;
+    }
+  // Claude Agent SDK route, from observe-only in-process hooks (#1145). Every text here is
+  // within `AGENT_REPORT_INGRESS` (a longer one is replaced by a note of its length), and
+  // `output` is plain JSON data within it, or left out: what the engine redacts, serializes and
+  // fingerprints is bounded. `prompt` and `summary` are only ever fingerprinted; `output` is kept
+  // as text only with `diagnostics.toolOutputs: keep`.
+  | {
+      kind: "tool-result";
+      turnId?: string;
+      toolUseId: string;
+      tool: string;
+      outcome: "succeeded" | "failed" | "interrupted";
+      durationMs?: number;
+      /** The tool's response as plain data, or its error text. */
+      output?: ReportJson;
+      /** Why the output was left out at ingress, unprocessed. */
+      outputOmitted?: ReportOmission;
+    }
+  | { kind: "permission-denied"; turnId?: string; toolUseId: string; tool: string; reason: string }
+  | { kind: "config-change"; turnId?: string; source: string; path?: string }
+  | { kind: "file-changed"; turnId?: string; path: string; change: "change" | "add" | "unlink" }
+  | { kind: "subagent"; turnId?: string; phase: "start" | "stop"; agentId: string; agentType: string }
+  | { kind: "prompt-submitted"; turnId?: string; source?: string; prompt: string | TelemetryOmitted }
+  | {
+      kind: "compaction";
+      turnId?: string;
+      phase: "pre" | "post";
+      trigger: "manual" | "auto";
+      summary?: string | TelemetryOmitted;
+    };
+
 export interface AgentSession {
   readonly id: string;
   readonly agentId: string;
@@ -102,6 +172,11 @@ export interface AgentSession {
    */
   readonly promptCapabilities?: { readonly embeddedContext: boolean };
   /**
+   * The session can ask the agent for a final answer of a given shape and returns it as
+   * `TurnResult.finalAnswer` (#1172). Absent: a prompt with `outputSchema` is refused.
+   */
+  readonly structuredOutput?: boolean;
+  /**
    * The spool this session's native pre-tool hook writes tool-call telemetry to (#1000), when
    * the agent keeps it (`diagnostics.toolCalls: keep`) and the hook is installed, or the
    * in-process hook's lines on the Claude Agent SDK route (#1123). The session calls its
@@ -113,6 +188,13 @@ export interface AgentSession {
    * memory is on; the engine records it on `agent.session.opened`.
    */
   readonly ownMemory?: AgentOwnMemoryRecord;
+  /**
+   * Subscribes to what the agent reports beside its tool calls (#1182): hook runs and applied
+   * file diffs (the Codex app-server driver); tool results, denials, config changes, subagents,
+   * prompts and compactions (the Claude Agent SDK driver, #1145). Only a session whose agent
+   * announces them has it.
+   */
+  onReport?(listener: (report: AgentReportInput) => void): () => void;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**

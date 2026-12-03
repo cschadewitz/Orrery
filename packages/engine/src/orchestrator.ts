@@ -5,7 +5,7 @@
  * Concurrency comes from `parallel` nodes, which spawn child runs. Every state
  * transition is an event; a run can be resumed from its log at any time.
  */
-import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
+import { attachAgentReports, attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import { ConfigurationGenerations, type GenerationMaterial } from "./configuration-generation.js";
 import { configuredGenerationSecrets, launchProvenance } from "./configuration-provenance.js";
 
@@ -2618,14 +2618,28 @@ export class Orchestrator {
     step: StepRun,
     spec: ArtifactSpec,
     content: string,
-    extra: { path?: string; parents?: string[]; agentSessionId?: string; agentId?: string },
+    extra: {
+      path?: string;
+      parents?: string[];
+      agentSessionId?: string;
+      agentId?: string;
+      check?: (stored: string) => string | undefined;
+      json?: unknown;
+    },
   ): Promise<Artifact> {
     const { extractStructuredData } = await import("@orca/core");
+    // Structured data is redacted as data, keys included, before it becomes text (#1137): its
+    // JSON form can spell a secret differently from the value the run knows.
+    if (extra.json !== undefined) content = JSON.stringify(rc.redactRuntimeSecrets(extra.json, true), null, 2);
     // A secret value a session of this run read (#336) is replaced before anything is derived
     // or written: the stored body, its digest and byte count, its structured data, and what
     // planning takes from it all describe the redacted text. The agent's own file in the
     // workspace is the agent's, and is left as it wrote it.
     content = rc.redactRuntimeSecrets(content);
+    // A caller's check sees exactly these bytes, which are what is stored and what data comes from.
+    const refused = extra.check?.(content);
+    if (refused !== undefined)
+      throw new OrcaError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
     const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
     const artifact: Artifact = {
@@ -2673,6 +2687,12 @@ export class Orchestrator {
    * the launch recorded, is refused before any process starts: a run is pinned to its config
    * generation, so only skill files on disk can change under it.
    */
+  /** The output schema of a step that asks for a typed result (#1137), if it does. */
+  private stepOutputSchema(rc: RunContext, step: StepRun): Record<string, unknown> | undefined {
+    const node = rc.definition.nodes[step.nodeId];
+    return node?.type === "agent" ? node.output?.schema : undefined;
+  }
+
   /**
    * The environment a step's `secretEnv` adds (#363): each variable as a reference to the
    * secret its `secret` launch input names, sorted by variable. Never a value: the reference is
@@ -3033,28 +3053,44 @@ export class Orchestrator {
    */
   private keepHookTelemetry(
     rc: RunContext,
-    agent: { id: string; diagnostics?: { toolCalls: "off" | "keep"; retainDays: number } | undefined },
+    agent: {
+      id: string;
+      diagnostics?:
+        { toolCalls: "off" | "keep"; retainDays: number; toolOutputs?: "digest" | "keep" | undefined } | undefined;
+    },
     session: AgentSession,
     current: { step: StepRun },
   ): void {
     const spool = session.hookTelemetry;
     const store = this.stores.toolTelemetry;
-    if (!spool || !store || agent.diagnostics?.toolCalls !== "keep" || rc.state.run.dryRun) return;
-    const stop = attachHookTelemetry({
-      spool,
-      store,
-      scope: {
-        runId: rc.id,
-        sessionId: session.id,
-        agentId: agent.id,
-        stepRunId: () => current.step.id,
-        retainDays: agent.diagnostics.retainDays,
-      },
-      redact: (value) => rc.redactSecrets(value),
-      clock: this.clock,
-      logger: rc.logger,
-    });
-    void session.closed.then(stop, stop);
+    if (!store || agent.diagnostics?.toolCalls !== "keep" || rc.state.run.dryRun) return;
+    const scope = {
+      runId: rc.id,
+      sessionId: session.id,
+      agentId: agent.id,
+      stepRunId: () => current.step.id,
+      retainDays: agent.diagnostics.retainDays,
+    };
+    const redact = <T>(value: T): T => rc.redactSecrets(value);
+    if (spool) {
+      const stop = attachHookTelemetry({ spool, store, scope, redact, clock: this.clock, logger: rc.logger });
+      void session.closed.then(stop, stop);
+    }
+    // What the agent reports itself beside its tool calls (#1182): hook runs and file diffs, and
+    // on the Claude Agent SDK route its audit trail (#1145).
+    if (session.onReport) {
+      const stop = attachAgentReports({
+        session,
+        store,
+        scope,
+        redact,
+        clock: this.clock,
+        logger: rc.logger,
+        keepOutputs: agent.diagnostics.toolOutputs === "keep",
+      });
+      const end = () => void stop();
+      void session.closed.then(end, end);
+    }
   }
 
   /** A child's values redact its ancestors too: a child's result is written to its parent's log. */
@@ -3085,12 +3121,15 @@ export class Orchestrator {
     const capabilities = this.stepCapabilities(rc, step, agent);
     // `secret` launch inputs the step hands its agent as environment variables (#363).
     const secretEnv = this.stepSecretEnv(rc, step, agent);
+    // A typed result (#1137): a driver that takes the schema only when the agent starts (the
+    // Claude Agent SDK route) is opened with it, so the step gets a session of its own.
+    const outputSchema = this.stepOutputSchema(rc, step);
     // A pooled session carries the servers it was opened with.
     const sessionShape = capabilities.key;
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
     // takes a pooled session nor leaves its own in the pool for the next step.
-    const pooling = agent.sessionMode === "per-run" && !secretEnv;
+    const pooling = agent.sessionMode === "per-run" && !secretEnv && !outputSchema;
     // Asked at every open, pooled or not: a revoked grant stops the next step (#337).
     const delivered = await this.deliverCatalog(rc, step, agent, host, capabilities);
     const { mcpServers, authorize } = delivered;
@@ -3213,6 +3252,7 @@ export class Orchestrator {
           mcpServers,
           ...(secretEnv ? { env: { ...agent.env, ...secretEnv } } : {}),
         },
+        ...(outputSchema ? { outputSchema } : {}),
         // An agent that cannot take the step's skills is refused right after `initialize`,
         // before `session/new` configures its servers (#337).
         ...(delivered.skills.length
