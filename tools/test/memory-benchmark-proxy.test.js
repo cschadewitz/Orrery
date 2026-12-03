@@ -1598,6 +1598,55 @@ describe("memory benchmark: the provider proxy", () => {
       );
   });
 
+  it("runs from the command line as the provider's own where it is given no stand-in's address, and its state says which it is", async () => {
+    // What the scheduled job's step starts: the provider, a key in the environment, and nothing
+    // that names a host. The key here is a made-up string, and the proxy is asked nothing, so
+    // nothing leaves this machine: it is started, its state is read, and it is told to end.
+    const dir = await mkdtemp(join(scratch, "cli-own-"));
+    const files = { prices: join(dir, "prices.json"), state: join(dir, "state.json"), job: join(dir, "job.json") };
+    const socketPath = join(dir, "cli.sock");
+    await writeFile(files.prices, JSON.stringify({ anthropic: PRICES, openai: {} }));
+    await writeFile(files.job, JSON.stringify(JOB));
+    const child = spawn(
+      process.execPath,
+      [
+        PROXY_FILE,
+        ...["--provider", "anthropic", "--prices", files.prices, "--ceiling-micro-usd", "10000000"],
+        ...["--socket", socketPath, "--state-file", files.state, "--job", files.job],
+      ],
+      {
+        env: { PATH: process.env.PATH, [PROVIDERS.anthropic.keyEnv]: "a-key-in-a-test" },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let said = "";
+    child.stdout.on("data", (chunk) => (said += chunk));
+    child.stderr.on("data", (chunk) => (said += chunk));
+    const exited = once(child, "exit");
+    try {
+      await until(() => existsSync(socketPath));
+      expect(JSON.parse(await readFile(files.state, "utf8"))).toMatchObject({
+        provider: "anthropic",
+        standIn: false,
+        job: JOB,
+        closed: false,
+        forwarded: 0,
+      });
+    } finally {
+      child.kill("SIGTERM");
+    }
+    expect((await exited)[0]).toBe(0);
+    const written = await readFile(files.state, "utf8");
+    expect(JSON.parse(written)).toMatchObject({
+      provider: "anthropic",
+      standIn: false,
+      job: JOB,
+      closed: true,
+      forwarded: 0,
+    });
+    expect(`${said}${written}`).not.toContain("a-key-in-a-test");
+  });
+
   it("ends with 1 from the command line, and leaves a state that does not say closed, where a call is not accounted for in time", async () => {
     let release;
     const held = new Promise((resolve) => (release = resolve));

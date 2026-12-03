@@ -88,6 +88,7 @@ import {
   loadWorkflows,
   OrcaError,
   repoIdentity,
+  MEMORY_BRIEF_BUDGET_TOKENS,
   type OrcaConfig,
   type RunState,
   consoleLogger,
@@ -98,6 +99,7 @@ import {
   PausingHumanInput,
   PlanService,
   createMemoryService,
+  briefScope,
   autoHumanInput,
   builtinExecutors,
   createRevisionRuntime,
@@ -1135,6 +1137,25 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: () => openUserMemoryHome(memoryHome, DAEMON_OWNER_PERSON) } : {}),
   });
+  // Each agent step's brief (#1396): the workspace identity, and the repo only as the owner
+  // configured it, never the checkout's remote; scoped by the run's admitted settings and the
+  // live ones together.
+  const memoryService = app.memory;
+  app.orchestrator.memoryBrief = memoryService
+    ? (step) => {
+        // Never wider than the run was admitted with, nor than the workspace allows now.
+        const scope = briefScope(
+          workspaceId,
+          step.run,
+          app.generations.effectiveConfig().memory,
+          MEMORY_BRIEF_BUDGET_TOKENS,
+        );
+        return memoryService.briefForRun(step.runId, scope.place, {
+          allowPrivate: scope.allowPrivate,
+          budgetTokens: scope.budgetTokens,
+        });
+      }
+    : undefined;
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no

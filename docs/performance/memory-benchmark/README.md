@@ -576,7 +576,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   `report.json`, and the last state of each provider's proxy where one was started
   (`proxy-anthropic.json`, `proxy-openai.json`). Each has a row that holds or does not, and a
   file that is not there, is not JSON or names another job than `job.json` is a row that does
-  not. The proxies' files have two rows between them (below). The verdicts on the
+  not. The proxies' files have four rows between them (below). The verdicts on the
   boundary check, the grading acceptance check and the run outside the sandbox are made again
   from those files by the committed files of `jq` (`sandbox/boundary-holds.jq`,
   `grading-holds.jq`, `outside-ran.jq`), which are the ones the job's own steps use. The
@@ -597,24 +597,45 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
     each proxy counted, as forwarded or refused, exactly as many calls as the runs handed to
     it in all. A report none of whose runs has an agent has no such comparison. It is the
     number of calls that is compared, and not what they cost.
+  - `no-cost-comparison` (cost) is named where the costs in the report are not shown to be
+    what the job's proxies measured. They are where each of the same proxies left such a
+    last state, and says it spent exactly what its models' whole answers cost by their usage,
+    so that none of it is a reservation kept for a call whose cost it could not say; every
+    request that was started, in a run with an agent, says what it cost; the requests' costs
+    are, in all, exactly what the proxies spent in all; and each proxy spent no less than the
+    runs of its provider alone cost and no more than the runs with an agent of its provider
+    did. It is an agreement of sums: a proxy's last state has no cost of one request
+    ([CREDENTIALS.md](CREDENTIALS.md), "The proxies' spend").
+  - `no-cost-by-run` (cost) is named in every qualified report today. Its row, the split,
+    is that the cost of each run's requests is what the proxies measured for that run's
+    calls. The gate compares the cost of one configuration and arm with another's, and an
+    agreement of sums over the whole job does not show that: two arms whose costs were taken
+    for each other's add up to the same. A proxy's state has no cost of one run, so nothing
+    judges the row, and no cost qualifies.
   - `no-provider-proxy` (cost) is named where the proxies are not shown to have been the
     providers' own, which hold a key, and not stand-ins, which hold none and whose calls no
-    provider billed. Nothing judges that yet, so every qualified report names it and no cost
-    qualifies.
+    provider billed. The row holds where each proxy that is judged (the same ones as for the
+    counts) says so in a state of this job: `standIn` is `false`, asked as that literal. It
+    is the proxy's own word, read; what stands behind it is in
+    [CREDENTIALS.md](CREDENTIALS.md), "The proxies' provider".
 
   A report's reasons have to be the ones its rows give (`validateReport`), and the same files
   give the same report, byte for byte. A report that says its counts were compared has to show
   what from: a job, a run with an agent, what every run handed to the proxy of each provider
-  it has an agent of, and that proxy's file among its evidence's. One that does not is not a
-  valid report. And the row of the proxies' provider holds in no valid report, since nothing
-  judges it: one that says it does, with or without the reason named, is not a valid report.
-  No report counts for the gate today, since no valid one has a cost that qualifies and the
-  gate counts only valid reports ([The gate](#the-gate)). Before one can, that row has to be
-  judged, a job has to start a provider's proxy, and the gate has to make the report again
-  from the run's artifact. None of the three is in a job ([CREDENTIALS.md](CREDENTIALS.md),
-  "The job's evidence").
+  it has an agent of, and that proxy's file among its evidence's. One that says its proxies'
+  spend was compared has to show a job, a run with an agent, that file, and what every
+  request that was started in a run with an agent cost. One that says its proxies
+  were the providers' own has to show the first two and that file. One that does not is not a
+  valid report. And the row of the split holds in no valid report, since nothing judges it:
+  one that says it does, with or without the reason named, is not a valid report. No report
+  counts for the gate today, since no valid one has a cost that qualifies and the gate counts
+  only valid reports all of whose figures qualify ([The gate](#the-gate)). Before one can, a
+  proxy has to record what it measured for each run's calls, and that row has to be judged
+  from it ([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence"). That a report is valid is
+  not that it is true: a report is valid by what it says, so the gate's history makes every
+  report again from its run's artifact and takes no report's word.
 
-  What is built of the second is the making again. `qualify.js --again <artifact.zip>`
+  The making again: `qualify.js --again <artifact.zip>`
   (`madeAgain`) reads `evidence/` and `qualified.json` out of an archive as data
   (`artifact.js`), makes the report again with its own checkout's gate file, lock and files of
   `jq`, and exits with 0 only where what it made is, byte for byte, the report the archive
@@ -659,4 +680,7 @@ and whose cost, leaks and grades all qualify. A report that is not valid is not 
 all, and its one reason is `the report is not a valid report (<n> wrong with it)`.
 `evaluateGate` is both together. Since no valid report has a cost that qualifies
 ([The report](#the-report), `evidence`), `evaluateGate` passes on no history today, whatever
-the figures are and whatever a report says of itself, and a test holds it to that.
+the figures are and whatever a report says of itself, and a test holds it to that. The one
+program that gives it a history, `collect-history.js`, makes every report again from its
+run's artifact first, so a report that says more than the files beside it give is a run with
+no report.

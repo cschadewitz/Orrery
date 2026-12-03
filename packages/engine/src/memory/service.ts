@@ -40,6 +40,7 @@
  * With the flag off nothing constructs this (`createMemoryService` returns `undefined`).
  */
 import {
+  composeBrief,
   featureEnabled,
   memoryEntries,
   MemoryKindSchema,
@@ -47,10 +48,13 @@ import {
   MemoryTopicSchema,
   MemoryVisibilitySchema,
   newId,
+  repoIdentity,
   OrcaError,
   selectMemory,
   systemClock,
   type Clock,
+  type BriefOptions,
+  type MemoryBrief,
   type MemoryEntry,
   type MemoryEvent,
   type MemoryEventInput,
@@ -72,6 +76,48 @@ import {
   type MemoryJournal,
   type UserMemoryHome,
 } from "@orca/store";
+
+/** A configuration's `memory` settings, as far as the brief reads them. */
+export interface MemoryBriefConfig {
+  readonly repo?: string | undefined;
+  readonly privateEntries?: boolean | undefined;
+  readonly briefTokens?: number | undefined;
+}
+
+/** Composes the project memory brief for one agent step (#1396). */
+export type MemoryBriefSource = (step: {
+  runId: string;
+  stepRunId: string;
+  nodeId: string;
+  /**
+   * The `memory` settings of the configuration generation the run was admitted under, when it
+   * was admitted under one (`{}` when that generation set none). Absent: the run has none.
+   */
+  run?: { memory?: MemoryBriefConfig | undefined } | undefined;
+}) => Promise<MemoryBrief | undefined>;
+
+/**
+ * What a step's brief may cover, from the run's admitted settings and the live ones: never wider
+ * than either. A repo only when both name the same repository; private entries only when both
+ * allow them; the smaller budget. A run with no admitted settings gets no repo and no private
+ * entries, so a configuration changed after admission narrows a brief and never widens it.
+ */
+export function briefScope(
+  workspace: string,
+  run: { memory?: MemoryBriefConfig | undefined } | undefined,
+  live: MemoryBriefConfig | undefined,
+  defaultBudget: number,
+): { place: MemorySessionPlace; allowPrivate: boolean; budgetTokens: number } {
+  const admitted = run?.memory;
+  const runRepo = repoIdentity(admitted?.repo);
+  const liveRepo = repoIdentity(live?.repo);
+  const repo = runRepo !== undefined && runRepo === liveRepo ? runRepo : undefined;
+  return {
+    place: repo === undefined ? { workspace } : { workspace, repo },
+    allowPrivate: admitted?.privateEntries === true && live?.privateEntries === true,
+    budgetTokens: Math.min(admitted?.briefTokens ?? defaultBudget, live?.briefTokens ?? defaultBudget),
+  };
+}
 
 /**
  * Maps a verified actor to the person it works for. Configuration, so per-person memory is
@@ -211,6 +257,19 @@ export class MemoryService {
   async forRun(runId: string, place: MemorySessionPlace): Promise<ScopedMemory> {
     const person = await this.personForRun(runId);
     return selectMemory(await this.entriesFor(person), { person, place });
+  }
+
+  /**
+   * The brief for a step of run `runId` in `place` (#1396): what the run may be told
+   * (`forRun`), composed under the step's budget.
+   */
+  async briefForRun(
+    runId: string,
+    place: MemorySessionPlace,
+    options: Omit<BriefOptions, "now"> = {},
+  ): Promise<MemoryBrief | undefined> {
+    const scoped = await this.forRun(runId, place);
+    return composeBrief(scoped.entries, { ...options, now: this.clock.isoNow() });
   }
 
   /** The current entries of the workspace journal and, for the home's person, the home's. */

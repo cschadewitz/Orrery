@@ -103,8 +103,11 @@ function request(index, extra) {
  * `unprobed` (no probe at all) and `halfProbed` (the first run's probe is incomplete). The report
  * names the reasons in `diagnostic` against its figures (report.js), and its evidence is what
  * those reasons follow from. Left alone it is the most a valid report says today: its cost
- * does not qualify, because nothing judges whether its proxies were the providers' own. A
- * report made with no reason at all says they were, and is not a valid report.
+ * does not qualify, because nothing judges whether each run cost what the proxies measured
+ * for that run's calls. A report made with no reason at all says they did, and is not a valid
+ * report. A report with evidence in which a cost was not measured names `no-cost-comparison`
+ * as well, whatever `diagnostic` is: a cost nobody measured was not held against what a proxy
+ * measured.
  */
 function scheduled({
   figures = {},
@@ -112,7 +115,7 @@ function scheduled({
   incomplete = [],
   unprobed = [],
   halfProbed = [],
-  diagnostic = ["no-provider-proxy"],
+  diagnostic = ["no-cost-by-run"],
   models = {},
   stamp = gate,
   tasks = TASKS,
@@ -188,13 +191,17 @@ function scheduled({
           });
         }
     }
+  const unmeasured = runs.some((run) =>
+    run.requests.some((each) => each.status !== "not-run" && each.costMicroUsd === null),
+  );
+  const named = unmeasured && evidenceOf(diagnostic) !== null ? [...diagnostic, "no-cost-comparison"] : diagnostic;
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
     benchmark: "memory",
     gate: { revision: stamp.revision, digest: stamp.digest },
     job: null,
-    evidence: evidenceOf(diagnostic),
-    ...stampOf(diagnostic),
+    evidence: evidenceOf(named),
+    ...stampOf(named),
     runs,
     volatile: {
       recordedAt: "2026-12-01T00:00:00.000Z",
@@ -209,7 +216,14 @@ function scheduled({
  * harness's own, and otherwise the rows that held, which the reasons follow from.
  */
 function evidenceOf(reasons) {
-  const fromQualify = ["no-grading-check", "no-count-comparison", "no-provider-proxy", "not-the-scheduled-job"];
+  const fromQualify = [
+    "no-grading-check",
+    "no-count-comparison",
+    "no-cost-comparison",
+    "no-cost-by-run",
+    "no-provider-proxy",
+    "not-the-scheduled-job",
+  ];
   if (reasons.includes("no-boundary-check") && !reasons.some((reason) => fromQualify.includes(reason))) return null;
   const boundary = !reasons.includes("no-boundary-check");
   const files = ["job", "boundary", "grading", "outside", "install", "report", "proxy-anthropic", "proxy-openai"];
@@ -232,6 +246,8 @@ function evidenceOf(reasons) {
       install: boundary,
       report: boundary,
       counts: !reasons.includes("no-count-comparison"),
+      spend: !reasons.includes("no-cost-comparison"),
+      split: !reasons.includes("no-cost-by-run"),
       provider: !reasons.includes("no-provider-proxy"),
     },
   };
@@ -734,7 +750,9 @@ describe("memory benchmark: what the gate counts", () => {
       install: true,
       report: true,
       counts: true,
-      provider: false,
+      spend: true,
+      split: false,
+      provider: true,
     });
     expect(best.qualifies).toEqual({ cost: false, leaks: true, grades: true });
     expect(arithmetic(gate, [best, best, best])).toMatchObject({ pass: true });
@@ -755,9 +773,11 @@ describe("memory benchmark: what the gate counts", () => {
     expect(evaluateGate(gate, [harness, harness, harness])).toMatchObject({ pass: false });
     // Each further reason is named with the cost's.
     const of = (diagnostic) => evaluateRun(gate, scheduled({ diagnostic })).arms["orca-memory"].reasons;
-    expect(of(["commits-inside", "no-provider-proxy"])).toEqual([said("cost, leaks")]);
-    expect(of(["work-in-grader", "no-provider-proxy"])).toEqual([said("cost, grades")]);
-    expect(of(["no-count-comparison", "no-provider-proxy"])).toEqual([said("cost")]);
+    expect(of(["commits-inside", "no-cost-by-run"])).toEqual([said("cost, leaks")]);
+    expect(of(["work-in-grader", "no-cost-by-run"])).toEqual([said("cost, grades")]);
+    expect(of(["no-count-comparison", "no-cost-comparison", "no-cost-by-run", "no-provider-proxy"])).toEqual([
+      said("cost"),
+    ]);
     // The reasons the figures give are said after it, and are the arithmetic's own.
     const costly = scheduled({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_001 } } });
     expect(evaluateRun(gate, costly).arms["orca-memory"].reasons).toEqual([
@@ -767,17 +787,17 @@ describe("memory benchmark: what the gate counts", () => {
     expect(compareRun(gate, costly).arms["orca-memory"].reasons).toHaveLength(1);
   });
 
-  it("does not take a report's word that its proxies were the providers' own", () => {
-    // The report every figure of which qualifies: it says the row of the proxies' provider
-    // held. Nothing judges that row yet, so it is not a valid report, and the gate does not
-    // count it, however its figures compare.
+  it("does not take a report's word that each of its runs cost what the proxies measured for it", () => {
+    // The report every figure of which qualifies: it says the row of the split held. Nothing
+    // judges that row yet, so it is not a valid report, and the gate does not count it,
+    // however its figures compare.
     const claims = scheduled({ diagnostic: [] });
-    expect(claims.evidence.holds).toMatchObject({ counts: true, provider: true });
+    expect(claims.evidence.holds).toMatchObject({ counts: true, spend: true, split: true, provider: true });
     expect(claims.qualifies).toEqual({ cost: true, leaks: true, grades: true });
     expect(claims.diagnostic).toEqual({ cost: [], leaks: [], grades: [] });
     for (const what of ["cost", "leaks", "grades"]) expect(qualified(claims, what)).toBe(true);
     expect(validateReport(claims)).toEqual([
-      "report.evidence.holds.provider: nothing judges that row yet, so it does not hold",
+      "report.evidence.holds.split: nothing judges that row yet, so it does not hold",
     ]);
     // The arithmetic alone would pass it, which is what makes this the case to hold.
     expect(arithmetic(gate, [claims, claims, claims])).toMatchObject({ pass: true });
@@ -794,33 +814,62 @@ describe("memory benchmark: what the gate counts", () => {
     // Said another way, it is no more valid: the row held with the reason still named, or the
     // row not held with the reason taken off and the cost said to qualify.
     const named = passing();
-    named.evidence.holds.provider = true;
+    named.evidence.holds.split = true;
     expect(validateReport(named)).toHaveLength(2);
     expect(evaluateRun(gate, named).arms["orca-memory"]).toMatchObject({ pass: false, reasons: [notValid(2)] });
     const unnamed = scheduled({ diagnostic: [] });
-    unnamed.evidence.holds.provider = false;
+    unnamed.evidence.holds.split = false;
     expect(validateReport(unnamed)).toEqual([
-      "report.diagnostic: no-provider-proxy is named exactly when the row of provider did not hold",
+      "report.diagnostic: no-cost-by-run is named exactly when the row of split did not hold",
     ]);
     expect(evaluateGate(gate, [unnamed, unnamed, unnamed])).toMatchObject({ pass: false });
-    // Nor does it take a report's word that its counts were compared where the report does not
-    // show what they were compared from: the file of a proxy its runs called is not there, a
-    // run does not say what it handed to one, or the files are of no job.
+    // Nor does it take a report's word that its counts or its spend were compared, or that its
+    // proxies were the providers' own, where the report does not show what that was judged
+    // from: the file of a proxy its runs called is not there, a run does not say what it
+    // handed to one, a request that ran does not say what it cost, there is no run, or the
+    // files are of no job.
     const COUNTS =
       "report.evidence.holds.counts: the row holds only among files of one job, where a run has an agent, every run says what it handed to the proxy of each provider it has an agent of, and that proxy's file is there";
-    for (const change of [
-      (report) => void (report.evidence.files["proxy-openai.json"] = null),
-      (report) => void (report.runs.at(-1).calls = {}),
-      (report) => void (report.runs = []),
+    const SPEND =
+      "report.evidence.holds.spend: the row holds only among files of one job, where a run has an agent, every request that was started in a run with an agent says what it cost, and the file of the proxy of each provider a run has an agent of is there";
+    const PROVIDER_ROW =
+      "report.evidence.holds.provider: the row holds only among files of one job, where a run has an agent and the file of the proxy of each provider it has an agent of is there";
+    const unsaid = (report) => {
+      const run = report.runs.at(-1);
+      run.requests[0].costMicroUsd = null;
+      run.totals = totalsOf(run.requests);
+    };
+    for (const [change, problems] of [
+      [(report) => void (report.evidence.files["proxy-openai.json"] = null), [COUNTS, SPEND, PROVIDER_ROW]],
+      [(report) => void (report.runs.at(-1).calls = {}), [COUNTS]],
+      [unsaid, [SPEND]],
+      [(report) => void (report.runs = []), [COUNTS, SPEND, PROVIDER_ROW]],
     ]) {
       const unshown = passing();
       change(unshown);
-      expect(validateReport(unshown)).toEqual([COUNTS]);
-      expect(evaluateRun(gate, unshown).arms["orca-memory"]).toMatchObject({ pass: false, reasons: [notValid(1)] });
+      expect(validateReport(unshown)).toEqual(problems);
+      expect(evaluateRun(gate, unshown).arms["orca-memory"]).toMatchObject({
+        pass: false,
+        reasons: [notValid(problems.length)],
+      });
+      // Each row is held to it by itself: with the others said not to hold, and their reasons named.
+      for (const [row, reason, problem] of [
+        ["counts", "no-count-comparison", COUNTS],
+        ["spend", "no-cost-comparison", SPEND],
+        ["provider", "no-provider-proxy", PROVIDER_ROW],
+      ]) {
+        const others = ["no-count-comparison", "no-cost-comparison", "no-provider-proxy"].filter(
+          (other) => other !== reason,
+        );
+        const one = scheduled({ diagnostic: ["no-cost-by-run", ...others] });
+        change(one);
+        expect([row, validateReport(one)]).toEqual([row, problems.includes(problem) ? [problem] : []]);
+      }
     }
     const ofNoJob = passing();
     ofNoJob.evidence.job = null;
-    expect(validateReport(ofNoJob)).toContain(COUNTS);
+    expect(validateReport(ofNoJob)).toEqual(expect.arrayContaining([COUNTS, SPEND, PROVIDER_ROW]));
+    expect(evaluateGate(gate, [ofNoJob, ofNoJob, ofNoJob])).toMatchObject({ pass: false });
     // And a report of the schema before this one, which had no evidence to say anything by.
     const older = { ...scheduled({ diagnostic: [] }), schemaVersion: REPORT_SCHEMA_VERSION - 1 };
     delete older.evidence;
