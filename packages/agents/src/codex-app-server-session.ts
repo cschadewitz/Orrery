@@ -584,6 +584,11 @@ export interface CodexSubagent {
   turnId?: string;
   /** The session thread's turn the running turn's work is for (`rootTurnId`). */
   rootTurnId?: string | null;
+  /**
+   * Aborted when the running turn ends, is replaced by another, is stopped, or its process
+   * exits: an ask of that turn still being decided is then no longer answered with an allow.
+   */
+  turnLive?: AbortController;
 }
 
 /** How a subagent turn Codex never reported ended is held among the unsettled commands (#1183). */
@@ -1110,6 +1115,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const stopSubagentTurn = (c: Connection | undefined, sub: CodexSubagent) => {
     if (!sub.turnId || cancelledTurns.has(sub.turnId)) return;
     cancelledTurns.add(sub.turnId);
+    sub.turnLive?.abort();
+    // Until Codex reports this turn ended it may start more work: no prompt is taken meanwhile.
+    unsettled.add(subagentTurnKey(sub.turnId));
     if (c)
       void c.client.request("turn/interrupt", { threadId: sub.threadId, turnId: sub.turnId }).catch(() => undefined);
   };
@@ -1436,6 +1444,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (from !== threadId && (!sub?.turnId || sub.rootTurnId !== turn.turnId))
       return respond("decline", "not-the-live-turn");
     const askTurn = sub?.turnId ?? turn.turnId;
+    // A subagent's ask is bound to that very subagent turn: it is answered with an allow only
+    // while that turn still runs, for this turn, and was not stopped.
+    const childLive = sub?.turnLive?.signal;
+    const subagentLive = () =>
+      !sub ||
+      (sub.turnId === askTurn &&
+        sub.rootTurnId === turn.turnId &&
+        childLive !== undefined &&
+        !childLive.aborted &&
+        !cancelledTurns.has(askTurn));
+    if (!subagentLive()) return respond("decline", "not-the-live-turn");
     // Only a change Codex started in this very turn is what the ask is about.
     const itemId = isObject(params) && typeof params.itemId === "string" ? params.itemId : undefined;
     const mapping = codexAskRequest(threadId, method, params, {
@@ -1468,7 +1487,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       sessionId: id,
       turnId: turn.turnId,
       invocationId: randomUUID(),
-      signal: turn.asks.signal,
+      signal: childLive ? AbortSignal.any([turn.asks.signal, childLive]) : turn.asks.signal,
       onNote: (text) => {
         if (text.trim()) note = text.trim();
       },
@@ -1561,6 +1580,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     // A person stopped the turn while it was asked: cancel. Otherwise only a live turn is allowed.
     if (turn.cancelReason) return respond("cancel", "turn-cancelled", title);
     if (!live()) return respond("decline", "turn-ended", title);
+    if (!subagentLive()) return respond("decline", "subagent-turn-ended", title);
     if (!callLive()) return respond("decline", "call-ended", title);
     // Codex's decline carries no message: a person's reason reaches the model by steering the
     // turn once the decline is answered (#1174).
@@ -1759,6 +1779,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         check(isObject(turn) && isString(turn.id) && turn.id ? undefined : "a turn without its id");
         const t = turn as { id: string; rootTurnId?: unknown };
         const root = typeof t.rootTurnId === "string" ? t.rootTurnId : null;
+        // A new turn replaces the one before it: no ask of that one is allowed from now on.
+        sub.turnLive?.abort();
+        sub.turnLive = new AbortController();
         sub.turnId = t.id;
         sub.rootTurnId = root;
         subagentTurns.set(t.id, root);
@@ -1808,6 +1831,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         const turnId = (turn as { id: string }).id;
         if (sub) {
           if (sub.turnId === turnId) {
+            sub.turnLive?.abort();
+            delete sub.turnLive;
             delete sub.turnId;
             delete sub.rootTurnId;
           }
@@ -1858,6 +1883,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (conn !== c) return;
     // The subagents' turns ran in the process that ended.
     for (const sub of subagents.values()) {
+      sub.turnLive?.abort();
+      delete sub.turnLive;
       delete sub.turnId;
       delete sub.rootTurnId;
     }
@@ -2559,8 +2586,6 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const stillOpen = open();
     for (const key of stillOpen) unsettled.add(key);
     const stillRunning = subagentsOf(root);
-    // A subagent turn Codex never reported ended may start more work: no prompt until it does.
-    for (const sub of stillRunning) unsettled.add(subagentTurnKey(sub.turnId!));
     if (stillOpen.length || stillRunning.length)
       logger.warn("Codex did not report that the stopped subagents ended; their commands may still run", {
         agentId: agent.id,
