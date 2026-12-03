@@ -66,10 +66,14 @@ export function ConfigurationStudioSurface({
   const [replace, setReplace] = useState<"form" | "raw">();
   const [privatePreview, setPrivatePreview] = useState(false);
   const [policyConfirmed, setPolicyConfirmed] = useState(false);
+  // Turning on an experimental flag that carries a warning (the Claude Agent SDK route) needs the
+  // person to accept it on this reviewed candidate, like a permission-policy change.
+  const [risksAccepted, setRisksAccepted] = useState(false);
   const [templates, showTemplates] = useState(false);
   const sequence = studio?.state.sequence;
   useEffect(() => {
     setPolicyConfirmed(false);
+    setRisksAccepted(false);
     setPrivatePreview(false);
   }, [sequence]);
   const switchMode = useCallback(
@@ -87,14 +91,15 @@ export function ConfigurationStudioSurface({
     // A repeated identical link is a new request: it lands again after the person chose Templates.
   }, [open, openRequest, switchMode]);
   const save = useRef(() => {
-    void studio?.save(policyConfirmed);
+    void studio?.save(policyConfirmed, risksAccepted);
   });
   save.current = () => {
-    void studio?.save(policyConfirmed);
+    void studio?.save(policyConfirmed, risksAccepted);
   };
   // Every disabled state of Apply names its own reason, never a stale "save first" (#1210).
   const applyBlocked = studio ? (studio.busyReason ?? studio.reason("apply")) : undefined;
   const canSave = !launch && studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
+  const warnings = studio?.review ? studio.experimentalWarnings() : [];
   useEffect(() => {
     if (!canSave || templates) return;
     return keyboard.register({
@@ -319,6 +324,23 @@ export function ConfigurationStudioSurface({
                           Confirm the reviewed permission-policy changes
                         </label>
                       )}
+                      {warnings.length > 0 && (
+                        <div role="group" aria-label="Experimental features this change turns on">
+                          {warnings.map((flag) => (
+                            <Text key={flag.name} as="p" style="body">
+                              <Text style="mono-id">{flag.name}</Text> is experimental. {flag.warning}
+                            </Text>
+                          ))}
+                          <label className={textClass("caption")}>
+                            <input
+                              type="checkbox"
+                              checked={risksAccepted}
+                              onChange={(event) => setRisksAccepted(event.target.checked)}
+                            />
+                            I understand, and turn {warnings.length === 1 ? "it" : "them"} on at my own risk
+                          </label>
+                        </div>
+                      )}
                     </>
                   )}
                   {studio.dirty && (
@@ -339,10 +361,19 @@ export function ConfigurationStudioSurface({
                       </Button>
                       <Button
                         tone="primary"
-                        disabled={!canSave || (!!review && studio.policyChange() && !policyConfirmed)}
-                        disabledReason={studio.reason("save") ?? "Validate and review this draft before saving."}
+                        disabled={
+                          !canSave ||
+                          (!!review && studio.policyChange() && !policyConfirmed) ||
+                          (warnings.length > 0 && !risksAccepted)
+                        }
+                        disabledReason={
+                          studio.reason("save") ??
+                          (canSave && warnings.length > 0 && !risksAccepted
+                            ? "Accept the experimental feature warning before saving."
+                            : "Validate and review this draft before saving.")
+                        }
                         onClick={() => {
-                          void studio.save(policyConfirmed);
+                          void studio.save(policyConfirmed, risksAccepted);
                         }}
                       >
                         Save reviewed changes

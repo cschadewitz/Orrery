@@ -1,5 +1,5 @@
 /** Provider-owned in-memory orchestration for the merged structured session and private raw editor. */
-import type { ConfigGetResult, ConfigSetResult, ConfigApplyResult } from "@orca/protocol";
+import type { ConfigGetResult, ConfigSetResult, ConfigApplyResult, FeatureFlag } from "@orca/protocol";
 import type { OrcaBridge, BridgeResult } from "../../../src/bridge.js";
 import type { ConfigReview, DocumentPath, EditorTarget } from "../../../src/configuration-launch-contract.js";
 import { StructuredEditorSession, type EditorSnapshot } from "./structured-form/editor-session.js";
@@ -455,6 +455,10 @@ export class ConfigurationStudio {
   policyChange(): boolean {
     return this.adapter.policyChange();
   }
+  /** The warnings of experimental flags the reviewed candidate turns on; each is accepted before saving. */
+  experimentalWarnings(): FeatureFlag[] {
+    return this.adapter.experimentalWarnings();
+  }
   async validate(): Promise<void> {
     if (this.busy || !this.dirty || this.reason("validate")) return;
     if (this.mode === "form") {
@@ -502,9 +506,10 @@ export class ConfigurationStudio {
       this.emit();
     }
   }
-  async save(policyConfirmed = false): Promise<void> {
+  async save(policyConfirmed = false, risksAccepted = false): Promise<void> {
     const review = this.review;
     if (!review || this.busy || this.reason("save") || (this.adapter.policyChange() && !policyConfirmed)) return;
+    if (this.adapter.experimentalWarnings().length > 0 && !risksAccepted) return;
     if (this.mode === "form") {
       if (policyConfirmed) this.session.confirmPolicy(this.state.sequence);
       const pending = this.session.save();
