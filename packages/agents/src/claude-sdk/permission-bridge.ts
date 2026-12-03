@@ -139,6 +139,12 @@ export const CLAUDE_SANDBOX_NETWORK_ASK = "SandboxNetworkAccess";
  */
 export const CLAUDE_SANDBOX_HOST_PROTOCOL = "any";
 
+/**
+ * What a person's yes to a sandbox host ask is called (#1150): what it really grants, since
+ * Claude Code keeps an allowed host for the rest of its session.
+ */
+export const CLAUDE_SANDBOX_HOST_ALLOW = "Allow for this Claude session";
+
 /** A host as a sandbox ask names it: a DNS name or IPv4 address, lower-cased; nothing else is judged. */
 const SANDBOX_HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
@@ -731,7 +737,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    */
   const hostGrants = new Map<
     string,
-    { call: PolicyCall; judged: JudgedDecision; stillCovered: (policy: PermissionPolicy) => boolean }
+    {
+      call: PolicyCall;
+      /** The judge's verdict, for a judged grant; a person's has none. */
+      judged?: JudgedDecision;
+      stillCovered: (policy: PermissionPolicy) => boolean;
+    }
   >();
   let hostsRevoked: ClaudeSdkHostGrantRevoked | undefined;
   /** The typed answer for a host ask: a rule's allow never grants a host, so allows are taken away. */
@@ -779,11 +790,123 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   };
 
   /**
-   * A sandbox host ask (#1150): allowed for the rest of this Claude Code process only by a judged
-   * network rule that covers the host, through the network lane (#1184's checks: a typed deny or
-   * ask for it closes the lane, a description holding a session secret is not sent, the policy is
-   * read again after the verdict), and only while the turn that made it is live. Anything else is
-   * denied, and no person is asked.
+   * A person's answer to a sandbox host ask (#1150), when no judged rule allowed it: asked with
+   * the judge's view, if it gave one, and with options that say what a yes grants (one-time
+   * kinds only reach a person: the agent remembers nothing of ORCA's). A yes holds only if the
+   * policy, read again after the answer, still asks about the host and the turn is still live.
+   */
+  const personHostAsk = async (
+    call: PolicyCall,
+    host: string,
+    toolInput: unknown,
+    toolUseId: string,
+    signal: AbortSignal,
+    turn: { id: string; signal: AbortSignal },
+    loaded: PermissionPolicy,
+    advice: JudgedDecision | undefined,
+    refuse: (
+      decision: string,
+      message: string,
+      interrupt?: boolean,
+      rule?: PermissionRuleRecord,
+    ) => {
+      behavior: "deny";
+      message: string;
+      toolUseID: string;
+    },
+  ): Promise<Awaited<ReturnType<CanUseTool>>> => {
+    const live = () => o.liveTurn()?.id === turn.id && !turn.signal.aborted && !signal.aborted && !hostsRevoked;
+    const typed = hostAnswer(loaded, call);
+    const rule = advice ? permissionRuleRecord({ ...typed, judged: advice }) : ruleOf(typed);
+    if (advice) record(call, toolUseId, "judged:advisory", rule);
+    let answerNote: string | undefined;
+    const invocation: PermissionInvocation = {
+      sessionId: o.sessionId,
+      turnId: turn.id,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any([turn.signal, signal]),
+      onAnswerNote: (n) => {
+        answerNote = n;
+      },
+    };
+    let asked: Awaited<ReturnType<typeof resolvePermission>>;
+    try {
+      asked = await resolvePermission(withoutAllows(loaded), {
+        request: {
+          sessionId: o.sessionId,
+          toolCall: {
+            toolCallId: toolUseId,
+            title: `Let sandboxed commands reach ${host} for the rest of this Claude session`,
+            kind: "fetch",
+            locations: [],
+            rawInput: toolInput,
+            _meta: { claudeAgentSdk: { toolName: CLAUDE_SANDBOX_NETWORK_ASK, sandboxHost: host } },
+          },
+          options: [
+            { optionId: "allow-session", name: CLAUDE_SANDBOX_HOST_ALLOW, kind: "allow_once" },
+            { optionId: "reject", name: "Reject", kind: "reject_once" },
+          ],
+        },
+        call,
+        signal: invocation.signal,
+        scope,
+        ...(o.askPermission
+          ? {
+              ask: async (request: acp.RequestPermissionRequest) => {
+                try {
+                  return await (advice
+                    ? o.askPermission!(request, invocation, advice)
+                    : o.askPermission!(request, invocation));
+                } catch (error) {
+                  // A retired ask has nothing left to fail; a live one fails its turn.
+                  if (live()) o.onAskFailed?.(turn.id, error);
+                  throw error;
+                }
+              },
+            }
+          : {}),
+      });
+    } catch {
+      return refuse("ask:failed", CLAUDE_SDK_DENIALS.failed, false, rule);
+    }
+    if (!live()) return refuse(`${asked.decision}:turn-ended`, CLAUDE_SDK_DENIALS.cancelled, false, rule);
+    if (asked.decision !== "ask:allow_once")
+      return refuse(
+        asked.decision === "deny" ? "deny:sandbox-network" : asked.decision,
+        asked.decision === "ask:no-answerer" || asked.decision === "deny"
+          ? CLAUDE_SDK_DENIALS.sandboxNetwork
+          : asked.decision.startsWith("ask:reject")
+            ? declinedWith(answerNote)
+            : CLAUDE_SDK_DENIALS.unanswered,
+        false,
+        asked.rule ?? rule,
+      );
+    // The wait may have been long: the policy as it is now must still only ask about the host.
+    const seen = { unreadable: false };
+    let now: PermissionPolicy;
+    try {
+      now = await policy(seen);
+    } catch {
+      return refuse("ask:host-session:failed", CLAUDE_SDK_DENIALS.failed, false, rule);
+    }
+    if (seen.unreadable || hostAnswer(now, call).decision !== "ask" || !live())
+      return refuse("ask:host-session:changed-since", CLAUDE_SDK_DENIALS.changed, false, rule);
+    hostGrants.set(host, { call, stillCovered: () => true });
+    record(call, toolUseId, "ask:host-session", asked.rule ?? rule);
+    // Claude Code keeps the host for its session; `hostGrants` is what ORCA keeps checking.
+    return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
+  };
+
+  /**
+   * A sandbox host ask (#1150): allowed for the rest of this Claude Code process, and only while
+   * the turn that made it is live, by
+   * - a judged network rule that covers the host, through the network lane (#1184's checks: a
+   *   typed deny or ask for it closes the lane, a description holding a session secret is not
+   *   sent, the policy is read again after the verdict); or else
+   * - a person, asked with what the answer really grants: "Allow for this Claude session". A
+   *   rule's allow never grants a host, so the person is asked unless a typed deny refuses it.
+   * Either grant is checked again like any other (`hostGrants`): a typed deny for the host later
+   * revokes a person's, and the session restarts Claude Code without it.
    */
   const sandboxHostAsk = async (
     call: PolicyCall,
@@ -802,7 +925,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     },
   ): Promise<Awaited<ReturnType<CanUseTool>>> => {
     const host = sandboxAskHost(toolInput);
-    if (!o.sandboxHostGrants || !judged || !networkJudge || !localHost || host === undefined)
+    if (!o.sandboxHostGrants || !localHost || host === undefined)
       return refuse("deny:sandbox-network", CLAUDE_SDK_DENIALS.sandboxNetwork);
     const turn = o.liveTurn();
     if (!turn || signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
@@ -812,22 +935,21 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     // A layer that could not be read may hold the restriction that would close the lane.
     if (seen.unreadable) return refuse("deny:sandbox-network:unreadable", CLAUDE_SDK_DENIALS.sandboxNetwork);
     const explain = (p: PermissionPolicy) => hostAnswer(p, call);
-    const operation = await judgedNetworkLane({
-      judge: networkJudge,
-      reload: () => policy(),
-      explain,
-      redact: judged.redact,
-    })(
-      loaded,
-      { host, protocol: CLAUDE_SANDBOX_HOST_PROTOCOL, request: call, ctx: scope },
-      AbortSignal.any([turn.signal, signal]),
-    ).catch(() => undefined);
-    if (!operation?.allowed) {
-      const note = operation?.judged
-        ? permissionRuleRecord({ ...explain(loaded), judged: operation.judged })
-        : ruleOf(explain(loaded));
-      return refuse("deny:sandbox-network", CLAUDE_SDK_DENIALS.sandboxNetwork, false, note);
-    }
+    const operation =
+      judged && networkJudge
+        ? await judgedNetworkLane({
+            judge: networkJudge,
+            reload: () => policy(),
+            explain,
+            redact: judged.redact,
+          })(
+            loaded,
+            { host, protocol: CLAUDE_SANDBOX_HOST_PROTOCOL, request: call, ctx: scope },
+            AbortSignal.any([turn.signal, signal]),
+          ).catch(() => undefined)
+        : undefined;
+    if (!operation?.allowed)
+      return personHostAsk(call, host, toolInput, toolUseId, signal, turn, loaded, operation?.judged, refuse);
     // The policy as it is now, at the handoff: still asking only, the allowing rule still there.
     const now = await policy(seen);
     if (seen.unreadable || explain(now).decision !== "ask" || !operation.stillCovered(now) || !live())

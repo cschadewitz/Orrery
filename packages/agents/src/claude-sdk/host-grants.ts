@@ -1,14 +1,15 @@
 /**
- * Judged sandbox host grants on the Claude Agent SDK route (#1150), and the restart that
- * revokes them.
+ * Sandbox host grants on the Claude Agent SDK route (#1150), judged or from a person, and the
+ * restart that revokes them.
  *
  * Claude Code keeps a host it was allowed (`SandboxNetworkAccess`) for the rest of its session,
  * whatever ORCA decides later, so ORCA cannot take a grant back by answering differently: it can
- * only end the Claude Code that holds it. With the agent's sandbox on, its `networkHosts` judge
- * class on and Claude Code on ORCA's own machine (`claudeSdkHostGrantsOn`):
+ * only end the Claude Code that holds it. With the agent's sandbox on, Claude Code on ORCA's own
+ * machine, and a judge (its `networkHosts` class on) or a person to ask (`claudeSdkHostGrantsOn`):
  *
- * - the judge may allow a host for the rest of one Claude Code process (the bridge's
- *   `hostGrants`); no person is asked about hosts;
+ * - a host no rule covers may be allowed for the rest of one Claude Code process (the bridge's
+ *   `hostGrants`): by the judge where a judged rule covers it, otherwise by a person on a card
+ *   that says so ("Allow for this Claude session");
  * - every grant is checked against the policy as it is now at every tool call, every ask, before
  *   every prompt, and every `CLAUDE_SDK_HOST_GRANT_CHECK_MS` while a turn runs (a command may use
  *   the host between calls); once one no longer holds, or the policy cannot be read, Claude Code
@@ -91,15 +92,18 @@ export async function confirmClaudeSdkStopped(o: {
   }
 }
 
-/** Whether this session's judge may grant sandbox hosts (#1150); see the module comment. */
+/**
+ * Whether this session may grant sandbox hosts (#1150): the judge (its `networkHosts` class on)
+ * or a person (an answerer is wired) can be asked; see the module comment.
+ */
 export function claudeSdkHostGrantsOn(
-  options: Pick<ClaudeSdkSessionOptions, "agent" | "remote" | "judgePermission" | "judgeKinds">,
+  options: Pick<ClaudeSdkSessionOptions, "agent" | "remote" | "judgePermission" | "judgeKinds" | "askPermission">,
 ): boolean {
+  const judge = options.judgePermission !== undefined && options.judgeKinds?.network !== undefined;
   return (
     claudeSandboxRequested(options.agent.claudeCode) &&
     options.remote === undefined &&
-    options.judgePermission !== undefined &&
-    options.judgeKinds?.network !== undefined
+    (judge || options.askPermission !== undefined)
   );
 }
 

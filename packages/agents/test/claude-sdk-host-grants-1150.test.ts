@@ -1,13 +1,14 @@
 /**
- * Judged sandbox host grants on the Claude Agent SDK route (#1150): the judge may allow a host
- * for the rest of one Claude Code process; every grant is checked against the policy as it is
+ * Sandbox host grants on the Claude Agent SDK route (#1150): the judge, or else a person, may
+ * allow a host for the rest of one Claude Code process; every grant is checked against the policy as it is
  * now, and once one no longer holds, Claude Code is stopped and the session goes on in a new one
  * on the same transcript.
  *
  * `claude` is the stand-in (fixtures/claude-sdk-stand-in.mjs): its `hostask` script asks about a
  * host the way Claude Code's sandbox does (straight to `canUseTool`, no hook), and it keeps each
  * session's prompts so a resume continues them. `bwrap` and `socat` are stubs that only satisfy
- * the sandbox's start check; nothing is sandboxed here. The judge is a fake.
+ * the sandbox's start check; nothing is sandboxed here. The judge is a fake, and so is the person
+ * (`answer`, which declines unless a test says otherwise).
  */
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
@@ -23,7 +24,11 @@ import {
   type FileCheckpoints,
   type FileEditObservation,
 } from "../src/index.js";
-import { CLAUDE_SDK_DENIALS } from "../src/claude-sdk/permission-bridge.js";
+import {
+  CLAUDE_SANDBOX_HOST_ALLOW,
+  CLAUDE_SDK_DENIALS,
+  type ClaudeSdkPermissionBridgeOptions,
+} from "../src/claude-sdk/permission-bridge.js";
 import {
   claudeSdkHostGrantsOn,
   claudeSdkRestartState,
@@ -85,13 +90,17 @@ const EMPTY = JSON.stringify({ agents: {} });
 const sidecarRules = (...r: unknown[]) => JSON.stringify({ agents: { "claude-sdk": { rules: r } } });
 /** The agent's configured rules: the session reads them as they are now, so a test edits them in place. */
 let configured: PermissionRule[];
+/** The person: the option id they pick, given what they were asked. Declines by default. */
+type Answer = NonNullable<ClaudeSdkPermissionBridgeOptions["askPermission"]>;
+let answer: Answer;
 beforeEach(async () => {
   configured = [HOST_RULE as unknown as PermissionRule];
+  answer = async () => "reject";
   await writeFile(sidecar, EMPTY);
 });
 
 async function open(extra: Partial<ClaudeSdkSessionOptions> = {}, env: Record<string, string> = {}) {
-  const asked: unknown[] = [];
+  const asked: { request: Parameters<Answer>[0]; advice: Parameters<Answer>[2] }[] = [];
   const decisions: string[] = [];
   const session = await openClaudeSdkSession({
     agent: {
@@ -115,9 +124,9 @@ async function open(extra: Partial<ClaudeSdkSessionOptions> = {}, env: Record<st
     exitGraceMs: 2_000,
     protectedPaths: { readOnly: [], noAccess: [join(dir, "orca")] },
     permissionFiles: [sidecar],
-    askPermission: async (request) => {
-      asked.push(request);
-      return "allow";
+    askPermission: async (request, invocation, advice) => {
+      asked.push({ request, advice });
+      return answer(request, invocation, advice);
     },
     onPermission: (info) => decisions.push(info.decision),
     ...extra,
@@ -174,26 +183,113 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     expect(await launches()).toHaveLength(1);
   });
 
-  it("denies, unasked, a host no rule covers, a verdict that does not cover it, or with no network judge", async () => {
+  it("asks a person about a host no judged rule allows, with the judge's view when it gave one", async () => {
     const network = fakeJudge();
     const judged = await open({ judgePermission: fakeJudge(), judgeKinds: { network } });
     expect(await hostAsk(judged.session, "other.example.com")).toMatchObject({
       behavior: "deny",
-      message: CLAUDE_SDK_DENIALS.sandboxNetwork,
+      message: CLAUDE_SDK_DENIALS.declined,
     });
     expect(network).not.toHaveBeenCalled();
+    expect(judged.asked).toHaveLength(1);
+    expect(judged.asked[0]!.advice).toBeUndefined();
 
     const notCovered = fakeJudge({ outcome: "no-match", verdict: "not-covered", reasonCode: "outside-criterion" });
     const refused = await open({ judgePermission: fakeJudge(), judgeKinds: { network: notCovered } });
     expect(await hostAsk(refused.session, "pkg.example.com")).toMatchObject({ behavior: "deny" });
     expect(notCovered).toHaveBeenCalledTimes(1);
+    expect(refused.asked).toHaveLength(1);
+    expect(refused.asked[0]!.advice).toMatchObject({ verdict: "not-covered" });
+    expect(refused.decisions).toEqual(["judged:advisory", "ask:reject_once"]);
 
-    const none = await open({ judgePermission: fakeJudge() });
+    // No network judge: the person is the only one to ask.
+    const none = await open();
     expect(await hostAsk(none.session, "pkg.example.com")).toMatchObject({ behavior: "deny" });
-    for (const s of [judged, refused, none]) expect(s.asked).toEqual([]);
+    expect(none.asked).toHaveLength(1);
   });
 
-  it("is on only with the sandbox, a local Claude Code and a network judge", () => {
+  it("puts the host to a person on a card that says the yes lasts for the Claude session", async () => {
+    answer = async () => "allow-session";
+    const { session, asked, decisions } = await open();
+    const reply = await hostAsk(session, "Other.example.com");
+    expect(reply).toMatchObject({ behavior: "allow" });
+    expect(reply).not.toHaveProperty("updatedPermissions");
+    const { request } = asked[0]!;
+    expect(request.toolCall.title).toBe(
+      "Let sandboxed commands reach other.example.com for the rest of this Claude session",
+    );
+    expect(request.options).toEqual([
+      { optionId: "allow-session", name: CLAUDE_SANDBOX_HOST_ALLOW, kind: "allow_once" },
+      { optionId: "reject", name: "Reject", kind: "reject_once" },
+    ]);
+    expect(CLAUDE_SANDBOX_HOST_ALLOW).toBe("Allow for this Claude session");
+    expect(decisions).toEqual(["ask:host-session"]);
+    // The grant holds while the policy still asks: the next prompt runs in the same Claude Code.
+    expect(await say(session, "hello")).toBe("you said: hello");
+    expect(await launches()).toHaveLength(1);
+  });
+
+  it("restarts Claude Code when a typed deny later names a host a person allowed", async () => {
+    answer = async () => "allow-session";
+    const { session, asked } = await open();
+    const { acpSessionId } = session;
+    expect((await hostAsk(session, "other.example.com")).behavior).toBe("allow");
+    await writeFile(sidecar, sidecarRules({ match: { kind: "fetch" }, decision: "deny" }));
+    expect(await history(session)).toEqual(expect.arrayContaining(["history"]));
+    const argv = await launches();
+    expect(argv).toHaveLength(2);
+    expect(argv[1]).toContain(`--resume=${acpSessionId}`);
+    // The new Claude Code holds nothing, and the deny refuses the host before anyone is asked.
+    expect(await hostAsk(session, "other.example.com")).toMatchObject({
+      behavior: "deny",
+      message: CLAUDE_SDK_DENIALS.sandboxNetwork,
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  it("refuses a host with the person's note, with nobody to ask, or when the policy changed meanwhile", async () => {
+    answer = async (_request, invocation) => {
+      invocation?.onAnswerNote?.("not that one");
+      return "reject";
+    };
+    const declined = await open();
+    expect(await hostAsk(declined.session, "other.example.com")).toMatchObject({
+      behavior: "deny",
+      message: `${CLAUDE_SDK_DENIALS.declined} Their note: not that one`,
+    });
+
+    const nobody = await open({ askPermission: undefined });
+    expect(await hostAsk(nobody.session, "other.example.com")).toMatchObject({
+      behavior: "deny",
+      message: CLAUDE_SDK_DENIALS.sandboxNetwork,
+    });
+    // With neither a judge nor a person, host asks are not even on.
+    expect(nobody.decisions).toEqual(["deny:sandbox-network"]);
+    const judgeOnly = await open({
+      askPermission: undefined,
+      judgePermission: fakeJudge(),
+      judgeKinds: { network: fakeJudge({ outcome: "no-match", verdict: "not-covered" }) },
+    });
+    expect(await hostAsk(judgeOnly.session, "pkg.example.com")).toMatchObject({
+      behavior: "deny",
+      message: CLAUDE_SDK_DENIALS.sandboxNetwork,
+    });
+    expect(judgeOnly.decisions).toEqual(["judged:advisory", "ask:no-answerer"]);
+
+    // A deny written while the card was open: the yes no longer holds.
+    answer = async () => {
+      await writeFile(sidecar, sidecarRules({ match: { kind: "fetch" }, decision: "deny" }));
+      return "allow-session";
+    };
+    const changed = await open();
+    expect(await hostAsk(changed.session, "other.example.com")).toMatchObject({
+      behavior: "deny",
+      message: CLAUDE_SDK_DENIALS.changed,
+    });
+    expect(changed.decisions).toEqual(["ask:host-session:changed-since"]);
+  });
+
+  it("is on only with the sandbox, a local Claude Code, and a network judge or a person to ask", () => {
     const agent = (sandbox: "on" | "off") => ({ id: "c", claudeCode: { settingSources: [], sandbox } });
     const judge = fakeJudge();
     const on = { agent: agent("on"), judgePermission: judge, judgeKinds: { network: judge } };
@@ -202,6 +298,10 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     expect(claudeSdkHostGrantsOn({ ...on, judgeKinds: {} } as never)).toBe(false);
     expect(claudeSdkHostGrantsOn({ ...on, judgePermission: undefined } as never)).toBe(false);
     expect(claudeSdkHostGrantsOn({ ...on, remote: {} } as never)).toBe(false);
+    const person = { agent: agent("on"), askPermission: async () => undefined };
+    expect(claudeSdkHostGrantsOn(person as never)).toBe(true);
+    expect(claudeSdkHostGrantsOn({ ...person, agent: agent("off") } as never)).toBe(false);
+    expect(claudeSdkHostGrantsOn({ ...person, remote: {} } as never)).toBe(false);
   });
 
   for (const [why, change] of [
@@ -242,7 +342,8 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
         expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
         expect(network).toHaveBeenCalledTimes(2);
       }
-      expect(asked).toEqual([]);
+      // Only a host the judge no longer allows reaches the person, who declines it here.
+      expect(asked).toHaveLength(why === "its criterion changes" || why === "the sidecar cannot be read" ? 0 : 1);
     });
   }
 
