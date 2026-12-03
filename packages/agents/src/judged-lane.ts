@@ -41,6 +41,7 @@ import {
 import { callFacts, explainPermission, type PermissionEvalContext } from "./permissions.js";
 import { asPolicyCall, type PolicyCall, type PolicyCallInput } from "./policy-call.js";
 import {
+  DEFAULT_PLAIN_RULE_LIMITS,
   PLAIN_RULE_JUDGED_KINDS,
   PLAIN_RULE_REASONS,
   type JudgePermission,
@@ -815,6 +816,9 @@ export function judgedAdvice(options: {
         advice: { about: actionClass, evidence },
       },
     };
+    // More than the judge reads whole is not sent cut: the person decides it without a recommendation.
+    if (Buffer.byteLength(evidence, "utf8") > DEFAULT_PLAIN_RULE_LIMITS.maxCommandBytes)
+      return { ...base, verdict: "outside-envelope" };
     if (!disclosable(input, options.redact)) return { ...base, verdict: "outside-envelope" };
     let outcome: PlainRuleJudgeOutcome;
     try {
