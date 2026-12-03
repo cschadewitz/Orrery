@@ -12,7 +12,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost, openClaudeSdkSession, type OpenSessionOptions } from "@orca/agents";
 import {
   parseOrcaConfig,
@@ -64,17 +64,21 @@ beforeEach(async () => {
   git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
+  // Forking is incubating until verified against the real Claude Code.
+  vi.stubEnv("ORCA_INCUBATING", "session-fork");
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await rm(dir, { recursive: true, force: true });
 });
 
-function orchestrator(workspaceProvider: WorkspaceProvider) {
+function orchestrator(workspaceProvider: WorkspaceProvider, workflow = forking) {
   const config = parseOrcaConfig({
+    secrets: { "deploy-a": { host: "local", provider: "env", name: "DEPLOY_A" } },
     agents: [{ id: "claude", command: "unused", roles: ["coder"], sessionMode: "per-run" }],
   });
   const workflows = new WorkflowRegistry();
-  workflows.register(parseWorkflow(forking));
+  workflows.register(parseWorkflow(workflow));
   const stores = memoryStores();
   const opened: OpenSessionOptions[] = [];
   const o = new Orchestrator({
@@ -83,6 +87,7 @@ function orchestrator(workspaceProvider: WorkspaceProvider) {
     workflows,
     templates: new TemplateRegistry(),
     workspaceProvider,
+    secretUse: async () => {},
     sessionFactory: (options: OpenSessionOptions) => {
       opened.push(options);
       return openClaudeSdkSession({
@@ -187,6 +192,59 @@ describe("forking a step's Claude session through a run (#1140)", () => {
     expect(review.error).toMatchObject({ code: "NOT_SUPPORTED" });
     expect(review.error?.message).toMatch(/no checkout of its own/);
     expect(opened.some((x) => x.fork)).toBe(false);
+  });
+
+  it("opens no fork while forking is still incubating", async () => {
+    vi.stubEnv("ORCA_INCUBATING", "");
+    const { o, opened } = orchestrator(
+      new GitWorktreeProvider({
+        host: new LocalHost({ id: "local", type: "local" }),
+        repo,
+        worktreeRoot: join(dir, "worktrees"),
+      }),
+    );
+    const state = await o.startAndRun({ workflowId: "forking" });
+    expect(state.run.status).toBe("failed");
+    const review = Object.values(state.steps).find((s) => s.nodeId === "reviewStart")!;
+    expect(review.error).toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(review.error?.message).toMatch(/incubating/);
+    expect(opened.some((x) => x.fork)).toBe(false);
+  });
+
+  it("holds a fork whose copied history carries a secret the forking step is not given", async () => {
+    // impl had a dummy secret of its own; review has no grant, so it must not inherit impl's context.
+    const secretive = forking
+      .replace("id: forking", "id: forking\ninputSchema:\n  fields:\n    token: { type: secret, required: true }")
+      .replace(
+        'impl: { type: agent, agent: { role: coder }, prompt: "hello impl" }',
+        'impl: { type: agent, agent: { role: coder }, prompt: "hello impl", secretEnv: { DEPLOY_TOKEN: token } }',
+      );
+    vi.stubEnv("DEPLOY_A", "dummy-not-a-real-secret");
+    const { o, opened, stores } = orchestrator(
+      new GitWorktreeProvider({
+        host: new LocalHost({ id: "local", type: "local" }),
+        repo,
+        worktreeRoot: join(dir, "worktrees"),
+      }),
+      secretive,
+    );
+    const state = await o.startAndRun({ workflowId: "forking", vars: { token: "deploy-a" } });
+    expect(state.run.status).toBe("failed");
+    const stepOf = (node: string) => Object.values(state.steps).find((s) => s.nodeId === node)!;
+    // impl's secret inputs gave it a session of its own, so forking at its start copies nothing:
+    // that step opens a fresh session.
+    expect(stepOf("reviewStart").status).toBe("completed");
+    // Forking at its end would copy impl's turn: held, and no fork was launched for it.
+    expect(stepOf("reviewEnd").error).toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(stepOf("reviewEnd").error?.message).toMatch(/'impl', which had secret inputs/);
+    expect(opened.some((x) => x.fork)).toBe(false);
+    const forkLaunches = (await readFile(log, "utf8")).split("\n").filter((l) => l.includes("--fork-session"));
+    expect(forkLaunches).toHaveLength(0);
+    const events = await stores.events.read(state.run.id);
+    expect(of(events, "agent.session.opened").flatMap((e) => (e.payload.fork ? [e.payload.fork] : []))).toEqual([
+      expect.objectContaining({ fromStepRunId: stepOf("impl").id, empty: true }),
+    ]);
+    expect(JSON.stringify(events)).not.toContain("dummy-not-a-real-secret");
   });
 
   it("checks fork.from when the workflow is validated", () => {

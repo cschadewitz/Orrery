@@ -43,6 +43,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary: "Remember what was learned across requests and give each agent session a short, scoped brief of it.",
   },
   {
+    name: "session-fork",
+    stage: "incubating",
+    issue: 1140,
+    summary:
+      "Let an agent step fork an earlier step's Claude Agent SDK session into a worktree of its own (held until a fork is verified against the real Claude Code).",
+  },
+  {
     name: "tailnet-hosts",
     stage: "incubating",
     issue: 1225,

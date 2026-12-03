@@ -29,7 +29,8 @@
  *   its transcript, up to and including the chain entry `fork.at` when given, under a new id of
  *   ORCA's choosing (`forkSession`, `resumeSessionAt`), so the source and every fork share the
  *   history up to that point and diverge after it. A fork never works in the source's workspace:
- *   one whose `cwd` or extra directories overlap `fork.sourceCwd` is refused before anything
+ *   one whose `cwd` or extra directories overlap any directory the source could write to
+ *   (`fork.sourceCwd`, `fork.sourceAdditionalDirectories`), or any of them unverifiable on disk, is refused before anything
  *   starts. A fork is always a required recovery: one Claude Code cannot open is refused, never
  *   turned into a fresh session that silently lost the shared history. `forkPoint` (on the session
  *   and on each turn's result) is the chain entry a later fork from that point names.
@@ -229,6 +230,11 @@ export interface ClaudeSdkFork {
   at?: string | undefined;
   /** The workspace the source session worked in. The fork must work somewhere else. */
   sourceCwd: string;
+  /**
+   * Every other directory the source session could write to (its `additionalDirectories`), none
+   * when it had none. Required: a fork whose source's write roots are not known is refused.
+   */
+  sourceAdditionalDirectories: readonly string[];
 }
 
 export const CLAUDE_SDK_STARTUP_TIMEOUT_MS = 30_000;
@@ -275,22 +281,27 @@ const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const CHAIN_ENTRY_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,127}$/;
 
 /** A directory as the file system names it, so two spellings of one directory compare equal. */
-function canonicalDir(dir: string): string {
-  const absolute = resolvePath(dir);
+/** A directory as the file system names it, or undefined when that cannot be verified. */
+function canonicalDir(dir: string): string | undefined {
   try {
-    return realpathSync.native(absolute);
+    return realpathSync.native(resolvePath(dir));
   } catch {
-    return absolute;
+    return undefined;
   }
 }
 
+/** Whether `child` is `parent` or inside it, compared by whole path components. */
+function dirWithin(child: string, parent: string): boolean {
+  const rel = relativePath(parent, child);
+  if (rel === "") return true;
+  if (isAbsolutePath(rel)) return false;
+  const first = rel.split(/[\\/]/)[0];
+  return first !== "..";
+}
+
 /** Whether one directory is the other or holds it. */
-function overlaps(a: string, b: string): boolean {
-  const inside = (child: string, parent: string) => {
-    const rel = relativePath(parent, child);
-    return rel === "" || (!rel.startsWith("..") && !isAbsolutePath(rel));
-  };
-  return inside(a, b) || inside(b, a);
+export function claudeSdkDirsOverlap(a: string, b: string): boolean {
+  return dirWithin(a, b) || dirWithin(b, a);
 }
 
 /**
@@ -317,12 +328,25 @@ function checkClaudeSdkFork(options: ClaudeSdkSessionOptions, fork: ClaudeSdkFor
       `agent ${agentId}: forking a Claude session on another machine (host ${options.remote.hostId}) is not supported yet`,
       { agentId, host: options.remote.hostId },
     );
-  const source = canonicalDir(fork.sourceCwd);
-  for (const dir of [options.cwd, ...(options.additionalDirectories ?? [])])
-    if (overlaps(canonicalDir(dir), source))
-      throw refuse("a fork works in its own workspace, never in or around the one it branched from", {
-        forkRefusal: "shared-workspace",
-      });
+  // Every write root on both sides must be verified on disk: a path ORCA cannot resolve is not
+  // known to be apart from the other side's, so the fork is refused rather than trusted.
+  if (!Array.isArray(fork.sourceAdditionalDirectories))
+    throw refuse("the directories the source session could write to are not known", {
+      forkRefusal: "unknown-source-roots",
+    });
+  const resolveAll = (dirs: readonly string[]) => dirs.map((d) => canonicalDir(d));
+  const source = resolveAll([fork.sourceCwd, ...fork.sourceAdditionalDirectories]);
+  const own = resolveAll([options.cwd, ...(options.additionalDirectories ?? [])]);
+  if ([...source, ...own].some((d) => d === undefined))
+    throw refuse("a workspace directory of the fork or of its source cannot be verified", {
+      forkRefusal: "unverified-workspace",
+    });
+  for (const mine of own as string[])
+    for (const theirs of source as string[])
+      if (claudeSdkDirsOverlap(mine, theirs))
+        throw refuse("a fork works in its own workspace, never in or around one its source could write to", {
+          forkRefusal: "shared-workspace",
+        });
 }
 
 /**

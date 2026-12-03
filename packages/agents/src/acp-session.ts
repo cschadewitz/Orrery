@@ -207,7 +207,14 @@ export interface OpenSessionOptions {
    * workspace it worked in. Only a route whose sessions can be forked takes it; every other one
    * refuses the open with `NOT_SUPPORTED` before anything starts.
    */
-  fork?: { sessionId: string; at?: string | undefined; sourceCwd: string } | undefined;
+  fork?:
+    | {
+        sessionId: string;
+        at?: string | undefined;
+        sourceCwd: string;
+        sourceAdditionalDirectories: readonly string[];
+      }
+    | undefined;
   /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
    * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after

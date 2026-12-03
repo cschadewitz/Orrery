@@ -16,8 +16,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OrcaError } from "@orca/core";
 import {
   openClaudeSdkSession,
+  claudeSdkDirsOverlap,
   startupTermination,
   type AgentSession,
+  type ClaudeSdkFork,
   type ClaudeSdkSessionOptions,
   type SessionContinuity,
 } from "../src/index.js";
@@ -110,8 +112,14 @@ describe("forking a Claude Agent SDK session (#1140)", () => {
     await source.session.prompt("source only");
     const sourceId = source.session.acpSessionId;
 
-    const a = await open({ cwd: workspaces.a, fork: { sessionId: sourceId, at: point, sourceCwd: workspaces.source } });
-    const b = await open({ cwd: workspaces.b, fork: { sessionId: sourceId, at: point, sourceCwd: workspaces.source } });
+    const a = await open({
+      cwd: workspaces.a,
+      fork: { sessionId: sourceId, at: point, sourceCwd: workspaces.source, sourceAdditionalDirectories: [] },
+    });
+    const b = await open({
+      cwd: workspaces.b,
+      fork: { sessionId: sourceId, at: point, sourceCwd: workspaces.source, sourceAdditionalDirectories: [] },
+    });
     for (const fork of [a, b]) {
       expect(fork.session.acpSessionId).toMatch(UUID);
       expect(fork.session.acpSessionId).not.toBe(sourceId);
@@ -145,7 +153,7 @@ describe("forking a Claude Agent SDK session (#1140)", () => {
     await source.session.prompt("two");
     const fork = await open({
       cwd: workspaces.a,
-      fork: { sessionId: source.session.acpSessionId, sourceCwd: workspaces.source },
+      fork: { sessionId: source.session.acpSessionId, sourceCwd: workspaces.source, sourceAdditionalDirectories: [] },
     });
     expect(await history(fork.session)).toEqual(["one", "two", "history"]);
     const [launch] = (await launches()).filter((l) => l.argv.includes("--fork-session"));
@@ -164,7 +172,9 @@ describe("forking a Claude Agent SDK session (#1140)", () => {
       { cwd: workspaces.a, additionalDirectories: [workspaces.source] },
     ] as const) {
       await mkdir(extra.cwd, { recursive: true });
-      const error = await failure(open({ ...extra, fork: { sessionId, sourceCwd: workspaces.source } }));
+      const error = await failure(
+        open({ ...extra, fork: { sessionId, sourceCwd: workspaces.source, sourceAdditionalDirectories: [] } }),
+      );
       expect(error).toBeInstanceOf(OrcaError);
       expect(error.code).toBe("CONFIG_INVALID");
       expect(error.details).toMatchObject({ forkRefusal: "shared-workspace" });
@@ -172,19 +182,91 @@ describe("forking a Claude Agent SDK session (#1140)", () => {
     expect(await launches()).toHaveLength(before);
   });
 
-  it("refuses a fork it cannot name exactly before anything starts", async () => {
+  it("compares workspaces by whole path components, never by text", () => {
+    const root = join(dir, "w");
+    expect(claudeSdkDirsOverlap(root, root)).toBe(true);
+    expect(claudeSdkDirsOverlap(join(root, "a"), root)).toBe(true);
+    expect(claudeSdkDirsOverlap(root, join(root, "a", "b"))).toBe(true);
+    // A child named `..foo` is inside, not a parent: refused as overlapping.
+    expect(claudeSdkDirsOverlap(join(root, "..foo"), root)).toBe(true);
+    // Siblings that only share a prefix are apart.
+    expect(claudeSdkDirsOverlap(join(dir, "w-other"), root)).toBe(false);
+    expect(claudeSdkDirsOverlap(join(dir, "x"), root)).toBe(false);
+  });
+
+  it("refuses a fork whose or whose source's write roots are unknown, unverified or shared", async () => {
+    const source = await open();
+    await source.session.prompt("one");
+    const sessionId = source.session.acpSessionId;
+    const extraRoot = join(dir, "source-extra");
+    await mkdir(extraRoot);
+    await mkdir(join(workspaces.source, "..foo"));
+    const before = (await launches()).length;
     const cases: [Partial<ClaudeSdkSessionOptions>, string][] = [
-      [{ fork: { sessionId: "my session title", sourceCwd: workspaces.source } }, "source-id"],
+      // The source's additional write roots were not given at all.
+      [
+        { cwd: workspaces.a, fork: { sessionId, sourceCwd: workspaces.source } as unknown as ClaudeSdkFork },
+        "unknown-source-roots",
+      ],
+      // A root that does not exist on disk cannot be shown to be apart.
       [
         {
-          fork: { sessionId: crypto.randomUUID(), at: "--dangerously-skip-permissions", sourceCwd: workspaces.source },
+          cwd: workspaces.a,
+          fork: { sessionId, sourceCwd: workspaces.source, sourceAdditionalDirectories: [join(dir, "gone")] },
+        },
+        "unverified-workspace",
+      ],
+      [
+        {
+          cwd: workspaces.a,
+          additionalDirectories: [join(dir, "missing")],
+          fork: { sessionId, sourceCwd: workspaces.source, sourceAdditionalDirectories: [] },
+        },
+        "unverified-workspace",
+      ],
+      // The fork's checkout is one the source could also write to.
+      [
+        { cwd: extraRoot, fork: { sessionId, sourceCwd: workspaces.source, sourceAdditionalDirectories: [extraRoot] } },
+        "shared-workspace",
+      ],
+      // A `..foo` directory inside the source's checkout is still the source's.
+      [
+        {
+          cwd: join(workspaces.source, "..foo"),
+          fork: { sessionId, sourceCwd: workspaces.source, sourceAdditionalDirectories: [] },
+        },
+        "shared-workspace",
+      ],
+    ];
+    for (const [extra, reason] of cases) {
+      const error = await failure(open(extra));
+      expect(error.code, reason).toBe("CONFIG_INVALID");
+      expect(error.details).toMatchObject({ forkRefusal: reason });
+    }
+    expect(await launches()).toHaveLength(before);
+  });
+
+  it("refuses a fork it cannot name exactly before anything starts", async () => {
+    const cases: [Partial<ClaudeSdkSessionOptions>, string][] = [
+      [
+        { fork: { sessionId: "my session title", sourceCwd: workspaces.source, sourceAdditionalDirectories: [] } },
+        "source-id",
+      ],
+      [
+        {
+          fork: {
+            sessionId: crypto.randomUUID(),
+            at: "--dangerously-skip-permissions",
+            sourceCwd: workspaces.source,
+            sourceAdditionalDirectories: [],
+          },
         },
         "fork-point",
       ],
       [
         {
           resumeSessionId: crypto.randomUUID(),
-          fork: { sessionId: crypto.randomUUID(), sourceCwd: workspaces.source },
+          fork: { sessionId: crypto.randomUUID(), sourceCwd: workspaces.source, sourceAdditionalDirectories: [] },
         },
         "resume-and-fork",
       ],
@@ -201,8 +283,13 @@ describe("forking a Claude Agent SDK session (#1140)", () => {
     const source = await open();
     await source.session.prompt("one");
     for (const fork of [
-      { sessionId: crypto.randomUUID(), sourceCwd: workspaces.source },
-      { sessionId: source.session.acpSessionId, at: "no-such-entry", sourceCwd: workspaces.source },
+      { sessionId: crypto.randomUUID(), sourceCwd: workspaces.source, sourceAdditionalDirectories: [] },
+      {
+        sessionId: source.session.acpSessionId,
+        at: "no-such-entry",
+        sourceCwd: workspaces.source,
+        sourceAdditionalDirectories: [],
+      },
     ]) {
       const continuity: SessionContinuity[] = [];
       const error = await failure(open({ cwd: workspaces.a, fork, onSessionContinuity: (c) => continuity.push(c) }));

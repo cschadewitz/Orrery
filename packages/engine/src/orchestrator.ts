@@ -552,7 +552,7 @@ export interface StepFork {
   agentId: string;
   hostId: string;
   /** The session factory's `fork`; absent when the source step began with no history. */
-  open?: { sessionId: string; at?: string; sourceCwd: string };
+  open?: { sessionId: string; at?: string; sourceCwd: string; sourceAdditionalDirectories: readonly string[] };
   /** `agent.session.opened`'s `fork`. */
   record: { fromStepRunId: string; fromSessionId: string; at?: string; empty?: true };
 }
@@ -3102,8 +3102,53 @@ export class Orchestrator {
    * What a step that forks an earlier step's session (#1140) opens: the source step's session
    * (from the run's log), the point to branch at, and a checkout of its own from the run's
    * workspace provider. Refused before anything starts when the source step never completed, its
-   * session cannot be forked, or the provider gives a fork no checkout of its own.
+   * session cannot be forked, the history it would copy holds anything the fork step is not
+   * entitled to, or the provider gives a fork no checkout of its own. Incubating (`session-fork`).
    */
+  /**
+   * A fork copies its source's transcript, so it may hold only what the fork step itself is
+   * entitled to (#1140 review). Every step whose turns ran on the source session up to the fork
+   * point is checked; the fork is refused when one had secret inputs of its own (`secretEnv`),
+   * other MCP servers or skills than the fork step gets, or a protected (redacted) prompt.
+   */
+  private checkForkAuthority(
+    rc: RunContext,
+    step: StepRun,
+    sessionId: string,
+    agentId: string,
+    events: readonly OrcaEvent[],
+    sourceStepRunId: string,
+    at: "start" | "end",
+  ): void {
+    const hold = (why: string, stepRunId: string) =>
+      new OrcaError(
+        "NOT_SUPPORTED",
+        `step ${step.nodeId} cannot fork that session: its history ${why}, which this step is not given`,
+        { stepRunId: step.id, sourceStepRunId: stepRunId },
+      );
+    const turns = events.filter(
+      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> =>
+        e.type === "agent.turn.started" && e.payload.sessionId === sessionId,
+    );
+    const sourceTurns = turns.filter((e) => e.payload.stepRunId === sourceStepRunId);
+    const end = at === "start" ? turns.indexOf(sourceTurns[0]!) : turns.indexOf(sourceTurns.at(-1)!) + 1;
+    const copied = turns.slice(0, end);
+    const registry = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
+    const agent = registry.resolve({ id: agentId }).agent;
+    const own = this.stepCapabilities(rc, step, agent).key;
+    for (const stepRunId of new Set(copied.map((e) => e.payload.stepRunId))) {
+      const earlier = rc.state.steps[stepRunId];
+      if (!earlier) throw hold("comes from a step this run does not hold", stepRunId);
+      const node = rc.definition.nodes[earlier.nodeId];
+      if (node?.type === "agent" && Object.keys(node.secretEnv ?? {}).length > 0)
+        throw hold(`includes step '${earlier.nodeId}', which had secret inputs of its own`, stepRunId);
+      if (this.stepCapabilities(rc, earlier, agent).key !== own)
+        throw hold(`includes step '${earlier.nodeId}', which had other MCP servers or skills`, stepRunId);
+    }
+    if (copied.some((e) => e.payload.promptPreview === "[REDACTED]"))
+      throw hold("includes a protected prompt", sourceStepRunId);
+  }
+
   private async prepareFork(
     rc: RunContext,
     step: StepRun,
@@ -3114,6 +3159,9 @@ export class Orchestrator {
         stepRunId: step.id,
         from: fork.from,
       });
+    // Dark until a fork is verified against the real Claude Code (#1140 review).
+    if (!featureEnabled("session-fork"))
+      throw refuse("NOT_SUPPORTED", "forking sessions is incubating (ORCA_INCUBATING=session-fork)");
     const sourceStep = [...rc.state.stepOrder]
       .reverse()
       .map((id) => rc.state.steps[id])
@@ -3148,6 +3196,7 @@ export class Orchestrator {
       at = completed.at(-1)?.payload.forkPoint;
       if (at === undefined) throw refuse("RUN_STATE", "its session did not report where its last turn ended");
     }
+    if (!empty) this.checkForkAuthority(rc, step, sessionId, opened.payload.agentId, events, sourceStep.id, fork.at);
     const generation = this.contextGenerations.get(rc);
     const provider =
       generation && this.generationWorkspaceProvider
@@ -3165,7 +3214,15 @@ export class Orchestrator {
       // A source step that began with no history: the fork starts fresh, in its own checkout.
       ...(empty
         ? {}
-        : { open: { sessionId: opened.payload.acpSessionId, ...(at ? { at } : {}), sourceCwd: opened.payload.cwd } }),
+        : {
+            open: {
+              sessionId: opened.payload.acpSessionId,
+              ...(at ? { at } : {}),
+              sourceCwd: opened.payload.cwd,
+              // The engine opens no session with directories beyond its workspace.
+              sourceAdditionalDirectories: [],
+            },
+          }),
       record: {
         fromStepRunId: sourceStep.id,
         fromSessionId: sessionId,

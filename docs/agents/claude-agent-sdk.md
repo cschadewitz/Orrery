@@ -339,10 +339,14 @@ the history up to that point and diverge after it; the source's own transcript i
   so far, and each turn's result carries the point that turn ended at. Read before a step's first
   turn, `forkPoint` is the exact context the step began with. A subagent's messages are not
   entries of the session's own transcript and never become a fork point.
-- **Its own workspace.** A fork whose working directory, or any of its additional directories,
-  is the source's workspace, inside it, or holds it is refused with `CONFIG_INVALID`
-  (`details.forkRefusal: shared-workspace`) before anything starts, so two sessions never write
-  the same files.
+- **Its own workspace.** The caller names every directory the source session could write to
+  (`sourceCwd` and `sourceAdditionalDirectories`). A fork whose working directory, or any of its
+  additional directories, is one of those, inside one, or holds one is refused with
+  `CONFIG_INVALID` (`details.forkRefusal: shared-workspace`) before anything starts, so two
+  sessions never write the same files. Paths are compared by whole components after resolving
+  links on disk. A directory on either side that does not resolve on disk is refused
+  (`unverified-workspace`), and so is a fork whose source roots are not given
+  (`unknown-source-roots`).
 - **Always a required recovery.** A fork Claude Code cannot open (an unknown session, or a point
   that is not in its transcript) is refused like a required resume, with
   `details.contextRecoveryReason`; ORCA never opens a fresh session in its place.

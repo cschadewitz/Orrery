@@ -1222,7 +1222,9 @@ nodes:
 ### Forking an earlier step's session
 
 An agent step can branch the agent session of an earlier step of the same run instead of
-starting with no history (#1140, held branch `feature/claude-agent-sdk`). Use it to start a
+starting with no history (#1140, held branch `feature/claude-agent-sdk`). It is incubating:
+the step is refused with `NOT_SUPPORTED` unless the daemon runs with
+`ORCA_INCUBATING=session-fork`, until forks are verified against the real Claude Code. Use it to start a
 reviewer from the exact context a step began with, or to try a second approach from where a
 step finished:
 
@@ -1258,6 +1260,11 @@ nodes:
   `fork: { fromStepRunId, fromSessionId, at }`. A forkable session's `agent.session.opened`
   has its `acpSessionId`, and its `agent.turn.started` and `agent.turn.completed` events have
   the `forkPoint` they began and ended at.
+- **Only history the step may see.** A fork copies the source session's transcript up to the
+  fork point, which can hold turns of earlier steps too. The step is refused with
+  `NOT_SUPPORTED`, before anything starts, if any step whose turns would be copied had secret
+  inputs (`secretEnv`), ran with other MCP servers or skills than the fork step gets, or had a
+  protected prompt. Forking at the start of a step copies none of that step's own turns.
 - **Checked when the workflow is validated.** `fork.from` must name another agent node of the
   same graph.
 

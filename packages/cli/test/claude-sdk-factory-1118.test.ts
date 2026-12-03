@@ -59,7 +59,7 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
         host: new LocalHost({ id: "local", type: "local" }),
         agent,
         cwd: dir,
-        fork: { sessionId: crypto.randomUUID(), sourceCwd: join(dir, "elsewhere") },
+        fork: { sessionId: crypto.randomUUID(), sourceCwd: join(dir, "elsewhere"), sourceAdditionalDirectories: [] },
       }),
     ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
     expect(open).not.toHaveBeenCalled();
