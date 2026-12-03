@@ -34,15 +34,17 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function setup(opts: { turn?: boolean; deliverables?: TurnDeliverable[] } = {}) {
-  const state = { turn: opts.turn ?? true };
+async function setup(
+  opts: { turn?: boolean; deliverables?: TurnDeliverable[]; exists?: (path: string) => Promise<boolean> } = {},
+) {
+  const state = { turn: opts.turn ?? true, turnId: "turn-1" };
   const updates: acp.SessionUpdate[] = [];
   const host = new LocalHost({ id: "local", type: "local" });
   const server = claudeSdkOrcaServer({
     step: {
-      liveTurn: () => (state.turn ? { id: "turn-1" } : undefined),
+      liveTurn: () => (state.turn ? { id: state.turnId } : undefined),
       deliverables: () => opts.deliverables ?? [],
-      exists: (path) => host.fs.exists(path),
+      exists: opts.exists ?? ((path) => host.fs.exists(path)),
       emit: (u) => updates.push(u),
       logger: silentLogger,
     },
@@ -142,6 +144,29 @@ describe("ORCA's step tools on the Claude Agent SDK route (#1142)", () => {
     );
     s.state.turn = false;
     expect((await s.call("report_deliverable", { deliverable: "report" })).text).toBe(ORCA_STEP_REFUSALS.noTurn);
+    expect(s.updates).toEqual([]);
+  });
+
+  it("says nothing on a later step when the reporting turn ended while the file was checked", async () => {
+    const path = join(dir, "report.md");
+    await writeFile(path, "x");
+    let answer: (there: boolean) => void = () => undefined;
+    let asked: () => void = () => undefined;
+    const checking = new Promise<void>((r) => (asked = r));
+    const s = await setup({
+      deliverables: [{ kind: "document", name: "report", path, required: true }],
+      // Inert: the host's answer waits until the test gives it.
+      exists: () => {
+        asked();
+        return new Promise<boolean>((r) => (answer = r));
+      },
+    });
+    const pending = s.call("report_deliverable", { deliverable: "report" });
+    await checking;
+    // Turn A ends and the pooled session's next step, turn B, is live by the time the host answers.
+    s.state.turnId = "turn-2";
+    answer(true);
+    expect(await pending).toEqual({ text: ORCA_STEP_REFUSALS.noTurn, isError: true });
     expect(s.updates).toEqual([]);
   });
 

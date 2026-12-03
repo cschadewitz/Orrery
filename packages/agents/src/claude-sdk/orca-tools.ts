@@ -300,7 +300,7 @@ export function claudeSdkOrcaServer(o: {
     const name = request.params.name;
     if (name === ORCA_READ_TOOL && read) return read(request.params.arguments, toolUseId, extra.signal);
     if (name === ORCA_PLAN_TOOL && step) return updatePlan(step, request.params.arguments);
-    if (name === ORCA_DELIVERABLE_TOOL && step) return reportDeliverable(step, request.params.arguments);
+    if (name === ORCA_DELIVERABLE_TOOL && step) return reportDeliverable(step, request.params.arguments, extra.signal);
     return refusal(`ORCA has no tool named ${JSON.stringify(String(name).slice(0, 64))}.`);
   });
   return { type: "sdk", name: ORCA_SDK_SERVER, instance };
@@ -335,8 +335,10 @@ function updatePlan(o: OrcaStepToolsOptions, args: unknown): CallToolResult {
 }
 
 /** `report_deliverable`: one of this turn's deliverables, said on the step once its file is there. */
-async function reportDeliverable(o: OrcaStepToolsOptions, args: unknown): Promise<CallToolResult> {
-  if (!o.liveTurn()) return refusal(ORCA_STEP_REFUSALS.noTurn);
+async function reportDeliverable(o: OrcaStepToolsOptions, args: unknown, signal: AbortSignal): Promise<CallToolResult> {
+  // The turn the call came in: a report lands on that step or on none (a pooled session moves on).
+  const turn = o.liveTurn();
+  if (!turn || signal.aborted) return refusal(ORCA_STEP_REFUSALS.noTurn);
   const a = args as { deliverable?: unknown; note?: unknown } | null | undefined;
   const asked = a?.deliverable;
   const note = a?.note;
@@ -358,8 +360,9 @@ async function reportDeliverable(o: OrcaStepToolsOptions, args: unknown): Promis
     o.logger.warn("ORCA could not check a reported deliverable", { error: describeError(error) });
     return refusal(ORCA_STEP_REFUSALS.failed);
   }
-  // The turn may have ended while the host was asked: nothing is said on a step after it.
-  if (!o.liveTurn()) return refusal(ORCA_STEP_REFUSALS.noTurn);
+  // The turn may have ended, or the call been cancelled, while the host was asked: nothing is said
+  // on a step after it, and never on a later turn's step.
+  if (o.liveTurn()?.id !== turn.id || signal.aborted) return refusal(ORCA_STEP_REFUSALS.noTurn);
   if (!there) return refusal(`Nothing is at ${found.path} yet. Write the deliverable there first, then report it.`);
   const text = typeof note === "string" ? note.trim() : "";
   o.emit({
