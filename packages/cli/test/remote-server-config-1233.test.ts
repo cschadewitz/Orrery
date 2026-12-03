@@ -36,7 +36,7 @@ async function exec(command: readonly string[]): Promise<RemoteResult> {
   return { code: out.status ?? 1, stdout: out.stdout, serverLines: out.stderr.split("\n").filter(Boolean) };
 }
 
-function credentials(): { label?: string; revokedAt?: string; expiresAt?: string }[] {
+function credentials(): { label?: string; revokedAt?: string; expiresAt?: string; permissions?: string[] }[] {
   const out = spawnSync(process.execPath, [CLI_ENTRY, "auth", "list", "--json"], {
     cwd: server.dir,
     encoding: "utf8",
@@ -77,7 +77,7 @@ describe("the server's configuration from this computer (#1233)", () => {
       serverCommand: "orca",
       wants: { repository, agents: [agent] },
     });
-    expect(outcome).toMatchObject({ left: [] });
+    expect(outcome).toMatchObject({ left: [], credential: { revoked: true } });
     expect(["applied", "restart-required"]).toContain(outcome.kind);
     const text = readFileSync(join(server.dir, "orca.config.yaml"), "utf8");
     expect(text.startsWith("# the server's own config")).toBe(true);
@@ -89,6 +89,8 @@ describe("the server's configuration from this computer (#1233)", () => {
     const mine = issued.at(-1)!;
     expect(mine.label).toMatch(/^orca-host-setup-[0-9a-f]{16}$/);
     expect(mine.revokedAt).toBeDefined();
+    // Only what the change needs: no runs, secrets or anything else the owner holds.
+    expect([...(mine.permissions ?? [])].sort()).toEqual(["config.read", "config.write"]);
     expect(Date.parse(mine.expiresAt!) - Date.now()).toBeLessThanOrEqual(15 * 60_000);
     expect(commands.map((c) => c.slice(1, 3))).toEqual([
       ["auth", "issue"],
@@ -102,7 +104,13 @@ describe("the server's configuration from this computer (#1233)", () => {
       serverCommand: "orca",
       wants: { repository, agents: [agent] },
     });
-    expect(again).toEqual({ kind: "current", left: [] });
+    // A workspace change waits for the daemon's restart: until it runs, a second run never calls
+    // it current and writes nothing.
+    expect(again).toEqual(
+      outcome.kind === "applied"
+        ? { kind: "current", left: [], credential: { revoked: true } }
+        : { kind: "pending", state: "restart-required", left: [], credential: { revoked: true } },
+    );
     expect(
       credentials().every(
         (c) => c.revokedAt !== undefined || c.label === undefined || !c.label.startsWith("orca-host-setup-"),
@@ -141,6 +149,79 @@ describe("the server's configuration from this computer (#1233)", () => {
       ["auth", "revoke"],
     ]);
   });
+});
+
+describe("an interrupted change on the server (#1233)", () => {
+  let server: TestDaemon;
+  beforeAll(async () => {
+    server = await startTestDaemon({ name: "host-config-2", config: CONFIG });
+  }, 90_000);
+  afterAll(async () => {
+    await server?.close();
+  });
+  const exec = async (command: readonly string[]): Promise<RemoteResult> => {
+    const out = spawnSync(process.execPath, [CLI_ENTRY, ...command.slice(1)], {
+      cwd: server.dir,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", HOME: join(server.dir, "..", "home") },
+    });
+    return { code: out.status ?? 1, stdout: out.stdout, serverLines: out.stderr.split("\n").filter(Boolean) };
+  };
+  const copilot = {
+    id: "copilot",
+    name: "Copilot",
+    command: "/srv/orca/agents/copilot/1.0.114/files/copilot",
+    args: ["--acp"],
+    env: { COPILOT_HOME: "/srv/orca/agents/copilot/home" },
+  };
+
+  it("says when its credential could not be confirmed revoked, with when it expires", async () => {
+    const outcome = await applyServerConfig({
+      exec: async (command) =>
+        command[2] === "revoke" ? { code: 1, stdout: "", serverLines: ["error"] } : exec(command),
+      url: server.url,
+      serverCommand: "orca",
+      wants: { agents: [] },
+      now: () => new Date("2030-01-01T00:00:00.000Z"),
+    });
+    expect(outcome).toEqual({
+      kind: "current",
+      left: [],
+      credential: { revoked: false, expiresAt: "2030-01-01T00:15:00.000Z" },
+    });
+  });
+
+  it("reports a saved change whose apply was lost, then never calls the saved bytes current or applies them", async () => {
+    const lost: typeof fetch = async (target, init) => {
+      if ((init?.body as string).includes('"config.apply"')) throw new Error("connection reset");
+      return fetch(target, init);
+    };
+    const first = await applyServerConfig({
+      exec,
+      url: server.url,
+      serverCommand: "orca",
+      wants: { agents: [copilot] },
+      fetch: lost,
+    });
+    expect(first).toMatchObject({ kind: "apply-unknown", credential: { revoked: true } });
+    expect(readFileSync(join(server.dir, "orca.config.yaml"), "utf8")).toContain("COPILOT_HOME");
+
+    // Run again: the saved file has it, the daemon does not run it. Pending, and nothing written.
+    const sent: string[] = [];
+    const watch: typeof fetch = async (target, init) => {
+      sent.push(String((JSON.parse(init?.body as string) as { method: string }).method));
+      return fetch(target, init);
+    };
+    const again = await applyServerConfig({
+      exec,
+      url: server.url,
+      serverCommand: "orca",
+      wants: { agents: [copilot] },
+      fetch: watch,
+    });
+    expect(again).toMatchObject({ kind: "pending", credential: { revoked: true } });
+    expect(sent).toEqual(["config.get"]);
+  }, 60_000);
 });
 
 describe("serverConfigEdits", () => {

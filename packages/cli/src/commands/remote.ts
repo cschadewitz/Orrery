@@ -627,17 +627,36 @@ async function serverConfigCommand(
       ...(deps.serverFetch ? { fetch: deps.serverFetch } : {}),
     });
     for (const reason of outcome.left) ctx.err(`Left as it is: ${reason}`);
+    // The change's credential: revoked, or said plainly when that could not be confirmed.
+    if (!outcome.credential.revoked)
+      ctx.err(
+        `The credential this change used on ${destination} could not be confirmed revoked; it expires at ${outcome.credential.expiresAt}. Its label starts orca-host-setup-; revoke it there with orca-cli auth revoke if you want it gone sooner.`,
+      );
+    const cleanup = outcome.credential.revoked ? 0 : 1;
+    const partial = outcome.left.length ? 2 : cleanup;
     switch (outcome.kind) {
       case "current":
-        ctx.out(`${destination}'s configuration already had all of it.`);
-        return outcome.left.length ? 2 : 0;
+        ctx.out(`${destination}'s configuration already had all of it, and its daemon runs it.`);
+        return partial;
       case "applied":
         ctx.out(`${destination}'s configuration is set and applied.`);
-        return outcome.left.length ? 2 : 0;
+        return partial;
       case "restart-required":
         ctx.out(`${destination}'s configuration is saved; its daemon uses it after a restart.`);
-        return outcome.left.length ? 2 : 0;
-      default:
+        return partial;
+      case "pending":
+        ctx.err(
+          outcome.state === "restart-required"
+            ? `${destination}'s configuration is saved, and its daemon runs it only after a restart. Restart it there (systemctl --user restart orca.service), then run this again to check.`
+            : `${destination}'s saved configuration is not the one its daemon runs (${outcome.state}), so nothing was written: applying now would also apply whatever else is saved there. Review and apply it from the app's Config surface for that machine, then run this again.`,
+        );
+        return 1;
+      case "apply-unknown":
+        ctx.err(
+          `${destination}'s configuration was saved, but whether its daemon applied it is not known (${outcome.detail}). Run this again: it checks what the daemon runs before doing anything.`,
+        );
+        return 1;
+      case "invalid":
         ctx.err(`${destination}'s daemon did not apply the change: ${outcome.errors.join("; ")}`);
         return 1;
     }

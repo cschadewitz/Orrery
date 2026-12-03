@@ -46,6 +46,7 @@ const OPTIONS = {
   "judge-disclosure": { type: "boolean" },
   "judge-disclosure-kind": { type: "string", multiple: true },
   "host-key": { type: "string", multiple: true },
+  permission: { type: "string", multiple: true },
   "jump-host-key": { type: "string", multiple: true },
   issue: { type: "boolean" },
   "runs-scope": { type: "string" },

@@ -80,14 +80,33 @@ function issuedCredential(stdout: string): { token: string; id: string; principa
   return { token, id: credential.id, principal: credential.principal };
 }
 
-export type ServerConfigOutcome =
-  | { kind: "current"; left: string[] }
-  | { kind: "applied" | "restart-required"; left: string[] }
-  | { kind: "invalid"; errors: string[]; left: string[] };
+/** Whether the change's credential is gone: revoked, or (when that could not be confirmed) when it expires. */
+export type CredentialCleanup = { revoked: true } | { revoked: false; expiresAt: string };
+
+/** What the change came to on the server. */
+export type ServerConfigChange = { left: string[] } &
+  /** The daemon already runs a configuration with all of it. */
+  (
+    | { kind: "current" }
+    | { kind: "applied" | "restart-required" }
+    | { kind: "invalid"; errors: string[] }
+    /**
+     * The saved configuration differs from the one the daemon runs (an earlier change, ours or
+     * anyone's, saved and not applied), so nothing was written: applying now would activate
+     * whatever else is saved. `state` is the daemon's own word for it.
+     */
+    | { kind: "pending"; state: string }
+    /** The change was saved, and whether the daemon applied it is not known (its answer was lost). */
+    | { kind: "apply-unknown"; detail: string }
+  );
+
+export type ServerConfigOutcome = ServerConfigChange & { credential: CredentialCleanup };
 
 /** The principal the short-lived credential answers for, and its label prefix. */
 const PRINCIPAL = "orca-host-setup";
 const LIFETIME_MS = 15 * 60_000;
+/** All this change needs: read the config, and save and apply it. Nothing about runs or secrets. */
+const PERMISSIONS = ["config.read", "config.write"];
 
 export async function applyServerConfig(input: {
   /** Runs a command on the server over the pinned ssh. */
@@ -117,7 +136,8 @@ export async function applyServerConfig(input: {
       "issue",
       PRINCIPAL,
       "--preset",
-      "owner",
+      "viewer",
+      ...PERMISSIONS.flatMap((permission) => ["--permission", permission]),
       "--expires-at",
       expiresAt,
       "--label",
@@ -148,37 +168,78 @@ export async function applyServerConfig(input: {
       throw new OrcaError("CONFIG_INVALID", `The server's daemon refused ${method}: ${message.data.error.message}`);
     return schema.parse(message.data.result);
   };
+  const cleanup = async (): Promise<CredentialCleanup> =>
+    (await revoke(input, credentialId)) ? { revoked: true } : { revoked: false, expiresAt };
+  let result: ServerConfigChange;
   try {
-    const got = await call("config.get", {}, ConfigGetResultSchema);
-    const { edits, left } = serverConfigEdits(got.config.parsed, input.wants);
-    if (!edits.length) return { kind: "current", left };
-    const set = await call(
-      "config.set",
-      { document: "config", expectedRevision: got.config.revision, edits },
-      ConfigSetResultSchema,
+    result = await change(call, input.wants);
+  } catch (error) {
+    // The failure is reported as it was, with whether its credential is gone.
+    const gone = await cleanup();
+    if (gone.revoked || !(error instanceof Error)) throw error;
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `${error.message} The credential this change used could not be confirmed revoked; it expires at ${gone.expiresAt}.`,
+      {},
+      { cause: error },
     );
-    if (!got.generation) return { kind: "restart-required", left };
-    const applied = await call(
-      "config.apply",
-      { expectedRevision: set.document.revision, expectedGeneration: got.generation.activeGeneration },
-      ConfigApplyResultSchema,
-    );
-    if (applied.outcome === "invalid")
-      return {
-        kind: "invalid",
-        errors: applied.validation.errors.map((error) => `${error.path}: ${error.message}`),
-        left,
-      };
-    return { kind: applied.outcome === "restart-required" ? "restart-required" : "applied", left };
-  } finally {
-    await revoke(input, credentialId);
   }
+  return { ...result, credential: await cleanup() };
 }
 
-/** Revoke the setup's credential where it was issued. A failure leaves it to expire. */
+type Call = <T>(method: string, params: unknown, schema: { parse(value: unknown): T }) => Promise<T>;
+
+/** Read, plan, save and apply, never applying a saved configuration this change did not just write. */
+async function change(call: Call, wants: ServerConfigWants): Promise<ServerConfigChange> {
+  const got = await call("config.get", {}, ConfigGetResultSchema);
+  const { edits, left } = serverConfigEdits(got.config.parsed, wants);
+  const generation = got.generation;
+  // Saved and running are not the same configuration: an earlier save (a lost apply of ours, or
+  // anyone's edit) is waiting. Matching bytes are not "current" until they run, and applying now
+  // would activate whatever else was saved, so nothing is written and the state is reported.
+  if (generation && (generation.activeRevision !== got.config.revision || generation.state !== "active")) {
+    return { kind: "pending", state: generation.state, left };
+  }
+  if (!edits.length) return { kind: "current", left };
+  const set = await call(
+    "config.set",
+    { document: "config", expectedRevision: got.config.revision, edits },
+    ConfigSetResultSchema,
+  );
+  if (!generation) return { kind: "restart-required", left };
+  let applied;
+  try {
+    applied = await call(
+      "config.apply",
+      { expectedRevision: set.document.revision, expectedGeneration: generation.activeGeneration },
+      ConfigApplyResultSchema,
+    );
+  } catch (error) {
+    // Saved, and the apply's answer lost: the next run finds it saved and not running (pending).
+    return { kind: "apply-unknown", detail: (error as Error).message, left };
+  }
+  if (applied.outcome === "invalid")
+    return {
+      kind: "invalid",
+      errors: applied.validation.errors.map((error) => `${error.path}: ${error.message}`),
+      left,
+    };
+  return { kind: applied.outcome === "restart-required" ? "restart-required" : "applied", left };
+}
+
+/** Revoke the change's credential where it was issued; true only when the server says it did. */
 async function revoke(
   input: { exec: (command: readonly string[], timeoutMs?: number) => Promise<RemoteResult>; serverCommand: string },
   id: string,
-) {
-  await input.exec([input.serverCommand, "auth", "revoke", "--json", "--", id], 60_000).catch(() => undefined);
+): Promise<boolean> {
+  const result = await input
+    .exec([input.serverCommand, "auth", "revoke", "--json", "--", id], 60_000)
+    .catch(() => undefined);
+  if (!result || result.code !== 0) return false;
+  try {
+    const answer = JSON.parse(result.stdout) as { id?: unknown; revoked?: unknown };
+    return answer.id === id && answer.revoked === true;
+  } catch {
+    return false;
+  }
 }
