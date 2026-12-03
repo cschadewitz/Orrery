@@ -28,9 +28,9 @@
  *   nothing is retried.
  * - live controls (#1144) reach the Claude Code running now. A restart takes the step's live
  *   permission mode and MCP servers turned off back too (a new Claude Code starts in `default`
- *   with every server on), with Claude Code's confirmation, or ends the session. A diagnostics
- *   read never starts a Claude Code; and a step's put-back, when the Claude Code changed under
- *   it, sets the step's model, effort, mode and servers on the one running now.
+ *   with every server on), with Claude Code's confirmation, or ends the session. Neither a
+ *   diagnostics read nor a step's put-back starts a Claude Code: with none running, the put-back
+ *   is what the next one starts with; with another one running, it is set on that one.
  */
 import { OrcaError } from "@orca/core";
 import { claudeSandboxRequested } from "../claude-code-options.js";
@@ -274,6 +274,12 @@ function restartingClaudeSdkSession(
    */
   let liveMode: LivePermissionMode = "default";
   let liveOff = new Set<string>();
+  /**
+   * The model and effort the next Claude Code starts with instead of the stopped one's, set by a
+   * step's put-back when no Claude Code was running to take it (#1144): letting go of a session
+   * never starts one.
+   */
+  let deferred: { id: string; value: AgentSession["configOptions"][number]["currentValue"] }[] | undefined;
 
   /** The running process, or, after a revoked grant, a new one on the same transcript. */
   const running = async (): Promise<AgentSession> => {
@@ -291,7 +297,11 @@ function restartingClaudeSdkSession(
           "ORCA could not confirm that the Claude Code holding a revoked host grant, and every command it started, stopped; no new Claude Code is started",
         );
       await before.closed.catch(() => undefined);
-      const chosen = before.configOptions;
+      // The person's choices as the stopped one had them, or, after a step's put-back that found no
+      // Claude Code running, the settings that step started with (#1144).
+      const chosen = deferred
+        ? deferred.map(({ id, value }) => ({ id, currentValue: value }))
+        : before.configOptions.map((o) => ({ id: o.id, currentValue: o.currentValue }));
       state.started();
       let next: AgentSession;
       try {
@@ -330,6 +340,7 @@ function restartingClaudeSdkSession(
         return fail("the restarted Claude Code did not take the session's model, effort and live settings back", error);
       }
       detach();
+      deferred = undefined;
       current = next;
       detach = attach(next);
       return next;
@@ -396,7 +407,36 @@ function restartingClaudeSdkSession(
               liveOff = new Set(saved.off);
               return restored;
             }
-            // Another Claude Code took over (or one is due): it carries the step's settings, so
+            // No Claude Code runs (stopped after a revoked grant, none started since): letting go
+            // starts none. The next one, if any prompt comes, starts with the step's settings.
+            if (state.revoked()) {
+              const restored: LiveSettingRestored[] = [];
+              const was = new Map(current.configOptions.map((o) => [o.id, o.currentValue]));
+              for (const { id, value } of saved.config) {
+                const kind = kindOf(id);
+                if (kind && was.get(id) !== value)
+                  restored.push({
+                    kind,
+                    record: `${kind} put back to ${String(value)} (was ${String(was.get(id))}) as its step ended; the next Claude Code starts with it`,
+                  });
+              }
+              if (liveMode !== saved.mode)
+                restored.push({
+                  kind: "permission-mode",
+                  record: `permission mode put back to ${saved.mode} (was ${liveMode}) as its step ended; the next Claude Code starts with it`,
+                });
+              for (const server of new Set([...liveOff, ...saved.off]))
+                if (liveOff.has(server) !== saved.off.has(server))
+                  restored.push({
+                    kind: "mcp-enabled",
+                    record: `MCP server ${server} turned ${saved.off.has(server) ? "off" : "on"} again as its step ended; the next Claude Code starts so`,
+                  });
+              deferred = saved.config;
+              liveMode = saved.mode;
+              liveOff = new Set(saved.off);
+              return restored;
+            }
+            // Another Claude Code took over: it carries the step's settings, so
             // each goes back to what the step started with, on the one running now.
             const restored: LiveSettingRestored[] = [];
             try {

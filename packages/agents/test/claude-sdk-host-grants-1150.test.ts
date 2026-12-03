@@ -801,6 +801,48 @@ describe("live controls across a restart, with inert sessions (#1144, #1150)", (
     expect(nextOptions[0]!.currentValue).toBe("sonnet");
   });
 
+  it("starts no Claude Code to put a step's settings back after a revoked grant; the next one starts with them", async () => {
+    const restart = claudeSdkRestartState(false);
+    const firstOptions = [option("model", "sonnet")];
+    const first = inertSession({ options: firstOptions });
+    Object.assign(first.session, { liveControls: inertLive().controls });
+    (first.session.setConfigOption as ReturnType<typeof vi.fn>).mockImplementation(
+      async (id: string, value: string) => {
+        (firstOptions.find((x) => x.id === id) as { currentValue: string }).currentValue = value;
+        return firstOptions;
+      },
+    );
+    const nextOptions = [option("model", "opus")];
+    const next = inertSession({ options: nextOptions });
+    const nextLive = inertLive();
+    Object.assign(next.session, { liveControls: nextLive.controls });
+    (next.session.setConfigOption as ReturnType<typeof vi.fn>).mockImplementation(async (id: string, value: string) => {
+      (nextOptions.find((x) => x.id === id) as { currentValue: string }).currentValue = value;
+      return nextOptions;
+    });
+    const reopen = vi.fn(async () => next.session);
+    const session = restart.wrap(first.session, reopen);
+    const live = session.liveControls!;
+    const checkpoint = live.checkpoint!();
+    await session.setConfigOption("model", "opus");
+    await live.apply({ kind: "permission-mode", mode: "plan" });
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    // The step lets go with no Claude Code running: its put-back starts none.
+    const restored = await checkpoint.restore();
+    expect(reopen).not.toHaveBeenCalled();
+    expect(restored.map((r) => r.kind)).toEqual(["model", "permission-mode"]);
+    expect(restored[0]!.record).toBe(
+      "model put back to sonnet (was opus) as its step ended; the next Claude Code starts with it",
+    );
+    // The next prompt starts one, with the settings the step started with.
+    await session.prompt("hello");
+    expect(reopen).toHaveBeenCalledTimes(1);
+    expect(nextOptions[0]!.currentValue).toBe("sonnet");
+    expect(nextLive.applied).toEqual([]);
+    expect(nextLive.settings.mode).toBe("default");
+  });
+
   it("ends the session when the new Claude Code does not take the step's mode back", async () => {
     const restart = claudeSdkRestartState(false);
     const first = inertSession();
