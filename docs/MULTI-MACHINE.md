@@ -344,6 +344,27 @@ checkout and fetches from `origin`,
 **Allow pushed branches** only adds the pushed branches it does not allow yet; any other workspace
 is left alone and Config says why. Review, save and apply the draft as with any other change.
 
+### Copying your workflows there
+
+While the app is connected to the machine's profile and
+its own workspace's daemon is running on this computer, Config lists that workspace's workflows.
+**Copy to configuration** copies the workflow's file, and the prompt templates it uses (with the
+partials they include) that the server does not have, over the pinned host key into
+`~/.local/share/orca-server/copied/`, each named by its id and the start of its sha256. Each file
+is read once on this computer and checked against what was offered; if any of them changed,
+nothing is sent. What is sent is exactly the checked bytes. A file already on the server is used
+only if it is a regular file (not a link, directory or anything else) with exactly the same bytes;
+nothing there is overwritten. If some files are installed and others are not, Config says which,
+and changes nothing in the draft. Otherwise it adds those files to the draft's `workflows:` and
+`templates:` lists. They do nothing on the
+server until you review, save and apply the draft. Config refuses, and says why, before anything
+is copied: a workflow id the server already has (ORCA cannot tell whether it is the same, and
+never copies over it), a template the server has with other text or does not show, one neither
+side has, another copy of the same id already in the draft, a workflow it runs that the server
+does not have yet (copy that one first), and a configuration that leaves `workflows:` or
+`templates:` to their defaults. A template pack (`<pack>/<id>`) chosen at run time is not
+copied. There is no command-line equivalent yet (#1235).
+
 ### Installing and signing in agents
 
 The host needs no npm, no access to the npm registry and no terminal (#1236):
@@ -397,8 +418,7 @@ Config says why: remove or rename it to add the installed one. Review, save and
 apply it as with any other change (#1235).
 
 > **Coming.** Showing which agents are installed and signed in on each machine in Machines
-> (#1236), and copying workflow files from this workspace to the host (#1235). Until then, use
-> `orca-cli remote agent status` and add workflows to the server's `orca.config.yaml` yourself.
+> (#1236). Until then, use `orca-cli remote agent status`.
 
 ### Delegating to it, and pools
 

@@ -34,7 +34,13 @@ import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeErro
 import { RecoveryIntentController, RecoveryIntents, recoveryTarget } from "./recovery-intents.js";
 import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
 import type { LaunchReview, PreflightParams } from "../configuration-launch-contract.js";
-import { RunsAdmitResultSchema, ServerPathSchema } from "@orca/protocol";
+import {
+  ConfigGetResultSchema,
+  RunsAdmitResultSchema,
+  ServerPathSchema,
+  TemplateCatalogSchema,
+  WorkflowsListResultSchema,
+} from "@orca/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -102,6 +108,7 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { HostWorkflows, textSha256 } from "./host-workflows.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
 
 // Mount synchronously before producers. Selected workspace/configuration roots are
@@ -1627,6 +1634,62 @@ ipcMain.handle("orca:profiles.hostAgents", (_event, id: unknown) =>
 );
 ipcMain.handle("orca:profiles.hostRepositories", (_event, id: unknown) =>
   profileResult(() => remoteProfiles.hostRepositories(ProfileIdSchema.parse(id))),
+);
+/*
+ * This computer's workflows for the connected managed server (#1235). The local side is the
+ * workspace the app's own daemon serves, parked while the window looks at the server; the server
+ * side is the focused daemon and the profile's pinned ssh. Both bound to the connection epoch.
+ */
+const hostWorkflows = new HostWorkflows({
+  enabled: () => tailnetEnabled(),
+  focus: () => ({ epoch: workspace.connectionTarget.epoch, profileId: workspace.connectionTarget.profile?.id }),
+  localConfig: async () => {
+    const parked = workspace.parkedBundled;
+    if (!parked) return undefined;
+    const url = daemonEndpoint(parked.url);
+    const local = new DaemonClient(url, fetch, {
+      requireAuthentication: true,
+      auth: new LocalDaemonToken({
+        url,
+        workspace: parked.workspace,
+        ...(parked.tokenFile ? { tokenFile: parked.tokenFile } : {}),
+        env: {},
+      }),
+    });
+    const { config } = await local.call("config.get", {}, ConfigGetResultSchema);
+    return config.exists ? { path: config.path, parsed: config.parsed } : undefined;
+  },
+  serverWorkflows: async () =>
+    (await workspace.client.call("workflows.list", {}, WorkflowsListResultSchema)).workflows.map((item) => item.id),
+  serverTemplates: async () => {
+    try {
+      const catalog = await workspace.client.call("templates.get", {}, TemplateCatalogSchema);
+      const found = new Map<string, string | null>();
+      for (const asset of catalog.assets)
+        found.set(
+          asset.id,
+          found.has(asset.id) || asset.source.state !== "available" ? null : textSha256(asset.source.text),
+        );
+      return found;
+    } catch {
+      return undefined;
+    }
+  },
+  serverRoot: (profileId) => remoteProfiles.workflowServerRoot(profileId),
+  copy: (profileId, files) => remoteProfiles.copyWorkflowFiles(profileId, files),
+});
+const CopyWorkflowSchema = z
+  .object({
+    workflow: z.string().regex(/^[a-z0-9][a-z0-9-]{0,127}$/),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    paths: z.array(z.string().min(1).max(1024)).min(1).max(64),
+  })
+  .strict();
+ipcMain.handle("orca:profiles.hostWorkflows", (_event, id: unknown) =>
+  profileResult(() => hostWorkflows.offer(ProfileIdSchema.parse(id))),
+);
+ipcMain.handle("orca:profiles.copyHostWorkflow", (_event, id: unknown, request: unknown) =>
+  profileResult(() => hostWorkflows.copy(ProfileIdSchema.parse(id), CopyWorkflowSchema.parse(request))),
 );
 ipcMain.handle("orca:profiles.installHostAgent", (_event, id: unknown, agent: unknown) =>
   profileResult(() =>
