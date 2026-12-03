@@ -1,0 +1,165 @@
+/**
+ * The server's own configuration from this computer (#1233 steps 7 and 8): against a real
+ * daemon, as the tunnel reaches it, with the server's CLI run where the ssh would run it. The
+ * credential is issued for this change only and revoked afterwards; the edits are the Config
+ * surface's own plans, applied once and then `current`.
+ *
+ * Needs `pnpm run build` (it runs the compiled CLI), like the other two-daemon tests.
+ */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RemoteResult } from "@orca/protocol/remote-access";
+import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orca/testing/two-daemons";
+import { applyServerConfig, serverConfigEdits } from "../src/commands/remote-server-config.js";
+
+let server: TestDaemon;
+const CONFIG = "# the server's own config\nworkflows: []\ntemplates: []\n";
+
+beforeAll(async () => {
+  server = await startTestDaemon({ name: "host-config", config: CONFIG });
+}, 90_000);
+afterAll(async () => {
+  await server?.close();
+});
+
+/** The server's CLI, run in its workspace as the ssh login would run the managed launcher. */
+const commands: string[][] = [];
+async function exec(command: readonly string[]): Promise<RemoteResult> {
+  commands.push([...command]);
+  const out = spawnSync(process.execPath, [CLI_ENTRY, ...command.slice(1)], {
+    cwd: server.dir,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH ?? "", HOME: join(server.dir, "..", "home") },
+  });
+  return { code: out.status ?? 1, stdout: out.stdout, serverLines: out.stderr.split("\n").filter(Boolean) };
+}
+
+function credentials(): { label?: string; revokedAt?: string; expiresAt?: string }[] {
+  const out = spawnSync(process.execPath, [CLI_ENTRY, "auth", "list", "--json"], {
+    cwd: server.dir,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH ?? "", HOME: join(server.dir, "..", "home") },
+  });
+  return JSON.parse(out.stdout) as never;
+}
+
+const checkout = () => {
+  const dir = join(server.dir, "..", "checkouts", "app");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+describe("the server's configuration from this computer (#1233)", () => {
+  it("writes and applies the workspace and agents, keeps the file's comments, and revokes its credential", async () => {
+    const repository = {
+      name: "app",
+      workspace: {
+        provider: "git-worktree" as const,
+        repo: checkout(),
+        baseBranch: "refs/heads/main",
+        fetchRemote: "origin" as const,
+        allowedRefs: ["refs/heads/main"],
+      },
+    };
+    const agent = {
+      id: "codex",
+      name: "Codex",
+      command: process.execPath,
+      args: ["/srv/orca/agents/codex/2.9.0/files/index.js"],
+      env: { CODEX_HOME: "/srv/orca/agents/codex/home" },
+    };
+    const before = credentials().length;
+    const outcome = await applyServerConfig({
+      exec,
+      url: server.url,
+      serverCommand: "orca",
+      wants: { repository, agents: [agent] },
+    });
+    expect(outcome).toMatchObject({ left: [] });
+    expect(["applied", "restart-required"]).toContain(outcome.kind);
+    const text = readFileSync(join(server.dir, "orca.config.yaml"), "utf8");
+    expect(text.startsWith("# the server's own config")).toBe(true);
+    expect(text).toContain(`repo: ${repository.workspace.repo}`);
+    expect(text).toContain("CODEX_HOME: /srv/orca/agents/codex/home");
+    // One credential for this change, labelled, short-lived and revoked.
+    const issued = credentials();
+    expect(issued).toHaveLength(before + 1);
+    const mine = issued.at(-1)!;
+    expect(mine.label).toMatch(/^orca-host-setup-[0-9a-f]{16}$/);
+    expect(mine.revokedAt).toBeDefined();
+    expect(Date.parse(mine.expiresAt!) - Date.now()).toBeLessThanOrEqual(15 * 60_000);
+    expect(commands.map((c) => c.slice(1, 3))).toEqual([
+      ["auth", "issue"],
+      ["auth", "revoke"],
+    ]);
+
+    // Again: nothing to change, and that credential is revoked too.
+    const again = await applyServerConfig({
+      exec,
+      url: server.url,
+      serverCommand: "orca",
+      wants: { repository, agents: [agent] },
+    });
+    expect(again).toEqual({ kind: "current", left: [] });
+    expect(
+      credentials().every(
+        (c) => c.revokedAt !== undefined || c.label === undefined || !c.label.startsWith("orca-host-setup-"),
+      ),
+    ).toBe(true);
+  }, 120_000);
+
+  it("refuses a daemon address that is not the tunnel's loopback port, before issuing anything", async () => {
+    commands.length = 0;
+    await expect(
+      applyServerConfig({ exec, url: "http://192.0.2.1:6722", serverCommand: "orca", wants: { agents: [] } }),
+    ).rejects.toThrow(/loopback port/);
+    expect(commands).toEqual([]);
+  });
+
+  it("refuses a credential for another principal, and revokes it", async () => {
+    const calls: string[][] = [];
+    const token = "orca1.AAAAAAAAAAAA.secret";
+    await expect(
+      applyServerConfig({
+        exec: async (command) => {
+          calls.push([...command]);
+          return {
+            code: 0,
+            serverLines: [],
+            stdout: JSON.stringify({ token, credential: { id: "AAAAAAAAAAAA", principal: "someone" } }),
+          };
+        },
+        url: "http://127.0.0.1:1",
+        serverCommand: "orca",
+        wants: { agents: [] },
+      }),
+    ).rejects.toThrow(/did not issue the credential/);
+    expect(calls.map((c) => c.slice(1, 3))).toEqual([
+      ["auth", "issue"],
+      ["auth", "revoke"],
+    ]);
+  });
+});
+
+describe("serverConfigEdits", () => {
+  it("plans each agent against what the one before adds, and reports what it leaves", () => {
+    const entry = (id: string) => ({
+      id,
+      name: id,
+      command: "/r/current/runtime/bin/node",
+      args: [`/r/agents/${id}/1.0.0/files/x.js`],
+      env: { HOME_DIR: `/r/agents/${id}/home` },
+    });
+    const { edits, left } = serverConfigEdits(undefined, { agents: [entry("codex"), entry("copilot")] });
+    expect(edits).toEqual([
+      { kind: "set", path: ["agents"], value: [entry("codex")] },
+      { kind: "insert", path: ["agents"], index: 1, value: entry("copilot") },
+    ]);
+    expect(left).toEqual([]);
+    const conflict = serverConfigEdits({ agents: [{ id: "codex", type: "ssh" }] }, { agents: [entry("codex")] });
+    expect(conflict.edits).toEqual([]);
+    expect(conflict.left[0]).toMatch(/^codex: .*not an ACP agent/);
+  });
+});

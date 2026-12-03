@@ -253,7 +253,12 @@ the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) a
 to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in place (comments
 kept, no YAML to copy), and enrolls it as a delegation worker with the host keys you just
 confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` installs that agent and
-signs it in (Claude Code prints the command to sign it in yourself).
+signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
+own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config and
+applies them on its daemon, with the same plans as the app's Config surface: over the pinned ssh,
+the server's CLI issues a credential for this one change that expires in 15 minutes, and it is
+revoked as soon as the change is made. A workspace or agent entry you wrote yourself is left as it
+is, with the reason, and the command exits 2.
 
 ```sh
 orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex                 # inspect

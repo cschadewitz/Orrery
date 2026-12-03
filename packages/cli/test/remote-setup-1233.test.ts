@@ -247,7 +247,13 @@ describe("continueHostSetup", () => {
       throw new Error("No agent delegates to remote build-1, so there is no workflow to issue a credential for.");
     };
     const plan = { join: true, pool: "spare", agents: [] };
-    const steps = { pushRepo: async () => 0, agent: async () => 0, signsIn: () => true, enroll: refuse };
+    const steps = {
+      pushRepo: async () => 0,
+      agent: async () => 0,
+      signsIn: () => true,
+      serverConfig: async () => 0,
+      enroll: refuse,
+    };
     expect(await continueHostSetup(run.context, { profile, journal, journalFile: file, plan, steps })).toBe(4);
     expect(run.errs.join("\n")).toContain("Add an orca-daemon agent with pool: spare");
     const stored = readHostSetupJournal(file) as { done: Record<string, string> };
@@ -265,16 +271,21 @@ describe("continueHostSetup", () => {
         return 0;
       },
       signsIn: (id: string) => id !== "claude",
+      serverConfig: async () => {
+        calls.push("config");
+        return 0;
+      },
     };
     const plan = { join: false, agents: ["codex", "claude"] };
     expect(await continueHostSetup(ctx([]).context, { profile, journal, journalFile: file, plan, steps })).toBe(0);
-    expect(calls).toEqual(["install:codex", "login:codex", "install:claude"]);
+    expect(calls).toEqual(["install:codex", "login:codex", "install:claude", "config"]);
     const stored = readHostSetupJournal(file) as Parameters<typeof continueHostSetup>[1]["journal"];
     calls.length = 0;
     expect(await continueHostSetup(ctx([]).context, { profile, journal: stored, journalFile: file, plan, steps })).toBe(
       0,
     );
-    expect(calls).toEqual([]);
+    // Only the server's config is checked again: it is idempotent and not journaled.
+    expect(calls).toEqual(["config"]);
   });
 
   it("refuses to rewrite a remote someone else wrote with the same id", async () => {
@@ -285,7 +296,7 @@ describe("continueHostSetup", () => {
     const file = hostSetupJournalFile("nBuild1", state);
     const journal = markHostSetupStep(newHostSetupJournal(binding, profile.name), "install", "t");
     const run = ctx([]);
-    const steps = { pushRepo: async () => 0, agent: async () => 0, signsIn: () => true };
+    const steps = { pushRepo: async () => 0, agent: async () => 0, signsIn: () => true, serverConfig: async () => 0 };
     const plan = { join: true, remoteId: "build-1", agents: [] };
     expect(await continueHostSetup(run.context, { profile, journal, journalFile: file, plan, steps })).toBe(2);
     expect(run.errs.join("\n")).toContain("already points somewhere else");

@@ -64,6 +64,7 @@ import {
 import { dropCourier, httpsFetch, prepareCourier, pushCourier, type CourierFetch } from "@orca/protocol/server-courier";
 import {
   bundleRepository,
+  hostRepositories,
   localGit,
   pushRepository,
   refsToPush,
@@ -74,6 +75,7 @@ import {
 } from "@orca/protocol/server-repository";
 import {
   hostAgent,
+  hostAgentEntry,
   hostAgentSettings,
   hostAgentSignInCommand,
   hostAgentsProgram,
@@ -87,6 +89,7 @@ import {
 import { readOrcaVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 import { remoteEnrollCommand } from "./remote-enroll.js";
+import { applyServerConfig } from "./remote-server-config.js";
 import {
   hostSetupBinding,
   hostSetupDone,
@@ -103,6 +106,7 @@ import {
   hostSetupPlan,
   hostSetupRequested,
   readHostSetupJournal,
+  type HostSetupPlan,
   writeHostSetupJournal,
 } from "./remote-setup.js";
 
@@ -153,6 +157,8 @@ export async function remoteCommand(
     stateDir?: string;
     now?: () => string;
     enroll?: (ctx: CommandContext, id: string, keys: readonly string[]) => Promise<number>;
+    /** Test seam: requests to the server's daemon through the tunnel. */
+    serverFetch?: typeof fetch;
   } = {},
 ): Promise<number> {
   // `orca remote enroll <id>` (#883): delegation's one-time trust step for a configured remote.
@@ -227,6 +233,7 @@ export async function remoteCommand(
     pushRepo: (c: CommandContext) => pushRepoCommand(c, destination, deps),
     agent: (c: CommandContext, action: "install" | "login") => agentCommand(c, action, destination, deps),
     signsIn: (id: string) => hostAgent(id).signIn !== "yourself",
+    serverConfig: (wanted: HostSetupPlan) => serverConfigCommand(ctx, destination, deps, root, wanted),
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.enroll ? { enroll: deps.enroll } : {}),
   };
@@ -567,6 +574,75 @@ export async function agentCommand(ctx: CommandContext, action: string, destinat
   } catch (error) {
     if (error instanceof HostAgentRefused) throw new OrcaError("CONFIG_INVALID", error.message);
     throw error;
+  }
+}
+
+/**
+ * The zero-touch setup's last step (#1233): the server's own `workspace:` for the repository this
+ * run pushed and `agents:` for the agents it installed, written and applied on its daemon from
+ * here, over the pinned ssh only (see `remote-server-config.ts`).
+ */
+async function serverConfigCommand(
+  ctx: CommandContext,
+  destination: string,
+  deps: RemoteDeps,
+  root: string,
+  plan: HostSetupPlan,
+): Promise<number> {
+  const serverCommand = launcherCommand(root);
+  if (!serverCommand) throw new OrcaError("CONFIG_INVALID", `No command can name the ORCA CLI in ${root}.`);
+  let repositoryName_: string | undefined;
+  if (plan.repo !== undefined) {
+    const git = deps.git ?? localGit;
+    const top = await git(["rev-parse", "--show-toplevel"], resolve(ctx.cwd, plan.repo));
+    if (top.code !== 0) throw new OrcaError("CONFIG_INVALID", `${plan.repo} is not in a git repository.`);
+    const nameFlag = ctx.flags.name;
+    repositoryName_ = repositoryName(typeof nameFlag === "string" ? nameFlag : basename(top.stdout.trim()));
+  }
+  const { base } = await profileFor(ctx, destination, deps);
+  const make = deps.tunnel ?? ((options: ConstructorParameters<typeof SshTunnel>[0]) => new SshTunnel(options));
+  const tunnel = make({ ...base, pinnedOnly: true });
+  try {
+    const url = await tunnel.open();
+    const transport = {
+      exec: (command: readonly string[], timeoutMs?: number) => tunnel.exec(command, timeoutMs),
+      upload: () => Promise.reject(new OrcaError("CONFIG_INVALID", "Nothing is copied in this step.")),
+    };
+    const repository =
+      repositoryName_ === undefined
+        ? undefined
+        : (await hostRepositories(transport)).find((item) => item.name === repositoryName_);
+    if (repositoryName_ !== undefined && !repository) {
+      ctx.err(`${destination} has no repository ${repositoryName_} to work in. Push it again, then run this again.`);
+      return 1;
+    }
+    ctx.err(
+      `Setting ${destination}'s own configuration: ${[repository ? "its workspace" : undefined, plan.agents.length ? "its agents" : undefined].filter(Boolean).join(" and ")}.`,
+    );
+    const outcome = await applyServerConfig({
+      exec: transport.exec,
+      url,
+      serverCommand,
+      wants: { repository, agents: plan.agents.map((id) => hostAgentEntry(id, root)) },
+      ...(deps.serverFetch ? { fetch: deps.serverFetch } : {}),
+    });
+    for (const reason of outcome.left) ctx.err(`Left as it is: ${reason}`);
+    switch (outcome.kind) {
+      case "current":
+        ctx.out(`${destination}'s configuration already had all of it.`);
+        return outcome.left.length ? 2 : 0;
+      case "applied":
+        ctx.out(`${destination}'s configuration is set and applied.`);
+        return outcome.left.length ? 2 : 0;
+      case "restart-required":
+        ctx.out(`${destination}'s configuration is saved; its daemon uses it after a restart.`);
+        return outcome.left.length ? 2 : 0;
+      default:
+        ctx.err(`${destination}'s daemon did not apply the change: ${outcome.errors.join("; ")}`);
+        return 1;
+    }
+  } finally {
+    await tunnel.close();
   }
 }
 

@@ -103,6 +103,11 @@ export interface HostSetupSteps {
   agent: (ctx: CommandContext, action: "install" | "login") => Promise<number>;
   /** Whether ORCA signs this agent in (Claude Code is signed in by the person). */
   signsIn: (agentId: string) => boolean;
+  /**
+   * Write and apply the server's own `workspace:` and `agents:` for what this run pushed and
+   * installed. Idempotent, so it runs on every run that asks for a repository or agents.
+   */
+  serverConfig: (plan: HostSetupPlan) => Promise<number>;
   /** Test seam: enrollment. */
   enroll?: (ctx: CommandContext, id: string, keys: readonly string[]) => Promise<number>;
   now?: () => string;
@@ -187,6 +192,8 @@ export async function continueHostSetup(
       finished(signin);
     }
   }
+
+  if (plan.repo !== undefined || plan.agents.length) return steps.serverConfig(plan);
   return 0;
 }
 
