@@ -35,6 +35,8 @@ import {
   type PermissionInvocation,
   type SessionUpdateEvent,
 } from "../src/index.js";
+import type { TurnContext } from "../src/session.js";
+import type { PermissionRuleRecord } from "../src/permissions.js";
 import {
   CONFIG_ANSWERS,
   configRead,
@@ -5327,6 +5329,86 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
     expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
     await session.close();
   });
+
+  describe("the judge's advice on an MCP server's form (#1187)", () => {
+    const FORM_RULE = { match: {}, advice: "elicitations", judge: { criterion: "A form only asking for a colour." } };
+    const advising = () =>
+      vi.fn(async (input: { rules: readonly { ruleId: string; ruleRevision: string }[] }) => ({
+        outcome: "advise" as const,
+        verdict: "covered" as const,
+        ruleId: input.rules[0]!.ruleId,
+        ruleRevision: input.rules[0]!.ruleRevision,
+        reasonCode: "matches-criterion" as const,
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+
+    it("shows the advice on the form and waits for the person; what the server wrote is labelled its claim", async () => {
+      const elicitation = advising();
+      const askElicitation = vi.fn(async () => ({ action: "decline" as const }));
+      const decisions: string[] = [];
+      const c = sending([callStarted, form()]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withServer({ default: "ask", rules: [FORM_RULE] }),
+        askElicitation,
+        judgePermission: vi.fn(),
+        judgeKinds: { elicitation },
+        onPermission: (info) => decisions.push(info.decision),
+      });
+      await session.prompt("go");
+      await session.close();
+      // The person's answer, not the judge's: a covered verdict declined by the person is declined.
+      expect(c.answers).toEqual([{ action: "decline", content: null, _meta: null }]);
+      expect(askElicitation).toHaveBeenCalledTimes(1);
+      const about = (askElicitation.mock.calls[0] as unknown as [unknown, unknown, { judged?: unknown }])[2];
+      expect(about.judged).toMatchObject({ kind: "elicitation", advisory: true, verdict: "covered" });
+      // Inert evidence check: ORCA's own fact and the server's text, labelled as such.
+      const sent = elicitation.mock.calls[0]![0] as unknown as { action: { advice: { evidence: string } } };
+      expect(JSON.parse(sent.action.advice.evidence)).toEqual({
+        configuredServer: "m",
+        claimedByServer: { message: "m asks: Pick a colour", fields: [expect.objectContaining({ key: "colour" })] },
+      });
+      expect(decisions).toContain("mcp-question:judged:advisory");
+    });
+
+    it("never answers a form: with nobody to ask, the judge is not asked and the form is cancelled", async () => {
+      const elicitation = advising();
+      const c = sending([callStarted, form()]);
+      const s = scriptedHost(c.table);
+      const session = await open(s.host, {
+        agent: withServer({ default: "ask", rules: [FORM_RULE] }),
+        judgePermission: vi.fn(),
+        judgeKinds: { elicitation },
+      });
+      await session.prompt("go");
+      await session.close();
+      expect(elicitation).not.toHaveBeenCalled();
+      expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    });
+
+    it("changes nothing without the switch or a rule naming the kind", async () => {
+      for (const [rules, kinds] of [
+        [[FORM_RULE], {}],
+        [[], { elicitation: advising() }],
+      ] as const) {
+        const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+        const c = sending([callStarted, form()]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withServer({ default: "ask", rules: [...rules] }),
+          askElicitation,
+          judgePermission: vi.fn(),
+          judgeKinds: kinds,
+        });
+        await session.prompt("go");
+        await session.close();
+        const about = (askElicitation.mock.calls[0] as unknown as [unknown, unknown, { judged?: unknown }])[2];
+        expect(about.judged).toBeUndefined();
+        if ("elicitation" in kinds) expect(kinds.elicitation).not.toHaveBeenCalled();
+      }
+    });
+  });
 });
 
 describe("forking a thread and rewinding it (#1175)", () => {
@@ -5627,6 +5709,86 @@ describe("forking a thread and rewinding it (#1175)", () => {
         s.peer.received.map((m) => m.method),
         label,
       ).not.toContain("thread/start");
+    }
+  });
+});
+
+describe("the judge's advice on a delegated task (#1187)", () => {
+  const PROMPT_RULE = { match: {}, advice: "incomingPrompts", judge: { criterion: "A task about this repository." } };
+  const turnOf = (over: Partial<TurnContext> = {}): TurnContext => ({
+    runId: "run_1",
+    stepRunId: "step_1",
+    delegationId: "step_1",
+    nodeId: "n",
+    attempt: 1,
+    followUp: 0,
+    task: "Fix the failing test",
+    deliverables: [],
+    ...over,
+  });
+  const advising = () =>
+    vi.fn(async (input: { rules: readonly { ruleId: string; ruleRevision: string }[] }) => ({
+      outcome: "advise" as const,
+      verdict: "not-covered" as const,
+      ruleId: input.rules[0]!.ruleId,
+      ruleRevision: input.rules[0]!.ruleRevision,
+      reasonCode: "outside-criterion" as const,
+      verdicts: [],
+      judgeConfigRef: "judge-ref",
+    }));
+  const run = async (o: { incoming?: boolean; turn?: TurnContext; rules?: unknown[] }) => {
+    const prompt = advising();
+    const decisions: { decision: string; rule?: PermissionRuleRecord | undefined }[] = [];
+    // A Codex that runs each turn to completion.
+    const s = scriptedHost({
+      ...BASE,
+      "turn/start": (_msg: Msg, peer: Peer) => {
+        setImmediate(() =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          }),
+        );
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host, {
+      agent: agent({ permissions: { default: "ask", rules: o.rules ?? [PROMPT_RULE] } }),
+      judgePermission: vi.fn(),
+      judgeKinds: { prompt },
+      ...(o.incoming === false ? {} : { incomingPrompts: "delegation" as const }),
+      onPermission: (info) => decisions.push(info),
+    });
+    const result = await session.prompt("go", o.turn ? { turn: o.turn } : {});
+    // The advice is recorded beside the turn, not waited for by it: give it a moment to land.
+    await new Promise((r) => setTimeout(r, 20));
+    await session.close();
+    return { prompt, decisions, result, s };
+  };
+
+  it("records the advice on the step's task beside its first turn, and the turn goes ahead whatever it says", async () => {
+    const { prompt, decisions, result, s } = await run({ turn: turnOf() });
+    expect(result.stopReason).toBe("end_turn");
+    expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(1);
+    // Inert evidence check: the task as the template rendered it, and where it came from; never the prompt sent.
+    const sent = prompt.mock.calls[0]![0] as unknown as { action: { advice: { evidence: string } } };
+    expect(JSON.parse(sent.action.advice.evidence)).toEqual({ from: "delegation", task: "Fix the failing test" });
+    expect(sent.action.advice.evidence).not.toContain("go");
+    const advice = decisions.find((d) => d.decision === "prompt:judged:advisory");
+    expect(advice?.rule?.judge).toMatchObject({ kind: "prompt", advisory: true, verdict: "not-covered" });
+  });
+
+  it("asks nothing of a run not delegated, a follow-up turn, a protected task, or with no rule naming the kind", async () => {
+    for (const o of [
+      { incoming: false, turn: turnOf() },
+      { turn: turnOf({ followUp: 1 }) },
+      { turn: turnOf({ sensitive: true }) },
+      { turn: turnOf(), rules: [] },
+      {},
+    ]) {
+      const { prompt, decisions } = await run(o);
+      if (o.rules === undefined) expect(prompt).not.toHaveBeenCalled();
+      expect(decisions.filter((d) => d.decision === "prompt:judged:advisory")).toEqual([]);
     }
   });
 });

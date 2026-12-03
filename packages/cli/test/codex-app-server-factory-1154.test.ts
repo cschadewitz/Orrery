@@ -123,6 +123,9 @@ describe("the factory's Codex app-server options", () => {
       [{ authorizeCapabilityDelivery: vi.fn() }, /capability delivery/],
       [{ judgeKinds: { edit: vi.fn() } }, /judge for edits or MCP calls/],
       [{ judgeKinds: { mcp: vi.fn() } }, /judge for edits or MCP calls/],
+      // no ask on this route a person is shown for these (#1187)
+      [{ judgeKinds: { outsidePath: vi.fn() } }, /judge for outside paths or plans/],
+      [{ judgeKinds: { plan: vi.fn() } }, /judge for outside paths or plans/],
     ];
     for (const [more, why] of cases) {
       const error = refusal(base(more));
@@ -135,6 +138,13 @@ describe("the factory's Codex app-server options", () => {
     expect(
       codexAppServerSessionOptions(base({ judgePermission: vi.fn(), judgeKinds: { network } }), "1.2.3").judgeKinds,
     ).toEqual({ network });
+    // advice on an MCP server's form and on a delegated task is carried (#1187)
+    const elicitation = vi.fn();
+    const prompt = vi.fn();
+    expect(
+      codexAppServerSessionOptions(base({ judgePermission: vi.fn(), judgeKinds: { elicitation, prompt } }), "1.2.3")
+        .judgeKinds,
+    ).toEqual({ elicitation, prompt });
     // an empty list is no directory
     expect(() => codexAppServerSessionOptions(base({ additionalDirectories: [] }), "1.2.3")).not.toThrow();
   });

@@ -273,7 +273,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * windows of the login an agent runs on, as its last session reported them. An optional field
  * a 2.14 client strips; the app shows the limits only when the key is present.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 73 };
+/**
+ * 2.74 (#1187, the Codex branch's reserved block) adds the experimental advice judge kinds `outsidePaths`,
+ * `plans`, `elicitations` and `incomingPrompts`, the same additions the Claude SDK branch makes for #1151 and
+ * #1152: their rows in `judge.status` grants, `outsidePath`, `plan`, `elicitation` and `prompt` as a judge ask
+ * note's and permission event's `kind`, and an optional `advice` on an effective judged rule in `config.get`. A
+ * 2.14 client strips the rule field and reads an unknown grant row or note kind as data it does not show.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 74 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
