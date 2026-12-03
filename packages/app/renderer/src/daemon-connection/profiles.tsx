@@ -203,7 +203,8 @@ export function ConnectionProfiles({
   const [steps, setSteps] = useState<ServerSetupStepView[]>([]);
   /** What the server was found to be, waiting for the person to confirm the setup. */
   const [confirming, setConfirming] = useState<{
-    profile: Pick<RemoteProfileView, "id" | "name" | "destination" | "tailnet">;
+    /** The profile as it was when its check started: what the person confirms setting up. */
+    profile: RemoteProfileView;
     inspection: ServerInspectionView;
   }>();
   /** The editor was opened by "Add a machine": saving it also sets the server up. */
@@ -282,7 +283,7 @@ export function ConnectionProfiles({
     else setNotice(summary.text);
   };
   /** First, read only: what the person confirms. Nothing is enrolled or installed yet. */
-  const setUp = (profile: Pick<RemoteProfileView, "id" | "name" | "destination" | "tailnet">) => {
+  const setUp = (profile: RemoteProfileView) => {
     if (!inspectServer || !setUpServer) return;
     setConfirming(undefined);
     setSetUpNext(undefined);
@@ -311,14 +312,16 @@ export function ConnectionProfiles({
         const ready = view.setup.kind === "ready" && (!view.signIn || view.signIn.ok);
         setSetUpNext(undefined);
         if (!ready) return;
-        // Bound to the machine that was reviewed and set up: the saved profile under that id, as
-        // long as it still reaches the destination (and tailnet node) the person confirmed.
+        // Bound to the profile that was confirmed, with only setup's own change to it: the
+        // launcher in the confirmed directory as its server command, and no server config.
+        // A saved profile that differs in anything else is not the machine that was set up.
+        const expected = profileBinding(setUpProfile(profile, inspection));
         void profiles.list().then((views) => {
-          const saved = views.find(
-            (p) =>
-              p.id === profile.id && p.destination === profile.destination && p.tailnet?.node === profile.tailnet?.node,
-          );
-          if (live.current && saved) setSetUpNext({ id: saved.id, name: saved.name, binding: profileBinding(saved) });
+          if (!live.current) return;
+          const saved = views.find((p) => p.id === profile.id);
+          if (saved && profileBinding(saved) === expected)
+            setSetUpNext({ id: saved.id, name: saved.name, binding: expected });
+          else unbound(profile);
         });
       },
     ).finally(() => live.current && setSettingUp(undefined));
@@ -627,6 +630,25 @@ export function ConnectionProfiles({
       )}
     </section>
   );
+}
+
+/**
+ * The profile as a setup confirmed for it leaves it: its server command is the launcher in the
+ * confirmed directory, and it names no server config (the managed launcher passes it). Mirrors
+ * `launcherCommand` in `@orca/protocol/server-setup`, which is not renderer code; a test holds
+ * the two to the same answer.
+ */
+export function setUpProfile(
+  profile: RemoteProfileView,
+  inspection: Pick<ServerInspectionView, "root" | "os">,
+): RemoteProfileView {
+  const windows = inspection.os === "windows";
+  const sep = windows ? "\\" : "/";
+  let end = inspection.root.length;
+  while (end > 0 && inspection.root[end - 1] === sep) end -= 1;
+  const launcher = `${inspection.root.slice(0, end)}${sep}${windows ? "orca.cmd" : "orca"}`;
+  const { serverConfig: _config, ...rest } = profile;
+  return { ...rest, serverCommand: windows ? launcher.replace(/\\/g, "/") : launcher };
 }
 
 /**

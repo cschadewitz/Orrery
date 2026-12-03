@@ -10,6 +10,8 @@ import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/dae
 import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
 import { showAddMachine, takeConnectionIntent } from "../src/daemon-connection/intent.js";
 import { MachinesSurface } from "../src/machines/machines-surface.js";
+import { setUpProfile } from "../src/daemon-connection/profiles.js";
+import { launcherCommand } from "@orca/protocol/server-setup";
 import { harness, installBridge, stubMatchMedia } from "./harness.js";
 
 afterEach(cleanup);
@@ -20,7 +22,17 @@ const target: DaemonTargetSnapshot = {
   source: "saved",
   environmentOverride: false,
 };
-const saved = {
+const ROOT = "/home/casey/.local/share/orca-server";
+const saved: {
+  id: string;
+  name: string;
+  destination: string;
+  remotePort: number;
+  hasCredential: boolean;
+  hostKeyPinned: boolean;
+  sshPort?: number;
+  serverCommand?: string;
+} = {
   id: "lab",
   name: "Lab",
   destination: "casey@lab",
@@ -29,7 +41,11 @@ const saved = {
   hostKeyPinned: false,
 };
 
-function setupProfiles(signIn: { ok: true } | { ok: false; message: string }) {
+function setupProfiles(
+  signIn: { ok: true } | { ok: false; message: string },
+  /** What else happens to the saved profile while it is set up (an inert change for the tests). */
+  meanwhile: Partial<typeof saved> = {},
+) {
   let views: (typeof saved)[] = [];
   return {
     /** Another profile saved under the same id while the dialog is open. */
@@ -55,16 +71,17 @@ function setupProfiles(signIn: { ok: true } | { ok: false; message: string }) {
           fingerprints: { server: ["ssh-ed25519 SHA256:Q2FzZXlzTGFiS2V5"] },
           firstUse: true,
           version: "0.9.0",
-          root: "/home/casey/.local/share/orca-server",
+          root: ROOT,
           current: null,
           scope: "install-and-sign-in" as const,
         },
       },
     })),
-    setUpServer: vi.fn(async () => ({
-      ok: true as const,
-      value: { setup: { kind: "ready", version: "0.9.0", steps: [] }, signIn },
-    })),
+    setUpServer: vi.fn(async () => {
+      // As main does on success: the launcher in the confirmed directory, and no server config.
+      views = views.map((view) => ({ ...view, serverCommand: `${ROOT}/orca`, ...meanwhile }));
+      return { ok: true as const, value: { setup: { kind: "ready", version: "0.9.0", steps: [] }, signIn } };
+    }),
     hostAgents: vi.fn(async () => ({ ok: true as const, value: [] })),
   };
 }
@@ -224,4 +241,40 @@ describe.each(["Agents", "Connect to Lab"])("a profile replaced under the same i
     expect(bridge.connect).not.toHaveBeenCalled();
     h.dispose();
   });
+});
+
+it("binds no next steps when the profile changed in anything but setup's own change before they appear (#1233 review)", async () => {
+  stubMatchMedia(1200);
+  const h = harness();
+  // Inert: the same id, label and destination, another SSH port, saved while it was set up.
+  const profiles = setupProfiles({ ok: true }, { sshPort: 2222 });
+  const bridge = boundaryRig(profiles);
+  render(
+    <h.Providers>
+      <ConnectionBoundary bridge={bridge}>
+        <div />
+      </ConnectionBoundary>
+    </h.Providers>,
+  );
+  await addLab(bridge);
+  expect((await screen.findByRole("alert")).textContent).toContain("Lab was changed or removed");
+  expect(screen.queryByRole("group", { name: "Next steps for Lab" })).toBeNull();
+  expect(screen.queryByText("Connect to Lab")).toBeNull();
+  expect(profiles.hostAgents).not.toHaveBeenCalled();
+  expect(bridge.connect).not.toHaveBeenCalled();
+  h.dispose();
+});
+
+it("expects exactly the launcher setup writes, as the protocol derives it", () => {
+  const profile = { ...saved, serverCommand: "orca", serverConfig: "/etc/orca.yaml" };
+  for (const [root, os] of [
+    [ROOT, undefined],
+    [`${ROOT}//`, undefined],
+    ["C:\\Users\\casey\\AppData\\Local\\orca-server", "windows"],
+  ] as const) {
+    const after = setUpProfile(profile, { root, ...(os ? { os } : {}) });
+    expect(after.serverCommand).toBe(launcherCommand(root, os ?? "linux"));
+    expect(after.serverConfig).toBeUndefined();
+    expect(after.sshPort).toBe(profile.sshPort);
+  }
 });
