@@ -1,0 +1,224 @@
+/**
+ * Judged sandbox host grants on the Claude Agent SDK route (#1150), and the restart that
+ * revokes them.
+ *
+ * Claude Code keeps a host it was allowed (`SandboxNetworkAccess`) for the rest of its session,
+ * whatever ORCA decides later, so ORCA cannot take a grant back by answering differently: it can
+ * only end the Claude Code that holds it. With the agent's sandbox on, its `networkHosts` judge
+ * class on and Claude Code on ORCA's own machine (`claudeSdkHostGrantsOn`):
+ *
+ * - the judge may allow a host for the rest of one Claude Code process (the bridge's
+ *   `hostGrants`); no person is asked about hosts;
+ * - every grant is checked against the policy as it is now at every tool call, every ask, before
+ *   every prompt, and every `CLAUDE_SDK_HOST_GRANT_CHECK_MS` while a turn runs (a command may use
+ *   the host between calls); once one no longer holds, or the policy cannot be read, Claude Code
+ *   and every command it started are killed, and the live turn fails saying why;
+ * - the ORCA session itself goes on (`restartingClaudeSdkSession`): its next prompt (or the prompt
+ *   whose check found the grant gone, which was never sent) starts a new
+ *   Claude Code that resumes the same transcript, with no grants, under the same session id, the
+ *   same listeners, the same model and effort, and the same tool-call telemetry. A restart that
+ *   fails, or that cannot put the model and effort back, ends the session; nothing is retried.
+ */
+import { OrcaError } from "@orca/core";
+import { claudeSandboxRequested } from "../claude-code-options.js";
+import type { AgentReportInput, AgentSession, SessionUpdateEvent } from "../session.js";
+import type { ClaudeSdkProcessHooks, ClaudeSdkSessionOptions } from "./session.js";
+import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-telemetry.js";
+
+/** How often a judged host grant is checked again while a turn runs. */
+export const CLAUDE_SDK_HOST_GRANT_CHECK_MS = 2_000;
+
+/** Whether this session's judge may grant sandbox hosts (#1150); see the module comment. */
+export function claudeSdkHostGrantsOn(
+  options: Pick<ClaudeSdkSessionOptions, "agent" | "remote" | "judgePermission" | "judgeKinds">,
+): boolean {
+  return (
+    claudeSandboxRequested(options.agent.claudeCode) &&
+    options.remote === undefined &&
+    options.judgePermission !== undefined &&
+    options.judgeKinds?.network !== undefined
+  );
+}
+
+/** What every Claude Code process of one restarting session shares. */
+export interface ClaudeSdkRestartState {
+  readonly hooks: ClaudeSdkProcessHooks;
+  /** Wraps the first process's session; `reopen` starts the next on the same transcript. */
+  wrap(first: AgentSession, reopen: (hooks: ClaudeSdkProcessHooks) => Promise<AgentSession>): AgentSession;
+}
+
+export function claudeSdkRestartState(keepTelemetry: boolean): ClaudeSdkRestartState {
+  const telemetry: InProcessHookTelemetry | undefined = keepTelemetry ? inProcessHookTelemetry() : undefined;
+  /** Set when the running process was stopped for a grant; cleared when the next one starts. */
+  let revoked = false;
+  const hooks: ClaudeSdkProcessHooks = {
+    ...(telemetry ? { telemetry } : {}),
+    onHostGrantRevoked: () => {
+      revoked = true;
+    },
+  };
+  return {
+    hooks,
+    wrap: (first, reopen) =>
+      restartingClaudeSdkSession(first, reopen, {
+        hooks,
+        telemetry,
+        revoked: () => revoked,
+        started: () => {
+          revoked = false;
+        },
+      }),
+  };
+}
+
+function restartingClaudeSdkSession(
+  first: AgentSession,
+  reopen: (hooks: ClaudeSdkProcessHooks) => Promise<AgentSession>,
+  state: {
+    hooks: ClaudeSdkProcessHooks;
+    telemetry: InProcessHookTelemetry | undefined;
+    revoked: () => boolean;
+    started: () => void;
+  },
+): AgentSession {
+  const hooks: ClaudeSdkProcessHooks = { ...state.hooks, sessionId: first.id };
+  let current = first;
+  let ended: Error | undefined;
+  let closing = false;
+  let reopening: Promise<AgentSession> | undefined;
+  const listeners = new Set<(e: SessionUpdateEvent) => void>();
+  const reportListeners = new Set<(r: AgentReportInput) => void>();
+  let resolveClosed: () => void = () => undefined;
+  const closed = new Promise<void>((r) => (resolveClosed = r));
+  let finished: Promise<void> | undefined;
+  /** The whole session is over: its telemetry handed over, then closed. */
+  const finish = () =>
+    (finished ??= (async () => {
+      await state.telemetry?.finish().catch(() => undefined);
+      resolveClosed();
+    })());
+
+  const attach = (session: AgentSession) => {
+    const updates = session.onUpdate((e) => {
+      for (const l of listeners) l(e.sessionId === first.id ? e : { ...e, sessionId: first.id });
+    });
+    const reports = session.onReport?.((r) => {
+      for (const l of reportListeners) l(r);
+    });
+    // A process that ends for any reason but a revoked grant ends the session with it.
+    void session.closed.then(() => {
+      if (session === current && !(state.revoked() && !closing)) void finish();
+    });
+    return () => {
+      updates();
+      reports?.();
+    };
+  };
+  let detach = attach(first);
+
+  const fail = async (message: string, cause?: unknown): Promise<never> => {
+    ended = new OrcaError(
+      "AGENT_TRANSPORT",
+      `agent ${first.agentId}: ${message}`,
+      { agentId: first.agentId, hostGrantRestart: "failed" },
+      cause === undefined ? undefined : { cause },
+    );
+    await finish();
+    throw ended;
+  };
+
+  /** The running process, or, after a revoked grant, a new one on the same transcript. */
+  const running = async (): Promise<AgentSession> => {
+    if (ended) throw ended;
+    if (!state.revoked()) return current;
+    if (closing) throw new OrcaError("AGENT_TRANSPORT", `agent ${first.agentId}: the session has ended`);
+    reopening ??= (async () => {
+      const before = current;
+      // One Claude Code at a time: the stopped one, and every command it started, is gone first.
+      await (before.terminated ?? before.closed).catch(() => undefined);
+      await before.closed.catch(() => undefined);
+      const chosen = before.configOptions;
+      state.started();
+      let next: AgentSession;
+      try {
+        next = await reopen(hooks);
+      } catch (error) {
+        return fail("Claude Code could not be started again on its transcript after a host grant was revoked", error);
+      }
+      // The person's model and effort, as they were: a restart never changes them.
+      try {
+        for (const option of chosen) {
+          const now = next.configOptions.find((o) => o.id === option.id);
+          if (now && now.currentValue !== option.currentValue)
+            await next.setConfigOption(option.id, option.currentValue);
+          const after = next.configOptions.find((o) => o.id === option.id);
+          if (after && after.currentValue !== option.currentValue) throw new Error(`${option.id} not restored`);
+        }
+      } catch (error) {
+        await next.close().catch(() => undefined);
+        return fail("the restarted Claude Code did not take the session's model and effort back", error);
+      }
+      detach();
+      current = next;
+      detach = attach(next);
+      return next;
+    })().finally(() => {
+      reopening = undefined;
+    });
+    return reopening;
+  };
+
+  return {
+    id: first.id,
+    agentId: first.agentId,
+    hostId: first.hostId,
+    cwd: first.cwd,
+    acpSessionId: first.acpSessionId,
+    closed,
+    terminated: closed,
+    ...(first.promptCapabilities ? { promptCapabilities: first.promptCapabilities } : {}),
+    ...(state.telemetry
+      ? {
+          hookTelemetry: state.telemetry,
+          onReport(listener: (report: AgentReportInput) => void) {
+            reportListeners.add(listener);
+            return () => void reportListeners.delete(listener);
+          },
+        }
+      : {}),
+    ...(first.ownMemory ? { ownMemory: first.ownMemory } : {}),
+    get configOptions() {
+      return current.configOptions;
+    },
+    async prompt(input, options) {
+      try {
+        return await (await running()).prompt(input, options);
+      } catch (error) {
+        // The check before the prompt found a grant gone: nothing was sent, so the restarted
+        // Claude Code takes the prompt. A turn that was running when it stopped fails as it is.
+        if (error instanceof OrcaError && error.details?.["promptSent"] === false && state.revoked())
+          return (await running()).prompt(input, options);
+        throw error;
+      }
+    },
+    onUpdate(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    async setConfigOption(configId, value) {
+      return (await running()).setConfigOption(configId, value);
+    },
+    async cancel() {
+      if (!state.revoked()) await current.cancel();
+    },
+    async close() {
+      closing = true;
+      await reopening?.catch(() => undefined);
+      try {
+        await current.close();
+      } finally {
+        await finish();
+      }
+    },
+  };
+}

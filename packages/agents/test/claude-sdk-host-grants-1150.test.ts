@@ -1,0 +1,308 @@
+/**
+ * Judged sandbox host grants on the Claude Agent SDK route (#1150): the judge may allow a host
+ * for the rest of one Claude Code process; every grant is checked against the policy as it is
+ * now, and once one no longer holds, Claude Code is stopped and the session goes on in a new one
+ * on the same transcript.
+ *
+ * `claude` is the stand-in (fixtures/claude-sdk-stand-in.mjs): its `hostask` script asks about a
+ * host the way Claude Code's sandbox does (straight to `canUseTool`, no hook), and it keeps each
+ * session's prompts so a resume continues them. `bwrap` and `socat` are stubs that only satisfy
+ * the sandbox's start check; nothing is sandboxed here. The judge is a fake.
+ */
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OrcaError, type PermissionRule } from "@orca/core";
+import { openClaudeSdkSession, type AgentSession, type ClaudeSdkSessionOptions } from "../src/index.js";
+import { CLAUDE_SDK_DENIALS } from "../src/claude-sdk/permission-bridge.js";
+import { claudeSdkHostGrantsOn } from "../src/claude-sdk/host-grants.js";
+import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
+
+const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
+
+let dir: string;
+let ws: string;
+let bin: string;
+let claude: string;
+let transcripts: string;
+let log: string;
+let sidecar: string;
+const sessions: AgentSession[] = [];
+beforeEach(async () => {
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-hosts-")));
+  ws = join(dir, "ws");
+  bin = join(dir, "bin");
+  transcripts = join(dir, "transcripts");
+  log = join(dir, "stand-in.log");
+  sidecar = join(dir, "orca.permissions.json");
+  await Promise.all([ws, bin, transcripts].map((d) => mkdir(d, { recursive: true })));
+  for (const tool of ["bwrap", "socat"]) {
+    await writeFile(join(bin, tool), "#!/bin/sh\nexit 0\n");
+    await chmod(join(bin, tool), 0o755);
+  }
+  claude = join(dir, "claude");
+  await writeFile(claude, `#!/bin/sh\ncd "${ws}"\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
+  await chmod(claude, 0o755);
+});
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((s) => s.close().catch(() => undefined)));
+  await rm(dir, { recursive: true, force: true });
+});
+
+function fakeJudge(answer?: Partial<PlainRuleJudgeOutcome>) {
+  return vi.fn<JudgePermission>(async (input) => ({
+    outcome: "allow",
+    verdict: "covered",
+    ruleId: input.rules[0]!.ruleId,
+    ruleRevision: input.rules[0]!.ruleRevision,
+    reasonCode: "matches-criterion",
+    verdicts: [],
+    judgeConfigRef: "judge-ref",
+    ...answer,
+  }));
+}
+
+const HOST_RULE = {
+  match: { kind: "fetch" },
+  network: { hosts: ["pkg.example.com"] },
+  judge: { criterion: "May fetch packages from the package registry." },
+};
+const EMPTY = JSON.stringify({ agents: {} });
+const sidecarRules = (...r: unknown[]) => JSON.stringify({ agents: { "claude-sdk": { rules: r } } });
+/** The agent's configured rules: the session reads them as they are now, so a test edits them in place. */
+let configured: PermissionRule[];
+beforeEach(async () => {
+  configured = [HOST_RULE as unknown as PermissionRule];
+  await writeFile(sidecar, EMPTY);
+});
+
+async function open(extra: Partial<ClaudeSdkSessionOptions> = {}, env: Record<string, string> = {}) {
+  const asked: unknown[] = [];
+  const decisions: string[] = [];
+  const session = await openClaudeSdkSession({
+    agent: {
+      id: "claude-sdk",
+      cancelGraceMs: 2_000,
+      permissions: { default: "ask", rules: configured },
+      claudeCode: { settingSources: [], sandbox: "on" },
+    },
+    hostId: "local",
+    cwd: ws,
+    preflight: {
+      executable: claude,
+      env: {
+        PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+        STAND_IN_TRANSCRIPTS: transcripts,
+        STAND_IN_LOG: log,
+        ...env,
+      },
+    },
+    startupTimeoutMs: 10_000,
+    exitGraceMs: 2_000,
+    protectedPaths: { readOnly: [], noAccess: [join(dir, "orca")] },
+    permissionFiles: [sidecar],
+    askPermission: async (request) => {
+      asked.push(request);
+      return "allow";
+    },
+    onPermission: (info) => decisions.push(info.decision),
+    ...extra,
+  });
+  sessions.push(session);
+  return { session, asked, decisions };
+}
+
+/** The last text Claude said in a turn. */
+async function say(session: AgentSession, prompt: string): Promise<string> {
+  const texts: string[] = [];
+  const off = session.onUpdate((e) => {
+    if (e.summary.kind === "agent_message_chunk") texts.push(e.summary.text ?? "");
+  });
+  try {
+    await session.prompt(prompt);
+  } finally {
+    off();
+  }
+  return texts.at(-1)!;
+}
+const hostAsk = async (session: AgentSession, host: string) =>
+  JSON.parse(await say(session, `hostask ${JSON.stringify({ host })}`)) as {
+    behavior: string;
+    message?: string;
+    updatedPermissions?: unknown;
+  };
+const history = async (session: AgentSession) => JSON.parse(await say(session, "history")) as string[];
+/** The argv of every Claude Code the stand-in saw start. */
+const launches = async () =>
+  (await readFile(log, "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { argv?: string[] })
+    .flatMap((l) => (l.argv ? [l.argv] : []));
+
+describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the Claude SDK route (#1150)", () => {
+  it("lets the judge allow an unlisted host for the Claude session, and never asks a person", async () => {
+    const network = fakeJudge();
+    const { session, asked, decisions } = await open({ judgePermission: fakeJudge(), judgeKinds: { network } });
+    const answer = await hostAsk(session, "PKG.example.com");
+    expect(answer).toMatchObject({ behavior: "allow" });
+    // Claude Code keeps the host on its own; ORCA never writes a rule for it.
+    expect(answer).not.toHaveProperty("updatedPermissions");
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network.mock.calls[0]![0].action).toMatchObject({
+      kind: "fetch",
+      network: { host: "pkg.example.com" },
+    });
+    expect(decisions).toEqual(["judged:host-session"]);
+    expect(asked).toEqual([]);
+    // The grant holds while the policy does: the next prompt runs in the same Claude Code.
+    expect(await say(session, "hello")).toBe("you said: hello");
+    expect(await launches()).toHaveLength(1);
+  });
+
+  it("denies, unasked, a host no rule covers, a verdict that does not cover it, or with no network judge", async () => {
+    const network = fakeJudge();
+    const judged = await open({ judgePermission: fakeJudge(), judgeKinds: { network } });
+    expect(await hostAsk(judged.session, "other.example.com")).toMatchObject({
+      behavior: "deny",
+      message: CLAUDE_SDK_DENIALS.sandboxNetwork,
+    });
+    expect(network).not.toHaveBeenCalled();
+
+    const notCovered = fakeJudge({ outcome: "no-match", verdict: "not-covered", reasonCode: "outside-criterion" });
+    const refused = await open({ judgePermission: fakeJudge(), judgeKinds: { network: notCovered } });
+    expect(await hostAsk(refused.session, "pkg.example.com")).toMatchObject({ behavior: "deny" });
+    expect(notCovered).toHaveBeenCalledTimes(1);
+
+    const none = await open({ judgePermission: fakeJudge() });
+    expect(await hostAsk(none.session, "pkg.example.com")).toMatchObject({ behavior: "deny" });
+    for (const s of [judged, refused, none]) expect(s.asked).toEqual([]);
+  });
+
+  it("is on only with the sandbox, a local Claude Code and a network judge", () => {
+    const agent = (sandbox: "on" | "off") => ({ id: "c", claudeCode: { settingSources: [], sandbox } });
+    const judge = fakeJudge();
+    const on = { agent: agent("on"), judgePermission: judge, judgeKinds: { network: judge } };
+    expect(claudeSdkHostGrantsOn(on as never)).toBe(true);
+    expect(claudeSdkHostGrantsOn({ ...on, agent: agent("off") } as never)).toBe(false);
+    expect(claudeSdkHostGrantsOn({ ...on, judgeKinds: {} } as never)).toBe(false);
+    expect(claudeSdkHostGrantsOn({ ...on, judgePermission: undefined } as never)).toBe(false);
+    expect(claudeSdkHostGrantsOn({ ...on, remote: {} } as never)).toBe(false);
+  });
+
+  for (const [why, change] of [
+    ["the rule is taken away", () => void configured.splice(0)],
+    [
+      "its criterion changes",
+      () => void (configured[0] = { ...HOST_RULE, judge: { criterion: "Only the mirror." } } as never),
+    ],
+    [
+      "a typed ask rule now names the host",
+      () => writeFile(sidecar, sidecarRules({ match: { kind: "fetch" }, decision: "ask" })),
+    ],
+    ["the sidecar cannot be read", () => writeFile(sidecar, "{ not json")],
+  ] as const) {
+    it(`restarts Claude Code on its transcript when ${why}, and the prompt goes to the new one`, async () => {
+      const network = fakeJudge();
+      const { session, asked } = await open({ judgePermission: fakeJudge(), judgeKinds: { network } });
+      const { id, acpSessionId } = session;
+      await say(session, "hello before");
+      expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+      await change();
+
+      // The check before this prompt finds the grant gone: the prompt was never sent to the old
+      // Claude Code, so the new one, resumed on the transcript, answers it.
+      const seen = await history(session);
+      expect(seen).toEqual(expect.arrayContaining(["hello before", "history"]));
+      expect(session.id).toBe(id);
+      expect(session.acpSessionId).toBe(acpSessionId);
+      const argv = await launches();
+      expect(argv).toHaveLength(2);
+      expect(argv[1]).toContain(`--resume=${acpSessionId}`);
+      // The new Claude Code holds no grant: its ask is decided afresh, by the policy as it is now.
+      if (why === "the rule is taken away" || why === "a typed ask rule now names the host") {
+        expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("deny");
+        expect(network).toHaveBeenCalledTimes(1);
+      }
+      if (why === "its criterion changes") {
+        expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+        expect(network).toHaveBeenCalledTimes(2);
+      }
+      expect(asked).toEqual([]);
+    });
+  }
+
+  it("stops a running turn whose grant stops holding, and the session goes on", async () => {
+    const { session } = await open({ judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } });
+    const ids = new Set<string>();
+    let granted = false;
+    session.onUpdate((e) => {
+      ids.add(e.sessionId);
+      if (e.summary.kind === "agent_message_chunk" && e.summary.text?.includes('"allow"')) granted = true;
+    });
+    const turn = session.prompt(`hostask ${JSON.stringify({ host: "pkg.example.com", hold: true })}`);
+    // The turn holds the host (a command still using it) when the rule is taken away.
+    await vi.waitFor(() => expect(granted).toBe(true), { timeout: 5_000 });
+    configured.splice(0);
+    const error = (await turn.then(
+      () => undefined,
+      (e: unknown) => e,
+    )) as OrcaError;
+    expect(error).toBeInstanceOf(OrcaError);
+    expect(error.details).toMatchObject({ hostGrantRevoked: true });
+    expect(await say(session, "hello again")).toBe("you said: hello again");
+    expect(await launches()).toHaveLength(2);
+    // Every update, from either Claude Code, carries the one session id.
+    expect([...ids]).toEqual([session.id]);
+  }, 20_000);
+
+  it("puts the session's model and effort back on the restarted Claude Code", async () => {
+    const { session } = await open({ judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } });
+    await session.setConfigOption("model", "sonnet");
+    await session.setConfigOption("effort", "high");
+    expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+    configured.splice(0);
+    const state = JSON.parse(await say(session, "config")) as { model: string; effort: string };
+    expect(await launches()).toHaveLength(2);
+    expect(state).toMatchObject({ model: "sonnet", effort: "high" });
+    expect(session.configOptions.map((o) => o.currentValue)).toEqual(["sonnet", "high"]);
+  });
+
+  it("ends the session when the restarted Claude Code cannot take the model back", async () => {
+    // Only a resumed Claude Code refuses model and effort changes.
+    await writeFile(
+      claude,
+      `#!/bin/sh\ncd "${ws}"\ncase "$*" in *--resume*) export STAND_IN_REFUSE_CONFIG=1;; esac\n` +
+        `exec "${process.execPath}" "${STAND_IN}" "$@"\n`,
+    );
+    const { session } = await open({ judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } });
+    await session.setConfigOption("model", "sonnet");
+    expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+    configured.splice(0);
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    await session.closed;
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+  });
+
+  it("ends the session when Claude Code cannot be started again on its transcript", async () => {
+    const { session } = await open({ judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } });
+    expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+    await rm(join(transcripts, session.acpSessionId));
+    configured.splice(0);
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    await session.closed;
+  });
+
+  it("closes once, with the Claude Code it is running", async () => {
+    const { session } = await open({ judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } });
+    expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+    configured.splice(0);
+    await say(session, "hello");
+    await session.close();
+    await session.closed;
+    await expect(session.prompt("hello")).rejects.toThrow(/ended/);
+  });
+});
