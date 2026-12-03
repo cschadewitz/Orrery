@@ -140,6 +140,13 @@ runs, and what was learned in one repository must not leak into another.
   reaches a broader audience before a person accepts it. Both are bounded per turn, redacted,
   refused by an explicit deny, and fenced at the write: they land only while the call, its turn
   and the opt-in hold, and an agent is never told a write failed that landed.
+- **Consolidation's answers are checked, not trusted** (#1402). The consolidator reads tool
+  output and repository text, so it can be steered. Every candidate it answers must cite events
+  of the request that it was shown, of the kinds it claims, with quotes that appear verbatim in
+  those events' own words (a person's typed text only, never a workflow's option or an agent's
+  transcript), or it is dropped and logged. A repeat of a note the person has confirms it or adds
+  nothing. Survivors are proposals private to the request's person; a proposed replacement names
+  the note it would replace and changes nothing until admitted.
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the

@@ -118,6 +118,11 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
       if (target === id) refuse("an entry cannot supersede itself", id);
       put(live(target), { status: "superseded", supersededBy: id });
     }
+    if (entry.replaces !== undefined) {
+      if (entry.status !== "proposed") refuse("only a proposal names an entry it would replace", id);
+      if (entry.replaces === id) refuse("an entry cannot replace itself", id);
+      live(entry.replaces);
+    }
     if (entry.copyOf !== undefined) {
       const original = existing(entry.copyOf);
       if (!moreOrEquallyPrivate(entry.visibility, original.visibility))
@@ -233,10 +238,19 @@ export function redactMemoryEvent(event: MemoryEvent, entryId: string, purgedAt:
     case "memory.added": {
       const { entry, ownerApprovedBy } = event.payload;
       if (entry.id !== entryId) return undefined;
-      const { owner, visibility, level, status, supersedes, copyOf } = entry;
+      const { owner, visibility, level, status, supersedes, copyOf, replaces } = entry;
       return redacted({
         was: "memory.added",
-        entry: { id: entry.id, owner, visibility, level, status, supersedes, ...(copyOf ? { copyOf } : {}) },
+        entry: {
+          id: entry.id,
+          owner,
+          visibility,
+          level,
+          status,
+          supersedes,
+          ...(copyOf ? { copyOf } : {}),
+          ...(replaces ? { replaces } : {}),
+        },
         ...(ownerApprovedBy ? { ownerApprovedBy } : {}),
         purgedAt,
       });

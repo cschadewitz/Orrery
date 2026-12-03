@@ -22,6 +22,7 @@ export const RedactedMemoryEntrySchema = MemoryEntrySchema.pick({
   status: true,
   supersedes: true,
   copyOf: true,
+  replaces: true,
 });
 export type RedactedMemoryEntry = z.infer<typeof RedactedMemoryEntrySchema>;
 
