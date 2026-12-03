@@ -17,6 +17,7 @@ import type {
   RemoteEnrollmentView,
   RemotesBindingParams,
   RemotesBindingResult,
+  RemotesTailnetBindingResult,
   RemotesEnrollParams,
   RemotesEnrollResult,
   RemotesListResult,
@@ -33,7 +34,7 @@ import {
   routeOf,
   sameRoute,
 } from "./enrollment.js";
-import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile } from "./index.js";
+import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile, tailnetOf } from "./index.js";
 
 export interface RemotesSource {
   configDir: string;
@@ -92,6 +93,11 @@ export interface RemotesModel {
   list(): RemotesListResult;
   /** One remote as it resolves now, with its binding (#1229). */
   binding(params: RemotesBindingParams): RemotesBindingResult;
+  /**
+   * The same, with the tailnet node the remote is bound to (#1229, protocol 2.21). The only read a
+   * bound remote is reviewed through: `binding` refuses it.
+   */
+  tailnetBinding(params: RemotesBindingParams): RemotesTailnetBindingResult;
   enroll(params: RemotesEnrollParams): Promise<RemotesEnrollResult>;
 }
 
@@ -211,6 +217,12 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       `No remotes[] entry in the active configuration has id ${id}. Add it, save and apply, then enroll.`,
       { id },
     );
+  const tailnetBound = (id: string) =>
+    new OrcaError(
+      "DELEGATION_REFUSED",
+      `Remote ${id} is bound to a machine on your tailnet, and this app cannot read that binding. Nothing was sent to it. Update the app, or enroll it with \`orca-cli remote enroll ${id}\`.`,
+      { reason: "tailnet-bound", id },
+    );
   const fenced = () =>
     new OrcaError(
       "DELEGATION_REFUSED",
@@ -226,7 +238,20 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       const config = source.config();
       const remote = config.remotes.find((r) => r.id === params.id);
       if (!remote) throw unknown(params.id);
+      // A client that reads only this cannot see the node, so it would pick host keys by the
+      // name in `destination`, which may now be another machine (#1229): it does not review it.
+      if (remote.tailnet) throw tailnetBound(remote.id);
       return { remote: view(remote, config), binding: bindingOf(remote) };
+    },
+    tailnetBinding(params) {
+      const config = source.config();
+      const remote = config.remotes.find((r) => r.id === params.id);
+      if (!remote) throw unknown(params.id);
+      return {
+        remote: view(remote, config),
+        binding: bindingOf(remote),
+        ...(remote.tailnet ? { tailnet: tailnetOf(remote)! } : {}),
+      };
     },
     async enroll(params) {
       if (!source.admitted()) throw fenced();
@@ -248,6 +273,9 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       // The remote the person reviewed: checked before anything is parsed, saved, issued or
       // contacted. Enrollment then uses this resolved entry throughout.
       const reviewed = params.expect !== undefined;
+      // A remote bound to a tailnet node is enrolled only as reviewed through `tailnetBinding`,
+      // whose node the client's advertised keys came from (#1229).
+      if (remote.tailnet && !reviewed) throw tailnetBound(remote.id);
       if (reviewed && bindingOf(remote, resolved) !== params.expect) throw changed();
       source.onCredentialCheck?.("verified");
       const stillResolved = () => {

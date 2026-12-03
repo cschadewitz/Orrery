@@ -293,7 +293,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * Behind `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on,
  * and the app offers declining only to a daemon that lists it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 20 };
+/**
+ * 2.21 (#1229) adds `remotes.tailnetBinding` (a read under `config.read`, listed only with the
+ * incubating flag `tailnet-hosts`): `remotes.binding`'s answer plus the tailnet node a remote is
+ * bound to (`remotes[].tailnet`), so the app reads advertised host keys for that node, never for
+ * the name in `destination`. A daemon that can bind remotes refuses a bound one through
+ * `remotes.binding` and through `remotes.enroll` without `expect` (`DELEGATION_REFUSED`, reason
+ * `tailnet-bound`), so a 2.20 client cannot enroll a remote whose binding it cannot see; an
+ * unbound remote is unchanged. A 2.20 daemon answers the new method as unknown, and the app then
+ * reads `remotes.binding` (such a daemon has no bound remotes).
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 21 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

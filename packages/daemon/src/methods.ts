@@ -89,7 +89,7 @@ import {
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orca/engine";
 import type { Maintenance } from "./maintenance.js";
-import { OrcaError, type MutationActor } from "@orca/core";
+import { featureEnabled, OrcaError, type MutationActor } from "@orca/core";
 import {
   REMOTES_ENROLL_METHOD,
   MEMORY_ACCEPT_METHOD,
@@ -117,6 +117,7 @@ import {
   MemorySupersedeParamsSchema,
   REMOTES_BINDING_METHOD,
   REMOTES_LIST_METHOD,
+  REMOTES_TAILNET_BINDING_METHOD,
   RemotesBindingParamsSchema,
   RemotesEnrollParamsSchema,
   RemotesListParamsSchema,
@@ -1091,6 +1092,12 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: RemotesBindingParamsSchema,
       handle: async (p: z.infer<typeof RemotesBindingParamsSchema>) => remotes.binding(p),
     };
+    // #1229 (2.21): with the incubating flag only, like the bindings it reads.
+    if (featureEnabled("tailnet-hosts"))
+      table[REMOTES_TAILNET_BINDING_METHOD] = {
+        params: RemotesBindingParamsSchema,
+        handle: async (p: z.infer<typeof RemotesBindingParamsSchema>) => remotes.tailnetBinding(p),
+      };
     table[REMOTES_ENROLL_METHOD] = {
       params: RemotesEnrollParamsSchema,
       handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),

@@ -60,6 +60,8 @@ function deps(
     binding?: string;
     missing?: boolean;
     assertCurrent?: () => void;
+    /** The node the daemon says the remote is bound to (`remotes.tailnetBinding`). */
+    bound?: { node: string; name: string };
   } = {},
 ) {
   const enroll = vi.fn(async (params: RemotesEnrollParams) => ({
@@ -75,13 +77,60 @@ function deps(
       read: reads,
       binding: async (id: string) => {
         if (over.missing) throw new Error(`No remotes[] entry in the active configuration has id ${id}.`);
-        return { remote: over.resolved ?? remote(), binding: over.binding ?? REVIEWED };
+        return {
+          remote: over.resolved ?? remote(),
+          binding: over.binding ?? REVIEWED,
+          ...(over.bound ? { tailnet: over.bound } : {}),
+        };
       },
       enroll,
       assertCurrent: over.assertCurrent ?? (() => {}),
     },
   };
 }
+
+const otherKey = ed25519Key();
+
+describe("enrollFromTailnet for a remote bound to a tailnet node (#1229)", () => {
+  const bound = { node: "nBuild1", name: "build-1.example-tailnet.ts.net" };
+
+  it("reads the keys of the bound node after it was renamed, though its old name finds nothing", async () => {
+    const { deps: d, enroll } = deps(
+      tailnet([peer({ DNSName: "renamed.example-tailnet.ts.net.", HostName: "renamed", sshHostKeys: [buildKey] })]),
+      { bound },
+    );
+    const result = await enrollFromTailnet({ id: "build-box", expect: REVIEWED }, d);
+    expect(enroll.mock.calls[0]![0].hostKeys).toEqual([hostKeyFingerprint(buildKey)]);
+    expect(result.advertised.machine).toBe("renamed.example-tailnet.ts.net");
+  });
+
+  it("never reads the keys of another machine that now holds the old name", async () => {
+    // The old name is reused by nImpostor; the bound node is still there under a new name.
+    const { deps: d, enroll } = deps(
+      tailnet([
+        peer({ ID: "nImpostor", sshHostKeys: [otherKey] }),
+        peer({ DNSName: "moved.example-tailnet.ts.net.", HostName: "moved", sshHostKeys: [buildKey] }),
+      ]),
+      { bound },
+    );
+    await enrollFromTailnet({ id: "build-box", expect: REVIEWED }, d);
+    expect(enroll.mock.calls[0]![0].hostKeys).toEqual([hostKeyFingerprint(buildKey)]);
+  });
+
+  it("refuses before enrollment when the bound node left, even though a machine holds its name", async () => {
+    const { deps: d, enroll } = deps(tailnet([peer({ ID: "nImpostor", sshHostKeys: [otherKey] })]), { bound });
+    await expect(enrollFromTailnet({ id: "build-box", expect: REVIEWED }, d)).rejects.toMatchObject({
+      error: { code: "DELEGATION_REFUSED", message: expect.stringMatching(/the machine remote build-box is bound to/) },
+    });
+    expect(enroll).not.toHaveBeenCalled();
+  });
+
+  it("keeps the name lookup for an unbound remote", async () => {
+    const { deps: d, enroll } = deps(tailnet([peer({ ID: "nOther", sshHostKeys: [otherKey] })]));
+    await enrollFromTailnet({ id: "build-box", expect: REVIEWED }, d);
+    expect(enroll.mock.calls[0]![0].hostKeys).toEqual([hostKeyFingerprint(otherKey)]);
+  });
+});
 
 describe("enrollFromTailnet (#1229)", () => {
   it("enrolls the reviewed remote with the fingerprints its host advertises, holding the daemon to the same binding", async () => {

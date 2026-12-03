@@ -281,6 +281,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "remotes.list": { permission: "config.read", resource: "none" },
   // One remote with the binding an enrollment of it is checked against (#1229): no token either.
   "remotes.binding": { permission: "config.read", resource: "none" },
+  "remotes.tailnetBinding": { permission: "config.read", resource: "none" },
   "remotes.enroll": {
     permission: "config.write",
     additionalPermissions: ["config.read"],

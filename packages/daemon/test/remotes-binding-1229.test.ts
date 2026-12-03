@@ -8,10 +8,15 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RemoteDaemonSpecSchema, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
-import { RemotesBindingResultSchema, RemotesEnrollParamsSchema } from "@orca/protocol";
+import {
+  RemotesBindingResultSchema,
+  RemotesEnrollParamsSchema,
+  RemotesTailnetBindingResultSchema,
+} from "@orca/protocol";
 import { remotesModel, type RemotesSource } from "../src/index.js";
+import { methodsFor } from "../src/methods.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -209,5 +214,57 @@ describe("remotes.enroll when the credential source changes after the binding is
       /no tunnel may be opened/,
     );
     expect(stages).toEqual(["verified", "locked"]);
+  });
+});
+
+describe("a remote bound to a tailnet node (#1229, 2.21)", () => {
+  const boundSpec = () => spec({ tailnet: { node: "nBuild1", name: "build.example" } });
+  let saved: string | undefined;
+  beforeEach(() => {
+    saved = process.env.ORCA_INCUBATING;
+    process.env.ORCA_INCUBATING = "tailnet-hosts";
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.ORCA_INCUBATING;
+    else process.env.ORCA_INCUBATING = saved;
+  });
+
+  it("is reviewed only through remotes.tailnetBinding, which names its node", () => {
+    const { model } = source([boundSpec()]);
+    expect(() => model.binding({ id: "build-box" })).toThrow(
+      expect.objectContaining({ code: "DELEGATION_REFUSED", details: { reason: "tailnet-bound", id: "build-box" } }),
+    );
+    const read = RemotesTailnetBindingResultSchema.parse(model.tailnetBinding({ id: "build-box" }));
+    expect(read.tailnet).toEqual({ node: "nBuild1", name: "build.example" });
+  });
+
+  it("answers an unbound remote through either read with the same binding and no node", () => {
+    const { model } = source([spec()]);
+    const read = model.tailnetBinding({ id: "build-box" });
+    expect(read).not.toHaveProperty("tailnet");
+    expect(read.binding).toBe(model.binding({ id: "build-box" }).binding);
+  });
+
+  it("is refused inertly without a reviewed binding, and enrolls with one", async () => {
+    const s = source([boundSpec()]);
+    await expect(s.model.enroll({ id: "build-box", hostKeys: [KEY] })).rejects.toMatchObject({
+      code: "DELEGATION_REFUSED",
+      details: { reason: "tailnet-bound" },
+    });
+    expect(s.contacted()).toEqual({ principals: 0, tunnels: 0 });
+    const reviewed = s.model.tailnetBinding({ id: "build-box" }).binding;
+    await expect(s.model.enroll({ id: "build-box", expect: reviewed, hostKeys: [KEY] })).rejects.toThrow(
+      /no tunnel may be opened/,
+    );
+    expect(s.contacted().tunnels).toBe(1);
+  });
+
+  it("is listed in hello.methods only with the tailnet-hosts flag", () => {
+    const { model } = source([spec()]);
+    const ctx = { remotes: model } as unknown as Parameters<typeof methodsFor>[0];
+    expect(Object.keys(methodsFor(ctx))).toContain("remotes.tailnetBinding");
+    delete process.env.ORCA_INCUBATING;
+    expect(Object.keys(methodsFor(ctx))).not.toContain("remotes.tailnetBinding");
+    expect(Object.keys(methodsFor(ctx))).toContain("remotes.binding");
   });
 });

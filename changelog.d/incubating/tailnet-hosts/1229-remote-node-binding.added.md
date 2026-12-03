@@ -6,3 +6,8 @@
   with `jump:`, and `orca-cli remote enroll --tailnet` reads the advertised keys of the bound node.
   The zero-touch setup's `--join` and the app's **Add from your tailnet** write it, and bind an
   entry they wrote earlier without it.
+- **protocol 2.21:** `remotes.tailnetBinding` (`config.read`, `tailnet-hosts` only) answers
+  `remotes.binding`'s review plus the node a remote is bound to, so the app's **Use the keys your
+  tailnet advertises** reads keys for that node only (#1229). A daemon refuses a bound remote
+  through `remotes.binding` and through `remotes.enroll` without a reviewed binding (reason
+  `tailnet-bound`), so an older app cannot enroll a remote whose binding it cannot see.

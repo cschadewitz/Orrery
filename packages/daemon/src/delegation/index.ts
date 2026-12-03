@@ -91,6 +91,16 @@ const PERMANENT_TUNNEL: ReadonlySet<TunnelRefusalCode> = new Set([
   "auth-failed",
 ]);
 
+/**
+ * The tailnet node a remote is bound to (#1229), named by `tailnet.name` or else `destination`'s
+ * host, lowercased as MagicDNS names are; undefined for an unbound remote.
+ */
+export function tailnetOf(remote: RemoteDaemonSpec): { node: string; name: string } | undefined {
+  if (!remote.tailnet) return undefined;
+  const name = remote.tailnet.name ?? remote.destination.slice(remote.destination.lastIndexOf("@") + 1);
+  return { node: remote.tailnet.node, name: name.toLowerCase() };
+}
+
 /** The shared connection profile for a configured remote, or why it is not one. */
 export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
   // A tailnet binding (#1229) is only dialled with the incubating flag on: never ignored, so a
@@ -111,16 +121,7 @@ export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
     ...(remote.remotePort !== undefined ? { remotePort: remote.remotePort } : {}),
     ...(remote.serverCommand !== undefined ? { serverCommand: remote.serverCommand } : {}),
     ...(remote.serverConfig !== undefined ? { serverConfig: remote.serverConfig } : {}),
-    ...(remote.tailnet
-      ? {
-          tailnet: {
-            node: remote.tailnet.node,
-            name: (
-              remote.tailnet.name ?? remote.destination.slice(remote.destination.lastIndexOf("@") + 1)
-            ).toLowerCase(),
-          },
-        }
-      : {}),
+    ...(remote.tailnet ? { tailnet: tailnetOf(remote)! } : {}),
   });
   if (!parsed.success)
     throw delegationRefusal(
