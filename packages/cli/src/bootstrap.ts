@@ -483,7 +483,12 @@ export function makeSessionFactory(
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
         // The plain-language rule judge the daemon prepared for this session (#701, #1146).
         ...(options.judgePermission
-          ? { judgePermission: options.judgePermission, judgeKinds: options.judgeKinds }
+          ? {
+              judgePermission: options.judgePermission,
+              judgeKinds: options.judgeKinds,
+              // A delegated run's prompts come from another daemon (#1152).
+              ...(options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
+            }
           : {}),
         // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
         // route, and the session records it (#1585).

@@ -30,6 +30,7 @@
  * and, when the agent keeps tool-call telemetry, the same v1 line per decided call.
  */
 import { randomUUID } from "node:crypto";
+import { isAbsolute, relative } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import type {
   CanUseTool,
@@ -70,12 +71,14 @@ import {
   type ProtectedPaths,
 } from "../permissions.js";
 import type { PolicyCall } from "../policy-call.js";
+import type { TurnDeliverable } from "../session.js";
 import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
 import { OrcaReadRefused, type OrcaReadAuthorization } from "./orca-tools.js";
 import {
   judgedEditAdvice,
   judgedLane,
   judgedMcpLane,
+  judgedAdvice,
   judgedNetworkLane,
   type JudgedOperation,
 } from "../judged-lane.js";
@@ -165,6 +168,19 @@ export const CLAUDE_SDK_DENIALS = {
 export interface ClaudeSdkLiveTurn {
   readonly id: string;
   readonly signal: AbortSignal;
+  /**
+   * The workflow step's task and deliverables, when a step started the turn (#1151, #1152: plan
+   * and incoming-prompt advice). `sensitive`: the task holds a value the run keeps protected
+   * (#363), so none of it is shown to the judge. `followUp`: 0 for the step's first turn.
+   */
+  readonly step?:
+    | {
+        readonly task: string;
+        readonly deliverables: readonly TurnDeliverable[];
+        readonly sensitive: boolean;
+        readonly followUp: number;
+      }
+    | undefined;
 }
 
 export interface ClaudeSdkPermissionBridgeOptions {
@@ -193,7 +209,7 @@ export interface ClaudeSdkPermissionBridgeOptions {
     | ((
         form: ElicitationForm,
         invocation: PermissionInvocation,
-        about: { toolCallId?: string },
+        about: { toolCallId?: string; judged?: JudgedDecision },
       ) => Promise<ElicitationAnswer | undefined>)
     | undefined;
   /**
@@ -266,6 +282,11 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * - `network`: advice on Claude's ask to `WebFetch` an http(s) URL (#1146, #1147), by a judged
    *   rule about network hosts; the judge is shown the host and protocol, nothing else. A person
    *   answers: a host alone bounds neither what is sent nor where a redirect leads.
+   * - `outsidePath`: advice on Claude's ask to reach a path outside the workspace (#1151).
+   * - `plan`: advice on the plan Claude asks a person to approve, beside the step's task and its
+   *   required deliverables (#1151).
+   * - `elicitation`: advice on an MCP server's form, shown on the form (#1152).
+   * - `prompt`: advice on a prompt from elsewhere (`incomingPrompts`), recorded in the run (#1152).
    * - `mcp`: advice on a call to a tool on one of ORCA's own in-process servers (#1149), by a
    *   judged rule naming that server and tool; only when Claude reports the server's source as
    *   `sdk` under one of `mcpServerNames`, never by a name alone. A person answers.
@@ -276,8 +297,18 @@ export interface ClaudeSdkPermissionBridgeOptions {
         mcp?: JudgePermission | undefined;
         command?: JudgePermission | undefined;
         network?: JudgePermission | undefined;
+        outsidePath?: JudgePermission | undefined;
+        plan?: JudgePermission | undefined;
+        elicitation?: JudgePermission | undefined;
+        prompt?: JudgePermission | undefined;
       }
     | undefined;
+  /**
+   * Where this session's prompts come from, when not from this daemon's own steps (#1152): a
+   * delegated run's prompts arrive from another daemon. With the `prompt` judge, each one is
+   * judged for advice, recorded in the run, and never held up or stopped.
+   */
+  incomingPrompts?: "delegation" | undefined;
   /** The names of the in-process MCP servers ORCA registered with Claude for this session (#1125). */
   mcpServerNames?: readonly string[] | undefined;
   /**
@@ -315,6 +346,11 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   ) => Promise<McpRelayElicitationResult>;
   /** Claude Code's `onUserDialog`: only its offer to retry a refused turn on another model (#1135). */
   userDialog: OnUserDialog;
+  /**
+   * A `UserPromptSubmit` hook that judges an incoming prompt for advice (#1152), when this session
+   * has one to judge; it answers nothing and never waits for the judge.
+   */
+  promptSubmitted?: HookCallback;
   /** ORCA's read (#1142): one read decided by the policy and its people; throws `OrcaReadRefused`. */
   authorizeRead: (
     path: string,
@@ -413,13 +449,68 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       signal,
     );
   };
+  const outsideJudge = judged && o.judgeKinds?.outsidePath ? o.judgeKinds.outsidePath : undefined;
+  const planJudge = judged && o.judgeKinds?.plan ? o.judgeKinds.plan : undefined;
+  const elicitationJudge = judged && o.judgeKinds?.elicitation ? o.judgeKinds.elicitation : undefined;
+  const promptJudge = judged && o.judgeKinds?.prompt ? o.judgeKinds.prompt : undefined;
   const advise = async (
     loaded: PermissionPolicy,
     call: PolicyCall,
     signal: AbortSignal,
-    ask: { toolInput: unknown; ctx: AskContext; inside: boolean },
+    ask: { toolInput: unknown; ctx: AskContext; inside: boolean; outside: boolean; turn: ClaudeSdkLiveTurn },
   ): Promise<JudgedDecision | undefined> => {
     if (!judged) return undefined;
+    // A plan put to a person for approval (#1151): compared with the step's task and deliverables.
+    if (call.toolName === "ExitPlanMode") {
+      const plan = planOf(call.toolName, ask.toolInput);
+      // A turn whose task holds a protected value (#363) shows the judge nothing of it.
+      if (!planJudge || plan === undefined || ask.turn.step?.sensitive) return undefined;
+      return judgedAdvice({ judge: planJudge, redact: judged.redact })(
+        loaded,
+        {
+          about: "plans",
+          title: "Approve a plan before starting work",
+          evidence: {
+            ...(ask.turn.step ? { task: ask.turn.step.task } : {}),
+            ...(ask.turn.step
+              ? {
+                  deliverables: ask.turn.step.deliverables
+                    .filter((d) => d.required)
+                    .map((d) => ({
+                      kind: d.kind,
+                      ...(d.name ? { name: d.name } : {}),
+                      path: shownPath(o.cwd, d.path),
+                    })),
+                }
+              : {}),
+            plan,
+          },
+        },
+        signal,
+      );
+    }
+    // A call that reaches outside the workspace (#1151): the path Claude was blocked on, or where
+    // the call runs, and any directories Claude suggests adding.
+    if (outsideJudge && (ask.outside || typeof ask.ctx.blockedPath === "string")) {
+      const directories = (ask.ctx.suggestions ?? []).flatMap((s) =>
+        s.type === "addDirectories" ? [...s.directories] : [],
+      );
+      return judgedAdvice({ judge: outsideJudge, redact: judged.redact })(
+        loaded,
+        {
+          about: "outsidePaths",
+          title: "Reach a path outside the workspace",
+          evidence: {
+            tool: call.toolName ?? call.title,
+            kind: call.kind,
+            ...(typeof ask.ctx.blockedPath === "string" ? { blockedPath: ask.ctx.blockedPath } : {}),
+            ...(call.locations.length > 0 ? { paths: [...call.locations] } : {}),
+            ...(directories.length > 0 ? { addDirectories: directories } : {}),
+          },
+        },
+        signal,
+      );
+    }
     // A fetch (#1146) or a call to ORCA's own MCP server (#1149): the lane's verdict, shown as
     // advice. A verdict about a host, or about where a call is routed, bounds neither what is sent
     // nor where a redirect leads, nor what the tool does: it never allows on this route.
@@ -667,9 +758,13 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       const typed = explainPermission(decided, call, scope);
       const advice =
         o.askPermission && typed.decision === "ask"
-          ? await advise(decided, call, invocation.signal, { toolInput, ctx, inside: !personOnly }).catch(
-              () => undefined,
-            )
+          ? await advise(decided, call, invocation.signal, {
+              toolInput,
+              ctx,
+              inside: !personOnly,
+              outside: where !== undefined && !where.inside,
+              turn,
+            }).catch(() => undefined)
           : undefined;
       if (advice) record(call, toolUseId, "judged:advisory", permissionRuleRecord({ ...typed, judged: advice }));
       resolved = await resolvePermission(decided, {
@@ -890,6 +985,28 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       return { action: "decline" };
     }
     const form = checked.form;
+    // The judge's advice on this form (#1152), shown on it: the person still fills it in or not.
+    let judgedForm: JudgedDecision | undefined;
+    if (elicitationJudge && judged)
+      judgedForm = await judgedAdvice({ judge: elicitationJudge, redact: judged.redact })(
+        await policy(),
+        {
+          about: "elicitations",
+          title: `A form from MCP server ${request.server}`,
+          evidence: {
+            server: request.server,
+            message: request.message,
+            fields: form.fields.map((f) => ({
+              key: f.key,
+              ...(f.title ? { title: f.title } : {}),
+              kind: f.kind,
+              ...("format" in f && f.format ? { format: f.format } : {}),
+            })),
+          },
+        },
+        signal,
+      ).catch(() => undefined);
+    if (judgedForm) note("mcp-question:judged:advisory");
     const invocation: PermissionInvocation = {
       sessionId: o.sessionId,
       turnId: turn.id,
@@ -899,7 +1016,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const live = () => o.liveTurn()?.id === turn.id && !invocation.signal.aborted;
     let answer: ElicitationAnswer | undefined;
     try {
-      answer = await o.askElicitation(form, invocation, context?.toolUseId ? { toolCallId: context.toolUseId } : {});
+      answer = await o.askElicitation(form, invocation, {
+        ...(context?.toolUseId ? { toolCallId: context.toolUseId } : {}),
+        ...(judgedForm ? { judged: judgedForm } : {}),
+      });
     } catch (error) {
       if (live()) o.onAskFailed?.(turn.id, error);
       note("mcp-question:failed");
@@ -1009,6 +1129,40 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     note("fallback:retry");
     return { behavior: "completed", result: choice };
   };
+
+  /**
+   * An incoming prompt (#1152): the delegated step's task, judged for advice off the prompt's
+   * path, and the verdict recorded in the run. Only the task the other daemon asked for, as its
+   * template rendered it: never the assembled prompt Claude receives (ORCA's instructions,
+   * deliverable paths, revision material), and nothing at all of a turn whose task holds a value
+   * the run keeps protected (#363). Once per step, at its first turn. The hook answers nothing, so
+   * the turn goes ahead whatever the judge says, and a typed rule is what would stop a tool call
+   * that follows.
+   */
+  const promptSubmitted: HookCallback | undefined =
+    promptJudge && judged && o.incomingPrompts
+      ? async (hookInput) => {
+          if (hookInput.hook_event_name !== "UserPromptSubmit") return {};
+          const turn = o.liveTurn();
+          const step = turn?.step;
+          if (!turn || !step || step.sensitive || step.followUp !== 0 || step.task === "") return {};
+          const from = o.incomingPrompts!;
+          void (async () => {
+            const said = await judgedAdvice({ judge: promptJudge, redact: judged.redact })(
+              await policy(),
+              { about: "incomingPrompts", title: "A task from another daemon", evidence: { from, task: step.task } },
+              turn.signal,
+            );
+            if (said)
+              o.onPermission?.({
+                title: "Incoming prompt",
+                decision: "prompt:judged:advisory",
+                rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: said }),
+              });
+          })().catch(() => undefined);
+          return {};
+        }
+      : undefined;
 
   /**
    * One read ORCA performs itself (#1142), decided as the ACP route decides `fs/read_text_file`
@@ -1150,6 +1304,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     authorizeMcp,
     elicitMcp,
     userDialog,
+    ...(promptSubmitted ? { promptSubmitted } : {}),
     authorizeRead,
     currentPolicy: () => policy(),
   };
@@ -1267,6 +1422,12 @@ function askRequest(
     },
     options: ctx.defaultToNo ? [reject, allow] : [allow, reject],
   };
+}
+
+/** A path as the judge is shown it: workspace-relative inside the workspace, else as given. */
+function shownPath(cwd: string, path: string): string {
+  const rel = relative(cwd, path);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) ? rel : path;
 }
 
 /** The plan of an `ExitPlanMode` call, when it carries one as text. */
