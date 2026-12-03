@@ -11,6 +11,9 @@
  *
  * Its own split layout: the list column and the editor column each scroll (AGENTS.md, "Say
  * where your screen scrolls").
+ *
+ * **Delete (#1378)** is offered for the saved template selected, where the daemon serves
+ * `templates.delete` and `templates.publish`: a reviewed sheet (`delete-template-sheet.tsx`).
  */
 import { useEffect, useState, useSyncExternalStore, type JSX } from "react";
 import { Button, StateView, Text, textClass } from "../ui/index.js";
@@ -20,6 +23,7 @@ import { promptGroups, type PromptRow } from "./prompt-groups.js";
 import { TemplateStudioSurface } from "./surface.js";
 import { useStepVariables } from "./use-step-variables.js";
 import { NewTemplateSheet } from "./new-template-sheet.js";
+import { DeleteTemplateSheet } from "./delete-template-sheet.js";
 import "./prompts.css";
 
 export interface PromptsSurfaceProps {
@@ -67,6 +71,13 @@ function Prompts({
   const rows = [...groups.templates, ...groups.partials, ...groups.variants];
   /** The New template sheet (#1379): open, and from which asset it copies. */
   const [sheet, setSheet] = useState<{ from?: string } | undefined>(undefined);
+  /** The Delete sheet (#1378), for the saved template it was opened on. */
+  const [removing, setRemoving] = useState<{ key: string; id: string } | undefined>(undefined);
+  const live = window.orca.connection.read();
+  const deletable =
+    live.state === "live" &&
+    live.methods?.includes("templates.delete") === true &&
+    live.methods.includes("templates.publish");
   // Why New template is unavailable here, or undefined when it can be offered.
   const createReason =
     studio.controller.ports.create === undefined || state.base.createTarget === undefined
@@ -126,6 +137,35 @@ function Prompts({
       </>
     );
   const selected = templateId === undefined ? rows[0] : rows.find((row) => row.id === templateId);
+  // A saved template only: a draft has no file to delete, and is discarded in the editor.
+  const deleteReason =
+    state.edits.length > 0
+      ? "Save or discard the open draft first."
+      : (state.blocked ?? state.base.writeReason ?? undefined);
+  const deleteButton =
+    deletable && selected !== undefined && !selected.draft ? (
+      <Button
+        size="sm"
+        tone="ghost"
+        onClick={() => setRemoving({ key: selected.key, id: selected.id })}
+        disabled={deleteReason !== undefined}
+        {...(deleteReason !== undefined ? { disabledReason: deleteReason } : {})}
+      >
+        {`Delete ${selected.id}`}
+      </Button>
+    ) : null;
+  const deleteView =
+    removing !== undefined ? (
+      <DeleteTemplateSheet
+        studio={studio}
+        template={removing}
+        onClose={() => setRemoving(undefined)}
+        onDeleted={() => {
+          setRemoving(undefined);
+          onOpen(promptsUrl());
+        }}
+      />
+    ) : null;
   const choose = (row: PromptRow) => {
     // A draft variant has no saved id to route to yet; it is selected through the editor.
     if (row.key !== selected?.key) onOpen(promptsUrl(row.id));
@@ -134,7 +174,12 @@ function Prompts({
     <>
       <div className="orca-prompts">
         <nav className="orca-prompts__list" aria-label="Prompt templates">
-          {newButton !== null && <div className="orca-prompts__actions">{newButton}</div>}
+          {(newButton !== null || deleteButton !== null) && (
+            <div className="orca-prompts__actions">
+              {newButton}
+              {deleteButton}
+            </div>
+          )}
           <Group title="Prompt templates" rows={groups.templates} selected={selected?.key} onChoose={choose} />
           <Group
             title="Partials"
@@ -172,6 +217,7 @@ function Prompts({
         </div>
       </div>
       {sheetView}
+      {deleteView}
     </>
   );
 }

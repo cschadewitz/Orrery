@@ -7,7 +7,10 @@ import {
   TemplateVariantResultSchema,
   TemplateCreateResultSchema,
   TemplateHistoryResultSchema,
+  TemplateDeleteResultSchema,
   ConfigApplyResultSchema,
+  type TemplateDeleteParams,
+  type TemplateDeleteResult,
   type TemplateCatalog,
   type TemplateSourceCandidate,
   type TemplatePublicationParams,
@@ -32,6 +35,8 @@ export class TemplateAdapter implements AuthoringPorts {
   private readSequence = 0;
   private review: { candidate: AuthoringCandidate; revision: string } | undefined;
   private publication: TemplatePublicationParams | undefined;
+  /** The delete a review was read for (#1378): sent as reviewed, or not at all. */
+  private removal: Omit<TemplateDeleteParams, "validateOnly"> | undefined;
   constructor(
     readonly target: AuthoringSnapshot["target"],
     private readonly bridge: OrcaBridge,
@@ -244,6 +249,60 @@ export class TemplateAdapter implements AuthoringPorts {
     }
     return TemplateCreateResultSchema.parse(response.result);
   };
+  /**
+   * Review deleting a saved template's file (#1378): the daemon names its path and every step
+   * and template that uses it. The review's guards (target, catalog and source revisions,
+   * generation) are kept here, and `deleteReviewed` sends exactly them.
+   */
+  async reviewDelete(key: string): Promise<TemplateDeleteResult> {
+    this.assert("templates.delete");
+    this.removal = undefined;
+    const catalog = this.catalog!;
+    const asset = catalog.assets.find((item) => item.key === key);
+    if (!asset) throw new Error("The template is no longer in the catalog.");
+    const command = {
+      target: catalog.target,
+      expectedCatalogRevision: catalog.catalogRevision,
+      expectedConfigGeneration: catalog.generation,
+      key,
+      expectedSourceRevision: asset.revision,
+    };
+    const response = await this.transport.call("templates.delete", { ...command, validateOnly: true });
+    this.assert("templates.delete");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(response.error.message || "The delete review was refused.");
+    }
+    const review = TemplateDeleteResultSchema.parse(response.result);
+    // Held only while the catalog is still the one it was read against.
+    if (this.catalog === catalog) this.removal = command;
+    return review;
+  }
+  /** Delete as reviewed; the acknowledged catalog is the receipt Apply binds to. */
+  async deleteReviewed(): Promise<AuthoringSnapshot> {
+    this.assert("templates.delete");
+    const command = this.removal;
+    this.removal = undefined;
+    if (
+      !command ||
+      command.expectedCatalogRevision !== this.catalog?.catalogRevision ||
+      command.expectedConfigGeneration !== this.catalog?.generation
+    )
+      throw new Error("The prompt templates changed since this review. Review the delete again.");
+    const response = await this.transport.call("templates.delete", command);
+    this.assert("templates.delete");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(
+        response.error.code === "CONFIG_STALE"
+          ? "The prompt templates changed since this review. Review the delete again."
+          : response.error.message || "The delete was refused.",
+      );
+    }
+    const result = TemplateDeleteResultSchema.parse(response.result);
+    if (!result.written) throw new Error("The delete was not written. Review it again.");
+    return this.snapshot(result.snapshot);
+  }
   /**
    * Validate the saved catalog for Apply. With `receipt` - the snapshot a save acknowledged - it
    * refuses, sending nothing, unless the catalog held now is exactly that one: same target,
