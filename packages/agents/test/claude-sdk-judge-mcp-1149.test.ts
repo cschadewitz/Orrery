@@ -1,8 +1,8 @@
 /**
- * The judge's MCP class on the Claude Agent SDK route (#1149): a judged rule may allow one call
- * to a tool on one of ORCA's own in-process servers, keyed on the server's source as Claude
- * reports it (`sdk`, only the host registers one) and on the names ORCA registered, never on a
- * name alone. An MCP client stands in for Claude (an in-memory transport to the in-process
+ * The judge's MCP class on the Claude Agent SDK route (#1149): advice on a call to a tool on one
+ * of ORCA's own in-process servers, keyed on the server's source as Claude reports it (`sdk`, only
+ * the host registers one) and on the names ORCA registered, never on a name alone. It never
+ * allows: a person still decides. An MCP client stands in for Claude (an in-memory transport to the in-process
  * server), a real stdio MCP server stands behind ORCA's relay, and the bridge's hook and
  * `canUseTool` play what Claude does before it calls a tool.
  */
@@ -138,22 +138,23 @@ async function setup(opts: {
 const log = () => readFile(serverLog, "utf8").catch(() => "");
 
 describe("the judge's MCP class on the SDK route (#1149)", () => {
-  it("allows one call on ORCA's own server once, and judges the next call again", async () => {
+  it("shows a covered call on ORCA's own server as advice only: a person decides, and nothing is served without them", async () => {
     const mcp = judge();
     const t = await setup({ permissions: { current: { default: "ask", rules: [RULE] } }, mcp });
-    expect(await t.claudeAsks("toolu_1")).toMatchObject({ behavior: "allow" });
-    expect(t.asked).toEqual([]);
-    expect(JSON.stringify(await t.callTool("toolu_1"))).toContain("touched");
-    // One allow, one call: the same tool use is not served twice.
+    // Routed to ORCA's own server says nothing of what the tool does: the person is asked, and
+    // told what the judge said. They decline here.
+    expect(await t.claudeAsks("toolu_1")).toMatchObject({ behavior: "deny" });
+    expect(t.asked).toEqual(["tools: touch"]);
+    expect(t.advice).toEqual([expect.objectContaining({ kind: "mcp", verdict: "covered", advisory: true })]);
     await expect(t.callTool("toolu_1")).rejects.toThrow(/nobody was asked/);
     expect(mcp.mock.calls[0]![0].action).toMatchObject({
       kind: "other",
       title: "tools: touch",
       mcp: { server: "tools", tool: "touch", arguments: "{}" },
     });
-    expect(await t.claudeAsks("toolu_2")).toMatchObject({ behavior: "allow" });
-    expect(mcp).toHaveBeenCalledTimes(2);
-    expect(t.decisions).toContain("judged");
+    expect(t.decisions).toContain("judged:advisory");
+    expect(t.decisions).not.toContain("judged");
+    expect(await log()).not.toContain("tools/call");
   });
 
   it("never judges a server from another source, even one with an ORCA server's name", async () => {
@@ -185,21 +186,6 @@ describe("the judge's MCP class on the SDK route (#1149)", () => {
     const notCovered = await setup({ permissions: { current: { default: "ask", rules: [RULE] } }, mcp: no });
     expect(await notCovered.claudeAsks("toolu_2")).toMatchObject({ behavior: "deny" });
     expect(notCovered.advice).toEqual([expect.objectContaining({ kind: "mcp", verdict: "not-covered" })]);
-  });
-
-  it("refuses at the handoff when a restriction appeared since the judge's allow", async () => {
-    const sidecar = join(dir, "orca.permissions.json");
-    await writeFile(sidecar, JSON.stringify({ agents: {} }));
-    const t = await setup({
-      permissions: { current: { default: "ask", rules: [RULE] } },
-      mcp: judge(),
-      permissionFiles: [sidecar],
-    });
-    expect(await t.claudeAsks("toolu_1")).toMatchObject({ behavior: "allow" });
-    const ask = { match: { titlePattern: "^tools: touch$" }, decision: "ask" };
-    await writeFile(sidecar, JSON.stringify({ agents: { "claude-sdk": { rules: [ask] } } }));
-    await expect(t.callTool("toolu_1")).rejects.toThrow(/no longer lets the judge/);
-    expect(await log()).not.toContain("tools/call");
   });
 
   it("asks the person when the MCP class is off", async () => {
