@@ -575,8 +575,15 @@ Only root (tailscaled) and the daemon's own user can connect to the socket. A pr
 as the daemon's user can also forge serve's headers on it; it can already read
 `local-client.token`, so this adds no exposure.
 
-Whoever enables the ingress decides that the host's Tailscale release is vetted; the daemon
-does not check it. Serve's Unix-socket backends and app-capability forwarding had security
+From a shell: `orca serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
+(with the incubating `tailnet-hosts` flag). It refuses to start unless token authentication is
+on and the host's Tailscale client, read with `tailscale version --json` at its fixed install
+path, is a vetted release. Once listening it prints the one root command that points serve at
+the socket, `sudo /usr/bin/tailscale serve --bg --https=443 [--accept-app-caps=<name>]
+unix:<socket>`, and warns when the tailnet lists no HTTPS certificate domain yet. ORCA never
+runs serve itself and never edits tailnet policy.
+
+The daemon itself does not check the Tailscale release; `orca serve` does. Serve's Unix-socket backends and app-capability forwarding had security
 fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailscale 1.104.4, and
 the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
 this route: serve does not proxy to Unix sockets there.

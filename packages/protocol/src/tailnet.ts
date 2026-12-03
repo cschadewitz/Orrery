@@ -292,7 +292,8 @@ export type TailscaleRun =
 /** Runs the CLI. Never rejects: every failure is a `failed` run. */
 export type TailscaleRunner = (file: string, args: readonly string[]) => Promise<TailscaleRun>;
 
-const execRunner: TailscaleRunner = (file, args) =>
+/** The product's runner: the fixed-path CLI with a timeout and an output cap. */
+export const execRunner: TailscaleRunner = (file, args) =>
   new Promise((resolve) => {
     execFile(
       file,
@@ -575,4 +576,87 @@ export function writeAdvertisedPin(
   const lines = [...new Set(keys as string[])].map((key) => `${hostKeyAlias} ${key}\n`).join("");
   writeFileSync(knownHostsFile, lines, { mode: 0o600, flag: "wx" });
   markPinEnrolled(knownHostsFile);
+}
+
+// ---------------------------------------------------------------------------------------
+// Tailnet ingress (#1645): which Tailscale releases may front the daemon's ingress listener
+// ---------------------------------------------------------------------------------------
+
+/**
+ * The Tailscale releases vetted to front the tailnet ingress listener (#1644) with
+ * `tailscale serve` to a Unix socket. 1.104.4 carries the fixes for TS-2026-005 (Unix-socket
+ * targets root-only), TS-2026-016 (Unix-socket dial guard) and TS-2026-017 (app capabilities
+ * across mounts); see docs/research/tailnet-https-ingress.md. Only the 1.104 line has been
+ * checked against the bulletins: a newer minor is unverified until this range is raised in a
+ * reviewed change. It is a constant on purpose, never a setting.
+ */
+export const VETTED_INGRESS_TAILSCALE = { minimum: [1, 104, 4], line: [1, 104] } as const;
+
+export type IngressTailscaleCheck =
+  { ok: true; version: string } | { ok: false; reason: "absent" | "unreadable" | "unverified"; detail: string };
+
+const VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,6})$/;
+
+/** The release from `tailscale version --json` (`majorMinorPatch`), or undefined. */
+export function parseTailscaleVersion(json: string): [number, number, number] | undefined {
+  let parsed: Record<string, unknown> | undefined;
+  try {
+    parsed = record(JSON.parse(json));
+  } catch {
+    return undefined;
+  }
+  const match = typeof parsed?.majorMinorPatch === "string" ? VERSION.exec(parsed.majorMinorPatch) : null;
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+}
+
+/** Whether a release is inside `VETTED_INGRESS_TAILSCALE`. */
+export function ingressTailscaleVetted(version: readonly [number, number, number]): boolean {
+  const { minimum, line } = VETTED_INGRESS_TAILSCALE;
+  if (version[0] !== line[0] || version[1] !== line[1]) return false;
+  for (let i = 0; i < 3; i++) if (version[i] !== minimum[i]) return version[i]! > minimum[i]!;
+  return true;
+}
+
+/**
+ * Check the host's Tailscale client before the ingress listener is enabled. Never throws; an
+ * absent client, unreadable output or a release outside the vetted range all refuse.
+ */
+export async function checkIngressTailscale(options: ReadTailnetOptions = {}): Promise<IngressTailscaleCheck> {
+  const vetted = `${VETTED_INGRESS_TAILSCALE.minimum.join(".")} or a later ${VETTED_INGRESS_TAILSCALE.line.join(".")}.x release`;
+  const cli = options.cliPath ?? TAILSCALE_CLI[options.platform ?? process.platform];
+  if (!cli || !(options.exists ?? existsSync)(cli))
+    return { ok: false, reason: "absent", detail: "the Tailscale client is not installed at its standard path" };
+  let run: TailscaleRun;
+  try {
+    run = await (options.run ?? execRunner)(cli, ["version", "--json"]);
+  } catch {
+    run = { kind: "failed", reason: "spawn" };
+  }
+  const version = run.kind === "exited" && run.code === 0 ? parseTailscaleVersion(run.stdout) : undefined;
+  if (!version)
+    return { ok: false, reason: "unreadable", detail: `could not read the Tailscale version; needs ${vetted}` };
+  const text = version.join(".");
+  if (!ingressTailscaleVetted(version))
+    return {
+      ok: false,
+      reason: "unverified",
+      detail: `Tailscale ${text} is not vetted for the tailnet ingress; needs ${vetted}`,
+    };
+  return { ok: true, version: text };
+}
+
+/**
+ * The one root command that points `tailscale serve` at the ingress socket: HTTPS on 443, a
+ * single mount (`/`, so no other mount's capabilities can apply), in the background so it
+ * survives restarts. ORCA prints it; the owner (or a setup step that already runs as root)
+ * runs it. ORCA never edits tailnet policy.
+ */
+export function tailscaleServeArgs(socketPath: string, appCapability?: string): string[] {
+  return [
+    "serve",
+    "--bg",
+    "--https=443",
+    ...(appCapability ? [`--accept-app-caps=${appCapability}`] : []),
+    `unix:${socketPath}`,
+  ];
 }
