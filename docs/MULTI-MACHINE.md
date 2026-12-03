@@ -412,8 +412,7 @@ Config says why: remove or rename it to add the installed one. Review, save and
 apply it as with any other change (#1235).
 
 > **Coming.** Showing which agents are installed and signed in on each machine in Machines
-> (#1236), and copying workflow files from this workspace to the host (#1235). Until then, use
-> `orca-cli remote agent status` and add workflows to the server's `orca.config.yaml` yourself.
+> (#1236). Until then, use `orca-cli remote agent status`.
 
 ### Delegating to it, and pools
 
