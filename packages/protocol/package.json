@@ -42,6 +42,10 @@
       "types": "./dist/server-agents.d.ts",
       "import": "./dist/server-agents.js"
     },
+    "./host-setup": {
+      "types": "./dist/host-setup.d.ts",
+      "import": "./dist/host-setup.js"
+    },
     "./tailnet": {
       "types": "./dist/tailnet.d.ts",
       "import": "./dist/tailnet.js"

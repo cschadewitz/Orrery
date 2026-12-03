@@ -24,6 +24,7 @@
       "@orca/protocol/update-handoff": ["./packages/protocol/src/update-handoff.ts"],
       "@orca/protocol/remote-access": ["./packages/protocol/src/remote-access.ts"],
       "@orca/protocol/server-setup": ["./packages/protocol/src/server-setup.ts"],
+      "@orca/protocol/host-setup": ["./packages/protocol/src/host-setup.ts"],
       "@orca/protocol/tailnet": ["./packages/protocol/src/tailnet.ts"],
       "@orca/protocol/server-courier": ["./packages/protocol/src/server-courier.ts"],
       "@orca/protocol/server-repository": ["./packages/protocol/src/server-repository.ts"],

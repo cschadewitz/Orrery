@@ -248,6 +248,36 @@ orca-cli remote add you@build-1 --tailnet --push-bundle --confirm CODE   # host 
 orca-cli remote enroll build-1 --tailnet                  # a remotes[] entry whose host is build-1 (setup 4)
 ```
 
+**All of it in one command (#1233).** In your workspace, the same `remote add` carries on after
+the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) adds the machine
+to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in place (comments
+kept, no YAML to copy), and enrolls it as a delegation worker with the host keys you just
+confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` installs that agent and
+signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
+own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config and
+applies them on its daemon, with the same plans as the app's Config surface: over the pinned ssh,
+the server's CLI issues a credential for this one change (`config.read` and `config.write` only,
+expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
+confirmed, the command says so with the expiry and exits 1. A workspace or agent entry you wrote
+yourself is left as it is, with the reason, and the command exits 2. When the server's saved
+configuration is not the one its daemon runs (a change saved and not applied, or one that waits
+for a restart), nothing is written and the command says which: it never applies other saved
+changes along with its own.
+
+```sh
+orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex                 # inspect
+orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex --confirm CODE  # everything
+```
+
+Each step that finishes is recorded under `~/.local/state/orca/host-setup/` (or
+`$XDG_STATE_HOME`), bound to the machine's node ID, the account, the directory and the host keys
+you confirmed. Run the same command again after an interruption and it carries on after the last
+finished step, without asking you to confirm again; if the machine now presents another key,
+account or directory, nothing recorded is reused and the command stops until you check it and
+pass `--restart`. Enrollment waits (exit 4) until an agent delegates to the machine, through
+`pool:` or `profile:`; add one and run the command again. The config edit names the machine
+`remotes[]` and a running daemon uses it once the configuration is applied.
+
 **In the desktop app:** Connect to a daemon → **Add a machine…** lists the machines on your
 tailnet. Pick one, enter the account to log in as (`you@`), and save: the app checks the machine,
 shows the host keys your tailnet advertises for it, and sets it up once you confirm, carrying the
