@@ -50,6 +50,7 @@ import {
   type MachinePresence,
 } from "./machine-model.js";
 import { ownerText, progressText, waitText } from "../runs/board/board-model.js";
+import { showAddMachine } from "../daemon-connection/intent.js";
 import "./machines.css";
 
 export interface MachinesSurfaceProps {
@@ -154,6 +155,12 @@ function Machines({
         >
           Watch a machine…
         </Menu>
+        {bridge.profiles?.setUpServer && bridge.profiles.inspectServer && (
+          // A new machine (#1233): the connection dialog's Add a machine, then its next steps.
+          <Button size="sm" onClick={() => showAddMachine(bridge)}>
+            Add a machine…
+          </Button>
+        )}
       </div>
       {problem !== undefined && (
         <div className={`orca-banner ${textClass("caption")}`} role="alert">
