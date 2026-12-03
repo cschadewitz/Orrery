@@ -24,6 +24,9 @@
  *   the answer given through ORCA's live answer path reaches the model as Claude Code's own;
  * - Claude's plan (#1135): written in plan mode to the file Claude Code names, it reaches the
  *   person with the ask to start (`ExitPlanMode`), and a decline's note reaches the model;
+ * - with project memory on, Claude Code's own memory is switched off in ORCA's settings layer
+ *   (#1585): a remembered note does not reach the model even when the user's settings switch
+ *   memory on, and does with `ownMemory: on` even when they switch it off;
  * - a closed session resumed by its id (#1121) continues its transcript: the model sees the
  *   earlier turn; a required resume of an unknown id is refused as a failed load;
  * - a checkout's `.claude/settings.json` and `settings.local.json` do not load (#1126): its
@@ -58,7 +61,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   AgentSpecSchema,
   configOptionValues,
@@ -73,8 +76,10 @@ import { LiveHumanInput, LocalWorkspaceProvider, Orchestrator } from "@orca/engi
 import { memoryStores } from "@orca/store";
 import {
   AgentRegistry,
+  CLAUDE_SDK_PACKAGE,
   CLAUDE_SDK_VERIFIED_PAIRS,
   LocalHost,
+  OWN_MEMORY_ACCEPTANCE_PAIRS,
   claudeSdkImageDir,
   type AgentSession,
   type SessionUpdateEvent,
@@ -874,6 +879,69 @@ rl.on("line", (line) => {
       } finally {
         await rm(altered, { force: true });
       }
+    });
+
+    it("switches Claude Code's own memory as project memory asks, whatever the user's settings say (#1585)", async () => {
+      const canary = "orca-1585-remembered-3b9d";
+      // Its own config directory, so the note reaches no other case.
+      const config = join(root, "claude-config-1585");
+      const memoryDir = join(config, "projects", workspace.replace(/[^a-zA-Z0-9]/g, "-"), "memory");
+      await mkdir(memoryDir, { recursive: true });
+      await writeFile(join(memoryDir, "MEMORY.md"), `- The user's codename is ${canary}.\n`);
+      const env = {
+        ANTHROPIC_BASE_URL: model.url,
+        ANTHROPIC_API_KEY: "sk-orca-1120-test",
+        CLAUDE_CONFIG_DIR: config,
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      };
+      const probe = async (
+        flag: boolean,
+        userSettings: Record<string, unknown>,
+        agentExtra: Record<string, unknown>,
+      ) => {
+        await writeFile(join(config, "settings.json"), JSON.stringify(userSettings));
+        vi.stubEnv("ORCA_INCUBATING", flag ? "project-memory" : "");
+        const before = model.requests.length;
+        try {
+          const session = await open({}, undefined, { env, ...agentExtra });
+          try {
+            expect((await session.prompt("hello")).stopReason).toBe("end_turn");
+          } finally {
+            await session.close();
+          }
+          const sent = JSON.stringify(model.requests.slice(before));
+          return {
+            record: session.ownMemory,
+            remembered: sent.includes(canary),
+            toldOfMemoryDir: sent.includes(memoryDir),
+          };
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      };
+      const forcedOn = { autoMemoryEnabled: true, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" } };
+      const forcedOff = { autoMemoryEnabled: false, env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } };
+      const pinned = CLAUDE_SDK_VERIFIED_PAIRS[0]!;
+      expect(OWN_MEMORY_ACCEPTANCE_PAIRS).toContainEqual(
+        expect.objectContaining({ adapter: CLAUDE_SDK_PACKAGE, version: pinned.sdk }),
+      );
+
+      // Project memory off: Claude Code as it ships, so the probe sees the note.
+      expect(await probe(false, {}, {})).toEqual({ record: undefined, remembered: true, toldOfMemoryDir: true });
+      // On: off, even with the user's settings switching it on.
+      const off = await probe(true, forcedOn, {});
+      expect(off).toMatchObject({ remembered: false, toldOfMemoryDir: false });
+      expect(off.record).toEqual({
+        asked: "off",
+        switch: "claude-code-settings",
+        sent: "off",
+        effect: "unknown",
+        acceptanceCoveredAdapter: true,
+        agentInfo: { name: CLAUDE_SDK_PACKAGE, version: pinned.sdk },
+      });
+      // ownMemory: on keeps it on, even with the user's settings switching it off.
+      const on = await probe(true, forcedOff, { ownMemory: "on" });
+      expect(on).toMatchObject({ remembered: true, toldOfMemoryDir: true, record: { asked: "on", sent: "on" } });
     });
 
     it("cancels a turn, and close leaves no Claude Code behind", async () => {

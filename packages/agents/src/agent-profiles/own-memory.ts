@@ -6,7 +6,8 @@
  * `ownMemoryRecord` on the session's `agent.session.opened` event.
  *
  * Observed on the pinned pairs below with a scripted stand-in for the model
- * (`claude-own-memory-acceptance-1399.test.ts`, `codex-own-memory-acceptance-1399.test.ts`):
+ * (`claude-own-memory-acceptance-1399.test.ts`, `codex-own-memory-acceptance-1399.test.ts`, and
+ * for the Claude Agent SDK route `claude-sdk-acceptance-1120.test.ts`):
  *
  * - **Claude Code** (claude-agent-acp 0.109.1, Claude Code 2.1.330) keeps auto memory on by
  *   default, under its config directory per project, and puts that project's `MEMORY.md` in the
@@ -18,6 +19,8 @@
  *   The `--settings` layer outranks those three files and the agent's own environment, so the
  *   switch holds whatever they say, and whatever `claudeCode.settingSources` loads. Managed
  *   (policy) settings outrank it, and are an administrator's to set; ORCA does not read them.
+ *   On the Claude Agent SDK route (SDK 0.3.332, Claude Code 2.1.332) ORCA passes the same
+ *   settings in the SDK's `settings` option, which is that same `--settings` layer (#1585).
  * - **Codex** (codex-acp 2.9.0, Codex 0.171.0) ships its memories feature off; on, it puts the
  *   memory summary under its home (`memories_v2/memory_summary.md`) in every session's
  *   instructions. ORCA sets `features.memories` in the adapter's `CODEX_CONFIG`, which outranks
@@ -52,6 +55,8 @@ type AgentInfo = { name: string; version: string };
 export const OWN_MEMORY_ACCEPTANCE_PAIRS: readonly { adapter: string; version: string; runtime: string }[] = [
   { adapter: "@agentclientprotocol/claude-agent-acp", version: "0.109.1", runtime: "Claude Code 2.1.330" },
   { adapter: "@agentclientprotocol/codex-acp", version: "2.9.0", runtime: "Codex 0.171.0" },
+  // The Claude Agent SDK route (#1585): the SDK stands where the ACP route has its adapter.
+  { adapter: "@anthropic-ai/claude-agent-sdk", version: "0.3.332", runtime: "Claude Code 2.1.332" },
 ];
 
 /** The Claude Code settings that set its auto memory to `mode`, for the `--settings` layer. */
@@ -86,6 +91,13 @@ export function codexOwnMemoryConfig(base: string | undefined, mode: AgentOwnMem
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
+/**
+ * The name the Claude Agent SDK route records for itself: there is no adapter, so the SDK
+ * ORCA runs Claude Code through stands in its place, with its pinned version. That route sets
+ * the same `--settings` switch, in the SDK's `settings` option (#1585).
+ */
+export const CLAUDE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
 /** What `ownMemoryLaunch` hands the session factory. */
 export interface OwnMemoryLaunch {
@@ -154,7 +166,11 @@ export function ownMemoryRecord(
     ),
     ...info,
   });
-  if (agentInfo !== undefined && CLAUDE_ADAPTER_NAMES.includes(agentInfo.name)) return set("claude-code-settings");
+  if (
+    agentInfo !== undefined &&
+    (CLAUDE_ADAPTER_NAMES.includes(agentInfo.name) || agentInfo.name === CLAUDE_SDK_PACKAGE)
+  )
+    return set("claude-code-settings");
   if (agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name) && codexConfigSet)
     return set("codex-config");
   return { asked: mode, switch: "none", effect: "assumed-on", acceptanceCoveredAdapter: false, ...info };

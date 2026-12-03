@@ -51,6 +51,7 @@ import {
   OrcaError,
   silentLogger,
   systemClock,
+  type AgentOwnMemoryMode,
   type AgentSpec,
   type Clock,
   type HookTelemetryLine,
@@ -62,6 +63,8 @@ import { claudeSdkSettingOptions } from "../claude-code-options.js";
 import { contextRecoveryFailure, type PermissionInvocation, type SessionContinuity } from "../acp-session.js";
 import { redactError, redactingLogger } from "../secrets.js";
 import { redactSecretValues } from "@orca/core";
+import { CLAUDE_SDK_PACKAGE, claudeOwnMemorySettings, ownMemoryRecord } from "../agent-profiles/own-memory.js";
+import { CLAUDE_AGENT_SDK_VERSION } from "./attestation.js";
 import type { AgentHost } from "../host.js";
 import { createMcpRelay, type McpRelay, type RelayedMcpServer } from "../mcp-relay.js";
 import { ORCA_CLIENT_INFO } from "../acp-session.js";
@@ -139,6 +142,12 @@ export interface ClaudeSdkSessionOptions {
    * `askElicitation`. Absent, Claude's questions are refused unasked.
    */
   askElicitation?: ClaudeSdkPermissionBridgeOptions["askElicitation"];
+  /**
+   * Claude Code's auto memory under project memory (#1399, #1585): set to this in the settings
+   * layer ORCA passes (Claude Code's `--settings`), as on the ACP route, and recorded on the
+   * session (`ownMemory`). Absent (project memory off), Claude Code starts as it ships.
+   */
+  ownMemory?: AgentOwnMemoryMode | undefined;
   /** Each permission decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -486,6 +495,14 @@ async function openClaudeSdkProcess(
       abortController: abort,
       permissionMode: "default",
       ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths),
+      // The `--settings` layer outranks the user's, project and local settings files and the
+      // agent's environment, so what ORCA sets there holds whatever they say. A refused turn
+      // stays refused (#1135): no switch to another model, and, with no dialog kinds declared,
+      // no offer of one either. Claude Code's own memory follows `ownMemory` (`own-memory.ts`).
+      settings: {
+        ...CLAUDE_REFUSAL_SETTINGS,
+        ...(options.ownMemory ? claudeOwnMemorySettings(options.ownMemory) : {}),
+      },
       // Kept, so that a later session can continue it (#1121), as Claude Code does over ACP.
       persistSession: true,
       ...(resume ? { resume } : { sessionId: acpSessionId }),
@@ -496,9 +513,6 @@ async function openClaudeSdkProcess(
       strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       canUseTool,
-      // A refused turn stays refused (#1135): no switch to another model, and, with no dialog
-      // kinds declared, no offer of one either.
-      settings: { ...CLAUDE_REFUSAL_SETTINGS },
       hooks: { PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
       spawnClaudeCodeProcess: spawnClaude,
     },
@@ -848,6 +862,16 @@ async function openClaudeSdkProcess(
     terminated,
     promptCapabilities: { embeddedContext: false },
     ...(telemetry ? { hookTelemetry: telemetry } : {}),
+    // What was sent, never that it took effect; the SDK stands where the ACP route has its adapter.
+    ...(options.ownMemory
+      ? {
+          ownMemory: ownMemoryRecord(
+            options.ownMemory,
+            { name: CLAUDE_SDK_PACKAGE, version: CLAUDE_AGENT_SDK_VERSION },
+            false,
+          ),
+        }
+      : {}),
     get configOptions() {
       return configOptions;
     },
