@@ -83,7 +83,7 @@ const NOT_COVERED = [
   "known limitation: Codex's turn/interrupt ends the turn without always stopping a command it started; ORCA reports such a cancel as unconfirmed or not carried out and takes no further prompt (#1299; the shell-cancel case records one)",
   "not covered: ORCA's optional pre-tool hook on this route (#1161), whose runner keeps Codex's fail-open behaviour",
   "not covered: the judge; on this driver it advises on commands only",
-  "not covered: SSH hosts (#1166); the driver runs on ORCA's own machine only",
+  "not covered: SSH hosts; the acceptance workflow runs a separate SSH host case (#1166)",
   "not covered: a real model, which may make calls in shapes the stand-in does not",
 ];
 
