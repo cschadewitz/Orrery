@@ -31,8 +31,9 @@ session, such as Claude and Codex. The agents below are not offered them and ref
 | Cline CLI 3.0.75, the npm build for Linux x64 (pinned by SHA-256 per platform), on the daemon's own computer, with a config directory ORCA has inspected | **Yes** (installed) | **Yes, for the routes marked installed below** | No, after #706 | None: no Cline hook adapter |
 
 Claude Code through the Claude Agent SDK (`driver: claude-agent-sdk`, SDK 0.3.332 with Claude
-Code 2.1.332) is experimental and held on its feature branch until Anthropic's OK (#1132). It
-has an acceptance run against the real Claude Code with a scripted model
+Code 2.1.332) is an experimental feature, off by default: turn it on with
+`experimental: { claude-agent-sdk: true }` in `orca.config.yaml`. The integration is not
+officially approved by Anthropic and is used at your own risk (#1132). It has an acceptance run against the real Claude Code with a scripted model
 (`claude-sdk-acceptance.yml`), but no support level is claimed for it yet: that is #1128. It
 runs your own signed-in `claude` on the daemon's own computer or an SSH host, not on Windows
 (refused before anything starts; use the ACP route there), with your own Claude
