@@ -83,6 +83,13 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
+- **Codex's questions and MCP servers' forms reach a person** (#1170). Codex's
+  `request_user_input` and a form one of the agent's MCP servers asks for during a call are shown
+  as a question card, as on the ACP route ([agent questions](../agent-questions.md)). Where
+  somebody can be asked, ORCA turns Codex's question tool on outside Plan mode
+  (`features.default_mode_request_user_input`). A question that asks for a secret is never
+  shown, and a non-blocking question that is not answered in time (Codex's `autoResolutionMs`,
+  or two minutes) is answered with nothing. ORCA's rules and the judge never answer either.
 - **ORCA's own tools inside Codex** (#1173). Every step's session (not a review's) gives Codex
   two tools under the name `orca`, the same ones the Claude Agent SDK route offers (#1142):
   `orca.update_plan` replaces the plan the step shows, and `orca.report_deliverable` says on the

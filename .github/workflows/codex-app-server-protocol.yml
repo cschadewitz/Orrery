@@ -10,7 +10,8 @@
 # (#1159), through the approval policy Codex still supports (#1269), and with the session
 # factory's options and ORCA's files bound as it binds them (#1154), with Codex subagents under
 # the step (#1183), and through Codex's own code review in a read-only session that starts none
-# of the agent's MCP servers while an ordinary session does (#1176). It needs no account, key or secret. A weekly run sees a change
+# of the agent's MCP servers while an ordinary session does (#1176), and with Codex's questions
+# and an MCP server's form put to a person (#1170). It needs no account, key or secret. A weekly run sees a change
 # behind the pin.
 #
 # CODEX_VERSION is the version in CODEX_APP_SERVER_PINNED (packages/agents/src/
@@ -30,6 +31,7 @@ on:
       - packages/agents/src/codex-app-server-account.ts
       - packages/agents/src/codex-app-server-asks.ts
       - packages/agents/src/codex-app-server-mcp.ts
+      - packages/agents/src/codex-app-server-questions.ts
       - packages/agents/src/codex-app-server-orca-tools.ts
       - packages/agents/src/owned-fs-io.ts
       - packages/agents/src/codex-image.ts
@@ -50,6 +52,7 @@ on:
       - packages/cli/test/codex-app-server-mcp-real-1163.test.ts
       - packages/cli/test/codex-app-server-subagents-real-1183.test.ts
       - packages/cli/test/codex-app-server-review-real-1176.test.ts
+      - packages/cli/test/codex-app-server-questions-real-1170.test.ts
       - packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts
       - packages/cli/src/codex-app-server-factory.ts
       - packages/cli/test/codex-model-stand-in.ts
@@ -158,6 +161,7 @@ jobs:
             packages/cli/test/codex-app-server-mcp-real-1163.test.ts \
             packages/cli/test/codex-app-server-subagents-real-1183.test.ts \
             packages/cli/test/codex-app-server-review-real-1176.test.ts \
+            packages/cli/test/codex-app-server-questions-real-1170.test.ts \
             packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/protocol.json"
           # The suites skip their Codex tests without ORCA_CODEX_BIN; here every test has to have run.
