@@ -242,10 +242,18 @@ async function setup(opts: {
   const read = async <T>(file: string): Promise<T> => {
     for (let i = 0; i < 100; i++) {
       const text = await readFile(file, "utf8").catch(() => undefined);
-      if (text !== undefined) return JSON.parse(text) as T;
+      // The file can exist before its writer has finished it: a read that cannot parse it yet
+      // is "not there yet" too.
+      if (text !== undefined) {
+        try {
+          return JSON.parse(text) as T;
+        } catch {
+          // Not complete yet.
+        }
+      }
       await new Promise((r) => setTimeout(r, 50));
     }
-    throw new Error(`nothing was written to ${file}`);
+    throw new Error(`nothing complete was written to ${file}`);
   };
   return {
     open: async () => {
