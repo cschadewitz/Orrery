@@ -350,6 +350,8 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return updatesSummary(subject, 1);
     case "agent.permission":
       return `${subject} asked to ${event.payload.title}, ${event.payload.decision}`;
+    case "agent.memory.marked":
+      return `${subject} left a mark: ${event.payload.label}`;
     case "agent.fs.authorized":
       return `${subject} was authorized to ${event.payload.access} ${event.payload.display}, ${event.payload.decision}`;
     case "agent.fs.completed":

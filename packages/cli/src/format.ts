@@ -45,6 +45,8 @@ export function formatEvent(e: Pick<OrcaEvent, "at" | "runId"> & { type: string;
     }
     case "agent.permission":
       return `${t}     permission "${p.text("title")}" → ${p.text("decision")}`;
+    case "agent.memory.marked":
+      return `${t}     ✎ mark "${p.text("label")}"`;
     case "agent.fs.authorized":
       return `${t}     file ${p.text("access")} "${p.text("display")}" authorized (${p.text("decision")}, ${p.text("io")})`;
     case "agent.fs.completed":

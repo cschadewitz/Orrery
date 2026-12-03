@@ -12,7 +12,7 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults } from "@orca/core";
+import { admissionRetryFaults, releaseAssets } from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
@@ -31,7 +31,7 @@ import {
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { readFile, stat, realpath } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -221,6 +221,8 @@ export interface OrcaApp {
    * behalf, such as enrolling a remote (#1206), require it to be still held.
    */
   firstRunWriter?: FirstRunWriterHold | undefined;
+  /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
+  remoteCapacity?: RemoteCapacity | undefined;
 }
 
 export async function findConfig(cwd: string): Promise<string | undefined> {
@@ -1207,6 +1209,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   return {
     config,
     generations,
+    remoteCapacity,
     submissionAuthority: submission?.authority,
     retryClaims,
     retryClaimStore,
@@ -1319,16 +1322,5 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
-/** Resolve shipped paths once; a running process never follows the moving release pointer. */
-export async function releaseAssets(
-  config: Pick<OrcaConfig, "templates" | "workflows">,
-): Promise<Pick<OrcaConfig, "templates" | "workflows">> {
-  const release = process.env.ORCA_RELEASE ? await realpath(process.env.ORCA_RELEASE) : undefined;
-  const paths = (items: string[]) =>
-    items.map((path) => {
-      if (!path.includes("${ORCA_RELEASE}")) return path;
-      if (!release) throw new Error("ORCA_RELEASE must name a concrete managed release");
-      return path.replaceAll("${ORCA_RELEASE}", release);
-    });
-  return { templates: paths(config.templates), workflows: paths(config.workflows) };
-}
+/** Shipped asset paths, resolved against the concrete release; shared with the daemon (`@orca/core`). */
+export { releaseAssets };

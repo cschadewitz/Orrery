@@ -25,6 +25,7 @@ export * from "./notifications.js";
 export * from "./subscriptions.js";
 export * from "./socket.js";
 export * from "./server.js";
+export { prepareIngressSocket, type IngressSocketChecks } from "./tailnet-ingress.js";
 export * from "./auth/index.js";
 export * from "./workflow-inputs.js";
 
@@ -38,6 +39,7 @@ export * from "./execution-runtime.js";
 
 export * from "./admission-retry.js";
 export * from "./memory-people.js";
+export * from "./memory-model.js";
 
 export * from "./revision-input.js";
 
