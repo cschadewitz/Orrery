@@ -23,6 +23,7 @@ import {
   type LiveControlScope,
   type LiveSessionControl,
   type LiveSessionControls,
+  type LiveSessionDiagnostics,
   type ClaudeSdkSessionOptions,
   type FileCheckpoints,
   type FileEditObservation,
@@ -710,7 +711,7 @@ function inertLive(over: { refuseMode?: boolean } = {}) {
   const applied: LiveSessionControl[] = [];
   const controls: LiveSessionControls = {
     kinds: ["model", "permission-mode", "mcp-enabled"],
-    diagnostics: vi.fn(async () => ({
+    diagnostics: vi.fn(async (): Promise<LiveSessionDiagnostics> => ({
       model: settings.model,
       permissionMode: settings.mode,
       permissionModes: ["default", "plan"],
