@@ -136,6 +136,13 @@ describe("the factory's Codex app-server options", () => {
       sandbox: "read-only",
     });
     expect(codexAppServerSessionOptions(base({ readOnly: false }), "1.2.3").thread).toEqual(CODEX_FACTORY_THREAD);
+    // A review session starts no MCP server; an ordinary one keeps the agent's.
+    const servers = [{ name: "m", command: "m", args: [], env: { K: { secret: "s" } } }];
+    const withServers = agent({ mcpServers: servers });
+    expect(
+      codexAppServerSessionOptions(base({ agent: withServers, readOnly: true }), "1.2.3").agent.mcpServers,
+    ).toEqual([]);
+    expect(codexAppServerSessionOptions(base({ agent: withServers }), "1.2.3").agent.mcpServers).toEqual(servers);
     // The shared policy is not changed by a read-only session.
     expect(CODEX_FACTORY_THREAD.sandbox).toBe("workspace-write");
   });

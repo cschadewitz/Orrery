@@ -826,8 +826,11 @@ fix:
   `completion.mode: turn-end`.
 - Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one. On any
   other agent the step fails with `NOT_SUPPORTED` before anything runs.
-- The review cannot write: Codex's sandbox is read-only, and any ask to go beyond it is declined
-  without asking anyone, whatever the agent's policy says.
+- Codex's sandbox for the review is read-only for the workspace: a command that writes there
+  fails, and any ask to go beyond the sandbox is declined without asking anyone, whatever the
+  agent's policy says. It does not limit what the review reads, or what it writes up.
+- The review session starts none of the agent's MCP servers, and reads none of the secrets only
+  they use. An ordinary step of the same agent still gets them.
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
 

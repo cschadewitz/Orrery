@@ -4,22 +4,42 @@
  * workspace with an uncommitted change is reviewed in a session opened read-only:
  *
  * - the review runs through `review/start`, and its findings come back as the turn's answer;
+ * - the agent's MCP servers are not started for a review session, while an ordinary session of
+ *   the same agent starts them; a read-only session that names one is refused;
  * - what the reviewing model tries to write is not written: inside the sandbox the read-only
  *   thread refuses it, and Codex 0.171.0 runs its review with no approvals, so an escalation is
  *   rejected before any ask (one that did reach ORCA would be declined, whatever the policy).
  */
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, vi } from "vitest";
 import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, openCodexAppServerSession } from "@orca/agents";
+import { LocalHost, openCodexAppServerSession, type OpenSessionOptions } from "@orca/agents";
+import { codexAppServerSessionOptions } from "../src/codex-app-server-factory.js";
 import { modelStandIn, type ModelStandIn } from "./codex-model-stand-in.js";
 
 const CODEX = process.env.ORCA_CODEX_BIN;
 const run = promisify(execFile);
+
+/**
+ * An inert stdio MCP server: it offers no tool and does nothing but record, in the file its
+ * argument names, that it was started.
+ */
+const INERT_SERVER = `import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+appendFileSync(process.argv[2], "started\\n");
+const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+createInterface({ input: process.stdin }).on("line", (l) => {
+  const m = JSON.parse(l);
+  if (m.method === "initialize")
+    out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "inert", version: "1" } } });
+  else if (m.method === "tools/list") out({ jsonrpc: "2.0", id: m.id, result: { tools: [] } });
+  else if (m.id !== undefined) out({ jsonrpc: "2.0", id: m.id, result: {} });
+});
+`;
 
 describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinned Codex", () => {
   let model: ModelStandIn;
@@ -138,6 +158,74 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
     const first = model.requests[0]!;
     expect(first).toContain("Review the current code changes (staged, unstaged, and untracked files)");
     expect(first).toContain('<entry access=\\"read\\"><special>:root</special></entry>');
+  });
+
+  it("starts the agent's MCP server for an ordinary session, and never for a review session (factory)", async () => {
+    const server = join(root, "inert-mcp.mjs");
+    const started = join(root, "started.txt");
+    await writeFile(server, INERT_SERVER);
+    const options = (readOnly: boolean): OpenSessionOptions => ({
+      host: new LocalHost({ id: "local", type: "local" }),
+      agent: AgentSpecSchema.parse({
+        id: "codex",
+        command: CODEX,
+        driver: "codex-app-server",
+        env: {
+          CODEX_HOME: codexHome,
+          ORCA_1176_KEY: "sk-orca-1176-test",
+          NO_PROXY: "127.0.0.1",
+          no_proxy: "127.0.0.1",
+        },
+        mcpServers: [{ name: "inert", command: process.execPath, args: [server, started] }],
+      }),
+      cwd: workspace,
+      logger: silentLogger,
+      ...(readOnly ? { readOnly: true } : {}),
+    });
+    const lines = () =>
+      access(started).then(
+        () => readFile(started, "utf8"),
+        () => "",
+      );
+    // A review session, as the factory opens one: the server is left out, and never starts.
+    model.finalText = "No findings.";
+    const review = await openCodexAppServerSession(codexAppServerSessionOptions(options(true), "0.0.0-test"));
+    try {
+      const turn = await review.prompt("", { review: { type: "uncommittedChanges" }, timeoutMs: 90_000 });
+      expect(turn.finalAnswer).toBe("No findings.");
+    } finally {
+      await review.close();
+    }
+    expect(await lines()).toBe("");
+    // An ordinary session of the same agent starts it.
+    const ordinary = await openCodexAppServerSession(codexAppServerSessionOptions(options(false), "0.0.0-test"));
+    try {
+      await vi.waitFor(async () => expect(await lines()).toContain("started"), { timeout: 30_000 });
+    } finally {
+      await ordinary.close();
+    }
+  });
+
+  it("refuses a read-only session that names an MCP server, before anything starts (driver)", async () => {
+    const server = join(root, "inert-mcp.mjs");
+    const started = join(root, "started.txt");
+    await writeFile(server, INERT_SERVER);
+    await expect(
+      openCodexAppServerSession({
+        host: new LocalHost({ id: "local", type: "local" }),
+        agent: AgentSpecSchema.parse({
+          id: "codex",
+          command: CODEX,
+          driver: "codex-app-server",
+          env: { CODEX_HOME: codexHome, ORCA_1176_KEY: "sk-orca-1176-test" },
+          mcpServers: [{ name: "inert", command: process.execPath, args: [server, started] }],
+        }),
+        cwd: workspace,
+        thread: { approvalPolicy: "on-request", sandbox: "read-only" },
+        logger: silentLogger,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-read-only-mcp" } });
+    expect(await exists(started)).toBe(false);
   });
 
   it("refuses a review in a session that can write, before Codex is asked", async () => {

@@ -1042,6 +1042,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   if (!Object.values(CODEX_VERIFIED_IMAGES).some((images) => images[imageTarget] !== undefined))
     throw codexImageRefusal(agent.id, imageTarget, `ORCA has no verified Codex build for ${imageTarget}`);
 
+  // A read-only session runs a code review (#1176): no MCP server is started for it, since
+  // neither Codex's sandbox nor an ask covers what a server or its tools do. A session that
+  // names any is refused here, before a secret is read or anything starts.
+  if (opts.thread.sandbox === "read-only" && agent.mcpServers.length > 0)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: a read-only Codex app-server session starts no MCP server, and this one names ${agent.mcpServers.length}`,
+      { agentId: agent.id, reason: "codex-read-only-mcp" },
+    );
   const secretPlan = planSessionSecrets(opts.host, agent, opts.secrets);
   // Codex's PATH decides which bubblewrap it runs (#1286): ORCA checks the PATH it starts
   // Codex with, so no secret may set it. Refused before any value is read.
