@@ -1314,6 +1314,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       `agent ${agent.id}: a Codex app-server session needs the approval policy on-request (Codex no longer supports untrusted) and a sandbox (read-only or workspace-write)`,
       { agentId: agent.id },
     );
+  // Codex 0.171.0's thread/fork takes no `environments`, so a fork could not be bound to ORCA's
+  // gate (#1171): on the exec gate route a fork is refused before anything starts.
+  if (opts.fork && opts.executor)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${agent.id}: a fork is not supported on the exec gate route, since Codex cannot be told to fork onto ORCA's gate`,
+      { agentId: agent.id, reason: "codex-gate-fork" },
+    );
   if (opts.fork) {
     const refusal = codexForkRefusal(agent.id, { cwd: opts.cwd, resumeThreadId: opts.resumeThreadId, fork: opts.fork });
     if (refusal) throw refusal;

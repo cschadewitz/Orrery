@@ -428,6 +428,14 @@ describe("a session on the gate", () => {
     expect(s.spawned).not.toHaveBeenCalled();
   });
 
+  it("refuses a fork (#1175): thread/fork cannot name the gate's environment", async () => {
+    const s = scriptedHost(BASE);
+    await expect(open(s.host, { fork: { sessionId: "thr_src", at: "turn_1" } } as never)).rejects.toMatchObject({
+      details: { reason: "codex-gate-fork" },
+    });
+    expect(s.spawned).not.toHaveBeenCalled();
+  });
+
   it("refuses the route on an SSH host (#1166): the gate listens on this machine's loopback", async () => {
     const ssh = new SshHost(
       HostSpecSchema.parse({
