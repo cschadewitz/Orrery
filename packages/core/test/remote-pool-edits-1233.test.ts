@@ -59,6 +59,16 @@ describe("withRemote (#1233 step 6)", () => {
     });
   });
 
+  it("never takes an entry with another credential for the machine being added", () => {
+    const plan = withRemote({ remotes: [{ ...remote, credentialFile: "auth/narrow.token" }] }, remote, "builders");
+    expect(plan).toMatchObject({ kind: "conflict", reason: expect.stringContaining("already points somewhere else") });
+    expect(
+      withRemote({ remotes: [{ ...remote, credentialFile: "a.token" }] }, { ...remote, credentialFile: "a.token" }),
+    ).toEqual({
+      kind: "current",
+    });
+  });
+
   it("never rewrites an entry that says something else", () => {
     const plan = withRemote({ remotes: [{ ...remote, destination: "ci@elsewhere" }] }, remote);
     expect(plan.kind).toBe("conflict");
@@ -80,6 +90,8 @@ describe("remoteIdFor", () => {
     expect(remoteIdFor("ci@Build_1.example.ts.net", new Set())).toBe("build-1");
     expect(remoteIdFor("build-1.example.ts.net", new Set(["build-1"]))).toBe("build-1-2");
     expect(remoteIdFor("---", new Set())).toBe("remote");
+    expect(remoteIdFor(`${"-".repeat(50_000)}x`, new Set())).toBe("x");
+    expect(remoteIdFor("-build-", new Set())).toBe("build");
   });
 });
 

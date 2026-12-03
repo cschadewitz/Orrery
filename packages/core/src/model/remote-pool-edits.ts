@@ -30,7 +30,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
 /** The connection fields that make two entries the same machine: everything but the name. */
-const SAME_MACHINE = ["destination", "sshPort", "identityFile", "remotePort", "serverCommand", "serverConfig"] as const;
+const SAME_MACHINE = [
+  "destination",
+  "sshPort",
+  "identityFile",
+  "remotePort",
+  "serverCommand",
+  "serverConfig",
+  // Which credential delegation sends there: another file is another credential, with its own
+  // scope, so an entry naming one is never taken for the machine being added (#1634 review).
+  "credentialFile",
+] as const;
 
 function sameMachine(written: Record<string, unknown>, wanted: RemoteDaemonSpec): boolean {
   // A missing remotePort is the default port, 6722, on either side.
@@ -116,12 +126,16 @@ export function withRemote(document: unknown, remote: RemoteDaemonSpec, poolId?:
  */
 export function remoteIdFor(name: string, taken: ReadonlySet<string>): string {
   const label = name.slice(name.lastIndexOf("@") + 1).split(".")[0] ?? "";
-  const base =
-    label
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 56) || "remote";
+  // Dashes trimmed by hand: a `/^-+|-+$/` regex is polynomial on a long run of them.
+  const dashed = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 56);
+  let from = 0;
+  let to = dashed.length;
+  while (from < to && dashed[from] === "-") from += 1;
+  while (to > from && dashed[to - 1] === "-") to -= 1;
+  const base = dashed.slice(from, to) || "remote";
   const start = /^[a-z0-9]/.test(base) ? base : `r-${base}`;
   let id = start;
   for (let n = 2; taken.has(id); n++) id = `${start}-${n}`;
