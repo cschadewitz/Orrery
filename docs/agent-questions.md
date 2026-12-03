@@ -81,8 +81,8 @@ The Claude Agent SDK driver and the Codex app-server route handle questions sepa
   mode only because ORCA turns it on, and only where somebody can be asked.
 - An MCP server's own form (`mcpServer/elicitation/request` in `form` mode, not Codex's ask
   about running a tool) is shown from one of the agent's configured servers only, in a live
-  turn, prefixed with the server's name, and only while a call of that server Codex started in
-  that turn still runs. A URL elicitation is declined.
+  turn, prefixed with the server's name, and only while the one call of that server Codex started in
+  that turn still runs. With no such call, or several running at once, it is declined. A URL elicitation is declined.
 - A person's answer counts only while its request is still open: the turn has not ended or been
   cancelled, Codex has not resolved the request itself (`serverRequest/resolved`), and, for a
   form, the server's call still runs. This is checked again in the same tick the answer is

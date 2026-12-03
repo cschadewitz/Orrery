@@ -4122,4 +4122,41 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
     await expect(session.prompt("go")).rejects.toMatchObject({ code: expect.stringMatching(/^AGENT_/) });
     await session.close().catch(() => undefined);
   });
+
+  it("declines, unasked, a form while several calls of its server run: which one asks is unknown", async () => {
+    const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
+    const second: Sent = {
+      notify: "item/started",
+      params: { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, id: "call_m2" } },
+    };
+    const c = sending([callStarted, second, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    await session.prompt("go");
+    expect(c.answers).toEqual([{ action: "decline", content: null, _meta: null }]);
+    expect(askElicitation).not.toHaveBeenCalled();
+    await session.close();
+  });
+
+  it("cancels a form whose own call ended though another call of its server now runs", async () => {
+    let answered!: () => void;
+    const release = new Promise<void>((r) => (answered = r));
+    const askElicitation = vi.fn(async () => {
+      await release;
+      return { action: "accept" as const, content: { colour: "blue" } };
+    });
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    // the form's own call ends, and another call of the same server starts
+    s.peer.notify("item/completed", callEnded.params);
+    s.peer.notify("item/started", { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, id: "call_m2" } });
+    await settle();
+    answered();
+    await turn;
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    await session.close();
+  });
 });

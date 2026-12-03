@@ -1800,9 +1800,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   /**
    * An MCP server's own form (#1170), from a server ORCA configured, put to a person in the
-   * live turn while a call of that server Codex started in that turn still runs: the form
-   * names no call, so it is bound to those calls, and the answer is given only while one of
-   * them runs. One ORCA does not show is declined, nobody asked; no answer is a cancel.
+   * live turn. The form names no call, so it is bound to the one call of that server Codex
+   * started in that turn and has not finished: with none, or several (which one asks is
+   * unknown), it is declined unasked, and the answer is given only while that very call runs.
+   * One ORCA does not show is declined, nobody asked; no answer is a cancel.
    */
   const answerMcpForm = async (c: Connection, params: unknown, withdrawn: AbortSignal): Promise<unknown> => {
     const call = codexMcpForm(params, mcpNames);
@@ -1820,14 +1821,18 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const calls = turn
       ? [...turn.mcpCalls.entries()].filter(([, m]) => m.turnId === call.turnId && m.server === call.serverName)
       : [];
-    if (calls.length === 0) {
+    if (calls.length !== 1) {
       done("refused", title);
-      logger.warn("an MCP server asked for a form outside any call of its own; it is declined", {
-        server: call.serverName,
-      });
+      logger.warn(
+        calls.length === 0
+          ? "an MCP server asked for a form outside any call of its own; it is declined"
+          : "an MCP server asked for a form while several of its calls run; which one asks is unknown, so it is declined",
+        { server: call.serverName },
+      );
       return codexMcpFormResponse("decline");
     }
-    const bound = () => active === turn && calls.some(([key, m]) => turn!.mcpCalls.get(key) === m);
+    const [key, source] = calls[0]!;
+    const bound = () => active === turn && turn!.mcpCalls.get(key) === source;
     const { answer, why, valid } = await askForm(c, call.threadId, call.turnId, call.form, {}, withdrawn, bound);
     done(why, title);
     const cancel = codexMcpFormResponse(undefined);
