@@ -87,6 +87,24 @@ import {
 import { readOrcaVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 import { remoteEnrollCommand } from "./remote-enroll.js";
+import {
+  hostSetupBinding,
+  hostSetupDone,
+  markHostSetupStep,
+  newHostSetupJournal,
+  resumeHostSetup,
+  type HostSetupBinding,
+  type HostSetupJournal,
+} from "@orca/protocol/host-setup";
+import {
+  continueHostSetup,
+  dropHostSetupJournal,
+  hostSetupJournalFile,
+  hostSetupPlan,
+  hostSetupRequested,
+  readHostSetupJournal,
+  writeHostSetupJournal,
+} from "./remote-setup.js";
 
 const ORCA_VERSION = readOrcaVersion();
 
@@ -131,6 +149,10 @@ export async function remoteCommand(
     cacheDir?: string;
     /** Test seam for `push-repo`: git on this computer. */
     git?: LocalGit;
+    /** Test seams for the zero-touch setup's journal (#1233). */
+    stateDir?: string;
+    now?: () => string;
+    enroll?: (ctx: CommandContext, id: string, keys: readonly string[]) => Promise<number>;
   } = {},
 ): Promise<number> {
   // `orca remote enroll <id>` (#883): delegation's one-time trust step for a configured remote.
@@ -142,7 +164,7 @@ export async function remoteCommand(
   if (sub !== "add" || !destination || extra.length)
     throw new OrcaError(
       "CONFIG_INVALID",
-      "usage: orca remote add [user@]host [--tailnet] [--ssh-port N] [--identity FILE] [--port N] [--push-bundle] [--confirm CODE], orca remote push-repo [user@]host [--tailnet] [--repo DIR] [--name NAME] [--ref REF]..., orca remote agent install|status|login [user@]host [--tailnet] [--agent ID], orca remote windows-ssh, or orca remote enroll <id> [--host-key SHA256:... | --tailnet]",
+      "usage: orca remote add [user@]host [--tailnet] [--ssh-port N] [--identity FILE] [--port N] [--push-bundle] [--confirm CODE] [--join] [--pool ID] [--remote-id ID] [--repo DIR] [--agent ID]... [--restart], orca remote push-repo [user@]host [--tailnet] [--repo DIR] [--name NAME] [--ref REF]..., orca remote agent install|status|login [user@]host [--tailnet] [--agent ID], orca remote windows-ssh, or orca remote enroll <id> [--host-key SHA256:... | --tailnet]",
     );
   const scripts = deps.scripts ?? setupScripts();
   if (!scripts)
@@ -177,6 +199,44 @@ export async function remoteCommand(
   }
   const { account, root, current } = found.inspected;
   const { os } = discovery;
+
+  // The zero-touch setup (#1233): a journal per tailnet node, bound to what was confirmed.
+  const plan = hostSetupPlan(ctx);
+  if (hostSetupRequested(plan) && (!peer || os === "windows")) {
+    dropDiscovery(discovery);
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      "--join, --pool, --remote-id, --repo and --agent continue the setup of a Linux machine named with --tailnet.",
+    );
+  }
+  const binding: HostSetupBinding | undefined = peer
+    ? hostSetupBinding({ node: peer.nodeId, account, root, fingerprints: keyFingerprints(discovery.keys).server })
+    : undefined;
+  const journalFile = peer ? hostSetupJournalFile(peer.nodeId, deps.stateDir) : undefined;
+  if (journalFile && ctx.flags.restart === true) dropHostSetupJournal(journalFile);
+  const resumed = binding && journalFile ? resumeHostSetup(readHostSetupJournal(journalFile), binding) : undefined;
+  if (resumed?.kind === "refused") {
+    dropDiscovery(discovery);
+    ctx.err(
+      `${resumed.reason} If ${destination} was rebuilt or reinstalled, check it, then run again with --restart to set it up from the start.`,
+    );
+    return 2;
+  }
+  const earlier = resumed?.kind === "resume" ? resumed.journal : undefined;
+  const steps = {
+    pushRepo: (c: CommandContext) => pushRepoCommand(c, destination, deps),
+    agent: (c: CommandContext, action: "install" | "login") => agentCommand(c, action, destination, deps),
+    signsIn: (id: string) => hostAgent(id).signIn !== "yourself",
+    ...(deps.now ? { now: deps.now } : {}),
+    ...(deps.enroll ? { enroll: deps.enroll } : {}),
+  };
+  // Installed before on exactly these keys, account and directory: carry on from there, without
+  // asking again for what was confirmed then.
+  if (earlier && hostSetupDone(earlier, "install") && confirm === undefined && hostSetupRequested(plan)) {
+    dropDiscovery(discovery);
+    ctx.err(`${destination} was set up before with the host keys and account shown above; carrying on from there.`);
+    return continueHostSetup(ctx, { profile, journal: earlier, journalFile: journalFile!, plan, steps });
+  }
   const code = confirmationCode({
     profile,
     keys: discovery.keys,
@@ -276,7 +336,13 @@ export async function remoteCommand(
   } finally {
     await tunnel.close();
   }
-  return finish(ctx, destination, outcome, os);
+  const finished = finish(ctx, destination, outcome, os);
+  if (finished !== 0 || outcome.kind !== "ready" || !binding || !journalFile || !peer) return finished;
+  let journal: HostSetupJournal = earlier ?? newHostSetupJournal(binding, peer.dnsName);
+  journal = markHostSetupStep(journal, "install", (deps.now ?? (() => new Date().toISOString()))());
+  writeHostSetupJournal(journalFile, journal);
+  if (!hostSetupRequested(plan)) return finished;
+  return continueHostSetup(ctx, { profile, journal, journalFile, plan, steps });
 }
 
 type RemoteDeps = NonNullable<Parameters<typeof remoteCommand>[1]>;
@@ -329,7 +395,7 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
  * credentials; it fetches from a bundle this computer carries. Prints the workspace settings
  * that point the server's daemon at the checkout.
  */
-async function pushRepoCommand(ctx: CommandContext, destination: string, deps: RemoteDeps): Promise<number> {
+export async function pushRepoCommand(ctx: CommandContext, destination: string, deps: RemoteDeps): Promise<number> {
   if (!tailnetEnabled(deps.tailnet?.features))
     throw new OrcaError("CONFIG_INVALID", "orca remote push-repo is not available in this build.");
   const repoFlag = ctx.flags.repo;
@@ -403,7 +469,7 @@ async function pushRepoCommand(ctx: CommandContext, destination: string, deps: R
  * Claude Code is never signed in by ORCA: the person runs its own sign-in on the server, with
  * the command `install` and `status` print.
  */
-async function agentCommand(ctx: CommandContext, action: string, destination: string, deps: RemoteDeps) {
+export async function agentCommand(ctx: CommandContext, action: string, destination: string, deps: RemoteDeps) {
   if (!tailnetEnabled(deps.tailnet?.features))
     throw new OrcaError("CONFIG_INVALID", "orca remote agent is not available in this build.");
   if (!["install", "status", "login"].includes(action))
