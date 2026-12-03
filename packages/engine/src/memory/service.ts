@@ -184,6 +184,12 @@ export interface MemoryPromotionResult {
   stopped?: string;
 }
 
+/**
+ * What a digest says when it cannot tell which notes to suggest pinning (#1404 part 2). One
+ * stable sentence: the error behind it can name daemon-local paths, so it never leaves the daemon.
+ */
+export const MEMORY_SUGGESTIONS_UNKNOWN = "the memory read counters could not be read";
+
 /** A note offered to a person to pin (#1404 part 2), with why and the counts behind it. */
 export interface MemoryPinSuggestionView {
   readonly entry: MemoryEntry;
@@ -519,12 +525,14 @@ export class MemoryService {
    * The notes that qualify for the pinned core but are a person's to pin (#1404 part 2), as
    * `actor`'s person would be offered them now under `settings`: the same two passes the
    * promotion makes, planned and not applied. Only a person is offered any, since only a person
-   * pins. Counters that cannot be read are unknown: no suggestions, and `unknown` says why.
+   * pins. Counters that cannot be read are unknown: no suggestions, `unknown` says so in a
+   * stable sentence safe to show anyone who reads the digest, and `cause` keeps the detail (which
+   * can name daemon-local paths) for the daemon's own diagnostics only: never sent.
    */
   async pinSuggestions(
     actor: MutationActor,
     settings: MemoryPromotionSettings,
-  ): Promise<{ suggestions: MemoryPinSuggestionView[]; unknown?: string }> {
+  ): Promise<{ suggestions: MemoryPinSuggestionView[]; unknown?: string; cause?: string }> {
     this.open();
     const person = this.personOf(actor);
     if (person === undefined) return { suggestions: [] };
@@ -539,7 +547,11 @@ export class MemoryService {
         }
       }
     } catch (error) {
-      return { suggestions: [], unknown: error instanceof Error ? error.message : String(error) };
+      return {
+        suggestions: [],
+        unknown: MEMORY_SUGGESTIONS_UNKNOWN,
+        cause: error instanceof Error ? error.message : String(error),
+      };
     }
     return { suggestions };
   }

@@ -173,6 +173,7 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
                 reads: counts.reads,
                 confirmations: counts.confirmations,
               })),
+              // The stable sentence only: `offered.cause` can name daemon-local paths.
               ...(offered.unknown !== undefined ? { suggestionsUnknown: offered.unknown } : {}),
             }
           : {}),

@@ -292,7 +292,7 @@ is offered any, since only a person pins. Answer one with **Pin** (`orca memory 
 the policy again until later work confirms it once more. The decline is kept beside the journal
 with the read counters (when, and the note's confirmations then), never in the journal, so no
 entry changes; forgetting the note drops it. When the counters cannot be read the digest says
-so instead of suggesting anything. An older daemon that rewrites the counters file drops the
+so, in one fixed sentence that names no file, instead of suggesting anything. An older daemon that rewrites the counters file drops the
 declines it does not know, and the suggestions come back.
 
 Each move stays within its note's audience. The rules run twice: first over the shared notes

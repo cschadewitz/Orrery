@@ -119,10 +119,10 @@ describe("pin suggestions in Attention", () => {
   });
 
   it("says why when the daemon cannot tell what to suggest, and shows nothing when there is none", async () => {
-    mount(PINS, digestWith({ suggestions: [], suggestionsUnknown: "the memory read counters cannot be read" }));
+    mount(PINS, digestWith({ suggestions: [], suggestionsUnknown: "the memory read counters could not be read" }));
     expect(
       await within(await section()).findByText(
-        "Could not tell which notes to suggest pinning: the memory read counters cannot be read",
+        "Could not tell which notes to suggest pinning: the memory read counters could not be read",
       ),
     ).toBeTruthy();
     cleanup();

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { MEMORY_PROMOTION_DEFAULTS, repoIdentity, type MemoryEntry } from "@orca/core";
-import { MemoryService } from "@orca/engine";
+import { MEMORY_SUGGESTIONS_UNKNOWN, MemoryService } from "@orca/engine";
 import { MEMORY_CHANGED, MEMORY_METHODS, MEMORY_READ_METHODS, PROTOCOL_VERSION } from "@orca/protocol";
 import { memoryStores } from "@orca/store";
 import { ControlModel, memoryModel, memoryPeople, ReadModel, startDaemon, Subscription } from "@orca/daemon";
@@ -391,14 +391,16 @@ describe("admission's methods (#1403)", () => {
     expect(entry(await call(tokens.owner, "memory.get", { id: note.id }))).toEqual(before);
   });
 
-  it("says why it cannot suggest when the counters cannot be read", async () => {
+  it("says it cannot suggest when the counters cannot be read, in a sentence that names no daemon path", async () => {
     const { call, tokens, stores } = await setup();
-    vi.spyOn(stores.memory!.usage, "read").mockRejectedValue(new Error("the memory read counters cannot be read"));
+    const internal = "/srv/orca-internal-7f3a/store/memory/usage/ws.json";
+    vi.spyOn(stores.memory!.usage, "read").mockRejectedValue(
+      new Error(`the memory read counters in ${internal} cannot be read`),
+    );
     const digest = await call(tokens.owner, "memory.digest");
-    expect(digest.result).toMatchObject({
-      suggestions: [],
-      suggestionsUnknown: "the memory read counters cannot be read",
-    });
+    expect(digest.result).toMatchObject({ suggestions: [], suggestionsUnknown: MEMORY_SUGGESTIONS_UNKNOWN });
+    // Nothing of the daemon's own storage reaches the caller.
+    expect(JSON.stringify(digest)).not.toContain("orca-internal-7f3a");
   });
 
   it("undoes an admission the policy made, from the digest", async () => {

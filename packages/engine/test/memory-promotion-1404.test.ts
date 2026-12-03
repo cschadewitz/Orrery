@@ -16,7 +16,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileStores, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, memoryStores, type Stores } from "@orca/store";
-import { daemonOwnerPeople, MemoryService, type MemoryWrite } from "../src/index.js";
+import { daemonOwnerPeople, MEMORY_SUGGESTIONS_UNKNOWN, MemoryService, type MemoryWrite } from "../src/index.js";
 
 const WORKSPACE = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
 const OWNER = "local-owner";
@@ -394,9 +394,13 @@ describe("pin suggestions for a person (#1404 part 2)", () => {
   it("offers nothing on counters it cannot read, and says why", async () => {
     const { memory, dir } = await qualifying();
     await writeFile(join(dir!, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, `${WORKSPACE}.json`), "{damaged");
-    expect(await memory.pinSuggestions(owner, MEMORY_PROMOTION_DEFAULTS)).toEqual({
+    const offered = await memory.pinSuggestions(owner, MEMORY_PROMOTION_DEFAULTS);
+    // A stable sentence for anyone who reads the digest; the detail, with its path, stays here.
+    expect(offered).toEqual({
       suggestions: [],
-      unknown: expect.stringMatching(/read counters .* cannot be read/),
+      unknown: MEMORY_SUGGESTIONS_UNKNOWN,
+      cause: expect.stringContaining(dir!),
     });
+    expect(offered.unknown).not.toContain(dir!);
   });
 });
