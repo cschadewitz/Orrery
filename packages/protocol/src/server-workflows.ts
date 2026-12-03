@@ -14,8 +14,10 @@
  *
  * Behind the incubating `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
-import { readFile, stat } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { constants } from "node:fs";
+import { chmod, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import {
   expandPatterns,
   parseFrontMatter,
@@ -97,10 +99,10 @@ function uses(definition: unknown): { templates: Set<string>; workflows: Set<str
   return { templates, workflows };
 }
 
-async function readBounded(file: string): Promise<string | undefined> {
-  const info = await stat(file).catch(() => undefined);
-  if (!info?.isFile() || info.size > FILE_LIMIT) return undefined;
-  return readFile(file, "utf8");
+/** A source's text and the sha256 of its bytes, read once (see `readSource`). */
+async function readBounded(file: string): Promise<{ text: string; digest: string } | undefined> {
+  const bytes = await readSource(file);
+  return bytes === undefined ? undefined : { text: bytes.toString("utf8"), digest: sha256(bytes) };
 }
 
 /**
@@ -117,14 +119,15 @@ export async function workflowCatalog(configPath: string, parsed: unknown): Prom
   const base = dirname(configPath);
   const templates = new Map<string, CatalogTemplate & { partials: string[] }>();
   for (const file of await expandPatterns(config.templates, base)) {
-    const text = await readBounded(file);
-    if (text === undefined) continue;
+    const read = await readBounded(file);
+    if (read === undefined) continue;
+    const { text, digest } = read;
     try {
       const template = parsePromptTemplate(text, file);
       templates.set(template.id, {
         id: template.id,
         file,
-        sha256: sha256(text),
+        sha256: digest,
         idInFile: typeof parseFrontMatter(text).data.id === "string",
         partials: templateReferences(template.body),
       });
@@ -134,8 +137,9 @@ export async function workflowCatalog(configPath: string, parsed: unknown): Prom
   }
   const workflows = new Map<string, CatalogWorkflow>();
   for (const file of await expandPatterns(config.workflows, base)) {
-    const text = await readBounded(file);
-    if (text === undefined) continue;
+    const read = await readBounded(file);
+    if (read === undefined) continue;
+    const { text, digest } = read;
     let definition;
     try {
       definition = parseWorkflow(text, file);
@@ -155,7 +159,7 @@ export async function workflowCatalog(configPath: string, parsed: unknown): Prom
       name: definition.name,
       version: definition.version,
       file,
-      sha256: sha256(text),
+      sha256: digest,
       templates: needed,
       workflows: [...used.workflows].sort(),
     });
@@ -201,36 +205,75 @@ export interface WorkflowFileCopy {
   dest: string;
 }
 
+/** What a copy came to: the `dest`s that hold exactly their files' bytes now, and the ones that do not, with why. */
+export interface WorkflowCopyResult {
+  installed: string[];
+  notInstalled: { dest: string; reason: string }[];
+}
+
 const COPY_NAME = /^[A-Za-z0-9_-]{1,128}\.[0-9a-f]{16}\.(?:yaml|md)$/;
 
 /**
- * Put `files` on the server at their `dest`s under `copied/` in the server root. A file whose
- * bytes here no longer hash to its `sha256` is refused before anything is sent. A `dest` that
- * is already there is kept if it has exactly those bytes, and refused otherwise: nothing is
- * overwritten. Returns the `dest`s, all of which then hold exactly their files' bytes.
+ * A source file's bytes, read once through one descriptor and never more than the limit: a
+ * regular file only. Undefined for anything else, or one larger than the limit.
+ */
+async function readSource(file: string): Promise<Buffer | undefined> {
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => undefined);
+  if (!handle) return undefined;
+  try {
+    if (!(await handle.stat()).isFile()) return undefined;
+    const buffer = Buffer.alloc(FILE_LIMIT + 1);
+    let length = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+      if (length > FILE_LIMIT) return undefined;
+    }
+    return buffer.subarray(0, length);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Put `files` on the server at their `dest`s under `copied/` in the server root.
+ *
+ * Every source is read once, here, into a bounded buffer, and its digest checked from that
+ * buffer before anything is sent; a changed or unreadable source refuses the whole copy with no
+ * byte sent. What is sent is exactly those checked bytes, staged in a private directory of this
+ * computer's (0700, files 0600), never the source path opened again.
+ *
+ * On the server a `dest` already there is kept only if it is a regular file (not a link, a
+ * directory or anything else) with exactly those bytes; anything else there is refused and never
+ * overwritten. A new file lands under a temporary name in its directory and moves into place
+ * only if nothing is at `dest` by then (`mv -n`), then is checked again the same way. Once
+ * bytes are on their way, a file that cannot be installed does not stop the others: the result
+ * says which `dest`s were installed and which were not, and why.
  */
 export async function copyWorkflowFiles(
   transport: CourierTransport,
   files: readonly WorkflowFileCopy[],
-): Promise<string[]> {
+): Promise<WorkflowCopyResult> {
+  // Everything here, before any command reaches the server.
+  const checked: { file: WorkflowFileCopy; bytes: Buffer; name: string }[] = [];
+  for (const file of files) {
+    const name = basename(file.dest);
+    if (!COPY_NAME.test(name) || !SHA256.test(file.sha256) || !name.includes(file.sha256.slice(0, 16)))
+      throw new WorkflowCopyRefused(`${file.dest} is not a place ORCA copies workflows to. Nothing was copied.`);
+    const bytes = await readSource(file.file);
+    if (bytes === undefined || sha256(bytes) !== file.sha256)
+      throw new WorkflowCopyRefused(`${file.file} changed on this computer since it was listed. Nothing was copied.`);
+    checked.push({ file, bytes, name });
+  }
+  if (new Set(checked.map((entry) => entry.name)).size !== checked.length)
+    throw new WorkflowCopyRefused("Two files would be copied to the same place. Nothing was copied.");
+
   const root = await serverRoot(transport);
   const dirs = [`${root}/${COPIED_WORKFLOWS}`, `${root}/${COPIED_TEMPLATES}`];
-  for (const file of files) {
-    const dir = dirname(file.dest);
-    const name = basename(file.dest);
-    if (
-      !dirs.includes(dir) ||
-      !COPY_NAME.test(name) ||
-      !SHA256.test(file.sha256) ||
-      !name.includes(file.sha256.slice(0, 16))
-    )
+  for (const { file } of checked)
+    if (!dirs.includes(dirname(file.dest)))
       throw new WorkflowCopyRefused(`${file.dest} is not a place ORCA copies workflows to. Nothing was copied.`);
-    const text = await readBounded(file.file);
-    if (text === undefined || sha256(text) !== file.sha256)
-      throw new WorkflowCopyRefused(`${file.file} changed on this computer since it was listed. Nothing was copied.`);
-  }
-  if (new Set(files.map((file) => basename(file.dest))).size !== files.length)
-    throw new WorkflowCopyRefused("Two files would be copied to the same place. Nothing was copied.");
   if ((await transport.exec(["mkdir", "-p", "--", ...dirs], COMMAND_TIMEOUT_MS)).code !== 0)
     throw new WorkflowCopyRefused("Could not make the copied workflow directories on the server.");
   // Both must be the server root's own directories, not links elsewhere, before anything lands there.
@@ -239,43 +282,64 @@ export async function copyWorkflowFiles(
       throw new WorkflowCopyRefused(
         `${dir} on the server is not a directory of the ORCA server's own. Nothing was copied.`,
       );
-  const digestOf = async (dest: string) => {
-    const sums = await transport.exec(["sha256sum", "--", dest], COMMAND_TIMEOUT_MS);
-    return sums.code === 0 ? /^([0-9a-f]{64}) /.exec(sums.stdout)?.[1] : undefined;
+  const exec = (command: readonly string[]) => transport.exec(command, COMMAND_TIMEOUT_MS);
+  /** `absent`, `same` (a regular file, not a link, with these bytes), or `other`. */
+  const state = async (dest: string, digest: string): Promise<"absent" | "same" | "other"> => {
+    if ((await exec(["test", "-L", dest])).code === 0) return "other";
+    if ((await exec(["test", "-e", dest])).code !== 0) return "absent";
+    if ((await exec(["test", "-f", dest])).code !== 0) return "other";
+    const sums = await exec(["sha256sum", "--", dest]);
+    const found = sums.code === 0 ? /^([0-9a-f]{64}) /.exec(sums.stdout)?.[1] : undefined;
+    // Checked again after reading: still a regular file and not a link.
+    if ((await exec(["test", "-L", dest])).code === 0 || (await exec(["test", "-f", dest])).code !== 0) return "other";
+    return found === digest ? "same" : "other";
   };
-  const missing: WorkflowFileCopy[] = [];
-  for (const file of files) {
-    if ((await transport.exec(["test", "-e", file.dest], COMMAND_TIMEOUT_MS)).code !== 0) missing.push(file);
-    else if ((await digestOf(file.dest)) !== file.sha256)
-      throw new WorkflowCopyRefused(`${file.dest} on the server holds something else. Nothing was overwritten.`);
+  const elsewhere = (dest: string) => `${dest} on the server is not exactly this file. Nothing was overwritten.`;
+
+  const installed: string[] = [];
+  const missing: typeof checked = [];
+  for (const entry of checked) {
+    const found = await state(entry.file.dest, entry.file.sha256);
+    if (found === "other") throw new WorkflowCopyRefused(`${elsewhere(entry.file.dest)} Nothing was copied.`);
+    if (found === "same") installed.push(entry.file.dest);
+    else missing.push(entry);
   }
+  const notInstalled: WorkflowCopyResult["notInstalled"] = [];
   if (missing.length) {
-    const scratch = await pushCourier(transport, {
-      version: "workflows",
-      files: await Promise.all(
-        missing.map(async (file) => ({
-          name: basename(file.dest),
-          path: file.file,
-          sha256: file.sha256,
-          size: (await stat(file.file)).size,
-        })),
-      ),
-    }).catch((error: unknown) => {
-      throw error instanceof CourierRefused ? new WorkflowCopyRefused(error.message) : error;
-    });
+    const stage = await mkdtemp(join(tmpdir(), "orca-workflow-copy-"));
     try {
-      for (const file of missing) {
-        // `-n`: never replaces what appeared there meanwhile; the digest below says whether it is this file.
-        await transport.exec(
-          ["cp", "-n", "--", `${scratch.path}/${basename(file.dest)}`, file.dest],
-          COMMAND_TIMEOUT_MS,
-        );
-        if ((await digestOf(file.dest)) !== file.sha256)
-          throw new WorkflowCopyRefused(`${file.dest} on the server holds something else. Nothing was overwritten.`);
+      await chmod(stage, 0o700);
+      const staged = [];
+      for (const entry of missing) {
+        const path = join(stage, entry.name);
+        await writeFile(path, entry.bytes, { mode: 0o600, flag: "wx" });
+        staged.push({ name: entry.name, path, sha256: entry.file.sha256, size: entry.bytes.length });
+      }
+      const scratch = await pushCourier(transport, { version: "workflows", files: staged }).catch((error: unknown) => {
+        throw error instanceof CourierRefused ? new WorkflowCopyRefused(error.message) : error;
+      });
+      try {
+        for (const entry of missing) {
+          const dest = entry.file.dest;
+          const made = await exec(["mktemp", "-p", dirname(dest), ".incoming.XXXXXXXX"]);
+          const incoming = made.stdout.trim();
+          if (made.code !== 0 || dirname(incoming) !== dirname(dest)) {
+            notInstalled.push({ dest, reason: "the server could not make a temporary file beside it" });
+            continue;
+          }
+          await exec(["cp", "--", `${scratch.path}/${entry.name}`, incoming]);
+          // `-n`: never replaces anything that appeared at `dest`, a link included.
+          await exec(["mv", "-n", "--", incoming, dest]);
+          await exec(["rm", "-f", "--", incoming]);
+          if ((await state(dest, entry.file.sha256)) === "same") installed.push(dest);
+          else notInstalled.push({ dest, reason: "something else is there now; it was not overwritten" });
+        }
+      } finally {
+        await dropCourier(transport, scratch);
       }
     } finally {
-      await dropCourier(transport, scratch);
+      await rm(stage, { recursive: true, force: true });
     }
   }
-  return files.map((file) => file.dest);
+  return { installed, notInstalled };
 }

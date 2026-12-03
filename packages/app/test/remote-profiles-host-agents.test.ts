@@ -200,7 +200,10 @@ describe("workflow copies on a profile's server", () => {
       writeFileSync(file, "id: build\n");
       const digest = createHash("sha256").update("id: build\n").digest("hex");
       const dest = `${root}/copied/workflows/build.${digest.slice(0, 16)}.yaml`;
-      await expect(profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).resolves.toEqual([dest]);
+      await expect(profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).resolves.toEqual({
+        installed: [dest],
+        notInstalled: [],
+      });
       expect(readFileSync(dest, "utf8")).toBe("id: build\n");
       expect(opened.every((options) => options.pinnedOnly)).toBe(true);
 

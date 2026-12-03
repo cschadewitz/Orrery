@@ -1689,9 +1689,7 @@ ipcMain.handle("orca:profiles.hostWorkflows", (_event, id: unknown) =>
   profileResult(() => hostWorkflows.offer(ProfileIdSchema.parse(id))),
 );
 ipcMain.handle("orca:profiles.copyHostWorkflow", (_event, id: unknown, request: unknown) =>
-  profileResult(async () => ({
-    paths: await hostWorkflows.copy(ProfileIdSchema.parse(id), CopyWorkflowSchema.parse(request)),
-  })),
+  profileResult(() => hostWorkflows.copy(ProfileIdSchema.parse(id), CopyWorkflowSchema.parse(request))),
 );
 ipcMain.handle("orca:profiles.installHostAgent", (_event, id: unknown, agent: unknown) =>
   profileResult(() =>

@@ -49,7 +49,10 @@ function workspace() {
 function rig(options: Partial<HostWorkflowsDeps> = {}) {
   const dir = workspace();
   let focus: { epoch: number; profileId?: string } = { epoch: 1, profileId: "lab" };
-  const copy = vi.fn(async (_id: string, files: { dest: string }[]) => files.map((file) => file.dest));
+  const copy = vi.fn(async (_id: string, files: { dest: string }[]) => ({
+    installed: files.map((file) => file.dest),
+    notInstalled: [] as { dest: string; reason: string }[],
+  }));
   const deps: HostWorkflowsDeps = {
     enabled: () => true,
     focus: () => focus,
@@ -133,7 +136,10 @@ describe("a copy", () => {
 
   it("sends the workflow and the templates the server lacks, exactly as offered", async () => {
     const { workflows, copy, dir } = rig();
-    await expect(workflows.copy("lab", request)).resolves.toEqual([buildPath, makePath]);
+    await expect(workflows.copy("lab", request)).resolves.toEqual({
+      installed: [buildPath, makePath],
+      notInstalled: [],
+    });
     expect(copy).toHaveBeenCalledWith("lab", [
       { file: join(dir, "workflows/build.yaml"), sha256: sha(BUILD), dest: buildPath },
       { file: join(dir, "templates/make.md"), sha256: sha(MAKE), dest: makePath },

@@ -146,12 +146,20 @@ export function HostWorkflowsSection(): JSX.Element | null {
     if (!live.current) return;
     setBusy(undefined);
     if (!result.ok) return setMessage(result.message);
+    const { installed, notInstalled } = result.value;
+    // Only a complete copy is listed: some files installed and others not is said as it is.
+    if (notInstalled.length)
+      return setMessage(
+        `${offer.id} was not fully copied to ${profile.name}. ${
+          installed.length ? `Installed: ${installed.join(", ")}. ` : "Nothing was installed. "
+        }Not installed: ${notInstalled.map((item) => `${item.dest} (${item.reason})`).join(", ")}. Nothing was added to this configuration.`,
+      );
     // Checked again before the draft changes: the files went to this connection's server, as planned.
     if (!stillCurrent())
       return setMessage(
         `The connection changed while ${offer.id} was copied. Its files are on ${profile.name}, under copied/; nothing was added to this configuration.`,
       );
-    if (!samePaths(result.value.paths, plan.paths))
+    if (!samePaths([...installed].sort(), [...plan.paths].sort()))
       return setMessage(
         `${offer.id} was not copied to the places this configuration would list. Its files are on ${profile.name}, under copied/; nothing was added to this configuration.`,
       );

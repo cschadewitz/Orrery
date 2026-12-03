@@ -60,6 +60,7 @@ import {
   copyWorkflowFiles,
   serverRoot,
   WorkflowCopyRefused,
+  type WorkflowCopyResult,
   type WorkflowFileCopy,
 } from "@orca/protocol/server-workflows";
 
@@ -1078,7 +1079,7 @@ export class RemoteProfiles {
    * Put workflow and template files on the profile's managed server under `copied/` (#1235),
    * over a pinned-only connection, never over a different file; only with `tailnet-hosts` on.
    */
-  async copyWorkflowFiles(id: string, files: WorkflowFileCopy[]): Promise<string[]> {
+  async copyWorkflowFiles(id: string, files: WorkflowFileCopy[]): Promise<WorkflowCopyResult> {
     return this.agentWork(id, (target) =>
       this.withAgentTunnel(target, (tunnel) => copyWorkflowFiles(tunnel, files).catch(workflowRefusal)),
     );

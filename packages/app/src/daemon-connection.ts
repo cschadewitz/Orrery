@@ -216,6 +216,15 @@ export interface HostWorkflowOfferView {
   workflows: { id: string; onServer: boolean; path?: string }[];
 }
 
+/**
+ * What copying a workflow came to (#1235): the server paths that now hold exactly the offered
+ * bytes, and the ones that do not, with why. Only a complete copy may be listed in a draft.
+ */
+export interface HostWorkflowCopyView {
+  installed: string[];
+  notInstalled: { dest: string; reason: string }[];
+}
+
 /** This computer's workflows, as offered to the managed server the app is connected to (#1235). */
 export interface HostWorkflowsView {
   /** The server root, under which copies go (`copied/`). */
@@ -310,7 +319,7 @@ export interface RemoteProfilesBridge {
     this: void,
     id: string,
     request: { workflow: string; sha256: string; paths: string[] },
-  ): Promise<ProfileResult<{ paths: string[] }>>;
+  ): Promise<ProfileResult<HostWorkflowCopyView>>;
   /** Install the agent's pinned packages there from this computer; returns the server config that runs it. */
   installHostAgent?(this: void, id: string, agent: string): Promise<ProfileResult<{ settings: string }>>;
   /** Run the agent's own device-code sign-in there; resolves when it is signed in. */

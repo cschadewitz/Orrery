@@ -64,7 +64,10 @@ function connect(report: HostWorkflowsView, profile?: typeof lab) {
   let onCopy: () => void = () => {};
   const copyHostWorkflow = vi.fn(async (_id: string, request: { paths: string[] }) => {
     onCopy();
-    return { ok: true as const, value: { paths: request.paths } };
+    return {
+      ok: true as const,
+      value: { installed: [...request.paths].reverse(), notInstalled: [] as { dest: string; reason: string }[] },
+    };
   });
   const move = (next: Partial<DaemonTargetSnapshot>) => {
     snapshot = { ...snapshot, ...next };
@@ -249,9 +252,24 @@ describe("the section", () => {
     const other = connect(view, lab);
     render(<HostWorkflowsSection />);
     await other.reply();
-    other.copyHostWorkflow.mockResolvedValueOnce({ ok: true, value: { paths: [buildPath] } });
+    other.copyHostWorkflow.mockResolvedValueOnce({ ok: true, value: { installed: [buildPath], notInstalled: [] } });
     await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Copy to configuration" })));
     expect(studio.edits).toEqual([]);
     expect(screen.getByRole("status").textContent).toMatch(/Its files are on Lab, under copied\/; nothing was added/);
+  });
+
+  it("says which files were installed and which were not, and lists none of them, when the copy is incomplete", async () => {
+    const server = connect(view, lab);
+    render(<HostWorkflowsSection />);
+    await server.reply();
+    server.copyHostWorkflow.mockResolvedValueOnce({
+      ok: true,
+      value: { installed: [buildPath], notInstalled: [{ dest: makePath, reason: "something else is there now" }] },
+    });
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Copy to configuration" })));
+    expect(studio.edits).toEqual([]);
+    expect(screen.getByRole("status").textContent).toBe(
+      `build was not fully copied to Lab. Installed: ${buildPath}. Not installed: ${makePath} (something else is there now). Nothing was added to this configuration.`,
+    );
   });
 });

@@ -22,6 +22,7 @@ import type {
   FleetSnapshot,
   HostAgentView,
   HostRepositoryView,
+  HostWorkflowCopyView,
   HostWorkflowsView,
   TailnetPresenceView,
   LoginApprovalView,
@@ -296,7 +297,7 @@ const bridge: OrcaBridge = {
               ipcRenderer.invoke("orca:profiles.hostWorkflows", id) as Promise<ProfileResult<HostWorkflowsView>>,
             copyHostWorkflow: (id: string, request: { workflow: string; sha256: string; paths: string[] }) =>
               ipcRenderer.invoke("orca:profiles.copyHostWorkflow", id, request) as Promise<
-                ProfileResult<{ paths: string[] }>
+                ProfileResult<HostWorkflowCopyView>
               >,
             installHostAgent: (id: string, agent: string) =>
               ipcRenderer.invoke("orca:profiles.installHostAgent", id, agent) as Promise<

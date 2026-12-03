@@ -2,11 +2,21 @@
  * Copying workflows to a managed server (#1235). The workspace is a temporary directory here; the
  * "server" is a temporary home where every remote command runs as its words, as ssh would run them.
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CourierTransport } from "../src/server-courier.js";
 import {
@@ -73,22 +83,26 @@ function workspace() {
   return { dir, config: join(dir, "orca.config.yaml") };
 }
 
-function server(options: { setUp?: boolean } = {}) {
+function server(options: { setUp?: boolean; fail?: (command: readonly string[]) => boolean } = {}) {
   const home = tmp();
   if (options.setUp !== false) mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
   const commands: string[][] = [];
+  /** Every upload: the staged path it was given, and the bytes that crossed. */
+  const uploads: { path: string; bytes: number }[] = [];
   const transport: CourierTransport = {
     exec: (command) => {
       commands.push([...command]);
+      if (options.fail?.(command)) return Promise.resolve({ code: 1, stdout: "" });
       const result = spawnSync(command[0]!, command.slice(1), { cwd: home, encoding: "utf8" });
       return Promise.resolve({ code: result.status ?? 255, stdout: result.stdout ?? "" });
     },
     upload: (path, remotePath) => {
+      uploads.push({ path, bytes: statSync(path).size });
       copyFileSync(path, remotePath.startsWith("/") ? remotePath : join(home, remotePath));
       return Promise.resolve();
     },
   };
-  return { home, transport, commands, root: join(home, ".local/share/orca-server") };
+  return { home, transport, commands, uploads, root: join(home, ".local/share/orca-server") };
 }
 
 describe("workflowCatalog", () => {
@@ -127,68 +141,142 @@ describe("workflowCatalog", () => {
 });
 
 describe("copyWorkflowFiles", () => {
+  const review = (dir: string, root: string) => ({
+    file: join(dir, "workflows/review.yaml"),
+    sha256: sha(REVIEW),
+    dest: copiedWorkflowPath(root, "review", sha(REVIEW)),
+  });
+  const decide = (dir: string, root: string) => {
+    const text = readFileSync(join(dir, "templates/decide.md"), "utf8");
+    return {
+      file: join(dir, "templates/decide.md"),
+      sha256: sha(text),
+      dest: copiedTemplatePath(root, "review/decide", sha(text)),
+    };
+  };
+
   it("puts the files under copied/ by id and digest, and keeps one that is already there unchanged", async () => {
     const { dir } = workspace();
     const host = server();
     const root = await serverRoot(host.transport);
     expect(root).toBe(host.root);
-    const file = join(dir, "workflows/review.yaml");
-    const template = join(dir, "templates/decide.md");
-    const files = [
-      { file, sha256: sha(REVIEW), dest: copiedWorkflowPath(root, "review", sha(REVIEW)) },
-      {
-        file: template,
-        sha256: sha(readFileSync(template, "utf8")),
-        dest: copiedTemplatePath(root, "review/decide", sha(readFileSync(template, "utf8"))),
-      },
-    ];
+    const files = [review(dir, root), decide(dir, root)];
     expect(files[0]!.dest).toBe(`${root}/copied/workflows/review.${sha(REVIEW).slice(0, 16)}.yaml`);
     expect(files[1]!.dest).toMatch(new RegExp(`^${root}/copied/templates/review_decide\\.[0-9a-f]{16}\\.md$`));
-    await expect(copyWorkflowFiles(host.transport, files)).resolves.toEqual(files.map((f) => f.dest));
+    await expect(copyWorkflowFiles(host.transport, files)).resolves.toEqual({
+      installed: files.map((f) => f.dest),
+      notInstalled: [],
+    });
     expect(readFileSync(files[0]!.dest, "utf8")).toBe(REVIEW);
+    // What crossed was a private staged copy, never the source path, and it is gone afterwards.
+    expect(host.uploads.map((upload) => upload.path)).not.toContain(files[0]!.file);
+    for (const upload of host.uploads) expect(existsSync(upload.path)).toBe(false);
     host.commands.length = 0;
-    await expect(copyWorkflowFiles(host.transport, files)).resolves.toEqual(files.map((f) => f.dest));
+    host.uploads.length = 0;
+    await expect(copyWorkflowFiles(host.transport, files)).resolves.toEqual({
+      installed: files.map((f) => f.dest),
+      notInstalled: [],
+    });
     // Nothing sent again: both were there with the same bytes.
-    expect(host.commands.some((command) => command[0] === "cp")).toBe(false);
+    expect(host.uploads).toEqual([]);
   });
 
-  it("never overwrites a different file at the same place", async () => {
+  it("sends exactly the bytes it checked, from a private stage", async () => {
     const { dir } = workspace();
     const host = server();
-    const dest = copiedWorkflowPath(host.root, "review", sha(REVIEW));
-    mkdirSync(join(host.root, "copied/workflows"), { recursive: true });
-    writeFileSync(dest, "someone else's\n");
-    await expect(
-      copyWorkflowFiles(host.transport, [{ file: join(dir, "workflows/review.yaml"), sha256: sha(REVIEW), dest }]),
-    ).rejects.toThrow(/holds something else. Nothing was overwritten/);
-    expect(readFileSync(dest, "utf8")).toBe("someone else's\n");
+    let staged: { mode: number; dirMode: number; text: string } | undefined;
+    const upload = host.transport.upload.bind(host.transport);
+    host.transport.upload = async (path, remotePath, timeout) => {
+      staged = {
+        mode: statSync(path).mode & 0o777,
+        dirMode: statSync(dirname(path)).mode & 0o777,
+        text: readFileSync(path, "utf8"),
+      };
+      // The source changing now does not change what is sent: the stage is its own bytes.
+      writeFileSync(join(dir, "workflows/review.yaml"), "changed after the check\n");
+      return upload(path, remotePath, timeout);
+    };
+    const file = review(dir, host.root);
+    await expect(copyWorkflowFiles(host.transport, [file])).resolves.toEqual({
+      installed: [file.dest],
+      notInstalled: [],
+    });
+    expect(staged).toEqual({ mode: 0o600, dirMode: 0o700, text: REVIEW });
+    expect(readFileSync(file.dest, "utf8")).toBe(REVIEW);
   });
 
-  it("refuses before sending anything: a file changed here, a place outside copied/, a linked directory", async () => {
+  it("sends zero bytes, and runs nothing on the server, when any source changed here", async () => {
     const { dir } = workspace();
-    const file = join(dir, "workflows/review.yaml");
     const host = server();
-    const dest = copiedWorkflowPath(host.root, "review", sha(REVIEW));
-    writeFileSync(file, `${REVIEW}# changed\n`);
-    await expect(copyWorkflowFiles(host.transport, [{ file, sha256: sha(REVIEW), dest }])).rejects.toThrow(
+    const files = [decide(dir, host.root), review(dir, host.root)];
+    // The second file changed since it was listed: the first, unchanged, is not sent either.
+    writeFileSync(join(dir, "workflows/review.yaml"), `${REVIEW}# changed\n`);
+    await expect(copyWorkflowFiles(host.transport, files)).rejects.toThrow(/changed on this computer/);
+    expect(host.uploads.reduce((sum, upload) => sum + upload.bytes, 0)).toBe(0);
+    expect(host.commands).toEqual([]);
+    // A source that is not a regular file is refused the same way.
+    const linked = join(dir, "workflows/linked.yaml");
+    symlinkSync(join(dir, "templates/decide.md"), linked);
+    await expect(copyWorkflowFiles(host.transport, [{ ...decide(dir, host.root), file: linked }])).rejects.toThrow(
       /changed on this computer/,
     );
-    writeFileSync(file, REVIEW);
-    await expect(
-      copyWorkflowFiles(host.transport, [{ file, sha256: sha(REVIEW), dest: `${host.root}/workflows/review.yaml` }]),
-    ).rejects.toThrow(/not a place ORCA copies workflows to/);
-    expect(host.commands.filter((command) => command[0] !== "realpath")).toEqual([]);
+    expect(host.uploads).toEqual([]);
+    expect(host.commands).toEqual([]);
+  });
 
+  it("never overwrites, or accepts, anything at the destination that is not exactly this regular file", async () => {
+    const { dir } = workspace();
+    const file = review(dir, server().root);
+    const fixtures: [string, (dest: string, home: string) => void][] = [
+      ["different bytes", (dest) => writeFileSync(dest, "someone else's\n")],
+      [
+        "a link to the same bytes",
+        (dest, home) => {
+          writeFileSync(join(home, "same.yaml"), REVIEW);
+          symlinkSync(join(home, "same.yaml"), dest);
+        },
+      ],
+      ["a dangling link", (dest, home) => symlinkSync(join(home, "nowhere.yaml"), dest)],
+      ["a directory", (dest) => mkdirSync(dest)],
+      ["a fifo", (dest) => execFileSync("mkfifo", [dest])],
+    ];
+    for (const [, place] of fixtures) {
+      const host = server();
+      const dest = copiedWorkflowPath(host.root, "review", sha(REVIEW));
+      mkdirSync(join(host.root, "copied/workflows"), { recursive: true });
+      place(dest, host.home);
+      await expect(copyWorkflowFiles(host.transport, [{ ...file, dest }])).rejects.toThrow(
+        /is not exactly this file. Nothing was overwritten/,
+      );
+      expect(host.uploads).toEqual([]);
+      expect(existsSync(join(host.home, "nowhere.yaml"))).toBe(false);
+    }
+  });
+
+  it("says which files were installed and which were not when a later one cannot be", async () => {
+    const { dir } = workspace();
+    let made = 0;
+    const host = server({ fail: (command) => command[0] === "mktemp" && ++made === 2 });
+    const files = [review(dir, host.root), decide(dir, host.root)];
+    await expect(copyWorkflowFiles(host.transport, files)).resolves.toEqual({
+      installed: [files[0]!.dest],
+      notInstalled: [{ dest: files[1]!.dest, reason: "the server could not make a temporary file beside it" }],
+    });
+    expect(existsSync(files[1]!.dest)).toBe(false);
+  });
+
+  it("refuses before sending anything: a place outside copied/, a linked directory, a machine not set up", async () => {
+    const { dir } = workspace();
+    const host = server();
+    const file = review(dir, host.root);
+    await expect(
+      copyWorkflowFiles(host.transport, [{ ...file, dest: `${host.root}/workflows/review.yaml` }]),
+    ).rejects.toThrow(/not a place ORCA copies workflows to/);
     const elsewhere = tmp();
     mkdirSync(join(host.root, "copied"));
     symlinkSync(elsewhere, join(host.root, "copied/workflows"));
-    await expect(copyWorkflowFiles(host.transport, [{ file, sha256: sha(REVIEW), dest }])).rejects.toThrow(
-      /not a directory of the ORCA server's own/,
-    );
-    expect(host.commands.some((command) => command[0] === "cp")).toBe(false);
-  });
-
-  it("refuses a machine that is not set up", async () => {
+    await expect(copyWorkflowFiles(host.transport, [file])).rejects.toThrow(/not a directory of the ORCA server's own/);
+    expect(host.uploads).toEqual([]);
     await expect(serverRoot(server({ setUp: false }).transport)).rejects.toThrow(/not an ORCA server yet/);
   });
 });

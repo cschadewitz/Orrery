@@ -19,6 +19,7 @@ import {
   workflowCatalog,
   WorkflowCopyRefused,
   type WorkflowCatalog,
+  type WorkflowCopyResult,
   type WorkflowFileCopy,
 } from "@orca/protocol/server-workflows";
 import type { HostWorkflowOfferView, HostWorkflowsView, HostWorkflowTemplateView } from "../daemon-connection.js";
@@ -41,7 +42,7 @@ export interface HostWorkflowsDeps {
   /** The server root, over the profile's pinned ssh. */
   serverRoot(profileId: string): Promise<string>;
   /** Put the files there, over the profile's pinned ssh. */
-  copy(profileId: string, files: WorkflowFileCopy[]): Promise<string[]>;
+  copy(profileId: string, files: WorkflowFileCopy[]): Promise<WorkflowCopyResult>;
 }
 
 export function textSha256(text: string): string {
@@ -142,7 +143,10 @@ export class HostWorkflows {
    * offered. Everything is read and checked again first; any difference refuses before a byte
    * is sent.
    */
-  async copy(profileId: string, request: { workflow: string; sha256: string; paths: string[] }): Promise<string[]> {
+  async copy(
+    profileId: string,
+    request: { workflow: string; sha256: string; paths: string[] },
+  ): Promise<WorkflowCopyResult> {
     const epoch = this.bound(profileId);
     const { view, catalog } = await this.read(profileId);
     const offer = view.workflows.find((workflow) => workflow.id === request.workflow);
