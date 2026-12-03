@@ -13,7 +13,7 @@ import { FakeClock, OrcaConfigSchema, TemplateRegistry, WorkflowRegistry, silent
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
 import { AgentsListResultSchema, HelloResultSchema, PROTOCOL_VERSION } from "@orca/protocol";
 import { memoryStores } from "@orca/store";
-import { AgentModel, RemoteCapacity, dispatch, methods, methodsFor, type MethodContext } from "@orca/daemon";
+import { AgentModel, RemoteCapacity, dispatch, methodsFor, type MethodContext } from "@orca/daemon";
 import {
   Authorizer,
   MemoryAuditSink,
@@ -90,7 +90,7 @@ async function list(
     ownership: new OwnershipStore(),
     audit: new MemoryAuditSink(),
     currentPrincipal: () => current,
-  }).guard({ "agents.list": methods["agents.list"]! });
+  }).guard({ "agents.list": methodsFor(ctx)["agents.list"]! });
   const bound = bindPrincipal(ctx, principal, { transport: "http" });
   return (await guarded["agents.list"]!.handle({}, bound)) as Record<string, unknown>;
 }
