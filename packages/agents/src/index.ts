@@ -32,6 +32,17 @@ export * from "./codex-app-server-config.js";
 export * from "./codex-app-server-account.js";
 export * from "./codex-app-server-asks.js";
 export * from "./codex-app-server-mcp.js";
+// Named, not `*`: the Claude SDK route's tools (#1142) use the same tool names.
+export {
+  answerCodexOrcaTool,
+  codexOrcaToolSpecs,
+  CODEX_ORCA_NAMESPACE,
+  ORCA_READ_REFUSALS as CODEX_ORCA_READ_REFUSALS,
+  ORCA_STEP_REFUSALS as CODEX_ORCA_STEP_REFUSALS,
+  ORCA_TOOL_REFUSALS as CODEX_ORCA_TOOL_REFUSALS,
+  type CodexOrcaToolsOptions,
+  type CodexOrcaTurn,
+} from "./codex-app-server-orca-tools.js";
 export * from "./host-ipc-inventory.js";
 export * from "./providers/index.js";
 export * from "./agent-profiles/index.js";
