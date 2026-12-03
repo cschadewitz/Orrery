@@ -844,6 +844,44 @@ describe("live controls across a restart, with inert sessions (#1144, #1150)", (
     expect(nextLive.settings.mode).toBe("default");
   });
 
+  it("keeps a pending put-back when another step holds and lets go without a prompt", async () => {
+    const restart = claudeSdkRestartState(false);
+    const firstOptions = [option("model", "sonnet"), option("effort", "medium")];
+    const first = inertSession({ options: firstOptions });
+    Object.assign(first.session, { liveControls: inertLive().controls });
+    (first.session.setConfigOption as ReturnType<typeof vi.fn>).mockImplementation(
+      async (id: string, value: string) => {
+        (firstOptions.find((x) => x.id === id) as { currentValue: string }).currentValue = value;
+        return firstOptions;
+      },
+    );
+    const nextOptions = [option("model", "opus"), option("effort", "high")];
+    const next = inertSession({ options: nextOptions });
+    Object.assign(next.session, { liveControls: inertLive().controls });
+    (next.session.setConfigOption as ReturnType<typeof vi.fn>).mockImplementation(async (id: string, value: string) => {
+      (nextOptions.find((x) => x.id === id) as { currentValue: string }).currentValue = value;
+      return nextOptions;
+    });
+    const reopen = vi.fn(async () => next.session);
+    const session = restart.wrap(first.session, reopen);
+    const live = session.liveControls!;
+    // Step one changes model and effort, then the grant is revoked and the process stops.
+    const one = live.checkpoint!();
+    await session.setConfigOption("model", "opus");
+    await session.setConfigOption("effort", "high");
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    await one.restore();
+    // Step two holds and lets go with no prompt: nothing changed, nothing to put back.
+    const two = live.checkpoint!();
+    expect(await two.restore()).toEqual([]);
+    expect(reopen).not.toHaveBeenCalled();
+    // The next prompt still starts with step one's baseline, not the stopped process's settings.
+    await session.prompt("hello");
+    expect(reopen).toHaveBeenCalledTimes(1);
+    expect(nextOptions.map((o) => o.currentValue)).toEqual(["sonnet", "medium"]);
+  });
+
   it("ends the session when the new Claude Code does not take the step's mode back", async () => {
     const restart = claudeSdkRestartState(false);
     const first = inertSession();

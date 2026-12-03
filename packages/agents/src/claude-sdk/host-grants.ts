@@ -280,6 +280,14 @@ function restartingClaudeSdkSession(
    * never starts one.
    */
   let deferred: { id: string; value: AgentSession["configOptions"][number]["currentValue"] }[] | undefined;
+  /**
+   * The model and effort a step finds: while no Claude Code runs after a revoked grant, those the
+   * next one starts with (a pending put-back, else the stopped one's); otherwise the running one's.
+   */
+  const effectiveConfig = () =>
+    state.revoked() && deferred
+      ? deferred.map((o) => ({ ...o }))
+      : current.configOptions.map((o) => ({ id: o.id, value: o.currentValue }));
 
   /** The running process, or, after a revoked grant, a new one on the same transcript. */
   const running = async (): Promise<AgentSession> => {
@@ -393,7 +401,7 @@ function restartingClaudeSdkSession(
         const process = current;
         const taken = current.liveControls?.checkpoint?.();
         const saved = {
-          config: current.configOptions.map((o) => ({ id: o.id, value: o.currentValue })),
+          config: effectiveConfig(),
           mode: liveMode,
           off: new Set(liveOff),
         };
@@ -411,7 +419,7 @@ function restartingClaudeSdkSession(
             // starts none. The next one, if any prompt comes, starts with the step's settings.
             if (state.revoked()) {
               const restored: LiveSettingRestored[] = [];
-              const was = new Map(current.configOptions.map((o) => [o.id, o.currentValue]));
+              const was = new Map(effectiveConfig().map((o) => [o.id, o.value]));
               for (const { id, value } of saved.config) {
                 const kind = kindOf(id);
                 if (kind && was.get(id) !== value)
