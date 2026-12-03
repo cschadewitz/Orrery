@@ -34,6 +34,9 @@
  *   starts. A fork is always a required recovery: one Claude Code cannot open is refused, never
  *   turned into a fresh session that silently lost the shared history. `forkPoint` (on the session
  *   and on each turn's result) is the chain entry a later fork from that point names.
+ * - **Typed results (#1137).** A session opened with `outputSchema` passes it as Claude Code's
+ *   `outputFormat`, which Claude Code takes only at start: every turn of that session ends with
+ *   an answer of that shape (`TurnResult.finalAnswer`), and a prompt for another shape is refused.
  * - **Tools (#1122).** Every tool call is decided by ORCA's permission policy, its people and
  *   the run's answerer, in a `PreToolUse` hook and in `canUseTool` (`permission-bridge.ts`).
  *   An allow is for one call only: Claude is never told to remember it.
@@ -70,7 +73,7 @@ import {
   type Logger,
   type SessionConfigOption,
 } from "@orca/core";
-import { claudeSdkSettingOptions } from "../claude-code-options.js";
+import { claudeSandboxAvailability, claudeSandboxRequested, claudeSdkSettingOptions } from "../claude-code-options.js";
 import { contextRecoveryFailure, type PermissionInvocation, type SessionContinuity } from "../acp-session.js";
 import { redactError, redactingLogger } from "../secrets.js";
 import { redactSecretValues } from "@orca/core";
@@ -172,6 +175,13 @@ export interface ClaudeSdkSessionOptions {
    * with the refusal.
    */
   modelFallbackOffer?: ClaudeSdkFallbackOfferSetting | undefined;
+  /**
+   * A typed step result (#1137): the JSON Schema every turn's final answer must match, given to
+   * Claude Code as the query's `outputFormat`. Claude Code takes it only when it starts, so a
+   * session has one for its whole life: it reports `structuredOutput` and takes only prompts
+   * that ask for this same schema. Absent, it takes only prompts that ask for none.
+   */
+  outputSchema?: Record<string, unknown> | undefined;
   /** Each permission decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -377,7 +387,19 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
 
 async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promise<AgentSession> {
   // Checked before anything starts: a config ORCA cannot enforce as written is refused.
-  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths);
+  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, { remote: options.remote !== undefined });
+  // A sandbox asked for and unable to start here is refused now, with what is missing (#1136).
+  // Claude Code refuses it at startup too (`failIfUnavailable`); on an SSH host only that holds.
+  if (claudeSandboxRequested(options.agent.claudeCode) && !options.remote) {
+    const sandbox = claudeSandboxAvailability(process.platform, options.preflight.env["PATH"] ?? process.env["PATH"]);
+    if (!sandbox.available)
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} asks for Claude Code's command sandbox, which cannot start here: ${sandbox.reason}. ` +
+          `ORCA refuses the session rather than run its commands unsandboxed.`,
+        { agentId: options.agent.id, platform: process.platform },
+      );
+  }
   const fork = options.fork;
   if (fork) checkClaudeSdkFork(options, fork);
   const resume = options.resumeSessionId?.trim() ? options.resumeSessionId : undefined;
@@ -434,6 +456,8 @@ async function openClaudeSdkProcess(
   const logger = options.logger ?? silentLogger;
   const { executable, env } = options.preflight;
   const cwd = options.cwd;
+  const outputSchema = options.outputSchema;
+  const openedSchemaKey = schemaKey(outputSchema);
   const cancelGraceMs = options.cancelGraceMs ?? options.agent.cancelGraceMs;
   const exitGraceMs = options.exitGraceMs ?? CLAUDE_SDK_EXIT_GRACE_MS;
 
@@ -571,30 +595,38 @@ async function openClaudeSdkProcess(
   const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
   /**
    * Who takes the session's audit trail (#1145): tool results, denials, config changes,
-   * subagents, prompts and compactions. Kept with the tool calls, so observed only when they are.
+   * subagents, prompts and compactions, kept with the tool calls, so reported only when they are.
+   * Denials, settings changes and compactions also reach the run's timeline as notices, always.
    */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
-  const audit = telemetry
-    ? claudeSdkAuditHooks({
-        report: (r) => {
-          for (const l of reportListeners)
-            try {
-              l(r);
-            } catch (error) {
-              logger.warn("a diagnostics listener failed", { error: errorName(error) });
-            }
-        },
-        turnId: () => activeTurn?.id,
-        secretValues: options.secretValues,
-        onDropped: (count) =>
-          logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
-      })
-    : undefined;
+  // `emit` is defined further down, once the session's listeners are; a notice before then is dropped.
+  let noticeSink: (update: acp.SessionUpdate) => void = () => undefined;
+  const audit = claudeSdkAuditHooks({
+    ...(telemetry
+      ? {
+          report: (r: AgentReportInput) => {
+            for (const l of reportListeners)
+              try {
+                l(r);
+              } catch (error) {
+                logger.warn("a diagnostics listener failed", { error: errorName(error) });
+              }
+          },
+        }
+      : {}),
+    notice: (update) => noticeSink(update),
+    turnId: () => activeTurn?.id,
+    secretValues: options.secretValues,
+    onDropped: (count) =>
+      logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
+  });
   // Read once at start: whether Claude Code is told this session takes retry offers at all.
   const fallbackOfferDeclared = options.modelFallbackOffer
     ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
     : false;
   const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog } = claudeSdkPermissionBridge({
+    // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
+    ...(outputSchema ? { typedResult: true } : {}),
     agent: options.agent,
     sessionId: id,
     cwd,
@@ -667,7 +699,7 @@ async function openClaudeSdkProcess(
       ...(options.additionalDirectories?.length ? { additionalDirectories: [...options.additionalDirectories] } : {}),
       abortController: abort,
       permissionMode: "default",
-      ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths),
+      ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, { remote: remote !== undefined }),
       // The `--settings` layer outranks the user's, project and local settings files and the
       // agent's environment, so what ORCA sets there holds whatever they say. A refused turn
       // stays refused (#1135): no switch to another model, and, with no dialog kinds declared,
@@ -704,7 +736,9 @@ async function openClaudeSdkProcess(
         ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
         : {}),
       // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145).
-      hooks: { ...audit?.hooks, PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
+      hooks: { ...audit.hooks, PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
+      // A typed step result (#1137): Claude Code ends each turn with an answer of this shape.
+      ...(outputSchema ? { outputFormat: { type: "json_schema", schema: outputSchema } } : {}),
       spawnClaudeCodeProcess: spawnClaude,
     },
   });
@@ -737,7 +771,7 @@ async function openClaudeSdkProcess(
       await relayClosed;
       // The last reports and lines the hooks recorded are handed over before the session counts
       // as closed.
-      audit?.flush();
+      audit.flush();
       await telemetry?.finish();
       resolveClosed();
     })());
@@ -923,6 +957,8 @@ async function openClaudeSdkProcess(
       }
     }
   };
+  // The audit hooks' timeline notices (#1145) go out as the session's own updates.
+  noticeSink = emit;
 
   const settle = (turn: ActiveTurn, outcome: TurnResult | Error) => {
     if (activeTurn !== turn) return;
@@ -1021,7 +1057,7 @@ async function openClaudeSdkProcess(
             rejectedInTurn: turn.rejectedInTurn === true,
             now: clock.now(),
           });
-      const outcome = limit ?? turnOutcome(m, turn, clock.now(), options.agent.id);
+      const outcome = limit ?? turnOutcome(m, turn, clock.now(), options.agent.id, outputSchema !== undefined);
       settle(turn, outcome instanceof Error || forkPoint === undefined ? outcome : { ...outcome, forkPoint });
     }
   };
@@ -1091,6 +1127,7 @@ async function openClaudeSdkProcess(
     closed,
     terminated,
     promptCapabilities: { embeddedContext: false },
+    ...(outputSchema ? { structuredOutput: true } : {}),
     ...(telemetry ? { hookTelemetry: telemetry } : {}),
     ...(telemetry
       ? {
@@ -1122,6 +1159,16 @@ async function openClaudeSdkProcess(
         throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: a model or effort change is being applied`);
       if (promptOptions.signal?.aborted)
         throw new OrcaError("CANCELLED", String(promptOptions.signal.reason ?? "cancelled"));
+      // Claude Code's output format is fixed when it starts (#1137): a turn asking for another
+      // shape, or for none on a session that has one, would get the wrong kind of answer.
+      if (schemaKey(promptOptions.outputSchema) !== openedSchemaKey)
+        throw new OrcaError(
+          "NOT_SUPPORTED",
+          promptOptions.outputSchema
+            ? `agent ${options.agent.id}: this Claude Agent SDK session was not opened for this step's output schema`
+            : `agent ${options.agent.id}: this Claude Agent SDK session was opened for a typed result and takes only prompts that ask for it`,
+          { agentId: options.agent.id },
+        );
       const content = claudeContent(promptInput);
       let turn!: ActiveTurn;
       const done = new Promise<TurnResult>((resolve, reject) => {
@@ -1336,21 +1383,58 @@ function planEntries(input: Record<string, unknown> | undefined): acp.PlanEntry[
     }));
 }
 
-/** How a turn ended, from its `result` message: a stop reason, or an error with no CLI text. */
+/**
+ * A schema as one string, keys sorted at every depth, so two schemas compare by content (#1137).
+ * Undefined stays undefined.
+ */
+function schemaKey(schema: Record<string, unknown> | undefined): string | undefined {
+  if (schema === undefined) return undefined;
+  const sorted = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(sorted)
+      : v !== null && typeof v === "object"
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((k) => [k, sorted((v as Record<string, unknown>)[k])]),
+          )
+        : v;
+  return JSON.stringify(sorted(schema));
+}
+
+/**
+ * How a turn ended, from its `result` message: a stop reason, or an error with no CLI text.
+ * On a session with an output schema (#1137), a turn that ended normally carries Claude Code's
+ * `structured_output` as `finalAnswer`, serialized as it came; the engine checks it.
+ */
 function turnOutcome(
   m: Extract<SDKMessage, { type: "result" }>,
   turn: ActiveTurn,
   now: number,
   agentId: string,
+  typed: boolean,
 ): TurnResult | Error {
   const durationMs = now - turn.started;
   if (turn.cancelReason) return { stopReason: "cancelled", durationMs };
   if (m.subtype === "success" && !m.is_error) {
     const stopReason: acp.StopReason =
       m.stop_reason === "max_tokens" ? "max_tokens" : m.stop_reason === "refusal" ? "refusal" : "end_turn";
-    return { stopReason, durationMs };
+    // Only a turn that ended normally hands in an answer: one that came with a refusal or a
+    // token limit is dropped, whatever it holds (#1137 review).
+    const answer =
+      typed && stopReason === "end_turn" && m.structured_output !== undefined
+        ? JSON.stringify(m.structured_output)
+        : undefined;
+    return { stopReason, durationMs, ...(answer !== undefined ? { finalAnswer: answer } : {}) };
   }
   if (m.subtype === "error_max_turns") return { stopReason: "max_turn_requests", durationMs };
+  // Claude Code checks the answer itself and asks Claude again a few times before it gives up.
+  if (m.subtype === "error_max_structured_output_retries")
+    return new OrcaError(
+      "ARTIFACT_INVALID",
+      `agent ${agentId}: Claude gave no answer matching the step's output schema within Claude Code's own retries`,
+      { agentId, subtype: m.subtype },
+    );
   return new OrcaError("AGENT_PROTOCOL", `agent ${agentId}: Claude ended the turn with an error (${m.subtype})`, {
     agentId,
     subtype: m.subtype,
