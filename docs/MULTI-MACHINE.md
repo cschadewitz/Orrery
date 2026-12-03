@@ -252,7 +252,9 @@ orca-cli remote enroll build-1 --tailnet                  # a remotes[] entry wh
 dialog. When the machine is set up and this computer is signed in, the dialog lists what is left
 and offers each step: **Agents** installs and signs in agents there, **Connect** lets the
 Configuration surface give the server's own config its pushed repositories and installed agents,
-and Configuration's Remote daemons adds it to your workspace and enrolls it.
+and **Add to this workspace** (a machine from your tailnet) opens Configuration's Remote daemons
+with **Add from your tailnet** on that machine, filled from its profile, to add it to the
+workspace you are connected to and then enroll it.
 
 **All of it in one command (#1233).** In your workspace, the same `remote add` carries on after
 the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) adds the machine

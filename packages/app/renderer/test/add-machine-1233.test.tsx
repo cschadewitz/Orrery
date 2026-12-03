@@ -9,6 +9,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
 import { showAddMachine, takeConnectionIntent } from "../src/daemon-connection/intent.js";
+import { onSurfaceRequest, takeRemoteFromTailnetRequest } from "../src/surface-requests.js";
+import { profileBinding } from "../src/daemon-connection/profile-binding.js";
 import { MachinesSurface } from "../src/machines/machines-surface.js";
 import { harness, installBridge, stubMatchMedia } from "./harness.js";
 
@@ -30,6 +32,7 @@ const saved: {
   hostKeyPinned: boolean;
   sshPort?: number;
   serverCommand?: string;
+  tailnet?: { node: string; name: string };
 } = {
   id: "lab",
   name: "Lab",
@@ -43,6 +46,8 @@ function setupProfiles(
   signIn: { ok: true } | { ok: false; message: string },
   /** What else happens to the saved profile while it is set up (an inert change for the tests). */
   meanwhile: Partial<typeof saved> = {},
+  /** The profile Add a machine saves. */
+  added: typeof saved = saved,
 ) {
   let views: (typeof saved)[] = [];
   return {
@@ -52,8 +57,8 @@ function setupProfiles(
     },
     list: vi.fn(async () => views),
     save: vi.fn(async () => {
-      views = [saved];
-      return { ok: true as const, value: saved };
+      views = [added];
+      return { ok: true as const, value: added };
     }),
     remove: vi.fn(),
     importCredential: vi.fn(),
@@ -133,8 +138,8 @@ it("opens the dialog into Add a machine, and lists what is left once the machine
   const next = await screen.findByRole("group", { name: "Next steps for Lab" });
   expect([...next.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
     expect.stringMatching(/^Install and sign in the agents/),
+    expect.stringMatching(/add Lab there under Configuration, Remote daemons, then enroll it\.$/),
     expect.stringMatching(/^Connect to it\. Under Configuration, its pushed repositories and installed agents/),
-    expect.stringMatching(/add Lab under Configuration, Remote daemons, then enroll it\.$/),
   ]);
   fireEvent.click(within(next).getByText("Agents"));
   await waitFor(() => expect(profiles.hostAgents).toHaveBeenCalledWith("lab"));
@@ -261,4 +266,84 @@ it("binds no next steps when the profile changed in anything but setup's own cha
   expect(profiles.hostAgents).not.toHaveBeenCalled();
   expect(bridge.connect).not.toHaveBeenCalled();
   h.dispose();
+});
+
+describe("Add to this workspace (#1233, with #1229's picker)", () => {
+  const onTailnet = { ...saved, tailnet: { node: "nLab", name: "lab.example-tailnet.ts.net" } };
+  const withRemotes = (run: () => Promise<void>) => async () => {
+    const orca = window.orca as unknown as Record<string, unknown> | undefined;
+    const before = orca?.remotes;
+    (window as unknown as { orca: Record<string, unknown> }).orca = {
+      ...(orca ?? {}),
+      remotes: { enrollFromTailnet: vi.fn() },
+    };
+    try {
+      await run();
+    } finally {
+      (window as unknown as { orca: Record<string, unknown> }).orca = { ...(orca ?? {}), remotes: before };
+      takeRemoteFromTailnetRequest();
+    }
+  };
+
+  it(
+    "closes the dialog and asks Configuration for Add from your tailnet on the node set up",
+    withRemotes(async () => {
+      stubMatchMedia(1200);
+      const h = harness();
+      const profiles = setupProfiles({ ok: true }, {}, onTailnet);
+      const bridge = boundaryRig(profiles);
+      const asked: string[] = [];
+      const off = onSurfaceRequest((surface) => asked.push(surface));
+      render(
+        <h.Providers>
+          <ConnectionBoundary bridge={bridge}>
+            <div />
+          </ConnectionBoundary>
+        </h.Providers>,
+      );
+      await addLab(bridge);
+      const next = await screen.findByRole("group", { name: "Next steps for Lab" });
+      fireEvent.click(within(next).getByText("Add to this workspace"));
+      await waitFor(() => expect(asked).toEqual(["config"]));
+      // What the picker checks: the profile as setup confirmed it, and the connection then.
+      expect(takeRemoteFromTailnetRequest()).toMatchObject({
+        node: "nLab",
+        profileId: "lab",
+        binding: profileBinding({ ...onTailnet, serverCommand: `${ROOT}/orca` }),
+        epoch: 1,
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      off();
+      h.dispose();
+    }),
+  );
+
+  it(
+    "asks for nothing when the profile under that id now reaches another machine",
+    withRemotes(async () => {
+      stubMatchMedia(1200);
+      const h = harness();
+      const profiles = setupProfiles({ ok: true }, {}, onTailnet);
+      const bridge = boundaryRig(profiles);
+      const asked: string[] = [];
+      const off = onSurfaceRequest((surface) => asked.push(surface));
+      render(
+        <h.Providers>
+          <ConnectionBoundary bridge={bridge}>
+            <div />
+          </ConnectionBoundary>
+        </h.Providers>,
+      );
+      await addLab(bridge);
+      const next = await screen.findByRole("group", { name: "Next steps for Lab" });
+      // Inert: the same id and label, bound to another node.
+      profiles.replace({ ...onTailnet, tailnet: { node: "nOther", name: "other.example-tailnet.ts.net" } });
+      fireEvent.click(within(next).getByText("Add to this workspace"));
+      expect((await screen.findByRole("alert")).textContent).toContain("Lab was changed or removed");
+      expect(asked).toEqual([]);
+      expect(takeRemoteFromTailnetRequest()).toBeUndefined();
+      off();
+      h.dispose();
+    }),
+  );
 });

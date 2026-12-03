@@ -87,6 +87,8 @@ export function ConnectionDialog({
             busy={busy}
             {...(intent === "add-machine" ? { startAddingMachine: true } : {})}
             connect={(id) => void connect({ profile: id })}
+            close={close}
+            epoch={target.epoch}
           />
         )}
         {target.profile && window.orca?.serverUpdate && <ConnectedServer bridge={window.orca.serverUpdate} />}

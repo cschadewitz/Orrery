@@ -16,11 +16,13 @@
  * Shown only with the incubating `tailnet-hosts` flag (the bridge's `enrollFromTailnet`) and a
  * configuration draft to edit.
  */
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { remoteIdFor, withRemote } from "@orca/protocol";
 import type { RemoteProfileView, TailnetMachinesView } from "../../../src/daemon-connection.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { withHost } from "../daemon-connection/profiles.js";
+import { profileBinding } from "../daemon-connection/profile-binding.js";
+import type { RemoteFromTailnetRequest } from "../surface-requests.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 
@@ -54,13 +56,24 @@ const UNAVAILABLE: Record<Exclude<TailnetMachinesView["state"], "running" | "off
   error: "Tailscale's list of machines could not be read on this computer.",
 };
 
-export function AddRemoteFromTailnet({ onClose }: { onClose: () => void }): JSX.Element | null {
+export function AddRemoteFromTailnet({
+  onClose,
+  request,
+}: {
+  onClose: () => void;
+  /**
+   * The connection dialog's "Add to this workspace" (#1233): the machine it set up is picked,
+   * but only while its profile and the daemon connection are still the ones it was asked for.
+   */
+  request?: RemoteFromTailnetRequest;
+}): JSX.Element | null {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
   const profiles = window.orca.daemonConnection?.profiles;
   const read = profiles?.tailnetMachines;
   const [tailnet, setTailnet] = useState<TailnetMachinesView>();
   const [saved, setSaved] = useState<RemoteProfileView[]>([]);
+  const [profilesRead, setProfilesRead] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -69,20 +82,46 @@ export function AddRemoteFromTailnet({ onClose }: { onClose: () => void }): JSX.
   useEffect(() => {
     let current = true;
     void read?.().then((result) => current && setTailnet(result.ok ? result.value : { state: "error" }));
-    void profiles?.list().then((list) => current && setSaved(list));
+    void profiles?.list().then((list) => {
+      if (!current) return;
+      setSaved(list);
+      setProfilesRead(true);
+    });
     return () => {
       current = false;
     };
   }, [read, profiles]);
+  const picked = useRef(false);
+  useEffect(() => {
+    // Once both lists are read, so the entry is filled from the profile bound to that node.
+    // (`pick` is defined below the early return, which these same conditions rule out.)
+    if (picked.current || !request || !studio || tailnet?.state !== "running" || !profilesRead) return;
+    picked.current = true;
+    const profile = saved.find((p) => p.id === request.profileId);
+    const sameWorkspace = window.orca.daemonConnection?.read().epoch === request.epoch;
+    const sameMachine =
+      profile !== undefined && profileBinding(profile) === request.binding && profile.tailnet?.node === request.node;
+    if (!sameWorkspace || !sameMachine) {
+      setError(
+        sameWorkspace
+          ? "That machine's profile changed after it was set up, so nothing is picked. Pick a machine."
+          : "This app is connected to another daemon than when you asked, so nothing is picked. Pick a machine.",
+      );
+      return;
+    }
+    // Filled from the profile that just passed the check, never another bound to the same node.
+    pick(request.node, profile);
+  });
   if (!studio || !read) return null;
 
   const machines = tailnet?.state === "running" ? tailnet.machines : [];
-  const pick = (node: string) => {
+  /** `from`: the exact profile to fill from (a checked shortcut); otherwise the first bound to the node. */
+  const pick = (node: string, from?: RemoteProfileView) => {
     setError(undefined);
     const machine = machines.find((m) => m.node === node);
     if (!machine) return setDraft(undefined);
     // A profile bound to this node knows the account and the server command set up there.
-    const profile = saved.find((p) => p.tailnet?.node === node);
+    const profile = from ?? saved.find((p) => p.tailnet?.node === node);
     setDraft({
       node,
       id: remoteIdFor(machine.name, new Set(draftIds(studio.value, "remotes"))),
