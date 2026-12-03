@@ -85,6 +85,18 @@ describe("advice rules (#1151, #1152)", () => {
     expect(judge).not.toHaveBeenCalled();
   });
 
+  it("does not send evidence longer than the judge reads whole", async () => {
+    const policy = await policyOf([PLAN_RULE]);
+    const judge = fakeJudge();
+    const said = await judgedAdvice({ judge, redact: (t) => t })(
+      policy,
+      { about: "plans", title: "Approve a plan", evidence: { plan: "x".repeat(5_000) } },
+      signal(),
+    );
+    expect(said).toEqual({ kind: "plan", advisory: true, verdict: "outside-envelope" });
+    expect(judge).not.toHaveBeenCalled();
+  });
+
   it("is never read by the read lane", async () => {
     const policy = await policyOf([PLAN_RULE]);
     const judge = fakeJudge();
