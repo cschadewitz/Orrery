@@ -247,10 +247,12 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         run: pnpm run format:check
 
+      # Typed lint runs before the build, so it reads every package's sources: one thread peaks
+      # near 4 GiB on the Claude SDK branch, past a 4096 MB heap.
       - name: Lint
         if: needs.changes.outputs.code != 'false'
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm run lint
 
       - name: Check ordinary documentation
