@@ -9,20 +9,30 @@
  *   at all when it works for nobody. One consolidation runs at a time.
  * - `custom:memory-evidence` reads the request's record and the notes the consolidator may be
  *   shown into `vars.memoryRecord`, for the prompt. It shows shared notes only (private ones only
- *   when the workspace allows them in a brief), never a person's own: the run's log is read by
- *   operators too. The deterministic reconcile still sees every note the person has.
+ *   when the workspace allows them in a brief), never a person's own. The deterministic reconcile
+ *   still sees every note the person has.
  * - `custom:memory-consolidate` checks the consolidator's answer (`checkConsolidation`) against
  *   the same record, recomputed, and writes what survives in one durable journal event
- *   (`MemoryService.consolidate`). Dropped candidates are logged with their reasons.
+ *   (`MemoryService.consolidate`). Dropped candidates' reasons stay in the run's own output; the
+ *   daemon log gets only how many, since a reason can echo the model's text.
  *
  * Both nodes run only in a root run nobody started by hand (no actor, no origin): a client cannot
  * point them at another person's request. The request is read from the run's launch vars as
- * admitted, never from its working vars.
+ * admitted, never from its working vars. Those vars also name the request's program run
+ * (`runId`): the daemon shows a consolidation run, its vars, log and artifacts only to who may
+ * read that run (its audience), since they carry the same record.
+ *
+ * Consolidation is opted into twice, like a brief: by the configuration the run was admitted
+ * under and by the live one. Both are checked again under the journal's lock just before the
+ * write, so turning it off, or moving memory's place, stops a write already waiting there.
  */
 import {
   checkConsolidation,
+  MEMORY_BRIEF_BUDGET_TOKENS,
+  memorySessionPlace,
   OrcaError,
   type CustomNode,
+  type OrcaConfig,
   type Logger,
   type MemoryEntry,
   type MemoryEvidence,
@@ -40,7 +50,7 @@ import {
   type StepOutcome,
 } from "../executors/types.js";
 import { requestEvidence, type RequestEvidence } from "./consolidation.js";
-import type { MemoryService } from "./service.js";
+import { briefScope, type MemoryService } from "./service.js";
 
 /** The launch var naming the request a consolidation run consolidates. */
 export const MEMORY_CONSOLIDATION_VAR = "consolidation";
@@ -51,6 +61,9 @@ export const MEMORY_CANDIDATES_KIND = "memory-candidates";
 /** The workflow role the consolidator fills: `reviewer`, which every config running the shipped workflows already fills. */
 export const MEMORY_CONSOLIDATOR_ROLE = "reviewer";
 
+/** The configuration a run was admitted under, as far as memory goes; absent outside a generation. */
+export type AdmittedMemory = { readonly memory?: OrcaConfig["memory"] | undefined } | undefined;
+
 export interface MemoryConsolidationSettings {
   readonly workflow: string;
   readonly agent?: string | undefined;
@@ -60,18 +73,57 @@ export interface MemoryConsolidationSettings {
   readonly allowPrivate: boolean;
 }
 
-/** What the nodes and the consolidator read: absent settings mean consolidation is off. */
+/**
+ * What the nodes and the consolidator read: absent settings mean consolidation is off. Given the
+ * run's admitted configuration, both answer for that and the live one together (never wider than
+ * either); without it, for the live one alone (before a run is admitted).
+ */
 export interface MemoryConsolidationSource {
   readonly memory: MemoryService;
-  readonly place: () => MemorySessionPlace;
-  readonly settings: () => MemoryConsolidationSettings | undefined;
+  readonly place: (admitted?: AdmittedMemory) => MemorySessionPlace;
+  readonly settings: (admitted?: AdmittedMemory) => MemoryConsolidationSettings | undefined;
 }
+
+/**
+ * Consolidation's settings from the live `memory` configuration and, for a run, the one it was
+ * admitted under: off unless both opt in; private notes shown only when both allow them; the
+ * smaller record bound. The workflow, agent and model are the live ones (they pick what starts).
+ */
+export function consolidationSettings(
+  live: OrcaConfig["memory"] | undefined,
+  admitted?: AdmittedMemory,
+): MemoryConsolidationSettings | undefined {
+  const now = live?.consolidate;
+  if (!now?.enabled) return undefined;
+  const then = admitted ? admitted.memory?.consolidate : now;
+  if (!then?.enabled) return undefined;
+  return {
+    workflow: now.workflow,
+    agent: now.agent,
+    model: now.model,
+    evidenceChars: Math.min(now.evidenceChars, then.evidenceChars),
+    allowPrivate: live?.privateEntries === true && (admitted ? admitted.memory?.privateEntries === true : true),
+  };
+}
+
+/** Where consolidation reads and writes: the repo only while the admitted and live ones agree. */
+export function consolidationPlace(
+  workspace: string,
+  live: OrcaConfig["memory"] | undefined,
+  admitted?: AdmittedMemory,
+): MemorySessionPlace {
+  return admitted
+    ? briefScope(workspace, admitted, live, MEMORY_BRIEF_BUDGET_TOKENS).place
+    : memorySessionPlace(workspace, live?.repo);
+}
+
+const samePlace = (a: MemorySessionPlace, b: MemorySessionPlace) => a.workspace === b.workspace && a.repo === b.repo;
 
 const TERMINAL: ReadonlySet<Request["status"]> = new Set(["completed", "failed", "cancelled"]);
 
 /** The request a consolidation run was launched for, when the run may consolidate at all. */
-async function launched(ctx: StepContext, source: MemoryConsolidationSource | undefined) {
-  if (!source?.settings()) throw new OrcaError("NOT_SUPPORTED", "memory consolidation is off");
+async function launched(ctx: StepContext, source: MemoryConsolidationSource | undefined, admitted: AdmittedMemory) {
+  if (!source?.settings(admitted)) throw new OrcaError("NOT_SUPPORTED", "memory consolidation is off");
   const [created] = await ctx.stores.events.readTypes(ctx.run.id, ["run.created"]);
   if (
     !created ||
@@ -84,25 +136,31 @@ async function launched(ctx: StepContext, source: MemoryConsolidationSource | un
   // As launched: the private record's copy when there is one, else the run's creation event.
   // Never the working vars, which a step may change.
   const launch = (ctx.run.launchVar(MEMORY_CONSOLIDATION_VAR) ?? created.payload.vars[MEMORY_CONSOLIDATION_VAR]) as
-    { requestId?: unknown } | undefined;
+    { requestId?: unknown; runId?: unknown } | undefined;
   const requestId = typeof launch?.requestId === "string" ? launch.requestId : undefined;
   const request = requestId ? await ctx.stores.requests.get(requestId) : undefined;
   if (!request?.programRunId || !TERMINAL.has(request.status))
     throw new OrcaError("RUN_STATE", "a consolidation needs a request that has ended", { requestId });
+  // The run is shown to the audience its vars name; it must be the request's own program run.
+  if (launch?.runId !== request.programRunId)
+    throw new OrcaError("RUN_STATE", "a consolidation must name the request's program run", { requestId });
   return { request, programRunId: request.programRunId };
 }
 
 async function record(ctx: StepContext, maybe: MemoryConsolidationSource | undefined) {
-  const { request, programRunId } = await launched(ctx, maybe);
+  const admitted = ctx.admittedMemory?.();
+  const { request, programRunId } = await launched(ctx, maybe, admitted);
   const source = maybe!;
-  const reader = await source.memory.consolidationReader(programRunId, source.place());
+  const settings = source.settings(admitted)!;
+  const place = source.place(admitted);
+  const reader = await source.memory.consolidationReader(programRunId, place);
   if (!reader) throw new OrcaError("RUN_STATE", "the request works for nobody; it is consolidated for no one");
   const evidence = await requestEvidence(ctx.stores, request.id, {
     requestBy: reader.person,
-    maxChars: source.settings()!.evidenceChars,
+    maxChars: settings.evidenceChars,
   });
   if (!evidence) throw new OrcaError("RUN_STATE", "the request has no record");
-  return { request, programRunId, reader, evidence };
+  return { request, programRunId, reader, evidence, settings, place, admitted };
 }
 
 const refused = (error: unknown): StepOutcome =>
@@ -160,8 +218,8 @@ export function memoryEvidenceExecutor(
     type: "custom:memory-evidence",
     async execute(ctx) {
       try {
-        const { request, reader, evidence } = await record(ctx, source);
-        const shown = shownNotes(reader.entries, source!.settings()!.allowPrivate);
+        const { request, reader, evidence, settings } = await record(ctx, source);
+        const shown = shownNotes(reader.entries, settings.allowPrivate);
         await ctx.emit({
           type: "vars.set",
           payload: {
@@ -200,7 +258,7 @@ export function memoryConsolidateExecutor(
       } catch (error) {
         return refused(error);
       }
-      const { programRunId, reader, evidence } = checked;
+      const { programRunId, reader, evidence, place, admitted } = checked;
       const vars = (await ctx.evalContext()).vars as Record<string, unknown> | undefined;
       const shownKey = (vars?.[MEMORY_RECORD_VAR] as { key?: unknown } | undefined)?.key;
       if (shownKey !== evidence.evidence.key)
@@ -219,20 +277,27 @@ export function memoryConsolidateExecutor(
       const check = checkConsolidation(candidates, evidence.evidence.items, reader.entries, {
         writable: reader.writable,
       });
-      for (const drop of check.dropped)
-        (logger ?? ctx.logger).warn("memory consolidation dropped a candidate", {
+      // Only how many, never why: a reason can carry the model's text, and the daemon log is read
+      // by operators outside the record's audience. The reasons are in this run's own output.
+      if (check.dropped.length)
+        (logger ?? ctx.logger).warn("memory consolidation dropped candidates", {
           runId: ctx.run.id,
           requestId: evidence.request.id,
-          index: drop.index,
-          reason: drop.reason,
+          dropped: check.dropped.length,
         });
       try {
-        const written = await source!.memory.consolidate(programRunId, source!.place(), check, {
+        const written = await source!.memory.consolidate(programRunId, place, check, {
           agentId: answer!.producedBy.agentId ?? MEMORY_CONSOLIDATOR_ROLE,
           consolidationRunId: ctx.run.id,
           key: evidence.evidence.key,
+          // Under the journal's lock, just before the write: still wanted, by the admitted and the
+          // live configuration both, and still for the same place.
           guard: () => {
             if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "the consolidation was cancelled");
+            if (!source!.settings(admitted))
+              throw new OrcaError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
+            if (!samePlace(source!.place(admitted), place))
+              throw new OrcaError("RUN_STATE", "memory's place changed before the write");
           },
         });
         return completed({ data: { ...written, dropped: [...check.dropped] } });
@@ -353,7 +418,8 @@ export class MemoryConsolidator {
     };
     const { runId, status } = await this.options.launch({
       workflowId: settings.workflow,
-      vars: { [MEMORY_CONSOLIDATION_VAR]: { requestId } },
+      // `runId` names the audience the daemon shows this run to: whoever may read the request's run.
+      vars: { [MEMORY_CONSOLIDATION_VAR]: { requestId, runId: request.programRunId } },
       ...(Object.keys(overrides).length ? { overrides } : {}),
     });
     if (status !== "completed")

@@ -88,7 +88,6 @@ import {
   loadWorkflows,
   OrcaError,
   repoIdentity,
-  memorySessionPlace,
   MEMORY_BRIEF_BUDGET_TOKENS,
   type OrcaConfig,
   type RunState,
@@ -100,6 +99,8 @@ import {
   PausingHumanInput,
   PlanService,
   bindMemoryConsolidation,
+  consolidationPlace,
+  consolidationSettings,
   createMemoryService,
   MemoryConsolidator,
   briefScope,
@@ -1469,19 +1470,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           memory: memoryService,
           stores: app.orchestrator.stores,
           logger: app.logger,
-          place: () => memorySessionPlace(workspaceId, app.generations.effectiveConfig().memory?.repo),
-          settings: () => {
-            const memory = app.generations.effectiveConfig().memory;
-            const consolidate = memory?.consolidate;
-            if (!consolidate?.enabled) return undefined;
-            return {
-              workflow: consolidate.workflow,
-              agent: consolidate.agent,
-              model: consolidate.model,
-              evidenceChars: consolidate.evidenceChars,
-              allowPrivate: memory?.privateEntries === true,
-            };
-          },
+          // The live configuration, and for a running consolidation the one it was admitted under too.
+          place: (admitted) => consolidationPlace(workspaceId, app.generations.effectiveConfig().memory, admitted),
+          settings: (admitted) => consolidationSettings(app.generations.effectiveConfig().memory, admitted),
           // A run nobody started by hand, admitted under the active configuration like `runs.start`.
           launch: async ({ workflowId, vars, overrides }) => {
             const release = app.orchestrator.runtimeActivity?.enter("dispatch", true);

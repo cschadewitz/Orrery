@@ -158,6 +158,16 @@ run works for nobody, or one already consolidated, starts nothing.
   a person's own notes, so the agent's text cannot leak them.
 - **Nobody starts it by hand.** Both custom nodes refuse a run a client or another run started, or
   one with a parent, so a client cannot feed them a record of its choosing.
+- **Only the request's readers see it.** A consolidation run's vars, log and deliverable carry the
+  request's record, so the daemon shows that run only to who may read the request's program run,
+  whatever the consolidation's own workflow or owner. An operator who may see other runs but not
+  that request does not see it in the run list, its events, its artifacts or a search. The
+  daemon log says only how many candidates were dropped; the reasons stay in the run.
+- **Opted in twice, checked at the write.** Consolidation runs only while both the configuration
+  the run was admitted under and the live one enable it, shows private notes only when both allow
+  them, and uses the smaller record bound and the repository only while both agree. Both are
+  checked again under the journal's lock just before the write: turning it off stops a write
+  already waiting there, and neither a proposal nor a confirmation is written.
 - **Failure changes nothing.** A run that fails or stops writes nothing and is tried again at the
   next daemon start. A record that changed between the two nodes is refused, not written.
 - **It counts.** A consolidation run is a run like any other: it counts against the session

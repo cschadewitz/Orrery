@@ -5,8 +5,10 @@
  * parent chain. Is the root's workflow in the principal's workflow scope, and (for an
  * `owned` principal) did this principal start the root? A child run, its steps, its events,
  * its artifacts and its gates are reachable exactly when its root is. That is the
- * inheritance rule, and it is the only one: nothing is reachable through a link that its own
- * root would not grant.
+ * inheritance rule. One root borrows another's: a memory consolidation run ORCA started for a
+ * request (#1402) carries that request's record, so it is reachable exactly when the request's
+ * program run is (its audience), never by its own workflow or ownership. Nothing else is reachable
+ * through a link that its own root would not grant.
  *
  * What a run *is* - its workflow, its parent and who started it - never changes once
  * `run.created` is written, so it is cached; who *owns* a root is read from `OwnershipStore`
@@ -16,6 +18,7 @@
  * they always have.
  */
 import type { OrcaEvent } from "@orca/core";
+import { MEMORY_CONSOLIDATION_VAR } from "@orca/engine";
 import type { OwnershipStore } from "./ownership.js";
 import { runsUnrestricted, workflowAllowed, type Principal } from "./principal.js";
 
@@ -26,6 +29,20 @@ export interface RunFacts {
   dryRun?: boolean | undefined;
   /** The verified principal on the run's `run.created.actor` (#365); absent on older logs. */
   startedBy?: string | undefined;
+  /**
+   * For a root nobody started by hand that consolidates a request (#1402): the request's program
+   * run, whose readers alone may read this one. Only `run.created` says so, never a list row.
+   */
+  audienceRunId?: string | undefined;
+}
+
+/** The run a root ORCA started borrows its readers from, from its `run.created`; see `RunFacts`. */
+export function audienceOf(created: Extract<OrcaEvent, { type: "run.created" }>): string | undefined {
+  const p = created.payload;
+  if (p.parentRunId !== undefined || p.actor !== undefined || p.origin !== undefined) return undefined;
+  const launch = (p.vars as Record<string, unknown> | undefined)?.[MEMORY_CONSOLIDATION_VAR] as
+    { runId?: unknown } | undefined;
+  return typeof launch?.runId === "string" && launch.runId !== created.runId ? launch.runId : undefined;
 }
 
 /**
@@ -78,6 +95,7 @@ export function orchestratorResolver(source: ResolverSource): ResourceResolver {
         parentRunId: first.payload.parentRunId,
         ...(first.payload.dryRun ? { dryRun: true } : {}),
         startedBy: first.payload.actor?.principalId,
+        ...(audienceOf(first) ? { audienceRunId: audienceOf(first) } : {}),
       };
     },
     async inputRun(requestId) {
@@ -117,6 +135,8 @@ export interface RunRoot {
   workflowId: string;
   /** The root's `run.created.actor` principal, when its log records one (#365). */
   startedBy?: string | undefined;
+  /** The run whose readers alone may read this root (`RunFacts.audienceRunId`). */
+  audienceRunId?: string | undefined;
 }
 
 export class RunAccess {
@@ -162,6 +182,7 @@ export class RunAccess {
           rootRunId: id,
           workflowId: facts.workflowId,
           ...(facts.startedBy !== undefined ? { startedBy: facts.startedBy } : {}),
+          ...(facts.audienceRunId !== undefined ? { audienceRunId: facts.audienceRunId } : {}),
         };
       id = facts.parentRunId;
     }
@@ -175,9 +196,21 @@ export class RunAccess {
    */
   async allows(principal: Principal, runId: string): Promise<boolean> {
     if (runsUnrestricted(principal.scope)) return true;
-    const root = await this.root(runId);
+    const root = await this.judged(runId);
     if (!root) return false;
     return this.rootAllows(principal, root);
+  }
+
+  /**
+   * The root a run's visibility is judged by: its own, or for a root that borrows its readers
+   * (`audienceRunId`), that audience's root. One step only: an audience that borrows in turn, or
+   * that cannot be read, grants nobody.
+   */
+  private async judged(runId: string): Promise<RunRoot | undefined> {
+    const root = await this.root(runId);
+    if (!root?.audienceRunId) return root;
+    const audience = await this.root(root.audienceRunId);
+    return audience && !audience.audienceRunId ? audience : undefined;
   }
 
   rootAllows(principal: Principal, root: RunRoot, owners?: (rootRunId: string) => string | undefined): boolean {
@@ -196,7 +229,7 @@ export class RunAccess {
     if (runsUnrestricted(principal.scope)) return true;
     const roots: RunRoot[] = [];
     for (const runId of runIds) {
-      const root = await this.root(runId);
+      const root = await this.judged(runId);
       if (!root) return false;
       roots.push(root);
     }

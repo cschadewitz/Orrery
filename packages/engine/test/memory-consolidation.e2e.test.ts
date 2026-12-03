@@ -22,6 +22,8 @@ import {
 import { memoryStores, type Stores } from "@orca/store";
 import {
   bindMemoryConsolidation,
+  consolidationPlace,
+  consolidationSettings,
   daemonOwnerPeople,
   LocalWorkspaceProvider,
   MemoryConsolidator,
@@ -169,20 +171,22 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
   const warnings: { message: string; info: unknown }[] = [];
   const logger: Logger = { ...silentLogger, warn: (message, info) => warnings.push({ message, info }) };
   const launched: string[] = [];
+  // The live configuration: a test turns consolidation off by setting it to null.
+  const live = { current: settings };
   const consolidator = new MemoryConsolidator({
     memory,
     stores,
     logger,
     place: () => memorySessionPlace(WORKSPACE),
     settings: () =>
-      settings === null
+      live.current === null
         ? undefined
         : {
             workflow: "memory-consolidate",
             agent: "keeper",
             evidenceChars: 24_000,
             allowPrivate: false,
-            ...settings,
+            ...live.current,
           },
     launch: async ({ workflowId, vars, overrides }) => {
       const runId = await orchestrator.startRun({ workflowId, vars, ...(overrides ? { overrides } : {}) });
@@ -192,7 +196,7 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
     },
   });
   bindMemoryConsolidation(orchestrator.executors, consolidator.source, logger);
-  return { stores, memory, orchestrator, consolidator, prompts, warnings, launched };
+  return { stores, memory, orchestrator, consolidator, prompts, warnings, launched, live };
 }
 
 const pnpm = (answers: string[]) => ({
@@ -263,11 +267,17 @@ describe("the memory-consolidate workflow", () => {
     f.consolidator.settled(request);
     await f.consolidator.idle();
     expect(memoryEntries(await f.stores.memory!.state(WORKSPACE))).toEqual([]);
-    expect(f.warnings.filter((w) => w.message === "memory consolidation dropped a candidate")).toHaveLength(3);
-    expect(f.warnings[0]!.info).toMatchObject({
-      requestId: request.id,
-      reason: `quotes words that are not in ${answers[0]}`,
-    });
+    // The daemon log says how many, never why: a reason can echo the model's text, and the log
+    // is read outside the record's audience. The reasons are in the run's own output.
+    expect(f.warnings).toEqual([
+      {
+        message: "memory consolidation dropped candidates",
+        info: { runId: f.launched[0], requestId: request.id, dropped: 3 },
+      },
+    ]);
+    const log = JSON.stringify(await f.stores.events.readRange(f.launched[0]!));
+    expect(log).toContain(`quotes words that are not in ${answers[0]}`);
+    expect(log).toContain("cites ev_made_up, which is not in the record it was shown");
   });
 
   it("writes nothing for a request with nothing worth keeping, and does not run it again", async () => {
@@ -302,6 +312,38 @@ describe("the memory-consolidate workflow", () => {
     expect(memoryEntries(await f.stores.memory!.state(WORKSPACE)).map((e) => e.text)).toEqual(["Use pnpm, not npm."]);
   });
 
+  it("writes neither a proposal nor a confirmation when it is turned off while the write waits", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    const kept = await f.memory.add(owner, {
+      kind: "convention",
+      text: "Run the linter before pushing.",
+      place: { kind: "project", workspace: WORKSPACE },
+    });
+    answer.current = () => [
+      pnpm(answers),
+      { action: "confirm", entry: kept.id, citations: [{ event: answers[1], kind: "human.answered" }] },
+    ];
+    // The owner opts out while the write is queued for the journal: the journal's own lock-time
+    // guard is where it is refused.
+    const journal = f.stores.memory!;
+    const append = journal.appendConsolidation.bind(journal);
+    journal.appendConsolidation = (journalId, input, options) => {
+      f.live.current = null;
+      return append(journalId, input, options);
+    };
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    const run = await f.orchestrator.getState(f.launched[0]!);
+    expect(run.run.status).toBe("failed");
+    expect(JSON.stringify(run.run.error)).toContain("memory consolidation was turned off before the write");
+    const state = await journal.state(WORKSPACE);
+    expect(memoryEntries(state).map((e) => e.id)).toEqual([kept.id]);
+    expect(state.entries[kept.id]!.lastConfirmed).toBeUndefined();
+    expect(state.consolidated).toEqual({});
+  });
+
   it("starts nothing while consolidation is off, nor for a request that works for nobody", async () => {
     const answer: { current: Answer } = { current: () => [] };
     const off = await fixture(answer, null);
@@ -325,11 +367,62 @@ describe("the memory-consolidate workflow", () => {
     const { request } = await endedRequest(f.stores);
     const state = await f.orchestrator.startAndRun({
       workflowId: "memory-consolidate",
-      vars: { consolidation: { requestId: request.id } },
+      vars: { consolidation: { requestId: request.id, runId: request.programRunId } },
       actor: owner,
     });
     expect(state.run.status).toBe("failed");
     expect(JSON.stringify(state.run.error)).toContain("only ORCA starts a memory consolidation");
     expect(f.prompts).toEqual([]);
+  });
+
+  it("refuses a run whose vars name another audience than the request's program run", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request } = await endedRequest(f.stores);
+    const state = await f.orchestrator.startAndRun({
+      workflowId: "memory-consolidate",
+      vars: { consolidation: { requestId: request.id, runId: "run_someone_else" } },
+    });
+    expect(state.run.status).toBe("failed");
+    expect(JSON.stringify(state.run.error)).toContain("must name the request's program run");
+    expect(f.prompts).toEqual([]);
+  });
+});
+
+describe("consolidation's settings, admitted and live together", () => {
+  const on = (extra: object = {}) => ({
+    privateEntries: false,
+    briefTokens: 1500,
+    search: false,
+    marks: false,
+    consolidate: { enabled: true, workflow: "memory-consolidate", evidenceChars: 24_000 },
+    ...extra,
+  });
+  const off = on({ consolidate: { enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 } });
+
+  it("is on only while both the admitted and the live configuration opt in", () => {
+    expect(consolidationSettings(on())).toMatchObject({ workflow: "memory-consolidate", allowPrivate: false });
+    expect(consolidationSettings(off)).toBeUndefined();
+    expect(consolidationSettings(on(), { memory: off })).toBeUndefined();
+    expect(consolidationSettings(off, { memory: on() })).toBeUndefined();
+    expect(consolidationSettings(on(), { memory: undefined })).toBeUndefined();
+    expect(consolidationSettings(on(), { memory: on() })).toBeDefined();
+  });
+
+  it("is never wider than either: private notes, the record's bound, the repository", () => {
+    const priv = on({
+      privateEntries: true,
+      consolidate: { enabled: true, workflow: "memory-consolidate", evidenceChars: 8_000 },
+    });
+    expect(consolidationSettings(priv, { memory: on() })).toMatchObject({ allowPrivate: false, evidenceChars: 8_000 });
+    expect(consolidationSettings(on(), { memory: priv })).toMatchObject({ allowPrivate: false, evidenceChars: 8_000 });
+    expect(consolidationSettings(priv, { memory: priv })).toMatchObject({ allowPrivate: true });
+    const repo = (url: string) => on({ repo: url });
+    const a = "https://github.com/acme/widgets";
+    expect(consolidationPlace(WORKSPACE, repo(a), { memory: repo(a) })).toEqual(memorySessionPlace(WORKSPACE, a));
+    expect(consolidationPlace(WORKSPACE, repo(a), { memory: repo("https://github.com/acme/other") })).toEqual(
+      memorySessionPlace(WORKSPACE),
+    );
+    expect(consolidationPlace(WORKSPACE, repo(a))).toEqual(memorySessionPlace(WORKSPACE, a));
   });
 });

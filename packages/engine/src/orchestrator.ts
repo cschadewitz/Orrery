@@ -2441,6 +2441,10 @@ export class Orchestrator {
         rc.abort.signal,
       ),
       plan: this.plan,
+      admittedMemory: () =>
+        this.contextGenerations.has(rc)
+          ? { memory: this.contextGenerations.get(rc)!.snapshot.config.memory }
+          : undefined,
       // Memory is advice: a brief that cannot be composed (a home that will not open, say) leaves
       // the step without one rather than failing it, and says so in the daemon log.
       ...(this.memoryBrief

@@ -813,12 +813,15 @@ export class Authorizer {
       for (const row of last.runs) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
-        this.runs.learn(row.id, {
-          workflowId: row.workflowId,
-          parentRunId: row.parentRunId,
-          ...(row.dryRun ? { dryRun: true } : {}),
-          startedBy: row.startedBy?.principalId,
-        });
+        // A root nobody started may borrow its readers from another run (#1402), which only its
+        // `run.created` says; a row cannot, so such a root is resolved from its log instead.
+        if (row.parentRunId !== undefined || row.startedBy !== undefined)
+          this.runs.learn(row.id, {
+            workflowId: row.workflowId,
+            parentRunId: row.parentRunId,
+            ...(row.dryRun ? { dryRun: true } : {}),
+            startedBy: row.startedBy?.principalId,
+          });
         rows.push(row);
       }
       offset += last.runs.length;
