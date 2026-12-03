@@ -14,7 +14,9 @@ const vetted = {
     kind: "exited" as const,
     code: 0,
     stdout: JSON.stringify(
-      args[0] === "version" ? { majorMinorPatch: "1.104.6" } : { CertDomains: ["box.tail1234.ts.net"] },
+      args[0] === "version"
+        ? { majorMinorPatch: "1.104.6", short: "1.104.6", daemonLong: "1.104.6-tabc1234def" }
+        : { CertDomains: ["box.tail1234.ts.net"] },
     ),
   }),
 };
@@ -49,7 +51,11 @@ describe("tailnetIngressRequest", () => {
         run: async (_file, args) => ({
           kind: "exited",
           code: 0,
-          stdout: JSON.stringify(args[0] === "version" ? { majorMinorPatch: "1.104.6" } : { CertDomains: null }),
+          stdout: JSON.stringify(
+            args[0] === "version"
+              ? { majorMinorPatch: "1.104.6", short: "1.104.6", daemonLong: "1.104.6-tabc1234def" }
+              : { CertDomains: null },
+          ),
         }),
       },
     );
@@ -70,7 +76,11 @@ describe("tailnetIngressRequest", () => {
     await expect(
       tailnetIngressRequest(flags, {
         ...vetted,
-        run: async () => ({ kind: "exited", code: 0, stdout: JSON.stringify({ majorMinorPatch: "1.102.0" }) }),
+        run: async () => ({
+          kind: "exited",
+          code: 0,
+          stdout: JSON.stringify({ majorMinorPatch: "1.102.0", short: "1.102.0", daemonLong: "1.102.0-tabc1234def" }),
+        }),
       }),
     ).rejects.toThrow(/stays disabled: Tailscale 1\.102\.0 is not vetted/);
     await expect(tailnetIngressRequest(flags, { ...vetted, exists: () => false })).rejects.toThrow(/not installed/);

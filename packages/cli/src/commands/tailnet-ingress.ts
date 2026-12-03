@@ -7,9 +7,10 @@
  *
  * - the incubating `tailnet-hosts` flag is on;
  * - token authentication (never `--unauthenticated-loopback`);
- * - the host's Tailscale client is a vetted release (`VETTED_INGRESS_TAILSCALE`), read with
- *   `tailscale version --json` from its fixed install path. Unknown, unreadable or newer
- *   releases are unverified.
+ * - the running `tailscaled` (which terminates HTTPS for serve) is a vetted release build
+ *   (`VETTED_INGRESS_TAILSCALE`) and the CLI is the same release, read with
+ *   `tailscale version --daemon --json` from the CLI's fixed install path. A daemon that does
+ *   not answer, a development, unrecognized or mismatched build, or a newer release refuses.
  *
  * ORCA never runs `tailscale serve` from the daemon (it is not root, and serve's Unix-socket
  * targets need root): it prints the one command, which the owner or a root setup step runs.
