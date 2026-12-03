@@ -1,0 +1,107 @@
+/**
+ * Live controls and diagnostics of a running agent session (#1144).
+ *
+ * A session that can be steered while it runs offers `AgentSession.liveControls`. Only the
+ * Claude Agent SDK route does today; an ACP session leaves it out (a non-goal of #1144), and a
+ * caller reads its absence as "nothing to control".
+ *
+ * Everything here is ORCA's own shape. Text that came from the agent (a command's description,
+ * a task's description, a model's name) is cleaned and cut before it is put here, and is only
+ * ever a label: no control takes it back, and no error quotes it.
+ */
+
+/**
+ * The permission modes a person may switch a live session to. Never `bypassPermissions`,
+ * `dontAsk` or `auto`, whose calls would not all reach ORCA's policy; and not `acceptEdits`
+ * either, for the same reason (Claude Code would accept edits without asking ORCA).
+ */
+export const LIVE_PERMISSION_MODES = ["default", "plan"] as const;
+export type LivePermissionMode = (typeof LIVE_PERMISSION_MODES)[number];
+
+export type LiveSessionControl =
+  /** Run on `model` from the next model call on, in the running turn too. */
+  | { kind: "model"; model: string }
+  | { kind: "permission-mode"; mode: LivePermissionMode }
+  /** Stop a background task (a backgrounded shell command or subagent) the session reported. */
+  | { kind: "stop-task"; taskId: string }
+  /** Reconnect one of the MCP servers ORCA gave the session. */
+  | { kind: "mcp-reconnect"; server: string }
+  /** Turn one of the MCP servers ORCA gave the session off, or back on. */
+  | { kind: "mcp-enabled"; server: string; enabled: boolean };
+
+export type LiveSessionControlKind = LiveSessionControl["kind"];
+
+export interface LiveSessionControlOutcome {
+  /** One line for the run log, in ORCA's words: what changed, with the ids that were asked for. */
+  record: string;
+}
+
+export interface LiveModelChoice {
+  value: string;
+  name: string;
+  description?: string;
+}
+
+export interface LiveCommand {
+  name: string;
+  description?: string;
+  argumentHint?: string;
+}
+
+export interface LiveContextCategory {
+  /** Claude Code's stable row id, when it gives one. */
+  id?: string;
+  name: string;
+  tokens: number;
+  kind: "used" | "free" | "buffer" | "deferred";
+}
+
+export interface LiveContextUsage {
+  totalTokens: number;
+  maxTokens: number;
+  percentage: number;
+  categories: LiveContextCategory[];
+}
+
+export type LiveMcpServerState = "connected" | "failed" | "needs-auth" | "pending" | "disabled";
+
+export interface LiveMcpServer {
+  name: string;
+  status: LiveMcpServerState;
+  /** How many tools it offers, when connected. */
+  tools?: number;
+}
+
+export interface LiveTask {
+  taskId: string;
+  type: string;
+  description?: string;
+}
+
+/**
+ * What a live session reports about itself. A part the agent could not answer in time is left
+ * out and named in `unavailable`, so one slow part does not hide the rest.
+ */
+export interface LiveSessionDiagnostics {
+  model?: string;
+  effort?: string;
+  /** The permission mode the agent last reported. */
+  permissionMode?: string;
+  /** The modes a person may switch to (`LIVE_PERMISSION_MODES`). */
+  permissionModes: LivePermissionMode[];
+  turnRunning: boolean;
+  models: LiveModelChoice[];
+  commands: LiveCommand[];
+  context?: LiveContextUsage;
+  mcpServers: LiveMcpServer[];
+  tasks: LiveTask[];
+  unavailable: Array<"commands" | "context" | "mcpServers">;
+}
+
+export interface LiveSessionControls {
+  /** Which controls the session takes. */
+  readonly kinds: readonly LiveSessionControlKind[];
+  diagnostics(): Promise<LiveSessionDiagnostics>;
+  /** Apply one control. Refused with an `OrcaError` that quotes nothing the agent said. */
+  apply(control: LiveSessionControl): Promise<LiveSessionControlOutcome>;
+}

@@ -344,6 +344,34 @@ list is refused with the list. A model that takes effort levels also has an `eff
 that does not take the chosen level goes back to `default`. A session starts on Claude Code's
 `default` model. Resuming a session is not there yet.
 
+### Live controls and diagnostics (#1144)
+
+A running SDK session can be steered while it runs. ACP sessions do not offer this. This part
+is the session's side; the app and daemon surface follow in later changes.
+
+- **Switch model.** Claude Code runs on the new model from its next model call, in a running
+  turn too. Only a model Claude Code lists is taken; an effort level the new model does not
+  take goes back to `default`. A switch is refused while Claude Code's offer to retry a flagged
+  turn on another model is put to a person, or picked and not yet run, so that the retry stays
+  the one the person was shown. A flagged turn still never switches models by itself. A run's
+  model choice still applies to its next step: a pooled session is put back on it.
+- **Permission mode.** `default` or `plan` only. `acceptEdits`, `bypassPermissions`, `dontAsk`
+  and `auto` are never offered, because Claude Code would let some calls through without ORCA.
+  If Claude Code answers with a mode ORCA does not offer, ORCA puts it back to `default`, and
+  stops the session if it cannot.
+- **Stop a background task.** Only a task Claude Code reported as running in the background
+  (not its ambient watchers).
+- **MCP servers.** Reconnect, turn off or turn back on one of the servers ORCA gave the
+  session. Every call to them is still decided by ORCA's policy.
+- **Diagnostics.** The model, effort and permission mode, the models Claude Code lists, its
+  commands and skills, its context usage (from its last response, with no extra token counting),
+  the status of ORCA's MCP servers and the running background tasks. A part Claude Code does not
+  answer within 5 seconds is left out and named as unavailable. Names and descriptions are
+  cleaned and cut; error text Claude Code or a server gave is never shown.
+
+Each control returns one line in ORCA's own words (for example `model switched to sonnet (was
+default)`) for the run log.
+
 ## What a session may do
 
 ORCA decides every tool call Claude makes with the agent's permission rules (#1122), the same

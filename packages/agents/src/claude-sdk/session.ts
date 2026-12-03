@@ -25,6 +25,11 @@
  *   resume is refused and no fresh session is opened; otherwise it falls back to a fresh session
  *   and `onSessionContinuity` says so. Only a UUID is passed on: Claude Code would also resume
  *   a session by its title, which ORCA never asks for.
+ * - **Live controls (#1144).** `liveControls` switches the model (in a running turn too), the
+ *   permission mode (`default` or `plan` only), stops a background task and reconnects or turns
+ *   off one of ORCA's MCP servers, and reports what Claude Code says about the session
+ *   (`../live-controls.ts`). A model switch is refused while Claude Code's offer to retry a
+ *   flagged turn is open or picked (#1135), so the retry stays the one a person was shown.
  * - **Tools (#1122).** Every tool call is decided by ORCA's permission policy, its people and
  *   the run's answerer, in a `PreToolUse` hook and in `canUseTool` (`permission-bridge.ts`).
  *   An allow is for one call only: Claude is never told to remember it.
@@ -100,6 +105,15 @@ import {
 import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
+import {
+  LIVE_PERMISSION_MODES,
+  type LivePermissionMode,
+  type LiveSessionControl,
+  type LiveSessionControlOutcome,
+  type LiveSessionControls,
+  type LiveSessionDiagnostics,
+} from "../live-controls.js";
+import { liveCommands, liveContextUsage, liveMcpServers, LiveTaskSet } from "./live-controls.js";
 
 export interface ClaudeSdkSessionOptions {
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
@@ -265,6 +279,14 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
     const original = session[method].bind(session) as (...args: unknown[]) => Promise<unknown>;
     (session as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => redacted(() => original(...args));
   }
+  // What the live controls report and refuse has the values taken out too (#1144).
+  const live = session.liveControls;
+  if (live)
+    (session as { liveControls?: LiveSessionControls }).liveControls = {
+      kinds: live.kinds,
+      diagnostics: () => redacted(async () => redactSecretValues(await live.diagnostics(), values)),
+      apply: (control) => redacted(async () => redactSecretValues(await live.apply(control), values)),
+    };
   return session;
 }
 
@@ -489,6 +511,16 @@ async function openClaudeSdkProcess(
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     logger,
   });
+  /** Claude Code's retry offers being put to a person now: no live model switch meanwhile (#1144). */
+  let offersOpen = 0;
+  const countedUserDialog: typeof userDialog = async (...args) => {
+    offersOpen++;
+    try {
+      return await userDialog(...args);
+    } finally {
+      offersOpen--;
+    }
+  };
   // ORCA's MCP relay (#1125): the real servers run on ORCA's side, started only for a request
   // the bridge allows; Claude is told a name and nothing else.
   const mcpServers = options.mcpServers ?? [];
@@ -549,7 +581,7 @@ async function openClaudeSdkProcess(
       // Declared only with somebody to ask and the agent's setting not off: undeclared, Claude
       // Code ends the turn with the refusal.
       ...(options.askElicitation && fallbackOfferDeclared
-        ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
+        ? { onUserDialog: countedUserDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
         : {}),
       hooks: { PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
       spawnClaudeCodeProcess: spawnClaude,
@@ -696,13 +728,21 @@ async function openClaudeSdkProcess(
     q.applyFlagSettings({ effortLevel: next === CLAUDE_SDK_DEFAULT_EFFORT ? null : (next as ClaudeEffort) });
   /** Changes asked for and not yet settled: no turn starts then, and no change starts during a turn. */
   let configPending = 0;
-  const setOption = async (configId: string, value: string | boolean): Promise<SessionConfigOption[]> => {
+  /** `live`: a person's live switch (#1144), which may land in a running turn. */
+  const setOption = async (configId: string, value: string | boolean, live = false): Promise<SessionConfigOption[]> => {
     if (ended || terminating)
       throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
-    if (activeTurn)
+    if (activeTurn && !live)
       throw new OrcaError(
         "RUN_STATE",
         `agent ${options.agent.id}: a turn is running; change ${configId} after it ends`,
+      );
+    // The retry a person is being shown, or picked, names the session's model now (#1135): a
+    // switch under it would make that retry one nobody approved.
+    if (live && (offersOpen > 0 || activeTurn?.approvedFallback))
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${options.agent.id}: Claude Code's offer to retry on another model is open; switch the model after it is answered`,
       );
     if (typeof value !== "string") throw configRefusal(configId, value, "it takes a value from its list");
     const option = configOptions.find((o) => o.id === configId);
@@ -755,6 +795,9 @@ async function openClaudeSdkProcess(
   };
   const listeners = new Set<(e: SessionUpdateEvent) => void>();
   const tools = new Map<string, string>();
+  /** Claude Code's background tasks, and the permission mode it last reported (#1144). */
+  const tasks = new LiveTaskSet();
+  let permissionMode: string | undefined = "default";
   let rateLimit: SDKRateLimitInfo | undefined;
   let ended: Error | undefined;
 
@@ -797,6 +840,9 @@ async function openClaudeSdkProcess(
   };
 
   const handle = (m: SDKMessage) => {
+    tasks.handle(m);
+    if (m.type === "system" && (m.subtype === "init" || m.subtype === "status") && typeof m.permissionMode === "string")
+      permissionMode = m.permissionMode;
     // A subagent's tool calls name the tool call that started it.
     if (m.type === "assistant" && typeof m.parent_tool_use_id === "string")
       for (const block of m.message.content) if (block.type === "tool_use") parents.set(block.id, m.parent_tool_use_id);
@@ -895,6 +941,146 @@ async function openClaudeSdkProcess(
     }, cancelGraceMs);
   };
 
+  // ---- live controls (#1144) ----------------------------------------------------------------
+  const mcpNames = mcpServers.map((m) => m.name);
+  const liveRefusal = (what: string, details: Record<string, unknown> = {}) =>
+    new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: ${what}`, details);
+  const assertLive = () => {
+    if (ended || terminating)
+      throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+  };
+  /** One control at a time, after any config change already asked for. */
+  let liveChain: Promise<unknown> = Promise.resolve();
+  const serialized = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = liveChain.then(work);
+    liveChain = next.catch(() => undefined);
+    return next;
+  };
+  const applyLive = async (control: LiveSessionControl): Promise<LiveSessionControlOutcome> => {
+    assertLive();
+    switch (control.kind) {
+      case "model": {
+        const before = model;
+        const beforeEffort = effort;
+        // The same path as a run's model selection, allowed in a running turn.
+        configPending++;
+        const next = configChain
+          .then(() => setOption(CLAUDE_SDK_MODEL_OPTION, control.model, true))
+          .finally(() => configPending--);
+        configChain = next.catch(() => undefined);
+        await next;
+        const reset = effort !== beforeEffort ? `; effort back to ${effort}` : "";
+        return { record: `model switched to ${control.model} (was ${before ?? "unknown"})${reset}` };
+      }
+      case "permission-mode": {
+        if (!(LIVE_PERMISSION_MODES as readonly string[]).includes(control.mode))
+          throw liveRefusal(`permission mode ${String(control.mode)} is not one ORCA offers`, {
+            available: [...LIVE_PERMISSION_MODES],
+          });
+        const before = permissionMode;
+        let answered: string | undefined;
+        try {
+          answered = (await q.setPermissionMode(control.mode))?.mode;
+        } catch (e) {
+          throw liveRefusal(`Claude Code refused permission mode ${control.mode}`, { sdkError: errorName(e) });
+        }
+        const now = answered ?? control.mode;
+        if (!(LIVE_PERMISSION_MODES as readonly string[]).includes(now)) {
+          // Claude Code says it runs in a mode ORCA never offers: back to `default`, or stop.
+          try {
+            await q.setPermissionMode("default");
+            permissionMode = "default";
+          } catch {
+            void terminate();
+            throw new OrcaError(
+              "AGENT_TRANSPORT",
+              `agent ${options.agent.id}: Claude Code took a permission mode ORCA does not offer and refused to leave it; the session was stopped`,
+            );
+          }
+          throw liveRefusal(
+            `Claude Code answered permission mode ${control.mode} with another mode; it was put back to default`,
+          );
+        }
+        permissionMode = now;
+        return { record: `permission mode set to ${now} (was ${before ?? "unknown"})` };
+      }
+      case "stop-task": {
+        if (!tasks.has(control.taskId))
+          throw liveRefusal(`no running background task ${control.taskId}`, { taskId: control.taskId });
+        try {
+          await q.stopTask(control.taskId);
+        } catch (e) {
+          throw liveRefusal(`Claude Code did not stop task ${control.taskId}`, { sdkError: errorName(e) });
+        }
+        return { record: `background task ${control.taskId} stopped` };
+      }
+      case "mcp-reconnect":
+      case "mcp-enabled": {
+        // Only the servers ORCA gave the session; their calls are still decided by ORCA's policy.
+        if (!mcpNames.includes(control.server))
+          throw liveRefusal(`the session has no MCP server ${control.server} from ORCA`, { server: control.server });
+        try {
+          if (control.kind === "mcp-reconnect") await q.reconnectMcpServer(control.server);
+          else await q.toggleMcpServer(control.server, control.enabled);
+        } catch (e) {
+          throw liveRefusal(`Claude Code refused the change to MCP server ${control.server}`, {
+            server: control.server,
+            sdkError: errorName(e),
+          });
+        }
+        return {
+          record:
+            control.kind === "mcp-reconnect"
+              ? `MCP server ${control.server} reconnected`
+              : `MCP server ${control.server} turned ${control.enabled ? "on" : "off"}`,
+        };
+      }
+      default:
+        throw liveRefusal(`unknown live control ${String((control as { kind?: unknown }).kind)}`);
+    }
+  };
+  const diagnostics = async (): Promise<LiveSessionDiagnostics> => {
+    assertLive();
+    const unavailable: LiveSessionDiagnostics["unavailable"] = [];
+    const [commands, context, servers] = await Promise.all([
+      answerWithin(q.supportedCommands(), LIVE_READ_MS),
+      // `summary`: from the last response and local estimates, with no token-count calls.
+      answerWithin(q.getContextUsage({ detail: "summary" }), LIVE_READ_MS),
+      mcpNames.length > 0 ? answerWithin(q.mcpServerStatus(), LIVE_READ_MS) : Promise.resolve([]),
+    ]);
+    if (commands === undefined) unavailable.push("commands");
+    const contextUsage = liveContextUsage(context);
+    if (contextUsage === undefined) unavailable.push("context");
+    if (servers === undefined) unavailable.push("mcpServers");
+    return {
+      ...(model !== undefined ? { model } : {}),
+      effort,
+      ...(permissionMode !== undefined ? { permissionMode } : {}),
+      permissionModes: [...LIVE_PERMISSION_MODES] as LivePermissionMode[],
+      turnRunning: activeTurn !== undefined,
+      models: models.map((c) => ({
+        value: c.value,
+        name: c.name,
+        ...(c.description ? { description: c.description } : {}),
+      })),
+      commands: liveCommands(commands),
+      ...(contextUsage ? { context: contextUsage } : {}),
+      mcpServers: servers === undefined ? [] : liveMcpServers(servers, mcpNames),
+      tasks: tasks.list(),
+      unavailable,
+    };
+  };
+  const liveControls: LiveSessionControls = {
+    kinds: [
+      "model",
+      "permission-mode",
+      "stop-task",
+      ...(mcpNames.length > 0 ? (["mcp-reconnect", "mcp-enabled"] as const) : []),
+    ],
+    diagnostics,
+    apply: (control) => serialized(() => applyLive(control)),
+  };
+
   // An answerer that failed fails the live turn it was asked in, as on the ACP route, and the
   // session is retired with it: Claude's turn has not ended, and whatever it sends later must
   // never be taken for the next prompt's (#1306 review).
@@ -935,6 +1121,7 @@ async function openClaudeSdkProcess(
     get configOptions() {
       return configOptions;
     },
+    liveControls,
 
     async prompt(promptInput, promptOptions: PromptOptions = {}): Promise<TurnResult> {
       if (ended || terminating)
@@ -993,6 +1180,23 @@ async function openClaudeSdkProcess(
       if (unconfirmed) throw unconfirmed;
     },
   };
+}
+
+/** How long one diagnostics read waits for Claude Code before that part is left out. */
+const LIVE_READ_MS = 5_000;
+
+/** `p`'s value when it resolves within `ms`; undefined when it fails or is late. */
+async function answerWithin<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  p.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p.catch(() => undefined),
+      new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms))),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** Resolves true when `p` settles within `ms`, false otherwise. */
