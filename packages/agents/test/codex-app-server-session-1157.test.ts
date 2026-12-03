@@ -3763,3 +3763,198 @@ describe("Codex's own code review (#1176)", () => {
     await session.close();
   });
 });
+
+describe("a person's guidance into a running turn (#1174)", () => {
+  const GUIDE = (text: string) => `A person sent you this guidance while you work: ${text}`;
+  /** A turn that runs until `finish()`, answering turn/start at once or only on `answerStart()`. */
+  const longTurn = (opts: { steer?: "accept" | "refuse"; holdStart?: boolean } = {}) => {
+    let finish!: () => void;
+    let answerStart!: () => void;
+    const table: Record<string, Responder> = {
+      ...BASE,
+      ...(opts.steer === "accept" ? { "turn/steer": () => ({ turnId: "turn_1" }) } : {}),
+      "turn/start": (msg, peer) => {
+        finish = () =>
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        answerStart = () => peer.say({ id: msg.id, result: { turn: { id: "turn_1", status: "inProgress" } } });
+        if (opts.holdStart) return NO_ANSWER;
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    };
+    return { table, finish: () => finish(), answerStart: () => answerStart() };
+  };
+  const texts = (peer: Peer, method: string) =>
+    peer.received
+      .filter((m) => m.method === method)
+      .map((m) => (m.params as { input: { text: string }[] }).input.map((i) => i.text));
+
+  it("steers the running turn with the person's words, bound to that turn", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(session.steer!("  look at the failing test first ")).resolves.toEqual({ outcome: "steered" });
+    const steer = s.peer.received.find((m) => m.method === "turn/steer")!;
+    expect(steer.params).toEqual({
+      threadId: "thr_1",
+      expectedTurnId: "turn_1",
+      input: [{ type: "text", text: GUIDE("look at the failing test first"), text_elements: [] }],
+    });
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("waits for turn/start's answer to bind the steer to the turn's id", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    const steered = session.steer!("smaller diff please");
+    await settle();
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    t.answerStart();
+    await expect(steered).resolves.toEqual({ outcome: "steered" });
+    expect(s.peer.received.find((m) => m.method === "turn/steer")!.params).toMatchObject({
+      expectedTurnId: "turn_1",
+    });
+    t.finish();
+    await turn;
+    await session.close();
+  });
+
+  it("holds the words for the next prompt when Codex will not steer the turn", async () => {
+    const t = longTurn({ steer: "refuse" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("first");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(session.steer!("use the fixture")).resolves.toMatchObject({ outcome: "next-prompt" });
+    t.finish();
+    await turn;
+    const next = session.prompt("second");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")[1]).toEqual([GUIDE("use the fixture"), "second"]);
+    await session.close();
+  });
+
+  it("holds the words for the next prompt when no turn is running", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    await expect(session.steer!("then add a test")).resolves.toEqual({
+      outcome: "next-prompt",
+      reason: "no turn is running",
+    });
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    t.finish();
+    await turn;
+    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("then add a test"), "go"]);
+    await session.close();
+  });
+
+  it("sends and holds nothing for a call cancelled before it starts, idle or with a turn running", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const cancelled = AbortSignal.abort("the person closed the box");
+    // Idle: nothing is held for the next prompt.
+    await expect(session.steer!("then add a test", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    // A turn running: nothing reaches it.
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: cancelled })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")).toEqual([["go"], ["again"]]);
+    await session.close();
+  });
+
+  it("sends nothing once cancelled while it waits for the turn's id", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    const ac = new AbortController();
+    const steered = session.steer!("smaller diff please", { signal: ac.signal });
+    await settle();
+    ac.abort();
+    await expect(steered).rejects.toMatchObject({ code: "CANCELLED" });
+    t.answerStart();
+    t.finish();
+    await turn;
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
+    await session.close();
+  });
+
+  it("holds no second copy when Codex's answer does not confirm the turn, or a refusal comes after the cancel", async () => {
+    for (const answer of [{ turnId: "turn_other" }, {}, null]) {
+      const t = longTurn();
+      const s = scriptedHost({ ...t.table, "turn/steer": () => answer });
+      const session = await open(s.host);
+      const turn = session.prompt("go");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+      await settle();
+      await expect(session.steer!("look here")).resolves.toMatchObject({ outcome: "unknown" });
+      t.finish();
+      await turn;
+      const next = session.prompt("again");
+      await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+      t.finish();
+      await next;
+      // The unconfirmed words may have reached the turn: they are not sent again.
+      expect(texts(s.peer, "turn/start")[1], JSON.stringify(answer)).toEqual(["again"]);
+      await session.close();
+    }
+    // Refused, but only after the caller cancelled: the call ends cancelled and holds nothing.
+    const ac = new AbortController();
+    const t = longTurn();
+    const s = scriptedHost({
+      ...t.table,
+      "turn/steer": (msg, peer) => {
+        ac.abort();
+        setImmediate(() => peer.say({ id: msg.id, error: { code: -32600, message: "not steerable" } }));
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(1));
+    await settle();
+    await expect(session.steer!("look here", { signal: ac.signal })).rejects.toMatchObject({ code: "CANCELLED" });
+    t.finish();
+    await turn;
+    const next = session.prompt("again");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")[1]).toEqual(["again"]);
+    await session.close();
+  });
+
+  it("refuses empty words and a closed session", async () => {
+    const s = scriptedHost(longTurn().table);
+    const session = await open(s.host);
+    await expect(session.steer!("   ")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await session.close();
+    await expect(session.steer!("anything")).rejects.toMatchObject({ code: "RUN_STATE" });
+  });
+});
