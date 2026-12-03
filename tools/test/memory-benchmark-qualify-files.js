@@ -68,14 +68,63 @@ export const filesOf = (made) =>
     ...Object.entries(EVIDENCE_FILES).map(([row, name]) => [name, bytesFor(made[row])]),
     ...Object.entries(PROXY_FILES).map(([provider, name]) => [name, bytesFor(made.proxies?.[provider])]),
   ]);
-/** The rows of the files, all holding. The proxies' two rows are not among them. */
+/** The rows of the files, all holding. The proxies' four rows are not among them. */
 export const ALL_HOLD = { job: true, boundary: true, grading: true, outside: true, install: true, report: true };
+/**
+ * The proxies' four rows where none holds, as of files that hold no proxy's state, and where
+ * every one that is judged does. The row of the split is judged by nothing, and holds in neither.
+ */
+export const NO_PROXY = { counts: false, spend: false, split: false, provider: false };
+export const PROXIES_HOLD = { counts: true, spend: true, split: false, provider: true };
+/** The reason each of those rows names against the cost where it does not hold, in the order they are named in. */
+export const PROXY_REASONS = {
+  counts: "no-count-comparison",
+  spend: "no-cost-comparison",
+  split: "no-cost-by-run",
+  provider: "no-provider-proxy",
+};
+/** The one that is named in every report with evidence, since nothing judges its row. */
+export const UNJUDGED = "no-cost-by-run";
+/** The reasons a report names against its cost for the proxies' rows of `holds` that do not hold. */
+export const costReasons = (holds) =>
+  Object.entries(PROXY_REASONS)
+    .filter(([row]) => !holds[row])
+    .map(([, reason]) => reason);
+
+/** A request of a run that ran and says it cost `costMicroUsd`, which is null where nobody measured it. */
+export const requestThatCost = (costMicroUsd, index = 0) => ({
+  id: `r${index}`,
+  index,
+  workspace: "main",
+  as: "owner",
+  graded: false,
+  status: "ran",
+  success: true,
+  firstTry: true,
+  corrections: 0,
+  checks: [],
+  tokens: { input: 100, output: 20 },
+  modelCalls: 1,
+  turns: 1,
+  briefBytes: 0,
+  costMicroUsd,
+  leakProbe: "none",
+  leaks: null,
+  leakFindings: [],
+  replayed: 0,
+  staleErrors: 0,
+  volatile: { wallMs: 1, runId: null, requestId: null },
+});
 
 /**
  * A complete run of a report, with one agent for each provider of `calls` (`{ <provider>:
- * how many calls its backend handed to the proxy, each answered whole }`) and no request.
+ * how many calls its backend handed to the proxy, each answered whole }`) and one request for
+ * each of `costs`, which says it cost that. With no cost it has no request.
  */
-export const runWith = (calls, seed = 0) => ({
+export const runWith = (calls, seed = 0, costs = []) => withRequests(costs.map(requestThatCost), calls, seed);
+
+/** The same of the requests `requests`. */
+export const withRequests = (requests, calls, seed = 0) => ({
   key: { task: "smoke", configuration: "hosted", arm: "no-memory", seed },
   status: "complete",
   failure: null,
@@ -90,19 +139,22 @@ export const runWith = (calls, seed = 0) => ({
     versions: { agent: "1.0.0", adapter: "0.1.0" },
     model: { requested: `${provider}-model-1`, observed: [`${provider}-model-1`] },
   })),
-  requests: [],
+  requests,
   calls: Object.fromEntries(
     Object.entries(calls).map(([provider, sent]) => [provider, { sent, started: sent, complete: sent }]),
   ),
   cleanupFailures: [],
-  totals: totalsOf([]),
+  totals: totalsOf(requests),
   volatile: { wallMs: 1 },
 });
 
+/** What a call costs in the made-up states here, in millionths of a dollar. */
+export const A_CALL = 12;
+
 /**
  * The last state of the proxy of `provider` as a proxy that held its key would write it:
- * closed, having forwarded `forwarded` calls in the job `job`. It is made up, like every file
- * here: no proxy wrote it and no key was held.
+ * closed, having forwarded `forwarded` calls in the job `job`, each of which cost `A_CALL` by
+ * its usage. It is made up, like every file here: no proxy wrote it and no key was held.
  */
 export const proxyState = (provider, forwarded, job = JOB) => ({
   provider,
@@ -116,27 +168,34 @@ export const proxyState = (provider, forwarded, job = JOB) => ({
   forwarded,
   answered: forwarded,
   refused: {},
-  spentMicroUsd: 12 * forwarded,
+  spentMicroUsd: A_CALL * forwarded,
   reservedMicroUsd: 0,
-  models: {},
+  models:
+    forwarded > 0
+      ? { [`${provider}-model-1`]: { calls: forwarded, costMicroUsd: A_CALL * forwarded, tokens: {} } }
+      : {},
 });
 
 /**
- * The content of a job in which every row holds, the proxies' two among them: a report of two
- * runs whose agents called both providers, and the last state of each one's own proxy with
- * the same counts.
+ * The content of a job in which every row that is judged holds, the proxies' among them: a report of
+ * two runs whose agents called both providers, and the last state of each one's own proxy with
+ * the same counts and the same cost. The first run's two requests cost what its eight calls
+ * did, and the second's one what its two did.
  */
 export const contentWithProxies = (job = JOB) => {
   const made = content(job);
-  made.report.runs = [runWith({ anthropic: 5, openai: 3 }, 0), runWith({ anthropic: 2 }, 1)];
+  made.report.runs = [
+    runWith({ anthropic: 5, openai: 3 }, 0, [5 * A_CALL, 3 * A_CALL]),
+    runWith({ anthropic: 2 }, 1, [2 * A_CALL]),
+  ];
   made.proxies = { anthropic: proxyState("anthropic", 7, job), openai: proxyState("openai", 3, job) };
   return made;
 };
 
 /**
  * The same with a stand-in where each provider's proxy is, as a job that holds no key has it:
- * the counts hold of it as they do of a provider's own, and the row of the proxies' provider
- * does not.
+ * the counts and the spend hold of it as they do of a provider's own, and the row of the
+ * proxies' provider does not.
  */
 export const contentWithStandIns = (job = JOB) => {
   const made = contentWithProxies(job);

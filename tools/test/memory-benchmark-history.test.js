@@ -23,6 +23,7 @@ import {
   scheduledRun,
 } from "../benchmarks/memory/history.js";
 import { AGAIN_PROBLEMS, ARTIFACT_BYTES, bytesOf } from "../benchmarks/memory/qualify.js";
+import { stamp } from "../benchmarks/memory/report.js";
 import {
   LOCK,
   LOCK_SHA256,
@@ -368,7 +369,7 @@ describe("memory benchmark: what the gate's history holds for a run", () => {
     expect(entryOf({ repository: "someone/Other", ...given(files) })).toBeNull();
   });
 
-  it("gives the gate a report that counts only where the run's own files give that report", () => {
+  it("gives the gate what a run's own files give, and no report that says more", () => {
     /** The files of a run whose agents called both providers through proxies that say `standIn`. */
     const through = (standIn) => {
       const files = made();
@@ -379,39 +380,62 @@ describe("memory benchmark: what the gate's history holds for a run", () => {
       return files;
     };
     const diagnostic = (what) => `the report is diagnostic: its ${what} do not qualify`;
-    // Each proxy says it was its provider's own: every figure of the report qualifies, and
-    // what the gate says of it is the arithmetic's own word, with nothing kept back.
+    /** What the gate says of `entry` first, before anything the arithmetic says of it. */
+    const kept = (entry) => {
+      for (const arm of gate.arms.candidates)
+        expect(evaluateRun(gate, entry).arms[arm].reasons).toEqual([
+          diagnostic("cost"),
+          ...compareRun(gate, entry).arms[arm].reasons,
+        ]);
+    };
+    // Each proxy says it was its provider's own, counted the runs' calls and measured what the
+    // requests say in all: every row that is judged holds. The cost names the one row nothing
+    // judges, and the run does not count.
     const own = through(false);
-    const counted = entryOf({ repository, ...given(own) });
-    expect(counted).toEqual(qualified(own));
-    expect(counted.evidence.holds).toMatchObject({ counts: true, provider: true });
-    expect(counted.qualifies).toEqual({ cost: true, leaks: true, grades: true });
-    expect(evaluateRun(gate, counted)).toEqual(compareRun(gate, counted));
-    for (const arm of gate.arms.candidates)
-      expect(evaluateRun(gate, counted).arms[arm].reasons).not.toContain(diagnostic("cost"));
-    // Stand-ins, with all else the same: the run has a report, and it does not count.
+    const best = entryOf({ repository, ...given(own) });
+    expect(best).toEqual(qualified(own));
+    expect(best.evidence.holds).toMatchObject({ counts: true, spend: true, split: false, provider: true });
+    expect(best.diagnostic.cost).toEqual(["no-cost-by-run"]);
+    expect(best.qualifies).toEqual({ cost: false, leaks: true, grades: true });
+    kept(best);
+    // Stand-ins, with all else the same.
     const standIns = through(true);
     const stood = entryOf({ repository, ...given(standIns) });
-    expect(stood.evidence.holds).toMatchObject({ counts: true, provider: false });
-    expect(stood.qualifies).toEqual({ cost: false, leaks: true, grades: true });
-    // The gate says so first, before anything the arithmetic says of it.
-    for (const arm of gate.arms.candidates)
-      expect(evaluateRun(gate, stood).arms[arm].reasons).toEqual([
-        diagnostic("cost"),
-        ...compareRun(gate, stood).arms[arm].reasons,
-      ]);
-    // The stand-ins' files with the report beside them that the providers' own would give: it
-    // is a valid report that says every figure qualifies, and it is not this run's report.
-    const archive = archiveOf(standIns, { report: bytesOf(qualified(own)) });
-    const claimed = given(standIns, { archive, artifacts: [listingOf(runOf(), archive)] });
+    expect(stood.evidence.holds).toMatchObject({ counts: true, spend: true, provider: false });
+    expect(stood.diagnostic.cost).toEqual(["no-cost-by-run", "no-provider-proxy"]);
+    kept(stood);
+    // The providers' own proxies, the same job and the same counts of calls, and a proxy that
+    // measured a millionth of a dollar more than the report's requests say.
+    const dearer = through(false);
+    dearer.proxies.anthropic.spentMicroUsd += 1;
+    dearer.proxies.anthropic.models["anthropic-model-1"].costMicroUsd += 1;
+    const differs = entryOf({ repository, ...given(dearer) });
+    expect(differs.evidence.holds).toMatchObject({ counts: true, spend: false, provider: true });
+    expect(differs.diagnostic.cost).toEqual(["no-cost-comparison", "no-cost-by-run"]);
+    kept(differs);
+    // The report of one set of files beside another set: it is a valid report, and it is not
+    // that run's report. The stand-ins' files, and the dearer proxy's, each with the report
+    // the files above give.
+    for (const files of [standIns, dearer]) {
+      const archive = archiveOf(files, { report: bytesOf(best) });
+      const claimed = given(files, { archive, artifacts: [listingOf(runOf(), archive)] });
+      expect(entryOf({ repository, ...claimed })).toEqual(uncounted(AGAIN_PROBLEMS.different));
+    }
+    // And a report that says its cost qualifies is the report of no files at all.
+    const qualifying = structuredClone(best);
+    qualifying.evidence.holds.split = true;
+    Object.assign(qualifying, stamp([]));
+    expect(qualifying.qualifies).toEqual({ cost: true, leaks: true, grades: true });
+    const archive = archiveOf(own, { report: bytesOf(qualifying) });
+    const claimed = given(own, { archive, artifacts: [listingOf(runOf(), archive)] });
     expect(entryOf({ repository, ...claimed })).toEqual(uncounted(AGAIN_PROBLEMS.different));
   });
 
-  it("gives the gate no pass from files that hold no proxy's state, and ends a count of runs at a run with no report", () => {
+  it("gives the gate nothing that is a pass today, and ends a count of runs at a run with no report", () => {
     const files = made();
     const report = entryOf({ repository, ...given(files) });
     const none = entryOf({ repository, ...given(files, { archive: null }) });
-    // What such files give is a report whose cost does not qualify (gate.js).
+    // The most a run's files give is a report whose cost does not qualify (gate.js).
     expect(report.qualifies.cost).toBe(false);
     const verdict = evaluateGate(gate, [report, none, report]);
     expect(verdict.pass).toBe(false);

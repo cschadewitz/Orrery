@@ -99,7 +99,7 @@ describe("memory benchmark: the history that is collected", () => {
       ["archive", runs[5].artifacts[0].id, ARTIFACT_BYTES],
       ["lock", runs[5].run.head_sha],
     ]);
-    // The gate over it: six runs, and no pass. These files hold no proxy's state, so no cost qualifies.
+    // The gate over it: six runs, and no pass, since no report counts today.
     const verdict = evaluateGate(
       gate,
       history.map(({ entry }) => entry),
