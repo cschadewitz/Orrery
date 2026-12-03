@@ -11,7 +11,7 @@
  * leaves. Before it writes anything it requires the fence to be still held (`admitted`).
  */
 import { existsSync } from "node:fs";
-import { OrcaError, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
+import { OrcaError, workflowsDelegatedTo, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
 import type {
   RemoteEnrollmentView,
   RemotesEnrollParams,
@@ -34,7 +34,7 @@ import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile
 export interface RemotesSource {
   configDir: string;
   /** The active generation's remotes and agents: the ones delegation uses. */
-  config: () => Pick<OrcaConfig, "remotes" | "agents">;
+  config: () => Pick<OrcaConfig, "remotes" | "agents"> & Partial<Pick<OrcaConfig, "pools">>;
   /** This daemon's delegation receipts (the store's `delegations/`). */
   receiptsDir: string;
   /** The principal a remote issues this workspace's credential to (`delegate-<workspace id>`). */
@@ -53,15 +53,12 @@ export interface RemotesModel {
   enroll(params: RemotesEnrollParams): Promise<RemotesEnrollResult>;
 }
 
-/** The workflows a config's agents delegate to one remote, sorted and once each. */
-function delegatedWorkflows(config: Pick<OrcaConfig, "agents">, id: string): string[] {
-  return [
-    ...new Set(
-      config.agents.flatMap((a) =>
-        a.type === "orca-daemon" && a.profile === id && a.workflow !== undefined ? [a.workflow] : [],
-      ),
-    ),
-  ].sort();
+/** The workflows a config's agents delegate to one remote, through its id or a pool (#1237). */
+function delegatedWorkflows(
+  config: Pick<OrcaConfig, "agents"> & Partial<Pick<OrcaConfig, "pools">>,
+  id: string,
+): string[] {
+  return workflowsDelegatedTo(config, id);
 }
 
 /** The credential a pasted enrollment saved in its own generation file, or undefined. */
@@ -103,7 +100,10 @@ function enrollmentView(remote: RemoteDaemonSpec, file: string): RemoteEnrollmen
 }
 
 export function remotesModel(source: RemotesSource): RemotesModel {
-  const view = (remote: RemoteDaemonSpec, config: Pick<OrcaConfig, "agents">): RemoteView => {
+  const view = (
+    remote: RemoteDaemonSpec,
+    config: Pick<OrcaConfig, "agents"> & Partial<Pick<OrcaConfig, "pools">>,
+  ): RemoteView => {
     const files = remoteFiles(source.configDir, remote);
     return {
       id: remote.id,
