@@ -28,6 +28,10 @@
  * Observe-only hooks the SDK registers beside `PreToolUse` (#1145) are called as Claude Code
  * would: `UserPromptSubmit` at each prompt, `PostToolUse` / `PostToolUseFailure` after each tool,
  * and the rest from the `audit` script; a tool whose input has `fail` fails with that text.
+ * Prewarm (#1143): started with `--await-claim` it parks until a `claim_session` request, then
+ * moves to the claimed folder and answers with a session id (`STAND_IN_CLAIM_SESSION`, else a
+ * fresh UUID); `STAND_IN_REFUSE_CLAIM=<code>` refuses every claim with that code, and
+ * `STAND_IN_CLAIM_CWD=<path>` answers with that folder instead of the claimed one.
  * File checkpoints (#1139), with `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true` as the SDK sets
  * it: the `edit` script copies the file before writing it, kept by the message's `uuid`, and the
  * `rewind_files` control request puts back every copy taken since that message, as Claude Code
@@ -36,7 +40,8 @@
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -701,6 +706,31 @@ lines.on("line", (line) => {
             hook_on_failure_supported: startup !== "old",
             mcp_servers_applied: true,
             ...(claim ? { executable: claim, path: claim } : {}),
+          },
+        },
+      });
+    }
+    if (req.subtype === "claim_session") {
+      log({ claim: req, parked: argv.includes("--await-claim") });
+      const refuse = process.env.STAND_IN_REFUSE_CLAIM ?? (argv.includes("--await-claim") ? undefined : "not_a_spare");
+      if (refuse) {
+        out({
+          type: "control_response",
+          response: { subtype: "error", request_id: m.request_id, error: `${refuse}: SENTINEL-claim-cli-text` },
+        });
+        return void setImmediate(() => process.exit(0));
+      }
+      process.chdir(req.cwd);
+      return out({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: m.request_id,
+          response: {
+            cwd: process.env.STAND_IN_CLAIM_CWD ?? realpathSync(req.cwd),
+            session_id: process.env.STAND_IN_CLAIM_SESSION ?? randomUUID(),
+            parked_ms: 7,
+            sdk_mcp_settled: true,
           },
         },
       });
