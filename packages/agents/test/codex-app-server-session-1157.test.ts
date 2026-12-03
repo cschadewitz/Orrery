@@ -3201,3 +3201,414 @@ describe("whether a cancel ended the turn's commands (#1299)", () => {
     });
   });
 });
+
+describe("Codex subagent threads (#1183)", () => {
+  const SUB = "sub_1";
+  const started = (peer: Peer, sub = SUB, path = "/root/worker") =>
+    peer.notify("item/started", {
+      threadId: "thr_1",
+      turnId: "turn_1",
+      item: {
+        type: "subAgentActivity",
+        id: "call_s",
+        kind: "started",
+        agentThreadId: sub,
+        agentPath: path,
+        model: null,
+      },
+    });
+  const subTurn = (peer: Peer, phase: "started" | "completed", root: string | null = "turn_1", sub = SUB) =>
+    peer.notify(`turn/${phase}`, {
+      threadId: sub,
+      turn: {
+        id: `${sub}_turn`,
+        rootTurnId: root,
+        status: phase === "started" ? "inProgress" : "completed",
+        error: null,
+      },
+    });
+  const ASK = (over: Record<string, unknown> = {}) => ({
+    kind: "command",
+    threadId: SUB,
+    turnId: `${SUB}_turn`,
+    itemId: "call_1",
+    startedAtMs: 1,
+    environmentId: "local",
+    command: "/bin/bash -lc 'touch child.txt'",
+    cwd: CWD,
+    reason: "the subagent's work",
+    commandActions: [{ type: "unknown", command: "touch child.txt" }],
+    ...over,
+  });
+  const answerOf = (peer: Peer, id: string) => peer.received.find((m) => m.id === id && !m.method);
+  /** A turn whose subagent `play` acts, then the parent turn ends; Codex reports a subagent turn ended once interrupted. */
+  const withSubagent = (play: (peer: Peer) => Promise<void>, endSubOnInterrupt = true) => ({
+    ...BASE,
+    "turn/interrupt": (msg: Msg, peer: Peer) => {
+      const p = msg.params as { threadId: string; turnId: string };
+      if (p.threadId === "thr_1" || endSubOnInterrupt)
+        peer.notify("turn/completed", {
+          threadId: p.threadId,
+          turn: { id: p.turnId, status: "interrupted", error: null },
+        });
+      return {};
+    },
+    "turn/start": (_msg: Msg, peer: Peer) => {
+      void (async () => {
+        await play(peer);
+        peer.notify("turn/completed", { threadId: "thr_1", turn: { id: "turn_1", status: "completed", error: null } });
+      })();
+      return { turn: { id: "turn_1", status: "inProgress" } };
+    },
+  });
+
+  it("decides a subagent's ask with the same policy, names the subagent to the person, and keeps its calls apart", async () => {
+    const asked: acp.RequestPermissionRequest[] = [];
+    const askPermission = vi.fn(async (req: acp.RequestPermissionRequest) => (asked.push(req), "accept"));
+    const s = scriptedHost(
+      withSubagent(async (peer) => {
+        started(peer);
+        subTurn(peer, "started");
+        peer.notify("item/started", {
+          threadId: SUB,
+          turnId: `${SUB}_turn`,
+          item: {
+            type: "commandExecution",
+            id: "call_1",
+            command: "/bin/bash -lc 'touch child.txt'",
+            cwd: CWD,
+            commandActions: [],
+            status: "inProgress",
+          },
+        });
+        peer.say({ id: "ask_1", method: "item/commandExecution/requestApproval", params: ASK() });
+        await vi.waitFor(() => expect(answerOf(peer, "ask_1")).toBeDefined());
+        // A command the policy denies is declined without asking anybody.
+        peer.say({
+          id: "ask_2",
+          method: "item/commandExecution/requestApproval",
+          params: ASK({ itemId: "call_2", command: "/bin/bash -lc 'curl example.com'", commandActions: [] }),
+        });
+        await vi.waitFor(() => expect(answerOf(peer, "ask_2")).toBeDefined());
+        peer.notify("item/completed", {
+          threadId: SUB,
+          turnId: `${SUB}_turn`,
+          item: {
+            type: "commandExecution",
+            id: "call_1",
+            command: "/bin/bash -lc 'touch child.txt'",
+            cwd: CWD,
+            commandActions: [],
+            status: "completed",
+            exitCode: 0,
+          },
+        });
+        // The subagent's own words go to its parent, not into the step.
+        peer.notify("item/completed", {
+          threadId: SUB,
+          turnId: `${SUB}_turn`,
+          item: { type: "agentMessage", id: "m_sub", text: "child done", phase: null },
+        });
+        subTurn(peer, "completed");
+      }),
+    );
+    const updates: SessionUpdateEvent[] = [];
+    const session = await open(s.host, {
+      askPermission,
+      onUpdate: (u) => updates.push(u),
+      agent: agent({
+        permissions: {
+          rules: [
+            // Anchored on the call as Codex asked it: the subagent's name is shown, never decided on.
+            { match: { kind: "execute", titlePattern: "^/bin/bash -lc 'curl" }, decision: "deny" },
+          ],
+          default: "ask",
+        },
+      }),
+    });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(answerOf(s.peer, "ask_1")!.result).toEqual({ decision: "accept" });
+    expect(answerOf(s.peer, "ask_2")!.result).toEqual({ decision: "decline" });
+    expect(askPermission).toHaveBeenCalledTimes(1);
+    expect(asked[0]!.toolCall.title).toBe("/root/worker: /bin/bash -lc 'touch child.txt'");
+    expect(JSON.stringify(asked[0]!.toolCall.content)).toContain("Asked by Codex subagent /root/worker");
+    expect(asked[0]!.toolCall._meta).toEqual({ orca: { subagent: { threadId: SUB, path: "/root/worker" } } });
+    const raw = updates.map((u) => u.raw as { sessionUpdate: string; toolCallId?: string; title?: string });
+    expect(raw).toContainEqual(
+      expect.objectContaining({
+        sessionUpdate: "tool_call",
+        toolCallId: `subagent:${SUB}`,
+        title: "Codex subagent /root/worker",
+      }),
+    );
+    expect(raw).toContainEqual(
+      expect.objectContaining({
+        sessionUpdate: "tool_call",
+        toolCallId: `${SUB}:call_1`,
+        title: "/root/worker: touch child.txt",
+      }),
+    );
+    expect(raw).toContainEqual(
+      expect.objectContaining({ sessionUpdate: "tool_call_update", toolCallId: `${SUB}:call_1` }),
+    );
+    expect(JSON.stringify(raw)).not.toContain("child done");
+    // Nothing of the subagent's needed stopping: its turn had ended.
+    expect(s.peer.received.some((m) => m.method === "turn/interrupt")).toBe(false);
+    await session.close();
+  });
+
+  it("declines an ask from a thread Codex never reported starting, or from a subagent turn for another turn", async () => {
+    const askPermission = vi.fn(async () => "accept");
+    const s = scriptedHost(
+      withSubagent(async (peer) => {
+        // Never reported started: not this session's.
+        peer.say({
+          id: "ask_1",
+          method: "item/commandExecution/requestApproval",
+          params: ASK({ threadId: "stranger" }),
+        });
+        await vi.waitFor(() => expect(answerOf(peer, "ask_1")).toBeDefined());
+        started(peer);
+        // A subagent turn for another turn of the thread.
+        subTurn(peer, "started", "turn_0");
+        peer.say({ id: "ask_2", method: "item/commandExecution/requestApproval", params: ASK() });
+        await vi.waitFor(() => expect(answerOf(peer, "ask_2")).toBeDefined());
+      }),
+    );
+    const session = await open(s.host, { askPermission, agent: withPolicyDefault("allow") });
+    await session.prompt("go");
+    expect(answerOf(s.peer, "ask_1")!.result).toEqual({ decision: "decline" });
+    expect(answerOf(s.peer, "ask_2")!.result).toEqual({ decision: "decline" });
+    expect(askPermission).not.toHaveBeenCalled();
+    // The turn for another turn was stopped as soon as it started.
+    expect(s.peer.received.find((m) => m.method === "turn/interrupt")?.params).toEqual({
+      threadId: SUB,
+      turnId: `${SUB}_turn`,
+    });
+    await session.close();
+  });
+
+  it("stops a subagent still working when the parent turn ends, and waits for Codex to report it ended", async () => {
+    const s = scriptedHost(
+      withSubagent(async (peer) => {
+        started(peer);
+        subTurn(peer, "started");
+      }),
+    );
+    const session = await open(s.host, { agent: withPolicyDefault("allow") });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(s.peer.received.filter((m) => m.method === "turn/interrupt").map((m) => m.params)).toEqual([
+      { threadId: SUB, turnId: `${SUB}_turn` },
+    ]);
+    // It ended, so the next prompt is taken.
+    await expect(session.prompt("again")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("takes no further prompt once a stopped subagent's command is reported to have run to completion", async () => {
+    const command = (status: string) => ({
+      threadId: SUB,
+      turnId: `${SUB}_turn`,
+      item: {
+        type: "commandExecution",
+        id: "call_c",
+        command: "sleep 3",
+        cwd: CWD,
+        commandActions: [],
+        status,
+        ...(status === "completed" ? { exitCode: 0 } : {}),
+      },
+    });
+    const s = scriptedHost({
+      ...withSubagent(async (peer) => {
+        started(peer);
+        subTurn(peer, "started");
+        peer.notify("item/started", command("inProgress"));
+      }),
+      "turn/interrupt": (msg: Msg, peer: Peer) => {
+        const p = msg.params as { threadId: string; turnId: string };
+        // Codex lets the running command finish, then ends the turn.
+        peer.notify("item/completed", command("completed"));
+        peer.notify("turn/completed", {
+          threadId: p.threadId,
+          turn: { id: p.turnId, status: "interrupted", error: null },
+        });
+        return {};
+      },
+    });
+    const session = await open(s.host, { agent: withPolicyDefault("allow") });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await expect(session.prompt("again")).rejects.toMatchObject({
+      details: { reason: "codex-cancel-not-carried-out" },
+    });
+    await session.close();
+  });
+
+  it("takes no further prompt while a stopped subagent's turn or command is not reported ended", async () => {
+    const s = scriptedHost(
+      withSubagent(async (peer) => {
+        started(peer);
+        subTurn(peer, "started");
+      }, false),
+    );
+    const session = await open(s.host, { agent: withPolicyDefault("allow"), cancelGraceMs: 30 });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await expect(session.prompt("again")).rejects.toMatchObject({ details: { reason: "codex-cancel-unconfirmed" } });
+    // Codex reports it ended: prompts are taken again.
+    subTurn(s.peer, "completed");
+    await settle();
+    await expect(session.prompt("again")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("interrupts the subagents' turns with a cancelled parent turn", async () => {
+    const controller = new AbortController();
+    const s = scriptedHost({
+      ...BASE,
+      "turn/interrupt": (msg: Msg, peer: Peer) => {
+        const p = msg.params as { threadId: string; turnId: string };
+        peer.notify("turn/completed", {
+          threadId: p.threadId,
+          turn: { id: p.turnId, status: "interrupted", error: null },
+        });
+        return {};
+      },
+      "turn/start": (_msg: Msg, peer: Peer) => {
+        setTimeout(() => {
+          started(peer);
+          subTurn(peer, "started");
+          setTimeout(() => controller.abort("stop"), 10);
+        }, 10);
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host, { agent: withPolicyDefault("allow") });
+    await expect(session.prompt("go", { signal: controller.signal })).resolves.toMatchObject({
+      stopReason: "cancelled",
+    });
+    const interrupts = s.peer.received.filter((m) => m.method === "turn/interrupt").map((m) => m.params);
+    expect(interrupts).toContainEqual({ threadId: "thr_1", turnId: "turn_1" });
+    expect(interrupts).toContainEqual({ threadId: SUB, turnId: `${SUB}_turn` });
+    await session.close();
+  });
+
+  it.each([
+    ["ends", (peer: Peer) => subTurn(peer, "completed")],
+    [
+      "is replaced by another of its turns",
+      (peer: Peer) =>
+        peer.notify("turn/started", {
+          threadId: SUB,
+          turn: { id: `${SUB}_turn_2`, rootTurnId: "turn_1", status: "inProgress", error: null },
+        }),
+    ],
+  ])("never allows a subagent's ask still being decided once its turn %s", async (_what, change) => {
+    let invocationSignal: AbortSignal | undefined;
+    let allow!: () => void;
+    const askPermission = vi.fn(
+      (_req: acp.RequestPermissionRequest, invocation?: PermissionInvocation) =>
+        new Promise<string>((resolve) => {
+          invocationSignal = invocation?.signal;
+          // The person answers allow, but only after the subagent's turn moved on.
+          allow = () => resolve("accept");
+        }),
+    );
+    const s = scriptedHost(
+      withSubagent(async (peer) => {
+        started(peer);
+        subTurn(peer, "started");
+        peer.say({ id: "ask_1", method: "item/commandExecution/requestApproval", params: ASK() });
+        await vi.waitFor(() => expect(askPermission).toHaveBeenCalled());
+        change(peer);
+        await vi.waitFor(() => expect(invocationSignal?.aborted).toBe(true));
+        allow();
+        await vi.waitFor(() => expect(answerOf(peer, "ask_1")).toBeDefined());
+        peer.notify("turn/completed", {
+          threadId: SUB,
+          turn: { id: `${SUB}_turn_2`, status: "completed", error: null },
+        });
+      }),
+    );
+    const session = await open(s.host, { askPermission, agent: withPolicyDefault("ask") });
+    await session.prompt("go");
+    expect(answerOf(s.peer, "ask_1")!.result).toEqual({ decision: "decline" });
+    await session.close();
+  });
+
+  it("takes no further prompt while a subagent turn stopped for no running step is not reported ended", async () => {
+    const s = scriptedHost({ ...withSubagent(async (peer) => started(peer), false) });
+    const session = await open(s.host, { agent: withPolicyDefault("allow") });
+    await session.prompt("go");
+    // Codex starts a subagent turn for no running step; ORCA stops it, and Codex never says it ended.
+    subTurn(s.peer, "started");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/interrupt")).toBe(true));
+    await expect(session.prompt("again")).rejects.toMatchObject({ details: { reason: "codex-cancel-unconfirmed" } });
+    subTurn(s.peer, "completed");
+    await settle();
+    await expect(session.prompt("again")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("reconciles subagent turns taken before turn/start answered with the step's turn id", async () => {
+    const OTHER = "sub_2";
+    const s = scriptedHost({
+      ...BASE,
+      // Codex ends neither subagent turn when asked to stop it.
+      "turn/interrupt": () => ({}),
+      "turn/start": (_msg: Msg, peer: Peer) => {
+        // Both subagent turns start before turn/start answers: one for this turn, one for another.
+        started(peer);
+        started(peer, OTHER, "/root/other");
+        subTurn(peer, "started");
+        subTurn(peer, "started", "turn_elsewhere", OTHER);
+        void (async () => {
+          await vi.waitFor(() => expect(peer.received.some((m) => m.method === "turn/interrupt")).toBe(true));
+          // The one for another turn asks: declined unasked.
+          peer.say({
+            id: "ask_other",
+            method: "item/commandExecution/requestApproval",
+            params: ASK({ threadId: OTHER, turnId: `${OTHER}_turn` }),
+          });
+          await vi.waitFor(() => expect(answerOf(peer, "ask_other")).toBeDefined());
+          subTurn(peer, "completed");
+          peer.notify("turn/completed", {
+            threadId: "thr_1",
+            turn: { id: "turn_1", status: "completed", error: null },
+          });
+        })();
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const askPermission = vi.fn(async () => "accept");
+    const session = await open(s.host, { askPermission, agent: withPolicyDefault("ask") });
+    await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
+    // Only the subagent turn for another turn was stopped.
+    expect(s.peer.received.filter((m) => m.method === "turn/interrupt").map((m) => m.params)).toEqual([
+      { threadId: OTHER, turnId: `${OTHER}_turn` },
+    ]);
+    expect(answerOf(s.peer, "ask_other")!.result).toEqual({ decision: "decline" });
+    expect(askPermission).not.toHaveBeenCalled();
+    // Codex never reported it ended: no further prompt until it does.
+    await expect(session.prompt("again")).rejects.toMatchObject({ details: { reason: "codex-cancel-unconfirmed" } });
+    subTurn(s.peer, "completed", "turn_elsewhere", OTHER);
+    await settle();
+    await expect(session.prompt("again")).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("stops a subagent turn Codex starts while no step runs", async () => {
+    const s = scriptedHost(withSubagent(async (peer) => started(peer)));
+    const session = await open(s.host, { agent: withPolicyDefault("allow") });
+    await session.prompt("go");
+    subTurn(s.peer, "started");
+    await vi.waitFor(() =>
+      expect(s.peer.received.find((m) => m.method === "turn/interrupt")?.params).toEqual({
+        threadId: SUB,
+        turnId: `${SUB}_turn`,
+      }),
+    );
+    await session.close();
+  });
+});
+
+const withPolicyDefault = (d: "allow" | "ask" | "deny") => agent({ permissions: { default: d } });
