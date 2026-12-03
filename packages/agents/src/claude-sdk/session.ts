@@ -341,6 +341,8 @@ export interface ClaudeSdkSubagentTask {
 const SUBAGENT_ROLE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 /** How many ended subagent tasks a session remembers. */
 const ENDED_TASKS_KEPT = 64;
+/** How many other subagents' tasks a session remembers the type of (#1141). */
+const OTHER_TASKS_KEPT = 256;
 
 /** Refuses role subagents ORCA cannot define as asked (#1141), before anything starts. */
 function checkClaudeSdkSubagents(agentId: string, subagents: readonly ClaudeSdkSubagent[]): void {
@@ -612,6 +614,14 @@ async function openClaudeSdkProcess(
     );
   checkClaudeSdkMcpServers(options.agent.id, options.mcpServers ?? []);
   const orcaRead = options.orcaRead === true;
+  // ORCA's read (#1142) decides by the session agent's rules alone when it runs, so it cannot
+  // yet hold a role subagent's read to its role's: the two are not offered together (#1141).
+  if (orcaRead && (options.subagents?.length ?? 0) > 0)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${options.agent.id} has claudeCode.read: orca, which cannot hold a role subagent's read to its role's rules yet; a step with roles as subagents cannot use it`,
+      { agentId: options.agent.id },
+    );
   if (orcaRead) {
     const refused = claudeSdkOrcaReadRefusal(options.agent.id, {
       remoteHostId: remote?.hostId,
@@ -737,6 +747,8 @@ async function openClaudeSdkProcess(
   let forkPoint: string | undefined = fork?.at;
   /** The role subagents Claude Code started in this session (#1141), by task id. */
   const tasks = new Map<string, ClaudeSdkSubagentTask>();
+  /** Other subagents' tasks (#1141), by id: the type each started as, so their calls are placed. */
+  const otherTasks = new Map<string, string>();
   const roleNames = new Set(subagents.map((s) => s.role));
   /** Which tool call started the subagent that made a tool call, from the stream (this turn's). */
   const parents = new Map<string, string>();
@@ -837,7 +849,8 @@ async function openClaudeSdkProcess(
             roles: new Map(
               subagents.map((s) => [s.role, { role: s.role, agentId: s.agentId, permissions: s.permissions }]),
             ),
-            taskRole: (agentId: string) => tasks.get(agentId)?.role,
+            taskType: (agentId: string) => tasks.get(agentId)?.role ?? otherTasks.get(agentId),
+            roleRunning: () => [...tasks.values()].some((t) => t.status === "running"),
           },
         }
       : {}),
@@ -1343,6 +1356,16 @@ async function openClaudeSdkProcess(
         background: m.is_backgrounded === true,
         status: "running",
       });
+    }
+    if (
+      m.type === "system" &&
+      m.subtype === "task_started" &&
+      typeof m.subagent_type === "string" &&
+      !roleNames.has(m.subagent_type)
+    ) {
+      otherTasks.delete(m.task_id);
+      while (otherTasks.size >= OTHER_TASKS_KEPT) otherTasks.delete(otherTasks.keys().next().value!);
+      otherTasks.set(m.task_id, m.subagent_type);
     }
     if (m.type === "system" && m.subtype === "task_notification") {
       const task = tasks.get(m.task_id);

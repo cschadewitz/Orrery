@@ -326,17 +326,30 @@ export interface ClaudeSdkPermissionBridgeOptions {
   /**
    * ORCA roles defined as Claude subagents (#1141): a tool call a role's subagent makes is
    * decided by that role's agent's rules as well as the session agent's, the stricter of the two
-   * winning, and its ask names the role. `taskRole` maps a subagent's id (Claude Code's task id)
-   * to the role it was started as. A call from any other subagent is decided by the session
-   * agent's rules alone.
+   * winning, and its ask names the role. `taskType` maps a subagent's id (Claude Code's task id)
+   * to the subagent type it was started as (a role's name for a role). A call from a subagent of
+   * another known type is decided by the session agent's rules alone. A call whose caller ORCA
+   * cannot place (a subagent id of no known task, an id and a type that disagree, or no id while a
+   * role subagent is running) is held to the session agent's and every role's rules, the
+   * strictest winning: uncertain attribution never gets the broader policy.
    */
   subagents?:
     | {
         roles: ReadonlyMap<string, ClaudeSdkSubagentPolicy>;
-        taskRole: (agentId: string) => string | undefined;
+        taskType: (agentId: string) => string | undefined;
+        roleRunning: () => boolean;
       }
     | undefined;
   logger: Logger;
+}
+
+/** What the run log and an ask call a caller ORCA could not place among the session's roles (#1141). */
+export const CLAUDE_SDK_UNATTRIBUTED = "unattributed";
+
+/** The roles one call is held to (#1141), and the name its records carry. */
+interface Held {
+  name: string;
+  roles: readonly ClaudeSdkSubagentPolicy[];
 }
 
 /** The rules a role subagent's calls are held to (#1141): those of the agent that fills the role. */
@@ -424,24 +437,40 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         ),
       decisionTimeoutMs,
     );
-  /** The role subagent each tool use came from, as the hook found it (#1141); bounded like `workspaceScope`. */
-  const roleByToolUse = new Map<string, ClaudeSdkSubagentPolicy>();
-  /** The role a subagent's call is held to: only a subagent of a configured role has one. */
-  const roleOf = (agentId: unknown, agentType: unknown): ClaudeSdkSubagentPolicy | undefined => {
-    if (!o.subagents || typeof agentId !== "string" || agentId === "") return undefined;
-    const name = o.subagents.taskRole(agentId) ?? (typeof agentType === "string" ? agentType : undefined);
-    return name === undefined ? undefined : o.subagents.roles.get(name);
+  /** The roles each tool use is held to, as the hook found it (#1141); bounded like `workspaceScope`. */
+  const roleByToolUse = new Map<string, Held>();
+  /**
+   * The roles a call is held to (#1141): one for a role subagent's call, none for the session
+   * agent's own or a known other subagent's, and every role when ORCA cannot place the caller.
+   */
+  const roleOf = (agentId: unknown, agentType: unknown): Held | undefined => {
+    const s = o.subagents;
+    if (!s) return undefined;
+    const unplaced: Held = { name: CLAUDE_SDK_UNATTRIBUTED, roles: [...s.roles.values()] };
+    const type = typeof agentType === "string" && agentType !== "" ? agentType : undefined;
+    if (typeof agentId !== "string" || agentId === "") {
+      // No caller named: the session agent's own call, unless a role subagent is running and
+      // this could be one of its calls that Claude Code did not attribute.
+      if (type !== undefined) return unplaced;
+      return s.roleRunning() ? unplaced : undefined;
+    }
+    const started = s.taskType(agentId);
+    if (started === undefined || (type !== undefined && type !== started)) return unplaced;
+    const role = s.roles.get(started);
+    return role ? { name: role.role, roles: [role] } : undefined;
   };
   const STRICTNESS = { allow: 0, ask: 1, deny: 2 } as const;
   /**
    * What the policy says about `call`: the session agent's rules, and for a role subagent's call
    * also the role's, the stricter of the two winning (#1141): a role never widens the session.
    */
-  const explain = async (call: PolicyCall, role?: ClaudeSdkSubagentPolicy, seen?: { unreadable: boolean }) => {
-    const own = explainPermission(await policy(seen), call, scope);
-    if (!role) return own;
-    const theirs = explainPermission(await policy(seen, role), call, scope);
-    return STRICTNESS[theirs.decision] >= STRICTNESS[own.decision] ? theirs : own;
+  const explain = async (call: PolicyCall, held?: Held, seen?: { unreadable: boolean }) => {
+    let strictest = explainPermission(await policy(seen), call, scope);
+    for (const role of held?.roles ?? []) {
+      const theirs = explainPermission(await policy(seen, role), call, scope);
+      if (STRICTNESS[theirs.decision] > STRICTNESS[strictest.decision]) strictest = theirs;
+    }
+    return strictest;
   };
   const record = (call: PolicyCall, toolUseId: string | undefined, decision: string, rule?: PermissionRuleRecord) => {
     const role = toolUseId ? roleByToolUse.get(toolUseId) : undefined;
@@ -450,7 +479,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       title: call.title,
       decision,
       ...(rule ? { rule } : {}),
-      ...(role ? { subagent: role.role } : {}),
+      ...(role ? { subagent: role.name } : {}),
     });
   };
   const describe = (toolName: string, toolInput: unknown, extra: Partial<PolicyCall> = {}): PolicyCall => ({
@@ -766,8 +795,14 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const where = workspaceScope.get(toolUseId);
     workspaceScope.delete(toolUseId);
     const parent = o.parentOf(toolUseId);
-    // The role subagent asking (#1141): from its id, or as the hook found this very call.
-    const role = roleOf(ctx.agentID, undefined) ?? roleByToolUse.get(toolUseId);
+    // The roles this call is held to (#1141): as the hook found this very call, and from the id
+    // Claude Code gives here. Two answers that differ place the caller nowhere: every role.
+    const hooked = roleByToolUse.get(toolUseId);
+    const asked = typeof ctx.agentID === "string" && ctx.agentID !== "" ? roleOf(ctx.agentID, undefined) : hooked;
+    const role =
+      hooked !== undefined && asked !== undefined && hooked.name !== asked.name
+        ? roleOf(undefined, CLAUDE_SDK_UNATTRIBUTED)
+        : (asked ?? hooked ?? roleOf(undefined, undefined));
     if (role) roleByToolUse.set(toolUseId, role);
     const reason = claudeLabel(ctx.decisionReason, MAX_CONTEXT);
     const call = describe(toolName, toolInput, {
@@ -819,9 +854,13 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       // A role subagent's call (#1141) is resolved on the role's rules, never more widely than the
       // session agent's: what the session agent denies is refused, and what it does not allow
       // outright no rule of the role's allows either.
-      let loaded = await policy(undefined, role);
-      if (role) {
-        const own = explainPermission(await policy(), call, scope);
+      // With more than one role (a caller ORCA cannot place), the session agent's rules are
+      // the base and every role can only take allows away or refuse.
+      const single = role?.roles.length === 1 ? role.roles[0] : undefined;
+      let loaded = await policy(undefined, single);
+      const others = single ? [undefined] : (role?.roles ?? []);
+      for (const other of others) {
+        const own = explainPermission(await policy(undefined, other), call, scope);
         if (own.decision === "deny")
           return refuse(
             own.basis === "protected" ? "deny:protected" : "deny",
@@ -846,7 +885,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
           : undefined;
       if (advice) record(call, toolUseId, "judged:advisory", permissionRuleRecord({ ...typed, judged: advice }));
       resolved = await resolvePermission(decided, {
-        request: askRequest(o.sessionId, toolUseId, call, toolInput, ctx, role?.role),
+        request: askRequest(o.sessionId, toolUseId, call, toolInput, ctx, role?.name),
         call,
         signal: invocation.signal,
         scope,

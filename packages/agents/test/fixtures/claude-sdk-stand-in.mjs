@@ -440,15 +440,26 @@ async function turn(text) {
         uuid: `ts${nextRequest++}`,
       });
       lastAnswer = undefined;
+      // How Claude Code names the caller (`attribution`): in full by default; `none`: not at all;
+      // `unknown`: by an id of no task it reported; `mismatch`: the hook names another type.
+      const attribution = c.attribution ?? "full";
+      const asked =
+        attribution === "none" ? {} : { agent_id: attribution === "unknown" ? "task-nobody-started" : taskId };
+      const hooked =
+        attribution === "none"
+          ? {}
+          : attribution === "mismatch"
+            ? { agent_id: taskId, agent_type: "planner" }
+            : { ...asked, agent_type: c.role };
       const ran = await tool(
         `s${nextRequest++}`,
         c.call.name,
         c.call.input,
         c.call.asks ?? false,
-        { agent_id: taskId },
+        asked,
         agentTool,
         process.cwd(),
-        { agent_id: taskId, agent_type: c.role },
+        hooked,
       );
       out({
         type: "system",

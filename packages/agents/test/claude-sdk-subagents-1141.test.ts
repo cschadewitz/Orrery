@@ -101,8 +101,13 @@ async function said(session: AgentSession, prompt: string): Promise<string[]> {
 
 const fetchCall = { name: "WebFetch", input: { url: "https://example.com/a", prompt: "p" }, asks: true };
 
-async function viaSubagent(session: AgentSession, role: string, c = fetchCall) {
-  const texts = await said(session, `subagent ${JSON.stringify({ role, call: c })}`);
+async function viaSubagent(
+  session: AgentSession,
+  role: string,
+  c = fetchCall,
+  attribution?: "none" | "unknown" | "mismatch",
+) {
+  const texts = await said(session, `subagent ${JSON.stringify({ role, call: c, attribution })}`);
   return JSON.parse(texts.at(-1)!) as { ran: string; agents: Record<string, unknown> };
 }
 
@@ -165,6 +170,27 @@ describe("ORCA roles as Claude subagents (#1141)", () => {
     expect((await viaSubagent(session, "general-purpose")).ran).toBe("allow");
     expect(asked).toHaveLength(0);
     expect(decisions.at(-1)).toEqual({ decision: "allow" });
+  });
+
+  it("holds a caller it cannot place to every role's rules, never the broader policy", async () => {
+    // The session agent allows the fetch; the reviewer's rules deny it. A role subagent is
+    // running each time, so an unplaced call may be the reviewer's.
+    for (const attribution of ["none", "unknown", "mismatch"] as const) {
+      const { session, asked, decisions } = await open({
+        subagents: [reviewer(denyFetch), reviewer(none, { role: "planner" })],
+      });
+      expect((await viaSubagent(session, "reviewer", fetchCall, attribution)).ran, attribution).toBe("denied");
+      expect(asked, attribution).toHaveLength(0);
+      expect(decisions.at(-1), attribution).toMatchObject({ subagent: "unattributed" });
+      expect(decisions.at(-1)!.decision, attribution).toMatch(/deny/);
+    }
+  });
+
+  it("never runs ORCA's own read beside roles it could not hold to their rules", async () => {
+    await expect(open({ subagents: [reviewer(denyFetch)], orcaRead: true })).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      message: expect.stringMatching(/cannot hold a role subagent's read/),
+    });
   });
 
   it("stops one background subagent and leaves the turn that started it running", async () => {

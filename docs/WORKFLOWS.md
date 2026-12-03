@@ -1344,8 +1344,13 @@ nodes:
   of the agent that fills that role in this run (its configured `permissions` and sidecar
   rules) and by the step's agent's rules, the stricter winning: a role can narrow what the
   session may do, never widen it. A call from any other subagent the agent starts by itself is
-  decided by the step's agent's rules alone. A role that no agent fills refuses the step with
-  `CONFIG_INVALID`.
+  decided by the step's agent's rules alone. A call whose caller ORCA cannot place (a subagent
+  id of no task Claude Code reported, an id and a type that disagree, or no id while a role
+  subagent is running) is held to the step agent's and every role's rules, the strictest
+  winning, and logged as `subagent: unattributed`. A role that no agent fills refuses the step
+  with `CONFIG_INVALID`.
+- **Not with ORCA's read.** An agent with `claudeCode.read: orca` refuses a step with
+  `subagents` (`NOT_SUPPORTED`): ORCA's read cannot hold a role's read to the role's rules yet.
 - **Attributed.** An ask for a role subagent's call names the role in its title
   (`reviewer: Fetch …`) and in `_meta.claudeAgentSdk.subagentRole`, and each decision in the run
   log (`agent.permission`) carries `subagent: <role>`.
