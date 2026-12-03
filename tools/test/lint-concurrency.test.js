@@ -20,7 +20,7 @@ it("honours a request the memory holds, and says what it chose", () => {
 });
 
 it("caps threads at what the process limit fits", () => {
-  // A 12 GiB limit holds three 3 GiB threads after the 1 GiB reserve; auto on 22 cores asks for 11.
+  // A 12 GiB limit holds two 5 GiB threads after the 1 GiB reserve; auto on 22 cores asks for 11.
   expect(chooseConcurrency("auto", { cores: 22, memory: memory(12) })).toEqual({
     concurrency: "2",
     note: "lint: ESLINT_CONCURRENCY=auto asks for 11 thread(s); 12.0 GiB (process limit) fits 2; using --concurrency 2",
