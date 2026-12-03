@@ -142,9 +142,6 @@ jobs:
           df -h /tmp "$RUNNER_TEMP" || true
           df -i /tmp "$RUNNER_TEMP" || true
           mkdir -p "$RUNNER_TEMP/tmp"
-          # The same mode as /tmp: tests of the trusted-executable check expect a world-writable
-          # temp directory, where nothing under it may count as administrator-owned.
-          chmod 1777 "$RUNNER_TEMP/tmp"
           # The canonical path: on some runners the work directory is reached through a
           # symlink, and tests compare real paths or refuse paths that pass through links.
           dir="$(realpath "$RUNNER_TEMP/tmp")"
