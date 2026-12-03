@@ -9,6 +9,7 @@
  *  5. if something is missing, send a follow-up prompt (bounded)
  */
 import { isAbsolute } from "node:path";
+import { randomUUID } from "node:crypto";
 import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
 import {
   checkStepOutput,
@@ -337,6 +338,21 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   const { session, release } = await ctx.openSession(spec.agent);
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
+  // What each file Claude's edit tools change held before and after (#1139), recorded before
+  // the edit runs and before Claude sees its result: what a file restore checks against.
+  const unobserve = session.fileCheckpoints?.observe((o) =>
+    ctx.emit({
+      type: "agent.file.observed",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        toolCallId: o.toolUseId,
+        phase: o.phase,
+        path: o.path,
+        digest: o.digest,
+      },
+    }),
+  );
   const { agent } = ctx.agents.resolve(spec.agent);
   const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
 
@@ -356,6 +372,11 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     let prompt = basePrompt;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+      // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
+      // the prompt is sent, so a review can wind the step's edits back even after a crash.
+      const fileCheckpoint = session.fileCheckpoints
+        ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
+        : undefined;
       await ctx.emit({
         type: "agent.turn.started",
         payload: {
@@ -364,6 +385,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           promptHash: sha256(prompt),
           promptPreview: revisionHandoff ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          ...(fileCheckpoint ? { fileCheckpoint } : {}),
         },
       });
 
@@ -410,6 +432,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             signal: ctx.signal,
             timeoutMs,
             turn: turnContext,
+            ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
             ...(spec.output ? { outputSchema: spec.output.schema } : {}),
           })
           .catch(async (error: unknown) => {
@@ -526,6 +549,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     throw new OrcaError("INTERNAL", "unreachable");
   } finally {
     unsubscribe();
+    unobserve?.();
     await release();
   }
 }

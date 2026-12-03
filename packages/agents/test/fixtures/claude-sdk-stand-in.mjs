@@ -28,11 +28,15 @@
  * Observe-only hooks the SDK registers beside `PreToolUse` (#1145) are called as Claude Code
  * would: `UserPromptSubmit` at each prompt, `PostToolUse` / `PostToolUseFailure` after each tool,
  * and the rest from the `audit` script; a tool whose input has `fail` fails with that text.
+ * File checkpoints (#1139), with `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true` as the SDK sets
+ * it: the `edit` script copies the file before writing it, kept by the message's `uuid`, and the
+ * `rewind_files` control request puts back every copy taken since that message, as Claude Code
+ * does; `shell` writes a file the way a Bash command would, with no copy.
  * `STAND_IN_CLAIM=<path>` makes it claim to be that program: its process title (so its
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -119,20 +123,33 @@ const MODELS = [
 let flagsOk = process.env.STAND_IN_FLAGS_OK === undefined ? Infinity : Number(process.env.STAND_IN_FLAGS_OK);
 
 let hookId;
-/** The callback id the SDK registered for each other hook event, when it registered one. */
+/** The callbacks the SDK registered for each hook event, with the tool names each matcher takes. */
 const eventHooks = {};
-/** Call the hook registered for `event`, if any, and log its answer as `{ hook: event, answer }`. */
+/** The callback ids registered for `event` whose matcher takes `toolName` (any, with no matcher). */
+function callbacks(event, toolName) {
+  return (eventHooks[event] ?? []).flatMap(({ matcher, ids }) =>
+    !matcher || toolName === undefined || new RegExp(`^(?:${matcher})$`).test(toolName) ? ids : [],
+  );
+}
+/**
+ * Call every hook registered for `event` that takes this tool, together as Claude Code does, and
+ * log the first one's answer as `{ hook: event, answer }`.
+ */
 async function fire(event, input, toolUseId) {
-  const id = eventHooks[event];
-  if (!id) return undefined;
-  const answer = await ask({
-    subtype: "hook_callback",
-    callback_id: id,
-    ...(toolUseId ? { tool_use_id: toolUseId } : {}),
-    input: { hook_event_name: event, session_id: SESSION, transcript_path: "", cwd: process.cwd(), ...input },
-  });
-  log({ hook: event, answer });
-  return answer;
+  const ids = callbacks(event, input.tool_name);
+  if (ids.length === 0) return undefined;
+  const answers = await Promise.all(
+    ids.map((id) =>
+      ask({
+        subtype: "hook_callback",
+        callback_id: id,
+        ...(toolUseId ? { tool_use_id: toolUseId } : {}),
+        input: { hook_event_name: event, session_id: SESSION, transcript_path: "", cwd: process.cwd(), ...input },
+      }),
+    ),
+  );
+  log({ hook: event, answer: answers[0] });
+  return answers[0];
 }
 /** The dialog kinds the SDK declared at initialize. */
 let dialogKinds = [];
@@ -142,6 +159,11 @@ const pending = new Map();
 let interrupted;
 /** The last `can_use_tool` answer, with the hook's decision, for the `call` script. */
 let lastAnswer;
+/** File checkpoints (#1139): message uuids in order, and each one's copies (path -> content or null). */
+const checkpointing = process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING === "true";
+const messages = [];
+const backups = new Map();
+let currentMessage;
 
 /** List an in-process MCP server's tools through the SDK, and log what came back. */
 const mcpList = (server) =>
@@ -207,21 +229,25 @@ const result = (extra = {}) =>
  * ask (`asks`). `extra` goes on the ask (`agent_id`, `decision_reason`, …); `parent` is the
  * tool call that started the subagent making this one.
  */
+/** What the next tool that runs does, set by the script before calling `tool`. */
+let toolEffect;
 async function tool(id, name, input, asks = false, extra = {}, parent = null, cwd = process.cwd()) {
   assistant([{ type: "tool_use", id, name, input }], parent);
-  const hook = await ask({
-    subtype: "hook_callback",
-    callback_id: hookId,
+  const pre = {
+    hook_event_name: "PreToolUse",
+    tool_name: name,
+    tool_input: input,
     tool_use_id: id,
-    input: {
-      hook_event_name: "PreToolUse",
-      tool_name: name,
-      tool_input: input,
-      tool_use_id: id,
-      session_id: SESSION,
-      cwd,
-    },
-  });
+    session_id: SESSION,
+    cwd,
+  };
+  // The deciding hook and every other PreToolUse hook that takes this tool, together; only the
+  // deciding one's answer is read here.
+  const others = callbacks("PreToolUse", name).filter((c) => c !== hookId);
+  const [hook] = await Promise.all([
+    ask({ subtype: "hook_callback", callback_id: hookId, tool_use_id: id, input: pre }),
+    ...others.map((c) => ask({ subtype: "hook_callback", callback_id: c, tool_use_id: id, input: pre })),
+  ]);
   const decision = hook?.hookSpecificOutput?.permissionDecision;
   if (decision === "deny") {
     toolResult(id, hook.hookSpecificOutput.permissionDecisionReason, true);
@@ -242,6 +268,10 @@ async function tool(id, name, input, asks = false, extra = {}, parent = null, cw
     toolResult(id, input.fail, true);
     return "failed";
   }
+  // What the tool does runs before its PostToolUse hooks, as in Claude Code.
+  const effect = toolEffect;
+  toolEffect = undefined;
+  effect?.();
   const response = { stdout: `ran ${name}`, input };
   await fire(
     "PostToolUse",
@@ -250,6 +280,22 @@ async function tool(id, name, input, asks = false, extra = {}, parent = null, cw
   );
   toolResult(id, `ran ${name}`, false);
   return "ran";
+}
+
+function rewindFiles(id, dryRun) {
+  if (!checkpointing) return { canRewind: false, error: "File checkpointing is not enabled for this session." };
+  const at = messages.indexOf(id);
+  if (at < 0) return { canRewind: false, error: "No file checkpoint found for this message." };
+  // The earliest copy of each file since that message is what it was then.
+  const original = new Map();
+  for (const m of messages.slice(at))
+    for (const [path, content] of backups.get(m) ?? []) if (!original.has(path)) original.set(path, content);
+  const filesChanged = [...original.keys()];
+  if (dryRun) return { canRewind: true, filesChanged, insertions: filesChanged.length, deletions: filesChanged.length };
+  for (const [path, content] of original)
+    if (content === null) rmSync(path, { force: true });
+    else writeFileSync(path, content);
+  return { canRewind: true, skippedLinks: 0 };
 }
 
 async function turn(text) {
@@ -283,6 +329,25 @@ async function turn(text) {
         c.cwd ?? process.cwd(),
       );
       assistant([{ type: "text", text: JSON.stringify({ ran, answer: lastAnswer ?? null }) }]);
+      return result();
+    }
+    case "edit":
+    case "shell": {
+      // `edit {"path":…,"content":…}`: Claude's Write, copied first; `shell` the same by Bash.
+      const c = JSON.parse(text.slice(word.length + 1));
+      const name = word === "edit" ? "Write" : "Bash";
+      const input = word === "edit" ? { file_path: c.path, content: c.content } : { command: `printf … > ${c.path}` };
+      toolEffect = () => {
+        if (word === "edit" && checkpointing && currentMessage) {
+          const copies = backups.get(currentMessage) ?? new Map();
+          if (!copies.has(c.path)) copies.set(c.path, existsSync(c.path) ? readFileSync(c.path) : null);
+          backups.set(currentMessage, copies);
+        }
+        writeFileSync(c.path, c.content);
+      };
+      const ran = await tool(`c${nextRequest++}`, name, input);
+      toolEffect = undefined;
+      assistant([{ type: "text", text: ran }]);
       return result();
     }
     case "audit": {
@@ -610,8 +675,7 @@ lines.on("line", (line) => {
       if (startup === "silent" || (resumed && process.env.STAND_IN_RESUME_SILENT)) return;
       hookId = req.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
       for (const [event, matchers] of Object.entries(req.hooks ?? {}))
-        if (event !== "PreToolUse" && matchers?.[0]?.hookCallbackIds?.[0])
-          eventHooks[event] = matchers[0].hookCallbackIds[0];
+        eventHooks[event] = (matchers ?? []).map((m) => ({ matcher: m.matcher, ids: m.hookCallbackIds ?? [] }));
       dialogKinds = req.supportedDialogKinds ?? [];
       outputSchema = req.jsonSchema ?? (flag("--json-schema") ? JSON.parse(flag("--json-schema")) : undefined);
       // Stops reading its input once it has answered, so whatever is sent next backs up.
@@ -642,6 +706,17 @@ lines.on("line", (line) => {
       });
     }
     if (req.subtype === "interrupt") interrupted?.();
+    if (req.subtype === "rewind_files") {
+      log({ rewind: req });
+      return out({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: m.request_id,
+          response: rewindFiles(req.user_message_id, req.dry_run === true),
+        },
+      });
+    }
     if (req.subtype === "set_model" || req.subtype === "apply_flag_settings") {
       const refuse =
         process.env.STAND_IN_REFUSE_CONFIG ||
@@ -677,6 +752,11 @@ lines.on("line", (line) => {
         ? content
         : content.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join(" ");
     if (sessionFile) appendFileSync(sessionFile, JSON.stringify(text) + "\n");
-    queue = queue.then(() => turn(text));
+    const uuid = typeof m.uuid === "string" ? m.uuid : undefined;
+    queue = queue.then(() => {
+      if (uuid) messages.push(uuid);
+      currentMessage = uuid;
+      return turn(text);
+    });
   }
 });

@@ -155,6 +155,7 @@ export type MethodName =
   | "runs.start"
   | "runs.recovery"
   | "runs.reviewEffect"
+  | "runs.restoreFiles"
   | "recoveryIntents.list"
   | "recoveryIntents.start"
   | "recoveryIntents.finish"
@@ -205,6 +206,9 @@ export interface Handlers {
   "runs.reviewEffect": (
     params: import("@orca/protocol").RunsReviewEffectParams,
   ) => Answer<import("@orca/protocol").RunsReviewEffectResult>;
+  "runs.restoreFiles": (
+    params: import("@orca/protocol").RunsRestoreFilesParams,
+  ) => Answer<import("@orca/protocol").RunsRestoreFilesResult>;
   "recoveryIntents.list": (params: { runId: string }) => Answer<RecoveryIntentView[]>;
   "recoveryIntents.start": (params: { runId: string; checkpoint: string }) => Answer<RecoveryIntentOutcome>;
   "recoveryIntents.finish": (params: { id: string }) => Answer<RecoveryIntentOutcome>;
@@ -538,6 +542,7 @@ const defaults: Handlers = {
      unless a test lists the methods and scripts the answers. */
   "runs.recovery": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   "runs.reviewEffect": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
+  "runs.restoreFiles": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   // Main's journal of unresolved checkpoint attempts: empty unless a test scripts one.
   "recoveryIntents.list": () => ok([]),
   "recoveryIntents.start": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
@@ -852,6 +857,8 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("runs.recovery", params) as Promise<BridgeResult<import("@orca/protocol").RunsRecoveryResult>>,
       reviewEffect: (params) =>
         call("runs.reviewEffect", params) as Promise<BridgeResult<import("@orca/protocol").RunsReviewEffectResult>>,
+      restoreFiles: (params) =>
+        call("runs.restoreFiles", params) as Promise<BridgeResult<import("@orca/protocol").RunsRestoreFilesResult>>,
     },
     recoveryIntents: {
       list: (params) => call("recoveryIntents.list", params) as Promise<BridgeResult<RecoveryIntentView[]>>,
