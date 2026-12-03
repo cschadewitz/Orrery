@@ -518,6 +518,9 @@ export function makeSessionFactory(
         secretValues: secrets.values,
         // ORCA runs the agent's MCP servers itself and serves them to Claude in process (#1125).
         host: options.host,
+        // ORCA reads Claude's files itself when the agent says so (#1142), recorded as on the ACP route.
+        ...(options.agent.claudeCode?.read === "orca" ? { orcaRead: true } : {}),
+        ...(options.recordFsOperation ? { recordFsOperation: options.recordFsOperation } : {}),
         mcpServers: secrets.mcpServers,
         withheldEnv: secrets.withheld,
         // The in-process hook's lines (#1123), stored by the engine as a native hook's are.

@@ -1372,13 +1372,19 @@ export const AgentSpecSchema = z
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
      *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
      *   remembers that answer in its store, and setting it here overrides the answer.
+     * - `read` (`driver: claude-agent-sdk` only, #1142): `orca` takes Claude Code's own `Read`
+     *   away and gives Claude ORCA's read tool in its place, so ORCA performs every file read
+     *   itself, decided by `permissions` as an ACP agent's `fs/read_text_file` is, bound to the
+     *   file it decided and recorded on the step. On ORCA's own machine only; `native`, the
+     *   meaning of leaving it out, keeps Claude Code's `Read`.
      * - `prewarm` (`driver: claude-agent-sdk` only, #1143): how many spare Claude Code
      *   processes ORCA keeps started for this agent, 0 to 4, so that a session starts without
      *   waiting for Claude Code to start. Each holds about 250 MB while it waits. Left out it is
      *   0 (off). Spares are started after the agent's first session, kept only while the agent
      *   has sessions (closed after 10 minutes without one), and used only by a session with the
      *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
-     *   host, MCP servers, delivered secrets or the `project` and `local` settings sources.
+     *   host, MCP servers, `read: orca`, delivered secrets or the `project` and `local` settings
+     *   sources.
      * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
      *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
      *   record a digest of each such file before and after the edit, so that an operator can
@@ -1397,6 +1403,7 @@ export const AgentSpecSchema = z
           .optional(),
         sandbox: z.union([z.enum(["off", "on"]), ClaudeSandboxRulesSchema]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
+        read: z.enum(["native", "orca"]).optional(),
         prewarm: z.number().int().min(0).max(4).optional(),
         fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
@@ -1498,13 +1505,23 @@ export const AgentSpecSchema = z
           path: ["codexExecGate"],
           message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
         });
-    } else if (agent.claudeCode?.fileCheckpoints === "on")
+    } else {
+      if (agent.claudeCode?.read === "orca")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "read"],
+          message:
+            "read: orca needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks ORCA to",
+        });
       // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
-      ctx.addIssue({
-        code: "custom",
-        path: ["claudeCode", "fileCheckpoints"],
-        message: "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
-      });
+      if (agent.claudeCode?.fileCheckpoints === "on")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "fileCheckpoints"],
+          message:
+            "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
+        });
+    }
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
