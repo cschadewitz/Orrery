@@ -382,6 +382,45 @@ or a turn timeout, interrupts Claude; a turn that has not ended within the agent
 and results, and its to-do list (as a plan) show in the run like any other agent's. Errors name
 what happened, never text Claude printed.
 
+### Faster starts with prewarmed processes
+
+Each session waits for Claude Code to start, load its config, check the sign-in and register
+its tools before the first message. An agent can ask ORCA to do that ahead of time:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      prewarm: 1   # spare Claude Code processes kept for this agent, 0 to 4; left out: 0 (off)
+```
+
+With `prewarm: N`, ORCA starts up to N spare Claude Code processes for the agent after its
+first session opens, and a later session takes one instead of starting its own. Each spare holds
+about 250 MB of memory while it waits, so keep N small; one is enough for workflows that run
+short Claude steps one after another. Spares of an agent with no session for 10 minutes are
+closed, and started again with its next session. A spare that dies is not replaced until a
+session asks again, and after three failed starts or refused hand-overs in a row the agent's
+sessions just start cold.
+
+A spare is only ever given to a session with exactly the same setup: the same agent, Claude
+Code executable and version, environment, settings sources, sandbox and ORCA settings. When the
+agent's setup changes, its old spares are closed. A session never takes a spare, and starts its
+own Claude Code as before, when it resumes an earlier session, runs on an SSH host, is a
+typed step (`output`, whose schema Claude Code takes only at start), keeps file checkpoints
+(`fileCheckpoints: on`, also start-only), has MCP
+servers, was delivered secrets, or loads the `project` or `local` settings sources (the
+workspace's own Claude settings).
+
+What a spare can do before a session takes it: nothing. ORCA registers stand-ins for its
+permission hook and tool checks that refuse every tool call until a session hands over its own
+decisions, and the spare is sent no work until then. With `nativeToolHook: experimental` ORCA
+attests the spare's process (see below) before it is handed over, as it attests a cold one. If
+Claude Code refuses the hand-over (for example a folder it cannot take), the spare is let go
+and the session starts cold; no prompt ran in the spare. The daemon log says how long each
+session took to be ready and whether it was prewarmed (`Claude Code session ready`, with
+`prewarmed` and `readyMs`).
+
 ### Restoring a step's edits
 
 With `claudeCode.fileCheckpoints: on` Claude Code keeps a copy of each file before its edit
