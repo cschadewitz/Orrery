@@ -78,7 +78,7 @@ ORCA has not verified that the judge's decisions or advice reach you in a Codex 
 
 - With Codex's experimental hook (`nativeToolHook: experimental`), a call ORCA would ask you about is blocked, because Codex cannot pause a call for a person from a hook. No ask is shown, so there is nothing for the judge's advice to go with.
 - In Codex's default adapter mode, Codex's own review decides its approval requests. That review is a separate model call, not ORCA's judge, and it does not hand the decision to ORCA's ask.
-- On the experimental app-server driver (`driver: codex-app-server`, refused for sessions until it is qualified), ORCA's ask is reached, the judge advises on commands, and with `networkHosts` on it may allow the network access a command ask carries, once, when the command itself is already allowed; a session that asks for the judge on edits or MCP calls is refused. See [Codex through its app-server](agents/codex-app-server.md).
+- On the experimental app-server driver (`driver: codex-app-server`, refused for sessions until it is qualified), ORCA's ask is reached, the judge advises on commands, and with `networkHosts` on it also advises on the network access a command ask carries, when the command itself is already allowed (you still decide); a session that asks for the judge on edits or MCP calls is refused. See [Codex through its app-server](agents/codex-app-server.md).
 
 Opting Codex in to the hook is not evidence that the judge is available for it. ORCA adds no other route and loosens no approval to fill this gap.
 
@@ -92,7 +92,7 @@ Four more kinds of call can be shown to the judge. Each is off by default and ne
 
 - `edits` and `commands`: the judge's view is shown with the ask as advice. You still answer.
 - `mcpCalls`: a rule naming an MCP server and tool that ORCA runs and relays can allow that one relayed call, once.
-- `networkHosts`: a rule with `network` can allow one network access an agent asks for, once. The judge sees only the host and the protocol, never the path or the command the access is for. A rule can list `hosts` to name the only hosts it may be asked about; a host outside the list goes to you without contacting the judge. ORCA answers with a one-time allow, never a standing host grant, so the next access asks again. Which routes reach this kind is in the route's own page.
+- `networkHosts`: a rule with `network` is shown to the judge for one network access an agent asks for. On routes where an allow cannot be shown to stay within the host it is advice only. The judge sees only the host and the protocol, never the path or the command the access is for. A rule can list `hosts` to name the only hosts it may be asked about; a host outside the list goes to you without contacting the judge. Where a route lets it allow, the allow is one-time, never a standing host grant. Which routes reach this kind is in the route's own page.
 
   ```yaml
   - match: { kind: fetch }

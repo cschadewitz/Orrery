@@ -2060,7 +2060,7 @@ describe("asks through ORCA's policy (#1159)", () => {
     await next.close();
   });
 
-  describe("the network judge: one access allowed once by host (#1184)", () => {
+  describe("the network judge: advice on one access, by host (#1184)", () => {
     const NETWORK_RULE = {
       match: { kind: "fetch" },
       network: { hosts: ["registry.npmjs.org"] },
@@ -2083,15 +2083,20 @@ describe("asks through ORCA's policy (#1159)", () => {
       rules: [{ match: { kind: "execute" }, decision: "allow" }, ...rules],
     });
 
-    it("allows the access once with an accept, never Codex's host amendment, and judges the next access again", async () => {
+    it("gives a covered verdict to the person as advice; the answer Codex gets is the person's, and each access is judged", async () => {
       const network = covering();
-      const decisions: { decision: string; rule?: { basis?: string } }[] = [];
+      const decisions: { decision: string; rule?: { basis?: string; judged?: unknown } }[] = [];
+      const said: unknown[] = [];
       const c = asking(() => [
         { method: "item/commandExecution/requestApproval", params: npm() },
         { method: "item/commandExecution/requestApproval", params: npm({ itemId: "call_2" }) },
       ]);
       const s = scriptedHost(c.table);
-      const askPermission = vi.fn(async () => "decline");
+      const answers = ["decline", "accept"];
+      const askPermission = vi.fn(async (_req: unknown, _inv: unknown, judged?: unknown) => {
+        said.push(judged);
+        return answers.shift()!;
+      });
       const session = await open(s.host, {
         agent: withPolicy(commandAllowed()),
         askPermission,
@@ -2100,17 +2105,56 @@ describe("asks through ORCA's policy (#1159)", () => {
         onPermission: (info) => decisions.push(info),
       });
       await session.prompt("go");
-      expect(c.answers).toEqual([{ decision: "accept" }, { decision: "accept" }]);
+      // The person's answers, as given: the covered verdict allowed nothing by itself.
+      expect(c.answers).toEqual([{ decision: "decline" }, { decision: "accept" }]);
       expect(network).toHaveBeenCalledTimes(2);
       expect(network.mock.calls[0]![0]).toMatchObject({
         action: { kind: "fetch", network: { host: "registry.npmjs.org", protocol: "https" }, locations: [] },
       });
       // Nothing about the command reaches the network judge.
       expect(JSON.stringify(network.mock.calls[0]![0])).not.toContain("cat src");
-      expect(askPermission).not.toHaveBeenCalled();
-      expect(decisions.filter((d) => d.decision === "judged")).toHaveLength(2);
-      expect(decisions.find((d) => d.decision === "judged")?.rule).toMatchObject({ basis: "judged" });
+      expect(askPermission).toHaveBeenCalledTimes(2);
+      expect(said).toEqual([
+        expect.objectContaining({ kind: "network", verdict: "covered", advisory: true }),
+        expect.objectContaining({ kind: "network", verdict: "covered", advisory: true }),
+      ]);
+      expect(decisions.filter((d) => d.decision === "judged")).toEqual([]);
+      expect(decisions.filter((d) => d.decision === "judged:advice")).toHaveLength(2);
       await session.close();
+    });
+
+    // What a covered verdict grants (Cal on #1643): nothing. These are inert request and response fixtures; they show
+    // ORCA's answer to Codex, not what Codex enforces at execution.
+    it("never answers Codex from the verdict: with nobody to ask a covered access is declined, and no answer carries an amendment", async () => {
+      for (const params of [npm(), npm({ command: null, commandActions: null })]) {
+        const network = covering();
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          judgePermission: vi.fn(),
+          judgeKinds: { network },
+        });
+        await session.prompt("go");
+        expect(network).toHaveBeenCalledTimes(1);
+        expect(c.answers).toEqual([{ decision: "decline" }]);
+        await session.close();
+      }
+      for (const answer of ["accept", "decline"]) {
+        const c = asking(() => [{ method: "item/commandExecution/requestApproval", params: npm() }]);
+        const s = scriptedHost(c.table);
+        const session = await open(s.host, {
+          agent: withPolicy(commandAllowed()),
+          askPermission: async () => answer,
+          judgePermission: vi.fn(),
+          judgeKinds: { network: covering() },
+        });
+        await session.prompt("go");
+        // Exactly the one-time decision: never Codex's execpolicy or network-policy amendment.
+        expect(c.answers).toEqual([{ decision: answer }]);
+        expect(Object.keys(c.answers[0] as object)).toEqual(["decision"]);
+        await session.close();
+      }
     });
 
     it("leaves the access to the person, with the judge's view, when the judge does not cover it", async () => {
@@ -2217,7 +2261,7 @@ describe("asks through ORCA's policy (#1159)", () => {
       }
     });
 
-    describe("policy changes during the ask (Cal on #1643): inert request and response fixtures only", () => {
+    describe("policy changes during the ask (Cal on #1643): ORCA's answers only, inert fixtures", () => {
       const FETCH_DENY = { match: { kind: "fetch" }, decision: "deny" };
       /** A sidecar ORCA reads on every ask, and a writer that replaces its rules for the agent. */
       const sidecar = (rules: unknown[]) => {
@@ -2320,19 +2364,22 @@ describe("asks through ORCA's policy (#1159)", () => {
       });
     });
 
-    it("allows a network-only ask once", async () => {
+    it("asks the person about a network-only ask, with the judge's advice", async () => {
       const network = covering();
+      const said: unknown[] = [];
       const c = asking(() => [
         { method: "item/commandExecution/requestApproval", params: npm({ command: null, commandActions: null }) },
       ]);
       const s = scriptedHost(c.table);
       const session = await open(s.host, {
         agent: withPolicy({ default: "ask", rules: [NETWORK_RULE] }),
+        askPermission: async (_req, _inv, judged) => (said.push(judged), "accept"),
         judgePermission: vi.fn(),
         judgeKinds: { network },
       });
       await session.prompt("go");
       expect(c.answers).toEqual([{ decision: "accept" }]);
+      expect(said).toEqual([expect.objectContaining({ kind: "network", verdict: "covered", advisory: true })]);
       await session.close();
     });
   });

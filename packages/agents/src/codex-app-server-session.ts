@@ -1652,12 +1652,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     };
     /**
      * The network judge on the ask's network effect (#1184), asked only when it alone stands between the ask and an
-     * allow: a covered verdict allows that one access, once. Records what it said either way.
+     * allow. ADVICE ONLY on this route (Cal on #1643): Codex's `accept` answers the whole ask, and nothing here shows
+     * that what it grants at execution is limited to the reported host and protocol, or that the host may receive
+     * the request's data. So even a covered verdict is shown to the person as a recommendation, and the person
+     * decides; the judge's answer never becomes Codex's. Records what it said.
      */
     const network = mapping.network;
     const judgeNetwork = async (
       policy: Awaited<ReturnType<typeof policyForAsk>>,
-    ): Promise<JudgedOperation | undefined> => {
+    ): Promise<Extract<JudgedOperation, { allowed: false }> | undefined> => {
       if (!networkJudge || !network) return undefined;
       const effect = effects[network.effect]!;
       const op = await networkLane(networkJudge, effect)(
@@ -1665,74 +1668,45 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         { host: network.host, protocol: network.protocol, request: effect, ctx: evalScope },
         invocation.signal,
       );
-      if (op.allowed)
-        opts.onPermission?.({
-          toolCallId: effect.toolCall.toolCallId,
-          title: effect.toolCall.title ?? "",
-          decision: "judged",
-          rule: permissionRuleRecord({ decision: "allow", basis: "judged", judged: op.judged }),
-        });
-      else if (op.judged)
-        opts.onPermission?.({
-          toolCallId: effect.toolCall.toolCallId,
-          title: effect.toolCall.title ?? "",
-          decision: "judged:not-allowed",
-          rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: op.judged }),
-        });
-      return op;
+      if (!op.judged) return undefined;
+      const advice: JudgedDecision = { ...op.judged, advisory: true };
+      opts.onPermission?.({
+        toolCallId: effect.toolCall.toolCallId,
+        title: effect.toolCall.title ?? "",
+        decision: "judged:advice",
+        rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: advice }),
+      });
+      return { allowed: false, judged: advice };
     };
-    /** A judge's allow of the network access, held to the policy at the handoff, and the effect it is for. */
-    let judgedAllow: Extract<JudgedOperation, { allowed: true }> | undefined;
-    const judgedEffect = network?.effect ?? 0;
-    /** Whether a judge was asked and did not allow: whatever then allows the ask is checked for denies again. */
+    /** Whether the judge was asked: a person's allow after that is checked for denies again. */
     let judgeConsulted = false;
     /** Whether any effect is denied under `now`, a protected path included. */
     const anyDenied = (now: Awaited<ReturnType<typeof policyForAsk>>): boolean =>
       effects.some((effect) => explainPermission(now, effect, evalScope).decision === "deny");
-    /**
-     * Whether a judge's allow still settles the ask under `now`: `denied` when any effect is denied, `changed` when
-     * the judged effect is no longer covered or another effect is no longer allowed by an explicit typed rule.
-     */
-    const judgedHolds = (
-      now: Awaited<ReturnType<typeof policyForAsk>>,
-      allow: Extract<JudgedOperation, { allowed: true }>,
-      index: number,
-    ): "held" | "changed" | "denied" => {
-      if (anyDenied(now)) return "denied";
-      if (!allow.stillCovered(now)) return "changed";
-      return effects.every((effect, i) => i === index || explicitlyAllowed(explainPermission(now, effect, evalScope)))
-        ? "held"
-        : "changed";
-    };
     let accepted: boolean;
     try {
       const policy = await policyForAsk();
       if (effects.length === 1) {
         // One effect: decided as on the ACP route, the person shown it with Codex's context.
         const effect = effects[0]!;
-        // A network access alone (#1184): the judge may allow it once when the typed rules ask.
+        // A network access alone (#1184): the judge's advice goes with the ask; the person decides.
         const op = network?.effect === 0 ? await judgeNetwork(policy) : undefined;
-        if (op?.allowed) {
-          judgedAllow = op;
-          accepted = true;
-        } else {
-          const advice = op?.judged;
-          // The judge may have taken a while: what it did not allow is decided on the policy as it is now.
-          const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
-            request: effect,
-            signal: invocation.signal,
-            ...(opts.askPermission
-              ? {
-                  ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said ?? advice),
-                }
-              : {}),
-            scope: evalScope,
-            ...(judged ? { judged } : {}),
-          });
-          opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
-          accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
-          if (op) judgeConsulted = true;
-        }
+        const advice = op?.judged;
+        // The judge may have taken a while: the ask is decided on the policy as it is now.
+        const { response, decision, rule } = await resolvePermission(op ? await policyForAsk() : policy, {
+          request: effect,
+          signal: invocation.signal,
+          ...(opts.askPermission
+            ? {
+                ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said ?? advice),
+              }
+            : {}),
+          scope: evalScope,
+          ...(judged ? { judged } : {}),
+        });
+        opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
+        accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
+        if (op) judgeConsulted = true;
       } else {
         // Several effects, which Codex carries out as one: each is decided by the policy on its
         // own, any refused one declines them all, and a person is asked once, about all of them.
@@ -1761,14 +1735,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           else if (network?.effect !== i && !explicitlyAllowed(explainPermission(policy, effect, evalScope)))
             othersImplicit = true;
         }
-        // The judge is asked only when its allow would settle the ask: every other effect allowed by an explicit typed
-        // rule (Cal on #1643), never a command a person decides or one only the fallthrough allows.
+        // The judge is asked only when the network access alone is left for the person: every other effect allowed by
+        // an explicit typed rule (Cal on #1643), never about a command a person decides or one only the fallthrough
+        // allows. Its view goes with the ask as advice.
         let advice: JudgedDecision | undefined;
         if (!refused && !needsPerson && networkAsks && !othersImplicit) {
           const op = await judgeNetwork(policy);
-          if (op?.allowed) judgedAllow = op;
           // The judge may have taken a while: a typed deny of any effect since then refuses the whole ask.
-          else if (anyDenied(await policyForAsk())) refused = true;
+          if (anyDenied(await policyForAsk())) refused = true;
           else {
             needsPerson = true;
             advice = op?.judged;
@@ -1791,45 +1765,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           accepted = answer === "accept";
         }
       }
-      // At the handoff (Cal on #1643), every effect is checked again on the policy as it is now: a typed deny of any
-      // one refuses the whole ask; the judged effect must still be covered and every other effect still allowed by an
-      // explicit typed rule, or a person decides (with nobody to ask, the ask is declined). After a person's answer
-      // the denies are checked once more.
       // A person's allow after the judge was consulted: a typed deny since then still refuses the whole ask.
       if (judgeConsulted && accepted && anyDenied(await policyForAsk())) {
         opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
         accepted = false;
-      }
-      if (judgedAllow && accepted) {
-        const now = await policyForAsk();
-        const held = judgedHolds(now, judgedAllow, judgedEffect);
-        if (held === "denied") {
-          opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "judged:denied-since" });
-          accepted = false;
-        } else if (held === "changed") {
-          const changed: JudgedDecision = { ...judgedAllow.judged, verdict: "changed-since" };
-          opts.onPermission?.({
-            toolCallId: review.toolCall.toolCallId,
-            title,
-            decision: "judged:changed-since",
-            rule: permissionRuleRecord({ decision: "ask", basis: "default", judged: changed }),
-          });
-          if (!opts.askPermission) accepted = false;
-          else {
-            const answer = await askPerson(changed);
-            opts.onPermission?.({
-              toolCallId: review.toolCall.toolCallId,
-              title,
-              decision:
-                answer === undefined ? "ask:cancelled" : `ask:${answer === "accept" ? "allow_once" : "reject_once"}`,
-            });
-            accepted = answer === "accept";
-            if (accepted && anyDenied(await policyForAsk())) {
-              opts.onPermission?.({ toolCallId: review.toolCall.toolCallId, title, decision: "ask:denied-since" });
-              accepted = false;
-            }
-          }
-        }
       }
     } catch {
       return respond(turn.cancelReason ? "cancel" : "decline", "ask-failed", title);
