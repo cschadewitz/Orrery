@@ -92,6 +92,13 @@ signed in.
   not set as a goal, and neither is a review's. A goal Codex refuses leaves the step to run, and
   the output says so.
 
+- **Your plan's usage limits on the agent's card, and a usage hold** (#1179). For a ChatGPT
+  login, the usage windows Codex reports (`account/rateLimits/read` at open, then
+  `account/rateLimits/updated`) become the agent's: the Agents surface shows each window's used
+  share and reset time, and a workflow with `usageLimits.holdBelowPercentLeft` holds a step while
+  a window is below it, until the person says to start
+  ([WORKFLOWS.md](../WORKFLOWS.md#usage-holds-usagelimits)).
+
 ## What it does not fix
 
 - **Calls Codex runs in its sandbox.** Codex decides which commands run inside its own sandbox

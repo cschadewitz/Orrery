@@ -82,6 +82,26 @@ export const AgentViewSchema = z.object({
    * handshake can tell, and from a daemon that predates it.
    */
   commandMissing: z.literal(true).optional(),
+  /**
+   * The usage limits of the login the agent runs on, as its last session reported them (#1179,
+   * protocol 2.71): each window's used share and reset time. Absent until a session reports some
+   * (only the Codex app-server driver does, for a ChatGPT login), and once what was reported no
+   * longer holds. A snapshot, not a live meter: `observedAt` says when.
+   */
+  usageLimits: z
+    .object({
+      observedAt: z.string(),
+      plan: z.string().optional(),
+      windows: z.array(
+        z.object({
+          name: z.string(),
+          usedPercent: z.number(),
+          windowDurationMins: z.number().nullable(),
+          resetsAt: z.string().nullable(),
+        }),
+      ),
+    })
+    .optional(),
 });
 export type AgentView = z.infer<typeof AgentViewSchema>;
 

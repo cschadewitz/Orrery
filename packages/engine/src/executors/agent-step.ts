@@ -38,6 +38,7 @@ import {
   type StepOutcome,
 } from "./types.js";
 import { artifactFieldGet } from "./artifact-field.js";
+import { holdForUsage } from "./usage-hold.js";
 
 export interface AgentTurnSpec {
   agent: AgentSelector;
@@ -54,7 +55,12 @@ export interface AgentTurnSpec {
 
 export type AgentTurnOutcome =
   | { kind: "completed"; artifacts: Artifact[]; stopReason: string }
-  | { kind: "failed"; error: { code: string; message: string; details?: Record<string, unknown> } };
+  | {
+      kind: "failed";
+      error: { code: string; message: string; details?: Record<string, unknown> };
+      /** A retry would not help (a person stopped the step at a usage hold, #1179). */
+      final?: true;
+    };
 
 interface PlannedDeliverable extends Deliverable {
   spec: ArtifactSpec;
@@ -304,6 +310,9 @@ export function watchForArtifacts(
 
 /** Run one agent step (prompt -> artifacts) inside an existing StepContext. Shared by agent and decision nodes. */
 export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promise<AgentTurnOutcome> {
+  // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
+  const held = await holdForUsage(ctx, spec.agent);
+  if (held) return { kind: "failed", error: held, final: true };
   // resolved[i] belongs to spec.inputs[i] (undefined when an optional ref did not resolve),
   // so a missing optional input never shifts an `as` alias onto the next artifact.
   const resolved = await ctx.resolveInputs(spec.inputs);
@@ -546,6 +555,9 @@ export async function runReviewTurn(
   if (ctx.revisionInput)
     return refuse(`step ${ctx.nodeId} is a code review step (review), which cannot take a revision`);
   const target = codeReviewTarget(spec.review);
+  // A review uses the agent's login as much as a prompt does: the workflow's usage hold applies (#1179).
+  const held = await holdForUsage(ctx, spec.agent);
+  if (held) return { kind: "failed", error: held, final: true };
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
   const { session, release } = await ctx.openSession(spec.agent, { readOnly: true });
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
@@ -655,7 +667,7 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
           reviewed.error.code,
           reviewed.error.message,
           reviewed.error.details,
-          reviewed.error.code !== "NOT_SUPPORTED",
+          reviewed.error.code !== "NOT_SUPPORTED" && reviewed.final !== true,
         );
       return completed({
         artifactIds: reviewed.artifacts.map((a) => a.id),
@@ -672,7 +684,8 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
       vars: await evaluateVars(n.vars, (expr) => ctx.evaluate(expr)),
       ...(n.output ? { output: n.output } : {}),
     });
-    if (turn.kind === "failed") return failed(turn.error.code, turn.error.message, turn.error.details, true);
+    if (turn.kind === "failed")
+      return failed(turn.error.code, turn.error.message, turn.error.details, turn.final !== true);
     return completed({ artifactIds: turn.artifacts.map((a) => a.id), data: { stopReason: turn.stopReason } });
   },
 };

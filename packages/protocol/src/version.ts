@@ -252,7 +252,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * The log's `human.answered.actor` (seen through `runs.events`) likewise names who answered;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
+/**
+ * 2.71 (#1179, from the 2.70-2.89 block reserved for the held feature/codex-app-server branch,
+ * renumbered above main when it merges) adds an optional `usageLimits` on `AgentView`: the usage
+ * windows of the login an agent runs on, as its last session reported them. An optional field
+ * a 2.14 client strips; the app shows the limits only when the key is present.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 71 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

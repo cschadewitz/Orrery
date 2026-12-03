@@ -3240,6 +3240,9 @@ export class Orchestrator {
           ? { authorizeSecretUse: (uses: SecretUse[]) => this.secretUse!({ runId: rc.id, uses }) }
           : {}),
         onSecretValues: (values) => this.rememberSecrets(rc, values),
+        // The login's usage limits are the agent's (#1179): its card shows them, and a
+        // workflow's usage hold reads them before the agent's next step.
+        onUsageLimits: (limits) => this.agents.health.recordUsageLimits(agent.id, limits),
         onSessionContinuity: (state) => {
           continuity = state;
         },

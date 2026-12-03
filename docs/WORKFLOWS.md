@@ -834,6 +834,31 @@ fix:
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
 
+## Usage holds (`usageLimits`)
+
+A workflow can hold an agent step before it starts while its agent's login is low on usage
+(#1179). With `usageLimits.holdBelowPercentLeft`, each agent step (a code review step too) first
+checks the usage windows its agent last reported. When a window has less than that share left,
+the step is held and the person is asked, as at a gate:
+
+```yaml
+id: refactor
+name: Refactor
+usageLimits:
+  holdBelowPercentLeft: 20   # hold while any window of the agent's login has under 20% left
+```
+
+- The question names the window, how much is left and when it resets. **Start the step now**
+  (`start`) starts it; **Stop the step** (`stop`) fails it with `CANCELLED`, and it is not retried.
+  A run in pause mode parks on the question and asks once: the resumed attempt takes the answer.
+  An unattended run (`humanInput: auto`) answers `start`, as it passes a gate.
+- The limits are the last ones the agent's sessions reported, kept for the agent (the Agents
+  surface shows them on its card). Only the Codex app-server driver reports them today, and only
+  for a ChatGPT login (an API key has no usage windows). An agent that has reported none, or a
+  window whose reset time has passed, holds nothing; the first step after the daemon starts is
+  never held, since no session has reported yet.
+- The hold reads; it never changes the account, buys credits or picks another agent.
+
 ## Agent session caps
 
 Nothing limits how many agent sessions a daemon opens unless you say so: `parallel`
