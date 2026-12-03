@@ -30,6 +30,7 @@ import {
   systemClock,
   type Clock,
   type Logger,
+  type MemoryEntry,
   type MemoryEvent,
   type MemoryEventInput,
   type MemoryPurgeEventType,
@@ -222,24 +223,19 @@ export function redactMemoryText(input: MemoryEventInput, secrets: readonly unkn
   if (!secrets.length) return input;
   const text = <T extends string | undefined>(value: T): T =>
     value === undefined ? value : redactExecutionValue(value, secrets);
+  const entryText = (entry: MemoryEntry): MemoryEntry => ({
+    ...entry,
+    text: text(entry.text),
+    ...(entry.why === undefined ? {} : { why: text(entry.why) }),
+    sources: entry.sources.map((source) =>
+      source.quote === undefined ? source : { ...source, quote: text(source.quote) },
+    ),
+  });
   switch (input.type) {
-    case "memory.added": {
-      const { entry } = input.payload;
-      return {
-        ...input,
-        payload: {
-          ...input.payload,
-          entry: {
-            ...entry,
-            text: text(entry.text),
-            ...(entry.why === undefined ? {} : { why: text(entry.why) }),
-            sources: entry.sources.map((source) =>
-              source.quote === undefined ? source : { ...source, quote: text(source.quote) },
-            ),
-          },
-        },
-      };
-    }
+    case "memory.added":
+      return { ...input, payload: { ...input.payload, entry: entryText(input.payload.entry) } };
+    case "memory.consolidated":
+      return { ...input, payload: { ...input.payload, entries: input.payload.entries.map(entryText) } };
     case "memory.marked-stale":
     case "memory.level-moved":
       return { ...input, payload: { ...input.payload, reason: text(input.payload.reason) } } as MemoryEventInput;

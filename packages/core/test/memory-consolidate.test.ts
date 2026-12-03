@@ -6,6 +6,7 @@ import {
   MEMORY_CONSOLIDATION_MAX_CANDIDATES,
   memoryEvidence,
   MemoryEntrySchema,
+  redactMemoryEvent,
   reduceMemory,
   RequestSchema,
   type MemoryEntry,
@@ -55,7 +56,12 @@ const events: OrcaEvent[] = [
     actor: { principalId: "local-owner" },
   }),
   asked("ev_ask2", "hr2"),
-  event("ev_ans2", "human.answered", { stepRunId: "s1", requestId: "hr2", answer: "Use pnpm here too." }),
+  event("ev_ans2", "human.answered", {
+    stepRunId: "s1",
+    requestId: "hr2",
+    answer: "Use pnpm here too.",
+    actor: { principalId: "local-owner" },
+  }),
   event("ev_mark", "agent.memory.marked", {
     stepRunId: "s2",
     sessionId: "sess",
@@ -69,7 +75,7 @@ const events: OrcaEvent[] = [
   }),
   event("ev_vars", "vars.set", { vars: { x: 1 } }),
 ];
-const { items: evidence } = memoryEvidence({ request, events });
+const { items: evidence } = memoryEvidence({ request, requestBy: "local-owner", events });
 
 const NOW = "2026-12-01T00:00:00.000Z";
 const entry = (overrides: Partial<MemoryEntryInput> & Pick<MemoryEntryInput, "id">): MemoryEntry =>
@@ -117,10 +123,66 @@ describe("memoryEvidence", () => {
 
   it("counts a request from elsewhere as external, and bounds the whole, a person's words first", () => {
     const issue = RequestSchema.parse({ ...request, source: { kind: "issue", url: "https://x/1" } });
-    expect(memoryEvidence({ request: issue, events: [] }).items[0]!.origin).toBe("external");
-    const bounded = memoryEvidence({ request, events }, { maxChars: 330 });
+    expect(memoryEvidence({ request: issue, requestBy: "local-owner", events: [] }).items[0]!.origin).toBe("external");
+    // Written by hand, but no verified person started its run: not a person's words either.
+    expect(memoryEvidence({ request, events: [] }).items[0]!.origin).toBe("external");
+    const bounded = memoryEvidence({ request, requestBy: "local-owner", events }, { maxChars: 330 });
     expect(bounded.items.map((item) => item.origin)).toEqual(["person", "person", "person"]);
     expect(bounded.omitted).toBe(4);
+  });
+
+  it("takes the same words as a person's only from a verified answer to a question it was asked", () => {
+    const said = "Never deploy on Fridays.";
+    const answers = memoryEvidence({
+      events: [
+        asked("q_person", "hp"),
+        event("a_person", "human.answered", {
+          stepRunId: "s",
+          requestId: "hp",
+          answer: said,
+          actor: { principalId: "local-owner" },
+        }),
+        asked("q_unattended", "hu"),
+        // An unattended default or a legacy answer: no verified actor.
+        event("a_unattended", "human.answered", { stepRunId: "s", requestId: "hu", answer: said }),
+        // A verified actor, but no question in the record it answers.
+        event("a_unpaired", "human.answered", {
+          stepRunId: "s",
+          requestId: "hx",
+          answer: said,
+          actor: { principalId: "local-owner" },
+        }),
+        event("r_unattended", "step.effect.reviewed", { stepRunId: "s", decision: "run-again", note: said }),
+      ],
+    }).items.filter((item) => item.id.startsWith("a_") || item.id.startsWith("r_"));
+    expect(answers.map((item) => [item.id, item.origin, item.text])).toEqual([
+      ["a_person", "person", said],
+      ["a_unattended", "system", ""],
+      ["a_unpaired", "system", ""],
+      ["r_unattended", "system", ""],
+    ]);
+    expect(answers[1]!.context).toContain(`by no verified person: ${said}`);
+    const quoted = (id: string) =>
+      checkConsolidation([add(said, [cite(id, "human.answered", said)])], answers, []).kept.length;
+    expect([quoted("a_person"), quoted("a_unattended"), quoted("a_unpaired")]).toEqual([1, 0, 0]);
+  });
+
+  it("keys a record by every item in it, bound or not", () => {
+    const whole = memoryEvidence({ request, events });
+    expect(memoryEvidence({ request, events: [...events].reverse() }, { maxChars: 200 }).key).toBe(whole.key);
+    const more = memoryEvidence({
+      request,
+      events: [
+        ...events,
+        event("ev_late", "step.failed", {
+          stepRunId: "s9",
+          error: { code: "X", message: "late" },
+          willRetry: false,
+        }),
+      ],
+    });
+    expect(more.key).not.toBe(whole.key);
+    expect(whole.key).toMatch(/^req_1:7:[0-9a-f]{16}$/);
   });
 });
 
@@ -279,10 +341,11 @@ describe("checkConsolidation", () => {
         replace("update", "mem_missing", "Changed."),
         replace("update", "mem_a", "use npm"),
         { action: "confirm", entry: "mem_stale", citations: cites },
+        { action: "confirm", entry: "mem_home", citations: cites },
       ],
       evidence,
       entries,
-      { mayReplace: (target) => !(target.owner.kind === "user" && target.place.kind === "everywhere") },
+      { writable: (target) => !(target.owner.kind === "user" && target.place.kind === "everywhere") },
     );
     expect(kept.map((c) => [c.index, c.action, "entry" in c ? c.entry : undefined])).toEqual([
       [0, "supersede", "mem_a"],
@@ -292,9 +355,10 @@ describe("checkConsolidation", () => {
     ]);
     expect(dropped).toEqual([
       { index: 2, reason: "would replace mem_p, which is proposed" },
-      { index: 3, reason: "would replace mem_home, which is kept where a replacement cannot be" },
+      { index: 3, reason: "would replace mem_home, which is kept where this consolidation does not write" },
       { index: 4, reason: "names mem_missing, which is not a note its reader has" },
       { index: 6, reason: "confirms mem_stale, which is stale" },
+      { index: 7, reason: "confirms mem_home, which is kept where this consolidation does not write" },
     ]);
   });
 });
@@ -319,5 +383,65 @@ describe("a proposal that would replace an entry", () => {
     expect(() => reduceMemory([journalEvent(0, base), journalEvent(1, { ...proposal, status: "active" })])).toThrow(
       /only a proposal names an entry it would replace/,
     );
+  });
+});
+
+describe("a consolidation's write", () => {
+  const at = "2026-12-02T00:00:00.000Z";
+  const journal = (
+    s: number,
+    type: string,
+    payload: unknown,
+    origin: MemoryEntry["origin"] = { kind: "agent", actor: "a" },
+  ): MemoryEvent => ({ id: `mev_${s}`, seq: s, at, type, origin, payload }) as MemoryEvent;
+  const added = (s: number, value: MemoryEntry) => journal(s, "memory.added", { entry: value }, value.origin);
+  const proposal = (id: string, extra: Partial<MemoryEntryInput> = {}) =>
+    entry({ id, status: "proposed", trust: "inferred", origin: { kind: "agent", actor: "a" }, ...extra });
+
+  it("lands whole under a key the journal takes once", () => {
+    const active = entry({ id: "mem_a" });
+    const state = reduceMemory([
+      added(0, active),
+      journal(1, "memory.consolidated", { key: "req_1:k", entries: [proposal("mem_p")], confirmed: ["mem_a"] }),
+    ]);
+    expect(state.entries.mem_p!.status).toBe("proposed");
+    expect(state.entries.mem_a).toMatchObject({ status: "active", trust: "stated", lastConfirmed: at });
+    expect(state.consolidated).toEqual({ "req_1:k": at });
+    const again = journal(2, "memory.consolidated", { key: "req_1:k", entries: [], confirmed: [] });
+    expect(() => reduceMemory([again], state)).toThrow(/already taken/);
+  });
+
+  it("is refused whole when any part does not apply", () => {
+    const batch = (entries: MemoryEntry[], confirmed: string[]) =>
+      reduceMemory([
+        added(0, entry({ id: "mem_s" })),
+        journal(1, "memory.marked-stale", { entryId: "mem_s", reason: "old" }),
+        journal(2, "memory.consolidated", { key: "k", entries, confirmed }),
+      ]);
+    expect(() => batch([proposal("mem_p")], ["mem_s"])).toThrow(/confirms active entries/);
+    expect(() => batch([entry({ id: "mem_x" })], [])).toThrow(/only proposes entries/);
+    expect(() => batch([proposal("mem_p", { replaces: "mem_gone" })], [])).toThrow(/no entry mem_gone/);
+  });
+
+  it("replays to the same state once an entry in it is purged, and again after a second", () => {
+    const events = [
+      journal(0, "memory.consolidated", {
+        key: "k",
+        entries: [proposal("mem_p"), proposal("mem_q")],
+        confirmed: [],
+      }),
+      journal(1, "memory.forgotten", { entryId: "mem_p" }, { kind: "person", actor: "local-owner" }),
+      journal(2, "memory.forgotten", { entryId: "mem_q" }, { kind: "person", actor: "local-owner" }),
+    ];
+    const before = reduceMemory(events);
+    const once = events.map((e) => redactMemoryEvent(e, "mem_p", at) ?? e);
+    expect(JSON.stringify(once[0])).not.toContain("entry mem_p");
+    expect(JSON.stringify(once[0])).toContain("entry mem_q");
+    expect(reduceMemory(once)).toEqual(before);
+    const twice = once.map((e) => redactMemoryEvent(e, "mem_q", at) ?? e);
+    expect(JSON.stringify(twice[0])).not.toContain("entry mem_q");
+    expect(reduceMemory(twice)).toEqual(before);
+    // An entry purged already is left as it is.
+    expect(redactMemoryEvent(twice[0]!, "mem_p", at)).toBeUndefined();
   });
 });

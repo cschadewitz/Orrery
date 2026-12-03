@@ -26,6 +26,9 @@ export const RedactedMemoryEntrySchema = MemoryEntrySchema.pick({
 });
 export type RedactedMemoryEntry = z.infer<typeof RedactedMemoryEntrySchema>;
 
+/** The most proposals, and the most confirmations, one consolidation writes. */
+export const MEMORY_CONSOLIDATED_MAX = 50;
+
 const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
   z.object({
     /** `mev_…`. */
@@ -62,6 +65,20 @@ export const MemoryEventSchema = z.discriminatedUnion("type", [
     z.object({ entryId: z.string(), from: MemoryLevelSchema, to: MemoryLevelSchema, reason: z.string().min(1) }),
   ),
   /**
+   * One consolidation's whole write (#1402), as one event so it lands entirely or not at all:
+   * its proposals (each `proposed`) and the active entries it confirmed. `key` names the request
+   * and the evidence it was made from; a journal takes each key once, so a consolidation replayed
+   * after a crash or a retry changes nothing.
+   */
+  base(
+    "memory.consolidated",
+    z.object({
+      key: z.string().min(1).max(256),
+      entries: z.array(MemoryEntrySchema).max(MEMORY_CONSOLIDATED_MAX),
+      confirmed: z.array(z.string().min(1)).max(MEMORY_CONSOLIDATED_MAX),
+    }),
+  ),
+  /**
    * Forget: the entry is gone from the read model. The event is a tombstone that holds the id
    * only; the time and actor are the event's own. (Removing the text from the stored log is
    * the purge below.)
@@ -82,6 +99,14 @@ export const MemoryEventSchema = z.discriminatedUnion("type", [
         was: z.literal("memory.added"),
         entry: RedactedMemoryEntrySchema,
         ownerApprovedBy: z.string().optional(),
+        purgedAt: z.string(),
+      }),
+      z.object({
+        was: z.literal("memory.consolidated"),
+        key: z.string().min(1).max(256),
+        /** Each forgotten entry content-free, the others whole. */
+        entries: z.array(z.union([MemoryEntrySchema, RedactedMemoryEntrySchema])).max(MEMORY_CONSOLIDATED_MAX),
+        confirmed: z.array(z.string().min(1)).max(MEMORY_CONSOLIDATED_MAX),
         purgedAt: z.string(),
       }),
       z.object({ was: z.literal("memory.marked-stale"), entryId: z.string(), purgedAt: z.string() }),

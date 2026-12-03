@@ -360,14 +360,15 @@ export class MemoryService {
   }
 
   /**
-   * Who a consolidation of the request run `runId` (#1402) works for, and the notes it is shown and
-   * reconciled with: those the run's person may see in `place`, of any status but superseded.
+   * Who a consolidation of the request run `runId` (#1402) works for, the notes it is shown and
+   * reconciled with (those the run's person may see in `place`, of any status but superseded), and
+   * which of them it may replace or confirm.
    * `undefined` when the run works for nobody: its record is consolidated for no one.
    */
   async consolidationReader(
     runId: string,
     place: MemorySessionPlace,
-  ): Promise<{ person: string; entries: MemoryEntry[] } | undefined> {
+  ): Promise<{ person: string; entries: MemoryEntry[]; writable: (entry: MemoryEntry) => boolean } | undefined> {
     this.open();
     const person = await this.personForRun(runId);
     if (person === undefined) return undefined;
@@ -377,64 +378,85 @@ export class MemoryService {
       { statuses: ["active", "stale", "proposed"] },
     );
     // Overridden entries are still notes the person has: a candidate repeating one adds nothing.
-    return { person, entries: [...scoped.entries, ...scoped.overridden.map((item) => item.entry)] };
+    return {
+      person,
+      entries: [...scoped.entries, ...scoped.overridden.map((item) => item.entry)],
+      // A consolidation writes to the workspace journal only: a user's note placed everywhere is
+      // kept in their home, where it can be neither replaced nor confirmed by one.
+      writable: (entry) => !(entry.owner.kind === "user" && entry.place.kind === "everywhere"),
+    };
   }
 
   /**
    * Write what survived a consolidation's check (#1402) for the person request run `runId` works
-   * for: each `add`, `update` and `supersede` as a proposal (private to that person, inferred,
+   * for, as one `memory.consolidated` event in the workspace journal, so it lands whole or not at
+   * all: each `add`, `update` and `supersede` as a proposal (private to that person, inferred,
    * placed where the run works, sourced to the events it cites, an `update` or `supersede` naming
    * the note it would replace), and each `confirm` as a confirmation of an active note. Nothing
-   * here makes a note active: that is the admission policy's (#1403). The text is the
-   * consolidator's and untrusted: `options.secrets` are redacted from it, and a topic holding one
-   * is dropped. `options.guard` runs under the journal's lock before each write; once it throws,
-   * nothing more is written. A candidate the journal refuses (its note changed meanwhile) is
-   * reported in `refused` and the rest are still written.
+   * here makes a note active: that is the admission policy's (#1403).
+   *
+   * `options.key` names the request and its evidence (`MemoryEvidenceResult.key`); the journal
+   * takes each key once, so a consolidation retried after it was written (a crash before it was
+   * acknowledged, a restart) writes nothing and answers `replayed`. `options.guard` runs under the
+   * journal's lock just before the write; when it throws, nothing is written. A candidate whose
+   * note is no longer one it may replace or confirm is left out and reported in `refused`.
+   *
+   * The text is the consolidator's and untrusted: `options.secrets` are redacted from it, and a
+   * topic holding one is dropped.
    */
   async consolidate(
     runId: string,
     place: MemorySessionPlace,
     check: ConsolidationCheck,
-    options: MemoryAppendOptions & { agentId: string; consolidationRunId: string },
-  ): Promise<{ proposed: string[]; confirmed: string[]; refused: { index: number; reason: string }[] }> {
+    options: MemoryAppendOptions & { agentId: string; consolidationRunId: string; key: string },
+  ): Promise<{
+    proposed: string[];
+    confirmed: string[];
+    refused: { index: number; reason: string }[];
+    replayed: boolean;
+  }> {
     this.open();
     const person = await this.personForRun(runId);
     if (person === undefined)
       return refuse("not-a-person", "only a run working for a person is consolidated", { runId });
     const owner: MemoryOwner = { kind: "user", principal: person };
     const origin = { kind: "agent" as const, actor: options.agentId, runId: options.consolidationRunId };
-    const append: MemoryAppendOptions = {
-      ...(options.secrets ? { secrets: options.secrets } : {}),
-      ...(options.guard ? { guard: options.guard } : {}),
-    };
     const secrets = options.secrets ?? [];
-    const result = {
-      proposed: [] as string[],
-      confirmed: [] as string[],
-      refused: [] as { index: number; reason: string }[],
-    };
-    for (const candidate of check.kept) {
-      try {
+    const workspace = this.options.workspace;
+    const replayed = { proposed: [], confirmed: [], refused: [], replayed: true };
+    // The journal may move between reading it and writing (a person's edit): build again then.
+    for (let attempt = 0; ; attempt++) {
+      const state = await this.journal.state(workspace);
+      if (state.consolidated[options.key]) return replayed;
+      const refused: { index: number; reason: string }[] = [];
+      const entries: MemoryEntry[] = [];
+      const confirmed: string[] = [];
+      const owners: MemoryOwner[] = [owner];
+      const now = this.clock.isoNow();
+      const usable = (entryId: string, index: number, statuses: readonly MemoryEntry["status"][]) => {
+        const target = state.entries[entryId];
+        const reason = !target
+          ? `entry ${entryId} is not kept where this consolidation writes`
+          : target.owner.kind === "user" && target.owner.principal !== person
+            ? `entry ${entryId} is another person's`
+            : !statuses.includes(target.status)
+              ? `entry ${entryId} is ${target.status}`
+              : undefined;
+        if (reason) refused.push({ index, reason });
+        else owners.push(target!.owner);
+        return reason === undefined;
+      };
+      for (const candidate of check.kept) {
         if (candidate.action === "confirm") {
-          const target = await this.find(candidate.entry);
-          if (target.owner.kind === "user" && target.owner.principal !== person)
-            refuse("not-yours", `entry ${candidate.entry} is another person's`);
-          if (target.entry?.status !== "active") refuse("not-active", `entry ${candidate.entry} is not active`);
-          await this.append(
-            target.journalId,
-            { type: "memory.confirmed", origin, payload: { entryId: candidate.entry } },
-            append,
-            [target.owner],
-          );
-          result.confirmed.push(candidate.entry);
+          if (usable(candidate.entry, candidate.index, ["active"])) confirmed.push(candidate.entry);
           continue;
         }
+        if (candidate.entry !== undefined && !usable(candidate.entry, candidate.index, ["active", "stale"])) continue;
         const topic =
           candidate.topic !== undefined && !secrets.some((secret) => secretIn(candidate.topic!, secret))
             ? MemoryTopicSchema.parse(candidate.topic)
             : undefined;
-        const now = this.clock.isoNow();
-        const entry: MemoryEntry = {
+        entries.push({
           id: newId("mem", this.clock.now()),
           kind: MemoryKindSchema.parse(candidate.kind),
           owner,
@@ -457,25 +479,25 @@ export class MemoryService {
           origin,
           createdAt: now,
           updatedAt: now,
-        };
-        const owners: MemoryOwner[] = [owner];
-        if (candidate.entry !== undefined) {
-          const target = await this.find(candidate.entry);
-          if (target.journalId !== this.options.workspace)
-            refuse("other-journal", `entry ${candidate.entry} is kept where a replacement cannot be`);
-          if (target.owner.kind === "user" && target.owner.principal !== person)
-            refuse("not-yours", `entry ${candidate.entry} is another person's`);
-        }
-        await this.append(this.options.workspace, { type: "memory.added", origin, payload: { entry } }, append, owners);
-        result.proposed.push(entry.id);
+        });
+      }
+      try {
+        await this.append(
+          workspace,
+          { type: "memory.consolidated", origin, payload: { key: options.key, entries, confirmed } },
+          {
+            ...(options.secrets ? { secrets: options.secrets } : {}),
+            ...(options.guard ? { guard: options.guard } : {}),
+          },
+          owners,
+        );
+        return { proposed: entries.map((entry) => entry.id), confirmed, refused, replayed: false };
       } catch (error) {
-        // Only the journal's or this service's refusal of one candidate lets the rest go on. Anything
-        // else (a guard that refused: the consolidation may no longer write) stops the whole write.
-        if (!(error instanceof OrcaError && error.code === "MEMORY_INVALID")) throw error;
-        result.refused.push({ index: candidate.index, reason: error instanceof Error ? error.message : String(error) });
+        // Only the journal's refusal (it moved, or took the key meanwhile) is tried again; a guard
+        // that refused, or any other failure, ends the write with nothing written.
+        if (!(error instanceof OrcaError && error.code === "MEMORY_INVALID") || attempt >= 2) throw error;
       }
     }
-    return result;
   }
 
   /** The current entries of the workspace journal and, for the home's person, the home's. */

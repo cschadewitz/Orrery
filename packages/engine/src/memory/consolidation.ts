@@ -29,7 +29,11 @@ export interface RequestEvidence {
 export async function requestEvidence(
   stores: Pick<Stores, "events" | "requests">,
   requestId: string,
-  options: { readonly maxChars?: number } = {},
+  options: {
+    readonly maxChars?: number;
+    /** The person the request's run works for (`MemoryService.consolidationReader`), when one. */
+    readonly requestBy?: string | undefined;
+  } = {},
 ): Promise<RequestEvidence | undefined> {
   const request = await stores.requests.get(requestId);
   if (!request?.programRunId) return undefined;
@@ -53,5 +57,12 @@ export async function requestEvidence(
       }
     }
   }
-  return { request, runIds, evidence: memoryEvidence({ request, events }, options) };
+  return {
+    request,
+    runIds,
+    evidence: memoryEvidence(
+      { request, requestBy: options.requestBy, events },
+      options.maxChars !== undefined ? { maxChars: options.maxChars } : {},
+    ),
+  };
 }

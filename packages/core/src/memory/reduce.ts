@@ -32,6 +32,8 @@ export interface MemoryState {
   readonly forgotten: Readonly<Record<string, MemoryTombstone>>;
   /** Placeholders of purged entries not yet forgotten in the replay; empty once a journal is whole. */
   readonly placeholders: Readonly<Record<string, MemoryPlaceholder>>;
+  /** The keys of the consolidations this journal took (#1402), each with when: each is taken once. */
+  readonly consolidated: Readonly<Record<string, string>>;
 }
 
 export const EMPTY_MEMORY_STATE: MemoryState = Object.freeze({
@@ -39,6 +41,7 @@ export const EMPTY_MEMORY_STATE: MemoryState = Object.freeze({
   entries: Object.freeze({}),
   forgotten: Object.freeze({}),
   placeholders: Object.freeze({}),
+  consolidated: Object.freeze({}),
 });
 
 /** Only a person or a policy that names itself may put an entry in the pinned core. */
@@ -75,6 +78,7 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
   const entries: Record<string, MemoryEntry> = { ...state.entries };
   const placeholders: Record<string, MemoryPlaceholder> = { ...state.placeholders };
   let forgotten = state.forgotten;
+  let consolidated = state.consolidated;
   const at = event.at;
   const existing = (id: string): Held => {
     const entry = entries[id] ?? placeholders[id];
@@ -150,7 +154,36 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
     put(entry, { level: to });
   };
 
+  /**
+   * One consolidation's write: proposals only, confirmations of active entries only, under a key
+   * the journal has not taken. A redacted batch holds each forgotten entry as a placeholder.
+   */
+  const consolidate = (
+    key: string,
+    batch: readonly (MemoryEntry | RedactedMemoryEntry)[],
+    confirmed: readonly string[],
+  ) => {
+    if (consolidated[key]) refuse(`consolidation ${key} was already taken`);
+    for (const entry of batch) {
+      if (entry.status !== "proposed") refuse("a consolidation only proposes entries", entry.id);
+      add(entry, undefined);
+      if (isWhole(entry)) entries[entry.id] = entry;
+      else placeholders[entry.id] = { ...entry, copies: [] };
+    }
+    if (new Set(confirmed).size !== confirmed.length) refuse("a consolidation confirms an entry once");
+    for (const entryId of confirmed) {
+      const entry = existing(entryId);
+      if (entry.status !== "active")
+        refuse(`entry is ${entry.status}; a consolidation confirms active entries`, entryId);
+      put(entry, { lastConfirmed: at });
+    }
+    consolidated = { ...consolidated, [key]: at };
+  };
+
   switch (event.type) {
+    case "memory.consolidated":
+      consolidate(event.payload.key, event.payload.entries, event.payload.confirmed);
+      break;
     case "memory.added": {
       const entry = event.payload.entry;
       add(entry, event.payload.ownerApprovedBy);
@@ -201,6 +234,9 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
     case "memory.redacted": {
       const payload = event.payload;
       switch (payload.was) {
+        case "memory.consolidated":
+          consolidate(payload.key, payload.entries, payload.confirmed);
+          break;
         case "memory.added":
           add(payload.entry, payload.ownerApprovedBy);
           placeholders[payload.entry.id] = { ...payload.entry, copies: [] };
@@ -215,7 +251,25 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
       break;
     }
   }
-  return { nextSeq: state.nextSeq + 1, entries, forgotten, placeholders };
+  return { nextSeq: state.nextSeq + 1, entries, forgotten, placeholders, consolidated };
+}
+
+/** Whether a batch's entry still holds what it said (it was not purged). */
+const isWhole = (entry: MemoryEntry | RedactedMemoryEntry): entry is MemoryEntry => "text" in entry;
+
+/** What a purge keeps of `entry`: never what it said. */
+function redactedEntry(entry: MemoryEntry): RedactedMemoryEntry {
+  const { owner, visibility, level, status, supersedes, copyOf, replaces } = entry;
+  return {
+    id: entry.id,
+    owner,
+    visibility,
+    level,
+    status,
+    supersedes,
+    ...(copyOf ? { copyOf } : {}),
+    ...(replaces ? { replaces } : {}),
+  };
 }
 
 /**
@@ -238,21 +292,34 @@ export function redactMemoryEvent(event: MemoryEvent, entryId: string, purgedAt:
     case "memory.added": {
       const { entry, ownerApprovedBy } = event.payload;
       if (entry.id !== entryId) return undefined;
-      const { owner, visibility, level, status, supersedes, copyOf, replaces } = entry;
       return redacted({
         was: "memory.added",
-        entry: {
-          id: entry.id,
-          owner,
-          visibility,
-          level,
-          status,
-          supersedes,
-          ...(copyOf ? { copyOf } : {}),
-          ...(replaces ? { replaces } : {}),
-        },
+        entry: redactedEntry(entry),
         ...(ownerApprovedBy ? { ownerApprovedBy } : {}),
         purgedAt,
+      });
+    }
+    case "memory.consolidated": {
+      const { key, entries, confirmed } = event.payload;
+      if (!entries.some((entry) => entry.id === entryId)) return undefined;
+      return redacted({
+        was: "memory.consolidated",
+        key,
+        entries: entries.map((entry) => (entry.id === entryId ? redactedEntry(entry) : entry)),
+        confirmed,
+        purgedAt,
+      });
+    }
+    case "memory.redacted": {
+      // A batch may hold several entries forgotten one after another: each purge empties its own.
+      const payload = event.payload;
+      if (payload.was !== "memory.consolidated") return undefined;
+      if (!payload.entries.some((entry) => entry.id === entryId && isWhole(entry))) return undefined;
+      return redacted({
+        ...payload,
+        entries: payload.entries.map((entry) =>
+          entry.id === entryId && isWhole(entry) ? redactedEntry(entry) : entry,
+        ),
       });
     }
     case "memory.marked-stale":

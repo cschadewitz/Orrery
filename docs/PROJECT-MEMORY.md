@@ -111,8 +111,12 @@ workflow that runs it after each request, with a catch-up pass at daemon start, 
   below it, what people answered and wrote in review notes, the questions they were asked, what
   agents marked, which steps failed, and which decisions, deliverables and plan signals were made
   or refused. Each item carries the id it can be cited by and whose words it holds: a person's, an
-  agent's, ORCA's, or text from elsewhere (a request taken from an issue). A choice among a
-  gate's options is the workflow's words; only what the person typed is theirs. Agent transcripts
+  agent's, ORCA's, or text from elsewhere (a request taken from an issue). Words count as a
+  person's only with verified provenance: an answer or review that records the verified actor
+  who gave it (and, for an answer, the question it answers), or a request written by hand whose
+  run a verified person started. An unattended default, a legacy answer with no actor, or an
+  answer with no question in the record is context only, never quotable. A choice among a gate's
+  options is the workflow's words; only what the person typed is theirs. Agent transcripts
   and tool output are not shown: anyone can plant text in a repository file or a web page. The
   whole is bounded (24,000 characters by default, 100,000 at most), a person's words kept first.
 - **What it answers.** For each thing worth keeping: `add` a note, `update` a note it refines,
@@ -131,8 +135,15 @@ workflow that runs it after each request, with a catch-up pass at daemon start, 
   agent's: private, inferred, owned by the person the request's run works for, placed where it
   works, sourced to the events it cites. An `update` or `supersede` names the note it would
   replace, and replaces nothing until a person or the admission policy accepts it (#1403). A
-  request whose run works for nobody is consolidated for no one. Text is redacted of the run's
-  secrets, and a topic that holds one is dropped.
+  `confirm` records when an active note was confirmed, and only for a note in the project's
+  journal (a personal note kept everywhere is in its owner's home). A request whose run works for
+  nobody is consolidated for no one. Text is redacted of the run's secrets, and a topic that holds
+  one is dropped.
+- **All or nothing, once.** One consolidation is one journal event holding all its proposals and
+  confirmations, written under a key made from the request and every item of its record. A
+  consolidation stopped before the write leaves memory as it was. The journal takes each key once,
+  so one retried after it was written (it stopped before anyone heard) changes nothing, not even
+  when a note was last confirmed. A new event in the request's record makes a new key.
 
 ## Configuration
 

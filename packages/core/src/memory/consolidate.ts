@@ -81,6 +81,11 @@ export interface MemoryEvidenceResult {
   readonly items: readonly MemoryEvidence[];
   /** Items left out over the size bound. */
   readonly omitted: number;
+  /**
+   * The request and every item of its record, bound or not, as one stable string: the same
+   * record gives the same key, and any new event gives another (#1402: a journal takes a key once).
+   */
+  readonly key: string;
 }
 
 const clip = (text: string, max = MEMORY_EVIDENCE_ITEM_CHARS): string =>
@@ -88,13 +93,18 @@ const clip = (text: string, max = MEMORY_EVIDENCE_ITEM_CHARS): string =>
 const size = (item: MemoryEvidence) => item.text.length + (item.context?.length ?? 0) + 64;
 
 /**
- * The evidence of a request: `request` (its title and body, a person's words only when it was
- * written by hand in ORCA) and `events`, the events of its runs (any order; other types are
+ * The evidence of a request: `request` (its title and body: a person's words only when it was
+ * written by hand in ORCA and `requestBy` names the verified person who started its run) and `events`, the events of its runs (any order; other types are
  * ignored). Bounded by `maxChars`: a person's words are kept first, then agents', then the rest,
  * each oldest first, and what does not fit is counted in `omitted`.
  */
 export function memoryEvidence(
-  input: { readonly request?: Request | undefined; readonly events: readonly OrcaEvent[] },
+  input: {
+    readonly request?: Request | undefined;
+    /** The person the request's run works for, from its sealed actor; absent: nobody verified. */
+    readonly requestBy?: string | undefined;
+    readonly events: readonly OrcaEvent[];
+  },
   options: { readonly maxChars?: number } = {},
 ): MemoryEvidenceResult {
   const maxChars = Math.min(options.maxChars ?? MEMORY_EVIDENCE_CHARS, MEMORY_EVIDENCE_MAX_CHARS);
@@ -104,7 +114,8 @@ export function memoryEvidence(
     all.push({
       id: request.id,
       kind: "request",
-      origin: request.source.kind === "manual" ? "person" : "external",
+      origin: request.source.kind === "manual" && input.requestBy !== undefined ? "person" : "external",
+      ...(request.source.kind === "manual" && input.requestBy !== undefined ? { actor: input.requestBy } : {}),
       at: request.createdAt,
       text: clip(`${request.title}\n\n${request.body}`.trim()),
     });
@@ -128,7 +139,21 @@ export function memoryEvidence(
     used += size(item);
     kept.push(item);
   }
-  return { items: kept.sort(chronological), omitted: all.length - kept.length };
+  const key = `${request?.id ?? "-"}:${all.length}:${digest(
+    all
+      .map((item) => `${item.kind}\0${item.id}`)
+      .sort()
+      .join("\n"),
+  )}`;
+  return { items: kept.sort(chronological), omitted: all.length - kept.length, key };
+}
+
+/** A 64-bit FNV-1a digest of `text`, in hex: stable everywhere, no platform crypto needed. */
+function digest(text: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(text))
+    hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  return hash.toString(16).padStart(16, "0");
 }
 
 function evidenceOf(
@@ -138,7 +163,7 @@ function evidenceOf(
   const base = { id: event.id, kind: event.type, at: event.at, runId: event.runId };
   switch (event.type) {
     case "human.answered": {
-      const { answer, note } = event.payload;
+      const { answer, note, actor } = event.payload;
       const asked = questions.get(`${event.runId}\0${event.payload.requestId}`);
       const options = asked?.payload.options ?? [];
       const chosen = options.find((option) => option.id === answer);
@@ -148,22 +173,44 @@ function evidenceOf(
         asked ? `Asked: ${clip(asked.payload.question, 300)}` : undefined,
         options.length ? `Chose: ${clip(chosen?.label ?? answer, 100)}` : undefined,
       ].filter((part) => part !== undefined);
+      // A person's words only with a verified actor and the question it answers: an unattended
+      // default or a legacy answer records neither, and its text is context, never quotable.
+      if (!actor || !asked)
+        return {
+          ...base,
+          origin: "system",
+          text: "",
+          context: clip(
+            [...context, typed ? `Answered, by no verified person: ${typed}` : "Answered, by no verified person"].join(
+              "\n",
+            ),
+          ),
+        };
       return {
         ...base,
         origin: "person",
-        ...(event.payload.actor ? { actor: event.payload.actor.principalId } : {}),
+        actor: actor.principalId,
         text: clip(typed),
         ...(context.length ? { context: context.join("\n") } : {}),
       };
     }
-    case "step.effect.reviewed":
+    case "step.effect.reviewed": {
+      const { actor, note, decision } = event.payload;
+      if (!actor)
+        return {
+          ...base,
+          origin: "system",
+          text: "",
+          context: clip(`Reviewed a step's effect, by no verified person: ${decision}${note ? `: ${note}` : ""}`),
+        };
       return {
         ...base,
         origin: "person",
-        ...(event.payload.actor ? { actor: event.payload.actor.principalId } : {}),
-        text: clip(event.payload.note ?? ""),
-        context: `Reviewed a step's effect: ${event.payload.decision}`,
+        actor: actor.principalId,
+        text: clip(note ?? ""),
+        context: `Reviewed a step's effect: ${decision}`,
       };
+    }
     case "human.requested":
       return {
         ...base,
@@ -273,10 +320,11 @@ export interface ConsolidationCheck {
 
 export interface ConsolidationCheckOptions {
   /**
-   * Whether a candidate may propose replacing `entry` (one in the same journal it would be written
-   * to). Default: any entry the reader has.
+   * Whether `entry` is kept in the journal a consolidation writes to, so it may be replaced or
+   * confirmed there (#1402: one consolidation is one write to one journal). Default: every entry.
+   * A repeat of an entry kept elsewhere adds nothing and confirms nothing.
    */
-  readonly mayReplace?: (entry: MemoryEntry) => boolean;
+  readonly writable?: (entry: MemoryEntry) => boolean;
 }
 
 const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -338,6 +386,8 @@ export function checkConsolidation(
 
     const confirm = (entry: MemoryEntry, why: string): void => {
       if (entry.status !== "active") return drop(index, `${why} ${entry.id}, which is ${entry.status}`);
+      if (options.writable && !options.writable(entry))
+        return drop(index, `${why} ${entry.id}, which is kept where this consolidation does not write`);
       const first = confirmed.get(entry.id);
       if (first !== undefined) return drop(index, `confirms ${entry.id} again, as candidate ${first} did`);
       confirmed.set(entry.id, index);
@@ -357,8 +407,8 @@ export function checkConsolidation(
       if (!target) return drop(index, `names ${candidate.entry}, which is not a note its reader has`);
       if (target.status !== "active" && target.status !== "stale")
         return drop(index, `would replace ${target.id}, which is ${target.status}`);
-      if (options.mayReplace && !options.mayReplace(target))
-        return drop(index, `would replace ${target.id}, which is kept where a replacement cannot be`);
+      if (options.writable && !options.writable(target))
+        return drop(index, `would replace ${target.id}, which is kept where this consolidation does not write`);
       if (sameWords(target.text) === words) return confirm(target, "repeats");
     }
     // Reconcile before adding: the same words as a note the reader has confirm it, or add nothing.
