@@ -211,6 +211,7 @@ export interface WorkflowCopyResult {
   notInstalled: { dest: string; reason: string }[];
 }
 
+const INCOMING = /^\.incoming\.[A-Za-z0-9]{8}$/;
 const COPY_NAME = /^[A-Za-z0-9_-]{1,128}\.[0-9a-f]{16}\.(?:yaml|md)$/;
 
 /**
@@ -246,8 +247,10 @@ async function readSource(file: string): Promise<Buffer | undefined> {
  *
  * On the server a `dest` already there is kept only if it is a regular file (not a link, a
  * directory or anything else) with exactly those bytes; anything else there is refused and never
- * overwritten. A new file lands under a temporary name in its directory and moves into place
- * only if nothing is at `dest` by then (`mv -n`), then is checked again the same way. Once
+ * overwritten. A new file lands under a temporary name in its directory, is checked there (the copy succeeded,
+ * its size and digest match, a regular file), and only then moves into place
+ * if nothing is at `dest` by then (`mv -n`), then is checked again; the temporary name is removed
+ * on every path. Once
  * bytes are on their way, a file that cannot be installed does not stop the others: the result
  * says which `dest`s were installed and which were not, and why.
  */
@@ -323,16 +326,35 @@ export async function copyWorkflowFiles(
           const dest = entry.file.dest;
           const made = await exec(["mktemp", "-p", dirname(dest), ".incoming.XXXXXXXX"]);
           const incoming = made.stdout.trim();
-          if (made.code !== 0 || dirname(incoming) !== dirname(dest)) {
+          if (made.code !== 0 || dirname(incoming) !== dirname(dest) || !INCOMING.test(basename(incoming))) {
             notInstalled.push({ dest, reason: "the server could not make a temporary file beside it" });
             continue;
           }
-          await exec(["cp", "--", `${scratch.path}/${entry.name}`, incoming]);
-          // `-n`: never replaces anything that appeared at `dest`, a link included.
-          await exec(["mv", "-n", "--", incoming, dest]);
-          await exec(["rm", "-f", "--", incoming]);
-          if ((await state(dest, entry.file.sha256)) === "same") installed.push(dest);
-          else notInstalled.push({ dest, reason: "something else is there now; it was not overwritten" });
+          try {
+            // Published only once the incoming file is exactly these bytes: a failed or short
+            // copy never reaches `dest`.
+            const copied = await exec(["cp", "--", `${scratch.path}/${entry.name}`, incoming]);
+            if (copied.code !== 0) {
+              notInstalled.push({ dest, reason: "the server could not copy it into place" });
+              continue;
+            }
+            const size = await exec(["stat", "-c", "%s", "--", incoming]);
+            if (
+              size.code !== 0 ||
+              size.stdout.trim() !== String(entry.bytes.length) ||
+              (await state(incoming, entry.file.sha256)) !== "same"
+            ) {
+              notInstalled.push({ dest, reason: "it did not arrive intact on the server" });
+              continue;
+            }
+            // `-n`: never replaces anything that appeared at `dest`, a link included.
+            await exec(["mv", "-n", "--", incoming, dest]);
+            if ((await state(dest, entry.file.sha256)) === "same") installed.push(dest);
+            else notInstalled.push({ dest, reason: "something else is there now; it was not overwritten" });
+          } finally {
+            // Whatever `mv` did not consume, on every path.
+            await exec(["rm", "-f", "--", incoming]);
+          }
         }
       } finally {
         await dropCourier(transport, scratch);

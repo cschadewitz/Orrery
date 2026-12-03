@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -83,7 +84,14 @@ function workspace() {
   return { dir, config: join(dir, "orca.config.yaml") };
 }
 
-function server(options: { setUp?: boolean; fail?: (command: readonly string[]) => boolean } = {}) {
+function server(
+  options: {
+    setUp?: boolean;
+    fail?: (command: readonly string[]) => boolean;
+    /** Runs in place of the command when it answers: a server whose command does something else. */
+    instead?: (command: readonly string[]) => { code: number; stdout: string } | undefined;
+  } = {},
+) {
   const home = tmp();
   if (options.setUp !== false) mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
   const commands: string[][] = [];
@@ -93,6 +101,8 @@ function server(options: { setUp?: boolean; fail?: (command: readonly string[]) 
     exec: (command) => {
       commands.push([...command]);
       if (options.fail?.(command)) return Promise.resolve({ code: 1, stdout: "" });
+      const replaced = options.instead?.(command);
+      if (replaced) return Promise.resolve(replaced);
       const result = spawnSync(command[0]!, command.slice(1), { cwd: home, encoding: "utf8" });
       return Promise.resolve({ code: result.status ?? 255, stdout: result.stdout ?? "" });
     },
@@ -263,6 +273,49 @@ describe("copyWorkflowFiles", () => {
       notInstalled: [{ dest: files[1]!.dest, reason: "the server could not make a temporary file beside it" }],
     });
     expect(existsSync(files[1]!.dest)).toBe(false);
+  });
+
+  it("never publishes a file whose transfer failed or fell short: its name stays absent, the others are reported", async () => {
+    const { dir } = workspace();
+    const incomingNames = (root: string) =>
+      readdirSync(join(root, "copied/templates")).filter((name) => name.startsWith(".incoming."));
+    // The second file's copy into its incoming name fails outright, or "succeeds" but writes half.
+    const outcomes: [string, (command: readonly string[]) => { code: number; stdout: string } | undefined][] = [
+      [
+        "the server could not copy it into place",
+        (command) =>
+          command[0] === "cp" && command[3]!.includes("copied/templates") ? { code: 1, stdout: "" } : undefined,
+      ],
+      [
+        "it did not arrive intact on the server",
+        (command) => {
+          if (command[0] !== "cp" || !command[3]!.includes("copied/templates")) return undefined;
+          writeFileSync(command[3]!, readFileSync(join(dir, "templates/decide.md")).subarray(0, 5));
+          return { code: 0, stdout: "" };
+        },
+      ],
+    ];
+    for (const [reason, instead] of outcomes) {
+      let broken = true;
+      const host = server({ instead: (command) => (broken ? instead(command) : undefined) });
+      const files = [review(dir, host.root), decide(dir, host.root)];
+      await expect(copyWorkflowFiles(host.transport, files)).resolves.toEqual({
+        installed: [files[0]!.dest],
+        notInstalled: [{ dest: files[1]!.dest, reason }],
+      });
+      expect(readFileSync(files[0]!.dest, "utf8")).toBe(REVIEW);
+      // Nothing at the final name, nothing left under an incoming name, and no move was tried for it.
+      expect(existsSync(files[1]!.dest)).toBe(false);
+      expect(incomingNames(host.root)).toEqual([]);
+      expect(host.commands.filter((command) => command[0] === "mv" && command[4] === files[1]!.dest)).toEqual([]);
+      // A retry is not refused by a half-published file: once the transfer works, both are installed.
+      broken = false;
+      await expect(copyWorkflowFiles(host.transport, files)).resolves.toEqual({
+        installed: files.map((file) => file.dest),
+        notInstalled: [],
+      });
+      expect(readFileSync(files[1]!.dest)).toEqual(readFileSync(join(dir, "templates/decide.md")));
+    }
   });
 
   it("refuses before sending anything: a place outside copied/, a linked directory, a machine not set up", async () => {
