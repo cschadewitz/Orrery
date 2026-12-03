@@ -177,6 +177,8 @@ export function judgedPolicyRule(rule: JudgedPermissionRule, ruleId: string): Ju
     : undefined;
   // So is a network rule's (#1184): its marker, and its host list when it has one.
   const network = rule.network ? (rule.network.hosts ? { hosts: [...rule.network.hosts] } : {}) : undefined;
+  // And an advice rule's kind (#1151, #1152).
+  const advice = rule.advice;
   const ruleRevision = createHash("sha256")
     .update(
       JSON.stringify({
@@ -184,6 +186,7 @@ export function judgedPolicyRule(rule: JudgedPermissionRule, ruleId: string): Ju
         judge: { criterion: rule.judge.criterion },
         ...(mcp ? { mcp } : {}),
         ...(network ? { network } : {}),
+        ...(advice ? { advice } : {}),
       }),
     )
     .digest("hex");
@@ -194,6 +197,7 @@ export function judgedPolicyRule(rule: JudgedPermissionRule, ruleId: string): Ju
     ruleRevision,
     ...(mcp ? { mcp } : {}),
     ...(network ? { network } : {}),
+    ...(advice ? { advice } : {}),
   };
 }
 
@@ -247,7 +251,7 @@ export interface PermissionRuleRecord {
     ruleId?: string;
     reasonCode?: string;
     judgeConfigRef?: string;
-    kind?: "edit" | "mcp" | "command" | "network";
+    kind?: JudgedDecision["kind"];
     advisory?: boolean;
   };
 }
