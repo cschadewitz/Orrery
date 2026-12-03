@@ -5,7 +5,8 @@
  * a delete that would leave a use dangling, and nothing rewrites those uses for the person.
  *
  * Deleting sends exactly the reviewed guards (`TemplateAdapter.deleteReviewed`): the target,
- * the catalog and source revisions and the generation the review read. Like a save, a delete
+ * the catalog and source revisions and the generation the review read, named by the opaque,
+ * single-use handle this sheet's own review returned, and for this sheet's template only. Like a save, a delete
  * reaches launches once the catalog is applied, so the sheet applies the catalog the delete
  * acknowledged in the same press, and says so when it could not. Past runs keep the
  * instructions they captured when they were admitted.
@@ -43,7 +44,8 @@ export function templateDeleteBlockers(review: TemplateDeleteResult): string[] {
 type Review =
   | { phase: "loading" }
   | { phase: "error"; message: string }
-  | { phase: "ready"; review: TemplateDeleteResult; spent: boolean };
+  /** `handle` is this sheet's own review in the adapter, single use; undefined once spent. */
+  | { phase: "ready"; review: TemplateDeleteResult; handle: string | undefined };
 
 export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: DeleteTemplateSheetProps): JSX.Element {
   const announce = useAnnounce();
@@ -76,8 +78,8 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
     setReview({ phase: "loading" });
     setError(undefined);
     try {
-      const result = await studio.adapter.reviewDelete(template.key);
-      if (live.current) setReview({ phase: "ready", review: result, spent: false });
+      const { review: result, handle } = await studio.adapter.reviewDelete(template.key);
+      if (live.current) setReview({ phase: "ready", review: result, handle });
     } catch (failure) {
       if (live.current)
         setReview({ phase: "error", message: failure instanceof Error ? failure.message : String(failure) });
@@ -100,13 +102,14 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
       : (state.blocked ?? state.base.writeReason ?? (state.busy ? "An authoring operation is pending." : undefined));
 
   const remove = async () => {
-    if (!ready || ready.spent || blocks.length || held !== undefined || busy) return;
+    const handle = ready?.handle;
+    if (!ready || handle === undefined || blocks.length || held !== undefined || busy) return;
     setBusy(true);
     setError(undefined);
-    setReview({ ...ready, spent: true });
+    setReview({ ...ready, handle: undefined });
     let receipt;
     try {
-      receipt = await studio.adapter.deleteReviewed();
+      receipt = await studio.adapter.deleteReviewed(handle, template.key);
     } catch (failure) {
       if (!live.current) return;
       setBusy(false);
@@ -214,7 +217,7 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
                 <Button
                   type="submit"
                   tone="danger"
-                  disabled={busy || ready.spent || blocks.length > 0 || held !== undefined}
+                  disabled={busy || ready.handle === undefined || blocks.length > 0 || held !== undefined}
                   disabledReason={
                     busy
                       ? "Deleting the template"

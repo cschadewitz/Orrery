@@ -35,8 +35,12 @@ export class TemplateAdapter implements AuthoringPorts {
   private readSequence = 0;
   private review: { candidate: AuthoringCandidate; revision: string } | undefined;
   private publication: TemplatePublicationParams | undefined;
-  /** The delete a review was read for (#1378): sent as reviewed, or not at all. */
-  private removal: Omit<TemplateDeleteParams, "validateOnly"> | undefined;
+  /**
+   * Deletes reviewed (#1378), by the opaque single-use handle each review returned: a delete is
+   * sent as its own review read it, or not at all. Keyed per review, so a review of another
+   * template that finishes later, or out of order, cannot stand in for this one.
+   */
+  private readonly removals = new Map<string, Omit<TemplateDeleteParams, "validateOnly">>();
   constructor(
     readonly target: AuthoringSnapshot["target"],
     private readonly bridge: OrcaBridge,
@@ -254,9 +258,8 @@ export class TemplateAdapter implements AuthoringPorts {
    * and template that uses it. The review's guards (target, catalog and source revisions,
    * generation) are kept here, and `deleteReviewed` sends exactly them.
    */
-  async reviewDelete(key: string): Promise<TemplateDeleteResult> {
+  async reviewDelete(key: string): Promise<{ review: TemplateDeleteResult; handle: string | undefined }> {
     this.assert("templates.delete");
-    this.removal = undefined;
     const catalog = this.catalog!;
     const asset = catalog.assets.find((item) => item.key === key);
     if (!asset) throw new Error("The template is no longer in the catalog.");
@@ -274,17 +277,26 @@ export class TemplateAdapter implements AuthoringPorts {
       throw new Error(response.error.message || "The delete review was refused.");
     }
     const review = TemplateDeleteResultSchema.parse(response.result);
-    // Held only while the catalog is still the one it was read against.
-    if (this.catalog === catalog) this.removal = command;
-    return review;
+    // Held only while the catalog is still the one it was read against; otherwise no handle.
+    if (this.catalog?.catalogRevision !== catalog.catalogRevision || this.catalog.generation !== catalog.generation)
+      return { review, handle: undefined };
+    const handle = crypto.randomUUID();
+    this.removals.set(handle, command);
+    // A sheet holds one review; a few spare cover reviews abandoned by closed sheets.
+    while (this.removals.size > 8) this.removals.delete(this.removals.keys().next().value!);
+    return { review, handle };
   }
-  /** Delete as reviewed; the acknowledged catalog is the receipt Apply binds to. */
-  async deleteReviewed(): Promise<AuthoringSnapshot> {
+  /**
+   * Delete exactly the review `handle` names, once, and only if it is the review of `key`; the
+   * acknowledged catalog is the receipt Apply binds to.
+   */
+  async deleteReviewed(handle: string, key: string): Promise<AuthoringSnapshot> {
     this.assert("templates.delete");
-    const command = this.removal;
-    this.removal = undefined;
+    const command = this.removals.get(handle);
+    this.removals.delete(handle);
     if (
       !command ||
+      command.key !== key ||
       command.expectedCatalogRevision !== this.catalog?.catalogRevision ||
       command.expectedConfigGeneration !== this.catalog?.generation
     )

@@ -35,7 +35,15 @@ const asset = (id: string, usedBy: string[] = []): TemplateCatalog["assets"][num
   source: { state: "available", text: `---\nid: ${id}\nversion: "1"\n---\nBody of ${id}.\n` },
 });
 
-function mount(options: { methods?: string[]; review?: Partial<TemplateDeleteResult>; stale?: boolean } = {}) {
+function mount(
+  options: {
+    methods?: string[];
+    review?: Partial<TemplateDeleteResult>;
+    stale?: boolean;
+    /** Hold each key's review open until the test lets it through. */
+    hold?: Map<string, Promise<void>>;
+  } = {},
+) {
   stubMatchMedia(1440);
   const fake = fakeBridge();
   const target = { workspaceId: "workspace", instanceId: "daemon" };
@@ -98,6 +106,7 @@ function mount(options: { methods?: string[]; review?: Partial<TemplateDeleteRes
       calls.push({ method, params });
       if (method === "templates.get") return { ok: true, result: catalog() };
       if (method === "templates.delete") {
+        if (params.validateOnly === true) await options.hold?.get(String(params.key));
         if (params.validateOnly !== true) {
           if (options.stale) return { ok: false, error: { code: "CONFIG_STALE", message: "stale" } };
           assets = assets.filter((item) => item.key !== params.key);
@@ -107,7 +116,7 @@ function mount(options: { methods?: string[]; review?: Partial<TemplateDeleteRes
           ok: true,
           result: {
             written: params.validateOnly !== true,
-            path: "templates/review.md",
+            path: `templates/${String(params.key).slice("key:".length)}.md`,
             usedBy: [],
             unchecked: [],
             ...options.review,
@@ -239,5 +248,30 @@ describe("deleting a prompt template (#1378)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete template" }));
     expect(f.writes()).toHaveLength(1);
     expect(f.calls.some((c) => c.method === "templates.publish")).toBe(false);
+  });
+
+  it("confirms only its own review, though another template's review finishes later", async () => {
+    let release = () => {};
+    const hold = new Map([["key:review", new Promise<void>((resolve) => (release = resolve))]]);
+    const f = mount({ hold });
+    // The first sheet's review is still in flight when it is closed.
+    fireEvent.click(await screen.findByRole("button", { name: "Delete review" }));
+    let dialog = await screen.findByRole("dialog", { name: "Delete review" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(await screen.findByText("intro", { selector: ".orca-tree-row__name" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete intro" }));
+    dialog = await screen.findByRole("dialog", { name: "Delete intro" });
+    await within(dialog).findByText(/Deletes templates\/intro.md/);
+    // The older review of another template completes after this one.
+    release();
+    await waitFor(() =>
+      expect(f.calls.filter((c) => c.method === "templates.delete" && c.params.validateOnly === true)).toHaveLength(2),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete template" }));
+    await waitFor(() => expect(f.writes()).toHaveLength(1));
+    expect(f.writes()[0]!.params.key).toBe("key:intro");
+    expect(f.writes()[0]!.params.expectedSourceRevision).toBe("source-intro");
   });
 });
