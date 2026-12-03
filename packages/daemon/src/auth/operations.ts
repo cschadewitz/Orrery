@@ -168,6 +168,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     resource: "none",
     audit: "mutation",
   },
+  "templates.rename": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
   "templates.save": {
     permission: "config.write",
     additionalPermissions: ["config.read"],
